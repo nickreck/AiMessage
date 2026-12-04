@@ -11,7 +11,7 @@ brew tap nickreck/agentctl https://github.com/nickreck/agentctl
 brew install --HEAD nickreck/agentctl/agentctl
 ```
 
-`brew install --HEAD` builds the latest `main` commit. After later pushes:
+`brew install --HEAD` builds the latest `master` commit. After later pushes:
 
 ```bash
 brew upgrade --fetch nickreck/agentctl/agentctl

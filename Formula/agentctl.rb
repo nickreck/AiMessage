@@ -1,7 +1,7 @@
 class Agentctl < Formula
   desc "Terminal harness for Claude Code and Grok Build sessions"
   homepage "https://github.com/nickreck/agentctl"
-  head "https://github.com/nickreck/agentctl.git", branch: "main"
+  head "https://github.com/nickreck/agentctl.git", branch: "master"
 
   depends_on "go" => :build
   depends_on "tmux"
@@ -12,7 +12,7 @@ class Agentctl < Formula
 
   def caveats
     <<~EOS
-      After you push to main, upgrade the installed copy with:
+      After you push to master, upgrade the installed copy with:
         brew upgrade --fetch nickreck/agentctl/agentctl
 
       The agent CLIs are separate Homebrew casks:
