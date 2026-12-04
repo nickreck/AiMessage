@@ -1,6 +1,7 @@
 class Agentctl < Formula
   desc "Terminal harness for Claude Code and Grok Build sessions"
   homepage "https://github.com/nickreck/agentctl"
+  version "0.2.0"
   head "https://github.com/nickreck/agentctl.git", branch: "master"
 
   depends_on "go" => :build
@@ -24,6 +25,6 @@ class Agentctl < Formula
   end
 
   test do
-    assert_match "agentctl", shell_output("#{bin}/agentctl version")
+    assert_match "agentctl #{version}", shell_output("#{bin}/agentctl version")
   end
 end
