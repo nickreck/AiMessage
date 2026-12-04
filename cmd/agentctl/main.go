@@ -22,6 +22,7 @@ import (
 var version = "dev"
 
 func main() {
+	forceSetup := false
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "version", "--version", "-v":
@@ -30,12 +31,18 @@ func main() {
 		case "doctor":
 			fmt.Print(doctor.Format(doctor.Inspect(context.Background())))
 			return
+		case "setup":
+			forceSetup = true
 		default:
-			fmt.Fprintf(os.Stderr, "unknown command %q\n\nagentctl starts the terminal UI.\nagentctl version\nagentctl doctor\n", os.Args[1])
+			fmt.Fprintf(os.Stderr, "unknown command %q\n\nagentctl starts the terminal UI.\nagentctl setup\nagentctl version\nagentctl doctor\n", os.Args[1])
 			os.Exit(2)
 		}
 	}
 	paths, err := config.Load()
+	if err != nil {
+		fatal(err)
+	}
+	settings, err := config.LoadSettings(paths)
 	if err != nil {
 		fatal(err)
 	}
@@ -60,7 +67,7 @@ func main() {
 	if err := svc.Reconcile(context.Background()); err != nil {
 		fatal(err)
 	}
-	program := tea.NewProgram(tui.New(svc), tea.WithAltScreen())
+	program := tea.NewProgram(tui.New(svc, paths, settings, forceSetup), tea.WithAltScreen(), tea.WithMouseCellMotion())
 	if _, err := program.Run(); err != nil {
 		fatal(err)
 	}

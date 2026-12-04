@@ -43,10 +43,40 @@ type UsageResult struct {
 	TranscriptOffset int64
 }
 
+type AuthStatus int
+
+const (
+	AuthUnknown AuthStatus = iota
+	AuthLoggedIn
+	AuthLoggedOut
+	AuthMissing
+)
+
+func (s AuthStatus) String() string {
+	switch s {
+	case AuthLoggedIn:
+		return "logged in"
+	case AuthLoggedOut:
+		return "logged out"
+	case AuthMissing:
+		return "not installed"
+	default:
+		return "unknown"
+	}
+}
+
+// AuthResult is a provider's login state and the command that starts login.
+type AuthResult struct {
+	Status AuthStatus
+	Detail string
+	Login  []string
+}
+
 type Provider interface {
 	ID() string
 	Name() string
 	Discover(ctx context.Context) (Discovery, error)
+	Auth(ctx context.Context) (AuthResult, error)
 	Command(model, worktree, providerSession, name string) (Command, error)
 	ParseLine(line, fallbackModel string) []Event
 	CollectUsage(ctx context.Context, in UsageInput) (UsageResult, error)

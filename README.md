@@ -31,11 +31,34 @@ If the GitHub owner or repository name differs, change `homepage` and `head` in 
 
 ```bash
 agentctl
+agentctl setup
 agentctl doctor
 agentctl version
 ```
 
-State lives in `~/.agentctl`: the SQLite database, worktrees, session logs, and an optional `pricing.json`. Copy `internal/usage/default.json` there to add model rates. Records priced from that file are marked estimated and keep the pricing version. Provider-reported Claude and Grok costs are also labeled estimated. Missing usage stays unavailable.
+The first launch opens setup before the dashboard. It asks for the folder that contains your git repositories, checks git, tmux, and the agent CLIs, and can install anything missing with Homebrew. It then offers to sign in to `gh`, Claude Code, and Grok, and asks which agent, model, and key preset to use by default. Quit midway with ctrl+c and the wizard comes back next time. `agentctl setup` runs it again later.
+
+Arrow keys move, Enter chooses, and Esc goes back. Press `?` on a menu, or F1 from anywhere, for the help screen. `,` opens settings, where the repositories folder, default agent, and every key binding can be changed. The mouse wheel moves through lists, and a click chooses a row. ctrl+c always quits.
+
+State lives in `~/.agentctl`: the SQLite database, worktrees, session logs, `settings.json`, and an optional `pricing.json`. Copy `internal/usage/default.json` there to add model rates. Records priced from that file are marked estimated and keep the pricing version. Provider-reported Claude and Grok costs are also labeled estimated. Missing usage stays unavailable.
+
+`settings.json` stores only the keys you changed. `preset` is `standard` (arrows and vim keys) or `simple` (arrows and ctrl shortcuts):
+
+```json
+{
+  "version": 1,
+  "setup_complete": true,
+  "repos_dir": "/Users/you/code",
+  "default_provider": "claude",
+  "default_model": "opus",
+  "preset": "standard",
+  "keys": {
+    "new": ["ctrl+n"]
+  }
+}
+```
+
+Standard dashboard keys are `n` new, Enter open, `s` stop, `a` archive, `x` delete, `c` costs, `A` archived, `r` refresh, `,` settings, `?` help, and `q` quit. In a session, Enter sends, ctrl+g opens lazygit, ctrl+n opens Neovim, and ctrl+p starts a pull request. The help screen lists the keys that are active after any changes.
 
 ## Providers
 

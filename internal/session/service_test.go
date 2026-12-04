@@ -119,6 +119,9 @@ func (fakeProvider) Discover(context.Context) (provider.Discovery, error) {
 func (fakeProvider) Command(_, worktree, _, _ string) (provider.Command, error) {
 	return provider.Command{Args: []string{"/usr/bin/true"}, Dir: worktree}, nil
 }
+func (fakeProvider) Auth(context.Context) (provider.AuthResult, error) {
+	return provider.AuthResult{Status: provider.AuthUnknown}, nil
+}
 func (fakeProvider) ParseLine(line, _ string) []provider.Event {
 	return []provider.Event{{Kind: "text", Text: line}}
 }
