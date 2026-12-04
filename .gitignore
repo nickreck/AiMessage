@@ -1,0 +1,6 @@
+.tools/
+bin/
+*.db
+*.db-*
+/agentctl
+.DS_Store

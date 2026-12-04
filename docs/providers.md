@@ -1,0 +1,46 @@
+# Provider notes
+
+Checked on 3 December 2026 with the Homebrew packages installed on this Mac.
+
+## Claude Code 2.1.332
+
+- Command: `claude`
+- Cask: `claude-code`
+- Model selection: `claude --model <alias-or-id> --name <session> --session-id <uuid>`
+- Discovery: this version has no model-list command. agentctl asks for a model id. Use the same value `claude --model` accepts.
+- Long-running session: the interactive CLI is launched in a tmux session whose working directory is the session worktree.
+- Usage: assistant records in `~/.claude/projects/<encoded-worktree>/*.jsonl` include per-message `usage`. Those token counts are stored as deltas and deduplicated by message UUID. Cost is not in that record. If `pricing.json` has a rate for the model, the cost is marked estimated and the pricing version is stored. Otherwise the cost is unavailable and the token counts are kept.
+- Stream JSON from `claude --print --output-format stream-json` is also parsed. `modelUsage` token totals are treated as cumulative. `total_cost_usd` is stored separately as an estimate because Claude Code documents it as a client-side estimate, not an invoice amount.
+- Status changes only from structured events such as `permission_request`. Silence is not treated as waiting for input.
+
+## Grok Build CLI 1.0.100
+
+- Commands: `grok` and `agent`, from the `grok-build` cask.
+- Model discovery: `grok models`.
+- Launch: `grok --model <id> --cwd <worktree> --session-id <uuid>`.
+- Usage: `grok usage <session-id>` reports persisted session totals when Grok has them. agentctl parses JSON or labeled totals and treats them as cumulative, so polling does not double-count. A parsed cost is labeled estimated. Output that does not match this shape is left unavailable rather than recorded as zero.
+- `stream-json` result events with `inputTokens` and `outputTokens` are parsed as cumulative token snapshots when the usage command returns nothing.
+- The desktop app is the separate `grok-build-app` cask and is not the agent process agentctl launches.
+
+## Manual pricing
+
+`~/.agentctl/pricing.json`:
+
+```json
+{
+  "version": "2026-12-03",
+  "models": [
+    {
+      "provider": "claude",
+      "model": "opus",
+      "input_per_million": 0,
+      "output_per_million": 0,
+      "cached_input_per_million": 0,
+      "cache_write_per_million": 0,
+      "currency": "USD"
+    }
+  ]
+}
+```
+
+Replace the zeros with the rate you want to use. Historical records keep the version string from the file that priced them.
