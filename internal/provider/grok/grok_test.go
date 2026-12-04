@@ -23,6 +23,16 @@ func TestUnparsedUsageIsUnavailable(t *testing.T) {
 	}
 }
 
+func TestParseModelsBulletList(t *testing.T) {
+	out := "You are logged in with grok.com.\n\nDefault model: grok-4.7\n\nAvailable models:\n  * grok-4.7 (default)\n  - grok-4.5\n"
+	if got := strings.Join(parseModels(out), ","); got != "grok-4.7,grok-4.5" {
+		t.Fatalf("models = %s", got)
+	}
+	if got := defaultModel(out); got != "grok-4.7" {
+		t.Fatalf("default = %s", got)
+	}
+}
+
 func TestModelsAndResult(t *testing.T) {
 	models := parseModels("grok-2\n\nheader line\nopus\n")
 	if strings.Join(models, ",") != "grok-2,opus" {

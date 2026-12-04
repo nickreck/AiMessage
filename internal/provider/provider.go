@@ -13,10 +13,14 @@ type Command struct {
 	Dir  string
 }
 
+// Discovery lists the models a provider can run. Manual means the list may be
+// incomplete and the user can type another id. Missing means the CLI is absent.
 type Discovery struct {
-	Models []string
-	Manual bool
-	Note   string
+	Models  []string
+	Default string
+	Manual  bool
+	Missing bool
+	Note    string
 }
 
 type Event struct {

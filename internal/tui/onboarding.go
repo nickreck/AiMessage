@@ -16,13 +16,21 @@ import (
 
 var setupTitles = []string{
 	"Welcome",
-	"Repos folder",
+	"Repositories",
 	"Tools",
 	"Sign in",
-	"Default agent",
 	"Controls",
-	"Summary",
+	"Review",
 }
+
+const (
+	stepWelcome = iota
+	stepRepos
+	stepTools
+	stepLogins
+	stepControls
+	stepReview
+)
 
 type checksMsg struct{ checks []doctor.Check }
 type loginsMsg struct{ logins []doctor.Login }
@@ -38,55 +46,50 @@ func (m Model) toolCount() int {
 func (m Model) loginCount() int { return len(m.logins) + 1 }
 
 func (m Model) updateSetup(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.keys.Match(msg, "back") == "back" {
-		if m.setupStep == 4 && m.setupSub == 1 {
-			m.setupSub = 0
-			m.model.Blur()
-			return m, nil
-		}
-		if m.setupStep == 0 {
+	if m.keys.Match(msg, "back") == "back" || (m.setupStep == stepRepos && msg.String() == "esc") {
+		if m.setupStep == stepWelcome {
 			if len(m.stack) > 0 {
 				m.pop()
 				return m, m.loadDash()
 			}
-			m.notice = "Press ctrl+c to quit. Your progress is saved, and setup starts again next time."
+			m.notice = "Press ctrl+c to quit. Your progress is saved and setup picks up here next time."
 			return m, nil
 		}
 		m.setupStep--
 		m.notice = ""
-		if m.setupStep == 1 {
+		m.repo.Blur()
+		if m.setupStep == stepRepos {
 			m.repo.Focus()
 			return m, textinput.Blink
 		}
 		return m, nil
 	}
 	switch m.setupStep {
-	case 0:
+	case stepWelcome:
 		if m.keys.Match(msg, "open") == "open" {
-			m.setupStep = 1
-			m.repo.Prompt = "Folder: "
+			m.setupStep = stepRepos
+			m.repo.Prompt = ""
 			m.repo.Focus()
+			m.repo.CursorEnd()
 			m.repoSeq++
 			return m, tea.Batch(textinput.Blink, m.checkRepos())
 		}
-	case 1:
+	case stepRepos:
 		return m.updateSetupRepos(msg)
-	case 2:
+	case stepTools:
 		return m.updateSetupTools(msg)
-	case 3:
+	case stepLogins:
 		return m.updateSetupLogins(msg)
-	case 4:
-		return m.updateSetupAgent(msg)
-	case 5:
+	case stepControls:
 		switch m.keys.Match(msg, "down", "up", "open") {
 		case "down":
 			m.presetCursor = clamp(m.presetCursor+1, 0, 1)
 		case "up":
 			m.presetCursor = clamp(m.presetCursor-1, 0, 1)
 		case "open":
-			m.setupStep = 6
+			m.setupStep = stepReview
 		}
-	case 6:
+	case stepReview:
 		if m.keys.Match(msg, "open") == "open" {
 			return m.finishSetup()
 		}
@@ -98,24 +101,22 @@ func (m Model) updateSetupRepos(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "tab" {
 		if next, ok := completePath(m.repo.Value()); ok {
 			m.repo.SetValue(next)
+			m.repo.CursorEnd()
 		}
 		m.repoSeq++
 		m.advanceRepo = false
 		return m, m.checkRepos()
 	}
-	var cmd tea.Cmd
-	m.repo, cmd = m.repo.Update(msg)
 	if m.keys.Match(msg, "open") == "open" {
 		m.advanceRepo = true
 		m.repoSeq++
 		return m, m.checkRepos()
 	}
-	if msg.Type == tea.KeyRunes || msg.String() == "backspace" {
-		m.advanceRepo = false
-		m.repoSeq++
-		return m, tea.Batch(cmd, m.checkRepos())
-	}
-	return m, cmd
+	var cmd tea.Cmd
+	m.repo, cmd = m.repo.Update(msg)
+	m.advanceRepo = false
+	m.repoSeq++
+	return m, tea.Batch(cmd, m.checkRepos())
 }
 
 func (m Model) checkRepos() tea.Cmd {
@@ -128,7 +129,7 @@ func (m Model) checkRepos() tea.Cmd {
 		}
 		repos, err := gitx.FindRepos(path, 2)
 		if err != nil {
-			return repoCheckMsg{seq: seq, path: path, err: err}
+			return repoCheckMsg{seq: seq, path: path, err: fmt.Errorf("%s doesn't exist or isn't a folder", displayPath(path))}
 		}
 		return repoCheckMsg{seq: seq, path: path, count: len(repos)}
 	}
@@ -144,28 +145,36 @@ func (m Model) onRepoCheck(msg repoCheckMsg) (tea.Model, tea.Cmd) {
 		m.reposAbs = ""
 		if m.advanceRepo {
 			m.advanceRepo = false
-			m.err = "That folder isn't ready yet. " + m.repoHint
+			m.err = "Choose a folder that exists. " + m.repoHint
 		}
 		return m, nil
 	}
 	m.repoOK = true
 	m.reposAbs = msg.path
-	noun := "repositories"
-	if msg.count == 1 {
-		noun = "repository"
+	switch msg.count {
+	case 0:
+		m.repoHint = "No git repositories found here yet. You can still use it."
+	case 1:
+		m.repoHint = "Found 1 git repository"
+	default:
+		m.repoHint = fmt.Sprintf("Found %d git repositories", msg.count)
 	}
-	m.repoHint = fmt.Sprintf("Found %d git %s", msg.count, noun)
-	if m.advanceRepo && (m.screen == screenSetup || m.settingsMode == "repos") {
-		m.advanceRepo = false
-		m.settings.ReposDir = msg.path
-		if m.screen == screenSetup {
-			m.setupStep = 2
-			m.checkCursor = 0
-			return m, m.inspectTools()
-		}
+	if !m.advanceRepo {
+		return m, nil
+	}
+	m.advanceRepo = false
+	m.settings.ReposDir = msg.path
+	if m.screen == screenSetup {
+		m.setupStep = stepTools
+		m.checkCursor = 0
+		m.repo.Blur()
+		return m, m.inspectTools()
+	}
+	if m.screen == screenSettings && m.settingsMode == "repos" {
 		m.settingsMode = ""
+		m.settingsInput.Blur()
 		m.save()
-		m.notice = "Saved repositories folder."
+		m.notice = "Saved. New sessions list repositories from " + displayPath(msg.path) + "."
 	}
 	return m, nil
 }
@@ -197,31 +206,30 @@ func (m Model) updateSetupTools(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "install_all":
 		return m.installMissing()
 	case "skip":
-		m.setupStep = 3
-		m.loginCursor = 0
-		m.notice = "You can install missing tools later from the setup screen."
-		return m, m.loadLogins()
+		return m.toLogins("You can install missing tools later with agentctl setup.")
 	case "open":
 		switch {
 		case m.checkCursor == len(m.checks):
 			ok, missing := doctor.Ready(m.checks)
 			if !ok {
-				m.err = "Still missing " + strings.Join(missing, ", ") + ". Install them, or choose Skip missing tools."
+				m.err = "Still missing " + strings.Join(missing, ", ") + ". Install them, or choose Skip for now."
 				return m, nil
 			}
-			m.setupStep = 3
-			m.loginCursor = 0
-			return m, m.loadLogins()
+			return m.toLogins("")
 		case m.checkCursor == len(m.checks)+1:
-			m.setupStep = 3
-			m.loginCursor = 0
-			m.notice = "You can install missing tools later from the setup screen."
-			return m, m.loadLogins()
+			return m.toLogins("You can install missing tools later with agentctl setup.")
 		default:
 			return m.installSelected()
 		}
 	}
 	return m, nil
+}
+
+func (m Model) toLogins(notice string) (tea.Model, tea.Cmd) {
+	m.setupStep = stepLogins
+	m.loginCursor = 0
+	m.notice = notice
+	return m, m.loadLogins()
 }
 
 func (m Model) installSelected() (tea.Model, tea.Cmd) {
@@ -270,9 +278,8 @@ func (m Model) updateSetupLogins(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.loginCursor = clamp(m.loginCursor-1, 0, n-1)
 	case "open":
 		if m.loginCursor == len(m.logins) {
-			m.setupStep = 4
-			m.setupSub = 0
-			m.selectDefaultProvider()
+			m.setupStep = stepControls
+			m.notice = ""
 			return m, nil
 		}
 		if m.loginCursor < 0 || m.loginCursor >= len(m.logins) {
@@ -287,36 +294,6 @@ func (m Model) updateSetupLogins(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, tea.ExecProcess(cmd, func(err error) tea.Msg { return installedMsg{err: err} })
 	}
 	return m, nil
-}
-
-func (m Model) updateSetupAgent(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.setupSub == 0 {
-		n := 0
-		if m.svc != nil {
-			n = len(m.svc.Providers.All())
-		}
-		switch m.keys.Match(msg, "down", "up", "open") {
-		case "down":
-			if m.providerCursor < n-1 {
-				m.providerCursor++
-			}
-		case "up":
-			if m.providerCursor > 0 {
-				m.providerCursor--
-			}
-		case "open":
-			m.settings.DefaultProvider = m.providerID()
-			return m, m.discoverModel()
-		}
-		return m, nil
-	}
-	return m.updateModelStep(msg, func() (tea.Model, tea.Cmd) {
-		m.settings.DefaultModel = strings.TrimSpace(m.model.Value())
-		m.model.Blur()
-		m.setupStep = 5
-		m.setupSub = 0
-		return m, nil
-	})
 }
 
 func (m Model) finishSetup() (tea.Model, tea.Cmd) {
@@ -335,9 +312,9 @@ func (m Model) finishSetup() (tea.Model, tea.Cmd) {
 	m.save()
 	m.screen = screenDash
 	m.stack = nil
-	m.setupStep = 0
-	m.notice = "Setup saved. Press " + m.keys.HelpKey("new") + " to start a session, or " + m.keys.HelpKey("help") + " for help."
-	return m, m.loadDash()
+	m.setupStep = stepWelcome
+	m.notice = "You're set up. Press " + m.keys.HelpKey("new") + " to start your first session."
+	return m, tea.Batch(m.loadDash(), tick())
 }
 
 func (m *Model) captureSetup() {
@@ -350,231 +327,205 @@ func (m *Model) captureSetup() {
 }
 
 func (m Model) writeSetup(c *canvas) {
+	m.writeProgress(c)
+	c.writeln("")
 	switch m.setupStep {
-	case 0:
-		c.writeln("agentctl runs Claude Code and Grok Build in their own git worktrees.")
-		c.writeln("Sessions keep running after you leave this screen, and usage is recorded")
-		c.writeln("without showing missing spend as zero.")
-		c.writeln("")
-		c.writeln("This setup asks where your repositories live, checks the tools those")
-		c.writeln("sessions need, and signs in to the agents you want to use. You can change")
-		c.writeln("any of it later from settings.")
-		c.writeln("")
-		c.writeln("Move with the arrow keys, press Enter to continue, and Esc to go back.")
-		c.writeln("Press ? on a list, or F1 anywhere, to open help.")
-		c.writeln("")
-		c.writeln("Press Enter to start.")
-	case 1:
-		c.writeln("Where are your git repositories stored?")
-		c.writeln("agentctl looks one and two folders down from here when you start a session.")
-		c.writeln("")
-		c.writeln(m.repo.View())
-		c.writeln("")
-		if m.repoHint != "" {
-			style := errStyle
-			if m.repoOK {
-				style = okStyle
-			}
-			c.writeln(style.Render(m.repoHint))
-		}
-		c.writeln(dimStyle.Render("Tab completes the path. ~ is your home folder."))
-	case 2:
+	case stepWelcome:
+		m.writeWelcome(c)
+	case stepRepos:
+		m.writeRepos(c)
+	case stepTools:
 		m.writeTools(c)
-	case 3:
+	case stepLogins:
 		m.writeLogins(c)
-	case 4:
-		m.writeSetupAgent(c)
-	case 5:
+	case stepControls:
 		m.writePresets(c)
-	case 6:
+	case stepReview:
 		m.writeSummary(c)
 	}
 }
 
+func (m Model) writeProgress(c *canvas) {
+	var parts []string
+	for i, title := range setupTitles {
+		switch {
+		case i < m.setupStep:
+			parts = append(parts, okStyle.Render("✓ "+title))
+		case i == m.setupStep:
+			parts = append(parts, accentStyle.Bold(true).Render("● "+title))
+		default:
+			parts = append(parts, faintStyle.Render("○ "+title))
+		}
+	}
+	c.writeln(strings.Join(parts, faintStyle.Render("   ")))
+}
+
+func (m Model) writeWelcome(c *canvas) {
+	lines := []string{
+		titleStyle.Render("Welcome to agentctl"),
+		"",
+		"agentctl runs Claude Code and Grok in separate copies of your repositories.",
+		"Agents keep working after you close this window, and you can come back",
+		"to any of them from the dashboard.",
+		"",
+		"Setup takes about a minute. It asks where your repositories are, checks",
+		"the tools agentctl needs, and signs you in to your agents.",
+		"",
+		dimStyle.Render("Arrow keys move, Enter continues, Esc goes back, and F1 opens help."),
+	}
+	c.writeln(panelStyle.Padding(1, 3).Render(strings.Join(lines, "\n")))
+	c.writeln("")
+	c.writeln("Press " + accentStyle.Bold(true).Render("Enter") + " to begin.")
+}
+
+func (m Model) writeRepos(c *canvas) {
+	c.writeln(titleStyle.Render("Where are your git repositories?"))
+	c.writeln(dimStyle.Render("Pick the folder that holds them, like ~/code. agentctl looks two levels down."))
+	c.writeln("")
+	m.repo.Width = min(70, m.bodyWidth()-6)
+	c.writeln(focusPanel.Width(min(76, m.bodyWidth())).Render(m.repo.View()))
+	if m.repoHint != "" {
+		if m.repoOK {
+			c.writeln("  " + okStyle.Render("✓ "+m.repoHint))
+		} else {
+			c.writeln("  " + errStyle.Render("✕ "+m.repoHint))
+		}
+	}
+	c.writeln("")
+	c.writeln(dimStyle.Render("Tab completes folder names. ~ means your home folder. Enter continues."))
+}
+
 func (m Model) writeTools(c *canvas) {
-	c.writeln("These tools need to be on your PATH. Git, tmux, and at least one agent are required.")
+	c.writeln(titleStyle.Render("Check your tools"))
+	c.writeln(dimStyle.Render("git, tmux, and at least one agent are required. The rest are optional."))
 	if !doctor.HasBrew() {
-		c.writeln(warnStyle.Render("Homebrew is not installed. Install it from https://brew.sh, then come back and press i."))
+		c.writeln(warnStyle.Render("Homebrew isn't installed, so agentctl can't install tools for you. Get it from https://brew.sh."))
 	}
 	c.writeln("")
 	if len(m.checks) == 0 {
-		c.writeln("Checking installed tools...")
+		c.writeln(dimStyle.Render("Checking what's installed…"))
 		return
 	}
-	rows := m.toolCount()
-	start, end := window(rows, m.checkCursor, bodyHeight(m.height))
-	for i := start; i < end; i++ {
-		var line string
+	width := m.bodyWidth()
+	for i := 0; i < m.toolCount(); i++ {
+		if i == len(m.checks) {
+			c.writeln("")
+		}
+		var text string
 		switch {
 		case i == len(m.checks):
-			line = "Continue"
+			text = accentStyle.Render("Continue")
 		case i == len(m.checks)+1:
-			line = "Skip missing tools"
+			text = dimStyle.Render("Skip for now")
 		default:
 			check := m.checks[i]
-			state := okStyle.Render("ready")
-			extra := ""
+			mark := okStyle.Render("✓")
+			state := okStyle.Render("installed")
 			if !check.OK {
+				mark = errStyle.Render("✕")
 				state = errStyle.Render("missing")
-				if len(check.Install) > 0 {
-					extra = "  " + strings.Join(check.Install, " ")
+				if check.Name == "gh auth" {
+					state = warnStyle.Render("not signed in")
 				}
 			}
-			label := check.Name
+			need := dimStyle.Render("optional")
 			if check.Required {
-				label += "  required"
+				need = "required"
 			} else if check.Group == "agent" {
-				label += "  one agent required"
-			} else if check.Name != "gh auth" {
-				label += "  optional"
+				need = "agent"
+			} else if check.Name == "gh auth" {
+				need = dimStyle.Render("GitHub")
 			}
-			line = fmt.Sprintf("%-28s %s%s", label, state, dimStyle.Render(extra))
+			text = mark + "  " + pad(check.Name, 12) + pad(need, 12) + state
+			if !check.OK && len(check.Install) > 0 && i == m.checkCursor {
+				text += dimStyle.Render("   i installs: " + strings.Join(check.Install, " "))
+			}
 		}
 		c.hit("check", i)
-		if i == m.checkCursor {
-			line = selStyle.Render(stripANSI(line))
-		}
-		c.writeln(line)
+		c.writeln(row(text, i == m.checkCursor, width))
 	}
 }
 
 func (m Model) writeLogins(c *canvas) {
-	c.writeln("Sign in to the tools you have installed. You can skip any of these and do it later.")
+	c.writeln(titleStyle.Render("Sign in"))
+	c.writeln(dimStyle.Render("Choose a tool and press Enter to sign in. You can skip any of these."))
 	c.writeln("")
 	if len(m.logins) == 0 {
-		c.writeln("None of gh, Claude Code, or Grok Build are installed yet.")
+		c.writeln(dimStyle.Render("None of gh, Claude Code, or Grok are installed yet."))
 	}
-	rows := m.loginCount()
-	start, end := window(rows, m.loginCursor, bodyHeight(m.height))
-	for i := start; i < end; i++ {
-		var line string
+	width := m.bodyWidth()
+	for i := 0; i < m.loginCount(); i++ {
+		var text string
 		if i == len(m.logins) {
-			line = "Continue"
+			c.writeln("")
+			text = accentStyle.Render("Continue")
 		} else {
 			login := m.logins[i]
-			state := dimStyle.Render(login.Status.String())
+			var state string
 			switch login.Status {
 			case provider.AuthLoggedIn:
-				state = okStyle.Render(login.Status.String())
+				state = okStyle.Render("✓ signed in")
 			case provider.AuthLoggedOut:
-				state = warnStyle.Render(login.Status.String())
+				state = warnStyle.Render("● not signed in")
+			default:
+				state = dimStyle.Render("? unknown")
 			}
-			detail := ""
-			if login.Detail != "" {
-				detail = "  " + trim(login.Detail, 48)
-			}
-			line = fmt.Sprintf("%-16s %s%s", login.Name, state, dimStyle.Render(detail))
+			text = pad(login.Name, 16) + state
 		}
 		c.hit("login", i)
-		if i == m.loginCursor {
-			line = selStyle.Render(stripANSI(line))
-		}
-		c.writeln(line)
+		c.writeln(row(text, i == m.loginCursor, width))
 	}
-	c.writeln("")
-	c.writeln(dimStyle.Render("Enter on a tool runs its login. Enter on Continue moves on."))
-}
-
-func (m Model) writeSetupAgent(c *canvas) {
-	if m.setupSub == 0 {
-		c.writeln("Which agent should new sessions use by default?")
-		c.writeln("")
-		if m.svc == nil || len(m.svc.Providers.All()) == 0 {
-			c.writeln("No agents are available.")
-			return
-		}
-		for i, p := range m.svc.Providers.All() {
-			line := p.Name()
-			c.hit("provider", i)
-			if i == m.providerCursor {
-				line = selStyle.Render(line)
-			}
-			c.writeln(line)
-		}
-		return
-	}
-	c.writeln("Default model for " + m.providerID() + ".")
-	if m.modelNote != "" {
-		c.writeln(dimStyle.Render(m.modelNote))
-	}
-	c.writeln("")
-	m.writeModelList(c)
 }
 
 func (m Model) writePresets(c *canvas) {
-	c.writeln("How do you want to drive the app? You can change individual keys later with " + m.keys.HelpKey("settings") + ".")
+	c.writeln(titleStyle.Render("Choose your controls"))
+	c.writeln(dimStyle.Render("You can change any single key later in Settings."))
 	c.writeln("")
-	options := []struct{ name, detail string }{
-		{"Standard", "Arrow keys and vim keys. n new, s stop, x delete, q quit."},
-		{"Simple", "Arrow keys and Enter. Actions use ctrl shortcuts instead of single letters."},
+	options := []struct{ name, preset, detail string }{
+		{"Standard", "standard", "Arrow keys, plus single-letter shortcuts like n for new and q to quit."},
+		{"Simple", "simple", "Arrow keys and Enter. Shortcuts use ctrl, so stray letters do nothing."},
 	}
+	width := m.bodyWidth()
 	for i, option := range options {
-		line := option.name + "  " + dimStyle.Render(option.detail)
 		c.hit("preset", i)
-		if i == m.presetCursor {
-			line = selStyle.Render(option.name) + "  " + dimStyle.Render(option.detail)
-		}
-		c.writeln(line)
+		c.writeln(row(pad(option.name, 12)+dimStyle.Render(option.detail), i == m.presetCursor, width))
 	}
 	c.writeln("")
-	preset := "standard"
-	if m.presetCursor == 1 {
-		preset = "simple"
+	preview := NewKeyMap(options[m.presetCursor].preset)
+	var lines []string
+	for _, id := range []string{"up", "down", "open", "back", "new", "delete", "settings", "help", "quit"} {
+		lines = append(lines, m.help.Styles.FullKey.Render(pad(strings.Join(preview.Current(id), " "), 12))+" "+dimStyle.Render(preview.Desc(id)))
 	}
-	preview := NewKeyMap(preset)
-	c.writeln("Preview")
-	c.writeln(dimStyle.Render(fmt.Sprintf("  up %s   down %s   new %s   quit %s   help %s",
-		strings.Join(preview.Current("up"), ", "),
-		strings.Join(preview.Current("down"), ", "),
-		strings.Join(preview.Current("new"), ", "),
-		strings.Join(preview.Current("quit"), ", "),
-		strings.Join(preview.Current("help"), ", "))))
+	c.writeln(panelStyle.Width(min(50, width)).Render(titleStyle.Render("Preview") + "\n" + strings.Join(lines, "\n")))
 }
 
 func (m Model) writeSummary(c *canvas) {
-	c.writeln("Review your setup. Enter saves it and opens the dashboard.")
+	c.writeln(titleStyle.Render("Review"))
+	c.writeln(dimStyle.Render("Press Enter to save and open the dashboard. Esc goes back."))
 	c.writeln("")
 	repos := m.reposAbs
 	if repos == "" {
 		repos = m.settings.ReposDir
 	}
-	c.writeln("Repositories   " + displayPath(repos))
-	ready, missing := doctor.Ready(m.checks)
-	if len(m.checks) == 0 {
-		c.writeln("Tools          not checked")
-	} else if ready {
-		c.writeln("Tools          ready")
-	} else {
-		c.writeln("Tools          missing " + strings.Join(missing, ", "))
+	tools := "not checked"
+	if len(m.checks) > 0 {
+		if ok, missing := doctor.Ready(m.checks); ok {
+			tools = okStyle.Render("ready")
+		} else {
+			tools = warnStyle.Render("missing " + strings.Join(missing, ", "))
+		}
 	}
-	provider := m.settings.DefaultProvider
-	if provider == "" {
-		provider = "not set"
-	}
-	model := m.settings.DefaultModel
-	if model == "" {
-		model = "not set"
-	}
-	c.writeln("Default agent  " + provider + "  " + model)
 	preset := "Standard"
 	if m.presetCursor == 1 {
 		preset = "Simple"
 	}
-	c.writeln("Controls       " + preset)
-	c.writeln("")
-	c.writeln(dimStyle.Render("Settings (" + m.keys.HelpKey("settings") + " on the dashboard) changes any of this later."))
-}
-
-func stripANSI(s string) string {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		if s[i] != '\x1b' {
-			b.WriteByte(s[i])
-			continue
-		}
-		for i < len(s) && s[i] != 'm' {
-			i++
-		}
+	label := func(s string) string { return dimStyle.Render(pad(s, 16)) }
+	lines := []string{
+		label("Repositories") + displayPath(repos),
+		label("Tools") + tools,
+		label("Controls") + preset,
 	}
-	return b.String()
+	c.writeln(panelStyle.Width(min(70, m.bodyWidth())).Render(strings.Join(lines, "\n")))
+	c.writeln("")
+	c.writeln(dimStyle.Render("You'll pick an agent and model each time you start a session."))
 }

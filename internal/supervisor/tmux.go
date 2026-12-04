@@ -16,6 +16,9 @@ type Spec struct {
 	ScriptPath string
 	Script     string
 	LogPath    string
+	Title      string
+	Width      int
+	Height     int
 }
 
 type Supervisor interface {
@@ -23,6 +26,22 @@ type Supervisor interface {
 	Running(ctx context.Context, name string) (bool, error)
 	Stop(ctx context.Context, name string) error
 	Send(ctx context.Context, name, text string) error
+	Capture(ctx context.Context, name string) (string, error)
+	Resize(ctx context.Context, name string, width, height int) error
+}
+
+// Theme is the outer terminal's palette. Empty colors leave tmux defaults.
+type Theme struct {
+	Dark bool
+	FG   string
+	BG   string
+}
+
+func (t Theme) colorFGBG() string {
+	if t.Dark {
+		return "15;0"
+	}
+	return "0;15"
 }
 
 func Script(worktree, exitPath string, args []string) string {
@@ -38,28 +57,95 @@ func Script(worktree, exitPath string, args []string) string {
 		"exit \"$status\"\n"
 }
 
-func StartCommands(name, script, logPath string) [][]string {
-	return [][]string{
-		{"tmux", "new-session", "-d", "-s", name, "sh", script},
-		{"tmux", "pipe-pane", "-t", name, "-o", "cat >> " + shellquote.Single(logPath)},
+// StartCommands creates the session with the terminal's colors so attached
+// clients and the captured pane both look like the user's own terminal.
+func StartCommands(spec Spec, theme Theme) [][]string {
+	name := spec.Name
+	newSession := []string{"tmux", "new-session", "-d", "-s", name}
+	if spec.Width > 0 && spec.Height > 0 {
+		newSession = append(newSession, "-x", strconv.Itoa(spec.Width), "-y", strconv.Itoa(spec.Height))
 	}
+	newSession = append(newSession,
+		"-e", "COLORTERM=truecolor",
+		"-e", "COLORFGBG="+theme.colorFGBG(),
+	)
+	if program := os.Getenv("TERM_PROGRAM"); program != "" {
+		newSession = append(newSession, "-e", "TERM_PROGRAM="+program)
+	}
+	newSession = append(newSession, "sh", spec.ScriptPath)
+
+	title := spec.Title
+	if title == "" {
+		title = name
+	}
+	statusStyle := "bg=default,fg=default"
+	accent := "fg=default,bold"
+	dim := "fg=default,dim"
+	if theme.FG != "" {
+		statusStyle = "bg=default,fg=" + theme.FG
+	}
+	cmds := [][]string{
+		newSession,
+		{"tmux", "pipe-pane", "-t", name, "-o", "cat >> " + shellquote.Single(spec.LogPath)},
+		{"tmux", "set-option", "-t", name, "status-position", "bottom"},
+		{"tmux", "set-option", "-t", name, "status-style", statusStyle},
+		{"tmux", "set-option", "-t", name, "status-left", "#[" + accent + "] agentctl #[" + dim + "]· " + escapeStatus(title) + " "},
+		{"tmux", "set-option", "-t", name, "status-left-length", "80"},
+		{"tmux", "set-option", "-t", name, "status-right", "#[" + dim + "]ctrl+b d returns to agentctl "},
+		{"tmux", "set-option", "-t", name, "window-status-format", ""},
+		{"tmux", "set-option", "-t", name, "window-status-current-format", ""},
+		{"tmux", "set-option", "-t", name, "mouse", "on"},
+		{"tmux", "set-option", "-t", name, "message-style", statusStyle},
+	}
+	if style := theme.windowStyle(); style != "" {
+		cmds = append(cmds,
+			[]string{"tmux", "set-option", "-t", name, "window-style", style},
+			[]string{"tmux", "set-option", "-t", name, "window-active-style", style},
+		)
+	}
+	return cmds
 }
 
-type Tmux struct{}
+func (t Theme) windowStyle() string {
+	var parts []string
+	if t.FG != "" {
+		parts = append(parts, "fg="+t.FG)
+	}
+	if t.BG != "" {
+		parts = append(parts, "bg="+t.BG)
+	}
+	return strings.Join(parts, ",")
+}
 
-func (Tmux) Start(ctx context.Context, spec Spec) error {
+func escapeStatus(s string) string {
+	return strings.ReplaceAll(s, "#", "##")
+}
+
+type Tmux struct {
+	Theme Theme
+}
+
+func (t Tmux) Start(ctx context.Context, spec Spec) error {
 	if _, err := exec.LookPath("tmux"); err != nil {
 		return fmt.Errorf("tmux is not installed; brew install tmux")
 	}
 	if err := os.WriteFile(spec.ScriptPath, []byte(spec.Script), 0o755); err != nil {
 		return err
 	}
-	for _, args := range StartCommands(spec.Name, spec.ScriptPath, spec.LogPath) {
-		if err := run(ctx, args...); err != nil {
-			return err
+	return run(ctx, chain(StartCommands(spec, t.Theme))...)
+}
+
+// chain joins tmux commands into one invocation so the options apply
+// together with session creation.
+func chain(cmds [][]string) []string {
+	out := []string{"tmux"}
+	for i, cmd := range cmds {
+		if i > 0 {
+			out = append(out, ";")
 		}
+		out = append(out, cmd[1:]...)
 	}
-	return nil
+	return out
 }
 
 func (Tmux) Running(ctx context.Context, name string) (bool, error) {
@@ -85,6 +171,28 @@ func (Tmux) Send(ctx context.Context, name, text string) error {
 		return err
 	}
 	return run(ctx, "tmux", "send-keys", "-t", name, "Enter")
+}
+
+// Capture returns the visible pane with its colors, as the agent drew it.
+func (Tmux) Capture(ctx context.Context, name string) (string, error) {
+	cmd := exec.CommandContext(ctx, "tmux", "capture-pane", "-p", "-e", "-t", name)
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimRight(string(out), "\n"), nil
+}
+
+func (Tmux) Resize(ctx context.Context, name string, width, height int) error {
+	if width < 20 || height < 5 {
+		return nil
+	}
+	return run(ctx, "tmux", "resize-window", "-t", name, "-x", strconv.Itoa(width), "-y", strconv.Itoa(height))
+}
+
+// AttachCommand opens the session full screen in the current terminal.
+func AttachCommand(name string) *exec.Cmd {
+	return exec.Command("tmux", "attach-session", "-t", name)
 }
 
 func ReadExit(path string) (int, bool, error) {

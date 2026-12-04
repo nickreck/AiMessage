@@ -36,6 +36,8 @@ type CreateRequest struct {
 	Provider    string
 	Model       string
 	Name        string
+	Width       int
+	Height      int
 }
 
 type PRRequest struct {
@@ -50,6 +52,8 @@ type View struct {
 	PR      *store.PullRequest
 	Spend   usage.Totals
 	Log     string
+	// Screen is the agent's visible terminal while it runs. Log is the fallback.
+	Screen string
 }
 
 type Service struct {
@@ -139,7 +143,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (store.Session,
 	if err := s.Store.InsertSession(sess); err != nil {
 		return store.Session{}, err
 	}
-	if err := s.launch(ctx, p, sess); err != nil {
+	if err := s.launch(ctx, p, sess, req.Width, req.Height); err != nil {
 		sess.Status = store.StatusFailed
 		sess.Activity = err.Error()
 		sess.UpdatedAt = s.now()
@@ -149,7 +153,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (store.Session,
 	return s.Store.Session(sessionID)
 }
 
-func (s *Service) launch(ctx context.Context, p provider.Provider, sess store.Session) error {
+func (s *Service) launch(ctx context.Context, p provider.Provider, sess store.Session, width, height int) error {
 	cmd, err := p.Command(sess.Model, sess.WorktreePath, sess.ProviderSession, sess.Name)
 	if err != nil {
 		return err
@@ -158,7 +162,7 @@ func (s *Service) launch(ctx context.Context, p provider.Provider, sess store.Se
 	err = s.Supervisor.Start(ctx, supervisor.Spec{
 		Name: sess.TmuxName, ScriptPath: scriptPath,
 		Script:  supervisor.Script(sess.WorktreePath, sess.ExitPath, cmd.Args),
-		LogPath: sess.LogPath,
+		LogPath: sess.LogPath, Title: sess.Name, Width: width, Height: height,
 	})
 	if err != nil {
 		return err
@@ -185,7 +189,39 @@ func (s *Service) Start(ctx context.Context, sessionID string) error {
 	if !ok {
 		return fmt.Errorf("unknown provider %q", sess.Provider)
 	}
-	return s.launch(ctx, p, sess)
+	return s.launch(ctx, p, sess, 0, 0)
+}
+
+// Screen captures the agent's terminal when its tmux session is running.
+func (s *Service) Screen(ctx context.Context, sessionID string, width, height int) (string, error) {
+	sess, err := s.Store.Session(sessionID)
+	if err != nil {
+		return "", err
+	}
+	running, err := s.Supervisor.Running(ctx, sess.TmuxName)
+	if err != nil || !running {
+		return "", err
+	}
+	if width > 0 && height > 0 {
+		_ = s.Supervisor.Resize(ctx, sess.TmuxName, width, height)
+	}
+	return s.Supervisor.Capture(ctx, sess.TmuxName)
+}
+
+// TmuxName returns the tmux session that runs the agent, if it is running.
+func (s *Service) TmuxName(ctx context.Context, sessionID string) (string, error) {
+	sess, err := s.Store.Session(sessionID)
+	if err != nil {
+		return "", err
+	}
+	running, err := s.Supervisor.Running(ctx, sess.TmuxName)
+	if err != nil {
+		return "", err
+	}
+	if !running {
+		return "", fmt.Errorf("%s is not running", sess.Name)
+	}
+	return sess.TmuxName, nil
 }
 
 func (s *Service) List(includeArchived bool) ([]View, error) {

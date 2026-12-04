@@ -58,9 +58,24 @@ func TestToolsContinueBlockedUntilReady(t *testing.T) {
 	}
 }
 
+func TestWizardHasNoAgentStep(t *testing.T) {
+	for _, title := range setupTitles {
+		if strings.Contains(strings.ToLower(title), "agent") {
+			t.Fatalf("setup still has an agent step: %v", setupTitles)
+		}
+	}
+	m := newTestModel(t)
+	m.setupStep = stepLogins
+	m.loginCursor = len(m.logins)
+	next, _ := m.Update(enterKey())
+	if got := next.(Model); got.setupStep != stepControls {
+		t.Fatalf("step %d", got.setupStep)
+	}
+}
+
 func TestWizardSummarySaves(t *testing.T) {
 	m := newTestModel(t)
-	m.setupStep = 6
+	m.setupStep = stepReview
 	m.settings.DefaultProvider = "claude"
 	m.settings.DefaultModel = "opus"
 	m.reposAbs = m.paths.Root

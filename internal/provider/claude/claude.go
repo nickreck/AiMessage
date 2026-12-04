@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -34,11 +35,46 @@ func (p Provider) bin() string {
 	return "claude"
 }
 
-func (p Provider) Discover(context.Context) (provider.Discovery, error) {
-	return provider.Discovery{
-		Manual: true,
-		Note:   "Claude Code 2.1.332 has no model-list command. Enter an alias or a full model id, the same value accepted by claude --model.",
-	}, nil
+var fallbackAliases = []string{"opus", "sonnet", "haiku"}
+
+// Discover lists the model aliases documented by claude --help. Claude Code has
+// no model-list command, so a full model id can still be typed by hand.
+func (p Provider) Discover(ctx context.Context) (provider.Discovery, error) {
+	if p.Runner == nil {
+		if _, err := exec.LookPath(p.bin()); err != nil {
+			return provider.Discovery{Missing: true, Note: "not installed"}, nil
+		}
+	}
+	out, _ := p.run(ctx, p.bin(), "--help")
+	models := helpAliases(string(out))
+	if len(models) == 0 {
+		models = append([]string(nil), fallbackAliases...)
+	}
+	return provider.Discovery{Models: models, Manual: true}, nil
+}
+
+var quotedAlias = regexp.MustCompile(`'([a-z][a-z0-9.\-]*)'`)
+
+func helpAliases(help string) []string {
+	i := strings.Index(help, "--model <model>")
+	if i < 0 {
+		return nil
+	}
+	block := help[i:]
+	if end := strings.Index(block[len("--model <model>"):], "\n  -"); end >= 0 {
+		block = block[:end+len("--model <model>")]
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, match := range quotedAlias.FindAllStringSubmatch(block, -1) {
+		alias := match[1]
+		if seen[alias] {
+			continue
+		}
+		seen[alias] = true
+		out = append(out, alias)
+	}
+	return out
 }
 
 func (p Provider) Command(model, worktree, providerSession, name string) (provider.Command, error) {

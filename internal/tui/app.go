@@ -10,10 +10,9 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/nickreck/agentctl/internal/config"
 	"github.com/nickreck/agentctl/internal/doctor"
-	"github.com/nickreck/agentctl/internal/gitx"
 	"github.com/nickreck/agentctl/internal/money"
 	"github.com/nickreck/agentctl/internal/session"
 	"github.com/nickreck/agentctl/internal/usage"
@@ -30,11 +29,19 @@ const (
 	screenSettings
 )
 
+// Rows above the body: header, rule, blank. Rows below: status, footer.
+const (
+	topRows    = 3
+	bottomRows = 2
+	indent     = 2
+)
+
 type dialog struct {
 	prompt  string
 	yesText string
 	noText  string
 	yes     func() tea.Cmd
+	no      func() tea.Cmd
 }
 
 type hit struct {
@@ -43,30 +50,30 @@ type hit struct {
 	index   int
 }
 
+// canvas collects body lines and records clickable rows in screen coordinates.
 type canvas struct {
-	b    strings.Builder
-	y    int
-	hits *[]hit
+	lines []string
+	hits  *[]hit
 }
 
 func (c *canvas) writeln(s string) {
-	c.b.WriteString(s)
-	c.b.WriteByte('\n')
-	c.y++
+	c.lines = append(c.lines, strings.Split(s, "\n")...)
 }
+
+func (c *canvas) row() int { return topRows + len(c.lines) }
 
 func (c *canvas) hit(action string, index int) {
-	if c.hits == nil {
-		return
+	if c.hits != nil {
+		*c.hits = append(*c.hits, hit{y: c.row(), action: action, index: index})
 	}
-	*c.hits = append(*c.hits, hit{y: c.y, action: action, index: index})
 }
 
-func (c *canvas) hitSpan(x, w int, action string, index int) {
-	if c.hits == nil {
-		return
+func (c *canvas) hitLines(action string, index, n int) {
+	for i := 0; i < n; i++ {
+		if c.hits != nil {
+			*c.hits = append(*c.hits, hit{y: c.row() + i, action: action, index: index})
+		}
 	}
-	*c.hits = append(*c.hits, hit{x: x, y: c.y, w: w, action: action, index: index})
 }
 
 type Model struct {
@@ -90,34 +97,19 @@ type Model struct {
 	confirm       *dialog
 	showArchived  bool
 
-	step           int
-	repo           textinput.Model
-	repos          []gitx.Repository
-	repoFilter     string
-	repoCursor     int
-	otherPath      bool
-	branches       []gitx.Branch
-	branchCursor   int
-	branchName     string
-	choiceCursor   int
-	useExisting    bool
-	providerCursor int
-	models         []string
-	modelCursor    int
-	manualModel    bool
-	modelNote      string
-	model          textinput.Model
-	name           textinput.Model
+	form form
+
+	repo  textinput.Model
+	model textinput.Model
+	name  textinput.Model
 
 	current   session.View
 	gitStatus string
 	input     textinput.Model
 	vp        viewport.Model
 	prMode    string
-	prTitle   string
 
 	setupStep    int
-	setupSub     int
 	repoSeq      int
 	repoHint     string
 	repoOK       bool
@@ -146,27 +138,15 @@ type openedMsg struct {
 	gitStatus string
 	err       error
 }
-type branchesMsg struct {
-	branches []gitx.Branch
-	err      error
-}
-type modelsMsg struct {
-	models []string
-	manual bool
-	note   string
-	err    error
-}
 type createdMsg struct {
-	view session.View
-	err  error
+	view     session.View
+	provider string
+	model    string
+	err      error
 }
 type actionMsg struct{ err error }
 type toolMsg struct{ err error }
 type tickMsg struct{}
-type reposMsg struct {
-	repos []gitx.Repository
-	err   error
-}
 type repoCheckMsg struct {
 	seq   int
 	path  string
@@ -174,27 +154,30 @@ type repoCheckMsg struct {
 	err   error
 }
 
+func newInput(prompt string, limit int) textinput.Model {
+	in := textinput.New()
+	in.Prompt = prompt
+	in.CharLimit = limit
+	in.PromptStyle = accentStyle
+	in.PlaceholderStyle = faintStyle
+	return in
+}
+
 func New(svc *session.Service, paths config.Paths, settings config.Settings, forceSetup bool) Model {
-	repo := textinput.New()
-	repo.Prompt = "Repository path: "
-	repo.CharLimit = 500
-	model := textinput.New()
-	model.Prompt = "Model: "
-	model.CharLimit = 200
-	name := textinput.New()
-	name.Prompt = "Session name: "
-	name.CharLimit = 80
-	input := textinput.New()
-	input.Prompt = "> "
-	input.CharLimit = 4000
-	settingsInput := textinput.New()
-	settingsInput.CharLimit = 500
+	repo := newInput("", 500)
+	model := newInput("", 200)
+	model.Placeholder = "model id"
+	name := newInput("", 80)
+	name.Placeholder = "e.g. fix login bug"
+	input := newInput("› ", 4000)
+	input.Placeholder = "Message the agent, then press Enter"
+	settingsInput := newInput("", 500)
 	if settings.ReposDir != "" {
-		repo.SetValue(settings.ReposDir)
-		settingsInput.SetValue(settings.ReposDir)
+		repo.SetValue(displayPath(settings.ReposDir))
+		settingsInput.SetValue(displayPath(settings.ReposDir))
 	} else if guess := config.GuessReposDir(); guess != "" {
-		repo.SetValue(guess)
-		settingsInput.SetValue(guess)
+		repo.SetValue(displayPath(guess))
+		settingsInput.SetValue(displayPath(guess))
 	}
 	keys := NewKeyMap(settings.Preset)
 	keys.ApplyOverrides(settings.Keys)
@@ -203,7 +186,7 @@ func New(svc *session.Service, paths config.Paths, settings config.Settings, for
 		scr = screenSetup
 	}
 	m := Model{
-		svc: svc, paths: paths, settings: settings, keys: keys, help: help.New(),
+		svc: svc, paths: paths, settings: settings, keys: keys, help: newHelp(),
 		screen: scr, hits: &[]hit{},
 		repo: repo, model: model, name: name, input: input, settingsInput: settingsInput,
 		vp: viewport.New(80, 20),
@@ -245,13 +228,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 		m.help.Width = msg.Width
-		m.vp.Width = msg.Width
-		m.vp.Height = max(1, msg.Height-12)
+		m.sizeViewport()
 		return m, nil
 	case tea.MouseMsg:
 		return m.updateMouse(msg)
 	case tickMsg:
-		if m.screen == screenSession && m.current.Session.ID != "" && m.prMode == "" && m.confirm == nil && !m.helpOpen {
+		if m.screen == screenSession && m.current.Session.ID != "" && m.confirm == nil && !m.helpOpen {
 			return m, tea.Batch(m.openCmd(m.current.Session.ID), tick())
 		}
 		if m.screen == screenDash && !m.helpOpen && m.confirm == nil {
@@ -276,20 +258,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.current = msg.view
 		m.gitStatus = msg.gitStatus
-		m.vp.SetContent(msg.view.Log)
-		m.vp.GotoBottom()
+		m.setScreenContent()
 		return m, nil
-	case branchesMsg:
-		if msg.err != nil {
-			m.err = msg.err.Error()
-			return m, nil
-		}
-		m.branches = msg.branches
-		m.branchCursor = 0
-		m.step = 1
-		return m, nil
-	case modelsMsg:
-		return m.onModels(msg)
+	case reposMsg, branchesMsg, catalogMsg:
+		return m.updateFormData(msg)
 	case createdMsg:
 		return m.onCreated(msg)
 	case actionMsg:
@@ -305,13 +277,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.current.Session.ID != "" {
 			return m, m.openCmd(m.current.Session.ID)
 		}
-		return m, nil
-	case reposMsg:
-		if msg.err != nil {
-			m.err = msg.err.Error()
-		}
-		m.repos = msg.repos
-		m.repoCursor = 0
 		return m, nil
 	case repoCheckMsg:
 		return m.onRepoCheck(msg)
@@ -336,9 +301,6 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.screen == screenSetup && m.setupStep == 3 {
 			return m, m.loadLogins()
-		}
-		if m.screen == screenSettings {
-			return m, m.reloadSettings()
 		}
 		return m, nil
 	case reloadedMsg:
@@ -406,13 +368,13 @@ func (m Model) helpKey(msg tea.KeyMsg) bool {
 func (m Model) textFocused() bool {
 	switch m.screen {
 	case screenCreate:
-		return (m.step == 0 && m.otherPath) || (m.step == 4 && m.manualModel) || m.step == 5
+		return m.form.typing()
 	case screenSession:
 		return true
 	case screenSetup:
 		return m.setupStep == 1
 	case screenSettings:
-		return m.settingsMode == "repos" || (m.settingsMode == "model" && m.manualModel)
+		return m.settingsMode == "repos"
 	default:
 		return false
 	}
@@ -450,17 +412,23 @@ func (m *Model) push(s screen) {
 	m.screen = s
 	m.helpOpen = false
 	m.confirm = nil
+	m.notice = ""
 }
 
 func (m *Model) pop() {
 	m.helpOpen = false
 	m.confirm = nil
+	m.notice = ""
 	if len(m.stack) == 0 {
 		m.screen = screenDash
 		return
 	}
 	m.screen = m.stack[len(m.stack)-1]
 	m.stack = m.stack[:len(m.stack)-1]
+}
+
+func (m Model) bodyWidth() int {
+	return max(20, m.width-indent*2)
 }
 
 func (m Model) View() string {
@@ -473,65 +441,111 @@ func (m Model) View() string {
 	c := &canvas{hits: m.hits}
 	if m.helpOpen {
 		m.writeHelp(c)
-		return c.b.String()
+	} else {
+		switch m.screen {
+		case screenCreate:
+			m.writeCreate(c)
+		case screenSession:
+			m.writeSession(c)
+		case screenCosts:
+			m.writeCosts(c)
+		case screenSetup:
+			m.writeSetup(c)
+		case screenSettings:
+			m.writeSettings(c)
+		default:
+			m.writeDash(c)
+		}
 	}
-	c.writeln(m.breadcrumb())
-	switch m.screen {
-	case screenCreate:
-		m.writeCreate(c)
-	case screenSession:
-		m.writeSession(c)
-	case screenCosts:
-		m.writeCosts(c)
-	case screenSetup:
-		m.writeSetup(c)
-	case screenSettings:
-		m.writeSettings(c)
-	default:
-		m.writeDash(c)
+	bodyH := bodyHeight(m.height)
+	lines := make([]string, 0, m.height)
+	lines = append(lines, m.header(), rule(m.width), "")
+	inner := m.width - indent
+	for i := 0; i < bodyH; i++ {
+		line := ""
+		if i < len(c.lines) {
+			line = c.lines[i]
+		}
+		lines = append(lines, strings.Repeat(" ", indent)+fit(line, inner))
 	}
-	switch {
-	case m.confirm != nil:
-		m.writeConfirm(c)
-	case m.err != "":
-		c.writeln(errStyle.Render(m.err))
-	case m.notice != "":
-		c.writeln(dimStyle.Render(m.notice))
-	default:
-		c.writeln("")
-	}
-	c.writeln(m.footer())
-	return c.b.String()
+	lines = append(lines, m.statusLine(), " "+fit(m.footer(), m.width-1))
+	return strings.Join(lines, "\n")
 }
 
-func (m Model) breadcrumb() string {
-	parts := []string{"agentctl"}
+func (m Model) header() string {
+	left := " " + brandStyle.Render("agentctl")
+	for _, crumb := range m.crumbs() {
+		left += faintStyle.Render("  ›  ") + crumb
+	}
+	right := ""
+	if m.screen == screenDash && !m.helpOpen {
+		right = dimStyle.Render(time.Now().Format("January 2006")+"  ") + shortSpend(m.month.Totals) + " "
+	}
+	gap := m.width - ansi.StringWidth(left) - ansi.StringWidth(right)
+	if gap < 1 {
+		return fit(left, m.width)
+	}
+	return left + strings.Repeat(" ", gap) + right
+}
+
+func (m Model) crumbs() []string {
+	if m.helpOpen {
+		return []string{titleStyle.Render("Help")}
+	}
 	switch m.screen {
 	case screenDash:
-		parts = append(parts, "Dashboard")
+		return []string{titleStyle.Render("Sessions")}
 	case screenCreate:
-		parts = append(parts, "New session", fmt.Sprintf("Step %d of 6: %s", m.step+1, createStepTitle(m.step)))
+		return []string{titleStyle.Render("New session")}
 	case screenSession:
 		name := m.current.Session.Name
 		if name == "" {
 			name = "Session"
 		}
-		parts = append(parts, name)
+		return []string{dimStyle.Render("Sessions"), titleStyle.Render(name)}
 	case screenCosts:
-		parts = append(parts, "Costs")
+		return []string{titleStyle.Render("Costs")}
 	case screenSetup:
-		title := "Setup"
-		if m.setupStep >= 0 && m.setupStep < len(setupTitles) {
-			title = fmt.Sprintf("Step %d of %d: %s", m.setupStep+1, len(setupTitles), setupTitles[m.setupStep])
-		}
-		parts = append(parts, "Setup", title)
+		return []string{titleStyle.Render("Setup")}
 	case screenSettings:
-		parts = append(parts, "Settings")
+		out := []string{titleStyle.Render("Settings")}
 		if label := settingsModeLabel(m.settingsMode); label != "" {
-			parts = append(parts, label)
+			out = []string{dimStyle.Render("Settings"), titleStyle.Render(label)}
 		}
+		return out
 	}
-	return titleStyle.Render(strings.Join(parts, "  >  "))
+	return nil
+}
+
+func (m Model) statusLine() string {
+	y := topRows + bodyHeight(m.height)
+	switch {
+	case m.confirm != nil:
+		yes := m.confirm.yesText
+		if yes == "" {
+			yes = "Yes"
+		}
+		no := m.confirm.noText
+		if no == "" {
+			no = "No"
+		}
+		prompt := " " + warnStyle.Render("●") + " " + m.confirm.prompt + "   "
+		yesBtn := accentStyle.Bold(true).Render("y") + " " + yes
+		noBtn := accentStyle.Bold(true).Render("n") + " " + no
+		x := ansi.StringWidth(prompt)
+		if m.hits != nil {
+			*m.hits = append(*m.hits,
+				hit{x: x, y: y, w: ansi.StringWidth(yesBtn), action: "confirm-yes"},
+				hit{x: x + ansi.StringWidth(yesBtn) + 4, y: y, w: ansi.StringWidth(noBtn), action: "confirm-no"},
+			)
+		}
+		return fit(prompt+yesBtn+"    "+noBtn, m.width)
+	case m.err != "":
+		return fit(" "+errStyle.Render("✕ "+m.err), m.width)
+	case m.notice != "":
+		return fit(" "+dimStyle.Render(m.notice), m.width)
+	}
+	return ""
 }
 
 func (m Model) footer() string {
@@ -542,44 +556,40 @@ func (m Model) footer() string {
 			rest = append(rest, id)
 		}
 	}
-	width := m.width
+	width := m.width - 1
 	helpText := ""
-	if bind := m.keys.Bindings("help"); len(bind) > 0 {
-		helpText = "  " + bind[0].Help().Key + " " + bind[0].Help().Desc
-		width -= lipgloss.Width(helpText)
+	if bind := m.keys.Bindings("help"); len(bind) > 0 && m.confirm == nil {
+		helpText = "   " + m.help.Styles.ShortKey.Render(bind[0].Help().Key) + " " + m.help.Styles.ShortDesc.Render(bind[0].Help().Desc)
+		width -= ansi.StringWidth(helpText)
 	}
-	if width < 10 {
-		width = 10
-	}
-	m.help.Width = width
+	m.help.Width = max(10, width)
 	return m.help.ShortHelpView(m.keys.Bindings(rest...)) + helpText
 }
 
 func (m Model) footerIDs() []string {
+	if m.helpOpen {
+		return []string{"back"}
+	}
 	if m.confirm != nil {
 		return []string{"yes", "no"}
 	}
 	switch m.screen {
 	case screenDash:
-		return []string{"new", "open", "stop", "archive", "delete", "costs", "archived", "refresh", "settings", "help", "quit"}
+		if len(m.views) == 0 {
+			return []string{"new", "settings", "help", "quit"}
+		}
+		return []string{"new", "open", "stop", "delete", "costs", "settings", "help", "quit"}
 	case screenCreate:
 		return []string{"open", "back", "help"}
 	case screenSession:
-		if m.prMode == "push" {
-			return []string{"yes", "no", "back"}
-		}
-		return []string{"send", "lazygit", "editor", "pull_request", "refresh_pr", "back", "help"}
+		return []string{"send", "attach", "lazygit", "editor", "pull_request", "back", "help"}
 	case screenCosts:
 		return []string{"back", "help"}
 	case screenSetup:
-		switch m.setupStep {
-		case 2:
+		if m.setupStep == 2 {
 			return []string{"open", "install", "install_all", "skip", "back", "help"}
-		case 3:
-			return []string{"open", "back", "help"}
-		default:
-			return []string{"open", "back", "help"}
 		}
+		return []string{"open", "back", "help"}
 	case screenSettings:
 		if m.settingsMode == "keys" {
 			return []string{"open", "refresh", "back", "help"}
@@ -619,33 +629,30 @@ func (m Model) updateConfirm(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, fn()
 		}
 	case "no":
+		fn := m.confirm.no
 		m.confirm = nil
 		m.notice = ""
+		if fn != nil && msg.String() != "esc" {
+			return m, fn()
+		}
 	}
 	return m, nil
-}
-
-func (m Model) writeConfirm(c *canvas) {
-	yes := "[y] " + m.confirm.yesText
-	no := "[n] " + m.confirm.noText
-	if m.confirm.yesText == "" {
-		yes = "[y] Yes"
-	}
-	if m.confirm.noText == "" {
-		no = "[n] No"
-	}
-	prompt := m.confirm.prompt + "  "
-	c.hitSpan(len(prompt), len(yes), "confirm-yes", 0)
-	c.hitSpan(len(prompt)+len(yes)+2, len(no), "confirm-no", 0)
-	c.writeln(warnStyle.Render(prompt + yes + "  " + no))
 }
 
 func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	switch msg.Button {
 	case tea.MouseButtonWheelUp:
+		if m.screen == screenSession {
+			m.vp.ScrollUp(3)
+			return m, nil
+		}
 		m.moveCursor(-1)
 		return m, nil
 	case tea.MouseButtonWheelDown:
+		if m.screen == screenSession {
+			m.vp.ScrollDown(3)
+			return m, nil
+		}
 		m.moveCursor(1)
 		return m, nil
 	}
@@ -676,6 +683,7 @@ func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) activate(action string, index int) (tea.Model, tea.Cmd) {
+	enter := tea.KeyMsg{Type: tea.KeyEnter}
 	switch action {
 	case "confirm-yes":
 		if m.confirm == nil {
@@ -687,40 +695,38 @@ func (m Model) activate(action string, index int) (tea.Model, tea.Cmd) {
 			return m, fn()
 		}
 	case "confirm-no":
+		if m.confirm == nil {
+			return m, nil
+		}
+		fn := m.confirm.no
 		m.confirm = nil
+		if fn != nil {
+			return m, fn()
+		}
 	case "dash":
 		if index >= 0 && index < len(m.views) {
+			if m.cursor == index {
+				return m.openSelected()
+			}
 			m.cursor = index
-			return m.openSelected()
 		}
-	case "repo":
-		m.repoCursor = index
-		return m.Update(tea.KeyMsg{Type: tea.KeyEnter})
-	case "branch", "choice", "provider", "model", "preset":
-		switch action {
-		case "branch":
-			m.branchCursor = index
-		case "choice":
-			m.choiceCursor = index
-		case "provider":
-			m.providerCursor = index
-		case "model":
-			m.modelCursor = index
-		case "preset":
-			m.presetCursor = index
-		}
-		return m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	case "field":
+		return m.clickField(index)
+	case "option":
+		return m.clickOption(index)
 	case "check":
 		m.checkCursor = index
 		if index >= len(m.checks) {
-			return m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+			return m.Update(enter)
 		}
 	case "login":
 		m.loginCursor = index
-		return m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		return m.Update(enter)
+	case "preset":
+		m.presetCursor = index
 	case "setting":
 		m.settingsCursor = index
-		return m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+		return m.Update(enter)
 	case "key":
 		m.keyCursor = index
 	}
@@ -732,23 +738,10 @@ func (m *Model) moveCursor(delta int) {
 	case screenDash:
 		m.cursor = clamp(m.cursor+delta, 0, len(m.views)-1)
 	case screenCreate:
-		switch m.step {
-		case 0:
-			if !m.otherPath {
-				m.repoCursor = clamp(m.repoCursor+delta, 0, len(m.filteredRepos()))
-			}
-		case 1:
-			m.branchCursor = clamp(m.branchCursor+delta, 0, len(m.branches)-1)
-		case 2:
-			m.choiceCursor = clamp(m.choiceCursor+delta, 0, 1)
-		case 3:
-			if m.svc != nil {
-				m.providerCursor = clamp(m.providerCursor+delta, 0, len(m.svc.Providers.All())-1)
-			}
-		case 4:
-			if !m.manualModel {
-				m.modelCursor = clamp(m.modelCursor+delta, 0, len(m.models)-1)
-			}
+		if dd := m.form.openDropdown(); dd != nil {
+			dd.move(delta)
+		} else {
+			m.form.moveFocus(delta)
 		}
 	case screenSetup:
 		switch m.setupStep {
@@ -757,21 +750,11 @@ func (m *Model) moveCursor(delta int) {
 		case 3:
 			m.loginCursor = clamp(m.loginCursor+delta, 0, m.loginCount()-1)
 		case 4:
-			if m.setupSub == 0 && m.svc != nil {
-				m.providerCursor = clamp(m.providerCursor+delta, 0, len(m.svc.Providers.All())-1)
-			} else if !m.manualModel {
-				m.modelCursor = clamp(m.modelCursor+delta, 0, len(m.models)-1)
-			}
-		case 5:
 			m.presetCursor = clamp(m.presetCursor+delta, 0, 1)
 		}
 	case screenSettings:
 		if m.settingsMode == "keys" {
 			m.keyCursor = clamp(m.keyCursor+delta, 0, len(m.keys.IDs())-1)
-		} else if m.settingsMode == "provider" && m.svc != nil {
-			m.providerCursor = clamp(m.providerCursor+delta, 0, len(m.svc.Providers.All())-1)
-		} else if m.settingsMode == "model" && !m.manualModel {
-			m.modelCursor = clamp(m.modelCursor+delta, 0, len(m.models)-1)
 		} else if m.settingsMode == "" {
 			m.settingsCursor = clamp(m.settingsCursor+delta, 0, len(settingItems)-1)
 		}
@@ -787,16 +770,23 @@ func (m Model) openSelected() (tea.Model, tea.Cmd) {
 	m.prMode = ""
 	m.input.Focus()
 	m.current = sess
+	m.sizeViewport()
+	m.setScreenContent()
 	return m, tea.Batch(textinput.Blink, m.openCmd(sess.Session.ID))
 }
 
 func (m Model) openCmd(id string) tea.Cmd {
+	w, h := m.vp.Width, m.vp.Height
 	return func() tea.Msg {
-		view, err := m.svc.Open(context.Background(), id)
+		ctx := context.Background()
+		view, err := m.svc.Open(ctx, id)
 		if err != nil {
 			return openedMsg{err: err}
 		}
-		status, err := m.svc.GitStatus(context.Background(), id)
+		if screen, err := m.svc.Screen(ctx, id, w, h); err == nil {
+			view.Screen = screen
+		}
+		status, err := m.svc.GitStatus(ctx, id)
 		return openedMsg{view: view, gitStatus: status, err: err}
 	}
 }
@@ -812,27 +802,13 @@ func (m Model) selected() (session.View, bool) {
 	return m.views[m.cursor], true
 }
 
-func (m *Model) selectDefaultProvider() {
-	if m.svc == nil || m.settings.DefaultProvider == "" {
-		return
-	}
-	for i, p := range m.svc.Providers.All() {
-		if p.ID() == m.settings.DefaultProvider {
-			m.providerCursor = i
-			return
+func (m Model) providerName(id string) string {
+	if m.svc != nil {
+		if p, ok := m.svc.Providers.Get(id); ok {
+			return p.Name()
 		}
 	}
-}
-
-func (m Model) providerID() string {
-	if m.svc == nil {
-		return m.settings.DefaultProvider
-	}
-	all := m.svc.Providers.All()
-	if m.providerCursor < 0 || m.providerCursor >= len(all) {
-		return ""
-	}
-	return all[m.providerCursor].ID()
+	return id
 }
 
 func spendLine(t usage.Totals) string {
@@ -841,21 +817,45 @@ func spendLine(t usage.Totals) string {
 	}
 	text := t.Cost().String()
 	if t.Input != nil || t.Output != nil {
-		text += fmt.Sprintf("  in %s out %s", money.FormatTokens(t.Input), money.FormatTokens(t.Output))
+		text += fmt.Sprintf("  ·  %s in  ·  %s out", money.FormatTokens(t.Input), money.FormatTokens(t.Output))
 	}
 	return text
 }
 
-func trim(s string, n int) string {
-	if n < 2 || len([]rune(s)) <= n {
-		return s
+// shortSpend is a compact cost for tables: "~" marks estimates and "+" marks
+// a total that is missing some usage. Unknown spend is a dash, never $0.
+func shortSpend(t usage.Totals) string {
+	if t.Empty || (t.ActualMicros == nil && t.EstimatedMicros == nil) {
+		return dimStyle.Render("—")
 	}
-	runes := []rune(s)
-	return string(runes[:n-1]) + "…"
+	var micros int64
+	estimated := false
+	if t.ActualMicros != nil {
+		micros += *t.ActualMicros
+	}
+	if t.EstimatedMicros != nil {
+		micros += *t.EstimatedMicros
+		estimated = true
+	}
+	text := fmt.Sprintf("$%.2f", float64(micros)/float64(money.MicrosPerDollar))
+	if estimated {
+		text = "~" + text
+	}
+	if t.CostIncomplete {
+		text += "+"
+	}
+	return text
 }
 
 func max(a, b int) int {
 	if a > b {
+		return a
+	}
+	return b
+}
+
+func min(a, b int) int {
+	if a < b {
 		return a
 	}
 	return b
@@ -897,9 +897,5 @@ func window(n, cursor, height int) (start, end int) {
 }
 
 func bodyHeight(height int) int {
-	h := height - 10
-	if h < 3 {
-		return 3
-	}
-	return h
+	return max(3, height-topRows-bottomRows)
 }

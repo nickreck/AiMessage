@@ -8,7 +8,7 @@ Checked on 3 December 2026 with the Homebrew packages installed on this Mac.
 - Cask: `claude-code`
 - Sign-in: `claude auth status --json` reports `loggedIn`. Setup runs `claude auth login` when it is false.
 - Model selection: `claude --model <alias-or-id> --name <session> --session-id <uuid>`
-- Discovery: this version has no model-list command. agentctl asks for a model id. Use the same value `claude --model` accepts.
+- Discovery: this version has no model-list command. agentctl reads the quoted aliases from the `--model` entry in `claude --help` (currently `fable`, `opus`, `sonnet`). If none are found, it falls back to `opus`, `sonnet`, and `haiku`. "Other Claude model…" takes any full model id.
 - Long-running session: the interactive CLI is launched in a tmux session whose working directory is the session worktree.
 - Usage: assistant records in `~/.claude/projects/<encoded-worktree>/*.jsonl` include per-message `usage`. Those token counts are stored as deltas and deduplicated by message UUID. Cost is not in that record. If `pricing.json` has a rate for the model, the cost is marked estimated and the pricing version is stored. Otherwise the cost is unavailable and the token counts are kept.
 - Stream JSON from `claude --print --output-format stream-json` is also parsed. `modelUsage` token totals are treated as cumulative. `total_cost_usd` is stored separately as an estimate because Claude Code documents it as a client-side estimate, not an invoice amount.
@@ -18,7 +18,7 @@ Checked on 3 December 2026 with the Homebrew packages installed on this Mac.
 
 - Commands: `grok` and `agent`, from the `grok-build` cask.
 - Sign-in: `grok models` prints `You are not authenticated.` when logged out, and still lists models. There is no separate status command. Setup runs `grok login` (`--device-auth` is available for a machine without a browser).
-- Model discovery: `grok models`.
+- Model discovery: `grok models`. Bulleted lines such as `* grok-4.7 (default)` are the model list, and the `Default model:` line chooses the preselected model.
 - Launch: `grok --model <id> --cwd <worktree> --session-id <uuid>`.
 - Usage: `grok usage <session-id>` reports persisted session totals when Grok has them. agentctl parses JSON or labeled totals and treats them as cumulative, so polling does not double-count. A parsed cost is labeled estimated. Output that does not match this shape is left unavailable rather than recorded as zero.
 - `stream-json` result events with `inputTokens` and `outputTokens` are parsed as cumulative token snapshots when the usage command returns nothing.

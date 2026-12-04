@@ -33,15 +33,24 @@ func (p Provider) bin() string {
 }
 
 func (p Provider) Discover(ctx context.Context) (provider.Discovery, error) {
+	if p.Runner == nil {
+		if _, err := exec.LookPath(p.bin()); err != nil {
+			return provider.Discovery{Missing: true, Note: "not installed"}, nil
+		}
+	}
 	out, err := p.run(ctx, p.bin(), "models")
 	if err != nil {
-		return provider.Discovery{Manual: true, Note: "grok models failed: " + err.Error() + ". Enter a model id manually."}, nil
+		return provider.Discovery{Manual: true, Note: "grok models failed: " + firstLine(err.Error())}, nil
 	}
 	models := parseModels(out)
 	if len(models) == 0 {
-		return provider.Discovery{Manual: true, Note: "grok models returned no model ids. Enter one manually."}, nil
+		return provider.Discovery{Manual: true, Note: "grok models listed no models"}, nil
 	}
-	return provider.Discovery{Models: models}, nil
+	found := provider.Discovery{Models: models, Default: defaultModel(out)}
+	if strings.Contains(strings.ToLower(out), "not authenticated") {
+		found.Note = "not signed in; run grok login"
+	}
+	return found, nil
 }
 
 func (p Provider) Command(model, worktree, providerSession, _ string) (provider.Command, error) {
@@ -178,12 +187,40 @@ func parseModels(out string) []string {
 	var ids []string
 	for _, line := range strings.Split(out, "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" || strings.Contains(line, " ") || strings.HasPrefix(line, "#") {
+		if line == "" || strings.HasPrefix(line, "#") || strings.HasSuffix(line, ":") {
 			continue
 		}
-		ids = append(ids, line)
+		bullet := false
+		for _, mark := range []string{"* ", "- ", "• "} {
+			if strings.HasPrefix(line, mark) {
+				line = strings.TrimSpace(strings.TrimPrefix(line, mark))
+				bullet = true
+				break
+			}
+		}
+		if bullet {
+			if i := strings.IndexAny(line, " \t"); i >= 0 {
+				line = line[:i]
+			}
+		} else if strings.ContainsAny(line, " \t:") {
+			continue
+		}
+		if line != "" {
+			ids = append(ids, line)
+		}
 	}
 	return compact(ids)
+}
+
+// defaultModel reads the "Default model: <id>" line from grok models.
+func defaultModel(out string) string {
+	for _, line := range strings.Split(out, "\n") {
+		label, value, ok := splitLabel(line)
+		if ok && label == "default model" {
+			return strings.TrimSpace(value)
+		}
+	}
+	return ""
 }
 
 func resultUsage(raw map[string]any, fallback string) (usage.Snapshot, bool) {

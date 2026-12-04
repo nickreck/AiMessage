@@ -1,67 +1,51 @@
 package tui
 
-import (
-	"github.com/charmbracelet/bubbles/key"
-)
+import "strings"
 
 func (m Model) writeHelp(c *canvas) {
-	c.writeln(titleStyle.Render("Help  ·  " + m.scopeName()))
-	c.writeln(dimStyle.Render("F1 opens help from anywhere, including while typing. Esc closes it. ctrl+c always quits."))
+	c.writeln(dimStyle.Render("Arrow keys move, Enter chooses, Esc goes back. F1 opens this screen even while typing. ctrl+c always quits."))
 	c.writeln("")
 	current := m.scopeName()
-	var others []scopeDef
-	var currentScope scopeDef
+	var others []string
 	for _, scope := range m.keys.Scopes() {
 		if scope.name == current {
-			currentScope = scope
+			c.writeln(m.helpBlock(scope, true, min(60, m.bodyWidth())))
 			continue
 		}
-		others = append(others, scope)
-	}
-	if currentScope.name != "" {
-		c.writeln(titleStyle.Render(currentScope.name))
-		m.writeFullHelp(c, m.keys.Bindings(currentScope.ids...))
-		c.writeln("")
-	}
-	for _, scope := range others {
-		binds := m.keys.Bindings(scope.ids...)
-		if len(binds) == 0 {
+		if scope.name == "Confirm" {
 			continue
 		}
-		m.help.Width = m.width
-		line := m.help.ShortHelpView(binds)
-		c.writeln(titleStyle.Render(scope.name) + "  " + line)
+		m.help.Width = m.bodyWidth() - 16
+		others = append(others, titleStyle.Render(pad(scope.name, 14))+"  "+m.help.ShortHelpView(m.keys.Bindings(scope.ids...)))
 	}
 	c.writeln("")
-	c.writeln(dimStyle.Render("esc close"))
-}
-
-func (m Model) writeFullHelp(c *canvas, binds []key.Binding) {
-	if len(binds) == 0 {
-		c.writeln(dimStyle.Render("  no keys"))
-		return
-	}
-	m.help.Width = 0
-	view := m.help.FullHelpView([][]key.Binding{binds})
-	for _, line := range splitLines(view) {
+	c.writeln(dimStyle.Render("Other screens"))
+	for _, line := range others {
 		c.writeln(line)
 	}
+	c.writeln("")
+	c.writeln(dimStyle.Render("Change any key in Settings (" + m.keys.HelpKey("settings") + " on the dashboard)."))
 }
 
-func splitLines(s string) []string {
-	if s == "" {
-		return nil
+func (m Model) helpBlock(scope scopeDef, current bool, width int) string {
+	title := titleStyle.Render(scope.name)
+	if current {
+		title = accentStyle.Bold(true).Render(scope.name + "  (this screen)")
 	}
-	out := []string{}
-	start := 0
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\n' {
-			out = append(out, s[start:i])
-			start = i + 1
+	lines := []string{title}
+	for _, id := range scope.ids {
+		keys := m.keys.Current(id)
+		if len(keys) == 0 {
+			continue
 		}
+		lines = append(lines, m.help.Styles.FullKey.Render(pad(strings.Join(keys, " "), 12))+" "+m.help.Styles.FullDesc.Render(m.keys.Desc(id)))
 	}
-	if start < len(s) {
-		out = append(out, s[start:])
+	if scope.name == "New session" {
+		lines = append(lines, m.help.Styles.FullKey.Render(pad("tab", 12))+" "+m.help.Styles.FullDesc.Render("next field"))
 	}
-	return out
+	style := panelStyle
+	if current {
+		style = focusPanel
+	}
+	return style.Width(width).Render(strings.Join(lines, "\n"))
 }

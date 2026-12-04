@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -13,11 +12,9 @@ import (
 
 var settingItems = []string{
 	"Repositories folder",
-	"Default provider",
-	"Default model",
 	"Keybindings",
-	"Re-run setup",
-	"Open settings file",
+	"Run setup again",
+	"Edit settings file",
 }
 
 type reloadedMsg struct {
@@ -29,10 +26,6 @@ func settingsModeLabel(mode string) string {
 	switch mode {
 	case "repos":
 		return "Repositories folder"
-	case "provider":
-		return "Default provider"
-	case "model":
-		return "Default model"
 	case "keys":
 		return "Keybindings"
 	default:
@@ -41,12 +34,12 @@ func settingsModeLabel(mode string) string {
 }
 
 func (m Model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.keys.Match(msg, "back") == "back" {
+	if m.keys.Match(msg, "back") == "back" || (m.settingsMode == "repos" && msg.String() == "esc") {
 		if m.settingsMode != "" {
 			m.settingsMode = ""
 			m.settingsInput.Blur()
-			m.model.Blur()
 			m.recording = false
+			m.notice = ""
 			return m, nil
 		}
 		m.pop()
@@ -55,18 +48,6 @@ func (m Model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.settingsMode {
 	case "repos":
 		return m.updateSettingsRepos(msg)
-	case "provider":
-		return m.updateSettingsProvider(msg)
-	case "model":
-		return m.updateModelStep(msg, func() (tea.Model, tea.Cmd) {
-			m.settings.DefaultModel = strings.TrimSpace(m.model.Value())
-			m.settings.DefaultProvider = m.providerID()
-			m.model.Blur()
-			m.settingsMode = ""
-			m.save()
-			m.notice = "Saved default model."
-			return m, nil
-		})
 	case "keys":
 		return m.updateKeybindings(msg)
 	default:
@@ -84,33 +65,26 @@ func (m Model) updateSettingsMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		switch m.settingsCursor {
 		case 0:
 			m.settingsMode = "repos"
-			m.settingsInput.Prompt = "Folder: "
-			m.settingsInput.SetValue(m.settings.ReposDir)
+			m.repoHint = ""
+			m.settingsInput.SetValue(displayPath(m.settings.ReposDir))
+			m.settingsInput.CursorEnd()
 			m.settingsInput.Focus()
 			return m, textinput.Blink
 		case 1:
-			m.settingsMode = "provider"
-			m.selectDefaultProvider()
-		case 2:
-			m.selectDefaultProvider()
-			m.settingsMode = "model"
-			return m, m.discoverModel()
-		case 3:
 			m.settingsMode = "keys"
 			m.keyCursor = 0
-		case 4:
-			m.setupStep = 0
-			m.setupSub = 0
+		case 2:
+			m.setupStep = stepWelcome
 			if m.settings.Preset == "simple" {
 				m.presetCursor = 1
 			} else {
 				m.presetCursor = 0
 			}
 			if m.settings.ReposDir != "" {
-				m.repo.SetValue(m.settings.ReposDir)
+				m.repo.SetValue(displayPath(m.settings.ReposDir))
 			}
 			m.push(screenSetup)
-		case 5:
+		case 3:
 			return m, m.openSettingsEditor()
 		}
 	}
@@ -121,45 +95,19 @@ func (m Model) updateSettingsRepos(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if msg.String() == "tab" {
 		if next, ok := completePath(m.settingsInput.Value()); ok {
 			m.settingsInput.SetValue(next)
+			m.settingsInput.CursorEnd()
 		}
 		return m, nil
 	}
-	var cmd tea.Cmd
-	m.settingsInput, cmd = m.settingsInput.Update(msg)
 	if m.keys.Match(msg, "open") == "open" {
 		m.repo.SetValue(m.settingsInput.Value())
 		m.advanceRepo = true
 		m.repoSeq++
 		return m, m.checkRepos()
 	}
+	var cmd tea.Cmd
+	m.settingsInput, cmd = m.settingsInput.Update(msg)
 	return m, cmd
-}
-
-func (m Model) updateSettingsProvider(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	n := 0
-	if m.svc != nil {
-		n = len(m.svc.Providers.All())
-	}
-	switch m.keys.Match(msg, "down", "up", "open") {
-	case "down":
-		if m.providerCursor < n-1 {
-			m.providerCursor++
-		}
-	case "up":
-		if m.providerCursor > 0 {
-			m.providerCursor--
-		}
-	case "open":
-		next := m.providerID()
-		if next != "" && next != m.settings.DefaultProvider {
-			m.settings.DefaultModel = ""
-		}
-		m.settings.DefaultProvider = next
-		m.settingsMode = ""
-		m.save()
-		m.notice = "Saved default provider. Set a default model if you want one."
-	}
-	return m, nil
 }
 
 func (m Model) updateKeybindings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -174,12 +122,12 @@ func (m Model) updateKeybindings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		m.recording = true
-		m.notice = "Press the new key for " + m.keys.Desc(ids[m.keyCursor]) + ". Esc cancels."
+		m.notice = "Press the new key for “" + m.keys.Desc(ids[m.keyCursor]) + "”. Esc cancels."
 	case "refresh":
 		if m.keyCursor >= 0 && m.keyCursor < len(ids) {
 			m.keys.Reset(ids[m.keyCursor])
 			m.save()
-			m.notice = "Reset " + m.keys.Desc(ids[m.keyCursor]) + " to the " + m.keys.Preset + " preset."
+			m.notice = "Reset “" + m.keys.Desc(ids[m.keyCursor]) + "” to the " + m.keys.Preset + " preset."
 		}
 	default:
 		if msg.String() == "backspace" || msg.String() == "delete" {
@@ -191,7 +139,7 @@ func (m Model) updateKeybindings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			m.save()
-			m.notice = "Unbound " + m.keys.Desc(ids[m.keyCursor]) + "."
+			m.notice = "Removed the key for “" + m.keys.Desc(ids[m.keyCursor]) + "”."
 		}
 	}
 	return m, nil
@@ -209,7 +157,7 @@ func (m Model) recordKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	keyName := msg.String()
-	if keyName == "" {
+	if keyName == "" || keyName == "ctrl+c" {
 		m.err = "That key can't be used."
 		m.recording = false
 		return m, nil
@@ -221,7 +169,7 @@ func (m Model) recordKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	m.recording = false
 	m.save()
-	m.notice = m.keys.Desc(ids[m.keyCursor]) + " is now " + keyName + "."
+	m.notice = "“" + m.keys.Desc(ids[m.keyCursor]) + "” is now " + keyName + "."
 	return m, nil
 }
 
@@ -231,131 +179,83 @@ func (m Model) openSettingsEditor() tea.Cmd {
 	if editor == "" {
 		editor = "vi"
 	}
-	cmd := exec.Command(editor, path)
-	return tea.ExecProcess(cmd, func(err error) tea.Msg {
+	paths := m.paths
+	return tea.ExecProcess(exec.Command(editor, path), func(err error) tea.Msg {
 		if err != nil {
 			return reloadedMsg{err: err}
 		}
-		settings, loadErr := config.LoadSettings(m.paths)
+		settings, loadErr := config.LoadSettings(paths)
 		return reloadedMsg{settings: settings, err: loadErr}
 	})
 }
 
-func (m Model) reloadSettings() tea.Cmd {
-	paths := m.paths
-	return func() tea.Msg {
-		settings, err := config.LoadSettings(paths)
-		return reloadedMsg{settings: settings, err: err}
-	}
-}
-
 func (m Model) writeSettings(c *canvas) {
+	width := m.bodyWidth()
 	switch m.settingsMode {
 	case "repos":
-		c.writeln("Folder that contains your git repositories. Tab completes, Enter saves.")
+		c.writeln(titleStyle.Render("Repositories folder"))
+		c.writeln(dimStyle.Render("New sessions list the git repositories in this folder."))
 		c.writeln("")
-		c.writeln(m.settingsInput.View())
+		m.settingsInput.Width = min(70, width-6)
+		c.writeln(focusPanel.Width(min(76, width)).Render(m.settingsInput.View()))
 		if m.repoHint != "" {
-			style := errStyle
 			if m.repoOK {
-				style = okStyle
+				c.writeln("  " + okStyle.Render("✓ "+m.repoHint))
+			} else {
+				c.writeln("  " + errStyle.Render("✕ "+m.repoHint))
 			}
-			c.writeln(style.Render(m.repoHint))
-		}
-	case "provider":
-		c.writeln("Default agent for new sessions.")
-		c.writeln("")
-		if m.svc == nil {
-			c.writeln("No agents are configured.")
-			return
-		}
-		for i, p := range m.svc.Providers.All() {
-			line := p.Name()
-			c.hit("provider", i)
-			if i == m.providerCursor {
-				line = selStyle.Render(line)
-			}
-			c.writeln(line)
-		}
-	case "model":
-		c.writeln("Default model.")
-		if m.modelNote != "" {
-			c.writeln(dimStyle.Render(m.modelNote))
 		}
 		c.writeln("")
-		m.writeModelList(c)
+		c.writeln(dimStyle.Render("Tab completes folder names. Enter saves. Esc cancels."))
 	case "keys":
 		m.writeKeys(c)
 	default:
-		c.writeln("Changes save immediately.")
-		c.writeln("")
 		values := []string{
 			displayPath(m.settings.ReposDir),
-			m.providerLabel(),
-			emptyDash(m.settings.DefaultModel),
-			m.keys.Preset,
+			strings.Title(m.keys.Preset) + " preset",
 			"",
 			displayPath(m.paths.SettingsPath()),
 		}
 		for i, item := range settingItems {
-			line := item
+			text := pad(item, 24)
 			if values[i] != "" {
-				line = fmt.Sprintf("%-24s %s", item, dimStyle.Render(values[i]))
+				text += dimStyle.Render(values[i])
 			}
 			c.hit("setting", i)
-			if i == m.settingsCursor {
-				line = selStyle.Render(item)
-				if values[i] != "" {
-					line += "  " + dimStyle.Render(values[i])
-				}
-			}
-			c.writeln(line)
+			c.writeln(row(text, i == m.settingsCursor, width))
 		}
+		c.writeln("")
+		c.writeln(dimStyle.Render("Changes save as soon as you make them."))
 	}
 }
 
 func (m Model) writeKeys(c *canvas) {
-	c.writeln("Enter records a new key. Backspace unbinds it. " + m.keys.HelpKey("refresh") + " resets it to the " + m.keys.Preset + " preset.")
-	c.writeln("Help and Quit have to keep a key. ctrl+c always quits.")
+	width := m.bodyWidth()
+	c.writeln(dimStyle.Render("Enter sets a new key. Backspace removes it. " + m.keys.HelpKey("refresh") + " resets it. Help and Quit always keep a key."))
 	c.writeln("")
 	ids := m.keys.IDs()
-	start, end := window(len(ids), m.keyCursor, bodyHeight(m.height))
-	for i := start; i < end; i++ {
-		keys := "unbound"
-		if current := m.keys.Current(ids[i]); len(current) > 0 {
-			keys = strings.Join(current, ", ")
-		}
-		line := fmt.Sprintf("%-24s %s", m.keys.Desc(ids[i]), keys)
-		c.hit("key", i)
-		if i == m.keyCursor {
-			line = selStyle.Render(line)
-		}
-		c.writeln(line)
+	listH := bodyHeight(m.height) - 4
+	conflicts := m.keys.Conflicts()
+	if len(conflicts) > 0 {
+		listH -= len(conflicts) + 2
 	}
-	if conflicts := m.keys.Conflicts(); len(conflicts) > 0 {
+	start, end := window(len(ids), m.keyCursor, max(3, listH))
+	for i := start; i < end; i++ {
+		keys := faintStyle.Render("no key")
+		if current := m.keys.Current(ids[i]); len(current) > 0 {
+			keys = strings.Join(current, "  ")
+		}
+		if m.recording && i == m.keyCursor {
+			keys = "press a key…"
+		}
+		c.hit("key", i)
+		c.writeln(row(pad(m.keys.Desc(ids[i]), 24)+keys, i == m.keyCursor, width))
+	}
+	if len(conflicts) > 0 {
 		c.writeln("")
-		c.writeln(warnStyle.Render("Some keys do more than one thing:"))
+		c.writeln(warnStyle.Render("These keys do two things on the same screen:"))
 		for _, conflict := range conflicts {
 			c.writeln(warnStyle.Render("  " + conflict.String()))
 		}
 	}
-}
-
-func (m Model) providerLabel() string {
-	if m.svc == nil || m.settings.DefaultProvider == "" {
-		return emptyDash(m.settings.DefaultProvider)
-	}
-	for _, p := range m.svc.Providers.All() {
-		if p.ID() == m.settings.DefaultProvider {
-			return p.Name()
-		}
-	}
-	return m.settings.DefaultProvider
-}
-
-func emptyDash(s string) string {
-	if s == "" {
-		return "not set"
-	}
-	return s
 }

@@ -15,9 +15,9 @@ type actionDef struct {
 }
 
 var actionList = []actionDef{
-	{id: "up", desc: "up", standard: []string{"up", "k"}, simple: []string{"up"}},
-	{id: "down", desc: "down", standard: []string{"down", "j"}, simple: []string{"down"}},
-	{id: "open", desc: "choose", standard: []string{"enter"}, simple: []string{"enter"}},
+	{id: "up", desc: "move up", standard: []string{"up", "k"}, simple: []string{"up"}},
+	{id: "down", desc: "move down", standard: []string{"down", "j"}, simple: []string{"down"}},
+	{id: "open", desc: "select", standard: []string{"enter"}, simple: []string{"enter"}},
 	{id: "back", desc: "back", standard: []string{"esc"}, simple: []string{"esc"}},
 	{id: "new", desc: "new session", standard: []string{"n"}, simple: []string{"ctrl+n"}},
 	{id: "stop", desc: "stop", standard: []string{"s"}, simple: []string{"ctrl+s"}},
@@ -29,6 +29,7 @@ var actionList = []actionDef{
 	{id: "help", desc: "help", standard: []string{"?", "f1"}, simple: []string{"?", "f1"}, required: true},
 	{id: "settings", desc: "settings", standard: []string{","}, simple: []string{","}},
 	{id: "quit", desc: "quit", standard: []string{"q"}, simple: []string{"ctrl+q"}, required: true},
+	{id: "attach", desc: "full screen", standard: []string{"ctrl+o"}, simple: []string{"ctrl+o"}},
 	{id: "lazygit", desc: "lazygit", standard: []string{"ctrl+g"}, simple: []string{"ctrl+g"}},
 	{id: "editor", desc: "editor", standard: []string{"ctrl+n"}, simple: []string{"ctrl+e"}},
 	{id: "pull_request", desc: "pull request", standard: []string{"ctrl+p"}, simple: []string{"ctrl+p"}},
@@ -48,7 +49,7 @@ type scopeDef struct {
 
 var scopeList = []scopeDef{
 	{"Dashboard", []string{"up", "down", "open", "new", "stop", "archive", "delete", "costs", "archived", "refresh", "settings", "help", "quit"}},
-	{"Session", []string{"send", "back", "lazygit", "editor", "pull_request", "refresh_pr", "help"}},
+	{"Session", []string{"send", "attach", "back", "lazygit", "editor", "pull_request", "refresh_pr", "help"}},
 	{"New session", []string{"up", "down", "open", "back", "help"}},
 	{"Costs", []string{"back", "help"}},
 	{"Setup", []string{"up", "down", "open", "back", "install", "install_all", "skip", "help"}},
