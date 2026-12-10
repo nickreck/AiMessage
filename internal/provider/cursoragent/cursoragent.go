@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/charmbracelet/x/ansi"
@@ -78,15 +79,27 @@ func (p Provider) Discover(ctx context.Context) (provider.Discovery, error) {
 	return provider.Discovery{Models: models, Default: def, Labels: labels}, nil
 }
 
-// parseModels reads lines like "gpt-6.2 - GPT-6.2 Astra (current, default)".
+var modelSlug = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]*$`)
+
+// parseModels accepts every layout cursor-agent models has used: a bullet
+// list ("* grok-4.7 (default)"), "id - Display Name", and a bare id. Prose
+// lines are ignored. "Default model:" and a "(default)" tag both set the default.
 func parseModels(out string) ([]string, map[string]string, string) {
 	var models []string
 	labels := map[string]string{}
 	def := ""
 	for _, line := range strings.Split(ansi.Strip(out), "\n") {
 		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "Tip:") || strings.EqualFold(line, "Available models") ||
-			strings.HasPrefix(line, "No models") || strings.HasPrefix(line, "Error") {
+		if line == "" || strings.HasPrefix(line, "Tip:") || strings.HasPrefix(line, "No models") || strings.HasPrefix(line, "Error") {
+			continue
+		}
+		if label, value, ok := splitLabel(line); ok && label == "default model" {
+			if modelSlug.MatchString(value) {
+				def = value
+			}
+			continue
+		}
+		if strings.HasSuffix(line, ":") || strings.EqualFold(line, "Available models") {
 			continue
 		}
 		tags := ""
@@ -94,9 +107,15 @@ func parseModels(out string) ([]string, map[string]string, string) {
 			tags = line[i+2 : len(line)-1]
 			line = strings.TrimSpace(line[:i])
 		}
+		for _, mark := range []string{"* ", "- ", "• "} {
+			if strings.HasPrefix(line, mark) {
+				line = strings.TrimSpace(strings.TrimPrefix(line, mark))
+				break
+			}
+		}
 		id, label, _ := strings.Cut(line, " - ")
 		id = strings.TrimSpace(id)
-		if id == "" || strings.ContainsAny(id, " \t") {
+		if !modelSlug.MatchString(id) {
 			continue
 		}
 		models = append(models, id)
@@ -110,6 +129,13 @@ func parseModels(out string) ([]string, map[string]string, string) {
 		}
 	}
 	return models, labels, def
+}
+
+func splitLabel(line string) (string, string, bool) {
+	if i := strings.Index(line, ":"); i > 0 {
+		return strings.ToLower(strings.TrimSpace(line[:i])), strings.TrimSpace(line[i+1:]), true
+	}
+	return "", "", false
 }
 
 func (p Provider) Auth(ctx context.Context) (provider.AuthResult, error) {

@@ -25,6 +25,17 @@ func TestParseModels(t *testing.T) {
 	}
 }
 
+func TestParseModelsBulletList(t *testing.T) {
+	out := "You are logged in with cursor.com.\n\nDefault model: grok-4.7\n\nAvailable models:\n  - default\n  * grok-4.7 (default)\n  - composer-2.5\n  - claude-opus-5-5\n"
+	models, _, def := parseModels(out)
+	if got := strings.Join(models, ","); got != "default,grok-4.7,composer-2.5,claude-opus-5-5" {
+		t.Fatalf("models = %s", got)
+	}
+	if def != "grok-4.7" {
+		t.Fatalf("default = %q", def)
+	}
+}
+
 func TestDiscoverAndAuth(t *testing.T) {
 	p := Provider{Bin: "cursor-agent", Runner: func(_ context.Context, _ string, args ...string) (string, error) {
 		if args[0] == "status" {
