@@ -92,19 +92,46 @@ func (d *dropdown) clampCursor() {
 
 func (d *dropdown) move(delta int) {
 	vis := d.visible()
-	if len(vis) == 0 {
+	if len(vis) == 0 || delta == 0 {
 		return
 	}
-	i := d.cursor
+	i := d.cursor + delta
+	if i < 0 {
+		i = 0
+	}
+	if i >= len(vis) {
+		i = len(vis) - 1
+	}
+	step := 1
+	if delta < 0 {
+		step = -1
+	}
 	for {
-		i += delta
-		if i < 0 || i >= len(vis) {
-			return
-		}
 		if d.items[vis[i]].selectable() {
 			d.cursor = i
 			return
 		}
+		i += step
+		if i < 0 || i >= len(vis) {
+			return
+		}
+	}
+}
+
+func (d *dropdown) toStart() {
+	d.cursor = 0
+	d.clampCursor()
+}
+
+func (d *dropdown) toEnd() {
+	vis := d.visible()
+	if len(vis) == 0 {
+		d.cursor = 0
+		return
+	}
+	d.cursor = len(vis) - 1
+	if !d.items[vis[d.cursor]].selectable() {
+		d.move(-1)
 	}
 }
 

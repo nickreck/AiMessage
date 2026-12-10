@@ -3,7 +3,13 @@ package tui
 import "strings"
 
 func (m Model) writeHelp(c *canvas) {
-	c.writeln(dimStyle.Render("Enter opens the agent. ctrl+b then d returns here. q leaves agentctl and leaves agents running."))
+	if m.keys.Preset == "standard" {
+		c.writeln(dimStyle.Render("Enter opens a session. Esc leaves the message line and i types again. ctrl+o is full screen, and ctrl+b d returns."))
+		c.writeln(dimStyle.Render("On a menu, g g jumps to the top and G jumps to the bottom. ctrl+d and ctrl+u move half a page."))
+	} else {
+		c.writeln(dimStyle.Render("Enter opens a session. ctrl+o is full screen, and ctrl+b d returns."))
+	}
+	c.writeln(dimStyle.Render("q leaves agentctl and leaves agents running."))
 	c.writeln("")
 	current := m.scopeName()
 	var others []string

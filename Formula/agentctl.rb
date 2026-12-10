@@ -1,7 +1,7 @@
 class Agentctl < Formula
   desc "Terminal harness for Claude Code and Grok Build sessions"
   homepage "https://github.com/nickreck/agentctl"
-  version "0.5.1"
+  version "0.6.0"
   head "https://github.com/nickreck/agentctl.git", branch: "master"
 
   depends_on "go" => :build

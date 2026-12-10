@@ -108,6 +108,9 @@ type Model struct {
 	input     textinput.Model
 	vp        viewport.Model
 	prMode    string
+	composing bool
+	follow    bool
+	leader    string
 
 	setupStep    int
 	repoSeq      int
@@ -322,7 +325,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.recordKey(msg)
 		}
 		if m.helpOpen {
-			if msg.String() == "esc" || msg.String() == "enter" || msg.String() == "?" || msg.String() == "f1" || m.keys.Match(msg, "back", "help", "open", "quit") != "" {
+			if msg.String() == "esc" || msg.String() == "enter" || msg.String() == "left" || msg.String() == "?" || msg.String() == "f1" || m.keys.Match(msg, "back", "help", "open", "quit") != "" {
 				m.helpOpen = false
 			}
 			return m, nil
@@ -333,6 +336,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.lastErr = m.err
 		m.err = ""
 		if m.helpKey(msg) {
+			m.leader = ""
 			m.helpOpen = true
 			return m, nil
 		}
@@ -344,7 +348,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case screenSession:
 			return m.updateSession(msg)
 		case screenCosts:
-			if m.keys.Match(msg, "back") == "back" {
+			if m.keys.Match(msg, "back") == "back" || msg.String() == "left" {
 				m.pop()
 				return m, m.loadDash()
 			}
@@ -372,7 +376,7 @@ func (m Model) textFocused() bool {
 	case screenCreate:
 		return m.form.typing()
 	case screenSession:
-		return true
+		return m.composing
 	case screenSetup:
 		return m.setupStep == 1
 	case screenSettings:
@@ -415,12 +419,14 @@ func (m *Model) push(s screen) {
 	m.helpOpen = false
 	m.confirm = nil
 	m.notice = ""
+	m.leader = ""
 }
 
 func (m *Model) pop() {
 	m.helpOpen = false
 	m.confirm = nil
 	m.notice = ""
+	m.leader = ""
 	if len(m.stack) == 0 {
 		m.screen = screenDash
 		return
@@ -587,6 +593,9 @@ func (m Model) footerIDs() []string {
 	case screenCreate:
 		return []string{"open", "back", "help"}
 	case screenSession:
+		if m.modalSession() && !m.composing {
+			return []string{"insert", "attach", "lazygit", "editor", "back", "help"}
+		}
 		return []string{"send", "attach", "lazygit", "editor", "pull_request", "back", "help"}
 	case screenCosts:
 		return []string{"back", "help"}
@@ -649,6 +658,7 @@ func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	case tea.MouseButtonWheelUp:
 		if m.screen == screenSession {
 			m.vp.ScrollUp(3)
+			m.follow = false
 			return m, nil
 		}
 		m.moveCursor(-1)
@@ -656,6 +666,7 @@ func (m Model) updateMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	case tea.MouseButtonWheelDown:
 		if m.screen == screenSession {
 			m.vp.ScrollDown(3)
+			m.follow = m.vp.AtBottom()
 			return m, nil
 		}
 		m.moveCursor(1)
@@ -772,7 +783,12 @@ func (m Model) openSelected() (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	m.current = sess
-	return m, m.attach()
+	m.follow = true
+	m.prMode = ""
+	m.input.SetValue("")
+	m.push(screenSession)
+	m.enterInsert()
+	return m, tea.Batch(textinput.Blink, m.openCmd(sess.Session.ID))
 }
 
 func (m Model) openCmd(id string) tea.Cmd {

@@ -34,7 +34,7 @@ func settingsModeLabel(mode string) string {
 }
 
 func (m Model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.keys.Match(msg, "back") == "back" || (m.settingsMode == "repos" && msg.String() == "esc") {
+	if m.keys.Match(msg, "back") == "back" || (m.settingsMode == "repos" && msg.String() == "esc") || (m.settingsMode != "repos" && m.leaving(msg)) {
 		if m.settingsMode != "" {
 			m.settingsMode = ""
 			m.settingsInput.Blur()
@@ -56,12 +56,11 @@ func (m Model) updateSettings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) updateSettingsMenu(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch m.keys.Match(msg, "down", "up", "open") {
-	case "down":
-		m.settingsCursor = clamp(m.settingsCursor+1, 0, len(settingItems)-1)
-	case "up":
-		m.settingsCursor = clamp(m.settingsCursor-1, 0, len(settingItems)-1)
-	case "open":
+	if m.moved(msg) {
+		return m, nil
+	}
+	switch m.keys.Match(msg, "right", "open") {
+	case "right", "open":
 		switch m.settingsCursor {
 		case 0:
 			m.settingsMode = "repos"
@@ -112,12 +111,11 @@ func (m Model) updateSettingsRepos(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) updateKeybindings(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	ids := m.keys.IDs()
-	switch m.keys.Match(msg, "down", "up", "open", "refresh") {
-	case "down":
-		m.keyCursor = clamp(m.keyCursor+1, 0, len(ids)-1)
-	case "up":
-		m.keyCursor = clamp(m.keyCursor-1, 0, len(ids)-1)
-	case "open":
+	if m.moved(msg) {
+		return m, nil
+	}
+	switch m.keys.Match(msg, "right", "open", "refresh") {
+	case "right", "open":
 		if len(ids) == 0 {
 			return m, nil
 		}

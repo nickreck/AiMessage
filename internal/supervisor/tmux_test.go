@@ -18,27 +18,38 @@ func TestScriptAndStartCommands(t *testing.T) {
 	if !strings.Contains(strings.Join(first, " "), "-x 120 -y 40") {
 		t.Fatalf("size missing: %v", first)
 	}
-	for _, cmd := range cmds {
-		if len(cmd) > 4 && cmd[4] == "window-style" {
-			t.Fatalf("window-style set without a detected theme: %v", cmd)
-		}
+	joined := joinCmds(cmds)
+	if strings.Contains(joined, "window-style") {
+		t.Fatalf("pane colors should stay the terminal default:\n%s", joined)
+	}
+	if !strings.Contains(joined, "status-style bg="+LightPalette.Bar+",fg="+LightPalette.Muted) {
+		t.Fatalf("missing app status bar in\n%s", joined)
 	}
 }
 
 func TestStartCommandsApplyTheme(t *testing.T) {
-	cmds := StartCommands(Spec{Name: "s", ScriptPath: "/tmp/run.sh", LogPath: "/tmp/log", Title: "fix #12"}, Theme{Dark: false, FG: "#333333", BG: "#fafafa"})
-	joined := ""
-	for _, cmd := range cmds {
-		joined += strings.Join(cmd, " ") + "\n"
-	}
+	cmds := StartCommands(Spec{Name: "s", ScriptPath: "/tmp/run.sh", LogPath: "/tmp/log", Title: "fix #12"}, Theme{Dark: true, FG: "#333333", BG: "#fafafa"})
+	joined := joinCmds(cmds)
 	for _, want := range []string{
-		"COLORFGBG=0;15",
-		"window-style fg=#333333,bg=#fafafa",
-		"status-style bg=default,fg=#333333",
+		"COLORFGBG=15;0",
+		"status-style bg=" + DarkPalette.Bar + ",fg=" + DarkPalette.Muted,
+		"#[fg=##" + strings.TrimPrefix(DarkPalette.Accent, "#") + ",bold] agentctl",
+		"pane-active-border-style fg=" + DarkPalette.Accent,
 		"fix ##12",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("missing %q in\n%s", want, joined)
 		}
 	}
+	if strings.Contains(joined, "window-style") {
+		t.Fatalf("window-style overrides the app background:\n%s", joined)
+	}
+}
+
+func joinCmds(cmds [][]string) string {
+	joined := ""
+	for _, cmd := range cmds {
+		joined += strings.Join(cmd, " ") + "\n"
+	}
+	return joined
 }

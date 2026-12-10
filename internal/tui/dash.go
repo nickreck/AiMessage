@@ -11,17 +11,14 @@ import (
 )
 
 func (m Model) updateDash(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	switch m.keys.Match(msg, "quit", "down", "up", "new", "costs", "archived", "refresh", "open", "stop", "archive", "delete", "settings") {
+	if m.moved(msg) {
+		return m, nil
+	}
+	switch m.keys.Match(msg, "quit", "right", "new", "costs", "archived", "refresh", "open", "stop", "archive", "delete", "settings") {
 	case "quit":
 		return m.quit()
-	case "down":
-		if m.cursor < len(m.views)-1 {
-			m.cursor++
-		}
-	case "up":
-		if m.cursor > 0 {
-			m.cursor--
-		}
+	case "right", "open":
+		return m.openSelected()
 	case "new":
 		return m.startCreate()
 	case "costs":
@@ -36,8 +33,6 @@ func (m Model) updateDash(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, m.loadDash()
 	case "refresh":
 		return m, m.loadDash()
-	case "open":
-		return m.openSelected()
 	case "stop":
 		return m.closeSelected()
 	case "archive":

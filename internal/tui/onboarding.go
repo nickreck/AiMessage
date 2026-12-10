@@ -46,7 +46,7 @@ func (m Model) toolCount() int {
 func (m Model) loginCount() int { return len(m.logins) + 1 }
 
 func (m Model) updateSetup(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if m.keys.Match(msg, "back") == "back" || (m.setupStep == stepRepos && msg.String() == "esc") {
+	if m.keys.Match(msg, "back") == "back" || (m.setupStep == stepRepos && msg.String() == "esc") || (m.setupStep != stepRepos && m.leaving(msg)) {
 		if m.setupStep == stepWelcome {
 			if len(m.stack) > 0 {
 				m.pop()
@@ -81,12 +81,10 @@ func (m Model) updateSetup(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case stepLogins:
 		return m.updateSetupLogins(msg)
 	case stepControls:
-		switch m.keys.Match(msg, "down", "up", "open") {
-		case "down":
-			m.presetCursor = clamp(m.presetCursor+1, 0, 1)
-		case "up":
-			m.presetCursor = clamp(m.presetCursor-1, 0, 1)
-		case "open":
+		if m.moved(msg) {
+			return m, nil
+		}
+		if m.keys.Match(msg, "right", "open") != "" {
 			m.setupStep = stepReview
 		}
 	case stepReview:
@@ -196,18 +194,17 @@ func (m Model) updateSetupTools(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if n == 0 {
 		return m, m.inspectTools()
 	}
-	switch m.keys.Match(msg, "down", "up", "open", "install", "install_all", "skip") {
-	case "down":
-		m.checkCursor = clamp(m.checkCursor+1, 0, n-1)
-	case "up":
-		m.checkCursor = clamp(m.checkCursor-1, 0, n-1)
+	if m.moved(msg) {
+		return m, nil
+	}
+	switch m.keys.Match(msg, "right", "open", "install", "install_all", "skip") {
 	case "install":
 		return m.installSelected()
 	case "install_all":
 		return m.installMissing()
 	case "skip":
 		return m.toLogins("You can install missing tools later with agentctl setup.")
-	case "open":
+	case "right", "open":
 		switch {
 		case m.checkCursor == len(m.checks):
 			ok, missing := doctor.Ready(m.checks)
@@ -270,13 +267,11 @@ func brewCommand(argv []string) (*exec.Cmd, error) {
 }
 
 func (m Model) updateSetupLogins(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	n := m.loginCount()
-	switch m.keys.Match(msg, "down", "up", "open") {
-	case "down":
-		m.loginCursor = clamp(m.loginCursor+1, 0, n-1)
-	case "up":
-		m.loginCursor = clamp(m.loginCursor-1, 0, n-1)
-	case "open":
+	if m.moved(msg) {
+		return m, nil
+	}
+	switch m.keys.Match(msg, "right", "open") {
+	case "right", "open":
 		if m.loginCursor == len(m.logins) {
 			m.setupStep = stepControls
 			m.notice = ""
@@ -482,7 +477,7 @@ func (m Model) writePresets(c *canvas) {
 	c.writeln(dimStyle.Render("You can change any single key later in Settings."))
 	c.writeln("")
 	options := []struct{ name, preset, detail string }{
-		{"Standard", "standard", "Arrow keys, plus single-letter shortcuts like n for new and q to quit."},
+		{"Standard", "standard", "Vim keys: j and k move, gg and G jump, ctrl+d and ctrl+u scroll, and letters run actions."},
 		{"Simple", "simple", "Arrow keys and Enter. Shortcuts use ctrl, so stray letters do nothing."},
 	}
 	width := m.bodyWidth()

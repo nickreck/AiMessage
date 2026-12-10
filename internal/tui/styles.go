@@ -6,18 +6,23 @@ import (
 	"github.com/charmbracelet/bubbles/help"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/charmbracelet/x/ansi"
+	"github.com/nickreck/agentctl/internal/supervisor"
 )
 
-// Colors adapt to the terminal background so text stays readable in light and dark themes.
+// Colors are the shared app palette, so text and the agent terminal match.
 var (
-	colAccent = lipgloss.AdaptiveColor{Light: "#5A4FCF", Dark: "#A49BFF"}
-	colMuted  = lipgloss.AdaptiveColor{Light: "#5F6368", Dark: "#A0A4AB"}
-	colFaint  = lipgloss.AdaptiveColor{Light: "#B4B7BD", Dark: "#4A4D53"}
-	colOK     = lipgloss.AdaptiveColor{Light: "#1A7F37", Dark: "#4AC26B"}
-	colWarn   = lipgloss.AdaptiveColor{Light: "#9A6700", Dark: "#E3B341"}
-	colErr    = lipgloss.AdaptiveColor{Light: "#CF222E", Dark: "#FF7B72"}
-	colSelBg  = lipgloss.AdaptiveColor{Light: "#ECEAFD", Dark: "#2E2A52"}
+	colAccent = adaptive(supervisor.LightPalette.Accent, supervisor.DarkPalette.Accent)
+	colMuted  = adaptive(supervisor.LightPalette.Muted, supervisor.DarkPalette.Muted)
+	colFaint  = adaptive(supervisor.LightPalette.Faint, supervisor.DarkPalette.Faint)
+	colOK     = adaptive(supervisor.LightPalette.OK, supervisor.DarkPalette.OK)
+	colWarn   = adaptive(supervisor.LightPalette.Warn, supervisor.DarkPalette.Warn)
+	colErr    = adaptive(supervisor.LightPalette.Err, supervisor.DarkPalette.Err)
+	colSelBg  = adaptive(supervisor.LightPalette.Bar, supervisor.DarkPalette.Bar)
 )
+
+func adaptive(light, dark string) lipgloss.AdaptiveColor {
+	return lipgloss.AdaptiveColor{Light: light, Dark: dark}
+}
 
 var (
 	titleStyle  = lipgloss.NewStyle().Bold(true)

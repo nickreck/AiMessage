@@ -31,7 +31,9 @@ type Supervisor interface {
 	Title(ctx context.Context, name string) (string, error)
 }
 
-// Theme is the outer terminal's palette. Empty colors leave tmux defaults.
+// Theme is the outer terminal's light or dark appearance. FG and BG are the
+// detected terminal colors. The status bar uses Palette so an attached
+// session matches agentctl instead of a default tmux bar.
 type Theme struct {
 	Dark bool
 	FG   string
@@ -58,8 +60,9 @@ func Script(worktree, exitPath string, args []string) string {
 		"exit \"$status\"\n"
 }
 
-// StartCommands creates the session with the terminal's colors so attached
-// clients and the captured pane both look like the user's own terminal.
+// StartCommands creates the session. The pane keeps the terminal's own
+// background, same as the rest of agentctl. The status bar and pane borders
+// use the app palette.
 func StartCommands(spec Spec, theme Theme) [][]string {
 	name := spec.Name
 	newSession := []string{"tmux", "new-session", "-d", "-s", name}
@@ -79,43 +82,49 @@ func StartCommands(spec Spec, theme Theme) [][]string {
 	if title == "" {
 		title = name
 	}
-	statusStyle := "bg=default,fg=default"
-	accent := "fg=default,bold"
-	dim := "fg=default,dim"
-	if theme.FG != "" {
-		statusStyle = "bg=default,fg=" + theme.FG
-	}
 	cmds := [][]string{
 		newSession,
 		{"tmux", "pipe-pane", "-t", name, "-o", "cat >> " + shellquote.Single(spec.LogPath)},
+	}
+	return append(cmds, ChromeCommands(name, title, theme)...)
+}
+
+// ChromeCommands restyles a session that is already running.
+func ChromeCommands(name, title string, theme Theme) [][]string {
+	if title == "" {
+		title = name
+	}
+	p := theme.Palette()
+	bar := "bg=" + p.Bar + ",fg=" + p.Muted
+	return [][]string{
+		{"tmux", "set-option", "-t", name, "status", "on"},
 		{"tmux", "set-option", "-t", name, "status-position", "bottom"},
-		{"tmux", "set-option", "-t", name, "status-style", statusStyle},
-		{"tmux", "set-option", "-t", name, "status-left", "#[" + accent + "] agentctl #[" + dim + "]· " + escapeStatus(title) + " "},
+		{"tmux", "set-option", "-t", name, "status-style", bar},
+		{"tmux", "set-option", "-t", name, "status-left", p.statusLeft(title)},
 		{"tmux", "set-option", "-t", name, "status-left-length", "80"},
-		{"tmux", "set-option", "-t", name, "status-right", "#[" + dim + "]ctrl+b d returns to agentctl "},
+		{"tmux", "set-option", "-t", name, "status-right", p.statusRight()},
+		{"tmux", "set-option", "-t", name, "status-right-length", "40"},
 		{"tmux", "set-option", "-t", name, "window-status-format", ""},
 		{"tmux", "set-option", "-t", name, "window-status-current-format", ""},
 		{"tmux", "set-option", "-t", name, "mouse", "on"},
-		{"tmux", "set-option", "-t", name, "message-style", statusStyle},
+		{"tmux", "set-option", "-t", name, "message-style", "bg=" + p.Bar + ",fg=" + p.Accent},
+		{"tmux", "set-window-option", "-t", name, "pane-border-style", "fg=" + p.Faint},
+		{"tmux", "set-window-option", "-t", name, "pane-active-border-style", "fg=" + p.Accent},
 	}
-	if style := theme.windowStyle(); style != "" {
-		cmds = append(cmds,
-			[]string{"tmux", "set-option", "-t", name, "window-style", style},
-			[]string{"tmux", "set-option", "-t", name, "window-active-style", style},
-		)
-	}
-	return cmds
 }
 
-func (t Theme) windowStyle() string {
-	var parts []string
-	if t.FG != "" {
-		parts = append(parts, "fg="+t.FG)
-	}
-	if t.BG != "" {
-		parts = append(parts, "bg="+t.BG)
-	}
-	return strings.Join(parts, ",")
+// statusLeft is a tmux format. The style introducer keeps a single hash.
+// A hash inside a color is doubled so tmux does not treat it as a format.
+func (p Palette) statusLeft(title string) string {
+	return "#[" + tmuxFG(p.Accent) + ",bold] agentctl #[" + tmuxFG(p.Faint) + ",nobold] · #[" + tmuxFG(p.Muted) + "]" + escapeStatus(title) + " "
+}
+
+func (p Palette) statusRight() string {
+	return "#[" + tmuxFG(p.Muted) + "]ctrl+b d returns "
+}
+
+func tmuxFG(hex string) string {
+	return "fg=##" + strings.TrimPrefix(hex, "#")
 }
 
 func escapeStatus(s string) string {
@@ -124,6 +133,11 @@ func escapeStatus(s string) string {
 
 type Tmux struct {
 	Theme Theme
+}
+
+// Restyle applies the app chrome to a session that is already running.
+func (t Tmux) Restyle(ctx context.Context, name, title string) error {
+	return run(ctx, chain(ChromeCommands(name, title, t.Theme))...)
 }
 
 func (t Tmux) Start(ctx context.Context, spec Spec) error {

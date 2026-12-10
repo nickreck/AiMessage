@@ -17,6 +17,16 @@ type actionDef struct {
 var actionList = []actionDef{
 	{id: "up", desc: "move up", standard: []string{"up", "k"}, simple: []string{"up"}},
 	{id: "down", desc: "move down", standard: []string{"down", "j"}, simple: []string{"down"}},
+	{id: "page_up", desc: "page up", standard: []string{"ctrl+b", "pgup"}, simple: []string{"pgup"}},
+	{id: "page_down", desc: "page down", standard: []string{"ctrl+f", "pgdown"}, simple: []string{"pgdown"}},
+	{id: "half_up", desc: "half page up", standard: []string{"ctrl+u"}, simple: []string{}},
+	{id: "half_down", desc: "half page down", standard: []string{"ctrl+d"}, simple: []string{}},
+	{id: "top", desc: "first", standard: []string{"home"}, simple: []string{"home"}},
+	{id: "bottom", desc: "last", standard: []string{"G", "end"}, simple: []string{"end"}},
+	{id: "right", desc: "open", standard: []string{"l", "right"}, simple: []string{"right"}},
+	{id: "scroll_left", desc: "scroll left", standard: []string{"h", "left"}, simple: []string{}},
+	{id: "scroll_right", desc: "scroll right", standard: []string{"l", "right"}, simple: []string{}},
+	{id: "insert", desc: "type a message", standard: []string{"i", "a"}, simple: []string{}},
 	{id: "open", desc: "interact", standard: []string{"enter"}, simple: []string{"enter"}},
 	{id: "back", desc: "back", standard: []string{"esc"}, simple: []string{"esc"}},
 	{id: "new", desc: "new session", standard: []string{"n"}, simple: []string{"ctrl+n"}},
@@ -48,12 +58,12 @@ type scopeDef struct {
 }
 
 var scopeList = []scopeDef{
-	{"Dashboard", []string{"up", "down", "open", "new", "stop", "archive", "delete", "costs", "archived", "refresh", "settings", "help", "quit"}},
-	{"Session", []string{"send", "attach", "back", "lazygit", "editor", "pull_request", "refresh_pr", "help"}},
-	{"New session", []string{"up", "down", "open", "back", "help"}},
+	{"Dashboard", []string{"up", "down", "page_up", "page_down", "half_up", "half_down", "top", "bottom", "right", "open", "new", "stop", "archive", "delete", "costs", "archived", "refresh", "settings", "help", "quit"}},
+	{"Session", []string{"insert", "send", "up", "down", "page_up", "page_down", "half_up", "half_down", "top", "bottom", "scroll_left", "scroll_right", "attach", "back", "lazygit", "editor", "pull_request", "refresh_pr", "help"}},
+	{"New session", []string{"up", "down", "page_up", "page_down", "half_up", "half_down", "top", "bottom", "open", "back", "help"}},
 	{"Costs", []string{"back", "help"}},
-	{"Setup", []string{"up", "down", "open", "back", "install", "install_all", "skip", "help"}},
-	{"Settings", []string{"up", "down", "open", "back", "refresh", "help"}},
+	{"Setup", []string{"up", "down", "page_up", "page_down", "half_up", "half_down", "top", "bottom", "right", "open", "back", "install", "install_all", "skip", "help"}},
+	{"Settings", []string{"up", "down", "page_up", "page_down", "half_up", "half_down", "top", "bottom", "right", "open", "back", "refresh", "help"}},
 	{"Confirm", []string{"yes", "no"}},
 }
 
@@ -215,6 +225,17 @@ func (k KeyMap) Conflicts() []Conflict {
 }
 
 func (k KeyMap) Scopes() []scopeDef { return scopeList }
+
+func (k KeyMap) bound(name string) bool {
+	for _, id := range k.order {
+		for _, keyName := range k.Current(id) {
+			if keyName == name {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 func (k KeyMap) defaultKeys(id string) []string {
 	for _, action := range actionList {

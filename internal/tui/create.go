@@ -474,19 +474,13 @@ func (m Model) updateCreate(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		delete(f.errs, fieldName)
 		return m, cmd
 	}
-	switch m.keys.Match(msg, "back", "up", "down", "open") {
-	case "back":
-		return m.backToRepos()
-	case "up":
-		m.focusField(-1)
+	if m.moved(msg) {
 		return m, m.focusCmd()
-	case "down":
-		m.focusField(1)
-		return m, m.focusCmd()
-	case "open":
-		return m.activateField()
 	}
-	if key == " " {
+	if m.leaving(msg) || m.keys.Match(msg, "back") == "back" {
+		return m.backToRepos()
+	}
+	if m.keys.Match(msg, "right", "open") != "" || key == " " {
 		return m.activateField()
 	}
 	return m, nil
@@ -554,7 +548,7 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	switch msg.String() {
-	case "esc":
+	case "esc", "left":
 		if dd.filter != "" {
 			dd.setFilter("")
 			return m, nil
@@ -565,28 +559,24 @@ func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		f.picking = false
 		return m, nil
-	case "up", "shift+tab", "ctrl+p":
+	case "shift+tab", "ctrl+p":
 		dd.move(-1)
 		return m, nil
-	case "down", "tab", "ctrl+n":
+	case "tab", "ctrl+n":
 		dd.move(1)
 		return m, nil
-	case "pgup":
-		for i := 0; i < 10; i++ {
-			dd.move(-1)
-		}
-		return m, nil
-	case "pgdown":
-		for i := 0; i < 10; i++ {
-			dd.move(1)
-		}
-		return m, nil
-	case "enter":
+	case "enter", "right":
 		return m.pickOption()
 	case "backspace":
 		if dd.filter != "" {
 			runes := []rune(dd.filter)
 			dd.setFilter(string(runes[:len(runes)-1]))
+		}
+		return m, nil
+	}
+	if id, ok := m.matchMotion(msg, false); ok {
+		if id != "" {
+			m.applyListMotion(id)
 		}
 		return m, nil
 	}
@@ -803,7 +793,8 @@ func (m Model) onCreated(msg createdMsg) (tea.Model, tea.Cmd) {
 			m.stack = nil
 			m.screen = screenSession
 			m.current = msg.view
-			m.input.Focus()
+			m.follow = true
+			m.enterInsert()
 			return m, textinput.Blink
 		}
 		return m, nil
@@ -812,10 +803,15 @@ func (m Model) onCreated(msg createdMsg) (tea.Model, tea.Cmd) {
 	m.settings.DefaultModel = msg.model
 	m.save()
 	m.stack = []screen{screenDash}
-	m.screen = screenDash
+	m.screen = screenSession
 	m.current = msg.view
+	m.follow = true
 	m.err = ""
-	return m, m.attach()
+	m.leader = ""
+	m.helpOpen = false
+	m.confirm = nil
+	m.enterInsert()
+	return m, tea.Batch(textinput.Blink, m.openCmd(msg.view.Session.ID))
 }
 
 const labelWidth = 13
