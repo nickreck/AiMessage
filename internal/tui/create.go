@@ -10,39 +10,47 @@ import (
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/nickreck/agentctl/internal/config"
 	"github.com/nickreck/agentctl/internal/gitx"
 	"github.com/nickreck/agentctl/internal/provider"
 	"github.com/nickreck/agentctl/internal/session"
 )
 
+type createStep int
+
+const (
+	stepRepo createStep = iota
+	stepDetails
+)
+
 type fieldID int
 
 const (
-	fieldRepo fieldID = iota
-	fieldBranch
-	fieldMode
+	fieldName fieldID = iota
 	fieldModel
-	fieldName
+	fieldBranch
+	fieldRepo
 	fieldSubmit
 )
 
+var detailFields = []fieldID{fieldName, fieldModel, fieldBranch, fieldRepo, fieldSubmit}
+
 var fieldLabels = map[fieldID]string{
-	fieldRepo:   "Repository",
-	fieldBranch: "Branch",
-	fieldMode:   "Work on",
 	fieldModel:  "Model",
-	fieldName:   "Name",
+	fieldBranch: "Branch",
+	fieldRepo:   "Repository",
 }
 
-// form is the new-session screen: every choice is visible at once, and
-// list choices open as dropdowns under their field.
+// form is the new-session flow: pick a repository, then name the work.
+// Model and branch start with sensible choices and open as full lists.
 type form struct {
-	focus fieldID
+	step    createStep
+	focus   fieldID
+	picking bool
 
 	repoDD   dropdown
 	branchDD dropdown
-	modeDD   dropdown
 	modelDD  dropdown
 
 	repoPath   string
@@ -52,8 +60,10 @@ type form struct {
 	useExist   bool
 	provider   string
 	model      string
+	modelLabel string
 	repoOther  bool
 	modelOther string
+	hidden     []string
 
 	loadingRepos    bool
 	loadingBranches bool
@@ -63,53 +73,47 @@ type form struct {
 }
 
 func (f form) typing() bool {
-	return f.focus == fieldName || (f.focus == fieldRepo && f.repoOther) || (f.focus == fieldModel && f.modelOther != "") ||
-		(f.openDropdownConst() != nil)
+	return f.step == stepRepo || f.picking || f.modelOther != "" || f.focus == fieldName
 }
 
-func (f *form) fields() []fieldID {
-	out := []fieldID{fieldRepo, fieldBranch}
-	if f.branch.Name != "" && !f.branch.IsDefault {
-		out = append(out, fieldMode)
-	}
-	return append(out, fieldModel, fieldName, fieldSubmit)
-}
-
-func (f *form) dropdownFor(id fieldID) *dropdown {
-	switch id {
-	case fieldRepo:
+// list is the list currently filling the screen, if any.
+func (f *form) list() *dropdown {
+	if f.step == stepRepo {
+		if f.repoOther {
+			return nil
+		}
 		return &f.repoDD
-	case fieldBranch:
-		return &f.branchDD
-	case fieldMode:
-		return &f.modeDD
+	}
+	if !f.picking {
+		return nil
+	}
+	switch f.focus {
 	case fieldModel:
 		return &f.modelDD
+	case fieldBranch:
+		return &f.branchDD
 	}
 	return nil
-}
-
-func (f *form) openDropdown() *dropdown {
-	if dd := f.dropdownFor(f.focus); dd != nil && dd.open {
-		return dd
-	}
-	return nil
-}
-
-func (f form) openDropdownConst() *dropdown {
-	return (&f).openDropdown()
 }
 
 func (f *form) moveFocus(delta int) {
-	fields := f.fields()
 	pos := 0
-	for i, id := range fields {
+	for i, id := range detailFields {
 		if id == f.focus {
 			pos = i
 		}
 	}
-	pos = clamp(pos+delta, 0, len(fields)-1)
-	f.focus = fields[pos]
+	f.focus = detailFields[clamp(pos+delta, 0, len(detailFields)-1)]
+}
+
+func (m *Model) wheelCreate(delta int) {
+	if dd := m.form.list(); dd != nil {
+		dd.move(delta)
+		return
+	}
+	if m.form.step == stepDetails {
+		m.focusField(delta)
+	}
 }
 
 type reposMsg struct {
@@ -125,12 +129,13 @@ type branchesMsg struct {
 type modelGroup struct {
 	id, name string
 	found    provider.Discovery
+	auth     provider.AuthResult
 	err      error
 }
 type catalogMsg struct{ groups []modelGroup }
 
 func (m Model) startCreate() (tea.Model, tea.Cmd) {
-	m.form = form{focus: fieldRepo, loadingRepos: true, loadingModels: true, errs: map[fieldID]string{}}
+	m.form = form{step: stepRepo, loadingRepos: true, loadingModels: true, errs: map[fieldID]string{}}
 	m.name.SetValue("")
 	m.name.Blur()
 	m.model.SetValue("")
@@ -191,8 +196,12 @@ func (m Model) loadCatalog() tea.Cmd {
 				defer wg.Done()
 				ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 				defer cancel()
-				found, err := p.Discover(ctx)
-				groups[i] = modelGroup{id: p.ID(), name: p.Name(), found: found, err: err}
+				g := modelGroup{id: p.ID(), name: p.Name()}
+				g.found, g.err = p.Discover(ctx)
+				if g.err == nil && !g.found.Missing {
+					g.auth, _ = p.Auth(ctx)
+				}
+				groups[i] = g
 			}(i, p)
 		}
 		wg.Wait()
@@ -227,50 +236,42 @@ func (m Model) updateFormData(msg tea.Msg) (tea.Model, tea.Cmd) {
 		for _, repo := range msg.repos {
 			detail := displayPath(repo.Root)
 			if msg.recent[repo.Root] {
-				detail = "recent  ·  " + detail
+				detail += "  ·  recent"
 			}
 			items = append(items, ddItem{label: repo.Name, detail: detail, value: repo.Root})
 		}
 		items = append(items, ddItem{label: "Other folder…", detail: "type a path", kind: itemOther})
-		f.repoDD = dropdown{items: items}
+		f.repoDD = dropdown{items: items, open: true}
 		f.repoDD.clampCursor()
 		if msg.err != nil {
 			f.errs[fieldRepo] = msg.err.Error()
-		}
-		if m.screen == screenCreate && f.focus == fieldRepo && f.repoPath == "" {
-			f.repoDD.open = true
 		}
 	case branchesMsg:
 		f.loadingBranches = false
 		if msg.err != nil {
 			f.errs[fieldRepo] = msg.err.Error()
 			f.repoPath = ""
+			f.step = stepRepo
+			m.name.Blur()
 			return m, nil
 		}
 		f.repoPath = msg.path
 		f.branches = msg.branches
-		var items []ddItem
+		f.branchDD = buildBranches(msg.branches)
 		chosen := ""
 		for _, b := range msg.branches {
-			var tags []string
 			if b.IsDefault {
-				tags = append(tags, "default")
 				chosen = b.Name
 			}
-			if b.CheckedOut != "" {
-				tags = append(tags, "checked out at "+displayPath(b.CheckedOut))
-			}
-			items = append(items, ddItem{label: b.Name, detail: strings.Join(tags, "  ·  "), value: b.Name})
 		}
-		f.branchDD = dropdown{items: items}
 		if chosen == "" && len(msg.branches) > 0 {
 			chosen = msg.branches[0].Name
 		}
-		f.branchDD.selectValue(chosen)
-		m.chooseBranch(chosen)
+		f.branchDD.selectValue(branchValue(false, chosen))
+		m.chooseBranch(branchValue(false, chosen))
 	case catalogMsg:
 		f.loadingModels = false
-		f.modelDD = buildCatalog(msg.groups)
+		f.modelDD, f.hidden = buildCatalog(msg.groups)
 		f.modelDD.clampCursor()
 		preferred := ""
 		if m.settings.DefaultProvider != "" && m.settings.DefaultModel != "" {
@@ -286,69 +287,103 @@ func (m Model) updateFormData(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if f.model == "" {
 			if item, ok := f.modelDD.current(); ok && item.kind == itemOption {
 				f.provider, f.model = splitModelValue(item.value)
+				f.modelLabel = item.label
 			}
 		}
 	}
 	return m, nil
 }
 
-func buildCatalog(groups []modelGroup) dropdown {
-	var items []ddItem
+// buildCatalog lists the models of every agent that is installed and signed
+// in. Agents left out are returned as short reasons to show under the field.
+func buildCatalog(groups []modelGroup) (dropdown, []string) {
+	var items, others []ddItem
+	var hidden []string
 	for _, g := range groups {
-		header := ddItem{label: g.name, group: g.id, kind: itemHeader}
 		switch {
 		case g.err != nil:
-			header.detail = g.err.Error()
-		case g.found.Missing:
-			header.detail = "not installed  ·  run agentctl setup to install it"
-		default:
-			header.detail = g.found.Note
-		}
-		items = append(items, header)
-		if g.err != nil || g.found.Missing {
+			hidden = append(hidden, g.name+" could not list models")
+			continue
+		case g.found.Missing || g.auth.Status == provider.AuthMissing:
+			hidden = append(hidden, g.name+" is not installed")
+			continue
+		case g.auth.Status == provider.AuthLoggedOut:
+			hidden = append(hidden, g.name+" is not signed in")
 			continue
 		}
+		items = append(items, ddItem{label: g.name, detail: g.found.Note, group: g.id, kind: itemHeader})
 		for _, model := range g.found.Models {
-			detail := ""
-			if model == g.found.Default {
-				detail = "default"
+			label := g.found.Label(model)
+			var parts []string
+			if label != model {
+				parts = append(parts, model)
 			}
-			items = append(items, ddItem{label: model, detail: detail, value: modelValue(g.id, model), group: g.id})
+			if model == g.found.Default {
+				parts = append(parts, "default")
+			}
+			if d := g.found.Details[model]; d != "" {
+				parts = append(parts, d)
+			}
+			items = append(items, ddItem{label: label, detail: strings.Join(parts, "  ·  "), value: modelValue(g.id, model), group: g.id})
 		}
 		if g.found.Manual || len(g.found.Models) == 0 {
-			items = append(items, ddItem{label: "Other " + g.name + " model…", detail: "type a model id", value: g.id, group: g.id, kind: itemOther})
+			others = append(others, ddItem{label: "Other " + g.name + " model…", detail: "type a model id", value: g.id, group: g.id, kind: itemOther})
 		}
 	}
+	items = append(items, others...)
 	if len(items) == 0 {
-		items = append(items, ddItem{label: "No agents are configured", kind: itemNote})
+		items = append(items, ddItem{label: "No agents are ready. Run setup from Settings to install or sign in.", kind: itemNote})
+	}
+	return dropdown{items: items}, hidden
+}
+
+func branchValue(existing bool, name string) string {
+	if existing {
+		return "existing\x00" + name
+	}
+	return "new\x00" + name
+}
+
+// buildBranches offers a new branch from any branch, or working directly on a
+// branch other than the default one.
+func buildBranches(branches []gitx.Branch) dropdown {
+	items := []ddItem{{label: "Start a new branch from", group: "new", kind: itemHeader}}
+	var direct []ddItem
+	ordered := append([]gitx.Branch(nil), branches...)
+	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].IsDefault && !ordered[j].IsDefault })
+	for _, b := range ordered {
+		detail := ""
+		if b.IsDefault {
+			detail = "default  ·  recommended"
+		}
+		items = append(items, ddItem{label: b.Name, detail: detail, value: branchValue(false, b.Name), group: "new"})
+		if b.IsDefault {
+			continue
+		}
+		detail = "commits go straight to it"
+		if b.CheckedOut != "" {
+			detail = "checked out at " + displayPath(b.CheckedOut)
+		}
+		direct = append(direct, ddItem{label: b.Name, detail: detail, value: branchValue(true, b.Name), group: "existing"})
+	}
+	if len(direct) > 0 {
+		items = append(items, ddItem{label: "Work directly on", group: "existing", kind: itemHeader})
+		items = append(items, direct...)
 	}
 	return dropdown{items: items}
 }
 
-func (m *Model) chooseBranch(name string) {
+func (m *Model) chooseBranch(value string) {
 	f := &m.form
+	mode, name, _ := strings.Cut(value, "\x00")
 	for _, b := range f.branches {
-		if b.Name != name {
-			continue
+		if b.Name == name {
+			f.branch = b
+			f.useExist = mode == "existing"
+			delete(f.errs, fieldBranch)
+			return
 		}
-		f.branch = b
-		f.useExist = false
-		label := "A new branch from " + b.Name
-		f.modeDD = dropdown{items: []ddItem{
-			{label: label, detail: "recommended", value: "new"},
-			{label: "The " + b.Name + " branch itself", detail: checkedOutNote(b), value: "existing"},
-		}}
-		f.modeDD.clampCursor()
-		delete(f.errs, fieldBranch)
-		return
 	}
-}
-
-func checkedOutNote(b gitx.Branch) string {
-	if b.CheckedOut != "" {
-		return "already checked out elsewhere"
-	}
-	return "commits go straight to it"
 }
 
 func (m Model) updateCreate(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -356,38 +391,32 @@ func (m Model) updateCreate(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if f.submitting {
 		return m, nil
 	}
-	if f.openDropdown() != nil {
-		return m.updateOpenDropdown(msg)
+	if f.step == stepRepo {
+		if f.repoOther {
+			return m.updateTypedRepo(msg)
+		}
+		return m.updateList(msg)
 	}
-	key := msg.String()
-	if f.focus == fieldRepo && f.repoOther {
-		return m.updateTypedRepo(msg)
+	if f.picking {
+		return m.updateList(msg)
 	}
-	if f.focus == fieldModel && f.modelOther != "" {
+	if f.modelOther != "" {
 		return m.updateTypedModel(msg)
 	}
+	key := msg.String()
 	switch key {
-	case "tab":
+	case "tab", "down":
 		m.focusField(1)
 		return m, m.focusCmd()
-	case "shift+tab":
+	case "shift+tab", "up":
 		m.focusField(-1)
 		return m, m.focusCmd()
+	case "esc":
+		return m.backToRepos()
 	}
 	if f.focus == fieldName {
-		switch key {
-		case "up":
-			m.focusField(-1)
-			return m, nil
-		case "down":
-			m.focusField(1)
-			return m, nil
-		case "esc":
-			m.pop()
-			return m, m.loadDash()
-		case "enter":
-			m.focusField(1)
-			return m, nil
+		if key == "enter" {
+			return m.submitForm()
 		}
 		var cmd tea.Cmd
 		m.name, cmd = m.name.Update(msg)
@@ -396,8 +425,7 @@ func (m Model) updateCreate(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	switch m.keys.Match(msg, "back", "up", "down", "open") {
 	case "back":
-		m.pop()
-		return m, m.loadDash()
+		return m.backToRepos()
 	case "up":
 		m.focusField(-1)
 		return m, m.focusCmd()
@@ -407,9 +435,18 @@ func (m Model) updateCreate(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "open":
 		return m.activateField()
 	}
-	if key == " " || key == "space" {
+	if key == " " {
 		return m.activateField()
 	}
+	return m, nil
+}
+
+func (m Model) backToRepos() (tea.Model, tea.Cmd) {
+	m.form.step = stepRepo
+	m.form.picking = false
+	m.name.Blur()
+	m.form.repoDD.close()
+	m.form.repoDD.open = true
 	return m, nil
 }
 
@@ -435,41 +472,63 @@ func (m Model) activateField() (tea.Model, tea.Cmd) {
 	case fieldSubmit:
 		return m.submitForm()
 	case fieldName:
-		m.focusField(1)
-		return m, nil
+		m.name.Focus()
+		return m, textinput.Blink
+	case fieldRepo:
+		return m.backToRepos()
 	case fieldBranch:
-		if f.repoPath == "" {
-			f.errs[fieldBranch] = "Choose a repository first."
+		if f.loadingBranches || len(f.branches) == 0 {
 			return m, nil
 		}
 	case fieldModel:
 		if f.loadingModels {
 			return m, nil
 		}
-	case fieldRepo:
-		if f.loadingRepos {
-			return m, nil
-		}
 	}
-	if dd := f.dropdownFor(f.focus); dd != nil {
-		dd.open = true
+	if dd := f.list(); dd == nil {
+		f.picking = true
+		dd = f.list()
 		dd.filter = ""
 		dd.clampCursor()
 	}
 	return m, nil
 }
 
-func (m Model) updateOpenDropdown(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	dd := m.form.openDropdown()
+// updateList drives whichever list fills the screen: the repository step or
+// an open model or branch list.
+func (m Model) updateList(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
+	f := &m.form
+	dd := f.list()
+	if dd == nil {
+		return m, nil
+	}
 	switch msg.String() {
 	case "esc":
-		dd.close()
+		if dd.filter != "" {
+			dd.setFilter("")
+			return m, nil
+		}
+		if f.step == stepRepo {
+			m.pop()
+			return m, m.loadDash()
+		}
+		f.picking = false
 		return m, nil
 	case "up", "shift+tab", "ctrl+p":
 		dd.move(-1)
 		return m, nil
 	case "down", "tab", "ctrl+n":
 		dd.move(1)
+		return m, nil
+	case "pgup":
+		for i := 0; i < 10; i++ {
+			dd.move(-1)
+		}
+		return m, nil
+	case "pgdown":
+		for i := 0; i < 10; i++ {
+			dd.move(1)
+		}
 		return m, nil
 	case "enter":
 		return m.pickOption()
@@ -480,7 +539,7 @@ func (m Model) updateOpenDropdown(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if msg.Type == tea.KeyRunes {
+	if msg.Type == tea.KeyRunes || msg.Type == tea.KeySpace {
 		dd.setFilter(dd.filter + string(msg.Runes))
 	}
 	return m, nil
@@ -488,7 +547,7 @@ func (m Model) updateOpenDropdown(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) pickOption() (tea.Model, tea.Cmd) {
 	f := &m.form
-	dd := f.dropdownFor(f.focus)
+	dd := f.list()
 	if dd == nil {
 		return m, nil
 	}
@@ -496,10 +555,8 @@ func (m Model) pickOption() (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
-	dd.close()
-	delete(f.errs, f.focus)
-	switch f.focus {
-	case fieldRepo:
+	if f.step == stepRepo {
+		delete(f.errs, fieldRepo)
 		if item.kind == itemOther {
 			f.repoOther = true
 			m.repo.SetValue("")
@@ -512,10 +569,13 @@ func (m Model) pickOption() (tea.Model, tea.Cmd) {
 		}
 		f.repoName = item.label
 		return m.useRepo(item.value)
+	}
+	f.picking = false
+	dd.filter = ""
+	delete(f.errs, f.focus)
+	switch f.focus {
 	case fieldBranch:
 		m.chooseBranch(item.value)
-	case fieldMode:
-		f.useExist = item.value == "existing"
 	case fieldModel:
 		if item.kind == itemOther {
 			f.modelOther = item.value
@@ -524,9 +584,9 @@ func (m Model) pickOption() (tea.Model, tea.Cmd) {
 			return m, textinput.Blink
 		}
 		f.provider, f.model = splitModelValue(item.value)
+		f.modelLabel = item.label
 	}
-	m.advance()
-	return m, m.focusCmd()
+	return m, nil
 }
 
 func (m Model) useRepo(path string) (tea.Model, tea.Cmd) {
@@ -535,27 +595,11 @@ func (m Model) useRepo(path string) (tea.Model, tea.Cmd) {
 	f.branch = gitx.Branch{}
 	f.branches = nil
 	f.loadingBranches = true
+	f.step = stepDetails
+	f.focus = fieldName
 	m.repo.SetValue(path)
-	m.advance()
-	return m, tea.Batch(loadBranches(path), m.focusCmd())
-}
-
-// advance moves to the next field that still needs an answer, or Name.
-func (m *Model) advance() {
-	f := &m.form
-	switch {
-	case f.repoPath == "" && !f.loadingBranches:
-		f.focus = fieldRepo
-	case f.model == "":
-		f.focus = fieldModel
-	default:
-		f.focus = fieldName
-	}
-	if f.focus == fieldName {
-		m.name.Focus()
-	} else {
-		m.name.Blur()
-	}
+	m.name.Focus()
+	return m, tea.Batch(loadBranches(path), textinput.Blink)
 }
 
 func (m Model) updateTypedRepo(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
@@ -579,7 +623,7 @@ func (m Model) updateTypedRepo(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 		f.repoOther = false
 		m.repo.Blur()
-		f.repoName = ""
+		f.repoName = gitx.SanitizeName(lastPathPart(path))
 		return m.useRepo(path)
 	}
 	var cmd tea.Cmd
@@ -597,15 +641,14 @@ func (m Model) updateTypedModel(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "enter":
 		value := strings.TrimSpace(m.model.Value())
 		if value == "" {
-			f.errs[fieldModel] = "Type a model id, or press Esc to pick from the list."
+			f.errs[fieldModel] = "Type a model id, or press Esc to cancel."
 			return m, nil
 		}
-		f.provider, f.model = f.modelOther, value
+		f.provider, f.model, f.modelLabel = f.modelOther, value, value
 		f.modelOther = ""
 		m.model.Blur()
 		delete(f.errs, fieldModel)
-		m.advance()
-		return m, m.focusCmd()
+		return m, nil
 	}
 	var cmd tea.Cmd
 	m.model, cmd = m.model.Update(msg)
@@ -614,12 +657,13 @@ func (m Model) updateTypedModel(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 func (m Model) clickField(index int) (tea.Model, tea.Cmd) {
 	f := &m.form
-	id := fieldID(index)
-	if dd := f.openDropdown(); dd != nil {
-		dd.close()
+	if f.step != stepDetails {
+		return m, nil
 	}
-	f.focus = id
-	if id == fieldName {
+	f.picking = false
+	f.modelOther = ""
+	f.focus = fieldID(index)
+	if f.focus == fieldName {
 		m.name.Focus()
 		return m, textinput.Blink
 	}
@@ -628,7 +672,7 @@ func (m Model) clickField(index int) (tea.Model, tea.Cmd) {
 }
 
 func (m Model) clickOption(pos int) (tea.Model, tea.Cmd) {
-	dd := m.form.openDropdown()
+	dd := m.form.list()
 	if dd == nil {
 		return m, nil
 	}
@@ -645,20 +689,25 @@ func (m Model) submitForm() (tea.Model, tea.Cmd) {
 	f.errs = map[fieldID]string{}
 	name := strings.TrimSpace(m.name.Value())
 	switch {
-	case f.repoPath == "":
+	case f.repoPath == "" && !f.loadingBranches:
 		f.errs[fieldRepo] = "Choose a repository."
-		f.focus = fieldRepo
-	case f.branch.Name == "":
-		f.errs[fieldBranch] = "Choose a branch."
-		f.focus = fieldBranch
-	case f.model == "":
-		f.errs[fieldModel] = "Choose a model."
-		f.focus = fieldModel
+		return m.backToRepos()
+	case f.loadingBranches || f.loadingModels:
+		m.notice = "Still loading. Try again in a moment."
+		return m, nil
 	case name == "":
-		f.errs[fieldName] = "Give the session a name."
+		f.errs[fieldName] = "Describe the work in a few words. It names the session and its branch."
 		f.focus = fieldName
 		m.name.Focus()
 		return m, textinput.Blink
+	case f.model == "":
+		f.errs[fieldModel] = "Choose a model."
+		f.focus = fieldModel
+		m.name.Blur()
+	case f.branch.Name == "":
+		f.errs[fieldBranch] = "Choose a branch."
+		f.focus = fieldBranch
+		m.name.Blur()
 	default:
 		f.submitting = true
 		m.notice = "Creating the worktree and starting the agent…"
@@ -717,196 +766,244 @@ func (m Model) onCreated(msg createdMsg) (tea.Model, tea.Cmd) {
 	return m, tea.Batch(textinput.Blink, m.openCmd(msg.view.Session.ID))
 }
 
-const labelWidth = 12
+const labelWidth = 13
 
 func (m Model) writeCreate(c *canvas) {
 	f := m.form
-	width := m.bodyWidth()
-	c.writeln(dimStyle.Render("Each session runs an agent in its own copy of the repository, on its own branch."))
+	width := min(m.bodyWidth(), 96)
+	m.writeSteps(c)
 	c.writeln("")
-	for _, id := range (&f).fields() {
-		if id == fieldSubmit {
-			c.writeln("")
-			style := buttonStyle
-			if f.focus == fieldSubmit {
-				style = buttonFocus
-			}
-			label := "Create session"
-			if f.submitting {
-				label = "Creating…"
-			}
-			c.hitLines("field", int(fieldSubmit), 3)
-			c.writeln(style.Render(label))
-			continue
-		}
-		m.writeField(c, id, width)
-	}
-}
-
-func (m Model) writeField(c *canvas, id fieldID, width int) {
-	f := m.form
-	focused := f.focus == id
-	label := pad(fieldLabels[id], labelWidth)
-	if focused {
-		label = accentStyle.Bold(true).Render(label)
-	} else {
-		label = dimStyle.Render(label)
-	}
-	value, placeholder := m.fieldValue(id)
-	valueWidth := max(10, width-labelWidth-4)
-	var shown string
 	switch {
-	case id == fieldName:
-		m.name.Width = valueWidth - 2
-		shown = m.name.View()
-	case id == fieldRepo && f.repoOther:
-		m.repo.Width = valueWidth - 2
-		shown = m.repo.View()
-	case id == fieldModel && f.modelOther != "":
-		m.model.Width = valueWidth - 2
-		shown = m.model.View()
-	case value == "":
-		shown = faintStyle.Render(placeholder)
+	case f.step == stepRepo:
+		m.writeRepoStep(c, width)
+	case f.picking && f.focus == fieldModel:
+		c.writeln(titleStyle.Render("Choose a model"))
+		c.writeln(dimStyle.Render("Models from the agents you have installed and signed in to."))
+		c.writeln("")
+		m.writeList(c, f.modelDD, modelValue(f.provider, f.model), width)
+		m.writeHidden(c)
+	case f.picking && f.focus == fieldBranch:
+		c.writeln(titleStyle.Render("Choose where the work goes"))
+		c.writeln(dimStyle.Render("A new branch keeps your branches untouched until you merge."))
+		c.writeln("")
+		m.writeList(c, f.branchDD, branchValue(f.useExist, f.branch.Name), width)
 	default:
-		shown = value
-	}
-	arrow := ""
-	if dd := (&f).dropdownFor(id); dd != nil && !(id == fieldRepo && f.repoOther) && !(id == fieldModel && f.modelOther != "") {
-		arrow = faintStyle.Render(" ▾")
-		if dd.open {
-			arrow = accentStyle.Render(" ▴")
-		}
-	}
-	marker := "  "
-	if focused {
-		marker = accentStyle.Render("▌ ")
-	}
-	c.hit("field", int(id))
-	c.writeln(marker + label + fit(shown, valueWidth) + arrow)
-	if msg := f.errs[id]; msg != "" {
-		c.writeln(strings.Repeat(" ", labelWidth+2) + errStyle.Render(msg))
-	} else if hint := m.fieldHint(id); hint != "" && focused {
-		c.writeln(strings.Repeat(" ", labelWidth+2) + faintStyle.Render(hint))
-	}
-	if dd := (&f).dropdownFor(id); dd != nil && dd.open && focused {
-		m.writeDropdown(c, *dd, width)
+		m.writeDetailsStep(c, width)
 	}
 }
 
-func (m Model) fieldValue(id fieldID) (string, string) {
+func (m Model) writeSteps(c *canvas) {
+	repo := accentStyle.Bold(true).Render("1  Repository")
+	details := faintStyle.Render("2  Details")
+	if m.form.step == stepDetails {
+		repo = okStyle.Render("✓") + dimStyle.Render(" Repository")
+		details = accentStyle.Bold(true).Render("2  Details")
+	}
+	c.writeln(repo + faintStyle.Render("  ───  ") + details)
+}
+
+func (m Model) writeRepoStep(c *canvas, width int) {
 	f := m.form
-	switch id {
-	case fieldRepo:
-		if f.loadingBranches {
-			return dimStyle.Render("loading branches…"), ""
+	c.writeln(titleStyle.Render("Which repository should the agent work in?"))
+	c.writeln(dimStyle.Render("The agent gets its own copy of it, so your checkout is never touched."))
+	c.writeln("")
+	if f.repoOther {
+		m.repo.Width = max(20, width-4)
+		c.writeln(focusPanel.Width(width - 2).Render(m.repo.View()))
+		if msg := f.errs[fieldRepo]; msg != "" {
+			c.writeln(errStyle.Render(msg))
+		} else {
+			c.writeln(faintStyle.Render("Tab completes folder names. Enter uses this folder. Esc goes back to the list."))
 		}
-		if f.repoPath == "" {
-			if f.loadingRepos {
-				return "", "looking for repositories…"
-			}
-			return "", "choose a repository"
-		}
-		name := f.repoName
-		if name == "" {
-			name = gitx.SanitizeName(lastPathPart(f.repoPath))
-		}
-		return name + "  " + faintStyle.Render(displayPath(f.repoPath)), ""
-	case fieldBranch:
-		if f.branch.Name == "" {
-			return "", "choose a repository first"
-		}
-		text := f.branch.Name
-		if f.branch.IsDefault {
-			text += faintStyle.Render("  default")
-		}
-		return text, ""
-	case fieldMode:
-		if f.useExist {
-			return "The " + f.branch.Name + " branch itself", ""
-		}
-		return "A new branch from " + f.branch.Name, ""
-	case fieldModel:
-		if f.model == "" {
-			if f.loadingModels {
-				return "", "finding models…"
-			}
-			return "", "choose a model"
-		}
-		return f.model + faintStyle.Render("  "+m.providerName(f.provider)), ""
-	}
-	return "", ""
-}
-
-func (m Model) fieldHint(id fieldID) string {
-	f := m.form
-	switch id {
-	case fieldRepo:
-		if f.repoOther {
-			return "Tab completes folders. Enter uses this path. Esc goes back to the list."
-		}
-		return "Enter opens the list. Type to filter it."
-	case fieldBranch:
-		return "The session starts from this branch."
-	case fieldMode:
-		return "A new branch keeps your branch untouched until you merge."
-	case fieldModel:
-		if f.modelOther != "" {
-			return "Type the exact model id. Enter saves it. Esc goes back to the list."
-		}
-		return "Models from every agent you have installed."
-	case fieldName:
-		return "Shown on the dashboard and used for the branch name."
-	}
-	return ""
-}
-
-func (m Model) writeDropdown(c *canvas, dd dropdown, width int) {
-	inner := max(20, width-labelWidth-4)
-	left := strings.Repeat(" ", labelWidth+2)
-	vis := dd.visible()
-	maxRows := max(3, bodyHeight(m.height)-len(c.lines)-6)
-	start, end := window(len(vis), dd.cursor, maxRows)
-	if dd.filter != "" {
-		c.writeln(left + faintStyle.Render("filter: ") + dd.filter)
-	} else {
-		c.writeln(left + faintStyle.Render("type to filter  ·  ↑↓ move  ·  enter choose  ·  esc close"))
-	}
-	if len(vis) == 0 {
-		c.writeln(left + dimStyle.Render("  nothing matches"))
 		return
 	}
-	if start > 0 {
-		c.writeln(left + faintStyle.Render("  ↑ more"))
+	if msg := f.errs[fieldRepo]; msg != "" {
+		c.writeln(errStyle.Render(msg))
+		c.writeln("")
 	}
+	if f.loadingRepos {
+		c.writeln(dimStyle.Render("Looking for repositories in " + displayPath(m.settings.ReposDir) + "…"))
+		return
+	}
+	m.writeList(c, f.repoDD, "", width)
+}
+
+// writeList renders a search line and a scrolling list with group headings.
+func (m Model) writeList(c *canvas, dd dropdown, current string, width int) {
+	search := faintStyle.Render("Type to search")
+	if dd.filter != "" {
+		search = dd.filter + accentStyle.Render("▏")
+	}
+	c.writeln(dimStyle.Render("Search  ") + search)
+	c.writeln("")
+	vis := dd.visible()
+	if len(vis) == 0 {
+		c.writeln(dimStyle.Render("Nothing matches. Backspace edits the search, Esc clears it."))
+		return
+	}
+	maxRows := max(3, bodyHeight(m.height)-len(c.lines)-2)
+	start, end := window(len(vis), dd.cursor, maxRows)
+	if start > 0 {
+		c.writeln(faintStyle.Render("  ↑ more"))
+	}
+	labelW := min(28, max(14, width/3))
 	for pos := start; pos < end; pos++ {
 		item := dd.items[vis[pos]]
 		switch item.kind {
 		case itemHeader:
-			text := titleStyle.Render(item.label)
+			text := colHeader.Render(strings.ToUpper(item.label))
 			if item.detail != "" {
-				text += "  " + dimStyle.Render(item.detail)
+				text += "  " + faintStyle.Render(item.detail)
 			}
-			c.writeln(left + fit(text, inner))
+			if pos > start {
+				c.writeln("")
+			}
+			c.writeln(fit(text, width))
 			continue
 		case itemNote:
-			c.writeln(left + dimStyle.Render("  "+item.label))
+			c.writeln(dimStyle.Render(item.label))
 			continue
 		}
 		label := item.label
 		if item.kind == itemOther {
 			label = accentStyle.Render(label)
 		}
-		labelW := min(32, max(12, inner/2))
-		text := pad(label, labelW)
-		if item.detail != "" {
-			text += " " + dimStyle.Render(item.detail)
+		mark := "  "
+		if current != "" && item.value == current {
+			mark = okStyle.Render("✓ ")
 		}
+		text := mark + pad(label, labelW) + "  " + dimStyle.Render(item.detail)
 		c.hit("option", pos)
-		c.writeln(left + "  " + row(fit(text, inner-4), pos == dd.cursor, inner-2))
+		c.writeln(row(fit(text, width-2), pos == dd.cursor, width))
 	}
 	if end < len(vis) {
-		c.writeln(left + faintStyle.Render("  ↓ more"))
+		c.writeln(faintStyle.Render("  ↓ more"))
 	}
+}
+
+func (m Model) writeHidden(c *canvas) {
+	if len(m.form.hidden) == 0 {
+		return
+	}
+	c.writeln("")
+	c.writeln(faintStyle.Render("Not shown: " + strings.Join(m.form.hidden, ", ") + ". Run setup from Settings to fix this."))
+}
+
+func (m Model) writeDetailsStep(c *canvas, width int) {
+	f := m.form
+	c.writeln(titleStyle.Render("What should the agent work on?"))
+	box := panelStyle
+	if f.focus == fieldName {
+		box = focusPanel
+	}
+	m.name.Width = max(10, width-6)
+	c.hitLines("field", int(fieldName), 3)
+	c.writeln(box.Width(width - 2).Render(m.name.View()))
+	if msg := f.errs[fieldName]; msg != "" {
+		c.writeln(errStyle.Render(msg))
+	} else {
+		c.writeln(faintStyle.Render(m.nameHint()))
+	}
+	c.writeln("")
+	for _, id := range []fieldID{fieldModel, fieldBranch, fieldRepo} {
+		m.writeRow(c, id, width)
+	}
+	c.writeln("")
+	style := buttonStyle
+	if f.focus == fieldSubmit {
+		style = buttonFocus
+	}
+	label := "Start session"
+	if f.submitting {
+		label = "Starting…"
+	}
+	c.hitLines("field", int(fieldSubmit), 3)
+	c.writeln(style.Render(label))
+	c.writeln(faintStyle.Render("Enter in the box above starts the session. ↑ ↓ move to the settings to change them."))
+}
+
+func (m Model) nameHint() string {
+	f := m.form
+	switch {
+	case f.branch.Name == "":
+		return "Names the session and its branch."
+	case f.useExist:
+		return "Names the session. Commits go straight to " + f.branch.Name + "."
+	}
+	name := strings.TrimSpace(m.name.Value())
+	if name == "" {
+		return "Names the session and its branch, which starts from " + f.branch.Name + "."
+	}
+	return "Creates branch " + session.BranchName(name, "0000") + " from " + f.branch.Name + "."
+}
+
+func (m Model) writeRow(c *canvas, id fieldID, width int) {
+	f := m.form
+	focused := f.focus == id
+	marker := "  "
+	label := dimStyle.Render(pad(fieldLabels[id], labelWidth))
+	if focused {
+		marker = accentStyle.Render("▌ ")
+		label = accentStyle.Bold(true).Render(pad(fieldLabels[id], labelWidth))
+	}
+	value := m.rowValue(id)
+	if id == fieldModel && f.modelOther != "" {
+		m.model.Width = max(10, width-labelWidth-8)
+		value = m.model.View()
+	}
+	action := ""
+	if focused && !(id == fieldModel && f.modelOther != "") {
+		action = faintStyle.Render("  enter to change")
+	}
+	c.hit("field", int(id))
+	c.writeln(marker + label + fit(value, width-labelWidth-2-ansi.StringWidth(action)) + action)
+	indentText := strings.Repeat(" ", labelWidth+2)
+	if msg := f.errs[id]; msg != "" {
+		c.writeln(indentText + errStyle.Render(msg))
+	} else if id == fieldModel && f.modelOther != "" {
+		c.writeln(indentText + faintStyle.Render("Type the exact model id. Enter saves it. Esc cancels."))
+	} else if id == fieldModel && len(f.hidden) > 0 {
+		c.writeln(indentText + faintStyle.Render("Not shown: "+strings.Join(f.hidden, ", ")+"."))
+	}
+}
+
+func (m Model) rowValue(id fieldID) string {
+	f := m.form
+	switch id {
+	case fieldModel:
+		if f.model == "" {
+			if f.loadingModels {
+				return faintStyle.Render("finding models…")
+			}
+			return warnStyle.Render("No agents are ready. Run setup from Settings.")
+		}
+		label := f.modelLabel
+		if label == "" {
+			label = f.model
+		}
+		return label + faintStyle.Render("  ·  "+m.providerName(f.provider))
+	case fieldBranch:
+		switch {
+		case f.loadingBranches:
+			return faintStyle.Render("loading branches…")
+		case f.branch.Name == "":
+			return faintStyle.Render("no branches found")
+		case f.useExist:
+			return "Directly on " + f.branch.Name
+		}
+		return "New branch from " + f.branch.Name
+	case fieldRepo:
+		name := f.repoName
+		if name == "" {
+			name = gitx.SanitizeName(lastPathPart(m.repo.Value()))
+		}
+		path := f.repoPath
+		if path == "" {
+			path = m.repo.Value()
+		}
+		return name + faintStyle.Render("  "+displayPath(path))
+	}
+	return ""
 }
 
 func lastPathPart(path string) string {

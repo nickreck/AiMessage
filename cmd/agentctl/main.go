@@ -20,7 +20,7 @@ import (
 	"github.com/nickreck/agentctl/internal/usage"
 )
 
-var version = "0.3.0"
+var version = "0.3.1"
 
 func main() {
 	forceSetup := false

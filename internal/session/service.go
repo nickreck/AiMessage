@@ -108,7 +108,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (store.Session,
 	branch := base
 	created := false
 	if !req.UseExisting {
-		branch = branchName(name, sessionID)
+		branch = BranchName(name, sessionID)
 		exists, err := gitx.BranchExists(ctx, repo.Root, branch)
 		if err != nil {
 			return store.Session{}, err
@@ -341,11 +341,12 @@ func (s *Service) Refresh(ctx context.Context, sessionID string) error {
 				if sess.Activity == "" || sess.Activity == "agent started" {
 					sess.Activity = "agent exited"
 				}
-			} else if ok || sess.Status == store.StatusRunning || sess.Status == store.StatusInitializing {
+			} else if ok {
 				sess.Status = store.StatusFailed
-				if ok {
-					sess.Activity = fmt.Sprintf("agent exited with status %d", code)
-				}
+				sess.Activity = fmt.Sprintf("agent exited with status %d", code)
+			} else if sess.Status == store.StatusRunning || sess.Status == store.StatusInitializing {
+				sess.Status = store.StatusStopped
+				sess.Activity = "tmux session ended"
 			}
 		}
 	}
@@ -572,7 +573,8 @@ func (s *Service) decorate(sess store.Session) (View, error) {
 	return view, nil
 }
 
-func branchName(name, sessionID string) string {
+// BranchName is the branch a new session creates for its name.
+func BranchName(name, sessionID string) string {
 	var b strings.Builder
 	dash := false
 	for _, r := range strings.ToLower(name) {

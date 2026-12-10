@@ -15,12 +15,23 @@ type Command struct {
 
 // Discovery lists the models a provider can run. Manual means the list may be
 // incomplete and the user can type another id. Missing means the CLI is absent.
+// Labels and Details are optional display names and descriptions by model id.
 type Discovery struct {
 	Models  []string
 	Default string
 	Manual  bool
 	Missing bool
 	Note    string
+	Labels  map[string]string
+	Details map[string]string
+}
+
+// Label is the display name for a model, or its id.
+func (d Discovery) Label(model string) string {
+	if l := d.Labels[model]; l != "" {
+		return l
+	}
+	return model
 }
 
 type Event struct {

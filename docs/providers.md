@@ -18,7 +18,7 @@ Checked on 3 December 2026 with the Homebrew packages installed on this Mac.
 
 - Commands: `grok` and `agent`, from the `grok-build` cask.
 - Sign-in: `grok models` prints `You are not authenticated.` when logged out, and still lists models. There is no separate status command. Setup runs `grok login` (`--device-auth` is available for a machine without a browser).
-- Model discovery: `grok models`. Bulleted lines such as `* grok-4.7 (default)` are the model list, and the `Default model:` line chooses the preselected model.
+- Model discovery: `grok models`. Bulleted lines such as `* grok-4.7 (default)` are the model list, and the `Default model:` line chooses the preselected model. Display names and descriptions come from `~/.grok/models_cache.json` when it exists.
 - Launch: `grok --model <id> --cwd <worktree> --session-id <uuid>`.
 - Usage: `grok usage <session-id>` reports persisted session totals when Grok has them. agentctl parses JSON or labeled totals and treats them as cumulative, so polling does not double-count. A parsed cost is labeled estimated. Output that does not match this shape is left unavailable rather than recorded as zero.
 - `stream-json` result events with `inputTokens` and `outputTokens` are parsed as cumulative token snapshots when the usage command returns nothing.

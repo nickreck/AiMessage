@@ -496,6 +496,9 @@ func (m Model) crumbs() []string {
 	case screenDash:
 		return []string{titleStyle.Render("Sessions")}
 	case screenCreate:
+		if m.form.step == stepDetails && m.form.repoName != "" {
+			return []string{dimStyle.Render("New session"), titleStyle.Render(m.form.repoName)}
+		}
 		return []string{titleStyle.Render("New session")}
 	case screenSession:
 		name := m.current.Session.Name
@@ -738,11 +741,7 @@ func (m *Model) moveCursor(delta int) {
 	case screenDash:
 		m.cursor = clamp(m.cursor+delta, 0, len(m.views)-1)
 	case screenCreate:
-		if dd := m.form.openDropdown(); dd != nil {
-			dd.move(delta)
-		} else {
-			m.form.moveFocus(delta)
-		}
+		m.wheelCreate(delta)
 	case screenSetup:
 		switch m.setupStep {
 		case 2:

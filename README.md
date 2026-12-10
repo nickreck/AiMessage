@@ -40,7 +40,7 @@ The first launch opens setup before the dashboard. It asks for the folder that c
 
 Arrow keys move, Enter chooses, and Esc goes back. Press `?` on a menu, or F1 from anywhere, for the help screen. `,` opens settings, where the repositories folder and every key binding can be changed. The mouse wheel moves through lists, and a click chooses a row. ctrl+c always quits.
 
-New sessions are set up on one form: repository, branch, model, and name. The model list is grouped by agent and shows every model each installed CLI reports. Claude Code's list comes from the aliases in `claude --help`, and Grok's comes from `grok models`. "Other model…" accepts any name the CLI takes. The form starts on the model you used last.
+A new session takes two steps. Pick a repository from a searchable list, then describe the work in a few words and press Enter. That text names the session and its branch. The model and branch start with sensible choices: the model you used last, and a new branch from the default branch. Arrow down to change either one. The model list shows only agents that are installed and signed in. Claude Code's models come from the aliases in `claude --help`. Grok's come from `grok models`, with names and descriptions from Grok's model cache. "Other model…" accepts any id the CLI takes.
 
 Agents run in tmux sessions styled to match your terminal's colors. The session screen shows the agent's live output. ctrl+o attaches full screen, and ctrl+b d comes back to agentctl.
 

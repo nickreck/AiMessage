@@ -13,7 +13,7 @@ func createModel(t *testing.T) Model {
 	m := newTestModel(t)
 	m.screen = screenCreate
 	m.settings.SetupComplete = true
-	m.form = form{focus: fieldRepo, loadingRepos: true, loadingModels: true, errs: map[fieldID]string{}}
+	m.form = form{step: stepRepo, loadingRepos: true, loadingModels: true, errs: map[fieldID]string{}}
 	return m
 }
 
@@ -26,74 +26,111 @@ func feed(t *testing.T, m Model, msgs ...tea.Msg) Model {
 	return m
 }
 
-func TestCatalogListsEveryAgentsModels(t *testing.T) {
+func typeText(s string) tea.KeyMsg { return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(s)} }
+
+var signedIn = provider.AuthResult{Status: provider.AuthLoggedIn}
+
+func TestCatalogListsSignedInAgents(t *testing.T) {
 	m := createModel(t)
 	m.settings.DefaultProvider = "grok"
 	m.settings.DefaultModel = "grok-4.5"
 	m = feed(t, m, catalogMsg{groups: []modelGroup{
-		{id: "claude", name: "Claude Code", found: provider.Discovery{Models: []string{"fable", "opus"}, Manual: true}},
-		{id: "grok", name: "Grok Build", found: provider.Discovery{Models: []string{"grok-4.7", "grok-4.5"}, Default: "grok-4.7"}},
+		{id: "claude", name: "Claude Code", auth: signedIn, found: provider.Discovery{Models: []string{"opus"}, Manual: true}},
+		{id: "grok", name: "Grok Build", auth: signedIn, found: provider.Discovery{
+			Models: []string{"grok-4.7", "grok-4.5"}, Default: "grok-4.7",
+			Labels: map[string]string{"grok-4.7": "Grok 4.7"}, Details: map[string]string{"grok-4.7": "frontier"},
+		}},
 	}})
 	if m.form.provider != "grok" || m.form.model != "grok-4.5" {
 		t.Fatalf("preselected %s/%s", m.form.provider, m.form.model)
 	}
-	var labels []string
+	var lines []string
 	for _, item := range m.form.modelDD.items {
-		labels = append(labels, item.label)
+		lines = append(lines, item.label+" "+item.detail)
 	}
-	joined := strings.Join(labels, ",")
-	for _, want := range []string{"Claude Code", "fable", "opus", "Other Claude Code model…", "Grok Build", "grok-4.7", "grok-4.5"} {
+	joined := strings.Join(lines, "\n")
+	for _, want := range []string{"Claude Code", "opus", "Other Claude Code model…", "Grok 4.7 grok-4.7  ·  default  ·  frontier", "grok-4.5"} {
 		if !strings.Contains(joined, want) {
-			t.Fatalf("missing %q in %s", want, joined)
+			t.Fatalf("missing %q in\n%s", want, joined)
 		}
 	}
 }
 
-func TestMissingAgentShowsNoModels(t *testing.T) {
-	dd := buildCatalog([]modelGroup{{id: "grok", name: "Grok Build", found: provider.Discovery{Missing: true}}})
-	if len(dd.items) != 1 || dd.items[0].kind != itemHeader || !strings.Contains(dd.items[0].detail, "not installed") {
-		t.Fatalf("items = %+v", dd.items)
+func TestSignedOutAndMissingAgentsAreHidden(t *testing.T) {
+	dd, hidden := buildCatalog([]modelGroup{
+		{id: "claude", name: "Claude Code", auth: provider.AuthResult{Status: provider.AuthLoggedOut}, found: provider.Discovery{Models: []string{"opus"}, Manual: true}},
+		{id: "other", name: "Other CLI", found: provider.Discovery{Missing: true}},
+		{id: "grok", name: "Grok Build", auth: signedIn, found: provider.Discovery{Models: []string{"grok-4.7"}}},
+	})
+	for _, item := range dd.items {
+		if item.group == "claude" || item.group == "other" {
+			t.Fatalf("hidden agent listed: %+v", item)
+		}
+	}
+	if strings.Join(hidden, ", ") != "Claude Code is not signed in, Other CLI is not installed" {
+		t.Fatalf("hidden = %v", hidden)
 	}
 }
 
-func TestPickingModelFromDropdown(t *testing.T) {
+func TestRepoStepFiltersAndAdvances(t *testing.T) {
 	m := createModel(t)
+	m = feed(t, m, reposMsg{repos: []gitx.Repository{{Root: "/r/alpha", Name: "alpha"}, {Root: "/r/beta", Name: "beta"}}})
+	m = feed(t, m, typeText("bet"))
+	if item, _ := m.form.repoDD.current(); item.value != "/r/beta" {
+		t.Fatalf("cursor on %+v", item)
+	}
+	m = feed(t, m, enterKey())
+	if m.form.step != stepDetails || m.form.focus != fieldName || m.form.repoName != "beta" {
+		t.Fatalf("step %d focus %d repo %q", m.form.step, m.form.focus, m.form.repoName)
+	}
+	m = feed(t, m, tea.KeyMsg{Type: tea.KeyEsc})
+	if m.form.step != stepRepo || m.screen != screenCreate {
+		t.Fatalf("esc should return to the repository step, got step %d screen %d", m.form.step, m.screen)
+	}
+}
+
+func TestPickingModelFromList(t *testing.T) {
+	m := createModel(t)
+	m.form.step = stepDetails
 	m = feed(t, m, catalogMsg{groups: []modelGroup{
-		{id: "claude", name: "Claude Code", found: provider.Discovery{Models: []string{"fable", "opus"}, Manual: true}},
+		{id: "claude", name: "Claude Code", auth: signedIn, found: provider.Discovery{Models: []string{"fable", "opus"}, Manual: true}},
 	}})
 	m.form.focus = fieldModel
 	m = feed(t, m, enterKey())
-	if !m.form.modelDD.open {
-		t.Fatal("dropdown did not open")
+	if !m.form.picking {
+		t.Fatal("model list did not open")
 	}
-	m = feed(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("op")}, enterKey())
-	if m.form.model != "opus" || m.form.provider != "claude" || m.form.modelDD.open {
-		t.Fatalf("picked %s/%s open=%v", m.form.provider, m.form.model, m.form.modelDD.open)
+	m = feed(t, m, typeText("op"), enterKey())
+	if m.form.model != "opus" || m.form.provider != "claude" || m.form.picking {
+		t.Fatalf("picked %s/%s picking=%v", m.form.provider, m.form.model, m.form.picking)
 	}
 	if !strings.Contains(m.View(), "opus") {
 		t.Fatal("view does not show the chosen model")
 	}
 }
 
-func TestBranchesPreselectDefault(t *testing.T) {
+func TestBranchesDefaultToNewBranchFromDefault(t *testing.T) {
 	m := createModel(t)
+	m.form.step = stepDetails
 	m = feed(t, m, branchesMsg{path: "/tmp/repo", branches: []gitx.Branch{{Name: "feature"}, {Name: "main", IsDefault: true}}})
-	if m.form.branch.Name != "main" || m.form.repoPath != "/tmp/repo" {
-		t.Fatalf("branch %+v path %s", m.form.branch, m.form.repoPath)
+	if m.form.branch.Name != "main" || m.form.useExist || m.form.repoPath != "/tmp/repo" {
+		t.Fatalf("branch %+v existing %v path %s", m.form.branch, m.form.useExist, m.form.repoPath)
 	}
-	for _, id := range (&m.form).fields() {
-		if id == fieldMode {
-			t.Fatal("default branch should not ask how to use it")
-		}
+	m.chooseBranch(branchValue(true, "feature"))
+	if m.form.branch.Name != "feature" || !m.form.useExist {
+		t.Fatalf("branch %+v existing %v", m.form.branch, m.form.useExist)
 	}
 }
 
-func TestSubmitValidatesFields(t *testing.T) {
+func TestEnterOnNameValidates(t *testing.T) {
 	m := createModel(t)
-	m.form.focus = fieldSubmit
+	m.form.step = stepDetails
+	m.form.focus = fieldName
+	m.form.repoPath = "/tmp/repo"
+	m.form.loadingModels = false
 	m = feed(t, m, enterKey())
-	if m.form.errs[fieldRepo] == "" || m.form.focus != fieldRepo {
-		t.Fatalf("errs %+v focus %d", m.form.errs, m.form.focus)
+	if m.form.errs[fieldName] == "" || m.form.submitting {
+		t.Fatalf("errs %+v submitting %v", m.form.errs, m.form.submitting)
 	}
 }
 

@@ -1,6 +1,9 @@
 package grok
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -30,6 +33,24 @@ func TestParseModelsBulletList(t *testing.T) {
 	}
 	if got := defaultModel(out); got != "grok-4.7" {
 		t.Fatalf("default = %s", got)
+	}
+}
+
+func TestDiscoverReadsModelCache(t *testing.T) {
+	home := t.TempDir()
+	cache := `{"models":{"grok-4.7":{"info":{"name":"Grok 4.7","description":"Latest frontier model"}}}}`
+	if err := os.WriteFile(filepath.Join(home, "models_cache.json"), []byte(cache), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := Provider{Home: home, Runner: func(context.Context, string, ...string) (string, error) {
+		return "Default model: grok-4.7\n\nAvailable models:\n  * grok-4.7 (default)\n", nil
+	}}
+	found, err := p.Discover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found.Label("grok-4.7") != "Grok 4.7" || found.Details["grok-4.7"] != "Latest frontier model" {
+		t.Fatalf("found = %+v", found)
 	}
 }
 

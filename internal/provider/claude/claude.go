@@ -50,7 +50,11 @@ func (p Provider) Discover(ctx context.Context) (provider.Discovery, error) {
 	if len(models) == 0 {
 		models = append([]string(nil), fallbackAliases...)
 	}
-	return provider.Discovery{Models: models, Manual: true}, nil
+	labels := map[string]string{}
+	for _, m := range models {
+		labels[m] = "Claude " + strings.ToUpper(m[:1]) + m[1:]
+	}
+	return provider.Discovery{Models: models, Manual: true, Labels: labels}, nil
 }
 
 var quotedAlias = regexp.MustCompile(`'([a-z][a-z0-9.\-]*)'`)

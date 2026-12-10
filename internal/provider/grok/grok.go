@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -16,7 +17,22 @@ import (
 
 type Provider struct {
 	Bin    string
+	Home   string
 	Runner func(ctx context.Context, name string, args ...string) (string, error)
+}
+
+func (p Provider) home() string {
+	if p.Home != "" {
+		return p.Home
+	}
+	if v := os.Getenv("GROK_HOME"); v != "" {
+		return v
+	}
+	dir, err := os.UserHomeDir()
+	if err != nil {
+		return ""
+	}
+	return filepath.Join(dir, ".grok")
 }
 
 func (p Provider) ID() string   { return "grok" }
@@ -47,10 +63,41 @@ func (p Provider) Discover(ctx context.Context) (provider.Discovery, error) {
 		return provider.Discovery{Manual: true, Note: "grok models listed no models"}, nil
 	}
 	found := provider.Discovery{Models: models, Default: defaultModel(out)}
+	found.Labels, found.Details = readModelCache(filepath.Join(p.home(), "models_cache.json"))
 	if strings.Contains(strings.ToLower(out), "not authenticated") {
 		found.Note = "not signed in; run grok login"
 	}
 	return found, nil
+}
+
+// readModelCache reads display names and descriptions from the cache grok
+// writes when it fetches the model list. A missing or unreadable cache is fine.
+func readModelCache(path string) (map[string]string, map[string]string) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil
+	}
+	var cache struct {
+		Models map[string]struct {
+			Info struct {
+				Name        string `json:"name"`
+				Description string `json:"description"`
+			} `json:"info"`
+		} `json:"models"`
+	}
+	if json.Unmarshal(raw, &cache) != nil {
+		return nil, nil
+	}
+	labels, details := map[string]string{}, map[string]string{}
+	for id, m := range cache.Models {
+		if m.Info.Name != "" {
+			labels[id] = m.Info.Name
+		}
+		if m.Info.Description != "" {
+			details[id] = m.Info.Description
+		}
+	}
+	return labels, details
 }
 
 func (p Provider) Command(model, worktree, providerSession, _ string) (provider.Command, error) {
