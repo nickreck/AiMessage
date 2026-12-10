@@ -17,10 +17,10 @@ type actionDef struct {
 var actionList = []actionDef{
 	{id: "up", desc: "move up", standard: []string{"up", "k"}, simple: []string{"up"}},
 	{id: "down", desc: "move down", standard: []string{"down", "j"}, simple: []string{"down"}},
-	{id: "open", desc: "select", standard: []string{"enter"}, simple: []string{"enter"}},
+	{id: "open", desc: "interact", standard: []string{"enter"}, simple: []string{"enter"}},
 	{id: "back", desc: "back", standard: []string{"esc"}, simple: []string{"esc"}},
 	{id: "new", desc: "new session", standard: []string{"n"}, simple: []string{"ctrl+n"}},
-	{id: "stop", desc: "stop", standard: []string{"s"}, simple: []string{"ctrl+s"}},
+	{id: "stop", desc: "close", standard: []string{"s"}, simple: []string{"ctrl+s"}},
 	{id: "archive", desc: "archive", standard: []string{"a"}, simple: []string{"ctrl+a"}},
 	{id: "delete", desc: "delete", standard: []string{"x"}, simple: []string{"ctrl+x"}},
 	{id: "costs", desc: "costs", standard: []string{"c"}, simple: []string{"ctrl+b"}},

@@ -110,6 +110,7 @@ func (m *memSupervisor) Send(_ context.Context, _, text string) error {
 }
 func (m *memSupervisor) Capture(context.Context, string) (string, error) { return "", nil }
 func (m *memSupervisor) Resize(context.Context, string, int, int) error  { return nil }
+func (m *memSupervisor) Title(context.Context, string) (string, error)   { return "", nil }
 
 type fakeProvider struct{}
 

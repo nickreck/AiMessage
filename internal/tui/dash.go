@@ -39,10 +39,7 @@ func (m Model) updateDash(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "open":
 		return m.openSelected()
 	case "stop":
-		if sess, ok := m.selected(); ok {
-			m.notice = "Stopping " + sess.Session.Name + "…"
-			return m, m.action(func(ctx context.Context) error { return m.svc.Stop(ctx, sess.Session.ID) })
-		}
+		return m.closeSelected()
 	case "archive":
 		if sess, ok := m.selected(); ok {
 			m.notice = "Archived " + sess.Session.Name + "."
@@ -75,6 +72,35 @@ type column struct {
 	width    int
 	priority int
 	value    func(session.View) string
+}
+
+// closeSelected stops a waiting agent immediately. A working agent asks first,
+// because closing it interrupts a turn. Quit never comes through here: leaving
+// agentctl leaves every agent running.
+func (m Model) closeSelected() (tea.Model, tea.Cmd) {
+	sess, ok := m.selected()
+	if !ok {
+		return m, nil
+	}
+	if !session.Live(sess.Session.Status) {
+		m.notice = sess.Session.Name + " is not running."
+		return m, nil
+	}
+	id, name := sess.Session.ID, sess.Session.Name
+	stop := func() tea.Cmd {
+		return m.action(func(ctx context.Context) error { return m.svc.Stop(ctx, id) })
+	}
+	if session.Waiting(sess.Session.Status) {
+		m.notice = "Closing " + name + "…"
+		return m, stop()
+	}
+	m.confirm = &dialog{
+		prompt:  name + " is still working. Close it anyway?",
+		yesText: "Close",
+		noText:  "Keep it running",
+		yes:     stop,
+	}
+	return m, nil
 }
 
 func (m Model) columns(width int) []column {

@@ -812,12 +812,10 @@ func (m Model) onCreated(msg createdMsg) (tea.Model, tea.Cmd) {
 	m.settings.DefaultModel = msg.model
 	m.save()
 	m.stack = []screen{screenDash}
-	m.screen = screenSession
+	m.screen = screenDash
 	m.current = msg.view
 	m.err = ""
-	m.input.Focus()
-	m.sizeViewport()
-	return m, tea.Batch(textinput.Blink, m.openCmd(msg.view.Session.ID))
+	return m, m.attach()
 }
 
 const labelWidth = 13

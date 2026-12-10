@@ -276,10 +276,10 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			m.err = msg.err.Error()
 		}
-		if m.current.Session.ID != "" {
+		if m.screen == screenSession && m.current.Session.ID != "" {
 			return m, m.openCmd(m.current.Session.ID)
 		}
-		return m, nil
+		return m, m.loadDash()
 	case repoCheckMsg:
 		return m.onRepoCheck(msg)
 	case checksMsg:
@@ -767,13 +767,12 @@ func (m Model) openSelected() (tea.Model, tea.Cmd) {
 	if !ok {
 		return m, nil
 	}
-	m.push(screenSession)
-	m.prMode = ""
-	m.input.Focus()
+	if !session.Live(sess.Session.Status) {
+		m.notice = sess.Session.Name + " is not running."
+		return m, nil
+	}
 	m.current = sess
-	m.sizeViewport()
-	m.setScreenContent()
-	return m, tea.Batch(textinput.Blink, m.openCmd(sess.Session.ID))
+	return m, m.attach()
 }
 
 func (m Model) openCmd(id string) tea.Cmd {

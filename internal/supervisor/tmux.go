@@ -28,6 +28,7 @@ type Supervisor interface {
 	Send(ctx context.Context, name, text string) error
 	Capture(ctx context.Context, name string) (string, error)
 	Resize(ctx context.Context, name string, width, height int) error
+	Title(ctx context.Context, name string) (string, error)
 }
 
 // Theme is the outer terminal's palette. Empty colors leave tmux defaults.
@@ -171,6 +172,16 @@ func (Tmux) Send(ctx context.Context, name, text string) error {
 		return err
 	}
 	return run(ctx, "tmux", "send-keys", "-t", name, "Enter")
+}
+
+// Title is the pane title the agent sets, such as "Working" or "Waiting for you".
+func (Tmux) Title(ctx context.Context, name string) (string, error) {
+	cmd := exec.CommandContext(ctx, "tmux", "display-message", "-p", "-t", name, "#{pane_title}")
+	out, err := cmd.Output()
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
 }
 
 // Capture returns the visible pane with its colors, as the agent drew it.

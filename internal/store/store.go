@@ -25,13 +25,9 @@ func StatusLabel(status string) string {
 	case StatusInitializing:
 		return "Initializing"
 	case StatusRunning:
-		return "Running"
-	case StatusWaiting:
-		return "Waiting for input"
-	case StatusApproval:
-		return "Approval required"
-	case StatusIdle:
-		return "Idle"
+		return "Working"
+	case StatusWaiting, StatusApproval, StatusIdle:
+		return "Waiting"
 	case StatusCompleted:
 		return "Completed"
 	case StatusFailed:

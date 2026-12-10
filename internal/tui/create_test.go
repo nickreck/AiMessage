@@ -8,6 +8,8 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/nickreck/agentctl/internal/gitx"
 	"github.com/nickreck/agentctl/internal/provider"
+	"github.com/nickreck/agentctl/internal/session"
+	"github.com/nickreck/agentctl/internal/store"
 )
 
 func createModel(t *testing.T) Model {
@@ -174,6 +176,26 @@ func TestEnterOnNameValidates(t *testing.T) {
 	m = feed(t, m, enterKey())
 	if m.form.errs[fieldName] == "" || m.form.submitting {
 		t.Fatalf("errs %+v submitting %v", m.form.errs, m.form.submitting)
+	}
+}
+
+func TestCloseWorkingAsksFirst(t *testing.T) {
+	m := createModel(t)
+	m.screen = screenDash
+	m.views = []session.View{{Session: store.Session{ID: "a", Name: "login", Status: store.StatusRunning}}}
+	m = feed(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
+	if m.confirm == nil || !strings.Contains(m.confirm.prompt, "still working") {
+		t.Fatalf("confirm = %+v", m.confirm)
+	}
+}
+
+func TestCloseStoppedDoesNothing(t *testing.T) {
+	m := createModel(t)
+	m.screen = screenDash
+	m.views = []session.View{{Session: store.Session{Name: "old", Status: store.StatusCompleted}}}
+	m = feed(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("s")})
+	if m.confirm != nil || !strings.Contains(m.notice, "not running") {
+		t.Fatalf("confirm %+v notice %q", m.confirm, m.notice)
 	}
 }
 

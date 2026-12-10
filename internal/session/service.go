@@ -192,6 +192,31 @@ func (s *Service) Start(ctx context.Context, sessionID string) error {
 	return s.launch(ctx, p, sess, 0, 0)
 }
 
+// noteActivity sets working or waiting from the live pane. It leaves sessions
+// whose tmux has already exited for Refresh to classify.
+func (s *Service) noteActivity(ctx context.Context, sess *store.Session) {
+	if sess.DeletedAt != nil || sess.ArchivedAt != nil || !Live(sess.Status) {
+		return
+	}
+	running, err := s.Supervisor.Running(ctx, sess.TmuxName)
+	if err != nil || !running {
+		return
+	}
+	title, _ := s.Supervisor.Title(ctx, sess.TmuxName)
+	screen := ""
+	if !strings.Contains(strings.ToLower(title), "waiting") && !strings.Contains(strings.ToLower(title), "working") {
+		screen, _ = s.Supervisor.Capture(ctx, sess.TmuxName)
+	}
+	status, activity := ActivityFromPane(title, screen)
+	if status == sess.Status && activity == sess.Activity {
+		return
+	}
+	sess.Status = status
+	sess.Activity = activity
+	sess.UpdatedAt = s.now()
+	_ = s.Store.UpdateSession(*sess)
+}
+
 // Screen captures the agent's terminal when its tmux session is running.
 func (s *Service) Screen(ctx context.Context, sessionID string, width, height int) (string, error) {
 	sess, err := s.Store.Session(sessionID)
@@ -231,6 +256,7 @@ func (s *Service) List(includeArchived bool) ([]View, error) {
 	}
 	views := make([]View, 0, len(sessions))
 	for _, sess := range sessions {
+		s.noteActivity(context.Background(), &sess)
 		view, err := s.decorate(sess)
 		if err != nil {
 			return nil, err
