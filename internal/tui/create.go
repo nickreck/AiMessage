@@ -187,7 +187,7 @@ func (m Model) loadCatalog() tea.Cmd {
 	if m.svc == nil {
 		return func() tea.Msg { return catalogMsg{} }
 	}
-	providers := m.svc.Providers.All()
+	providers := selectableProviders(m.svc.Providers.All())
 	return func() tea.Msg {
 		groups := make([]modelGroup, len(providers))
 		var wg sync.WaitGroup
@@ -208,6 +208,20 @@ func (m Model) loadCatalog() tea.Cmd {
 		wg.Wait()
 		return catalogMsg{groups: groups}
 	}
+}
+
+// selectableProviders is the model list. The grok CLI only offers grok-4.7,
+// which is already covered by Cursor Agent, so it is not a choice here.
+// It stays registered so existing sessions still open.
+func selectableProviders(all []provider.Provider) []provider.Provider {
+	var out []provider.Provider
+	for _, p := range all {
+		if p.ID() == "grok" {
+			continue
+		}
+		out = append(out, p)
+	}
+	return out
 }
 
 func loadBranches(path string) tea.Cmd {

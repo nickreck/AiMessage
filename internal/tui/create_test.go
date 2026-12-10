@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -69,6 +70,33 @@ func TestSignedOutAndMissingAgentsAreHidden(t *testing.T) {
 	}
 	if strings.Join(hidden, ", ") != "Claude Code is not signed in, Other CLI is not installed" {
 		t.Fatalf("hidden = %v", hidden)
+	}
+}
+
+type idOnly struct{ id string }
+
+func (p idOnly) ID() string   { return p.id }
+func (p idOnly) Name() string { return p.id }
+func (idOnly) Discover(context.Context) (provider.Discovery, error) {
+	return provider.Discovery{}, nil
+}
+func (idOnly) Auth(context.Context) (provider.AuthResult, error) { return provider.AuthResult{}, nil }
+func (idOnly) Command(string, string, string, string) (provider.Command, error) {
+	return provider.Command{}, nil
+}
+func (idOnly) ParseLine(string, string) []provider.Event { return nil }
+func (idOnly) CollectUsage(context.Context, provider.UsageInput) (provider.UsageResult, error) {
+	return provider.UsageResult{}, nil
+}
+
+func TestModelListSkipsGrok(t *testing.T) {
+	got := selectableProviders([]provider.Provider{idOnly{"cursor"}, idOnly{"grok"}, idOnly{"claude"}})
+	var ids []string
+	for _, p := range got {
+		ids = append(ids, p.ID())
+	}
+	if strings.Join(ids, ",") != "cursor,claude" {
+		t.Fatalf("providers = %v", ids)
 	}
 }
 
