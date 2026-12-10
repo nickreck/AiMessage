@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"os/exec"
 	"sort"
 	"strings"
 	"sync"
@@ -271,6 +272,9 @@ func (m Model) updateFormData(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.chooseBranch(branchValue(false, chosen))
 	case catalogMsg:
 		f.loadingModels = false
+		if m.notice == "Loading models…" {
+			m.notice = ""
+		}
 		f.modelDD, f.hidden = buildCatalog(msg.groups)
 		f.modelDD.clampCursor()
 		preferred := ""
@@ -297,7 +301,7 @@ func (m Model) updateFormData(msg tea.Msg) (tea.Model, tea.Cmd) {
 // buildCatalog lists the models of every agent that is installed and signed
 // in. Agents left out are returned as short reasons to show under the field.
 func buildCatalog(groups []modelGroup) (dropdown, []string) {
-	var items, others []ddItem
+	var items, others, signIn []ddItem
 	var hidden []string
 	for _, g := range groups {
 		switch {
@@ -309,6 +313,12 @@ func buildCatalog(groups []modelGroup) (dropdown, []string) {
 			continue
 		case g.auth.Status == provider.AuthLoggedOut:
 			hidden = append(hidden, g.name+" is not signed in")
+			if len(g.auth.Login) > 0 {
+				signIn = append(signIn, ddItem{
+					label: "Sign in to " + g.name + "…", detail: "its models appear here afterwards",
+					value: loginValue(g.auth.Login), group: "signin", kind: itemOther,
+				})
+			}
 			continue
 		}
 		items = append(items, ddItem{label: g.name, detail: g.found.Note, group: g.id, kind: itemHeader})
@@ -331,10 +341,37 @@ func buildCatalog(groups []modelGroup) (dropdown, []string) {
 		}
 	}
 	items = append(items, others...)
+	if len(signIn) > 0 {
+		items = append(items, ddItem{label: "Not signed in", group: "signin", kind: itemHeader})
+		items = append(items, signIn...)
+	}
 	if len(items) == 0 {
-		items = append(items, ddItem{label: "No agents are ready. Run setup from Settings to install or sign in.", kind: itemNote})
+		items = append(items, ddItem{label: "No agents are ready. Run setup from Settings to install one.", kind: itemNote})
 	}
 	return dropdown{items: items}, hidden
+}
+
+const loginPrefix = "login\x00"
+
+func loginValue(argv []string) string { return loginPrefix + strings.Join(argv, "\x00") }
+
+type loginDoneMsg struct{ err error }
+
+// signIn runs an agent's login command in the terminal, then reloads models.
+func (m Model) signIn(value string) (tea.Model, tea.Cmd) {
+	argv := strings.Split(strings.TrimPrefix(value, loginPrefix), "\x00")
+	cmd := exec.Command(argv[0], argv[1:]...)
+	return m, tea.ExecProcess(cmd, func(err error) tea.Msg { return loginDoneMsg{err: err} })
+}
+
+func (m Model) onLoginDone(msg loginDoneMsg) (tea.Model, tea.Cmd) {
+	if msg.err != nil {
+		m.err = "Sign-in did not finish: " + msg.err.Error()
+	}
+	m.form.loadingModels = true
+	m.form.provider, m.form.model, m.form.modelLabel = "", "", ""
+	m.notice = "Loading models…"
+	return m, m.loadCatalog()
 }
 
 func branchValue(existing bool, name string) string {
@@ -577,6 +614,9 @@ func (m Model) pickOption() (tea.Model, tea.Cmd) {
 	case fieldBranch:
 		m.chooseBranch(item.value)
 	case fieldModel:
+		if strings.HasPrefix(item.value, loginPrefix) {
+			return m.signIn(item.value)
+		}
 		if item.kind == itemOther {
 			f.modelOther = item.value
 			m.model.SetValue("")
@@ -881,12 +921,19 @@ func (m Model) writeList(c *canvas, dd dropdown, current string, width int) {
 	}
 }
 
+// writeHidden lists agents left out of the list that have no sign-in entry.
 func (m Model) writeHidden(c *canvas) {
-	if len(m.form.hidden) == 0 {
+	var reasons []string
+	for _, r := range m.form.hidden {
+		if !strings.HasSuffix(r, "is not signed in") {
+			reasons = append(reasons, r)
+		}
+	}
+	if len(reasons) == 0 {
 		return
 	}
 	c.writeln("")
-	c.writeln(faintStyle.Render("Not shown: " + strings.Join(m.form.hidden, ", ") + ". Run setup from Settings to fix this."))
+	c.writeln(faintStyle.Render("Not shown: " + strings.Join(reasons, ", ") + "."))
 }
 
 func (m Model) writeDetailsStep(c *canvas, width int) {
@@ -963,7 +1010,7 @@ func (m Model) writeRow(c *canvas, id fieldID, width int) {
 	} else if id == fieldModel && f.modelOther != "" {
 		c.writeln(indentText + faintStyle.Render("Type the exact model id. Enter saves it. Esc cancels."))
 	} else if id == fieldModel && len(f.hidden) > 0 {
-		c.writeln(indentText + faintStyle.Render("Not shown: "+strings.Join(f.hidden, ", ")+"."))
+		c.writeln(indentText + faintStyle.Render("Not shown: "+strings.Join(f.hidden, ", ")+". Open the list to sign in."))
 	}
 }
 

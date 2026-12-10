@@ -72,6 +72,21 @@ func TestSignedOutAndMissingAgentsAreHidden(t *testing.T) {
 	}
 }
 
+func TestSignedOutAgentOffersSignIn(t *testing.T) {
+	dd, _ := buildCatalog([]modelGroup{
+		{id: "cursor", name: "Cursor Agent", auth: provider.AuthResult{Status: provider.AuthLoggedOut, Login: []string{"cursor-agent", "login"}}},
+	})
+	var found ddItem
+	for _, item := range dd.items {
+		if strings.HasPrefix(item.value, loginPrefix) {
+			found = item
+		}
+	}
+	if found.label != "Sign in to Cursor Agent…" || found.value != loginValue([]string{"cursor-agent", "login"}) {
+		t.Fatalf("items = %+v", dd.items)
+	}
+}
+
 func TestRepoStepFiltersAndAdvances(t *testing.T) {
 	m := createModel(t)
 	m = feed(t, m, reposMsg{repos: []gitx.Repository{{Root: "/r/alpha", Name: "alpha"}, {Root: "/r/beta", Name: "beta"}}})

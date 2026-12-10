@@ -11,6 +11,7 @@ import (
 	"github.com/nickreck/agentctl/internal/githubx"
 	"github.com/nickreck/agentctl/internal/provider"
 	"github.com/nickreck/agentctl/internal/provider/claude"
+	"github.com/nickreck/agentctl/internal/provider/cursoragent"
 	"github.com/nickreck/agentctl/internal/provider/grok"
 	"github.com/nickreck/agentctl/internal/session"
 	"github.com/nickreck/agentctl/internal/store"
@@ -20,7 +21,7 @@ import (
 	"github.com/nickreck/agentctl/internal/usage"
 )
 
-var version = "0.3.1"
+var version = "0.4.0"
 
 func main() {
 	forceSetup := false
@@ -58,7 +59,7 @@ func main() {
 	}
 	svc := &session.Service{
 		Store:      st,
-		Providers:  provider.NewRegistry(claude.Provider{}, grok.Provider{}),
+		Providers:  provider.NewRegistry(cursoragent.Provider{}, grok.Provider{}, claude.Provider{}),
 		Supervisor: supervisor.Tmux{Theme: theme.Detect()},
 		GitHub:     githubx.New(),
 		Prices:     prices,

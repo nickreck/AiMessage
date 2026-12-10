@@ -2,6 +2,14 @@
 
 Checked on 3 December 2026 with the Homebrew packages installed on this Mac.
 
+## Cursor Agent 2026.12.02
+
+- Command: `cursor-agent`, installed by `curl https://cursor.com/install -fsS | bash` into `~/.local/bin`. That installer also adds an `agent` link, but Homebrew's `grok-build` cask installs its own `agent`, so agentctl always calls `cursor-agent`. Set `AGENTCTL_CURSOR_AGENT_BIN` to override.
+- Sign-in: `cursor-agent status --format json` reports `isAuthenticated`. Setup and the model list run `cursor-agent login`.
+- Model discovery: `cursor-agent models` prints `<id> - <Display Name>` per line, with `(current, default)` tags. This is the same account-level list as the app's model settings, so it is much longer than `grok models`.
+- Launch: `cursor-agent --workspace <worktree> --trust --model <id>`. `--trust` skips the folder-trust prompt for the worktree agentctl created.
+- Usage: not reported. Spend stays unavailable.
+
 ## Claude Code 2.1.332
 
 - Command: `claude`

@@ -8,6 +8,7 @@ import (
 
 	"github.com/nickreck/agentctl/internal/provider"
 	"github.com/nickreck/agentctl/internal/provider/claude"
+	"github.com/nickreck/agentctl/internal/provider/cursoragent"
 	"github.com/nickreck/agentctl/internal/provider/grok"
 )
 
@@ -38,6 +39,9 @@ func Inspect(ctx context.Context) []Check {
 		tool(ctx, "claude", "claude", []string{"--version"}, false, "agent", []string{"brew", "install", "--cask", "claude-code"}),
 		tool(ctx, "grok", "grok", []string{"--version"}, false, "agent", []string{"brew", "install", "--cask", "grok-build"}),
 	}
+	cursorBin, _ := cursoragent.Provider{}.Path()
+	checks = append(checks, tool(ctx, "cursor-agent", cursorBin, []string{"--version"}, false, "agent",
+		[]string{"bash", "-c", "curl https://cursor.com/install -fsS | bash"}))
 	if path, err := exec.LookPath("gh"); err == nil {
 		cmd := exec.CommandContext(ctx, path, "auth", "status")
 		out, err := cmd.CombinedOutput()
@@ -63,6 +67,9 @@ func Logins(ctx context.Context) []Login {
 		out = append(out, login)
 	}
 	if login, ok := providerLogin(ctx, "Grok Build", grok.Provider{}); ok {
+		out = append(out, login)
+	}
+	if login, ok := providerLogin(ctx, "Cursor Agent", cursoragent.Provider{}); ok {
 		out = append(out, login)
 	}
 	return out
@@ -97,7 +104,7 @@ func Ready(checks []Check) (bool, []string) {
 		}
 	}
 	if agentSeen && !agentOK {
-		missing = append(missing, "claude or grok")
+		missing = append(missing, "an agent CLI (claude, grok, or cursor-agent)")
 	}
 	return len(missing) == 0, missing
 }
@@ -183,7 +190,7 @@ func Format(checks []Check) string {
 				detail += " (install Homebrew from https://brew.sh first)"
 			}
 		}
-		fmt.Fprintf(&b, "%-10s %-8s %s\n", check.Name, state, detail)
+		fmt.Fprintf(&b, "%-13s %-8s %s\n", check.Name, state, detail)
 	}
 	return b.String()
 }

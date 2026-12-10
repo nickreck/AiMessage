@@ -17,7 +17,7 @@ func TestReadyRequiresGitTmuxAndOneAgent(t *testing.T) {
 	checks[1].OK = true
 	checks[3].OK = false
 	ok, missing = Ready(checks)
-	if ok || missing[0] != "claude or grok" {
+	if ok || missing[0] != "an agent CLI (claude, grok, or cursor-agent)" {
 		t.Fatalf("ok=%v missing=%v", ok, missing)
 	}
 	checks[2].OK = true

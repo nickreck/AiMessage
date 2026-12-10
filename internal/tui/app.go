@@ -262,6 +262,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case reposMsg, branchesMsg, catalogMsg:
 		return m.updateFormData(msg)
+	case loginDoneMsg:
+		return m.onLoginDone(msg)
 	case createdMsg:
 		return m.onCreated(msg)
 	case actionMsg:
