@@ -1,0 +1,207 @@
+package sessions
+
+import (
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/nickreck/agentctl/internal/agents"
+	"github.com/nickreck/agentctl/internal/config"
+	"github.com/nickreck/agentctl/internal/engine"
+	"github.com/nickreck/agentctl/internal/github"
+	"github.com/nickreck/agentctl/internal/headless"
+	"github.com/nickreck/agentctl/internal/id"
+	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/agentctl/internal/store"
+)
+
+// SummaryNeeded is returned when switching tools should show a handoff summary first.
+type SummaryNeeded struct {
+	Preview string
+}
+
+func (e *SummaryNeeded) Error() string { return "confirm the handoff summary" }
+
+// Retry relaunches a failed session, using the tool's fallback model when one is set.
+func (m *Manager) Retry(id string) (Row, error) {
+	row, err := m.Get(id)
+	if err != nil {
+		return Row{}, err
+	}
+	cfg, err := m.store.LoadConfig()
+	if err != nil {
+		return Row{}, err
+	}
+	if row.Tool == agents.Claude && cfg.ClaudeFallback != "" {
+		row.Model = cfg.ClaudeFallback
+	}
+	if row.Tool == agents.Grok && cfg.GrokFallback != "" {
+		row.Model = cfg.GrokFallback
+	}
+	return m.relaunch(row.Session, "", true)
+}
+
+// ChangeModel restarts the session on another model. The same tool resumes the
+// conversation. A tool change starts a new conversation; when handoff summaries
+// are on, the caller first gets a summary to review, then confirms with it and
+// the new agent starts from that summary.
+func (m *Manager) ChangeModel(id, model, tool string, confirm bool, summary string) (Row, error) {
+	row, err := m.Get(id)
+	if err != nil {
+		return Row{}, err
+	}
+	cfg, err := m.store.LoadConfig()
+	if err != nil {
+		return Row{}, err
+	}
+	if tool == "" || tool == "auto" {
+		tool = agents.Auto(row.Tool, model)
+	}
+	if tool == row.Tool {
+		row.Model = model
+		return m.relaunch(row.Session, "", true)
+	}
+	if cfg.SwitchSummary && !confirm {
+		return Row{}, &SummaryNeeded{Preview: m.handoffSummary(cfg, row.Session)}
+	}
+	row.Model = model
+	row.Tool = tool
+	row.ProviderSession = ""
+	row.Prompt = ""
+	if strings.TrimSpace(summary) != "" {
+		row.Prompt = "You are taking over this task from another coding agent. Here is where it left off:\n\n" + summary + "\n\nContinue from here."
+	}
+	return m.relaunch(row.Session, "", false)
+}
+
+func (m *Manager) handoffSummary(cfg config.Config, rec store.Session) string {
+	tail := ""
+	m.mu.Lock()
+	if lv := m.live[rec.ID]; lv != nil && lv.proc != nil {
+		tail = lv.proc.Tail(12000)
+	}
+	m.mu.Unlock()
+	tail = stripANSI(tail)
+	if strings.TrimSpace(tail) == "" {
+		return rec.Prompt
+	}
+	path := cfg.ClaudePath
+	if rec.Tool == agents.Grok {
+		path = cfg.GrokPath
+	}
+	info, err := agents.FindCached(rec.Tool, path)
+	if err != nil {
+		return tail
+	}
+	prompt := "Summarize this coding session for another agent who will continue it. " +
+		"Include the goal, what was done, files touched, and next steps. Be brief.\n\n" +
+		"Original task: " + rec.Prompt + "\n\nTerminal transcript:\n" + tail
+	out, err := headless.Run(rec.Tool, info.Path, prompt, 60*time.Second)
+	if err != nil || strings.TrimSpace(out) == "" {
+		return tail
+	}
+	return out
+}
+
+var ansi = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)|\x1b[@-Z\\-_]`)
+
+func stripANSI(s string) string {
+	s = ansi.ReplaceAllString(s, "")
+	return strings.ReplaceAll(s, "\r", "")
+}
+
+// Reopen resumes a closed session.
+func (m *Manager) Reopen(id string) (Row, error) {
+	rec, err := m.store.GetSession(id)
+	if err != nil {
+		return Row{}, err
+	}
+	rec.Closed = false
+	rec.ExitCode = nil
+	rec.Status = StatusWorking
+	return m.relaunch(rec, "", true)
+}
+
+func (m *Manager) relaunch(rec store.Session, rules string, resume bool) (Row, error) {
+	m.mu.Lock()
+	var old *engine.Proc
+	if lv := m.live[rec.ID]; lv != nil && lv.proc != nil {
+		old = lv.proc
+		_ = old.Kill()
+	}
+	delete(m.live, rec.ID)
+	m.mu.Unlock()
+	if old != nil {
+		// The old agent must let go of its conversation before --resume opens it.
+		select {
+		case <-old.Done():
+		case <-time.After(3 * time.Second):
+		}
+	}
+	rec.ExitCode = nil
+	rec.HookState = ""
+	dir := Workdir(rec)
+	if dir == "" {
+		dir = paths.ChatDir()
+	}
+	cfg, err := m.store.LoadConfig()
+	if err != nil {
+		return Row{}, err
+	}
+	if rec.ProviderSession == "" {
+		rec.ProviderSession = id.UUID()
+	}
+	proc, err := m.launch(cfg, rec, dir, rules, resume)
+	if err != nil {
+		return Row{}, err
+	}
+	rec.Status = StatusWorking
+	rec.StatusSource = "launch"
+	rec.StateAt = time.Now()
+	rec.Closed = false
+	if err := m.store.SaveSession(rec); err != nil {
+		_ = proc.Kill()
+		return Row{}, err
+	}
+	m.mu.Lock()
+	m.live[rec.ID] = &live{rec: rec, proc: proc}
+	m.mu.Unlock()
+	go m.watchExit(rec.ID, proc)
+	m.publish(rec, false)
+	return Row{Session: rec, Actions: actionsFor(rec)}, nil
+}
+
+// Targets are the running sessions usage collection should poll.
+type Target struct {
+	ID              string
+	Tool            string
+	ProviderSession string
+	Worktree        string
+	Exited          bool
+}
+
+// Targets lists sessions that have a process this daemon started.
+func (m *Manager) Targets() []Target {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []Target
+	for _, lv := range m.live {
+		t := Target{ID: lv.rec.ID, Tool: lv.rec.Tool, ProviderSession: lv.rec.ProviderSession, Worktree: Workdir(lv.rec)}
+		if lv.proc != nil {
+			t.Exited, _ = lv.proc.Exited()
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+// SetPR stores or clears the pull request on a session.
+func (m *Manager) SetPR(id string, pr github.PR) error {
+	return m.update(id, func(rec *store.Session) {
+		rec.PRNumber = pr.Number
+		rec.PRURL = pr.URL
+		rec.PRState = pr.State
+		rec.PRBase = pr.Base
+		rec.PRHead = pr.Head
+	})
+}

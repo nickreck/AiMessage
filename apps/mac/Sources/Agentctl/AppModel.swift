@@ -1,0 +1,544 @@
+import AgentKit
+import AppKit
+import SwiftUI
+import UserNotifications
+
+@MainActor
+final class AppModel: ObservableObject {
+    static let shared = AppModel()
+
+    @Published private(set) var sessions: [Session] = []
+    @Published private(set) var budget: JSON = [:]
+    @Published private(set) var settings: JSON = [:]
+    @Published var selectedID: String?
+    @Published var open: OpenTarget? {
+        didSet { if open != oldValue { Task { await reportViewing() } } }
+    }
+    /// The two sessions of the last compare run, and whether they show side by side.
+    @Published var comparePair: [String] = []
+    @Published var splitCompare = true {
+        didSet { if splitCompare != oldValue { Task { await reportViewing() } } }
+    }
+    @Published var sheet: SheetKind?
+    @Published var status = "Connecting"
+    @Published var toast: String?
+    @Published var update: JSON?
+    @Published var query = ""
+    @Published var searchActive = false
+    @Published var focusSearch = false
+    @Published var columns: NavigationSplitViewVisibility = .all
+
+    let client = DaemonClient(socketPath: DaemonClient.defaultSocket())
+    var openWindow: (() -> Void)?
+    private var booted = false
+    private var reloadTask: Task<Void, Never>?
+
+    private init() {}
+
+    // MARK: Derived state
+
+    var visible: [Session] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty ? sessions : sessions.filter { $0.searchText.contains(q) }
+    }
+
+    var selected: Session? { sessions.first { $0.id == selectedID } }
+
+    func session(_ id: String) -> Session? { sessions.first { $0.id == id } }
+
+    var keymap: [String: [String]] {
+        mergeKeymap(Keymap.defaults, parseKeymap(settings["keymap"]))
+    }
+
+    func keys(_ action: String) -> String {
+        (keymap[action] ?? []).map(Keymap.label).joined(separator: " ")
+    }
+
+    var notifyEnabled: Bool { settings["notify"] == nil ? true : settings.bool("notify") }
+
+    var activeScheme: JSON? {
+        let name = settings.str("active_scheme")
+        return settings.list("schemes").first { $0.str("name") == name }
+    }
+
+    // MARK: Lifecycle
+
+    func boot() async {
+        guard !booted else { return }
+        booted = true
+        await ensureDaemon()
+        await reload()
+        listen()
+        startViewingLoop()
+        await checkUpdate(userInitiated: false)
+        await checkOnboarding()
+    }
+
+    private func ensureDaemon() async {
+        if (try? await client.get("/v1/health")) != nil { return }
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: daemonBinary())
+        proc.arguments = ["daemon"]
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        do { try proc.run() } catch {
+            status = "Could not start the daemon: \(error.localizedDescription)"
+            return
+        }
+        for _ in 0..<50 {
+            if (try? await client.get("/v1/health")) != nil { return }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        status = "The daemon did not start"
+    }
+
+    private func daemonBinary() -> String {
+        let beside = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/agentctl-cli").path
+        if FileManager.default.isExecutableFile(atPath: beside) { return beside }
+        for candidate in ["/opt/homebrew/bin/agentctl", "/usr/local/bin/agentctl"]
+        where FileManager.default.isExecutableFile(atPath: candidate) {
+            return candidate
+        }
+        return beside
+    }
+
+    func reload() async {
+        await reloadSessions()
+        await reloadBudget()
+        await reloadSettings()
+    }
+
+    func reloadSessions() async {
+        do {
+            let obj = try await client.json("GET", "/v1/sessions") as? JSON ?? [:]
+            sessions = obj.list("sessions").compactMap(Session.init)
+            status = "Ready"
+        } catch {
+            status = "\(error)"
+        }
+        if let id = selectedID, session(id) == nil { selectedID = nil }
+        updateBadge()
+    }
+
+    func reloadBudget() async {
+        if let obj = try? await client.json("GET", "/v1/budget") as? JSON { budget = obj }
+    }
+
+    func reloadSettings() async {
+        if let obj = try? await client.json("GET", "/v1/settings") as? JSON { settings = obj }
+    }
+
+    private func scheduleReload() {
+        reloadTask?.cancel()
+        reloadTask = Task {
+            try? await Task.sleep(for: .milliseconds(150))
+            if Task.isCancelled { return }
+            await reloadSessions()
+            await reloadBudget()
+        }
+    }
+
+    private func listen() {
+        let stream = client.events()
+        Task {
+            for await data in stream {
+                guard let ev = (try? JSONSerialization.jsonObject(with: data)) as? JSON else { continue }
+                switch ev.str("type") {
+                case "session", "git", "hello":
+                    scheduleReload()
+                case "notify":
+                    scheduleReload()
+                    notify(ev.obj("data"))
+                case "toast":
+                    scheduleReload()
+                    let message = ev.obj("data").str("message")
+                    if !message.isEmpty { toast = message }
+                default:
+                    break
+                }
+            }
+        }
+    }
+
+    // MARK: Viewing, badge, notifications
+
+    /// The compare partner of the open session while the split view is on.
+    var splitPartner: String? {
+        guard splitCompare, let id = open?.sessionID, comparePair.count == 2, comparePair.contains(id) else { return nil }
+        let other = comparePair.first { $0 != id }
+        return other.flatMap { session($0) != nil ? $0 : nil }
+    }
+
+    /// True when the user can actually see the main window: the app is frontmost, not hidden,
+    /// and a main window is on screen (not closed, minimized or fully covered).
+    var windowIsShowing: Bool {
+        guard NSApp.isActive, !NSApp.isHidden else { return false }
+        let mains = NSApp.windows.filter { $0.canBecomeMain && $0.identifier?.rawValue.hasPrefix("main") == true }
+        // Fall back to any main-capable window if SwiftUI names it differently.
+        let candidates = mains.isEmpty ? NSApp.windows.filter(\.canBecomeMain) : mains
+        return candidates.contains { $0.isVisible && !$0.isMiniaturized && $0.occlusionState.contains(.visible) }
+    }
+
+    /// Sessions on screen right now: the open one, and its compare partner in the split view.
+    var viewingIDs: [String] {
+        guard windowIsShowing, let id = open?.sessionID else { return [] }
+        return [id] + (splitPartner.map { [$0] } ?? [])
+    }
+
+    /// Tells the daemon which sessions are visible so it only notifies about the others.
+    /// The daemon forgets a session a few seconds after the last report, so going quiet is enough
+    /// to start notifications again. The call runs off the main actor.
+    func reportViewing() async {
+        let ids = viewingIDs
+        if ids.isEmpty { return }
+        _ = try? await client.post("/v1/viewing", ["ids": ids])
+    }
+
+    private func startViewingLoop() {
+        Task {
+            while true {
+                try? await Task.sleep(for: .seconds(2))
+                await reportViewing()
+            }
+        }
+    }
+
+    /// App focus, hide/show, and window close/minimize/occlusion all land here.
+    func appActivityChanged() {
+        updateBadge()
+        Task {
+            // A closing window is still visible when its notification fires; look again a beat later.
+            try? await Task.sleep(for: .milliseconds(60))
+            await reportViewing()
+        }
+    }
+
+    func updateBadge() {
+        let count = sessions.filter(\.needsAttention).count
+        NSApp.dockTile.badgeLabel = NSApp.isActive || count == 0 ? nil : "\(count)"
+    }
+
+    private func notify(_ data: JSON) {
+        guard notifyEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        let id = data.str("id")
+        if viewingIDs.contains(id) { return }
+        let content = UNMutableNotificationContent()
+        content.title = data.str("name").isEmpty ? "Session" : data.str("name")
+        switch data.str("status") {
+        case "approval": content.body = "Needs approval"
+        case "finished": content.body = "Finished"
+        default: content.body = "Waiting for you"
+        }
+        content.userInfo = ["session": id]
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "agentctl-\(id)", content: content, trigger: nil))
+    }
+
+    // MARK: Navigation
+
+    func openSession(_ id: String) {
+        selectedID = id
+        open = .session(id)
+    }
+
+    func back() {
+        open = nil
+    }
+
+    func move(_ delta: Int) {
+        let list = visible
+        guard !list.isEmpty else { return }
+        let index = list.firstIndex { $0.id == selectedID }.map { $0 + delta } ?? (delta > 0 ? 0 : list.count - 1)
+        selectedID = list[max(0, min(list.count - 1, index))].id
+    }
+
+    func cycleOpen(_ delta: Int) {
+        move(delta)
+        if open != nil, let id = selectedID { openSession(id) }
+    }
+
+    func present(_ kind: SheetKind) {
+        if sheet != nil {
+            sheet = nil
+            Task {
+                try? await Task.sleep(for: .milliseconds(250))
+                sheet = kind
+            }
+        } else {
+            sheet = kind
+        }
+    }
+
+    func showError(_ error: Error) {
+        toast = (error as? DaemonError)?.description ?? error.localizedDescription
+    }
+
+    // MARK: Session actions
+
+    func run(_ work: @escaping () async throws -> Void) {
+        Task {
+            do { try await work() } catch { showError(error) }
+            await reloadSessions()
+        }
+    }
+
+    func close(_ id: String) {
+        if open?.sessionID == id { open = nil }
+        run { _ = try await self.client.post("/v1/sessions/\(id)/close", [:]) }
+    }
+
+    func remove(_ id: String) {
+        if open?.sessionID == id { open = nil }
+        run { _ = try await self.client.post("/v1/sessions/\(id)/remove", [:]) }
+    }
+
+    func retry(_ id: String) {
+        run { _ = try await self.client.post("/v1/sessions/\(id)/retry", [:]) }
+    }
+
+    func reopen(_ id: String) async throws {
+        _ = try await client.post("/v1/history/\(id)/reopen", [:])
+        await reloadSessions()
+    }
+
+    /// Removes a past session from history for good (the daemon keeps its memory and analytics).
+    func forget(_ id: String) async throws {
+        _ = try await client.post("/v1/history/\(id)/forget", [:])
+    }
+
+    /// Shows the session's worktree (or repo folder) in Finder.
+    func revealInFinder(_ session: Session) {
+        let dir = session.workdir
+        guard !dir.isEmpty else { toast = "This session has no folder to show"; return }
+        revealInFinder(path: dir)
+    }
+
+    func revealInFinder(path: String) {
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir) else {
+            toast = "\(path) no longer exists"
+            return
+        }
+        let url = URL(fileURLWithPath: path)
+        if isDir.boolValue {
+            NSWorkspace.shared.open(url)
+        } else {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        }
+    }
+
+    /// Opens the tool's own sign-in flow in a helper terminal.
+    func signIn(tool: String, path: String) {
+        let argv = tool == "claude" ? [path, "auth", "login"] : [path, "login"]
+        Task { await startHelper(kind: "login", title: "Sign in to \(tool.capitalized)", session: nil, argv: argv) }
+    }
+
+    /// Runs a tool's installer in a helper terminal and shows it in the main window.
+    func installTool(_ tool: String) async {
+        do {
+            let obj = try await client.json("POST", "/v1/tools/\(tool)/install", [:]) as? JSON ?? [:]
+            let id = obj.str("id")
+            guard !id.isEmpty else { throw DaemonError.connect("the daemon did not return a terminal id") }
+            sheet = nil
+            open = .helper(id: id, title: "Install \(tool.capitalized)")
+            (NSApp.delegate as? AppDelegate)?.showMainWindow()
+        } catch {
+            showError(error)
+        }
+    }
+
+    func rename(_ id: String, to name: String) async throws {
+        _ = try await client.post("/v1/sessions/\(id)/rename", ["name": name])
+        await reloadSessions()
+    }
+
+    /// Starts a helper terminal (nvim, vim, lazygit, setup, update) and shows it in the terminal pane.
+    /// GUI editors ("editor" with a GUI preference, "code", "cursor", "zed") open outside the app instead.
+    func openHelper(kind: String, title: String, session: Session? = nil) {
+        if kind == "editor" || Editors.isGUI(kind), let session {
+            openEditor(session, kind: kind == "editor" ? nil : kind, title: title)
+            return
+        }
+        Task { await startHelper(kind: kind, title: title, session: session, argv: nil) }
+    }
+
+    private func startHelper(kind: String, title: String, session: Session?, argv: [String]?) async {
+        var body: JSON = ["kind": kind]
+        if let session {
+            body["dir"] = session.workdir
+            body["session"] = session.id
+        }
+        if let argv { body["argv"] = argv }
+        do {
+            let obj = try await client.json("POST", "/v1/terminals", body) as? JSON ?? [:]
+            let id = obj.str("id")
+            guard !id.isEmpty else { throw DaemonError.connect("the daemon did not return a terminal id") }
+            sheet = nil
+            open = .helper(id: id, title: title)
+            (NSApp.delegate as? AppDelegate)?.showMainWindow()
+        } catch {
+            showError(error)
+        }
+    }
+
+    /// Opens the session folder in the user's editor: a GUI app through NSWorkspace, or nvim/vim in a helper terminal.
+    func openEditor(_ session: Session, kind: String? = nil, title: String? = nil) {
+        let dir = session.workdir
+        guard !dir.isEmpty else { toast = "This session has no folder to open"; return }
+        let choice = kind ?? Editors.preferred()
+        let label = title ?? "Editor · \(session.name)"
+        if Editors.isGUI(choice) {
+            Task {
+                do { try await Editors.openGUI(choice, folder: dir) } catch { showError(error) }
+            }
+        } else {
+            let bin = choice == "auto" ? "nvim" : choice
+            Task { await startHelper(kind: "editor", title: label, session: session, argv: ["/usr/bin/env", bin, "."]) }
+        }
+    }
+
+    /// Saves one setting. The daemon parses the value as JSON, so values go through settingText.
+    /// Pass nil to clear a dotted key such as monthly_budget.claude.
+    func setSetting(_ key: String, _ value: Any?) async throws {
+        let text = value.map { settingText($0) } ?? ""
+        let obj = try await client.json("POST", "/v1/settings", ["key": key, "value": text]) as? JSON
+        if let obj, !obj.isEmpty { settings = obj }
+    }
+
+    func getJSON(_ path: String) async throws -> JSON {
+        try await client.json("GET", path) as? JSON ?? [:]
+    }
+
+    func postJSON(_ path: String, _ body: sending JSON = [:]) async throws -> JSON {
+        try await client.json("POST", path, body) as? JSON ?? [:]
+    }
+
+    // MARK: Create
+
+    enum CreateOutcome {
+        case started([String])
+        case conflicts([String])
+        case budgetWarning(String)
+        case failed(String)
+    }
+
+    /// Preflights, then creates a session (or one per tool in compare mode).
+    /// Conflicts and budget warnings come back to the caller so the sheet can show them; errors also toast.
+    @discardableResult
+    func create(repo: String, model: String, tool: String, name: String, prompt: String,
+                background: Bool, compare: Bool, confirmBudget: Bool = false) async -> CreateOutcome {
+        let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if compare && trimmedPrompt.isEmpty {
+            let msg = "Compare needs a prompt so both agents get the same task."
+            toast = msg
+            return .failed(msg)
+        }
+        let requests: [JSON] = (compare ? Compare.tools : [tool]).map { t in
+            [
+                "repo": repo,
+                "model": compare ? Compare.model(model, for: t) : model,
+                "tool": t,
+                "name": compare ? Compare.name(name, tool: t) : name,
+                "prompt": trimmedPrompt,
+                "new_branch": true,
+                "no_repo": repo.isEmpty,
+                "confirm_budget": confirmBudget,
+            ] as JSON
+        }
+        do {
+            var conflicts: [String] = []
+            var warning = ""
+            for req in requests {
+                let pre = try await postJSON("/v1/sessions/preflight", req)
+                let found = pre.strings("conflicts")
+                conflicts += compare ? found.map { "\(req.str("tool")): \($0)" } : found
+                if warning.isEmpty { warning = pre.str("budget_warning") }
+            }
+            if !conflicts.isEmpty { return .conflicts(conflicts) }
+            if !warning.isEmpty && !confirmBudget { return .budgetWarning(warning) }
+        } catch {
+            showError(error)
+            return .failed("\(error)")
+        }
+        var ids: [String] = []
+        for req in requests {
+            do {
+                let row = try await postJSON("/v1/sessions", req)
+                if !row.str("id").isEmpty { ids.append(row.str("id")) }
+            } catch {
+                let payload = (error as? DaemonError)?.payload ?? [:]
+                if (error as? DaemonError)?.status == 409, ids.isEmpty, !payload.str("budget_warning").isEmpty, !confirmBudget {
+                    return .budgetWarning(payload.str("budget_warning"))
+                }
+                await reloadSessions()
+                let who = compare ? "\(req.str("tool")): " : ""
+                let msg = who + ((error as? DaemonError)?.description ?? error.localizedDescription)
+                toast = msg
+                return .failed(msg)
+            }
+        }
+        await reloadSessions()
+        if compare && ids.count == 2 {
+            comparePair = ids
+            splitCompare = true
+        }
+        if let first = ids.first {
+            if background {
+                selectedID = first
+                toast = ids.count > 1 ? "Started \(ids.count) sessions in the background" : "Started in the background"
+            } else {
+                openSession(first)
+            }
+        }
+        return .started(ids)
+    }
+
+    // MARK: Startup checks
+
+    func checkUpdate(userInitiated: Bool) async {
+        guard let info = try? await client.json("GET", "/v1/update") as? JSON else {
+            if userInitiated { toast = "Could not check for updates" }
+            return
+        }
+        let latest = info.str("latest")
+        let available = info.bool("available") || (!latest.isEmpty && latest != info.str("version"))
+        if userInitiated {
+            update = info
+            present(.update)
+        } else if available {
+            update = info
+        }
+    }
+
+    func dismissUpdateBanner() { update = nil }
+
+    private func checkOnboarding() async {
+        guard let obj = try? await client.json("GET", "/v1/tools") as? JSON else { return }
+        let ready = obj.list("tools").contains { !$0.str("path").isEmpty && $0.bool("authenticated") }
+        if !ready, sheet == nil { sheet = .onboarding }
+    }
+
+    // MARK: Quit
+
+    private var quitting = false
+
+    /// Asks the daemon to quit, giving up after two seconds.
+    func quitDaemon(then done: @escaping @MainActor () -> Void) {
+        guard !quitting else { return }
+        quitting = true
+        var finished = false
+        let finish = {
+            if finished { return }
+            finished = true
+            done()
+        }
+        Task {
+            _ = try? await client.post("/v1/quit", [:])
+            finish()
+        }
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            finish()
+        }
+    }
+}

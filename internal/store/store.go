@@ -1,93 +1,60 @@
+// Package store persists agentctl state in SQLite.
 package store
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/id"
+	"github.com/nickreck/agentctl/internal/config"
 	_ "modernc.org/sqlite"
 )
 
-const StatusInitializing = "initializing"
-const StatusRunning = "running"
-const StatusWaiting = "waiting_for_input"
-const StatusApproval = "approval_required"
-const StatusIdle = "idle"
-const StatusCompleted = "completed"
-const StatusFailed = "failed"
-const StatusStopped = "stopped"
-
-func StatusLabel(status string) string {
-	switch status {
-	case StatusInitializing:
-		return "Initializing"
-	case StatusRunning:
-		return "Working"
-	case StatusWaiting, StatusApproval, StatusIdle:
-		return "Waiting"
-	case StatusCompleted:
-		return "Completed"
-	case StatusFailed:
-		return "Failed"
-	case StatusStopped:
-		return "Stopped"
-	default:
-		return status
-	}
-}
-
-type Session struct {
-	ID               string
-	Name             string
-	RepoPath         string
-	RepoName         string
-	BaseBranch       string
-	Branch           string
-	BranchCreated    bool
-	WorktreePath     string
-	Provider         string
-	Model            string
-	Status           string
-	Activity         string
-	TmuxName         string
-	LogPath          string
-	LogOffset        int64
-	LogPartial       string
-	ExitPath         string
-	TranscriptPath   string
-	TranscriptOffset int64
-	ProviderSession  string
-	CreatedAt        time.Time
-	UpdatedAt        time.Time
-	ArchivedAt       *time.Time
-	DeletedAt        *time.Time
-}
-
-type PullRequest struct {
-	SessionID  string
-	Number     int
-	URL        string
-	Repository string
-	HeadBranch string
-	BaseBranch string
-	State      string
-	SyncedAt   time.Time
-}
-
+// Store is one open database.
 type Store struct {
-	db *sql.DB
+	DB *sql.DB
 }
 
+// Session is a row in the sessions table.
+type Session struct {
+	ID              string    `json:"id"`
+	Name            string    `json:"name"`
+	Repo            string    `json:"repo,omitempty"`
+	RepoPath        string    `json:"repo_path,omitempty"`
+	Branch          string    `json:"branch,omitempty"`
+	BaseBranch      string    `json:"base_branch,omitempty"`
+	Tool            string    `json:"tool,omitempty"`
+	Model           string    `json:"model,omitempty"`
+	ProviderSession string    `json:"provider_session,omitempty"`
+	Worktree        string    `json:"worktree,omitempty"`
+	Prompt          string    `json:"prompt,omitempty"`
+	Status          string    `json:"status"`
+	Activity        string    `json:"activity,omitempty"`
+	StartedAt       time.Time `json:"started_at"`
+	StateAt         time.Time `json:"state_at"`
+	ExitCode        *int      `json:"exit_code,omitempty"`
+	Closed          bool      `json:"closed"`
+	PRNumber        int       `json:"pr_number,omitempty"`
+	PRURL           string    `json:"pr_url,omitempty"`
+	PRState         string    `json:"pr_state,omitempty"`
+	PRBase          string    `json:"pr_base,omitempty"`
+	PRHead          string    `json:"pr_head,omitempty"`
+	FallbackModel   string    `json:"fallback_model,omitempty"`
+	HookState       string    `json:"hook_state,omitempty"`
+	StatusSource    string    `json:"status_source,omitempty"`
+}
+
+// Open opens or creates the database and applies migrations.
 func Open(path string) (*Store, error) {
-	db, err := sql.Open("sqlite", path)
+	dsn := "file:" + path + "?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_pragma=foreign_keys(1)"
+	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &Store{db: db}
+	s := &Store{DB: db}
 	if err := s.migrate(); err != nil {
 		_ = db.Close()
 		return nil, err
@@ -95,132 +62,135 @@ func Open(path string) (*Store, error) {
 	return s, nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+// Close closes the database.
+func (s *Store) Close() error { return s.DB.Close() }
 
 func (s *Store) migrate() error {
-	stmts := []string{
-		`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)`,
-		`CREATE TABLE IF NOT EXISTS sessions (
-			id TEXT PRIMARY KEY,
-			name TEXT NOT NULL,
-			repo_path TEXT NOT NULL,
-			repo_name TEXT NOT NULL,
-			base_branch TEXT NOT NULL,
-			branch TEXT NOT NULL,
-			branch_created INTEGER NOT NULL,
-			worktree_path TEXT NOT NULL,
-			provider TEXT NOT NULL,
-			model TEXT NOT NULL,
-			status TEXT NOT NULL,
-			activity TEXT NOT NULL DEFAULT '',
-			tmux_name TEXT NOT NULL,
-			log_path TEXT NOT NULL,
-			log_offset INTEGER NOT NULL DEFAULT 0,
-			log_partial TEXT NOT NULL DEFAULT '',
-			exit_path TEXT NOT NULL,
-			transcript_path TEXT NOT NULL DEFAULT '',
-			transcript_offset INTEGER NOT NULL DEFAULT 0,
-			provider_session TEXT NOT NULL DEFAULT '',
-			created_at TEXT NOT NULL,
-			updated_at TEXT NOT NULL,
-			archived_at TEXT,
-			deleted_at TEXT
-		)`,
-		`CREATE TABLE IF NOT EXISTS pull_requests (
-			session_id TEXT PRIMARY KEY,
-			number INTEGER NOT NULL,
-			url TEXT NOT NULL,
-			repository TEXT NOT NULL,
-			head_branch TEXT NOT NULL,
-			base_branch TEXT NOT NULL,
-			state TEXT NOT NULL,
-			synced_at TEXT NOT NULL
-		)`,
-		`CREATE TABLE IF NOT EXISTS usage_events (
-			id TEXT PRIMARY KEY,
-			session_id TEXT NOT NULL,
-			provider_id TEXT NOT NULL,
-			model_id TEXT NOT NULL,
-			input_tokens INTEGER,
-			output_tokens INTEGER,
-			cached_input_tokens INTEGER,
-			cache_write_tokens INTEGER,
-			other_json TEXT NOT NULL DEFAULT '{}',
-			cost_micros INTEGER,
-			currency TEXT NOT NULL DEFAULT 'USD',
-			recorded_at TEXT NOT NULL,
-			source TEXT NOT NULL,
-			classification TEXT NOT NULL,
-			pricing_version TEXT NOT NULL DEFAULT '',
-			cumulative_input INTEGER,
-			cumulative_output INTEGER,
-			cumulative_cached INTEGER,
-			cumulative_cache_write INTEGER,
-			cumulative_cost_micros INTEGER,
-			dedupe_key TEXT NOT NULL UNIQUE
-		)`,
-		`CREATE INDEX IF NOT EXISTS usage_session ON usage_events(session_id, recorded_at)`,
-		`CREATE INDEX IF NOT EXISTS usage_time ON usage_events(recorded_at)`,
-	}
-	for _, stmt := range stmts {
-		if _, err := s.db.Exec(stmt); err != nil {
-			return fmt.Errorf("migrate: %w", err)
-		}
-	}
-	_, err := s.db.Exec(`INSERT INTO schema_migrations(version) VALUES (1) ON CONFLICT(version) DO NOTHING`)
-	return err
-}
-
-func (s *Store) InsertSession(sess Session) error {
-	_, err := s.db.Exec(`INSERT INTO sessions (
-		id, name, repo_path, repo_name, base_branch, branch, branch_created, worktree_path,
-		provider, model, status, activity, tmux_name, log_path, log_offset, log_partial,
-		exit_path, transcript_path, transcript_offset, provider_session, created_at, updated_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		sess.ID, sess.Name, sess.RepoPath, sess.RepoName, sess.BaseBranch, sess.Branch, boolInt(sess.BranchCreated),
-		sess.WorktreePath, sess.Provider, sess.Model, sess.Status, sess.Activity, sess.TmuxName, sess.LogPath,
-		sess.LogOffset, sess.LogPartial, sess.ExitPath, sess.TranscriptPath, sess.TranscriptOffset,
-		sess.ProviderSession, id.FormatTime(sess.CreatedAt), id.FormatTime(sess.UpdatedAt),
-	)
-	return err
-}
-
-func (s *Store) UpdateSession(sess Session) error {
-	var archived, deleted any
-	if sess.ArchivedAt != nil {
-		archived = id.FormatTime(*sess.ArchivedAt)
-	}
-	if sess.DeletedAt != nil {
-		deleted = id.FormatTime(*sess.DeletedAt)
-	}
-	res, err := s.db.Exec(`UPDATE sessions SET
-		name=?, status=?, activity=?, log_offset=?, log_partial=?, transcript_path=?, transcript_offset=?,
-		provider_session=?, updated_at=?, archived_at=?, deleted_at=? WHERE id=?`,
-		sess.Name, sess.Status, sess.Activity, sess.LogOffset, sess.LogPartial, sess.TranscriptPath,
-		sess.TranscriptOffset, sess.ProviderSession, id.FormatTime(sess.UpdatedAt), archived, deleted, sess.ID,
-	)
-	if err != nil {
+	if _, err := s.DB.Exec(`CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY)`); err != nil {
 		return err
 	}
-	n, _ := res.RowsAffected()
-	if n == 0 {
-		return sql.ErrNoRows
+	var v int
+	_ = s.DB.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&v)
+	for i, stmt := range migrations {
+		n := i + 1
+		if n <= v {
+			continue
+		}
+		if _, err := s.DB.Exec(stmt); err != nil {
+			return fmt.Errorf("migration %d: %w", n, err)
+		}
+		if _, err := s.DB.Exec(`INSERT INTO schema_migrations(version) VALUES (?)`, n); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
-func (s *Store) Session(id string) (Session, error) {
-	row := s.db.QueryRow(sessionSelect+` WHERE id=?`, id)
-	return scanSession(row)
+// LoadConfig returns the saved config, or the default when none is stored.
+func (s *Store) LoadConfig() (config.Config, error) {
+	var raw string
+	err := s.DB.QueryRow(`SELECT value FROM settings WHERE key = 'config'`).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return config.Default(), nil
+	}
+	if err != nil {
+		return config.Config{}, err
+	}
+	c := config.Default()
+	if err := json.Unmarshal([]byte(raw), &c); err != nil {
+		return config.Config{}, err
+	}
+	if c.Keymap == nil {
+		c.Keymap = config.DefaultKeymap()
+	}
+	if len(c.Schemes) == 0 {
+		c.Schemes = config.BuiltinSchemes()
+	}
+	return c, nil
 }
 
-func (s *Store) ListSessions(includeArchived bool) ([]Session, error) {
-	q := sessionSelect + ` WHERE deleted_at IS NULL`
-	if !includeArchived {
-		q += ` AND archived_at IS NULL`
+// SaveConfig writes the settings document.
+func (s *Store) SaveConfig(c config.Config) error {
+	if err := config.Validate(&c); err != nil {
+		return err
 	}
-	q += ` ORDER BY updated_at DESC`
-	rows, err := s.db.Query(q)
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return err
+	}
+	_, err = s.DB.Exec(`INSERT INTO settings(key, value) VALUES('config', ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, string(raw))
+	return err
+}
+
+// KVGet reads a miscellaneous value.
+func (s *Store) KVGet(key string) (string, bool, error) {
+	var v string
+	err := s.DB.QueryRow(`SELECT value FROM kv WHERE key = ?`, key).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", false, nil
+	}
+	return v, err == nil, err
+}
+
+// KVSet writes a miscellaneous value.
+func (s *Store) KVSet(key, value string) error {
+	_, err := s.DB.Exec(`INSERT INTO kv(key, value) VALUES(?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, key, value)
+	return err
+}
+
+// SaveSession inserts or replaces a session row.
+func (s *Store) SaveSession(sess Session) error {
+	var exit any
+	if sess.ExitCode != nil {
+		exit = *sess.ExitCode
+	}
+	closed := 0
+	if sess.Closed {
+		closed = 1
+	}
+	_, err := s.DB.Exec(`INSERT INTO sessions(
+		id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
+		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
+		fallback_model, hook_state, status_source)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET
+		 name=excluded.name, repo=excluded.repo, repo_path=excluded.repo_path, branch=excluded.branch,
+		 base_branch=excluded.base_branch, tool=excluded.tool, model=excluded.model,
+		 provider_session=excluded.provider_session, worktree=excluded.worktree, prompt=excluded.prompt,
+		 status=excluded.status, activity=excluded.activity, started_at=excluded.started_at, state_at=excluded.state_at,
+		 exit_code=excluded.exit_code, closed=excluded.closed, pr_number=excluded.pr_number, pr_url=excluded.pr_url,
+		 pr_state=excluded.pr_state, pr_base=excluded.pr_base, pr_head=excluded.pr_head,
+		 fallback_model=excluded.fallback_model, hook_state=excluded.hook_state, status_source=excluded.status_source`,
+		sess.ID, sess.Name, sess.Repo, sess.RepoPath, sess.Branch, sess.BaseBranch, sess.Tool, sess.Model,
+		sess.ProviderSession, sess.Worktree, sess.Prompt, sess.Status, sess.Activity,
+		sess.StartedAt.Unix(), sess.StateAt.Unix(), exit, closed, sess.PRNumber, sess.PRURL, sess.PRState,
+		sess.PRBase, sess.PRHead, sess.FallbackModel, sess.HookState, sess.StatusSource)
+	return err
+}
+
+const sessionCols = `id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
+		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
+		fallback_model, hook_state, status_source`
+
+// GetSession loads one session.
+func (s *Store) GetSession(id string) (Session, error) {
+	row := s.DB.QueryRow(`SELECT `+sessionCols+` FROM sessions WHERE id = ?`, id)
+	sess, err := scanSession(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Session{}, err
+	}
+	return sess, err
+}
+
+// ListSessions returns open sessions, or closed ones when closed is true.
+func (s *Store) ListSessions(closed bool) ([]Session, error) {
+	flag := 0
+	if closed {
+		flag = 1
+	}
+	rows, err := s.DB.Query(`SELECT `+sessionCols+` FROM sessions WHERE closed = ? ORDER BY started_at DESC`, flag)
 	if err != nil {
 		return nil, err
 	}
@@ -233,238 +203,39 @@ func (s *Store) ListSessions(includeArchived bool) ([]Session, error) {
 		}
 		out = append(out, sess)
 	}
+	if out == nil {
+		out = []Session{}
+	}
 	return out, rows.Err()
 }
 
-const sessionSelect = `SELECT id, name, repo_path, repo_name, base_branch, branch, branch_created, worktree_path,
-	provider, model, status, activity, tmux_name, log_path, log_offset, log_partial, exit_path, transcript_path,
-	transcript_offset, provider_session, created_at, updated_at, archived_at, deleted_at FROM sessions`
-
-type scanner interface {
-	Scan(dest ...any) error
-}
-
-func scanSession(row scanner) (Session, error) {
-	var sess Session
-	var created, updated string
-	var archived, deleted sql.NullString
-	var branchCreated int
-	err := row.Scan(
-		&sess.ID, &sess.Name, &sess.RepoPath, &sess.RepoName, &sess.BaseBranch, &sess.Branch, &branchCreated,
-		&sess.WorktreePath, &sess.Provider, &sess.Model, &sess.Status, &sess.Activity, &sess.TmuxName,
-		&sess.LogPath, &sess.LogOffset, &sess.LogPartial, &sess.ExitPath, &sess.TranscriptPath,
-		&sess.TranscriptOffset, &sess.ProviderSession, &created, &updated, &archived, &deleted,
-	)
-	if err != nil {
-		return Session{}, err
-	}
-	sess.BranchCreated = branchCreated == 1
-	sess.CreatedAt, err = id.ParseTime(created)
-	if err != nil {
-		return Session{}, err
-	}
-	sess.UpdatedAt, err = id.ParseTime(updated)
-	if err != nil {
-		return Session{}, err
-	}
-	if archived.Valid {
-		t, err := id.ParseTime(archived.String)
-		if err != nil {
-			return Session{}, err
-		}
-		sess.ArchivedAt = &t
-	}
-	if deleted.Valid {
-		t, err := id.ParseTime(deleted.String)
-		if err != nil {
-			return Session{}, err
-		}
-		sess.DeletedAt = &t
-	}
-	return sess, nil
-}
-
-func (s *Store) UpsertPullRequest(pr PullRequest) error {
-	_, err := s.db.Exec(`INSERT INTO pull_requests (
-		session_id, number, url, repository, head_branch, base_branch, state, synced_at
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-	ON CONFLICT(session_id) DO UPDATE SET
-		number=excluded.number, url=excluded.url, repository=excluded.repository,
-		head_branch=excluded.head_branch, base_branch=excluded.base_branch,
-		state=excluded.state, synced_at=excluded.synced_at`,
-		pr.SessionID, pr.Number, pr.URL, pr.Repository, pr.HeadBranch, pr.BaseBranch, pr.State, id.FormatTime(pr.SyncedAt),
-	)
+// DeleteSession removes a session row.
+func (s *Store) DeleteSession(id string) error {
+	_, err := s.DB.Exec(`DELETE FROM sessions WHERE id = ?`, id)
 	return err
 }
 
-func (s *Store) PullRequest(sessionID string) (PullRequest, bool, error) {
-	var pr PullRequest
-	var synced string
-	err := s.db.QueryRow(`SELECT session_id, number, url, repository, head_branch, base_branch, state, synced_at
-		FROM pull_requests WHERE session_id=?`, sessionID).Scan(
-		&pr.SessionID, &pr.Number, &pr.URL, &pr.Repository, &pr.HeadBranch, &pr.BaseBranch, &pr.State, &synced,
-	)
-	if errors.Is(err, sql.ErrNoRows) {
-		return PullRequest{}, false, nil
-	}
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
+func scanSession(sc rowScanner) (Session, error) {
+	var sess Session
+	var started, state int64
+	var exit sql.NullInt64
+	var closed int
+	err := sc.Scan(&sess.ID, &sess.Name, &sess.Repo, &sess.RepoPath, &sess.Branch, &sess.BaseBranch, &sess.Tool, &sess.Model,
+		&sess.ProviderSession, &sess.Worktree, &sess.Prompt, &sess.Status, &sess.Activity, &started, &state, &exit, &closed,
+		&sess.PRNumber, &sess.PRURL, &sess.PRState, &sess.PRBase, &sess.PRHead, &sess.FallbackModel, &sess.HookState, &sess.StatusSource)
 	if err != nil {
-		return PullRequest{}, false, err
+		return Session{}, err
 	}
-	pr.SyncedAt, err = id.ParseTime(synced)
-	return pr, true, err
-}
-
-type UsageEvent struct {
-	ID                   string
-	SessionID            string
-	ProviderID           string
-	ModelID              string
-	InputTokens          *int64
-	OutputTokens         *int64
-	CachedInputTokens    *int64
-	CacheWriteTokens     *int64
-	OtherJSON            string
-	CostMicros           *int64
-	Currency             string
-	RecordedAt           time.Time
-	Source               string
-	Classification       string
-	PricingVersion       string
-	CumulativeInput      *int64
-	CumulativeOutput     *int64
-	CumulativeCached     *int64
-	CumulativeCacheWrite *int64
-	CumulativeCostMicros *int64
-	DedupeKey            string
-}
-
-func (s *Store) InsertUsage(ev UsageEvent) (bool, error) {
-	if ev.OtherJSON == "" {
-		ev.OtherJSON = "{}"
+	sess.StartedAt = time.Unix(started, 0)
+	sess.StateAt = time.Unix(state, 0)
+	sess.Closed = closed != 0
+	if exit.Valid {
+		v := int(exit.Int64)
+		sess.ExitCode = &v
 	}
-	res, err := s.db.Exec(`INSERT INTO usage_events (
-		id, session_id, provider_id, model_id, input_tokens, output_tokens, cached_input_tokens,
-		cache_write_tokens, other_json, cost_micros, currency, recorded_at, source, classification,
-		pricing_version, cumulative_input, cumulative_output, cumulative_cached, cumulative_cache_write,
-		cumulative_cost_micros, dedupe_key
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-	ON CONFLICT(dedupe_key) DO NOTHING`,
-		ev.ID, ev.SessionID, ev.ProviderID, ev.ModelID, ev.InputTokens, ev.OutputTokens, ev.CachedInputTokens,
-		ev.CacheWriteTokens, ev.OtherJSON, ev.CostMicros, ev.Currency, id.FormatTime(ev.RecordedAt), ev.Source,
-		ev.Classification, ev.PricingVersion, ev.CumulativeInput, ev.CumulativeOutput, ev.CumulativeCached,
-		ev.CumulativeCacheWrite, ev.CumulativeCostMicros, ev.DedupeKey,
-	)
-	if err != nil {
-		return false, err
-	}
-	n, err := res.RowsAffected()
-	return n == 1, err
-}
-
-func (s *Store) LatestCumulative(sessionID, modelID, source string) (UsageEvent, bool, error) {
-	row := s.db.QueryRow(`SELECT id, session_id, provider_id, model_id, input_tokens, output_tokens,
-		cached_input_tokens, cache_write_tokens, other_json, cost_micros, currency, recorded_at, source,
-		classification, pricing_version, cumulative_input, cumulative_output, cumulative_cached,
-		cumulative_cache_write, cumulative_cost_micros, dedupe_key
-		FROM usage_events
-		WHERE session_id=? AND model_id=? AND source=? AND cumulative_input IS NOT NULL
-		ORDER BY recorded_at DESC, id DESC LIMIT 1`, sessionID, modelID, source)
-	ev, err := scanUsage(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return UsageEvent{}, false, nil
-	}
-	if err != nil {
-		return UsageEvent{}, false, err
-	}
-	return ev, true, nil
-}
-
-func (s *Store) UsageBetween(start, end time.Time) ([]UsageEvent, error) {
-	rows, err := s.db.Query(`SELECT id, session_id, provider_id, model_id, input_tokens, output_tokens,
-		cached_input_tokens, cache_write_tokens, other_json, cost_micros, currency, recorded_at, source,
-		classification, pricing_version, cumulative_input, cumulative_output, cumulative_cached,
-		cumulative_cache_write, cumulative_cost_micros, dedupe_key
-		FROM usage_events WHERE recorded_at >= ? AND recorded_at < ? ORDER BY recorded_at, id`,
-		id.FormatTime(start), id.FormatTime(end))
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	return collectUsage(rows)
-}
-
-func (s *Store) UsageForSession(sessionID string) ([]UsageEvent, error) {
-	rows, err := s.db.Query(`SELECT id, session_id, provider_id, model_id, input_tokens, output_tokens,
-		cached_input_tokens, cache_write_tokens, other_json, cost_micros, currency, recorded_at, source,
-		classification, pricing_version, cumulative_input, cumulative_output, cumulative_cached,
-		cumulative_cache_write, cumulative_cost_micros, dedupe_key
-		FROM usage_events WHERE session_id=? ORDER BY recorded_at, id`, sessionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	return collectUsage(rows)
-}
-
-func collectUsage(rows *sql.Rows) ([]UsageEvent, error) {
-	var out []UsageEvent
-	for rows.Next() {
-		ev, err := scanUsage(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, ev)
-	}
-	return out, rows.Err()
-}
-
-func scanUsage(row scanner) (UsageEvent, error) {
-	var ev UsageEvent
-	var recorded string
-	var input, output, cached, cacheWrite, cost sql.NullInt64
-	var cumIn, cumOut, cumCached, cumWrite, cumCost sql.NullInt64
-	err := row.Scan(
-		&ev.ID, &ev.SessionID, &ev.ProviderID, &ev.ModelID, &input, &output,
-		&cached, &cacheWrite, &ev.OtherJSON, &cost, &ev.Currency, &recorded,
-		&ev.Source, &ev.Classification, &ev.PricingVersion, &cumIn, &cumOut,
-		&cumCached, &cumWrite, &cumCost, &ev.DedupeKey,
-	)
-	if err != nil {
-		return UsageEvent{}, err
-	}
-	ev.InputTokens = intPtr(input)
-	ev.OutputTokens = intPtr(output)
-	ev.CachedInputTokens = intPtr(cached)
-	ev.CacheWriteTokens = intPtr(cacheWrite)
-	ev.CostMicros = intPtr(cost)
-	ev.CumulativeInput = intPtr(cumIn)
-	ev.CumulativeOutput = intPtr(cumOut)
-	ev.CumulativeCached = intPtr(cumCached)
-	ev.CumulativeCacheWrite = intPtr(cumWrite)
-	ev.CumulativeCostMicros = intPtr(cumCost)
-	ev.RecordedAt, err = id.ParseTime(recorded)
-	return ev, err
-}
-
-func intPtr(n sql.NullInt64) *int64 {
-	if !n.Valid {
-		return nil
-	}
-	v := n.Int64
-	return &v
-}
-
-func boolInt(v bool) int {
-	if v {
-		return 1
-	}
-	return 0
-}
-
-func Truncate(s string, n int) string {
-	s = strings.TrimSpace(strings.ReplaceAll(s, "\n", " "))
-	if len(s) <= n {
-		return s
-	}
-	return s[:n-1] + "…"
+	return sess, nil
 }

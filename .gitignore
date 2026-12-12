@@ -1,6 +1,9 @@
 .tools/
 bin/
+dist/
 *.db
 *.db-*
 /agentctl
 .DS_Store
+apps/mac/.build/
+*.sock

@@ -1,0 +1,103 @@
+package daemon
+
+import (
+	"context"
+	"log/slog"
+	"os/exec"
+	"runtime"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/nickreck/agentctl/internal/config"
+	"github.com/nickreck/agentctl/internal/sessions"
+)
+
+// notifyWorthy reports whether the daemon should post a desktop notification
+// itself: the setting is on, no app is connected to the events stream (the app
+// posts its own), and the session is waiting, needs approval, or finished. The
+// session manager has already left out sessions the user is viewing.
+func notifyWorthy(cfg config.Config, appClients int32, status string) bool {
+	if !cfg.Notify || appClients > 0 {
+		return false
+	}
+	switch status {
+	case sessions.StatusWaiting, sessions.StatusApproval, sessions.StatusFinished:
+		return true
+	}
+	return false
+}
+
+// notifyText is the notification's title and body for a session status.
+func notifyText(name, status string) (title, body string) {
+	if name = cleanNotifyText(name, 80); name == "" {
+		name = "A session"
+	}
+	switch status {
+	case sessions.StatusApproval:
+		return "Needs approval", name + " is waiting for your approval"
+	case sessions.StatusFinished:
+		return "Finished", name + " has finished"
+	}
+	return "Needs you", name + " is waiting for you"
+}
+
+// cleanNotifyText drops control characters and caps the length.
+func cleanNotifyText(s string, max int) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
+	s = strings.TrimSpace(s)
+	if r := []rune(s); len(r) > max {
+		s = string(r[:max]) + "…"
+	}
+	return s
+}
+
+// osascriptNotify shows a macOS notification. The text goes to AppleScript as
+// run-handler arguments, never spliced into script source, so it cannot be
+// interpreted as code.
+func osascriptNotify(title, body string) error {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, "osascript",
+		"-e", "on run argv",
+		"-e", "display notification (item 2 of argv) with title (item 1 of argv)",
+		"-e", "end run",
+		"--", title, body).Run()
+}
+
+// notifyLoop posts notifications for sessions that need attention while no
+// app is connected. post is osascriptNotify outside tests.
+func (s *Server) notifyLoop(post func(title, body string) error) {
+	ch, unsub := s.bus.Subscribe()
+	defer unsub()
+	for {
+		select {
+		case <-s.quit:
+			return
+		case ev, ok := <-ch:
+			if !ok {
+				return
+			}
+			if ev.Type != "notify" {
+				continue
+			}
+			data, _ := ev.Data.(map[string]string)
+			cfg, err := s.store.LoadConfig()
+			if err != nil || !notifyWorthy(cfg, s.apps.Load(), data["status"]) {
+				continue
+			}
+			title, body := notifyText(data["name"], data["status"])
+			if err := post(title, body); err != nil {
+				slog.Warn("desktop notification failed", "err", err)
+			}
+		}
+	}
+}

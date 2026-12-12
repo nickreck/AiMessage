@@ -1,3 +1,4 @@
+// Package config is the persisted settings document.
 package config
 
 import (
@@ -8,152 +9,278 @@ import (
 	"strings"
 )
 
-type Paths struct {
-	Root      string
-	DB        string
-	Worktrees string
-	Sessions  string
-	Pricing   string
-	Settings  string
+// Repo is a named checkout the user can start sessions from.
+type Repo struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
 }
 
-func Load() (Paths, error) {
-	root := os.Getenv("AGENTCTL_HOME")
-	if root == "" {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return Paths{}, fmt.Errorf("home directory: %w", err)
+// Scheme is a color palette. Name "system" follows the OS appearance.
+type Scheme struct {
+	Name       string `json:"name"`
+	Background string `json:"background"`
+	Foreground string `json:"foreground"`
+	Accent     string `json:"accent"`
+	Warning    string `json:"warning"`
+	Danger     string `json:"danger"`
+	Muted      string `json:"muted"`
+	Builtin    bool   `json:"builtin"`
+}
+
+// Config is everything agentctl remembers between launches.
+type Config struct {
+	Version            int                 `json:"version"`
+	SetupComplete      bool                `json:"setup_complete"`
+	ReposDir           string              `json:"repos_dir"`
+	Repos              []Repo              `json:"repos"`
+	Tools              []string            `json:"tools"`
+	Model              string              `json:"model"`
+	Tool               string              `json:"tool"`
+	MonthlyBudget      map[string]float64  `json:"monthly_budget"`
+	MonthlyTokenBudget map[string]int64    `json:"monthly_token_budget"`
+	Notify             bool                `json:"notify"`
+	ActivityLog        bool                `json:"activity_log"`
+	Keymap             map[string][]string `json:"keymap"`
+	Schemes            []Scheme            `json:"schemes"`
+	ActiveScheme       string              `json:"active_scheme"`
+	ClaudePath         string              `json:"claude_path"`
+	GrokPath           string              `json:"grok_path"`
+	ClaudeArgs         []string            `json:"claude_args"`
+	GrokArgs           []string            `json:"grok_args"`
+	ClaudeFallback     string              `json:"claude_fallback"`
+	GrokFallback       string              `json:"grok_fallback"`
+	AutoFallback       bool                `json:"auto_fallback"`
+	WorktreeCopy       []string            `json:"worktree_copy"`
+	PrSummary          bool                `json:"pr_summary"`
+	SwitchSummary      bool                `json:"switch_summary"`
+	TimesheetIdleMin   int                 `json:"timesheet_idle_min"`
+	// TimesheetCategories maps a repo name to its timesheet category.
+	TimesheetCategories map[string]string `json:"timesheet_categories"`
+	IssueRepo           string            `json:"issue_repo"`
+	MemoryEnabled       bool              `json:"memory_enabled"`
+	GrokNoBuiltinMemory bool              `json:"grok_no_builtin_memory"`
+	Embedder            string            `json:"embedder"`
+	ActiveRepo          string            `json:"active_repo"`
+}
+
+// Default is a new install's settings.
+func Default() Config {
+	return Config{
+		Version:             1,
+		Tool:                "auto",
+		Tools:               []string{},
+		MonthlyBudget:       map[string]float64{},
+		MonthlyTokenBudget:  map[string]int64{},
+		Notify:              true,
+		ActivityLog:         true,
+		Keymap:              DefaultKeymap(),
+		Schemes:             BuiltinSchemes(),
+		ActiveScheme:        "system",
+		AutoFallback:        true,
+		WorktreeCopy:        []string{".env", ".env.*", "*.local"},
+		PrSummary:           true,
+		SwitchSummary:       true,
+		TimesheetIdleMin:    5,
+		TimesheetCategories: map[string]string{},
+		IssueRepo:           "nickreck/agentctl",
+		MemoryEnabled:       true,
+		Embedder:            "auto",
+		Repos:               []Repo{},
+	}
+}
+
+// DefaultKeymap binds actions to shortcuts. The Mac app and the CLI share it.
+func DefaultKeymap() map[string][]string {
+	return map[string][]string{
+		"new":            {"n", "cmd+n"},
+		"new_background": {"N", "shift+cmd+n"},
+		"compare":        {"v"},
+		"open":           {"enter", "l"},
+		"ship":           {"p", "shift+cmd+g"},
+		"model":          {"c", "shift+cmd+m"},
+		"rename":         {"e"},
+		"close":          {"x"},
+		"history":        {"h", "shift+cmd+y"},
+		"retry":          {"f"},
+		"budget":         {"b"},
+		"usage":          {"u"},
+		"analytics":      {"t", "shift+cmd+t"},
+		"settings":       {"s", "cmd+,"},
+		"refresh":        {"r"},
+		"help":           {"?", "cmd+/"},
+		"quit":           {"q", "cmd+q"},
+		"feedback":       {"!"},
+		"memory":         {"m"},
+		"todos":          {"d", "shift+cmd+d"},
+		"doctor":         {"shift+cmd+o"},
+		"palette":        {"cmd+k"},
+		"sidebar":        {"\\", "cmd+\\"},
+		"back":           {"ctrl+\\"},
+		"next":           {"cmd+]"},
+		"prev":           {"cmd+["},
+		"search":         {"/"},
+	}
+}
+
+// BuiltinSchemes are the palettes shipped with the app.
+func BuiltinSchemes() []Scheme {
+	return []Scheme{
+		{Name: "system", Builtin: true, Background: "#00000000", Foreground: "#00000000", Accent: "#5B8DEF", Warning: "#E6A817", Danger: "#E05252", Muted: "#8A8F98"},
+		{Name: "day", Builtin: true, Background: "#F7F5F2", Foreground: "#1C1B19", Accent: "#2F6FED", Warning: "#A15C07", Danger: "#C2413B", Muted: "#6B6560"},
+		{Name: "night", Builtin: true, Background: "#16181D", Foreground: "#E7E4DF", Accent: "#7AA2F7", Warning: "#E6A817", Danger: "#F07178", Muted: "#8B909A"},
+	}
+}
+
+// ToolEnabled reports whether name is in the enabled tool list.
+func (c Config) ToolEnabled(name string) bool {
+	for _, t := range c.Tools {
+		if t == name {
+			return true
 		}
-		root = filepath.Join(home, ".agentctl")
 	}
-	p := Paths{
-		Root:      root,
-		DB:        filepath.Join(root, "agentctl.db"),
-		Worktrees: filepath.Join(root, "worktrees"),
-		Sessions:  filepath.Join(root, "sessions"),
-		Pricing:   filepath.Join(root, "pricing.json"),
-		Settings:  filepath.Join(root, "settings.json"),
+	return false
+}
+
+// SetKey updates one top-level field. value is JSON when it parses, otherwise a string.
+// Comma-separated text is accepted for list fields.
+func SetKey(c *Config, key, value string) error {
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return err
 	}
-	for _, dir := range []string{p.Root, p.Worktrees, p.Sessions} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return Paths{}, fmt.Errorf("create %s: %w", dir, err)
+	var m map[string]any
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return err
+	}
+	field, sub, dotted := strings.Cut(key, ".")
+	cur, ok := m[field]
+	if !ok {
+		return fmt.Errorf("unknown setting %q", field)
+	}
+	parsed, err := parseValue(field, value)
+	if err != nil {
+		return err
+	}
+	if dotted {
+		obj, isMap := cur.(map[string]any)
+		if !isMap {
+			if cur != nil {
+				return fmt.Errorf("%s has no sub-keys", field)
+			}
+			obj = map[string]any{}
+		}
+		if value == "" || value == "null" {
+			delete(obj, sub)
+		} else {
+			obj[sub] = parsed
+		}
+		m[field] = obj
+	} else {
+		if _, isString := cur.(string); isString {
+			if _, parsedString := parsed.(string); !parsedString {
+				parsed = value
+			}
+		}
+		if s, isString := parsed.(string); isString && (field == "repos_dir" || field == "claude_path" || field == "grok_path") {
+			parsed = expandHome(s)
+		}
+		m[field] = parsed
+	}
+	out, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	// A fresh Config: unmarshalling into a copy of c would keep map entries
+	// (monthly budgets) that the new JSON no longer has.
+	var next Config
+	if err := json.Unmarshal(out, &next); err != nil {
+		return fmt.Errorf("setting %s: %w", key, err)
+	}
+	if err := Validate(&next); err != nil {
+		return err
+	}
+	*c = next
+	return nil
+}
+
+func parseValue(key, value string) (any, error) {
+	switch key {
+	case "tools", "worktree_copy", "claude_args", "grok_args":
+		if strings.HasPrefix(strings.TrimSpace(value), "[") {
+			break
+		}
+		parts := strings.Split(value, ",")
+		out := make([]string, 0, len(parts))
+		for _, p := range parts {
+			p = strings.TrimSpace(p)
+			if p != "" {
+				out = append(out, p)
+			}
+		}
+		return out, nil
+	}
+	var v any
+	if err := json.Unmarshal([]byte(value), &v); err == nil {
+		return v, nil
+	}
+	return value, nil
+}
+
+func expandHome(p string) string {
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			return filepath.Join(home, strings.TrimPrefix(p, "~"))
 		}
 	}
-	return p, nil
+	return p
 }
 
-const SettingsVersion = 1
-
-// Settings is the user-facing configuration stored in settings.json.
-// Keys holds only bindings that differ from the active preset.
-type Settings struct {
-	Version         int                 `json:"version"`
-	SetupComplete   bool                `json:"setup_complete"`
-	ReposDir        string              `json:"repos_dir"`
-	DefaultProvider string              `json:"default_provider"`
-	DefaultModel    string              `json:"default_model"`
-	Preset          string              `json:"preset,omitempty"`
-	Keys            map[string][]string `json:"keys,omitempty"`
-}
-
-func LoadSettings(p Paths) (Settings, error) {
-	data, err := os.ReadFile(p.SettingsPath())
-	if err != nil {
-		if os.IsNotExist(err) {
-			return Settings{Version: SettingsVersion}, nil
+// Validate checks fields that have a closed set of values.
+func Validate(c *Config) error {
+	switch c.Tool {
+	case "", "auto", "claude", "grok":
+	default:
+		return fmt.Errorf("tool must be auto, claude, or grok")
+	}
+	switch c.Embedder {
+	case "", "auto", "hash", "onnx":
+	default:
+		return fmt.Errorf("embedder must be auto, hash, or onnx")
+	}
+	for _, t := range c.Tools {
+		if t != "claude" && t != "grok" {
+			return fmt.Errorf("unknown tool %q", t)
 		}
-		return Settings{}, fmt.Errorf("read settings: %w", err)
 	}
-	var s Settings
-	if err := json.Unmarshal(data, &s); err != nil {
-		return Settings{}, fmt.Errorf("parse settings: %w", err)
+	if c.TimesheetIdleMin < 0 {
+		return fmt.Errorf("timesheet_idle_min must be >= 0")
 	}
-	if s.Version == 0 {
-		s.Version = SettingsVersion
+	for name, n := range c.MonthlyTokenBudget {
+		if n < 0 {
+			return fmt.Errorf("monthly_token_budget.%s must be >= 0", name)
+		}
 	}
-	return s, nil
-}
-
-func SaveSettings(p Paths, s Settings) error {
-	if s.Version == 0 {
-		s.Version = SettingsVersion
-	}
-	data, err := json.MarshalIndent(s, "", "  ")
-	if err != nil {
-		return err
-	}
-	data = append(data, '\n')
-	path := p.SettingsPath()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".settings-*.json")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	cleanup := func() { _ = os.Remove(tmpName) }
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return err
-	}
-	if err := tmp.Chmod(0o644); err != nil {
-		_ = tmp.Close()
-		cleanup()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		cleanup()
-		return err
-	}
-	if err := os.Rename(tmpName, path); err != nil {
-		cleanup()
-		return err
+	for name, n := range c.MonthlyBudget {
+		if n < 0 {
+			return fmt.Errorf("monthly_budget.%s must be >= 0", name)
+		}
 	}
 	return nil
 }
 
-func (p Paths) SettingsPath() string {
-	if p.Settings != "" {
-		return p.Settings
-	}
-	return filepath.Join(p.Root, "settings.json")
-}
-
-// GuessReposDir returns the first existing source directory under the home
-// directory, or ~/code when none of the usual names exist yet.
-func GuessReposDir() string {
-	home, err := os.UserHomeDir()
+// GetKey returns the JSON text of one field.
+func GetKey(c Config, key string) (string, error) {
+	raw, err := json.Marshal(c)
 	if err != nil {
-		return ""
+		return "", err
 	}
-	for _, name := range []string{"code", "src", "gh", "dev", "projects"} {
-		candidate := filepath.Join(home, name)
-		info, err := os.Stat(candidate)
-		if err == nil && info.IsDir() {
-			return candidate
-		}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil {
+		return "", err
 	}
-	return filepath.Join(home, "code")
-}
-
-// ExpandPath expands a leading ~ and returns an absolute path.
-func ExpandPath(path string) (string, error) {
-	path = strings.TrimSpace(path)
-	if path == "" {
-		return "", fmt.Errorf("path is empty")
+	v, ok := m[key]
+	if !ok {
+		return "", fmt.Errorf("unknown setting %q", key)
 	}
-	if path == "~" || strings.HasPrefix(path, "~/") {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		if path == "~" {
-			path = home
-		} else {
-			path = filepath.Join(home, path[2:])
-		}
-	}
-	return filepath.Abs(path)
+	return string(v), nil
 }

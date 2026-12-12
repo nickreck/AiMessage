@@ -1,0 +1,849 @@
+// Package sessions owns live agent processes and the records behind them.
+package sessions
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/nickreck/agentctl/internal/agents"
+	"github.com/nickreck/agentctl/internal/config"
+	"github.com/nickreck/agentctl/internal/engine"
+	"github.com/nickreck/agentctl/internal/events"
+	"github.com/nickreck/agentctl/internal/gitx"
+	"github.com/nickreck/agentctl/internal/hooks"
+	"github.com/nickreck/agentctl/internal/id"
+	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/agentctl/internal/store"
+)
+
+const (
+	StatusWorking  = "working"
+	StatusWaiting  = "waiting"
+	StatusApproval = "approval"
+	StatusFinished = "finished"
+	StatusStopped  = "stopped"
+
+	idleAfter  = 5 * time.Second
+	stuckAfter = 30 * time.Second
+)
+
+// CreateRequest starts one session.
+type CreateRequest struct {
+	Name            string `json:"name"`
+	Repo            string `json:"repo"`
+	Branch          string `json:"branch"`
+	Base            string `json:"base"`
+	NewBranch       bool   `json:"new_branch"`
+	Tool            string `json:"tool"`
+	Model           string `json:"model"`
+	Prompt          string `json:"prompt"`
+	NoRepo          bool   `json:"no_repo"`
+	NoWorktree      bool   `json:"no_worktree"`
+	Resume          bool   `json:"resume"`
+	ProviderSession string `json:"provider_session"`
+	Rules           string `json:"rules"`
+	ConfirmBudget   bool   `json:"confirm_budget"`
+	// SetDefault saves this request's tool and model as the defaults.
+	SetDefault bool `json:"set_default"`
+}
+
+// Preflight is the result of checking a create request before it runs.
+type Preflight struct {
+	OK            bool     `json:"ok"`
+	Conflicts     []string `json:"conflicts"`
+	Alternatives  []string `json:"alternatives"`
+	BudgetWarning string   `json:"budget_warning"`
+	Branch        string   `json:"branch"`
+	Worktree      string   `json:"worktree"`
+	Tool          string   `json:"tool"`
+	Model         string   `json:"model"`
+}
+
+// Row is a session plus the latest git summary.
+type Row struct {
+	store.Session
+	Git     gitx.Summary `json:"git"`
+	Exited  bool         `json:"exited"`
+	Actions []string     `json:"actions"`
+}
+
+// Manager runs sessions for one daemon.
+type Manager struct {
+	store    *store.Store
+	bus      *events.Bus
+	exe      string
+	mu       sync.Mutex
+	live     map[string]*live
+	terms    map[string]*term
+	viewing  map[string]time.Time
+	typed    map[string]time.Time
+	stopping bool
+}
+
+type live struct {
+	rec   store.Session
+	proc  *engine.Proc
+	git   gitx.Summary
+	gitAt time.Time
+}
+
+const gitEvery = 3 * time.Second
+
+type term struct {
+	id   string
+	kind string
+	proc *engine.Proc
+}
+
+// New builds a manager. exe is the agentctl binary agents should call back.
+func New(st *store.Store, bus *events.Bus, exe string) *Manager {
+	if exe == "" {
+		exe, _ = os.Executable()
+	}
+	return &Manager{
+		store: st, bus: bus, exe: exe,
+		live: map[string]*live{}, terms: map[string]*term{},
+		viewing: map[string]time.Time{}, typed: map[string]time.Time{},
+	}
+}
+
+// Preflight checks branch conflicts. Budget warnings are filled in by the daemon.
+func (m *Manager) Preflight(req CreateRequest) (Preflight, error) {
+	cfg, err := m.store.LoadConfig()
+	if err != nil {
+		return Preflight{}, err
+	}
+	tool, model := m.resolveTool(cfg, req)
+	out := Preflight{OK: true, Tool: tool, Model: model, Conflicts: []string{}, Alternatives: []string{}}
+	if req.NoRepo {
+		out.Branch = req.Branch
+		return out, nil
+	}
+	repo, err := m.lookupRepo(cfg, req.Repo)
+	if err != nil {
+		return Preflight{}, err
+	}
+	base := req.Base
+	if base == "" {
+		base = gitx.DefaultBranch(repo.Path)
+	}
+	branch := req.Branch
+	if branch == "" || req.NewBranch {
+		if branch == "" {
+			name := req.Name
+			if name == "" {
+				name = req.Prompt
+			}
+			branch = "agent/" + gitx.Slug(name)
+		}
+		out.Alternatives = append(out.Alternatives, "new branch "+branch+" from "+base)
+	}
+	out.Branch = branch
+	out.Worktree = filepath.Join(paths.Worktrees(), gitx.Slug(repo.Name), gitx.Slug(branch))
+	if !req.NoWorktree && !req.NewBranch && branch != "" {
+		if existing, err := gitx.WorktreePath(repo.Path, branch); err == nil && existing != "" {
+			out.OK = false
+			out.Conflicts = append(out.Conflicts, fmt.Sprintf("%s is already checked out at %s", branch, existing))
+			out.Alternatives = append(out.Alternatives, "pick a new branch name", "close the session that uses "+existing)
+		}
+	}
+	return out, nil
+}
+
+func (m *Manager) resolveTool(cfg config.Config, req CreateRequest) (string, string) {
+	model := req.Model
+	if model == "" {
+		model = cfg.Model
+	}
+	tool := req.Tool
+	if tool == "" || tool == "auto" {
+		tool = agents.Auto(cfg.Tool, model)
+	}
+	if req.Model == "" {
+		if owner := agents.ModelTool(model); owner != "" && owner != tool {
+			model = ""
+		}
+	}
+	return tool, model
+}
+
+// Repos is the saved repo list plus git repos found directly under repos_dir.
+func Repos(cfg config.Config) []config.Repo {
+	out := append([]config.Repo(nil), cfg.Repos...)
+	if cfg.ReposDir == "" {
+		return out
+	}
+	entries, err := os.ReadDir(cfg.ReposDir)
+	if err != nil {
+		return out
+	}
+	seenPath, seenName := map[string]bool{}, map[string]bool{}
+	for _, r := range out {
+		seenPath[r.Path] = true
+		seenName[r.Name] = true
+	}
+	for _, e := range entries {
+		if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+			continue
+		}
+		p := filepath.Join(cfg.ReposDir, e.Name())
+		if seenPath[p] || seenName[e.Name()] {
+			continue
+		}
+		if _, err := os.Stat(filepath.Join(p, ".git")); err != nil {
+			continue
+		}
+		out = append(out, config.Repo{Name: e.Name(), Path: p})
+	}
+	return out
+}
+
+func (m *Manager) lookupRepo(cfg config.Config, name string) (config.Repo, error) {
+	all := Repos(cfg)
+	if name == "" {
+		name = cfg.ActiveRepo
+	}
+	if name == "" && len(all) == 1 {
+		return all[0], nil
+	}
+	if name == "" {
+		return config.Repo{}, fmt.Errorf("choose a repo (agentctl repo use NAME) or start without one")
+	}
+	for _, r := range all {
+		if r.Name == name || r.Path == name {
+			return r, nil
+		}
+	}
+	if name != "" && gitx.IsRepo(name) {
+		return config.Repo{Name: filepath.Base(name), Path: name}, nil
+	}
+	return config.Repo{}, fmt.Errorf("unknown repo %q", name)
+}
+
+// Create starts a session.
+func (m *Manager) Create(req CreateRequest) (Row, error) {
+	cfg, err := m.store.LoadConfig()
+	if err != nil {
+		return Row{}, err
+	}
+	pre, err := m.Preflight(req)
+	if err != nil {
+		return Row{}, err
+	}
+	if !pre.OK {
+		return Row{}, fmt.Errorf("%s", strings.Join(pre.Conflicts, "; "))
+	}
+	now := time.Now()
+	sess := store.Session{
+		ID: id.New(), Name: req.Name, Tool: pre.Tool, Model: pre.Model, Prompt: req.Prompt,
+		Status: StatusWorking, StartedAt: now, StateAt: now, StatusSource: "launch",
+		Branch: pre.Branch, BaseBranch: req.Base, ProviderSession: req.ProviderSession,
+	}
+	if sess.Name == "" {
+		sess.Name = firstWords(req.Prompt, 6)
+	}
+	if sess.Name == "" {
+		sess.Name = "session"
+	}
+	dir := paths.ChatDir()
+	if !req.NoRepo {
+		repo, err := m.lookupRepo(cfg, req.Repo)
+		if err != nil {
+			return Row{}, err
+		}
+		sess.Repo, sess.RepoPath = repo.Name, repo.Path
+		dir = repo.Path
+		if !req.NoWorktree {
+			create := req.NewBranch || req.Branch == ""
+			base := req.Base
+			if base == "" {
+				base = gitx.DefaultBranch(repo.Path)
+			}
+			sess.BaseBranch = base
+			if err := gitx.AddWorktree(repo.Path, pre.Worktree, pre.Branch, base, create); err != nil {
+				return Row{}, err
+			}
+			_ = gitx.CopyIgnored(repo.Path, pre.Worktree, cfg.WorktreeCopy)
+			sess.Worktree = pre.Worktree
+			dir = pre.Worktree
+		}
+	}
+	if sess.ProviderSession == "" {
+		sess.ProviderSession = id.UUID()
+	}
+	cleanup := func() {
+		if sess.Worktree != "" {
+			_ = gitx.RemoveWorktree(sess.RepoPath, sess.Worktree, true)
+		}
+	}
+	proc, err := m.launch(cfg, sess, dir, req.Rules, req.Resume)
+	if err != nil {
+		cleanup()
+		return Row{}, err
+	}
+	if err := m.store.SaveSession(sess); err != nil {
+		_ = proc.Kill()
+		cleanup()
+		return Row{}, err
+	}
+	m.mu.Lock()
+	m.live[sess.ID] = &live{rec: sess, proc: proc}
+	m.mu.Unlock()
+	go m.watchExit(sess.ID, proc)
+	row := Row{Session: sess, Actions: actionsFor(sess)}
+	m.bus.Publish(events.Event{Type: "session", Data: row})
+	return row, nil
+}
+
+func (m *Manager) launch(cfg config.Config, sess store.Session, dir, rules string, resume bool) (*engine.Proc, error) {
+	configured := cfg.ClaudePath
+	extra := cfg.ClaudeArgs
+	if sess.Tool == agents.Grok {
+		configured = cfg.GrokPath
+		extra = cfg.GrokArgs
+	}
+	info, err := agents.FindCached(sess.Tool, configured)
+	if err != nil {
+		return nil, err
+	}
+	resume = resume && agents.CanResume(sess.Tool, sess.ProviderSession)
+	prompt := sess.Prompt
+	if resume {
+		prompt = ""
+	}
+	hooksPath := filepath.Join(paths.StateDir(), "hooks-"+sess.ID+".json")
+	raw, _ := json.MarshalIndent(hooks.ClaudeSettings(m.exe), "", "  ")
+	if err := os.WriteFile(hooksPath, raw, 0o600); err != nil {
+		return nil, err
+	}
+	rulesPath := ""
+	if rules != "" && sess.Tool == agents.Grok {
+		rulesPath = filepath.Join(paths.StateDir(), "rules-"+sess.ID+".txt")
+		if err := os.WriteFile(rulesPath, []byte(rules), 0o600); err != nil {
+			return nil, err
+		}
+	}
+	argv, err := agents.Command(sess.Tool, agents.Launch{
+		Bin: info.Path, Model: sess.Model, WorkDir: dir, Prompt: prompt,
+		SessionID: sess.ProviderSession, Resume: resume, Extra: extra,
+		HooksFile: hooksPath, RulesFile: rulesPath,
+		NoMemory: sess.Tool == agents.Grok && cfg.GrokNoBuiltinMemory,
+	})
+	if err != nil {
+		return nil, err
+	}
+	env := childEnv()
+	env = append(env,
+		"AGENTCTL_SESSION="+sess.ID,
+		"AGENTCTL_SOCK="+paths.Socket(),
+		"AGENTCTL_HOME="+paths.Home(),
+	)
+	return engine.Start(argv, dir, env, 120, 32)
+}
+
+// childEnv is the daemon's environment minus variables that would make an
+// agent think it is nested inside another Claude Code, plus a sane terminal.
+// The daemon is often started by the app with a bare launchd environment.
+func childEnv() []string {
+	var out []string
+	for _, e := range os.Environ() {
+		if strings.HasPrefix(e, "CLAUDECODE=") || strings.HasPrefix(e, "CLAUDE_CODE_") ||
+			strings.HasPrefix(e, "TERM=") || strings.HasPrefix(e, "COLORTERM=") || strings.HasPrefix(e, "AGENTCTL_SESSION=") {
+			continue
+		}
+		out = append(out, e)
+	}
+	out = append(out, "TERM=xterm-256color", "COLORTERM=truecolor")
+	if os.Getenv("LANG") == "" {
+		out = append(out, "LANG=en_US.UTF-8")
+	}
+	return out
+}
+
+func (m *Manager) watchExit(id string, proc *engine.Proc) {
+	<-proc.Done()
+	exited, code := proc.Exited()
+	if !exited {
+		return
+	}
+	m.mu.Lock()
+	lv := m.live[id]
+	if lv == nil || lv.proc != proc || m.stopping {
+		// Replaced by a relaunch, or killed by daemon shutdown: the record
+		// must stay open so the next daemon resumes it.
+		m.mu.Unlock()
+		return
+	}
+	tail := proc.Tail(limitTailBytes)
+	if code != 0 {
+		failed := lv.rec
+		m.mu.Unlock()
+		if m.tryFallback(failed, code, tail) {
+			return
+		}
+		m.mu.Lock()
+		if lv = m.live[id]; lv == nil || lv.proc != proc || m.stopping {
+			m.mu.Unlock()
+			return
+		}
+	}
+	lv.rec.ExitCode = &code
+	if code == 0 {
+		lv.rec.Status = StatusFinished
+	} else {
+		lv.rec.Status = StatusStopped
+	}
+	lv.rec.StatusSource = "exit"
+	lv.rec.StateAt = time.Now()
+	rec := lv.rec
+	viewed := m.isViewed(id)
+	m.mu.Unlock()
+	_ = m.store.SaveSession(rec)
+	m.publish(rec, !viewed)
+}
+
+// List returns open sessions, including ones that are not running.
+func (m *Manager) List() ([]Row, error) {
+	rows, err := m.store.ListSessions(false)
+	if err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]Row, 0, len(rows))
+	for _, rec := range rows {
+		row := Row{Session: rec, Actions: actionsFor(rec)}
+		if lv := m.live[rec.ID]; lv != nil {
+			row.Session = lv.rec
+			row.Git = lv.git
+			ex, _ := lv.proc.Exited()
+			row.Exited = ex
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+// Get returns one session.
+func (m *Manager) Get(id string) (Row, error) {
+	m.mu.Lock()
+	if lv := m.live[id]; lv != nil {
+		row := Row{Session: lv.rec, Git: lv.git, Actions: actionsFor(lv.rec)}
+		row.Exited, _ = lv.proc.Exited()
+		m.mu.Unlock()
+		return row, nil
+	}
+	m.mu.Unlock()
+	rec, err := m.store.GetSession(id)
+	if err != nil {
+		return Row{}, err
+	}
+	return Row{Session: rec, Actions: actionsFor(rec)}, nil
+}
+
+// SetState applies a hook event.
+func (m *Manager) SetState(id, state string) error {
+	switch state {
+	case StatusWorking, StatusWaiting, StatusApproval:
+	default:
+		return fmt.Errorf("unknown state %q", state)
+	}
+	m.mu.Lock()
+	lv := m.live[id]
+	if lv == nil {
+		m.mu.Unlock()
+		rec, err := m.store.GetSession(id)
+		if err != nil {
+			return err
+		}
+		rec.HookState = state
+		rec.Status = state
+		rec.StatusSource = "hook"
+		rec.StateAt = time.Now()
+		return m.store.SaveSession(rec)
+	}
+	prev := lv.rec.Status
+	lv.rec.HookState = state
+	lv.rec.Status = state
+	lv.rec.StatusSource = "hook"
+	lv.rec.StateAt = time.Now()
+	rec := lv.rec
+	viewed := m.isViewed(id)
+	m.mu.Unlock()
+	_ = m.store.SaveSession(rec)
+	if prev != rec.Status {
+		m.publish(rec, !viewed && (state == StatusWaiting || state == StatusApproval))
+	}
+	return nil
+}
+
+// Rename changes the display name.
+func (m *Manager) Rename(id, name string) error {
+	return m.update(id, func(rec *store.Session) { rec.Name = name })
+}
+
+// Kill stops the process and leaves the session in the list.
+func (m *Manager) Kill(id string) error {
+	m.mu.Lock()
+	lv := m.live[id]
+	m.mu.Unlock()
+	if lv != nil && lv.proc != nil {
+		_ = lv.proc.Kill()
+	}
+	return m.update(id, func(rec *store.Session) {
+		rec.Status = StatusStopped
+		rec.StatusSource = "kill"
+		code := -1
+		rec.ExitCode = &code
+	})
+}
+
+// Close stops the session and moves it to history.
+func (m *Manager) Close(id string) error {
+	_ = m.Kill(id)
+	if err := m.update(id, func(rec *store.Session) { rec.Closed = true }); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	delete(m.live, id)
+	delete(m.typed, id)
+	delete(m.viewing, id)
+	m.mu.Unlock()
+	return nil
+}
+
+// Remove deletes the session record and stops it.
+func (m *Manager) Remove(id string) error {
+	// Drop the live entry first so the exit watcher cannot save the record
+	// again after it is deleted.
+	m.mu.Lock()
+	lv := m.live[id]
+	delete(m.live, id)
+	delete(m.typed, id)
+	delete(m.viewing, id)
+	m.mu.Unlock()
+	if lv != nil && lv.proc != nil {
+		_ = lv.proc.Kill()
+	}
+	return m.store.DeleteSession(id)
+}
+
+// Attach returns the live process for a session.
+func (m *Manager) Attach(id string) (*engine.Proc, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	lv := m.live[id]
+	if lv == nil || lv.proc == nil {
+		return nil, fmt.Errorf("session %s is not running", id)
+	}
+	return lv.proc, nil
+}
+
+// NoteInput records that the user typed in a session, for the timesheet.
+func (m *Manager) NoteInput(id string) {
+	m.mu.Lock()
+	m.typed[id] = time.Now()
+	m.mu.Unlock()
+}
+
+// SetViewing replaces the set of sessions the user can see; an empty list
+// means nothing is on screen. Clients repeat the call while visible, and an
+// entry still expires after a few seconds so a crashed client does not keep
+// suppressing notifications.
+func (m *Manager) SetViewing(ids []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := time.Now()
+	m.viewing = make(map[string]time.Time, len(ids))
+	for _, id := range ids {
+		m.viewing[id] = now
+	}
+}
+
+func (m *Manager) isViewed(id string) bool {
+	t, ok := m.viewing[id]
+	return ok && time.Since(t) < 4*time.Second
+}
+
+// Tick refreshes status fallbacks, git summaries, and activity.
+func (m *Manager) Tick() {
+	cfg, err := m.store.LoadConfig()
+	if err != nil {
+		return
+	}
+	m.mu.Lock()
+	ids := make([]string, 0, len(m.live))
+	for id := range m.live {
+		ids = append(ids, id)
+	}
+	m.mu.Unlock()
+	bucket := time.Now().Unix() / 60
+	for _, id := range ids {
+		m.mu.Lock()
+		lv := m.live[id]
+		if lv == nil || lv.proc == nil {
+			m.mu.Unlock()
+			continue
+		}
+		prev := lv.rec.Status
+		next, source := effective(lv)
+		changed := next != prev
+		if changed {
+			lv.rec.Status = next
+			lv.rec.StatusSource = source
+			lv.rec.StateAt = time.Now()
+		}
+		rec := lv.rec
+		dir := rec.Worktree
+		if dir == "" {
+			dir = rec.RepoPath
+		}
+		typed := time.Since(m.typed[id]) < time.Second
+		viewed := m.isViewed(id)
+		exited, _ := lv.proc.Exited()
+		gitDue := !exited && time.Since(lv.gitAt) >= gitEvery
+		if gitDue {
+			lv.gitAt = time.Now()
+		}
+		prevGit := lv.git
+		m.mu.Unlock()
+		if gitDue && dir != "" {
+			if sum, err := gitx.Status(dir); err == nil && !sum.Equal(prevGit) {
+				sum.Files = nil
+				m.mu.Lock()
+				if cur := m.live[id]; cur != nil {
+					cur.git = sum
+				}
+				m.mu.Unlock()
+				m.bus.Publish(events.Event{Type: "git", Data: map[string]any{"id": id, "git": sum}})
+			}
+		}
+		if changed {
+			_ = m.store.SaveSession(rec)
+			m.publish(rec, cfg.Notify && !viewed && (next == StatusWaiting || next == StatusApproval || next == StatusFinished))
+		}
+		if cfg.ActivityLog {
+			a := store.Activity{Bucket: bucket, SessionID: id, Repo: rec.Repo, Tool: rec.Tool}
+			if typed {
+				a.TypedSec = 1
+			}
+			if viewed {
+				a.ViewedSec = 1
+			}
+			if next == StatusWorking {
+				a.AgentSec = 1
+			}
+			if a.TypedSec+a.ViewedSec+a.AgentSec > 0 {
+				_ = m.store.AddActivity(a)
+			}
+		}
+	}
+}
+
+func effective(lv *live) (string, string) {
+	if lv.proc != nil {
+		if exited, code := lv.proc.Exited(); exited {
+			if code == 0 {
+				return StatusFinished, "exit"
+			}
+			return StatusStopped, "exit"
+		}
+	}
+	switch lv.rec.HookState {
+	case StatusApproval:
+		return StatusApproval, "hook"
+	case StatusWaiting:
+		return StatusWaiting, "hook"
+	case StatusWorking:
+		if lv.proc != nil && time.Since(lv.proc.LastData()) >= stuckAfter {
+			return StatusWaiting, "fallback"
+		}
+		return StatusWorking, "hook"
+	default:
+		if lv.proc != nil && time.Since(lv.proc.LastData()) < idleAfter {
+			return StatusWorking, "fallback"
+		}
+		if lv.proc != nil {
+			return StatusWaiting, "fallback"
+		}
+		return lv.rec.Status, lv.rec.StatusSource
+	}
+}
+
+func (m *Manager) publish(rec store.Session, notify bool) {
+	m.bus.Publish(events.Event{Type: "session", Data: Row{Session: rec, Actions: actionsFor(rec)}})
+	if notify && !configOrEmpty(m.store).Notify {
+		notify = false
+	}
+	if notify && (rec.Status == StatusWaiting || rec.Status == StatusApproval || rec.Status == StatusFinished) {
+		m.bus.Publish(events.Event{Type: "notify", Data: map[string]string{
+			"id": rec.ID, "name": rec.Name, "status": rec.Status,
+		}})
+	}
+}
+
+func (m *Manager) update(id string, fn func(*store.Session)) error {
+	m.mu.Lock()
+	lv := m.live[id]
+	var rec store.Session
+	if lv != nil {
+		fn(&lv.rec)
+		rec = lv.rec
+		m.mu.Unlock()
+	} else {
+		m.mu.Unlock()
+		var err error
+		rec, err = m.store.GetSession(id)
+		if err != nil {
+			return err
+		}
+		fn(&rec)
+	}
+	if err := m.store.SaveSession(rec); err != nil {
+		return err
+	}
+	m.publish(rec, false)
+	return nil
+}
+
+// Restore relaunches sessions that were still open when the daemon last quit.
+func (m *Manager) Restore() error {
+	rows, err := m.store.ListSessions(false)
+	if err != nil {
+		return err
+	}
+	for _, rec := range rows {
+		if rec.Status == StatusFinished || rec.Status == StatusStopped {
+			continue
+		}
+		dir := rec.Worktree
+		if dir == "" {
+			dir = rec.RepoPath
+		}
+		if dir == "" {
+			dir = paths.ChatDir()
+		}
+		proc, err := m.launch(configOrEmpty(m.store), rec, dir, "", true)
+		if err != nil {
+			rec.Status = StatusStopped
+			rec.StatusSource = "restore"
+			_ = m.store.SaveSession(rec)
+			continue
+		}
+		m.mu.Lock()
+		m.live[rec.ID] = &live{rec: rec, proc: proc}
+		m.mu.Unlock()
+		go m.watchExit(rec.ID, proc)
+	}
+	return nil
+}
+
+func configOrEmpty(st *store.Store) config.Config {
+	cfg, err := st.LoadConfig()
+	if err != nil {
+		return config.Default()
+	}
+	return cfg
+}
+
+// StartTerminal runs an auxiliary command (editor, lazygit, setup) on a PTY
+// that is not a session.
+func (m *Manager) StartTerminal(kind, dir string, argv []string) (string, error) {
+	if dir == "" {
+		dir = paths.Home()
+	}
+	if len(argv) == 0 {
+		return "", fmt.Errorf("terminal needs a command")
+	}
+	if _, err := exec.LookPath(argv[0]); err != nil && !strings.Contains(argv[0], "/") {
+		return "", fmt.Errorf("%s is not installed", argv[0])
+	}
+	proc, err := engine.Start(argv, dir, childEnv(), 120, 32)
+	if err != nil {
+		return "", err
+	}
+	tid := id.New()
+	m.mu.Lock()
+	m.terms[tid] = &term{id: tid, kind: kind, proc: proc}
+	m.mu.Unlock()
+	go func() {
+		<-proc.Done()
+		// Keep the exited terminal briefly so a viewer that attaches late
+		// still gets the final output and exit code.
+		time.Sleep(time.Minute)
+		m.mu.Lock()
+		delete(m.terms, tid)
+		m.mu.Unlock()
+	}()
+	return tid, nil
+}
+
+// Terminal returns an auxiliary PTY.
+func (m *Manager) Terminal(id string) (*engine.Proc, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	t := m.terms[id]
+	if t == nil {
+		return nil, fmt.Errorf("terminal %s not found", id)
+	}
+	return t.proc, nil
+}
+
+// Shutdown stops every child. Records stay open so the next daemon can resume them.
+func (m *Manager) Shutdown() {
+	m.mu.Lock()
+	m.stopping = true
+	var procs []*engine.Proc
+	for _, lv := range m.live {
+		if lv.proc != nil {
+			_ = lv.proc.Kill()
+			procs = append(procs, lv.proc)
+		}
+		_ = m.store.SaveSession(lv.rec)
+	}
+	for _, t := range m.terms {
+		if t.proc != nil {
+			_ = t.proc.Kill()
+			procs = append(procs, t.proc)
+		}
+	}
+	m.mu.Unlock()
+	deadline := time.After(3 * time.Second)
+	for _, p := range procs {
+		select {
+		case <-p.Done():
+		case <-deadline:
+			return
+		}
+	}
+}
+
+func actionsFor(rec store.Session) []string {
+	acts := []string{"open", "rename", "ship", "model", "close", "remove"}
+	if rec.ExitCode != nil && *rec.ExitCode != 0 {
+		acts = append(acts, "retry")
+	}
+	return acts
+}
+
+func firstWords(s string, n int) string {
+	fields := strings.Fields(s)
+	if len(fields) > n {
+		fields = fields[:n]
+	}
+	return strings.Join(fields, " ")
+}
+
+// Workdir is the directory a session's git commands should use.
+func Workdir(rec store.Session) string {
+	if rec.Worktree != "" {
+		return rec.Worktree
+	}
+	return rec.RepoPath
+}

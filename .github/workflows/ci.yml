@@ -1,0 +1,103 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - name: Format
+        run: test -z "$(gofmt -l .)"
+      - name: Vet
+        run: go vet ./...
+      - name: Test
+        run: go test ./...
+      - name: Build without cgo
+        run: CGO_ENABLED=0 go build ./...
+      - name: OpenAPI drift
+        run: |
+          go run ./cmd/agentctl api-schema > "$RUNNER_TEMP/openapi.json"
+          diff -u api/openapi.json "$RUNNER_TEMP/openapi.json"
+
+  vuln:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+      - name: Build app
+        run: swift build --package-path apps/mac
+      # Includes the API contract drift test against api/openapi.json.
+      - name: Swift tests
+        run: swift test --package-path apps/mac
+      - name: Bundle smoke test
+        run: |
+          scripts/build-mac-app.sh
+          test -x dist/Agentctl.app/Contents/MacOS/Agentctl
+          test -x dist/Agentctl.app/Contents/MacOS/agentctl-cli
+          codesign --verify --deep dist/Agentctl.app
+          dist/Agentctl.app/Contents/MacOS/agentctl-cli version
+
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Version files agree
+        run: |
+          v=$(sed -nE 's/^var Version = "([^"]+)".*/\1/p' internal/version/version.go)
+          m=$(sed -nE 's/^var version = "([^"]+)".*/\1/p' cmd/agentctl/main.go)
+          c=$(sed -nE 's/^ *version "([^"]+)".*/\1/p' Casks/agentctl.rb | head -1)
+          p=$(sed -nE 's|.*<key>CFBundleShortVersionString</key><string>([^<]+)</string>.*|\1|p' scripts/build-mac-app.sh)
+          echo "version.go=$v main.go=$m cask=$c plist=$p"
+          test -n "$v"
+          test "$v" = "$m" && test "$v" = "$c" && test "$v" = "$p"
+      - name: Pull requests that change code bump the version
+        if: github.event_name == 'pull_request'
+        run: |
+          base="origin/${{ github.base_ref }}"
+          changed=$(git diff --name-only "$base"...HEAD)
+          code=$(echo "$changed" | grep -E '^(cmd|internal|apps|scripts)/|^go\.(mod|sum)$|^Casks/' | grep -vE '_test\.go$|/Tests/' || true)
+          if [ -z "$code" ]; then
+            echo "No code changed; no bump needed."
+            exit 0
+          fi
+          old=$(git show "$base:internal/version/version.go" | sed -nE 's/^var Version = "([^"]+)".*/\1/p')
+          new=$(sed -nE 's/^var Version = "([^"]+)".*/\1/p' internal/version/version.go)
+          echo "base=$old head=$new"
+          if [ "$old" = "$new" ]; then
+            echo "::error::Code changed but internal/version/version.go is still $new. Bump it (see .cursor/skills/release-master/SKILL.md)."
+            echo "$code"
+            exit 1
+          fi
+          highest=$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -1)
+          if [ "$highest" != "$new" ]; then
+            echo "::error::Version went backwards: $old -> $new"
+            exit 1
+          fi
