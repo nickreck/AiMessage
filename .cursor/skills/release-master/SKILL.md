@@ -25,6 +25,8 @@ The cask installs `Agentctl.app`. The bundle holds:
 
 The cask links `Contents/MacOS/agentctl-cli` onto PATH with `binary "...", target: "agentctl"`, so `agentctl` in a terminal is the bundled CLI. Users upgrade with `brew upgrade --cask nickreck/agentctl/agentctl` (`agentctl update` runs it, then restarts the daemon).
 
+The app is ad-hoc signed and not notarized (no Developer ID). Brew-installed apps get `com.apple.quarantine`, so the cask clears it for Agentctl.app in `postflight_steps` (`run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/Agentctl.app"]`) and prints a caveat. Current Homebrew rejects legacy `postflight do` blocks in `brew style` and requires `postflight_steps`; relative args are not resolved against `base:` (only the command is), so use the `{{appdir}}` template in args. `brew style` must be run on the file path (`brew style Casks/agentctl.rb`); running it by token autocorrects the tap clone under `/opt/homebrew/Library/Taps`, not the repo.
+
 ## Version files (keep in sync)
 
 | File | What to change |
@@ -100,7 +102,7 @@ Commit the cask change (with the real `sha256`) together with the version bump, 
 ## Verify the install path
 
 ```bash
-brew update
+brew update --force   # plain `brew update` can skip the pull right after a push
 brew upgrade --cask nickreck/agentctl/agentctl   # or brew install --cask on a clean machine
 agentctl version                                  # prints "agentctl x.y.z"
 ```
