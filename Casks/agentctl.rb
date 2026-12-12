@@ -21,7 +21,7 @@ cask "agentctl" do
   postflight_steps do
     # Not notarized yet: clear quarantine for this app only so Gatekeeper
     # does not block the ad-hoc signed bundle.
-    run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "Agentctl.app"], base: :appdir
+    run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/Agentctl.app"]
     run "Agentctl.app/Contents/MacOS/agentctl-cli", args: ["version"], base: :appdir
   end
 
