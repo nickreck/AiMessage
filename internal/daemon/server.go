@@ -1,0 +1,434 @@
+// Package daemon is the local HTTP API over a Unix socket.
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/nickreck/agentctl/internal/events"
+	"github.com/nickreck/agentctl/internal/frames"
+	"github.com/nickreck/agentctl/internal/ipc"
+	"github.com/nickreck/agentctl/internal/memory"
+	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/agentctl/internal/sessions"
+	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/agentctl/internal/version"
+)
+
+// Server is one running daemon.
+type Server struct {
+	store *store.Store
+	bus   *events.Bus
+	sess  *sessions.Manager
+	mem   *memory.Service
+	ln    net.Listener
+	http  *http.Server
+	quit  chan struct{}
+	once  sync.Once
+	// loopDone closes when the tick loop has exited; stopped closes after
+	// the databases are closed.
+	loopDone chan struct{}
+	stopped  chan struct{}
+	usage    usagePoller
+
+	// apps counts clients on the events stream (the Mac app); while there are
+	// none the daemon posts desktop notifications itself.
+	apps atomic.Int32
+}
+
+// Run opens the database, listens on the socket, and blocks until quit.
+func Run() error {
+	if err := paths.Ensure(); err != nil {
+		return err
+	}
+	closeLog := startLog()
+	defer closeLog()
+	widenPath()
+	st, err := store.Open(paths.DB())
+	if err != nil {
+		return err
+	}
+	mem, err := memory.Open(paths.MemoryDB())
+	if err != nil {
+		_ = st.Close()
+		return err
+	}
+	exe, _ := os.Executable()
+	bus := events.New()
+	srv := &Server{
+		store: st, bus: bus, mem: mem, quit: make(chan struct{}),
+		loopDone: make(chan struct{}), stopped: make(chan struct{}),
+		sess: sessions.New(st, bus, exe),
+	}
+	ln, err := ipc.Listen(paths.Socket())
+	if err != nil {
+		_ = mem.Close()
+		_ = st.Close()
+		if errors.Is(err, os.ErrExist) {
+			return fmt.Errorf("daemon already running: %w", err)
+		}
+		return err
+	}
+	srv.ln = ln
+	if err := srv.sess.Restore(); err != nil {
+		slog.Warn("restoring sessions", "err", err)
+	}
+	go srv.loop()
+	go srv.captureLoop()
+	go srv.notifyLoop(osascriptNotify)
+	go srv.historyLoop()
+	mux := http.NewServeMux()
+	srv.routes(mux)
+	srv.http = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	go func() {
+		select {
+		case <-sig:
+			srv.shutdown()
+		case <-srv.quit:
+		}
+	}()
+	err = srv.http.Serve(ln)
+	if err != nil && err != http.ErrServerClosed {
+		slog.Error("serving", "err", err)
+		srv.shutdown()
+		<-srv.stopped
+		return err
+	}
+	<-srv.stopped
+	return nil
+}
+
+// widenPath adds the usual install locations for claude, grok, gh, git, and
+// brew. A daemon launched by the Mac app inherits launchd's minimal PATH.
+func widenPath() {
+	home, _ := os.UserHomeDir()
+	have := map[string]bool{}
+	parts := filepath.SplitList(os.Getenv("PATH"))
+	for _, p := range parts {
+		have[p] = true
+	}
+	for _, p := range []string{
+		"/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin",
+		filepath.Join(home, ".local", "bin"), filepath.Join(home, ".claude", "local"),
+		filepath.Join(home, ".grok", "bin"), filepath.Join(home, ".bun", "bin"),
+		filepath.Join(home, ".npm-global", "bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin",
+	} {
+		if !have[p] {
+			parts = append(parts, p)
+			have[p] = true
+		}
+	}
+	_ = os.Setenv("PATH", strings.Join(parts, string(filepath.ListSeparator)))
+	if os.Getenv("SHELL") == "" {
+		_ = os.Setenv("SHELL", "/bin/zsh")
+	}
+}
+
+func (s *Server) loop() {
+	defer close(s.loopDone)
+	tick := time.NewTicker(time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-s.quit:
+			return
+		case <-tick.C:
+			s.sess.Tick()
+			s.collectUsage(false)
+		}
+	}
+}
+
+// shutdown stops sessions, drains HTTP handlers, and only then closes the
+// databases so no in-flight request sees a closed store.
+func (s *Server) shutdown() {
+	s.once.Do(func() {
+		close(s.quit)
+		<-s.loopDone
+		s.collectUsage(true)
+		s.sess.Shutdown()
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		_ = s.http.Shutdown(ctx)
+		_ = s.mem.Close()
+		_ = s.store.Close()
+		close(s.stopped)
+	})
+}
+
+type route struct {
+	pattern string
+	handler http.HandlerFunc
+}
+
+// routeTable is the single list of endpoints; OpenAPI is generated from it.
+func (s *Server) routeTable() []route {
+	return []route{
+		{"GET /v1/health", s.health},
+		{"GET /v1/events", s.events},
+		{"POST /v1/quit", s.quitHandler},
+		{"POST /v1/viewing", s.viewing},
+		{"GET /v1/sessions", s.listSessions},
+		{"POST /v1/sessions", s.createSession},
+		{"POST /v1/sessions/preflight", s.preflight},
+		{"GET /v1/sessions/{id}", s.getSession},
+		{"POST /v1/sessions/{id}/state", s.sessionState},
+		{"POST /v1/sessions/{id}/rename", s.rename},
+		{"POST /v1/sessions/{id}/kill", s.kill},
+		{"POST /v1/sessions/{id}/close", s.close},
+		{"POST /v1/sessions/{id}/remove", s.remove},
+		{"GET /v1/sessions/{id}/attach", s.attach},
+		{"GET /v1/sessions/{id}/git", s.git},
+		{"GET /v1/sessions/{id}/diff", s.diff},
+		{"POST /v1/sessions/{id}/ship/text", s.shipText},
+		{"POST /v1/sessions/{id}/ship", s.ship},
+		{"POST /v1/sessions/{id}/merge", s.merge},
+		{"POST /v1/sessions/{id}/pr", s.pr},
+		{"POST /v1/sessions/{id}/model", s.changeModel},
+		{"POST /v1/sessions/{id}/retry", s.retry},
+		{"POST /v1/sessions/{id}/resize", s.resize},
+		{"DELETE /v1/sessions/{id}", s.remove},
+		{"DELETE /v1/history/{id}", s.forget},
+		{"POST /v1/models/default", s.setDefaultModel},
+		{"POST /v1/repos/active", s.setActiveRepo},
+		{"POST /v1/todos/{id}", s.updateTodo},
+		{"POST /v1/tools/{tool}/set", s.setTool},
+		{"POST /v1/tools/{tool}/remove", s.removeTool},
+		{"POST /v1/tools/{tool}/check", s.checkToolByPath},
+		{"POST /v1/schemes/use", s.useScheme},
+		{"POST /v1/meetings/import", s.importMeetings},
+		{"GET /v1/history", s.history},
+		{"POST /v1/history/{id}/reopen", s.reopen},
+		{"POST /v1/history/{id}/forget", s.forget},
+		{"GET /v1/repos", s.repos},
+		{"POST /v1/repos", s.addRepo},
+		{"DELETE /v1/repos/{name}", s.removeRepo},
+		{"GET /v1/repos/{name}/branches", s.branches},
+		{"GET /v1/models", s.models},
+		{"POST /v1/models/refresh", s.models},
+		{"GET /v1/prompts", s.prompts},
+		{"POST /v1/prompts", s.savePrompt},
+		{"DELETE /v1/prompts/{id}", s.deletePrompt},
+		{"GET /v1/shell/history", s.shellHistory},
+		{"POST /v1/shell/history", s.addShellHistory},
+		{"GET /v1/budget", s.budget},
+		{"POST /v1/budget/check", s.budget},
+		{"GET /v1/usage", s.budget},
+		{"GET /v1/settings", s.getSettings},
+		{"POST /v1/settings", s.setSetting},
+		{"GET /v1/doctor", s.doctor},
+		{"GET /v1/analytics", s.analytics},
+		{"POST /v1/analytics/import", s.analyticsImport},
+		{"GET /v1/meetings", s.meetings},
+		{"POST /v1/meetings", s.importMeetings},
+		{"DELETE /v1/meetings", s.clearMeetings},
+		{"GET /v1/todos", s.todos},
+		{"POST /v1/todos", s.saveTodo},
+		{"DELETE /v1/todos/{id}", s.deleteTodo},
+		{"GET /v1/schemes", s.schemes},
+		{"POST /v1/schemes", s.saveScheme},
+		{"DELETE /v1/schemes/{name}", s.deleteScheme},
+		{"POST /v1/schemes/check", s.checkScheme},
+		{"POST /v1/schemes/describe", s.describeScheme},
+		{"GET /v1/tools", s.toolsList},
+		{"POST /v1/tools/{tool}/install", s.installTool},
+		{"POST /v1/tools/check", s.checkTool},
+		{"POST /v1/issues", s.issue},
+		{"POST /v1/terminals", s.terminal},
+		{"GET /v1/terminals/{id}/attach", s.attachTerminal},
+		{"GET /v1/update", s.updateInfo},
+		{"GET /v1/worktrees", s.worktrees},
+		{"POST /v1/worktrees/prune", s.pruneWorktrees},
+		{"POST /v1/worktrees/remove", s.removeWorktree},
+		{"POST /v1/memory/search", s.memSearch},
+		{"POST /v1/memory/ingest", s.memIngest},
+		{"GET /v1/memory/sources", s.memSources},
+		{"GET /v1/memory/status", s.memStatus},
+		{"POST /v1/memory/explore", s.memExplore},
+		{"GET /v1/memory/review", s.memReview},
+		{"POST /v1/memory/tidy", s.memTidy},
+		{"POST /v1/hooks/{event}", s.memHook},
+		{"POST /v1/memory/call", s.memCall},
+		{"GET /v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write(OpenAPI())
+		}},
+	}
+}
+
+func (s *Server) routes(mux *http.ServeMux) {
+	for _, rt := range s.routeTable() {
+		mux.HandleFunc(rt.pattern, rt.handler)
+	}
+}
+
+func (s *Server) health(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": version.Version, "api_version": 1})
+}
+
+func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeErr(w, http.StatusInternalServerError, "stream unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	ch, unsub := s.bus.Subscribe()
+	defer unsub()
+	s.apps.Add(1)
+	defer s.apps.Add(-1)
+	fmt.Fprintf(w, "data: {\"type\":\"hello\"}\n\n")
+	flusher.Flush()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-s.quit:
+			return
+		case ev, ok := <-ch:
+			if !ok {
+				return
+			}
+			raw, _ := json.Marshal(ev)
+			fmt.Fprintf(w, "data: %s\n\n", raw)
+			flusher.Flush()
+		}
+	}
+}
+
+func (s *Server) quitHandler(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+	go s.shutdown()
+}
+
+func (s *Server) viewing(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		IDs []string `json:"ids"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.sess.SetViewing(body.IDs)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) attach(w http.ResponseWriter, r *http.Request) {
+	proc, err := s.sess.Attach(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	s.stream(w, r, proc, r.PathValue("id"), true)
+}
+
+func (s *Server) attachTerminal(w http.ResponseWriter, r *http.Request) {
+	proc, err := s.sess.Terminal(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	s.stream(w, r, proc, "", false)
+}
+
+func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
+	Snapshot() []byte
+	Subscribe() (<-chan []byte, func())
+	Write([]byte) error
+	Resize(int, int) error
+	Exited() (bool, int)
+}, sessionID string, countInput bool) {
+	if r.Header.Get("Upgrade") != "agentctl-terminal" {
+		writeErr(w, http.StatusUpgradeRequired, "Upgrade: agentctl-terminal required")
+		return
+	}
+	hj, ok := w.(http.Hijacker)
+	if !ok {
+		writeErr(w, http.StatusInternalServerError, "hijack unsupported")
+		return
+	}
+	conn, bufrw, err := hj.Hijack()
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	_, _ = bufrw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: agentctl-terminal\r\nConnection: Upgrade\r\n\r\n")
+	var mu sync.Mutex
+	send := func(typ byte, p []byte) {
+		mu.Lock()
+		defer mu.Unlock()
+		_ = frames.Write(bufrw, typ, p)
+		_ = bufrw.Flush()
+	}
+	send('S', proc.Snapshot())
+	chunks, unsub := proc.Subscribe()
+	defer unsub()
+	go func() {
+		for chunk := range chunks {
+			for len(chunk) > 0 {
+				n := len(chunk)
+				if n > frames.OutChunk {
+					n = frames.OutChunk
+				}
+				send('O', chunk[:n])
+				chunk = chunk[n:]
+			}
+		}
+		_, code := proc.Exited()
+		send('X', frames.ExitPayload(code))
+	}()
+	for {
+		typ, payload, err := frames.Read(bufrw)
+		if err != nil {
+			return
+		}
+		switch typ {
+		case 'I':
+			_ = proc.Write(payload)
+			if countInput {
+				s.sess.NoteInput(sessionID)
+			}
+		case 'R':
+			cols, rows, err := frames.ParseResize(payload)
+			if err == nil {
+				_ = proc.Resize(cols, rows)
+			}
+		}
+	}
+}
+
+func readJSON(r *http.Request, dest any) error {
+	defer r.Body.Close()
+	dec := json.NewDecoder(io.LimitReader(r.Body, 2<<20))
+	if err := dec.Decode(dest); err != nil && err != io.EOF {
+		return err
+	}
+	return nil
+}
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}

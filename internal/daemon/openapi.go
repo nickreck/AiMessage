@@ -1,0 +1,229 @@
+package daemon
+
+import (
+	"encoding/json"
+	"reflect"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/nickreck/agentctl/internal/analytics"
+	"github.com/nickreck/agentctl/internal/config"
+	"github.com/nickreck/agentctl/internal/issues"
+	"github.com/nickreck/agentctl/internal/memory"
+	"github.com/nickreck/agentctl/internal/sessions"
+	"github.com/nickreck/agentctl/internal/ship"
+)
+
+// shape describes one operation beyond its method and path. req and res are
+// zero values of the Go types the handler decodes and encodes; schemas are
+// derived from them by reflection so the document cannot drift from the code.
+type shape struct {
+	summary string
+	query   []string
+	req     any
+	res     any
+	reqDoc  string // extra contract text for the request body
+}
+
+// memoryHits is the element type returned by memory search (unexported in its package).
+func memoryHits() reflect.Type {
+	m, _ := reflect.TypeOf((*memory.Service)(nil)).MethodByName("Search")
+	return m.Type.Out(0)
+}
+
+func shapes() map[string]shape {
+	hits := reflect.New(reflect.StructOf([]reflect.StructField{{
+		Name: "Hits", Type: memoryHits(), Tag: `json:"hits"`,
+	}})).Elem().Interface()
+	return map[string]shape{
+		"POST /v1/sessions": {summary: "Create a session. 409 with budget_warning when over budget; resend with confirm_budget true to proceed.",
+			req: sessions.CreateRequest{}, res: sessions.Row{}},
+		"POST /v1/sessions/preflight": {summary: "Check a create request: branch and worktree conflicts, alternatives, budget warning.",
+			req: sessions.CreateRequest{}, res: sessions.Preflight{}},
+		"GET /v1/sessions":              {summary: "List open sessions.", res: SessionList{}},
+		"GET /v1/sessions/{id}":         {summary: "One session.", res: sessions.Row{}},
+		"POST /v1/sessions/{id}/resize": {summary: "Tell a running session's terminal its new size (attach streams can send an R frame instead).", req: ResizeRequest{}},
+		"GET /v1/settings":              {summary: "Every setting.", res: config.Config{}},
+		"POST /v1/settings":             {summary: "Set one setting by key; returns the new settings.", req: SettingRequest{}, res: config.Config{}},
+		"GET /v1/models":                {summary: "Models from every installed tool.", res: ModelList{}},
+		"POST /v1/models/default":       {summary: "Set the default model (and tool).", req: DefaultModelRequest{}, res: config.Config{}},
+		"GET /v1/repos":                 {summary: "Known repos and the active one.", res: RepoList{}},
+		"POST /v1/repos":                {summary: "Add a repo by path, or clone one by url.", req: RepoAddRequest{}, res: RepoAddReply{}},
+		"POST /v1/repos/active":         {summary: "Set the active repo (must exist); empty name clears it.", req: ActiveRepoRequest{}},
+		"POST /v1/todos/{id}":           {summary: "Change fields of a todo.", req: TodoChange{}},
+		"GET /v1/tools":                 {summary: "Claude and Grok: where each was found, version, sign-in state, whether it is enabled, and how to install or sign in.", res: ToolList{}},
+		"POST /v1/tools/{tool}/install": {summary: "Run the tool's installer in a helper terminal (attach with GET /v1/terminals/{id}/attach). 400 when there is no automatic installer.", res: ToolInstallReply{}},
+		"POST /v1/tools/{tool}/set":     {summary: "Change a tool's path, args or fallback model.", req: ToolSetRequest{}, res: config.Config{}},
+		"POST /v1/sessions/{id}/ship": {summary: "Commit, push and open a pull request for the session.",
+			req: ship.Request{}, res: ship.Result{},
+			reqDoc: "base is the pull request's base branch. When empty it is the session's base branch, then the repository's default branch (origin/HEAD or GitHub's default). title falls back to message, then the branch name."},
+		"POST /v1/issues": {summary: "File a GitHub issue through gh.",
+			req: issues.Request{}, res: issues.Result{},
+			reqDoc: "kind is bug (default) or feature and becomes the gh label. A non-empty body is required unless template is bug or feature. images are local file paths or data: URIs; image_data carries raw base64 with a name. Images are validated (PNG, JPEG, GIF or WebP, at most 10 MB, at most 5), copied under ~/.agentctl/issues/, and uploaded as assets of the repository's feedback-attachments prerelease; the issue body shows the uploaded images. If the upload fails the issue is still filed, lists the local paths, and the result's warning says why."},
+		"GET /v1/analytics": {summary: "Time and spend report. csv=1 returns the Hours table as text/csv instead. no_history=1 leaves out time imported from Claude Code transcripts, grok logs and git; idle is the idle threshold in minutes; refresh=1 imports history first.",
+			query: []string{"period", "page", "from", "to", "repo", "csv", "no_history", "idle", "refresh"}, res: analytics.Report{}},
+		"POST /v1/analytics/import": {summary: "Import history that predates agentctl (Claude Code transcripts, grok prompt logs, git commits of known repos). Idempotent and incremental; also runs in the background.",
+			res: analytics.ImportResult{}},
+		"POST /v1/memory/search": {summary: "Search memory.", req: MemorySearchRequest{}, res: hits},
+	}
+}
+
+var timeType = reflect.TypeOf(time.Time{})
+
+type schemaGen struct {
+	defs map[string]any
+}
+
+func (g *schemaGen) schema(t reflect.Type) map[string]any {
+	for t.Kind() == reflect.Ptr {
+		t = t.Elem()
+	}
+	if t == timeType {
+		return map[string]any{"type": "string", "format": "date-time"}
+	}
+	switch t.Kind() {
+	case reflect.String:
+		return map[string]any{"type": "string"}
+	case reflect.Bool:
+		return map[string]any{"type": "boolean"}
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return map[string]any{"type": "integer"}
+	case reflect.Float32, reflect.Float64:
+		return map[string]any{"type": "number"}
+	case reflect.Slice, reflect.Array:
+		if t.Elem().Kind() == reflect.Uint8 {
+			return map[string]any{"type": "string", "format": "byte"}
+		}
+		return map[string]any{"type": "array", "items": g.schema(t.Elem())}
+	case reflect.Map:
+		return map[string]any{"type": "object", "additionalProperties": g.schema(t.Elem())}
+	case reflect.Struct:
+		if t.Name() == "" {
+			return g.object(t)
+		}
+		name := t.Name()
+		switch name {
+		case "Request", "Result", "Row", "Summary", "Report":
+			// Too generic alone: qualify with the package.
+			pkg := t.PkgPath()
+			pkg = pkg[strings.LastIndex(pkg, "/")+1:]
+			name = strings.ToUpper(pkg[:1]) + pkg[1:] + name
+		}
+		if _, done := g.defs[name]; !done {
+			g.defs[name] = nil // placeholder against recursion
+			g.defs[name] = g.object(t)
+		}
+		return map[string]any{"$ref": "#/components/schemas/" + name}
+	}
+	return map[string]any{} // interface{}, RawMessage: any JSON
+}
+
+func (g *schemaGen) object(t reflect.Type) map[string]any {
+	props := map[string]any{}
+	var required []string
+	var walk func(reflect.Type)
+	walk = func(t reflect.Type) {
+		for i := 0; i < t.NumField(); i++ {
+			f := t.Field(i)
+			tag := f.Tag.Get("json")
+			if tag == "-" || (!f.IsExported() && !f.Anonymous) {
+				continue
+			}
+			name, opts, _ := strings.Cut(tag, ",")
+			if f.Anonymous && name == "" {
+				ft := f.Type
+				for ft.Kind() == reflect.Ptr {
+					ft = ft.Elem()
+				}
+				if ft.Kind() == reflect.Struct {
+					walk(ft)
+					continue
+				}
+			}
+			if name == "" {
+				name = f.Name
+			}
+			props[name] = g.schema(f.Type)
+			if !strings.Contains(opts, "omitempty") && f.Type.Kind() != reflect.Ptr {
+				required = append(required, name)
+			}
+		}
+	}
+	walk(t)
+	out := map[string]any{"type": "object", "properties": props}
+	if len(required) > 0 {
+		sort.Strings(required)
+		out["required"] = required
+	}
+	return out
+}
+
+func jsonContent(schema map[string]any) map[string]any {
+	return map[string]any{"application/json": map[string]any{"schema": schema}}
+}
+
+// OpenAPI is the HTTP contract the Mac app and the CLI share, generated from
+// the daemon's route table and the Go types behind the main routes.
+func OpenAPI() []byte {
+	gen := &schemaGen{defs: map[string]any{}}
+	gen.defs["ErrorBody"] = gen.object(reflect.TypeOf(ErrorBody{}))
+	known := shapes()
+	pm := map[string]map[string]any{}
+	for _, rt := range (&Server{}).routeTable() {
+		method, path, _ := strings.Cut(rt.pattern, " ")
+		if pm[path] == nil {
+			pm[path] = map[string]any{}
+		}
+		op := map[string]any{"summary": method + " " + path}
+		var params []map[string]any
+		for _, seg := range strings.Split(path, "/") {
+			if strings.HasPrefix(seg, "{") {
+				params = append(params, map[string]any{
+					"name": strings.Trim(seg, "{}"), "in": "path", "required": true,
+					"schema": map[string]string{"type": "string"},
+				})
+			}
+		}
+		sh, typed := known[rt.pattern]
+		if typed {
+			if sh.summary != "" {
+				op["summary"] = sh.summary
+			}
+			for _, q := range sh.query {
+				params = append(params, map[string]any{"name": q, "in": "query", "required": false, "schema": map[string]string{"type": "string"}})
+			}
+			if sh.req != nil {
+				body := map[string]any{"required": true, "content": jsonContent(gen.schema(reflect.TypeOf(sh.req)))}
+				if sh.reqDoc != "" {
+					body["description"] = sh.reqDoc
+				}
+				op["requestBody"] = body
+			}
+			ok := map[string]any{"description": "Success"}
+			if sh.res != nil {
+				ok["content"] = jsonContent(gen.schema(reflect.TypeOf(sh.res)))
+			}
+			op["responses"] = map[string]any{
+				"200":     ok,
+				"default": map[string]any{"description": "A failure, with the reason in words", "content": jsonContent(map[string]any{"$ref": "#/components/schemas/ErrorBody"})},
+			}
+		}
+		if params != nil {
+			op["parameters"] = params
+		}
+		pm[path][strings.ToLower(method)] = op
+	}
+	spec := map[string]any{
+		"openapi": "3.1.0",
+		"info": map[string]string{
+			"title":       "agentctl",
+			"version":     "1",
+			"description": "Local daemon API over ~/.agentctl/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/parity.md.",
+		},
+		"paths":      pm,
+		"components": map[string]any{"schemas": gen.defs},
+	}
+	raw, _ := json.MarshalIndent(spec, "", "  ")
+	return raw
+}

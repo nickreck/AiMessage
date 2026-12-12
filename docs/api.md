@@ -1,0 +1,71 @@
+# Daemon API
+
+The Mac app and the command line are both clients of one local HTTP API served by the daemon (`agentctl daemon`, started on demand).
+
+## Transport and auth
+
+The API listens on a Unix socket, `~/.agentctl/daemon/daemon.sock` (`$AGENTCTL_HOME/daemon/daemon.sock`). The folder is mode 0700 and the socket 0600, so only your user can connect. There are no tokens or passwords; file permissions are the whole access model, and nothing listens on a network port. Requests are ordinary HTTP/1.1 with JSON bodies (limited to 2 MB). Errors are `{"error": "message"}` with a 4xx or 5xx status.
+
+```bash
+curl --unix-socket ~/.agentctl/daemon/daemon.sock http://agentctl/v1/health
+# {"api_version":1,"ok":true,"version":"1.0.0"}
+```
+
+The socket path must fit in 103 bytes on macOS, see [Troubleshooting](troubleshooting.md).
+
+## Events
+
+`GET /v1/events` is a server-sent event stream. It starts with `data: {"type":"hello"}`, then one JSON object per line of the form `{"type": ..., "data": ...}`:
+
+| Type | Data |
+| --- | --- |
+| `session` | The full session row, whenever it changes (status, name, PR, model) |
+| `git` | `{"id": SESSION, "git": summary}` when a session's git state changes (checked every 3 seconds) |
+| `notify` | `{"id", "name", "status"}` when a session you are not viewing needs you |
+| `toast` | `{"id", "name", "message"}` for a short notice, such as a session switching to its fallback model after a usage limit |
+
+While at least one client holds this stream open (the Mac app), the daemon leaves desktop notifications to it; with none, the daemon posts them itself.
+
+A slow client can miss events; re-list sessions if unsure. Clients tell the daemon what is on screen with `POST /v1/viewing {"ids": [...]}`, repeated while visible (entries expire after 4 seconds).
+
+## Attach frames
+
+`GET /v1/sessions/{id}/attach` and `GET /v1/terminals/{id}/attach` upgrade the connection (`Upgrade: agentctl-terminal`; the reply is `101 Switching Protocols`) to a stream of frames. A frame is one type byte, a big-endian 32-bit length and that many payload bytes; a payload is at most 1 MiB.
+
+| Direction | Type | Payload |
+| --- | --- | --- |
+| daemon to client | `S` | Snapshot of the screen so far, sent first |
+| daemon to client | `O` | Output, in chunks of at most 32 KiB |
+| daemon to client | `X` | Process exit, a big-endian int32 code |
+| client to daemon | `I` | Input bytes |
+| client to daemon | `R` | Resize: two big-endian uint16, columns then rows |
+
+Input on a session attach counts as typing for [analytics](analytics.md). `POST /v1/sessions/{id}/resize` is the non-streaming way to resize.
+
+## Route groups
+
+| Group | Routes |
+| --- | --- |
+| Daemon | `GET /v1/health`, `GET /v1/events`, `POST /v1/quit`, `POST /v1/viewing`, `GET /v1/openapi.json` |
+| Sessions | `GET /v1/sessions`, `POST /v1/sessions`, `POST /v1/sessions/preflight`, `GET /v1/sessions/{id}`, `DELETE /v1/sessions/{id}`, and `POST /v1/sessions/{id}/` `state`, `rename`, `kill`, `close`, `remove`, `retry`, `model`, `resize`, `ship/text`, `ship`, `merge`, `pr`; `GET` `attach`, `git`, `diff` |
+| History | `GET /v1/history`, `POST /v1/history/{id}/reopen`, `POST /v1/history/{id}/forget`, `DELETE /v1/history/{id}` |
+| Repos and worktrees | `GET`/`POST /v1/repos`, `DELETE /v1/repos/{name}`, `GET /v1/repos/{name}/branches`, `POST /v1/repos/active`, `GET /v1/worktrees`, `POST /v1/worktrees/prune`, `POST /v1/worktrees/remove` |
+| Models and tools | `GET /v1/models`, `POST /v1/models/refresh`, `POST /v1/models/default`, `GET /v1/tools`, `POST /v1/tools/check`, `POST /v1/tools/{tool}/` `set`, `remove`, `check`, `install` |
+| Settings | `GET`/`POST /v1/settings`, `GET`/`POST /v1/schemes`, `DELETE /v1/schemes/{name}`, `POST /v1/schemes/` `use`, `check`, `describe` |
+| Budget | `GET /v1/budget`, `POST /v1/budget/check`, `GET /v1/usage` (all three return the month report) |
+| Analytics | `GET /v1/analytics`, `POST /v1/analytics/import`, `GET`/`POST /v1/meetings`, `POST /v1/meetings/import`, `DELETE /v1/meetings` |
+| Notes | `GET`/`POST /v1/todos`, `POST`/`DELETE /v1/todos/{id}`, `GET`/`POST /v1/prompts`, `DELETE /v1/prompts/{id}`, `GET`/`POST /v1/shell/history` |
+| Memory | `POST /v1/memory/` `search`, `ingest`, `explore`, `tidy`, `call`; `GET /v1/memory/` `sources`, `status`, `review`; `POST /v1/hooks/{event}` |
+| Other | `GET /v1/doctor`, `GET /v1/update`, `POST /v1/issues`, `POST /v1/terminals`, `GET /v1/terminals/{id}/attach` |
+
+Creating a session answers `409` with `budget_warning` when a limit is at 80 percent; send the request again with `confirm_budget: true`. Changing the model across tools answers `409` with a `summary`; send again with `confirm: true` and the (possibly edited) `summary`.
+
+## OpenAPI
+
+The document is generated from the daemon's route table, with request and response schemas derived by reflection from the Go types for the main routes (sessions, settings, models, repos, tools, issues, analytics, memory search); other routes list method, path and a summary only. It is served at `GET /v1/openapi.json`, printed by `agentctl api-schema`, and checked in at [`api/openapi.json`](../api/openapi.json). CI fails if the file differs from the generated output, so regenerate it after changing routes or API types:
+
+```bash
+go run ./cmd/agentctl api-schema > api/openapi.json
+```
+
+See [Development](development.md).

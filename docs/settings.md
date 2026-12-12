@@ -1,0 +1,128 @@
+# Settings
+
+Settings are one JSON document stored in `~/.agentctl/agentctl.db`. The Mac app (Settings, `cmd+,`) and the command line edit the same document.
+
+```bash
+agentctl config show                  # the whole document
+agentctl config get monthly_budget    # one key
+agentctl config set notify false
+agentctl config set repos_dir ~/src
+agentctl config edit                  # open as JSON in $VISUAL or $EDITOR; changed keys are saved
+agentctl config path                  # the database file that holds it
+```
+
+## Setting values
+
+`config set KEY VALUE` reads VALUE as JSON when it parses (`true`, `5`, `["a","b"]`, `{"claude":50}`) and as plain text otherwise. A text field keeps your text even if it looks like a number. The list fields `tools`, `worktree_copy`, `claude_args` and `grok_args` also accept comma separated text: `agentctl config set worktree_copy ".env,.env.*,*.local"`.
+
+**Dotted keys** change one entry of a map without touching the rest:
+
+```bash
+agentctl config set monthly_budget.claude 50
+agentctl config set monthly_token_budget.all 8000000
+agentctl config set keymap.new '["n","cmd+n"]'
+```
+
+Clear a dotted entry with an empty value or `null`:
+
+```bash
+agentctl config set monthly_budget.claude ""
+agentctl config set keymap.new null      # back to the default binding
+```
+
+Only one level of dotted key is supported, and only on map settings (`monthly_budget`, `monthly_token_budget`, `keymap`, `timesheet_categories`). A value that fails validation is rejected and nothing is saved. `~` at the start of `repos_dir`, `claude_path` and `grok_path` expands to your home folder.
+
+## Every setting
+
+| Key | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `repos_dir` | text | empty | Folder whose direct subfolders that are git repos show up as repos |
+| `repos` | list of `{name, path}` | empty | Repos you added. Use `repo add`, `repo clone` and `repo rm` |
+| `active_repo` | text | empty | Current repo for one shots, `new` and to-dos. Use `repo use` |
+| `tools` | list of `claude`, `grok` | empty | Enabled agents. Use `tools add` and `tools remove`, or setup |
+| `tool` | `auto`, `claude`, `grok` | `auto` | Default agent. `auto` follows the model's name, else Claude |
+| `model` | text | empty | Default model. Empty means the agent's own default |
+| `monthly_budget` | map tool to dollars | empty | Monthly spend limit. Keys `claude`, `grok`, `all` |
+| `monthly_token_budget` | map tool to tokens | empty | Monthly token limit. Keys `claude`, `grok`, `all` |
+| `notify` | bool | `true` | Notify when a session you are not watching needs you. The Mac app posts it; with no app connected the daemon does |
+| `activity_log` | bool | `true` | Record typing, watching and agent time for analytics |
+| `timesheet_categories` | map of repo name to category | `{}` | Timesheet category for each repo, set one with `config set timesheet_categories.REPO "Category"` and clear it with an empty value. A repo with no entry is its own category. See [Analytics](analytics.md) |
+| `timesheet_idle_min` | whole number, 0 or more | `5` | Pauses up to this many minutes inside a work stretch count as work. 0 turns it off |
+| `worktree_copy` | list of patterns | `.env`, `.env.*`, `*.local` | Git-ignored files copied into new worktrees |
+| `claude_path`, `grok_path` | text | empty | Binary to use. Empty means find it by name |
+| `claude_args`, `grok_args` | list of text | empty | Extra arguments added to every launch of that agent |
+| `claude_fallback`, `grok_fallback` | text | empty | Model that Retry, and the automatic switch on a usage limit, use |
+| `auto_fallback` | bool | `true` | Relaunch a session once on its fallback model when it exits on a usage or rate limit |
+| `switch_summary` | bool | `true` | Draft a handoff summary when a session changes agent |
+| `memory_enabled` | bool | `true` | Give new sessions memory context. Setup with `--no-memory` sets it to false |
+| `grok_no_builtin_memory` | bool | `false` | Start Grok with `--no-memory` so only agentctl memory is used |
+| `issue_repo` | text, `owner/name` | `nickreck/agentctl` | GitHub repo that `issue` files into |
+| `active_scheme` | text | `system` | Color scheme name |
+| `schemes` | list of schemes | `system`, `day`, `night` | Color schemes, see below |
+| `keymap` | map action to key list | see below | Shortcuts for the Mac app |
+| `setup_complete` | bool | `false` | Set when setup has run |
+| `version` | whole number | `1` | Settings format version. Leave it alone |
+| `pr_summary` | bool | `true` | Ship drafts the pull request title and body with the session's agent. Off: the title is the first commit subject and the body lists the commit subjects |
+| `embedder` | `auto`, `hash`, `onnx` | `auto` | Memory embedder, applied at daemon start and when changed. `hash` never uses ONNX; `auto` and `onnx` use it when the runtime and model are available. `AGENTCTL_EMBEDDER=hash` overrides it |
+
+Validation: `tool` must be `auto`, `claude` or `grok`; `embedder` must be `auto`, `hash` or `onnx`; `tools` may only hold `claude` and `grok`; budgets and `timesheet_idle_min` cannot be negative. A budget of 0 means no limit.
+
+## Color schemes
+
+A scheme has a name and six colors written `#RRGGBB`: `background`, `foreground`, `accent`, `warning`, `danger` and `muted`. The scheme colors the app's terminal. `system` follows the macOS light or dark appearance and cannot be edited or deleted; `day` and `night` are also built in and cannot be deleted. Change the active scheme with `agentctl config set active_scheme night`, or in Settings, Look.
+
+In Settings, Look you can edit a scheme with color pickers, save it under a new name, delete your own schemes and check contrast. The check uses the WCAG contrast ratio between foreground and background and passes at 4.5 to 1 or better. The Generate button asks Claude to propose a palette from a description such as "warm dusk"; it fills the editor and you save it yourself. These actions map to `POST /v1/schemes`, `DELETE /v1/schemes/{name}`, `POST /v1/schemes/check` and `POST /v1/schemes/describe`.
+
+## Keymap
+
+The keymap maps an action to a list of bindings. A binding is a single key (`n`, `?`, `enter`, `\`), or modifiers joined with `+` and one key (`cmd+n`, `shift+cmd+g`, `ctrl+\`). Modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). Single keys work in the session list; bindings with a modifier work everywhere in the app. Edit them in Settings, Keys, or with `agentctl config set keymap.ACTION '["key","key"]'`. Any action you have not changed keeps its default.
+
+| Action | Default keys |
+| --- | --- |
+| `new` | `n`, `cmd+n` |
+| `new_background` | `N`, `shift+cmd+n` |
+| `compare` | `v` |
+| `open` | `enter`, `l` |
+| `ship` | `p`, `shift+cmd+g` |
+| `model` | `c`, `shift+cmd+m` |
+| `rename` | `e` |
+| `close` | `x` |
+| `history` | `h`, `shift+cmd+y` |
+| `retry` | `f` |
+| `budget` | `b` |
+| `usage` | `u` |
+| `analytics` | `t`, `shift+cmd+t` |
+| `settings` | `s`, `cmd+,` |
+| `refresh` | `r` |
+| `help` | `?`, `cmd+/` |
+| `quit` | `q`, `cmd+q` |
+| `feedback` | `!` |
+| `memory` | `m` |
+| `todos` | `d`, `shift+cmd+d` |
+| `doctor` | `shift+cmd+o` |
+| `palette` | `cmd+k` |
+| `sidebar` | `\`, `cmd+\` |
+| `back` | `ctrl+\` |
+| `next` | `cmd+]` |
+| `prev` | `cmd+[` |
+| `search` | `/` |
+
+The command line reads one binding: `agentctl attach` detaches with the first `ctrl+KEY` binding of `back` (Ctrl-\ by default). The rest of the keymap is for the Mac app.
+
+## Tools pane
+
+Settings, Tools shows each agent that agentctl found, with its version, path and whether it is signed in. For each agent you can set the binary path, extra arguments (comma separated) and check it. The same page edits `worktree_copy`. If an agent is missing, onboarding offers its install command (Claude Code: the official install script; Grok: `brew install --cask grok-build`) and the sign-in command (`claude auth login`, `grok login`), run in a helper terminal. From the command line:
+
+```bash
+agentctl tools                 # found, signed in or out, enabled
+agentctl tools check grok
+agentctl tools add grok        # enable
+agentctl tools remove grok     # stop using it; the program stays installed
+agentctl config set claude_path /opt/tools/claude
+agentctl config set claude_args "--verbose"
+agentctl config set claude_fallback sonnet
+```
+
+## Related
+
+[Models and budget](models-and-budget.md) for the budget keys, [Memory](memory.md) for the memory keys.

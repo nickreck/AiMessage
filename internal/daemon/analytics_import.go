@@ -1,0 +1,45 @@
+package daemon
+
+import (
+	"net/http"
+	"time"
+
+	"github.com/nickreck/agentctl/internal/analytics"
+)
+
+// historyEvery is how often the daemon re-reads history sources while it runs.
+const historyEvery = 30 * time.Minute
+
+// importHistory reads history that predates agentctl (Claude Code
+// transcripts, grok prompt logs, git commits of the known repos) into the
+// analytics store. It is cheap when nothing changed.
+func (s *Server) importHistory() (analytics.ImportResult, error) {
+	cfg, err := s.store.LoadConfig()
+	if err != nil {
+		return analytics.ImportResult{}, err
+	}
+	return analytics.ImportHistory(s.store, cfg, analytics.ImportOptions{})
+}
+
+// historyLoop imports once at start and then periodically until the daemon quits.
+func (s *Server) historyLoop() {
+	t := time.NewTicker(historyEvery)
+	defer t.Stop()
+	for {
+		_, _ = s.importHistory()
+		select {
+		case <-s.quit:
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (s *Server) analyticsImport(w http.ResponseWriter, r *http.Request) {
+	res, err := s.importHistory()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}

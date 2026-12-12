@@ -1,0 +1,188 @@
+// Package hooks is the command agents invoke to report state and memory events.
+package hooks
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/nickreck/agentctl/internal/client"
+	"github.com/nickreck/agentctl/internal/memory"
+	"github.com/nickreck/agentctl/internal/paths"
+)
+
+// State events the session daemon understands.
+const (
+	Working  = "working"
+	Waiting  = "waiting"
+	Approval = "approval"
+)
+
+// CaptureEnv marks agent runs started by agentctl itself (memory capture);
+// their hooks must not run, or capture would recurse.
+const CaptureEnv = "AGENTCTL_CAPTURE"
+
+// Run handles `agentctl hook ...`. It fails open: a missing daemon exits 0.
+// State events need AGENTCTL_SESSION; memory events run for any agent.
+func Run(args []string, stdin io.Reader) error {
+	if len(args) == 0 {
+		return fmt.Errorf("hook needs an event")
+	}
+	if os.Getenv(CaptureEnv) != "" {
+		return nil
+	}
+	event := args[0]
+	session := os.Getenv("AGENTCTL_SESSION")
+	body, _ := io.ReadAll(io.LimitReader(stdin, 1<<20))
+	var payload struct {
+		SessionID string `json:"session_id"`
+		Cwd       string `json:"cwd"`
+	}
+	_ = json.Unmarshal(body, &payload)
+	key := session
+	if key == "" {
+		key = payload.SessionID
+	}
+	if event == Approval && !asksPermission(body) {
+		// Claude also sends Notification when it has been idle for a while.
+		event = Waiting
+	}
+	if key != "" && recently(key, event) {
+		return nil
+	}
+	switch event {
+	case Working, Waiting, Approval:
+		postState(session, event)
+	case "prompt":
+		postState(session, Working)
+		printMemory(event, session, payload.SessionID, payload.Cwd, body)
+	case "stop":
+		// A block means the agent keeps going, so it is not waiting yet.
+		if !printMemory(event, session, payload.SessionID, payload.Cwd, body) {
+			postState(session, Waiting)
+		}
+	case "context", "capture", "session-start", "memory-context", "memory-prompt", "memory-stop", "memory-capture":
+		printMemory(event, session, payload.SessionID, payload.Cwd, body)
+	}
+	return nil
+}
+
+func postState(session, state string) {
+	if session == "" {
+		return
+	}
+	_ = client.DoWithin(3*time.Second, http.MethodPost, "/v1/sessions/"+session+"/state", map[string]string{"state": state}, nil)
+}
+
+// printMemory runs a memory hook through the daemon, or directly against the
+// database when the daemon is not running, and prints what the agent should
+// see. It reports whether the hook blocked the agent from stopping.
+func printMemory(event, session, payloadSession, payloadCwd string, body []byte) bool {
+	cwd := payloadCwd
+	if cwd == "" {
+		cwd = os.Getenv("PWD")
+	}
+	if session == "" {
+		session = payloadSession
+	}
+	req := map[string]any{"event": event, "session_id": session, "stdin": string(body), "cwd": cwd}
+	var resp struct {
+		Text  string `json:"text"`
+		Block bool   `json:"block"`
+	}
+	err := client.DoWithin(3*time.Second, http.MethodPost, "/v1/hooks/"+event, req, &resp)
+	var statusErr *client.StatusError
+	if err != nil && !errors.As(err, &statusErr) {
+		resp.Text, resp.Block = directMemory(event, req)
+	}
+	if resp.Block {
+		fmt.Printf("{\"decision\":\"block\",\"reason\":%q}\n", resp.Text)
+		return true
+	}
+	if resp.Text != "" {
+		fmt.Fprintln(os.Stdout, resp.Text)
+	}
+	return false
+}
+
+// directMemory opens the memory database in-process. Writes are queued for
+// the daemon to apply later.
+func directMemory(event string, req map[string]any) (string, bool) {
+	svc, err := memory.Open(paths.MemoryDB())
+	if err != nil {
+		return "", false
+	}
+	defer svc.Close()
+	text, block, _ := svc.Hook(event, req)
+	return text, block
+}
+
+func asksPermission(stdin []byte) bool {
+	var body struct {
+		Message          string `json:"message"`
+		NotificationType string `json:"notification_type"`
+	}
+	if json.Unmarshal(stdin, &body) != nil {
+		return true
+	}
+	text := strings.ToLower(body.Message + " " + body.NotificationType)
+	if strings.TrimSpace(text) == "" {
+		return true
+	}
+	return strings.Contains(text, "permission") || strings.Contains(text, "approv")
+}
+
+const dedupeWindow = 300 * time.Millisecond
+
+// recently reports whether the same event already ran for this session in the
+// last 300ms. Grok loads both its own hook file and ~/.claude/settings.json,
+// so one transition can arrive twice. Exclusive create makes the check atomic
+// across the two processes.
+func recently(session, event string) bool {
+	dir := filepath.Join(paths.StateDir(), "hook-dedupe")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return false
+	}
+	path := filepath.Join(dir, filepath.Base(session)+"-"+event)
+	for attempt := 0; attempt < 2; attempt++ {
+		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+		if err == nil {
+			_ = f.Close()
+			return false
+		}
+		st, statErr := os.Stat(path)
+		if statErr == nil && time.Since(st.ModTime()) < dedupeWindow {
+			return true
+		}
+		_ = os.Remove(path)
+	}
+	return true
+}
+
+// ClaudeSettings is the per-session settings file passed with --settings.
+func ClaudeSettings(exe string) map[string]any {
+	cmd := func(event string) string {
+		return fmt.Sprintf("%q hook %s", exe, event)
+	}
+	hook := func(event string) []any {
+		return []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": cmd(event)}}}}
+	}
+	return map[string]any{"hooks": map[string]any{
+		"UserPromptSubmit": hook("prompt"),
+		"PreToolUse":       hook(Working),
+		"PostToolUse":      hook(Working),
+		"Stop":             hook("stop"),
+		"Notification":     hook(Approval),
+	}}
+}
+
+// GrokFile is the global hook file. Handlers no-op without AGENTCTL_SESSION.
+func GrokFile(exe string) map[string]any {
+	return ClaudeSettings(exe)
+}

@@ -1,0 +1,639 @@
+import AgentKit
+import AppKit
+import Charts
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: Analytics
+
+struct AnalyticsSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var period = "week"
+    @State private var page = 0
+    @State private var tab = "Overview"
+    @State private var report: JSON = [:]
+    @State private var loading = true
+    @State private var error = ""
+    @State private var copied = false
+
+    private static let baseTabs = ["Overview", "Time", "Repos", "Agents", "Sessions", "Spend"]
+
+    /// Newer daemons add branch, pull request and hour/weekday breakdowns; older ones simply lack the keys.
+    private var tabs: [String] {
+        var t = Self.baseTabs
+        if report["branches"] is [Any] { t.insert("Branches", at: 3) }
+        if report["pull_requests"] is [Any] { t.insert("Pull requests", at: t.contains("Branches") ? 4 : 3) }
+        if report["hours"] is [Any] || report["weekdays"] is [Any] { t.insert("Trends", at: t.count - 1) }
+        if !report.list("categories").isEmpty { t.insert("Categories", at: t.count - 1) }
+        return t
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SheetHeader(title: "Analytics", subtitle: rangeText)
+            HStack {
+                Picker("Period", selection: $period) {
+                    Text("Day").tag("day")
+                    Text("Week").tag("week")
+                    Text("Month").tag("month")
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 220)
+                Button { page += 1 } label: { Image(systemName: "chevron.left") }.help("Earlier")
+                Button { page = max(0, page - 1) } label: { Image(systemName: "chevron.right") }
+                    .disabled(page == 0).help("Later")
+                Spacer()
+                if loading { ProgressView().controlSize(.small) }
+                Button(copied ? "Copied" : "Copy hours CSV") {
+                    copyToPasteboard(report.str("hours_csv"))
+                    copied = true
+                }
+                .disabled(report.str("hours_csv").isEmpty)
+            }
+            Picker("", selection: $tab) {
+                ForEach(tabs, id: \.self) { Text($0).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            ErrorLine(text: error)
+            ScrollView { content.frame(maxWidth: .infinity, alignment: .leading) }
+            HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
+        }
+        .padding(20)
+        .frame(minWidth: 700, minHeight: 500)
+        .task(id: "\(period)-\(page)") { await load() }
+    }
+
+    private var rangeText: String {
+        let from = String(report.str("from").prefix(10)), to = String(report.str("to").prefix(10))
+        return from.isEmpty ? "" : "\(from) to \(to)"
+    }
+
+    private func load() async {
+        loading = true; error = ""; copied = false
+        defer { loading = false }
+        do { report = try await model.getJSON("/v1/analytics?period=\(period)&page=\(page)") }
+        catch { self.error = errorText(error) }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch tab {
+        case "Overview":
+            let o = report.obj("overview")
+            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 10) {
+                stat("You typed", o.int("typed_sec"))
+                stat("You viewed sessions", o.int("viewed_sec"))
+                stat("Agents worked", o.int("agent_sec"))
+                stat("In meetings", o.int("meeting_sec"))
+                if (o.int("overlap_sec") ?? 0) > 0 { stat("Work inside meetings (counted as the meeting)", o.int("overlap_sec")) }
+                if (o.int("out_of_office_sec") ?? 0) > 0 { stat("Out of office", o.int("out_of_office_sec")) }
+                if (o.int("worked_out_of_office_sec") ?? 0) > 0 { stat("Worked while out of office", o.int("worked_out_of_office_sec")) }
+                if (o.int("history_sec") ?? 0) > 0 { stat("From imported history", o.int("history_sec")) }
+            }
+            .padding(.top, 8)
+            if report.bool("history") {
+                Text("Includes time reconstructed from Claude Code transcripts, Grok logs and git history"
+                     + ((o.int("history_sec") ?? 0) > 0 ? " (already counted above)." : "."))
+                    .font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+            }
+            if let idle = report.int("idle_min") {
+                Text("Typing stops counting after \(idle) idle minutes.").font(.caption).foregroundStyle(.secondary)
+            }
+        case "Time":
+            table(["Day", "Typed", "Viewed", "Agents", "Meetings"],
+                  report.list("time").map { [$0.str("day"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec"), dur($0, "meeting_sec")] })
+        case "Repos":
+            table(["Repo", "Typed", "Viewed", "Agents", "Meetings"],
+                  report.list("repos").map { [$0.str("repo").isEmpty ? "(none)" : $0.str("repo"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec"), dur($0, "meeting_sec")] })
+        case "Branches":
+            table(["Repo", "Branch", "Typed", "Viewed", "Agents"],
+                  report.list("branches").map { [$0.str("repo"), $0.str("branch"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec")] })
+        case "Pull requests":
+            table(["Repo", "PR", "Branch", "Typed", "Viewed", "Agents"],
+                  report.list("pull_requests").map {
+                      [$0.str("repo"), "#" + $0.str("number"), $0.str("branch"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec")]
+                  })
+        case "Trends":
+            trends
+        case "Categories":
+            table(["Category", "Work", "Meetings", "Out of office", "Total"],
+                  report.list("categories").map {
+                      [$0.str("category"), dur($0, "work_sec"), dur($0, "meeting_sec"), dur($0, "ooo_sec"), dur($0, "total_sec")]
+                  })
+        case "Agents":
+            table(["Agent", "Time", "Tokens", "Spend"],
+                  report.list("agents").map { [$0.str("tool"), dur($0, "agent_sec"), Fmt.tokens($0.int("total_tokens") ?? 0), spendText($0.str("spend"))] })
+        case "Sessions":
+            table(["Session", "Repo", "Agent", "Agent time", "Typed", "Viewed"],
+                  report.list("sessions").map {
+                      [model.session($0.str("session_id"))?.name ?? String($0.str("session_id").prefix(8)),
+                       $0.str("repo"), $0.str("tool"), dur($0, "agent_sec"), dur($0, "typed_sec"), dur($0, "viewed_sec")]
+                  })
+        default:
+            let spend = report.obj("spend")
+            table(["Agent", "Spend", "Tokens", "Budget"],
+                  spend.list("tools").map { t in
+                      let cap = t.double("spend_budget").map { Fmt.dollars($0) } ?? "none"
+                      let tcap = t.int("token_budget").map { Fmt.tokens($0) } ?? "none"
+                      return [t.str("tool"), spendText(t.str("spend")), Fmt.tokens(t.int("total_tokens") ?? 0), "\(cap) / \(tcap) tokens"]
+                  })
+            if !spend.str("note").isEmpty {
+                Text(spend.str("note")).font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+            }
+        }
+    }
+
+    private struct TrendPoint: Identifiable {
+        let id = UUID()
+        let label: String
+        let order: Int
+        let series: String
+        let hours: Double
+    }
+
+    private func points(_ rows: [JSON], label: (JSON) -> String, order: (JSON) -> Int) -> [TrendPoint] {
+        rows.flatMap { r in
+            [("Typed", "typed_sec"), ("Viewed", "viewed_sec"), ("Agents", "agent_sec")].map { name, key in
+                TrendPoint(label: label(r), order: order(r), series: name, hours: Double(r.int(key) ?? 0) / 3600)
+            }
+        }
+    }
+
+    @ViewBuilder private var trends: some View {
+        let hours = points(report.list("hours"), label: { String(format: "%02d", Int($0.int("hour") ?? 0)) }, order: { Int($0.int("hour") ?? 0) })
+        let days = points(report.list("weekdays"), label: { String($0.str("name").prefix(3)) }, order: { Int($0.int("weekday") ?? 0) })
+        VStack(alignment: .leading, spacing: 16) {
+            if hours.allSatisfy({ $0.hours == 0 }) && days.allSatisfy({ $0.hours == 0 }) {
+                Text("Nothing recorded in this period.").foregroundStyle(.secondary).padding(.top, 8)
+            }
+            if !hours.isEmpty {
+                Text("By hour of day").font(.headline)
+                trendChart(hours)
+            }
+            if !days.isEmpty {
+                Text("By day of week").font(.headline)
+                trendChart(days)
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private func trendChart(_ data: [TrendPoint]) -> some View {
+        Chart(data) { p in
+            BarMark(x: .value("When", p.label), y: .value("Hours", p.hours))
+                .foregroundStyle(by: .value("Kind", p.series))
+        }
+        .chartXScale(domain: Array(Dictionary(grouping: data, by: \.order).sorted { $0.key < $1.key }.compactMap { $0.value.first?.label }))
+        .chartYAxisLabel("hours")
+        .frame(height: 160)
+    }
+
+    private func dur(_ row: JSON, _ key: String) -> String { Fmt.duration(row.int(key) ?? 0) }
+
+    private func stat(_ label: String, _ seconds: Int64?) -> some View {
+        GridRow {
+            Text(label).foregroundStyle(.secondary)
+            Text(Fmt.duration(seconds ?? 0)).font(.title3.monospacedDigit())
+        }
+    }
+
+    @ViewBuilder
+    private func table(_ headers: [String], _ rows: [[String]]) -> some View {
+        if rows.isEmpty {
+            Text("Nothing recorded in this period.").foregroundStyle(.secondary).padding(.top, 8)
+        } else {
+            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 6) {
+                GridRow { ForEach(headers, id: \.self) { Text($0).font(.caption.weight(.semibold)).foregroundStyle(.secondary) } }
+                Divider()
+                ForEach(rows.indices, id: \.self) { r in
+                    GridRow { ForEach(rows[r].indices, id: \.self) { c in Text(rows[r][c]).monospacedDigit().textSelection(.enabled) } }
+                }
+            }
+            .padding(.top, 4)
+        }
+    }
+}
+
+// MARK: Memory
+
+/// Honest, human-readable lines for memory_status's embedder_detail.
+func embedderLines(_ d: JSON) -> [String] {
+    if d.isEmpty { return [] }
+    var lines: [String] = []
+    let stage = d.str("stage")
+    let kind = d.bool("semantic") ? "Semantic embeddings" : "Hash embeddings (matches shared words, not meaning)"
+    lines.append("\(kind) · \(d.str("active")) · \(stage.isEmpty ? "unknown" : stage)")
+    if stage == "downloading" {
+        let p = d.str("download")
+        lines.append("Downloading the embedding model" + (p.isEmpty ? "" : ": \(p)"))
+    }
+    if !d.str("reason").isEmpty { lines.append("Semantic embeddings are not live: \(d.str("reason"))") }
+    if !d.str("runtime").isEmpty { lines.append("Runtime: \(d.str("runtime"))") }
+    let v = d.obj("vectors")
+    if let stale = v.int("needs_reembed"), stale > 0 {
+        lines.append("\(stale) vectors are waiting to be re-embedded (\(v.int("current_model") ?? 0) current); full-text search covers them meanwhile")
+    }
+    return lines
+}
+
+struct MemorySheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var hits: [JSON] = []
+    @State private var searched = false
+    @State private var status: JSON = [:]
+    @State private var review: [JSON] = []
+    @State private var ingestLog: [String] = []
+    @State private var error = ""
+    @State private var targeted = false
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SheetHeader(title: "Memory")
+            statusView
+            HStack {
+                TextField("Search memory", text: $query).onSubmit { Task { await search() } }
+                Button("Search") { Task { await search() } }.disabled(query.trimmingCharacters(in: .whitespaces).isEmpty || busy)
+            }
+            ErrorLine(text: error)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    if searched && hits.isEmpty { Text("No matches.").foregroundStyle(.secondary) }
+                    ForEach(hits.indices, id: \.self) { i in hit(hits[i]) }
+                    if !ingestLog.isEmpty {
+                        Text("Ingested").font(.headline)
+                        ForEach(ingestLog, id: \.self) { Text($0).font(.callout) }
+                    }
+                    Text("Review queue").font(.headline).padding(.top, 6)
+                    if review.isEmpty { Text("Nothing to review.").foregroundStyle(.secondary) }
+                    ForEach(review.indices, id: \.self) { i in
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(review[i].str("name")).font(.callout.weight(.medium))
+                            Text(review[i].str("reason")).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            VStack {
+                Image(systemName: "square.and.arrow.down")
+                Text("Drop transcripts or notes (.vtt .srt .txt .md, or a folder) here to ingest")
+                    .font(.callout).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, minHeight: 56)
+            .background(targeted ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator, style: StrokeStyle(lineWidth: 1, dash: [4])))
+            HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
+        }
+        .padding(20)
+        .frame(minWidth: 620, minHeight: 520)
+        .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
+            for p in providers {
+                _ = p.loadObject(ofClass: URL.self) { url, _ in
+                    guard let path = url?.path else { return }
+                    Task { @MainActor in await ingest(path) }
+                }
+            }
+            return true
+        }
+        .task { await refresh() }
+    }
+
+    private var statusView: some View {
+        let enabled = model.settings["memory_enabled"] == nil ? true : model.settings.bool("memory_enabled")
+        return VStack(alignment: .leading, spacing: 2) {
+            Text("\(status.int("nodes") ?? 0) nodes · \(status.int("edges") ?? 0) edges · \(status.int("pending_jobs") ?? 0) pending · embedder \(status.str("embedder"))"
+                 + (enabled ? "" : " · memory is off"))
+                .font(.callout.monospacedDigit())
+            if !status.str("note").isEmpty { Text(status.str("note")).font(.caption).foregroundStyle(.secondary) }
+            ForEach(embedderLines(status.obj("embedder_detail")), id: \.self) { line in
+                Text(line).font(.caption).foregroundStyle(.secondary)
+            }
+            WarningLine(text: status.obj("storage_advisory").strings("signals").joined(separator: " · "))
+            if status.bool("degraded") || !status.str("degraded_reason").isEmpty {
+                let why = status.str("degraded_reason")
+                WarningLine(text: "Memory is read-only" + (why.isEmpty ? "." : ": \(why)"))
+                if !status.str("degraded_note").isEmpty {
+                    Text(status.str("degraded_note")).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            if let p95 = status.obj("storage_advisory").double("search_p95_ms") {
+                Text(String(format: "Search p95 %.0f ms", p95)).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func hit(_ h: JSON) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(h.str("name")).font(.callout.weight(.semibold))
+                if !h.str("label").isEmpty { Text(h.str("label")).font(.caption).foregroundStyle(.secondary) }
+                Spacer()
+                Text(String(format: "%.2f", h.double("score") ?? 0)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            if !h.str("summary").isEmpty { Text(h.str("summary")).font(.callout).textSelection(.enabled) }
+        }
+        .padding(8)
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+    }
+
+    private func refresh() async {
+        do { status = try await model.getJSON("/v1/memory/status") } catch { self.error = errorText(error) }
+        do { review = try await model.getJSON("/v1/memory/review").list("items") } catch { self.error = errorText(error) }
+    }
+
+    private func search() async {
+        busy = true; error = ""
+        defer { busy = false }
+        do {
+            hits = try await model.postJSON("/v1/memory/search", ["query": query]).list("hits")
+            searched = true
+        } catch { self.error = errorText(error) }
+    }
+
+    private func ingest(_ path: String) async {
+        error = ""
+        do {
+            let out = try await model.postJSON("/v1/memory/ingest", ["path": path])
+            let files = out.list("files")
+            if files.isEmpty { ingestLog.append("\(path): no supported files") }
+            for f in files {
+                let name = (f.str("path") as NSString).lastPathComponent
+                ingestLog.append(f.str("status") == "error" ? "\(name): \(f.str("error"))" : "\(name): \(f.str("status").isEmpty ? "ok" : f.str("status"))")
+            }
+            await refresh()
+        } catch { self.error = "\((path as NSString).lastPathComponent): \(errorText(error))" }
+    }
+}
+
+// MARK: To-dos
+
+struct TodoSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var todos: [JSON] = []
+    @State private var repos: [String] = []
+    @State private var scope = ""
+    @State private var title = ""
+    @State private var error = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SheetHeader(title: "To-dos")
+            Picker("Repository", selection: $scope) {
+                Text("All").tag("")
+                ForEach(repos, id: \.self) { Text($0).tag($0) }
+            }
+            ErrorLine(text: error)
+            if todos.isEmpty { Text("Nothing to do.").foregroundStyle(.secondary) }
+            List {
+                ForEach(todos.indices, id: \.self) { i in
+                    let t = todos[i]
+                    HStack {
+                        Button { Task { await toggle(t) } } label: {
+                            Image(systemName: t.bool("done") ? "checkmark.circle.fill" : "circle")
+                        }
+                        .buttonStyle(.plain)
+                        VStack(alignment: .leading) {
+                            Text(t.str("title")).strikethrough(t.bool("done"))
+                                .foregroundStyle(t.bool("done") ? .secondary : .primary)
+                            if !t.str("repo").isEmpty { Text(t.str("repo")).font(.caption).foregroundStyle(.secondary) }
+                        }
+                        Spacer()
+                        Button { Task { await remove(t) } } label: { Image(systemName: "trash") }.buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(minHeight: 200)
+            HStack {
+                TextField("New to-do", text: $title).onSubmit { Task { await add() } }
+                Button("Add") { Task { await add() } }.disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.cancelAction) }
+        }
+        .padding(20)
+        .frame(width: 520, height: 460)
+        .task {
+            if let r = try? await model.getJSON("/v1/repos") { repos = r.list("repos").map { $0.str("name") } }
+        }
+        .task(id: scope) { await load() }
+    }
+
+    private func load() async {
+        do {
+            let path = scope.isEmpty ? "/v1/todos" : "/v1/todos?repo=" + (scope.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? scope)
+            todos = try await model.getJSON(path).list("todos")
+        } catch { self.error = errorText(error) }
+    }
+
+    private func add() async {
+        let text = title.trimmingCharacters(in: .whitespaces)
+        guard !text.isEmpty else { return }
+        do {
+            _ = try await model.postJSON("/v1/todos", ["title": text, "repo": scope])
+            title = ""
+            await load()
+        } catch { self.error = errorText(error) }
+    }
+
+    private func toggle(_ t: JSON) async {
+        var next = t
+        next["done"] = !t.bool("done")
+        do { _ = try await model.postJSON("/v1/todos", next); await load() } catch { self.error = errorText(error) }
+    }
+
+    private func remove(_ t: JSON) async {
+        do { _ = try await model.client.delete("/v1/todos/\(t.str("id"))"); await load() } catch { self.error = errorText(error) }
+    }
+}
+
+// MARK: Palette
+
+struct PaletteSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @FocusState private var focused: Bool
+
+    private struct Item: Identifiable {
+        let id: String
+        let title: String
+        let hint: String
+        let run: @MainActor () -> Void
+    }
+
+    private var items: [Item] {
+        let m = model
+        var out: [Item] = [
+            Item(id: "new", title: "New session", hint: m.keys("new")) { m.present(.newSession(background: false, compare: false)) },
+            Item(id: "bg", title: "New session in background", hint: m.keys("new_background")) { m.present(.newSession(background: true, compare: false)) },
+            Item(id: "compare", title: "Compare Claude and Grok", hint: m.keys("compare")) { m.present(.newSession(background: false, compare: true)) },
+        ]
+        if let s = m.selected {
+            out += [
+                Item(id: "open", title: "Open \(s.name)", hint: m.keys("open")) { m.openSession(s.id); m.sheet = nil },
+                Item(id: "ship", title: "Ship \(s.name)", hint: m.keys("ship")) { m.present(.ship(s.id)) },
+                Item(id: "model", title: "Change model", hint: m.keys("model")) { m.present(.changeModel(s.id)) },
+                Item(id: "rename", title: "Rename", hint: m.keys("rename")) { m.present(.rename(s.id)) },
+                Item(id: "diff", title: "Show changes", hint: "") { m.present(.diff(s.id)) },
+                Item(id: "editor", title: "Open in editor", hint: "") { m.sheet = nil; m.openEditor(s) },
+                Item(id: "lazygit", title: "Open lazygit", hint: "") { m.openHelper(kind: "lazygit", title: "lazygit · \(s.name)", session: s) },
+                Item(id: "finder", title: "Show in Finder", hint: "") { m.sheet = nil; m.revealInFinder(s) },
+                Item(id: "retry", title: "Retry", hint: m.keys("retry")) { m.sheet = nil; m.retry(s.id) },
+                Item(id: "close", title: "Close session", hint: m.keys("close")) { m.sheet = nil; m.close(s.id) },
+            ]
+        }
+        out += [
+            Item(id: "history", title: "History", hint: m.keys("history")) { m.present(.history) },
+            Item(id: "analytics", title: "Analytics", hint: m.keys("analytics")) { m.present(.analytics) },
+            Item(id: "memory", title: "Memory", hint: m.keys("memory")) { m.present(.memory) },
+            Item(id: "todos", title: "To-dos", hint: m.keys("todos")) { m.present(.todos) },
+            Item(id: "doctor", title: "Doctor", hint: m.keys("doctor")) { m.present(.doctor) },
+            Item(id: "issue", title: "Report an issue", hint: m.keys("feedback")) { m.present(.issue) },
+            Item(id: "help", title: "Keyboard shortcuts", hint: m.keys("help")) { m.present(.help) },
+            Item(id: "settings", title: "Settings", hint: m.keys("settings")) {
+                m.sheet = nil
+                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+            },
+            Item(id: "update", title: "Check for updates", hint: "") { m.sheet = nil; Task { await m.checkUpdate(userInitiated: true) } },
+            Item(id: "refresh", title: "Refresh", hint: m.keys("refresh")) { m.sheet = nil; Task { await m.reload() } },
+            Item(id: "quit", title: "Quit agentctl", hint: m.keys("quit")) { NSApp.terminate(nil) },
+        ]
+        for s in m.sessions {
+            out.append(Item(id: "s-" + s.id, title: "Go to \(s.name)", hint: s.repo) { m.selectedID = s.id; m.openSession(s.id); m.sheet = nil })
+        }
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty ? out : out.filter { $0.title.lowercased().contains(q) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField("Type a command", text: $query)
+                .textFieldStyle(.plain)
+                .font(.title3)
+                .padding(12)
+                .focused($focused)
+                .onSubmit { if let first = items.first { first.run() } }
+            Divider()
+            List(items) { item in
+                HStack {
+                    Text(item.title)
+                    Spacer()
+                    Text(item.hint).font(.caption).foregroundStyle(.secondary)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { item.run() }
+            }
+        }
+        .frame(width: 480, height: 420)
+        .onAppear { focused = true }
+        .onExitCommand { dismiss() }
+    }
+}
+
+// MARK: History
+
+struct HistorySheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var rows: [Session] = []
+    @State private var query = ""
+    @State private var forgetTarget: Session?
+    @State private var loading = true
+    @State private var error = ""
+
+    private var shown: [Session] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty ? rows : rows.filter { $0.searchText.contains(q) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SheetHeader(title: "History")
+            TextField("Filter", text: $query)
+            ErrorLine(text: error)
+            if loading { ProgressView() }
+            else if shown.isEmpty { Text("No past sessions.").foregroundStyle(.secondary) }
+            List(shown) { s in
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(s.name).font(.callout.weight(.medium))
+                        Text(s.subtitle + (s.startedAt.isEmpty ? "" : " · " + String(s.startedAt.prefix(10))))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if let path = Optional(s.workdir), !path.isEmpty {
+                        Button { model.revealInFinder(path: path) } label: { Image(systemName: "folder") }
+                            .buttonStyle(.borderless).help("Show in Finder")
+                    }
+                    Button("Reopen") { Task { await reopen(s) } }
+                    Button("Forget", role: .destructive) { forgetTarget = s }
+                        .help("Remove from history")
+                }
+            }
+            HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
+        }
+        .padding(20)
+        .frame(width: 560, height: 460)
+        .confirmationDialog("Forget \"\(forgetTarget?.name ?? "")\"?", isPresented: Binding(
+            get: { forgetTarget != nil }, set: { if !$0 { forgetTarget = nil } }), titleVisibility: .visible) {
+            Button("Forget", role: .destructive) {
+                if let s = forgetTarget { Task { await forget(s) } }
+                forgetTarget = nil
+            }
+            Button("Cancel", role: .cancel) { forgetTarget = nil }
+        } message: {
+            Text("It disappears from history. Its worktree and branch are not touched.")
+        }
+        .task {
+            do { rows = try await model.getJSON("/v1/history").list("sessions").compactMap(Session.init) }
+            catch { self.error = errorText(error) }
+            loading = false
+        }
+    }
+
+    private func forget(_ s: Session) async {
+        do {
+            try await model.forget(s.id)
+            rows.removeAll { $0.id == s.id }
+            error = ""
+        } catch { self.error = errorText(error) }
+    }
+
+    private func reopen(_ s: Session) async {
+        do {
+            try await model.reopen(s.id)
+            model.openSession(s.id)
+            dismiss()
+        } catch { self.error = errorText(error) }
+    }
+}
+
+// MARK: Help
+
+struct HelpSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let keys = model.keymap
+        let actions = keys.keys.sorted { (Keymap.titles[$0] ?? $0) < (Keymap.titles[$1] ?? $1) }
+        VStack(alignment: .leading, spacing: 10) {
+            SheetHeader(title: "Keyboard shortcuts", subtitle: "Change them in Settings.")
+            List(actions, id: \.self) { action in
+                HStack {
+                    Text(Keymap.titles[action] ?? action)
+                    Spacer()
+                    Text((keys[action] ?? []).map(Keymap.label).joined(separator: "   "))
+                        .font(.callout.monospaced()).foregroundStyle(.secondary)
+                }
+            }
+            HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
+        }
+        .padding(20)
+        .frame(width: 480, height: 520)
+    }
+}

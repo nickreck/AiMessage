@@ -1,0 +1,219 @@
+// Package engine runs a child process on a pseudoterminal and fans its
+// output out to any number of attach viewers.
+package engine
+
+import (
+	"os"
+	"os/exec"
+	"sync"
+	"syscall"
+	"time"
+
+	"github.com/creack/pty"
+)
+
+const ringCap = 512 << 10
+
+// Proc is one running terminal.
+type Proc struct {
+	mu       sync.Mutex
+	ptmx     *os.File
+	cmd      *exec.Cmd
+	ring     []byte
+	subs     map[chan []byte]struct{}
+	exited   bool
+	code     int
+	lastData time.Time
+	cols     int
+	rows     int
+	done     chan struct{}
+	drained  chan struct{}
+}
+
+// Start launches argv[0] with the remaining arguments on a new PTY.
+func Start(argv []string, dir string, env []string, cols, rows int) (*Proc, error) {
+	if cols <= 0 {
+		cols = 80
+	}
+	if rows <= 0 {
+		rows = 24
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Dir = dir
+	if env != nil {
+		cmd.Env = env
+	}
+	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	if err != nil {
+		return nil, err
+	}
+	p := &Proc{
+		ptmx:     f,
+		cmd:      cmd,
+		subs:     map[chan []byte]struct{}{},
+		lastData: time.Now(),
+		cols:     cols,
+		rows:     rows,
+		done:     make(chan struct{}),
+		drained:  make(chan struct{}),
+	}
+	go p.readLoop()
+	go p.wait()
+	return p, nil
+}
+
+func (p *Proc) readLoop() {
+	defer close(p.drained)
+	buf := make([]byte, 32<<10)
+	for {
+		n, err := p.ptmx.Read(buf)
+		if n > 0 {
+			chunk := append([]byte(nil), buf[:n]...)
+			p.mu.Lock()
+			p.ring = append(p.ring, chunk...)
+			if len(p.ring) > ringCap {
+				p.ring = append([]byte(nil), p.ring[len(p.ring)-ringCap:]...)
+			}
+			p.lastData = time.Now()
+			for ch := range p.subs {
+				select {
+				case ch <- chunk:
+				default:
+				}
+			}
+			p.mu.Unlock()
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (p *Proc) wait() {
+	err := p.cmd.Wait()
+	code := 0
+	if err != nil {
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		} else {
+			code = 1
+		}
+	}
+	// A grandchild can keep the PTY open, so don't wait forever for EOF.
+	select {
+	case <-p.drained:
+	case <-time.After(500 * time.Millisecond):
+	}
+	p.mu.Lock()
+	p.exited = true
+	p.code = code
+	for ch := range p.subs {
+		close(ch)
+	}
+	p.subs = map[chan []byte]struct{}{}
+	p.mu.Unlock()
+	_ = p.ptmx.Close()
+	close(p.done)
+}
+
+// Write sends input to the child.
+func (p *Proc) Write(b []byte) error {
+	if ex, _ := p.Exited(); ex {
+		return os.ErrClosed
+	}
+	_, err := p.ptmx.Write(b)
+	return err
+}
+
+// Resize changes the PTY size.
+func (p *Proc) Resize(cols, rows int) error {
+	if cols <= 0 || rows <= 0 || cols > 1000 || rows > 1000 {
+		return nil
+	}
+	p.mu.Lock()
+	if p.exited || (p.cols == cols && p.rows == rows) {
+		p.mu.Unlock()
+		return nil
+	}
+	p.cols, p.rows = cols, rows
+	p.mu.Unlock()
+	return pty.Setsize(p.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+}
+
+// Snapshot returns the retained scrollback.
+func (p *Proc) Snapshot() []byte {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]byte(nil), p.ring...)
+}
+
+// LastData is when output last arrived.
+func (p *Proc) LastData() time.Time {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.lastData
+}
+
+// Exited reports whether the child has exited and its code.
+func (p *Proc) Exited() (bool, int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.exited, p.code
+}
+
+// Done is closed after the child exits.
+func (p *Proc) Done() <-chan struct{} { return p.done }
+
+// Subscribe receives subsequent output chunks. The returned function detaches.
+// The channel is closed when the process exits.
+func (p *Proc) Subscribe() (<-chan []byte, func()) {
+	ch := make(chan []byte, 32)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.exited {
+		close(ch)
+		return ch, func() {}
+	}
+	p.subs[ch] = struct{}{}
+	return ch, func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if _, ok := p.subs[ch]; ok {
+			delete(p.subs, ch)
+			close(ch)
+		}
+	}
+}
+
+// Kill hangs up the child's process group, then force-kills it if it is
+// still running two seconds later.
+func (p *Proc) Kill() error {
+	if p.cmd.Process == nil {
+		return nil
+	}
+	if ex, _ := p.Exited(); ex {
+		return nil
+	}
+	pid := p.cmd.Process.Pid
+	if err := syscall.Kill(-pid, syscall.SIGHUP); err != nil {
+		_ = p.cmd.Process.Signal(syscall.SIGHUP)
+	}
+	go func() {
+		select {
+		case <-p.done:
+		case <-time.After(2 * time.Second):
+			_ = syscall.Kill(-pid, syscall.SIGKILL)
+			_ = p.cmd.Process.Kill()
+		}
+	}()
+	return nil
+}
+
+// Tail returns the last n bytes of scrollback as text.
+func (p *Proc) Tail(n int) string {
+	b := p.Snapshot()
+	if len(b) > n {
+		b = b[len(b)-n:]
+	}
+	return string(b)
+}

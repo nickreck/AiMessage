@@ -1,0 +1,119 @@
+# Sessions
+
+A session is one agent (Claude Code or Grok) running in a terminal that the daemon owns. It survives closing the Mac app, closing your terminal and quitting the command line. Each session normally gets its own git branch and worktree.
+
+## Starting a session
+
+```bash
+agentctl new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto]
+             [-n name] [--no-repo] [--no-worktree] [--compare] [--default] [-d] [prompt]
+```
+
+| Option | What it does |
+| --- | --- |
+| `-r`, `--repo` | Repo name or path. Default: the git repo you are in, else the `repo use` repo |
+| `-b`, `--branch` | Check out this existing branch in the worktree instead of making a new one |
+| `--new-branch NAME` | Create this branch (the default behavior, with a name you choose) |
+| `--base REF` | Branch the new branch from this ref. Default: the repo's default branch |
+| `-m`, `--model` | Model for the session |
+| `-t`, `--tool` | `claude`, `grok` or `auto` (pick from the model, else the default tool) |
+| `-n`, `--name` | Display name. Default: the first six words of the prompt |
+| `--no-repo` | Run in `~/.agentctl/chat`, with no repo, branch or worktree |
+| `--no-worktree` | Run in the repo checkout itself |
+| `--compare` | Start the same prompt on Claude and on Grok, see below |
+| `--default` | Save this tool and model as your defaults |
+| `-d`, `--detach` | Do not attach. Also the behavior when stdin or stdout is not a terminal |
+
+Without `-b`, the branch is `agent/<slug of the name or prompt>` and the worktree is under `~/.agentctl/worktrees/<repo>/<branch>`. Files that match a `worktree_copy` pattern (default `.env`, `.env.*`, `*.local`) and are ignored by git are copied from the repo into the new worktree, so local config follows the session. Files over 2 MB and the folders `.git`, `node_modules`, `vendor`, `dist` and `target` are skipped.
+
+Before anything is created, a preflight runs. If the branch you asked for is already checked out in another worktree, the start is refused and the message names where. The daemon also checks the monthly budget: at 80 percent or more of any limit it answers with a warning, and the command line asks `Start anyway?`. See [Models and budget](models-and-budget.md).
+
+### Compare
+
+`--compare` (or `v` in the app) starts two sessions with the same prompt, one on Claude and one on Grok, each with its own branch and worktree. Names get a ` (claude)` or ` (grok)` suffix. A model that belongs to the other tool is dropped for that side, so the tool's default model is used.
+
+### Memory context
+
+When memory is on and you give a prompt, the daemon looks up what memory knows about the project and the task. Grok receives that as a rules file (`--rules`) because its prompt hook cannot add context. Claude receives it through the memory hooks. See [Memory](memory.md).
+
+## Attaching
+
+```bash
+agentctl attach SESSION     # alias: open
+```
+
+`SESSION` is an id, an id prefix, or a name (exact, then a unique substring). Your terminal goes raw and shows the agent exactly as it is. Press Ctrl-\ to detach; the session keeps running. The detach key comes from the `back` action of the keymap in [Settings](settings.md): the first `ctrl+KEY` binding is used (Ctrl-\ by default), and the attach banner and the detach message name the key in effect. Bindings without `ctrl+` cannot be typed through a raw terminal and are ignored. The terminal size follows your window. Attach needs a real terminal. In the Mac app, a click on a session opens the same terminal in a pane.
+
+## Statuses
+
+| Status | Meaning |
+| --- | --- |
+| `working` | The agent is running a turn |
+| `waiting` | The agent stopped and wants your input |
+| `approval` | The agent asked for permission to do something |
+| `finished` | The process exited with code 0 |
+| `stopped` | The process exited with a non-zero code, or you killed it |
+
+agentctl passes every session its own hook settings, so the agent reports its state directly: a prompt submit or a tool call means `working`, a stop means `waiting`, and a permission request means `approval`. A Claude notification that is not about permission (for example an idle reminder) counts as `waiting`. These changes carry the source `hook`.
+
+If hooks are not firing, agentctl falls back to watching output: a session that printed within the last five seconds is `working`, otherwise `waiting`. A `working` session that has gone quiet for 30 seconds becomes `waiting`. These carry the source `fallback`, so you can tell the two apart in `agentctl ls --json` (`status_source`). Exit always wins and sets `finished` or `stopped`.
+
+`agentctl ls` shows a marker, the id prefix, name, repo, tool and model, the status and a short git summary. `ls --watch` redraws on every change; `ls --json` prints the raw rows; `ls --history` lists closed sessions.
+
+## Notifications
+
+When a session you are not looking at changes to `waiting`, `approval` or `finished`, the daemon publishes a `notify` event and the Mac app posts a macOS notification. The app reports which sessions are on screen, so the session you are watching does not notify. Turn this off with `notify` in [Settings](settings.md). When no Mac app is connected to the events stream, the daemon posts the same notification itself with `osascript` (title and text are passed as arguments, never spliced into a script), under the same rules: `notify` on, and sessions you are viewing left out.
+
+## Renaming, killing, closing, removing
+
+```bash
+agentctl rename SESSION NEW NAME
+agentctl kill SESSION       # stop the process, keep the session in the list
+agentctl close SESSION      # stop it and move it to history
+agentctl rm SESSION         # stop it and delete the record
+agentctl diff SESSION       # git diff of the session's worktree against HEAD
+```
+
+Closing or removing a session does not delete its worktree or branch. List and clean leftover worktrees with `agentctl worktrees ls`, `worktrees prune` and `worktrees rm PATH [--force]`; a worktree that an open session still uses is refused.
+
+## Retry and fallback model
+
+```bash
+agentctl retry SESSION
+```
+
+`retry` restarts a session and resumes its conversation. If the tool has a fallback model (`claude_fallback` or `grok_fallback`, set with `agentctl config set claude_fallback sonnet`), the restart uses it. The app offers Retry on a session that exited with an error.
+
+A session that fails on a usage or rate limit switches by itself. When the process exits with a non-zero code and its last output mentions a usage limit, rate limit, quota or HTTP 429, and the tool has a fallback model different from the one running, the daemon relaunches the session once on that model with the conversation resumed. The session shows a note (`Hit a usage limit; retried on MODEL (was MODEL)`), a toast appears in the app, and the event is in the daemon log. It never switches twice for one session. Turn it off with `agentctl config set auto_fallback false`; manual Retry still uses the fallback model. A session that stays open while it prints a limit message, without exiting, is not switched. On a one shot, a failure at a terminal offers to try the other tool.
+
+## Changing the model
+
+```bash
+agentctl switch SESSION MODEL [claude|grok]
+```
+
+The session is restarted on the new model.
+
+- Same tool: the conversation is resumed with the new model.
+- Different tool: the new agent cannot resume the other one's conversation. With `switch_summary` on (the default) the daemon first drafts a handoff summary from the end of the terminal, shows it for review, and only after you confirm starts the new agent with that summary as its first message. Edit the summary in the app before confirming. With `switch_summary` off, the new agent starts fresh with no summary.
+
+## History, reopen, restore
+
+Closed sessions are kept.
+
+```bash
+agentctl history [QUERY]    # name, repo, tool, start time; QUERY filters name, repo and prompt
+agentctl reopen SESSION     # resume a closed session
+```
+
+`reopen` relaunches the agent in the same worktree and resumes its conversation when the agent saved one. If it did not, the original prompt is sent again. The app's History sheet also has Forget, which deletes the record.
+
+**Restore.** When the daemon stops, open sessions stay open in the database. The next daemon start relaunches each one that had not finished or stopped, resuming its conversation. A session whose agent cannot be launched is marked `stopped`.
+
+## Helper terminals
+
+The app can open an editor, `lazygit` or a login shell in a session's worktree. These are helper terminals, not sessions: they do not appear in the list, are not restored and do not count as agent time.
+
+## Related
+
+[Shipping](shipping.md) covers commit, push and pull requests. [Command line](command-line.md) lists every flag.

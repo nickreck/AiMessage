@@ -1,0 +1,134 @@
+# Command line
+
+Every command talks to the daemon, which starts on demand. This block is the exact output of `agentctl --help`.
+
+```text
+agentctl runs Claude Code and Grok sessions from one Mac app.
+
+  agentctl                         open the app
+  agentctl PROMPT                  ask the agent once in this terminal
+                                   (-t tool  -m model  -r repo  -c continue latest  -n new conversation)
+  agentctl shell                   keep asking, with conversation continuity per repo
+                                   (/repo /model /models /tool /new /resume /open /status /doctor /exit)
+  agentctl setup                   sign in and wire memory (-y --tools --no-memory --dry-run)
+
+Sessions
+  agentctl new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
+                                   -t claude|grok|auto -n name --no-repo --no-worktree --compare
+                                   --default -d to stay detached)
+  agentctl ls [--watch|--history|--json]
+  agentctl attach SESSION          Ctrl-\ detaches (or the ctrl+ key bound to "back")
+  agentctl rename SESSION NAME
+  agentctl switch SESSION MODEL [tool]
+  agentctl kill|retry|close|rm|reopen SESSION
+  agentctl diff SESSION
+  agentctl ship SESSION [-m title] [--base branch] [--yes] [--merge merge|squash|rebase]
+  agentctl history [query]
+
+Setup
+  agentctl repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
+  agentctl repo use NAME           set the current repo (checked against repo ls)
+  agentctl repo use --none         clear it; "repo use" alone prints it
+  agentctl worktrees ls|prune|rm PATH [--force]
+  agentctl models [--refresh] [filter]   agentctl model ID [tool]
+  agentctl tool claude|grok|auto         agentctl tools [check|add|remove claude|grok]
+  agentctl config show|get KEY|set KEY VALUE|edit|path
+  agentctl status
+
+Insight
+  agentctl usage [--json]          monthly spend and token budgets
+  agentctl analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
+                     [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
+                     [--no-history] [--refresh] [--detail] [--csv|--json]
+  agentctl analytics import        read Claude Code, grok and git history now
+  agentctl timesheet               alias of analytics (Hours view)
+  agentctl meetings ls|import FILE|clear
+  agentctl memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
+  agentctl prompts ls|add NAME TEXT|rm ID
+  agentctl todos ls|add TEXT|done ID|undo ID|rm ID
+
+Other
+  agentctl doctor | update [--check] | quit | version
+  agentctl issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
+                                   files a GitHub issue labelled bug or enhancement;
+                                   feedback and bug are aliases
+
+Budgets are monthly spend (dollars) and monthly tokens. Unpriced usage stays unavailable.
+```
+
+`SESSION` is an id, an id prefix, or a name (exact, then a unique substring), among open and closed sessions. Exit status is 0 on success, 1 on an error and 2 for a usage error.
+
+## Sessions
+
+See [Sessions](sessions.md) for `new` flags (`--new-branch NAME` also exists), statuses and `switch`.
+
+| Command | What it does |
+| --- | --- |
+| `new` | Start a session and attach (stays detached with `-d` or without a terminal) |
+| `ls` | `--watch` or `-w` redraws on change, `--json` prints rows, `--history` or `-a` lists closed sessions |
+| `attach`, `open` | Attach. Ctrl-\ detaches, or the first `ctrl+` key bound to `back` in the keymap |
+| `kill` | Stop the process, keep the session |
+| `close` | Stop and move to history |
+| `rm` | Stop and delete |
+| `retry` | Restart, using the fallback model if set (a usage-limit failure switches to it automatically, see [Sessions](sessions.md)) |
+| `reopen` | Resume a closed session |
+| `switch SESSION MODEL [tool]` | Change model; a tool change shows a summary to confirm |
+| `diff` | Print the worktree diff |
+| `ship` | See [Shipping](shipping.md) |
+| `history [query]` | Closed sessions matching name, repo or prompt |
+
+## One shots and the shell
+
+A first word that is not a command runs the prompt once in this terminal, in the current git repo (else `-r`, else the `repo use` repo). No daemon session is created.
+
+| Option | What it does |
+| --- | --- |
+| `-r REPO` | Repo for this run |
+| `-m MODEL` | Model for this run |
+| `-t claude\|grok\|auto` | Force a tool |
+| `-c` | Continue the tool's latest conversation in this repo |
+| `-n` | Start a new conversation |
+| `-p TEXT` | The prompt, as an option |
+
+`-c` and `-n` cannot be combined. If a run fails and you are at a terminal and the other tool is enabled, you are asked whether to try it.
+
+`agentctl shell` keeps asking; prompts in the same repo with the same tool share one conversation.
+
+| Shell command | What it does |
+| --- | --- |
+| `/repo`, `/repo NAME-or-PATH` | List repos, or switch to one |
+| `/repo add PATH [NAME]`, `/repo clone URL [NAME]`, `/repo rm NAME` | Add, clone or remove |
+| `/model [NAME]`, `/model --clear`, `/model --default NAME` | Show, set for this shell, clear, or set the global default |
+| `/models [words]` | List models |
+| `/tool claude\|grok\|auto` | Force a tool, or route by model |
+| `/new`, `/resume`, `/open` | Fresh conversation, reopen the latest, or open the tool with no prompt |
+| `/session [prompt]` | Start a daemon session (same as `new`) |
+| `/status`, `/doctor`, `/exit` | Show repo and model, check the install, leave |
+| `/ls`, `/attach`, `/usage`, `/analytics`, `/memory`, `/todos`, `/prompts` | The agentctl commands of the same name |
+
+## Repos, tools, settings
+
+`repo use NAME` checks NAME against `repo ls` and suggests a near match. `repo use` alone prints the current repo; `--none` clears it. `config edit` opens the settings as JSON in `$VISUAL` or `$EDITOR` and saves the keys you changed. See [Settings](settings.md) and [Models and budget](models-and-budget.md).
+
+## Insight
+
+`usage` and its alias `budget` print the month. `analytics` and `timesheet` are in [Analytics](analytics.md); `--csv` prints the raw Hours CSV. `memory` is in [Memory](memory.md); `memory unwire` removes only agentctl's hooks. `prompts` keeps saved prompts (`add NAME TEXT`), and `todos` (alias `todo`) keeps to-dos for the current repo.
+
+## Issues
+
+See [Shipping](shipping.md). `issue`, `feedback` and `bug` are the same command; `feedback` defaults to a feature, the others to a bug.
+
+## Other
+
+`update` runs `brew upgrade --cask nickreck/agentctl/agentctl`, re-wires memory and restarts the daemon; `update --check` only reports. `quit` stops the daemon (open sessions are resumed on the next start). `app` also opens the app.
+
+Plumbing commands, not for daily use: `daemon` (run the daemon in the foreground), `mcp` (MCP server on stdio), `hook EVENT` (called by agent hooks), `api-schema` (print the OpenAPI document).
+
+## Environment
+
+| Variable | Effect |
+| --- | --- |
+| `AGENTCTL_HOME` | Data folder, default `~/.agentctl` |
+| `AGENTCTL_CLAUDE_BIN`, `AGENTCTL_GROK_BIN` | Agent binary to use |
+| `AGENTCTL_PROJECTS_FILE` | Location of `projects.toml` |
+| `AGENTCTL_EMBEDDER`, `AGENTCTL_ONNXRUNTIME`, `AGENTCTL_ONNX_MODEL_DIR`, `AGENTCTL_MODEL_BASE_URL`, `AGENTCTL_NO_MODEL_DOWNLOAD` | Memory embeddings, see [Memory](memory.md) |

@@ -1,0 +1,523 @@
+package daemon
+
+import (
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nickreck/agentctl/internal/agents"
+	"github.com/nickreck/agentctl/internal/config"
+	"github.com/nickreck/agentctl/internal/github"
+	"github.com/nickreck/agentctl/internal/gitx"
+	"github.com/nickreck/agentctl/internal/id"
+	"github.com/nickreck/agentctl/internal/sessions"
+	"github.com/nickreck/agentctl/internal/ship"
+	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/agentctl/internal/usage"
+)
+
+func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.sess.List()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, SessionList{Sessions: rows})
+}
+
+func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
+	var req sessions.CreateRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if warning := s.budgetWarning(); warning != "" && !req.ConfirmBudget {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "budget warning: " + warning, "budget_warning": warning})
+		return
+	}
+	cfg, _ := s.store.LoadConfig()
+	if s.mem != nil && cfg.MemoryEnabled && req.Rules == "" && req.Prompt != "" {
+		if text, err := s.mem.Context(req.Repo, req.Prompt); err == nil {
+			req.Rules = text
+		}
+	}
+	row, err := s.sess.Create(req)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if req.SetDefault {
+		cfg, _ = s.store.LoadConfig()
+		cfg.Model = row.Model
+		cfg.Tool = row.Tool
+		_ = s.store.SaveConfig(cfg)
+	}
+	writeJSON(w, http.StatusOK, row)
+}
+
+func (s *Server) preflight(w http.ResponseWriter, r *http.Request) {
+	var req sessions.CreateRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	out, err := s.sess.Preflight(req)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	out.BudgetWarning = s.budgetWarning()
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
+	row, err := s.sess.Get(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "session not found")
+		return
+	}
+	writeJSON(w, http.StatusOK, row)
+}
+
+func (s *Server) sessionState(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		State string `json:"state"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.sess.SetState(r.PathValue("id"), body.State); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) rename(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.sess.Rename(r.PathValue("id"), body.Name); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) kill(w http.ResponseWriter, r *http.Request) {
+	s.act(w, s.sess.Kill(r.PathValue("id")))
+}
+func (s *Server) close(w http.ResponseWriter, r *http.Request) {
+	s.act(w, s.sess.Close(r.PathValue("id")))
+}
+func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
+	s.act(w, s.sess.Remove(r.PathValue("id")))
+}
+
+func (s *Server) act(w http.ResponseWriter, err error) {
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) git(w http.ResponseWriter, r *http.Request) {
+	row, err := s.sess.Get(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "session not found")
+		return
+	}
+	dir := sessions.Workdir(row.Session)
+	sum, err := gitx.Status(dir)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, sum)
+}
+
+func (s *Server) diff(w http.ResponseWriter, r *http.Request) {
+	row, err := s.sess.Get(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "session not found")
+		return
+	}
+	text, err := gitx.Diff(sessions.Workdir(row.Session), 200000)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"diff": text})
+}
+
+func (s *Server) shipText(w http.ResponseWriter, r *http.Request) {
+	row, err := s.sess.Get(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "session not found")
+		return
+	}
+	dir := sessions.Workdir(row.Session)
+	cfg, _ := s.store.LoadConfig()
+	text, err := ship.DraftText(row.Tool, s.bin(row.Tool), dir, ship.ResolveBase(dir, "", row.BaseBranch), cfg.PrSummary)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, text)
+}
+
+func (s *Server) ship(w http.ResponseWriter, r *http.Request) {
+	row, err := s.sess.Get(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "session not found")
+		return
+	}
+	var req ship.Request
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	dir := sessions.Workdir(row.Session)
+	req.Base = ship.ResolveBase(dir, req.Base, row.BaseBranch)
+	res, err := ship.Run(dir, row.Branch, req)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if res.PR.Number != 0 {
+		_ = s.sess.SetPR(row.ID, res.PR)
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) merge(w http.ResponseWriter, r *http.Request) {
+	row, err := s.sess.Get(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "session not found")
+		return
+	}
+	var body struct {
+		Method string `json:"method"`
+		Number int    `json:"number"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	n := body.Number
+	if n == 0 {
+		n = row.PRNumber
+	}
+	if err := github.Merge(sessions.Workdir(row.Session), n, body.Method); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if pr, err := github.View(sessions.Workdir(row.Session), n); err == nil {
+		_ = s.sess.SetPR(row.ID, pr)
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) pr(w http.ResponseWriter, r *http.Request) {
+	row, err := s.sess.Get(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "session not found")
+		return
+	}
+	var body struct {
+		Number int  `json:"number"`
+		Detach bool `json:"detach"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if body.Detach {
+		_ = s.sess.SetPR(row.ID, github.PR{})
+		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+		return
+	}
+	pr, err := github.View(sessions.Workdir(row.Session), body.Number)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	_ = s.sess.SetPR(row.ID, pr)
+	writeJSON(w, http.StatusOK, pr)
+}
+
+func (s *Server) changeModel(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Model   string `json:"model"`
+		Tool    string `json:"tool"`
+		Confirm bool   `json:"confirm"`
+		Summary string `json:"summary"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	row, err := s.sess.ChangeModel(r.PathValue("id"), body.Model, body.Tool, body.Confirm, body.Summary)
+	if err != nil {
+		if sn, ok := err.(*sessions.SummaryNeeded); ok {
+			writeJSON(w, http.StatusConflict, map[string]any{"error": sn.Error(), "summary": sn.Preview})
+			return
+		}
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, row)
+}
+
+func (s *Server) retry(w http.ResponseWriter, r *http.Request) {
+	row, err := s.sess.Retry(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, row)
+}
+
+func (s *Server) history(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.store.ListSessions(true)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"sessions": rows})
+}
+
+func (s *Server) reopen(w http.ResponseWriter, r *http.Request) {
+	row, err := s.sess.Reopen(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, row)
+}
+
+func (s *Server) forget(w http.ResponseWriter, r *http.Request) {
+	s.act(w, s.store.DeleteSession(r.PathValue("id")))
+}
+
+func (s *Server) bin(tool string) string {
+	cfg, err := s.store.LoadConfig()
+	if err != nil {
+		return ""
+	}
+	path := cfg.ClaudePath
+	if tool == agents.Grok {
+		path = cfg.GrokPath
+	}
+	info, err := agents.FindCached(tool, path)
+	if err != nil {
+		return ""
+	}
+	return info.Path
+}
+
+func (s *Server) budgetWarning() string {
+	rep := s.month()
+	return usage.Check(rep)
+}
+
+func (s *Server) month() usage.MonthReport {
+	cfg, _ := s.store.LoadConfig()
+	events, _ := s.store.ListUsage("", time.Time{})
+	return usage.Summarize(events, cfg, time.Now())
+}
+
+func (s *Server) budget(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.month())
+}
+
+func (s *Server) repos(w http.ResponseWriter, r *http.Request) {
+	cfg, _ := s.store.LoadConfig()
+	list := sessions.Repos(cfg)
+	if list == nil {
+		list = []config.Repo{}
+	}
+	writeJSON(w, http.StatusOK, RepoList{Repos: list, Active: cfg.ActiveRepo})
+}
+
+func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
+	var body RepoAddRequest
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	cfg, _ := s.store.LoadConfig()
+	path := body.Path
+	if body.URL != "" {
+		root := cfg.ReposDir
+		if root == "" {
+			home, _ := os.UserHomeDir()
+			root = filepath.Join(home, "src")
+		}
+		name := body.Name
+		if name == "" {
+			name = strings.TrimSuffix(filepath.Base(body.URL), ".git")
+		}
+		path = filepath.Join(root, name)
+		cmd := exec.Command("git", "clone", body.URL, path)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			writeErr(w, http.StatusBadRequest, string(out))
+			return
+		}
+		body.Name = name
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	if !gitx.IsRepo(path) {
+		writeErr(w, http.StatusBadRequest, path+" is not a git repository")
+		return
+	}
+	if body.Name == "" {
+		body.Name = filepath.Base(path)
+	}
+	for _, repo := range cfg.Repos {
+		if repo.Path == path {
+			writeJSON(w, http.StatusOK, RepoAddReply{Name: repo.Name, Path: repo.Path})
+			return
+		}
+	}
+	name := body.Name
+	for i := 2; repoNamed(cfg.Repos, name); i++ {
+		name = body.Name + "-" + strconv.Itoa(i)
+	}
+	cfg.Repos = append(cfg.Repos, config.Repo{Name: name, Path: path})
+	if err := s.store.SaveConfig(cfg); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, RepoAddReply{Name: name, Path: path})
+}
+
+func repoNamed(repos []config.Repo, name string) bool {
+	for _, r := range repos {
+		if r.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Server) removeRepo(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	cfg, _ := s.store.LoadConfig()
+	var next []config.Repo
+	for _, repo := range cfg.Repos {
+		if repo.Name != name {
+			next = append(next, repo)
+		}
+	}
+	cfg.Repos = next
+	if cfg.ActiveRepo == name {
+		cfg.ActiveRepo = ""
+	}
+	_ = s.store.SaveConfig(cfg)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) branches(w http.ResponseWriter, r *http.Request) {
+	cfg, _ := s.store.LoadConfig()
+	var path string
+	for _, repo := range sessions.Repos(cfg) {
+		if repo.Name == r.PathValue("name") {
+			path = repo.Path
+			break
+		}
+	}
+	if path == "" {
+		writeErr(w, http.StatusNotFound, "repo not found")
+		return
+	}
+	list, err := gitx.Branches(path)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"branches": list, "default": gitx.DefaultBranch(path)})
+}
+
+func (s *Server) models(w http.ResponseWriter, r *http.Request) {
+	cfg, _ := s.store.LoadConfig()
+	var models []agents.Model
+	if info, err := agents.Find(agents.Claude, cfg.ClaudePath); err == nil {
+		if list, err := agents.ClaudeModels(info.Path); err == nil {
+			models = append(models, list...)
+		}
+	}
+	if info, err := agents.Find(agents.Grok, cfg.GrokPath); err == nil {
+		if list, _, err := agents.GrokModels(info.Path); err == nil {
+			models = append(models, list...)
+		}
+	}
+	if models == nil {
+		models = []agents.Model{}
+	}
+	writeJSON(w, http.StatusOK, ModelList{Models: models})
+}
+
+func (s *Server) prompts(w http.ResponseWriter, r *http.Request) {
+	list, err := s.store.ListPrompts()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"prompts": list})
+}
+
+func (s *Server) savePrompt(w http.ResponseWriter, r *http.Request) {
+	var p store.Prompt
+	if err := readJSON(r, &p); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if p.ID == "" {
+		p.ID = id.New()
+	}
+	if p.CreatedAt.IsZero() {
+		p.CreatedAt = time.Now()
+	}
+	if err := s.store.SavePrompt(p); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) deletePrompt(w http.ResponseWriter, r *http.Request) {
+	s.act(w, s.store.DeletePrompt(r.PathValue("id")))
+}
+
+func (s *Server) shellHistory(w http.ResponseWriter, r *http.Request) {
+	lines, err := s.store.History(200)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"lines": lines})
+}
+
+func (s *Server) addShellHistory(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Line string `json:"line"`
+	}
+	if err := readJSON(r, &body); err != nil || strings.TrimSpace(body.Line) == "" {
+		writeErr(w, http.StatusBadRequest, "line is required")
+		return
+	}
+	s.act(w, s.store.AddHistory(strings.TrimSpace(body.Line)))
+}

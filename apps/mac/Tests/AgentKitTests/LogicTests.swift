@@ -1,0 +1,58 @@
+import Foundation
+import XCTest
+@testable import AgentKit
+
+final class LogicTests: XCTestCase {
+    func testKeymapFromJSONSerialization() throws {
+        let data = Data(#"{"keymap":{"new":["x","cmd+n"],"quit":"q","bad":[1],"empty":[]}}"#.utf8)
+        let obj = try JSONSerialization.jsonObject(with: data) as! JSON
+        let map = parseKeymap(obj["keymap"])
+        XCTAssertEqual(map["new"], ["x", "cmd+n"])
+        XCTAssertEqual(map["quit"], ["q"])
+        XCTAssertNil(map["bad"])
+        XCTAssertNil(map["empty"])
+        let merged = mergeKeymap(["new": ["n"], "ship": ["p"]], map)
+        XCTAssertEqual(merged["new"], ["x", "cmd+n"])
+        XCTAssertEqual(merged["ship"], ["p"])
+    }
+
+    func testSplitBindings() {
+        XCTAssertEqual(splitBindings(" n , cmd+n,,"), ["n", "cmd+n"])
+    }
+
+    func testCompareModelAndName() {
+        XCTAssertEqual(Compare.model("claude-opus-4", for: "grok"), "")
+        XCTAssertEqual(Compare.model("claude-opus-4", for: "claude"), "claude-opus-4")
+        XCTAssertEqual(Compare.model("grok-4", for: "claude"), "")
+        XCTAssertEqual(Compare.model("mystery", for: "grok"), "mystery")
+        XCTAssertEqual(Compare.model("sonnet", for: "grok"), "")
+        XCTAssertEqual(Compare.name("fix", tool: "grok"), "fix (grok)")
+        XCTAssertEqual(Compare.name("", tool: "grok"), "")
+    }
+
+    func testNumbersAreNSNumberSafe() throws {
+        let data = Data(#"{"monthly_budget":{"claude":50,"all":12.5},"monthly_token_budget":{"claude":1000000}}"#.utf8)
+        let obj = try JSONSerialization.jsonObject(with: data) as! JSON
+        let b = obj.numbers("monthly_budget")
+        XCTAssertEqual(numberText(b["claude"]), "50")
+        XCTAssertEqual(numberText(b["all"]), "12.5")
+        XCTAssertEqual(numberText(obj.numbers("monthly_token_budget")["claude"]), "1000000")
+        XCTAssertEqual(numberText(b["grok"]), "")
+    }
+
+    func testParseAmount() {
+        XCTAssertEqual(parseAmount("").valid, true)
+        XCTAssertNil(parseAmount("").value)
+        XCTAssertEqual(parseAmount("12.5").value, 12.5)
+        XCTAssertFalse(parseAmount("-1").valid)
+        XCTAssertFalse(parseAmount("abc").valid)
+    }
+
+    func testSettingTextAndSpend() {
+        XCTAssertEqual(settingText(["a", "b"]), #"["a","b"]"#)
+        XCTAssertEqual(settingText("x"), #""x""#)
+        XCTAssertEqual(settingText(true), "true")
+        XCTAssertEqual(spendText(""), "unavailable")
+        XCTAssertEqual(spendText("$1.00"), "$1.00")
+    }
+}

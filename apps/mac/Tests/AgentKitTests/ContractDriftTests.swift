@@ -1,0 +1,209 @@
+import Foundation
+import XCTest
+@testable import AgentKit
+
+/// Keeps the Mac app and api/openapi.json honest. No daemon needed.
+///
+/// Run alone (for CI):  swift test --package-path apps/mac --filter ContractDriftTests
+final class ContractDriftTests: XCTestCase {
+    // MARK: Spec loading
+
+    private var spec: JSON = [:]
+
+    override func setUpWithError() throws {
+        let url = DaemonFixture.repoRoot().appendingPathComponent("api/openapi.json")
+        let data = try Data(contentsOf: url)
+        spec = try XCTUnwrap(try JSONSerialization.jsonObject(with: data) as? JSON)
+    }
+
+    private var paths: JSON { spec.obj("paths") }
+    private var schemas: JSON { spec.obj("components").obj("schemas") }
+
+    private func operation(_ method: String, _ path: String) -> JSON? {
+        paths.obj(path)[method.lowercased()] as? JSON
+    }
+
+    /// The spec path template (with the method) a concrete app path matches, preferring literal segments
+    /// over {holes} so /v1/sessions/preflight is not mistaken for /v1/sessions/{id}.
+    private func specPath(for appPath: String, method: String) -> String? {
+        let candidates = paths.keys.filter { specMatches($0, appPath) && operation(method, $0) != nil }
+        return candidates.min { $0.filter { $0 == "{" }.count < $1.filter { $0 == "{" }.count }
+    }
+
+    // MARK: Every call the app makes
+
+    /// (method, path) pairs the Swift app issues. Path holes are written {x}.
+    /// The scan test below fails if Sources/Agentctl mentions a /v1 path that is not covered here.
+    static let calls: [(String, String)] = [
+        ("GET", "/v1/health"), ("GET", "/v1/events"), ("POST", "/v1/quit"), ("POST", "/v1/viewing"),
+        ("GET", "/v1/sessions"), ("POST", "/v1/sessions"), ("POST", "/v1/sessions/preflight"),
+        ("GET", "/v1/sessions/{id}/attach"), ("GET", "/v1/sessions/{id}/diff"),
+        ("POST", "/v1/sessions/{id}/close"), ("POST", "/v1/sessions/{id}/remove"), ("POST", "/v1/sessions/{id}/retry"),
+        ("POST", "/v1/sessions/{id}/rename"), ("POST", "/v1/sessions/{id}/model"),
+        ("POST", "/v1/sessions/{id}/ship/text"), ("POST", "/v1/sessions/{id}/ship"), ("POST", "/v1/sessions/{id}/merge"),
+        ("POST", "/v1/history/{id}/reopen"), ("POST", "/v1/history/{id}/forget"), ("GET", "/v1/history"),
+        ("GET", "/v1/budget"), ("GET", "/v1/settings"), ("POST", "/v1/settings"),
+        ("GET", "/v1/update"), ("GET", "/v1/doctor"),
+        ("GET", "/v1/repos"), ("GET", "/v1/models"),
+        ("GET", "/v1/analytics"), ("GET", "/v1/memory/status"), ("GET", "/v1/memory/review"),
+        ("POST", "/v1/memory/search"), ("POST", "/v1/memory/ingest"),
+        ("GET", "/v1/todos"), ("POST", "/v1/todos"), ("DELETE", "/v1/todos/{id}"),
+        ("GET", "/v1/schemes"), ("POST", "/v1/schemes"), ("DELETE", "/v1/schemes/{name}"),
+        ("POST", "/v1/schemes/check"), ("POST", "/v1/schemes/describe"), ("POST", "/v1/schemes/use"),
+        ("GET", "/v1/tools"), ("POST", "/v1/tools/check"), ("POST", "/v1/tools/{tool}/install"),
+        ("POST", "/v1/issues"), ("POST", "/v1/terminals"), ("GET", "/v1/terminals/{id}/attach"),
+    ]
+
+    func testEveryCallTheAppMakesExistsInTheSpec() {
+        for (method, path) in Self.calls {
+            XCTAssertNotNil(specPath(for: path, method: method), "\(method) \(path) is not in api/openapi.json")
+        }
+    }
+
+    /// Greps the app sources for /v1 literals so a new call cannot dodge the table above.
+    func testSourcesDoNotUseUnlistedPaths() throws {
+        let dir = DaemonFixture.repoRoot().appendingPathComponent("apps/mac/Sources")
+        let files = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil)!
+            .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
+        XCTAssertFalse(files.isEmpty)
+        let regex = try NSRegularExpression(pattern: #""(/v1/[^"?]*)"#)
+        let known = Set(Self.calls.map(\.1))
+        var seen = 0
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            for m in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+                var p = String(text[Range(m.range(at: 1), in: text)!])
+                // "\(id)" holes become {x}, and "/v1/todos/" + x style suffixes are trimmed.
+                p = p.replacingOccurrences(of: #"\\\([^)]*\)"#, with: "{x}", options: .regularExpression)
+                if p.hasSuffix("/") { p.removeLast() }
+                seen += 1
+                let covered = known.contains { specMatches($0, p) }
+                XCTAssertTrue(covered, "\(file.lastPathComponent) uses \(p), which is not in ContractDriftTests.calls")
+            }
+        }
+        XCTAssertGreaterThan(seen, 20)
+    }
+
+    private func specMatches(_ template: String, _ concrete: String) -> Bool {
+        let t = template.split(separator: "/").map(String.init), c = concrete.split(separator: "/").map(String.init)
+        guard t.count == c.count else { return false }
+        return zip(t, c).allSatisfy { $0.hasPrefix("{") || $1.hasPrefix("{") || $0 == $1 }
+    }
+
+    // MARK: JSON keys the app reads
+
+    /// Keys the app reads from responses; "a[].b" descends through an array. Only routes whose
+    /// 200 response has a schema are checked; the rest are untyped maps in the spec.
+    static let responseKeys: [(String, String, [String])] = [
+        ("GET", "/v1/sessions", ["sessions[].id", "sessions[].name", "sessions[].repo", "sessions[].repo_path",
+                                 "sessions[].branch", "sessions[].base_branch", "sessions[].tool", "sessions[].model",
+                                 "sessions[].status", "sessions[].activity", "sessions[].worktree", "sessions[].prompt",
+                                 "sessions[].pr_number", "sessions[].pr_url", "sessions[].pr_state",
+                                 "sessions[].git.summary", "sessions[].git.tone", "sessions[].exited",
+                                 "sessions[].exit_code", "sessions[].actions", "sessions[].started_at"]),
+        ("POST", "/v1/sessions", ["id", "name", "tool"]),
+        ("POST", "/v1/sessions/preflight", ["conflicts", "budget_warning"]),
+        ("GET", "/v1/settings", ["keymap", "schemes", "active_scheme", "notify", "memory_enabled", "monthly_budget",
+                                 "monthly_token_budget", "claude_path", "grok_path", "claude_args", "grok_args",
+                                 "claude_fallback", "grok_fallback", "worktree_copy", "issue_repo", "tools",
+                                 "active_repo", "repos_dir", "model", "tool", "timesheet_idle_min"]),
+        ("POST", "/v1/settings", ["keymap", "monthly_budget"]),
+        ("GET", "/v1/budget", ["tools[].tool", "tools[].spend", "tools[].level", "tools[].spend_budget",
+                               "tools[].token_budget", "tools[].total_tokens", "total.spend", "total.total_tokens",
+                               "total.level"]),
+        ("GET", "/v1/models", ["models[].id", "models[].name", "models[].tool"]),
+        ("GET", "/v1/repos", ["repos[].name"]),
+        ("GET", "/v1/analytics", ["from", "to", "hours_csv", "overview.typed_sec", "overview.viewed_sec",
+                                  "overview.agent_sec", "overview.meeting_sec",
+                                  "time[].day", "time[].typed_sec", "time[].viewed_sec", "time[].agent_sec", "time[].meeting_sec",
+                                  "repos[].repo", "repos[].typed_sec", "repos[].agent_sec", "repos[].meeting_sec",
+                                  "agents[].tool", "agents[].agent_sec", "agents[].total_tokens", "agents[].spend",
+                                  "sessions[].session_id", "sessions[].repo", "sessions[].tool", "sessions[].agent_sec",
+                                  "spend.tools[].tool", "spend.tools[].spend", "spend.tools[].spend_budget",
+                                  "spend.tools[].token_budget", "spend.note",
+                                  // Newer fields the Analytics sheet renders when present.
+                                  "overview.history_sec", "history", "idle_min",
+                                  "branches[].repo", "branches[].branch", "branches[].typed_sec", "branches[].viewed_sec", "branches[].agent_sec",
+                                  "pull_requests[].repo", "pull_requests[].number", "pull_requests[].branch", "pull_requests[].agent_sec",
+                                  "hours[].hour", "hours[].typed_sec", "hours[].viewed_sec", "hours[].agent_sec",
+                                  "weekdays[].weekday", "weekdays[].name", "weekdays[].agent_sec"]),
+        ("POST", "/v1/schemes/check", ["ratio", "pass"]),
+        ("POST", "/v1/issues", ["url"]),
+        ("POST", "/v1/memory/search", ["hits[].name", "hits[].label", "hits[].score", "hits[].summary"]),
+    ]
+
+    /// Keys the app sends in requests, for routes whose body has a schema.
+    static let requestKeys: [(String, String, [String])] = [
+        ("POST", "/v1/sessions", ["repo", "model", "tool", "name", "prompt", "new_branch", "no_repo", "confirm_budget"]),
+        ("POST", "/v1/sessions/preflight", ["repo", "model", "tool", "name", "prompt", "new_branch", "no_repo", "confirm_budget"]),
+        ("POST", "/v1/settings", ["key", "value"]),
+        ("POST", "/v1/issues", ["kind", "title", "body", "images"]),
+        ("POST", "/v1/memory/search", ["query"]),
+        ("POST", "/v1/tools/{tool}/set", ["field", "value"]),
+    ]
+
+    func testResponseKeysTheAppReadsExist() {
+        var checked = 0
+        for (method, path, keys) in Self.responseKeys {
+            guard let tpl = specPath(for: path, method: method), let op = operation(method, tpl) else { XCTFail("\(method) \(path) missing"); continue }
+            guard let schema = op.obj("responses").obj("200").obj("content").obj("application/json")["schema"] as? JSON else {
+                continue // untyped in the spec
+            }
+            for key in keys {
+                checked += 1
+                XCTAssertTrue(has(schema, key.replacingOccurrences(of: "[]", with: ".[]").split(separator: ".").map(String.init)),
+                              "\(method) \(path): the app reads \"\(key)\" but the response schema has no such field")
+            }
+        }
+        XCTAssertGreaterThan(checked, 40, "the table should exercise real schemas")
+    }
+
+    func testRequestKeysTheAppSendsExist() {
+        var checked = 0
+        for (method, path, keys) in Self.requestKeys {
+            guard let tpl = specPath(for: path, method: method), let op = operation(method, tpl) else { XCTFail("\(method) \(path) missing"); continue }
+            guard let schema = op.obj("requestBody").obj("content").obj("application/json")["schema"] as? JSON else { continue }
+            for key in keys {
+                checked += 1
+                XCTAssertTrue(has(schema, [key]), "\(method) \(path): the app sends \"\(key)\" but the request schema has no such field")
+            }
+        }
+        XCTAssertGreaterThan(checked, 10)
+    }
+
+    /// Does the schema describe this path of keys? "[]" steps into array items.
+    private func has(_ schema: JSON, _ path: [String]) -> Bool {
+        let s = resolve(schema)
+        guard let first = path.first else { return true }
+        let rest = Array(path.dropFirst())
+        if first == "[]" {
+            guard let items = s["items"] as? JSON else { return false }
+            return has(items, rest)
+        }
+        // oneOf/anyOf: any branch will do.
+        for key in ["anyOf", "oneOf", "allOf"] {
+            if let options = s[key] as? [JSON], options.contains(where: { has($0, path) }) { return true }
+        }
+        guard let child = s.obj("properties")[first] as? JSON else {
+            // A free-form object accepts any key.
+            return s["additionalProperties"] as? JSON != nil && rest.isEmpty && s.obj("properties").isEmpty
+        }
+        return has(child, rest)
+    }
+
+    private func resolve(_ schema: JSON) -> JSON {
+        var s = schema
+        var hops = 0
+        while let ref = s["$ref"] as? String, hops < 10 {
+            let name = String(ref.split(separator: "/").last ?? "")
+            s = schemas.obj(name)
+            hops += 1
+        }
+        return s
+    }
+
+    func testSpecHasNoStaleToolsContract() {
+        // The Tools pane relies on the install route; fail loudly if the spec was regenerated without it.
+        XCTAssertNotNil(operation("POST", "/v1/tools/{tool}/install"), "regenerate api/openapi.json")
+    }
+}

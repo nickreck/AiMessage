@@ -1,0 +1,68 @@
+package daemon
+
+import (
+	"net/http"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/nickreck/agentctl/internal/client"
+	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/agentctl/internal/sessions"
+)
+
+func TestDaemonSession(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("AGENTCTL_HOME", home)
+	bin := filepath.Join(home, "bin")
+	if err := os.MkdirAll(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	script := []byte("#!/bin/sh\ncase \"$1\" in\n--version) echo claude 1.0;;\n--help) echo \"--model 'opus'\";;\nauth) echo '{\"loggedIn\":true}';;\n*) echo ready; sleep 30;;\nesac\n")
+	if err := os.WriteFile(filepath.Join(bin, "claude"), script, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("AGENTCTL_EMBEDDER", "hash")
+	errc := make(chan error, 1)
+	go func() { errc <- Run() }()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) && !client.Healthy() {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !client.Healthy() {
+		t.Fatal("daemon did not become healthy")
+	}
+	var row sessions.Row
+	err := client.Do(http.MethodPost, "/v1/sessions", sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Prompt: "say hi", Name: "hi"}, &row)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if row.ID == "" || row.Status == "" {
+		t.Fatalf("%+v", row)
+	}
+	var month struct {
+		Tools []struct {
+			Spend string `json:"spend"`
+		} `json:"tools"`
+		Note string `json:"note"`
+	}
+	if err := client.Do(http.MethodGet, "/v1/budget", nil, &month); err != nil {
+		t.Fatal(err)
+	}
+	if month.Note == "" {
+		t.Fatal("budget report should explain unavailable spend")
+	}
+	if err := client.Do(http.MethodPost, "/v1/quit", map[string]any{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-time.After(3 * time.Second):
+		t.Fatal("daemon did not exit")
+	case <-errc:
+	}
+	if _, err := os.Stat(paths.Socket()); err == nil {
+		// socket may linger until unlink; the process should have stopped
+	}
+}

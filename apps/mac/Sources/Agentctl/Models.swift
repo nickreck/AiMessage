@@ -1,0 +1,185 @@
+import AgentKit
+import AppKit
+import SwiftUI
+
+/// One row from GET /v1/sessions or /v1/history.
+struct Session: Identifiable, Hashable {
+    let id: String
+    let name: String
+    let repo: String
+    let repoPath: String
+    let branch: String
+    let baseBranch: String
+    let tool: String
+    let model: String
+    let status: String
+    let activity: String
+    let worktree: String
+    let prompt: String
+    let prNumber: Int64
+    let prURL: String
+    let prState: String
+    let gitSummary: String
+    let gitTone: String
+    let exited: Bool
+    let exitCode: Int64?
+    let actions: [String]
+    let startedAt: String
+
+    init?(_ row: JSON) {
+        let id = row.str("id")
+        guard !id.isEmpty else { return nil }
+        self.id = id
+        name = row.str("name").isEmpty ? "session" : row.str("name")
+        repo = row.str("repo")
+        repoPath = row.str("repo_path")
+        branch = row.str("branch")
+        baseBranch = row.str("base_branch")
+        tool = row.str("tool")
+        model = row.str("model")
+        status = row.str("status")
+        activity = row.str("activity")
+        worktree = row.str("worktree")
+        prompt = row.str("prompt")
+        prNumber = row.int("pr_number") ?? 0
+        prURL = row.str("pr_url")
+        prState = row.str("pr_state")
+        let git = row.obj("git")
+        gitSummary = git.str("summary")
+        gitTone = git.str("tone")
+        exited = row.bool("exited")
+        exitCode = row.int("exit_code")
+        actions = row.strings("actions")
+        startedAt = row.str("started_at")
+    }
+
+    var workdir: String { worktree.isEmpty ? repoPath : worktree }
+    var needsAttention: Bool { status == "waiting" || status == "approval" }
+
+    var subtitle: String {
+        [repo, branch, model].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    var searchText: String {
+        [name, repo, branch, tool, model, status, prompt].joined(separator: " ").lowercased()
+    }
+
+    func can(_ action: String) -> Bool { actions.isEmpty || actions.contains(action) }
+}
+
+enum StatusStyle {
+    static func glyph(_ status: String) -> String {
+        switch status {
+        case "working": return "circle.fill"
+        case "waiting": return "circle"
+        case "approval": return "exclamationmark.circle.fill"
+        case "finished": return "checkmark.circle.fill"
+        case "stopped": return "stop.circle"
+        default: return "circle.dotted"
+        }
+    }
+
+    static func color(_ status: String) -> Color {
+        switch status {
+        case "working": return .blue
+        case "waiting": return .orange
+        case "approval": return .red
+        case "finished": return .green
+        default: return .secondary
+        }
+    }
+
+    static func tone(_ tone: String) -> Color {
+        switch tone {
+        case "accent": return .accentColor
+        case "warning": return .orange
+        case "danger": return .red
+        default: return .secondary
+        }
+    }
+}
+
+/// What the terminal pane is showing.
+enum OpenTarget: Hashable {
+    case session(String)
+    case helper(id: String, title: String)
+
+    var key: String {
+        switch self {
+        case .session(let id): return "s:" + id
+        case .helper(let id, _): return "t:" + id
+        }
+    }
+
+    var attachPath: String {
+        switch self {
+        case .session(let id): return "/v1/sessions/\(id)/attach"
+        case .helper(let id, _): return "/v1/terminals/\(id)/attach"
+        }
+    }
+
+    var sessionID: String? {
+        if case .session(let id) = self { return id }
+        return nil
+    }
+}
+
+enum SheetKind: Identifiable, Hashable {
+    case newSession(background: Bool, compare: Bool)
+    case ship(String)
+    case changeModel(String)
+    case rename(String)
+    case diff(String)
+    case analytics
+    case memory
+    case todos
+    case palette
+    case history
+    case doctor
+    case help
+    case issue
+    case update
+    case onboarding
+
+    var id: String {
+        switch self {
+        case .newSession(let bg, let cmp): return "new-\(bg)-\(cmp)"
+        case .ship(let id): return "ship-" + id
+        case .changeModel(let id): return "model-" + id
+        case .rename(let id): return "rename-" + id
+        case .diff(let id): return "diff-" + id
+        default: return String(describing: self)
+        }
+    }
+}
+
+/// Text formatting shared across views.
+enum Fmt {
+    static func tokens(_ n: Int64) -> String {
+        let d = Double(n)
+        if d >= 1_000_000 { return String(format: "%.1fM", d / 1_000_000) }
+        if d >= 1_000 { return String(format: "%.1fk", d / 1_000) }
+        return "\(n)"
+    }
+
+    static func duration(_ seconds: Int64) -> String {
+        let h = seconds / 3600, m = (seconds % 3600) / 60
+        return h > 0 ? "\(h)h \(m)m" : "\(m)m"
+    }
+
+    static func dollars(_ value: Double) -> String { String(format: "$%.2f", value) }
+}
+
+extension NSColor {
+    /// Parses #RRGGBB or #RRGGBBAA; nil when invalid or fully transparent (the "follow the system" marker).
+    convenience init?(hex: String) {
+        var s = hex.trimmingCharacters(in: .whitespaces)
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6 || s.count == 8, let v = UInt64(s, radix: 16) else { return nil }
+        let a: CGFloat = s.count == 8 ? CGFloat(v & 0xff) / 255 : 1
+        let rgb = s.count == 8 ? v >> 8 : v
+        if a == 0 { return nil }
+        self.init(srgbRed: CGFloat((rgb >> 16) & 0xff) / 255, green: CGFloat((rgb >> 8) & 0xff) / 255,
+                  blue: CGFloat(rgb & 0xff) / 255, alpha: a)
+    }
+}

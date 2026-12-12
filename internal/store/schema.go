@@ -1,0 +1,85 @@
+package store
+
+// migrations are applied in order. Each entry is one version.
+var migrations = []string{
+	`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+	 CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+	 CREATE TABLE sessions (
+	   id TEXT PRIMARY KEY,
+	   name TEXT NOT NULL,
+	   repo TEXT NOT NULL DEFAULT '',
+	   repo_path TEXT NOT NULL DEFAULT '',
+	   branch TEXT NOT NULL DEFAULT '',
+	   base_branch TEXT NOT NULL DEFAULT '',
+	   tool TEXT NOT NULL DEFAULT '',
+	   model TEXT NOT NULL DEFAULT '',
+	   provider_session TEXT NOT NULL DEFAULT '',
+	   worktree TEXT NOT NULL DEFAULT '',
+	   prompt TEXT NOT NULL DEFAULT '',
+	   status TEXT NOT NULL,
+	   activity TEXT NOT NULL DEFAULT '',
+	   started_at INTEGER NOT NULL,
+	   state_at INTEGER NOT NULL,
+	   exit_code INTEGER,
+	   closed INTEGER NOT NULL DEFAULT 0,
+	   pr_number INTEGER NOT NULL DEFAULT 0,
+	   pr_url TEXT NOT NULL DEFAULT '',
+	   pr_state TEXT NOT NULL DEFAULT '',
+	   pr_base TEXT NOT NULL DEFAULT '',
+	   pr_head TEXT NOT NULL DEFAULT '',
+	   fallback_model TEXT NOT NULL DEFAULT '',
+	   hook_state TEXT NOT NULL DEFAULT '',
+	   status_source TEXT NOT NULL DEFAULT ''
+	 );
+	 CREATE TABLE activity (
+	   bucket INTEGER NOT NULL,
+	   session_id TEXT NOT NULL DEFAULT '',
+	   repo TEXT NOT NULL DEFAULT '',
+	   tool TEXT NOT NULL DEFAULT '',
+	   typed_sec INTEGER NOT NULL DEFAULT 0,
+	   viewed_sec INTEGER NOT NULL DEFAULT 0,
+	   agent_sec INTEGER NOT NULL DEFAULT 0,
+	   PRIMARY KEY (bucket, session_id)
+	 );
+	 CREATE TABLE meetings (
+	   id TEXT PRIMARY KEY,
+	   title TEXT NOT NULL DEFAULT '',
+	   start_at INTEGER NOT NULL,
+	   end_at INTEGER NOT NULL,
+	   repo TEXT NOT NULL DEFAULT ''
+	 );
+	 CREATE TABLE shell_history (
+	   id INTEGER PRIMARY KEY,
+	   line TEXT NOT NULL,
+	   at INTEGER NOT NULL
+	 );
+	 CREATE TABLE todos (
+	   id TEXT PRIMARY KEY,
+	   repo TEXT NOT NULL DEFAULT '',
+	   title TEXT NOT NULL,
+	   notes TEXT NOT NULL DEFAULT '',
+	   done INTEGER NOT NULL DEFAULT 0,
+	   created_at INTEGER NOT NULL
+	 );
+	 CREATE TABLE prompts (
+	   id TEXT PRIMARY KEY,
+	   title TEXT NOT NULL DEFAULT '',
+	   body TEXT NOT NULL,
+	   created_at INTEGER NOT NULL
+	 );
+	 CREATE TABLE usage_events (
+	   id INTEGER PRIMARY KEY,
+	   session_id TEXT NOT NULL DEFAULT '',
+	   tool TEXT NOT NULL DEFAULT '',
+	   model TEXT NOT NULL DEFAULT '',
+	   input_tokens INTEGER,
+	   output_tokens INTEGER,
+	   cached_tokens INTEGER,
+	   cost_micros INTEGER,
+	   classification TEXT NOT NULL,
+	   pricing_version TEXT NOT NULL DEFAULT '',
+	   source TEXT NOT NULL DEFAULT '',
+	   dedupe_key TEXT NOT NULL UNIQUE,
+	   at INTEGER NOT NULL
+	 );`,
+}

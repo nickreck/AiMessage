@@ -1,0 +1,160 @@
+package hooks
+
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/nickreck/agentctl/internal/ipc"
+	"github.com/nickreck/agentctl/internal/paths"
+)
+
+type fakeDaemon struct {
+	mu    sync.Mutex
+	calls []string
+	block bool
+}
+
+func (f *fakeDaemon) seen() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.calls...)
+}
+
+// startDaemon serves the hook and state routes on a fresh AGENTCTL_HOME.
+func startDaemon(t *testing.T, block bool) *fakeDaemon {
+	t.Helper()
+	home, err := os.MkdirTemp("", "h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(home) })
+	t.Setenv("AGENTCTL_HOME", home)
+	t.Setenv("AGENTCTL_CAPTURE", "")
+	t.Setenv("AGENTCTL_SESSION", "")
+	if err := paths.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeDaemon{block: block}
+	ln, err := ipc.Listen(paths.Socket())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v1/sessions/{id}/state", func(w http.ResponseWriter, r *http.Request) {
+		var b map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&b)
+		f.mu.Lock()
+		f.calls = append(f.calls, "state:"+r.PathValue("id")+":"+b["state"])
+		f.mu.Unlock()
+		_, _ = io.WriteString(w, "{}")
+	})
+	mux.HandleFunc("POST /v1/hooks/{event}", func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		f.calls = append(f.calls, "hook:"+r.PathValue("event"))
+		f.mu.Unlock()
+		_ = json.NewEncoder(w).Encode(map[string]any{"text": "ctx", "block": f.block && r.PathValue("event") == "stop"})
+	})
+	srv := &http.Server{Handler: mux}
+	go srv.Serve(ln)
+	t.Cleanup(func() { srv.Close() })
+	return f
+}
+
+func run(t *testing.T, event, stdin string) string {
+	t.Helper()
+	old := os.Stdout
+	r, w, _ := os.Pipe()
+	os.Stdout = w
+	err := Run([]string{event}, strings.NewReader(stdin))
+	w.Close()
+	os.Stdout = old
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := io.ReadAll(r)
+	return string(out)
+}
+
+func TestPromptMarksWorkingAndFetchesContext(t *testing.T) {
+	f := startDaemon(t, false)
+	t.Setenv("AGENTCTL_SESSION", "s1")
+	out := run(t, "prompt", `{"prompt":"fix the bug please","session_id":"c1"}`)
+	if !strings.Contains(out, "ctx") {
+		t.Fatalf("no context printed: %q", out)
+	}
+	got := strings.Join(f.seen(), ",")
+	if got != "state:s1:working,hook:prompt" {
+		t.Fatalf("calls: %s", got)
+	}
+}
+
+func TestStopWaitsUnlessBlocked(t *testing.T) {
+	f := startDaemon(t, false)
+	t.Setenv("AGENTCTL_SESSION", "s1")
+	run(t, "stop", `{}`)
+	if got := strings.Join(f.seen(), ","); got != "hook:stop,state:s1:waiting" {
+		t.Fatalf("calls: %s", got)
+	}
+}
+
+func TestBlockedStopStaysWorking(t *testing.T) {
+	f := startDaemon(t, true)
+	t.Setenv("AGENTCTL_SESSION", "s2")
+	out := run(t, "stop", `{}`)
+	if !strings.Contains(out, `"decision":"block"`) {
+		t.Fatalf("expected block: %q", out)
+	}
+	if got := strings.Join(f.seen(), ","); got != "hook:stop" {
+		t.Fatalf("blocked stop must not mark waiting: %s", got)
+	}
+}
+
+func TestMemoryEventsRunWithoutSessionStateEventsDoNot(t *testing.T) {
+	f := startDaemon(t, false)
+	run(t, "context", `{"session_id":"c1","cwd":"/tmp/x"}`)
+	run(t, "working", `{"session_id":"c1"}`)
+	if got := strings.Join(f.seen(), ","); got != "hook:context" {
+		t.Fatalf("calls: %s", got)
+	}
+}
+
+func TestCaptureEnvSkipsEverything(t *testing.T) {
+	f := startDaemon(t, false)
+	t.Setenv("AGENTCTL_CAPTURE", "1")
+	t.Setenv("AGENTCTL_SESSION", "s1")
+	run(t, "stop", `{}`)
+	if len(f.seen()) != 0 {
+		t.Fatalf("calls: %v", f.seen())
+	}
+}
+
+func TestDedupeIsShortWindow(t *testing.T) {
+	startDaemon(t, false)
+	if recently("k", "prompt") {
+		t.Fatal("first call deduped")
+	}
+	if !recently("k", "prompt") {
+		t.Fatal("immediate duplicate not deduped")
+	}
+	time.Sleep(dedupeWindow + 50*time.Millisecond)
+	if recently("k", "prompt") {
+		t.Fatal("later prompt swallowed")
+	}
+}
+
+func TestFallsBackToDatabaseWithoutDaemon(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("AGENTCTL_HOME", home)
+	t.Setenv("AGENTCTL_CAPTURE", "")
+	t.Setenv("AGENTCTL_SESSION", "")
+	out := run(t, "stop", `{"session_id":"plain"}`)
+	if !strings.Contains(out, `"decision":"block"`) {
+		t.Fatalf("direct stop reminder missing: %q", out)
+	}
+}

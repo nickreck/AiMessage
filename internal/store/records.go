@@ -1,0 +1,351 @@
+package store
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"fmt"
+	"strings"
+	"time"
+)
+
+// Usage is one deduplicated usage observation.
+// Nil token or cost pointers mean the figure was not reported.
+type Usage struct {
+	SessionID      string
+	Tool           string
+	Model          string
+	InputTokens    *int64
+	OutputTokens   *int64
+	CachedTokens   *int64
+	CostMicros     *int64
+	Classification string
+	PricingVersion string
+	Source         string
+	DedupeKey      string
+	At             time.Time
+}
+
+// Activity is one minute bucket of time spent.
+type Activity struct {
+	Bucket    int64
+	SessionID string
+	Repo      string
+	Tool      string
+	TypedSec  int
+	ViewedSec int
+	AgentSec  int
+}
+
+// Meeting is a calendar block imported for the timesheet.
+type Meeting struct {
+	ID    string    `json:"id"`
+	Title string    `json:"title"`
+	Start time.Time `json:"start"`
+	End   time.Time `json:"end"`
+	Repo  string    `json:"repo,omitempty"`
+	// Kind is "meeting" (the default) or "ooo" for out of office.
+	Kind string `json:"kind,omitempty"`
+	// Category is the timesheet category the time is reported under.
+	Category string `json:"category,omitempty"`
+}
+
+// StableID is the identifier an imported meeting gets when its source gave
+// none: a hash of start, end and title, so importing the same meeting again
+// replaces it instead of adding a duplicate.
+func (m Meeting) StableID() string {
+	h := sha256.Sum256([]byte(fmt.Sprintf("%d\x00%d\x00%s", m.Start.Unix(), m.End.Unix(), strings.ToLower(strings.TrimSpace(m.Title)))))
+	return "mtg-" + hex.EncodeToString(h[:8])
+}
+
+// Todo is a note scoped to a repository.
+type Todo struct {
+	ID        string    `json:"id"`
+	Repo      string    `json:"repo,omitempty"`
+	Title     string    `json:"title"`
+	Notes     string    `json:"notes,omitempty"`
+	Done      bool      `json:"done"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Prompt is a saved session prompt.
+type Prompt struct {
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	Body      string    `json:"body"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// AddUsage inserts a usage event. Duplicate dedupe keys are ignored.
+func (s *Store) AddUsage(u Usage) error {
+	if u.At.IsZero() {
+		u.At = time.Now()
+	}
+	_, err := s.DB.Exec(`INSERT OR IGNORE INTO usage_events(
+		session_id, tool, model, input_tokens, output_tokens, cached_tokens, cost_micros,
+		classification, pricing_version, source, dedupe_key, at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+		u.SessionID, u.Tool, u.Model, nullInt(u.InputTokens), nullInt(u.OutputTokens), nullInt(u.CachedTokens),
+		nullInt(u.CostMicros), u.Classification, u.PricingVersion, u.Source, u.DedupeKey, u.At.Unix())
+	return err
+}
+
+func nullInt(p *int64) any {
+	if p == nil {
+		return nil
+	}
+	return *p
+}
+
+// ListUsage returns usage events since a time, optionally for one session.
+func (s *Store) ListUsage(sessionID string, since time.Time) ([]Usage, error) {
+	q := `SELECT session_id, tool, model, input_tokens, output_tokens, cached_tokens, cost_micros,
+		classification, pricing_version, source, dedupe_key, at FROM usage_events WHERE at >= ?`
+	args := []any{since.Unix()}
+	if sessionID != "" {
+		q += ` AND session_id = ?`
+		args = append(args, sessionID)
+	}
+	q += ` ORDER BY at`
+	rows, err := s.DB.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Usage
+	for rows.Next() {
+		var u Usage
+		var in, outT, cached, cost sql.NullInt64
+		var at int64
+		if err := rows.Scan(&u.SessionID, &u.Tool, &u.Model, &in, &outT, &cached, &cost, &u.Classification, &u.PricingVersion, &u.Source, &u.DedupeKey, &at); err != nil {
+			return nil, err
+		}
+		u.InputTokens = ptrNull(in)
+		u.OutputTokens = ptrNull(outT)
+		u.CachedTokens = ptrNull(cached)
+		u.CostMicros = ptrNull(cost)
+		u.At = time.Unix(at, 0)
+		out = append(out, u)
+	}
+	if out == nil {
+		out = []Usage{}
+	}
+	return out, rows.Err()
+}
+
+func ptrNull(n sql.NullInt64) *int64 {
+	if !n.Valid {
+		return nil
+	}
+	v := n.Int64
+	return &v
+}
+
+// AddActivity increments a minute bucket.
+func (s *Store) AddActivity(a Activity) error {
+	_, err := s.DB.Exec(`INSERT INTO activity(bucket, session_id, repo, tool, typed_sec, viewed_sec, agent_sec)
+		VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(bucket, session_id) DO UPDATE SET
+		 typed_sec = typed_sec + excluded.typed_sec,
+		 viewed_sec = viewed_sec + excluded.viewed_sec,
+		 agent_sec = agent_sec + excluded.agent_sec,
+		 repo = excluded.repo, tool = excluded.tool`,
+		a.Bucket, a.SessionID, a.Repo, a.Tool, a.TypedSec, a.ViewedSec, a.AgentSec)
+	return err
+}
+
+// ListActivity returns buckets in [from, to).
+func (s *Store) ListActivity(from, to time.Time) ([]Activity, error) {
+	rows, err := s.DB.Query(`SELECT bucket, session_id, repo, tool, typed_sec, viewed_sec, agent_sec
+		FROM activity WHERE bucket >= ? AND bucket < ? ORDER BY bucket`, from.Unix()/60, to.Unix()/60)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Activity
+	for rows.Next() {
+		var a Activity
+		if err := rows.Scan(&a.Bucket, &a.SessionID, &a.Repo, &a.Tool, &a.TypedSec, &a.ViewedSec, &a.AgentSec); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	if out == nil {
+		out = []Activity{}
+	}
+	return out, rows.Err()
+}
+
+// SaveMeeting upserts a meeting.
+func (s *Store) SaveMeeting(m Meeting) error {
+	if err := s.ensureMeetingCols(); err != nil {
+		return err
+	}
+	if m.Kind == "" {
+		m.Kind = "meeting"
+	}
+	if m.Kind != "meeting" && m.Kind != "ooo" {
+		return fmt.Errorf("meeting kind must be meeting or ooo, not %q", m.Kind)
+	}
+	_, err := s.DB.Exec(`INSERT INTO meetings(id, title, start_at, end_at, repo, kind, category) VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET title=excluded.title, start_at=excluded.start_at, end_at=excluded.end_at, repo=excluded.repo,
+		 kind=excluded.kind, category=excluded.category`,
+		m.ID, m.Title, m.Start.Unix(), m.End.Unix(), m.Repo, m.Kind, m.Category)
+	return err
+}
+
+// ListMeetings returns every imported meeting.
+func (s *Store) ListMeetings() ([]Meeting, error) {
+	if err := s.ensureMeetingCols(); err != nil {
+		return nil, err
+	}
+	rows, err := s.DB.Query(`SELECT id, title, start_at, end_at, repo, kind, category FROM meetings ORDER BY start_at`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Meeting
+	for rows.Next() {
+		var m Meeting
+		var a, b int64
+		if err := rows.Scan(&m.ID, &m.Title, &a, &b, &m.Repo, &m.Kind, &m.Category); err != nil {
+			return nil, err
+		}
+		m.Start = time.Unix(a, 0)
+		m.End = time.Unix(b, 0)
+		out = append(out, m)
+	}
+	if out == nil {
+		out = []Meeting{}
+	}
+	return out, rows.Err()
+}
+
+// ClearMeetings deletes every meeting.
+func (s *Store) ClearMeetings() error {
+	_, err := s.DB.Exec(`DELETE FROM meetings`)
+	return err
+}
+
+// SaveTodo upserts a todo.
+func (s *Store) SaveTodo(td Todo) error {
+	done := 0
+	if td.Done {
+		done = 1
+	}
+	_, err := s.DB.Exec(`INSERT INTO todos(id, repo, title, notes, done, created_at) VALUES(?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET repo=excluded.repo, title=excluded.title, notes=excluded.notes, done=excluded.done`,
+		td.ID, td.Repo, td.Title, td.Notes, done, td.CreatedAt.Unix())
+	return err
+}
+
+// ListTodos returns todos. An empty repo returns every todo.
+func (s *Store) ListTodos(repo string) ([]Todo, error) {
+	q := `SELECT id, repo, title, notes, done, created_at FROM todos`
+	var args []any
+	if repo != "" {
+		q += ` WHERE repo = ?`
+		args = append(args, repo)
+	}
+	q += ` ORDER BY created_at`
+	rows, err := s.DB.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Todo
+	for rows.Next() {
+		var td Todo
+		var done int
+		var at int64
+		if err := rows.Scan(&td.ID, &td.Repo, &td.Title, &td.Notes, &done, &at); err != nil {
+			return nil, err
+		}
+		td.Done = done != 0
+		td.CreatedAt = time.Unix(at, 0)
+		out = append(out, td)
+	}
+	if out == nil {
+		out = []Todo{}
+	}
+	return out, rows.Err()
+}
+
+// DeleteTodo removes a todo.
+func (s *Store) DeleteTodo(id string) error {
+	_, err := s.DB.Exec(`DELETE FROM todos WHERE id = ?`, id)
+	return err
+}
+
+// SavePrompt inserts or updates a prompt.
+func (s *Store) SavePrompt(p Prompt) error {
+	_, err := s.DB.Exec(`INSERT INTO prompts(id, title, body, created_at) VALUES(?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET title=excluded.title, body=excluded.body`,
+		p.ID, p.Title, p.Body, p.CreatedAt.Unix())
+	return err
+}
+
+// ListPrompts returns saved prompts, newest first.
+func (s *Store) ListPrompts() ([]Prompt, error) {
+	rows, err := s.DB.Query(`SELECT id, title, body, created_at FROM prompts ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Prompt
+	for rows.Next() {
+		var p Prompt
+		var at int64
+		if err := rows.Scan(&p.ID, &p.Title, &p.Body, &at); err != nil {
+			return nil, err
+		}
+		p.CreatedAt = time.Unix(at, 0)
+		out = append(out, p)
+	}
+	if out == nil {
+		out = []Prompt{}
+	}
+	return out, rows.Err()
+}
+
+// DeletePrompt removes a saved prompt.
+func (s *Store) DeletePrompt(id string) error {
+	_, err := s.DB.Exec(`DELETE FROM prompts WHERE id = ?`, id)
+	return err
+}
+
+// AddHistory appends a shell history line and keeps the latest 500.
+func (s *Store) AddHistory(line string) error {
+	if _, err := s.DB.Exec(`INSERT INTO shell_history(line, at) VALUES(?, ?)`, line, time.Now().Unix()); err != nil {
+		return err
+	}
+	_, err := s.DB.Exec(`DELETE FROM shell_history WHERE id NOT IN (SELECT id FROM shell_history ORDER BY id DESC LIMIT 500)`)
+	return err
+}
+
+// History returns recent shell lines, oldest first.
+func (s *Store) History(limit int) ([]string, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := s.DB.Query(`SELECT line FROM shell_history ORDER BY id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var rev []string
+	for rows.Next() {
+		var line string
+		if err := rows.Scan(&line); err != nil {
+			return nil, err
+		}
+		rev = append(rev, line)
+	}
+	for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
+		rev[i], rev[j] = rev[j], rev[i]
+	}
+	if rev == nil {
+		rev = []string{}
+	}
+	return rev, rows.Err()
+}

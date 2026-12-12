@@ -1,0 +1,612 @@
+// Package cli is the agentctl command line.
+package cli
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"text/tabwriter"
+	"time"
+
+	"github.com/nickreck/agentctl/internal/agents"
+	"github.com/nickreck/agentctl/internal/client"
+	"github.com/nickreck/agentctl/internal/config"
+	"github.com/nickreck/agentctl/internal/daemon"
+	"github.com/nickreck/agentctl/internal/events"
+	"github.com/nickreck/agentctl/internal/gitx"
+	"github.com/nickreck/agentctl/internal/hooks"
+	"github.com/nickreck/agentctl/internal/ipc"
+	"github.com/nickreck/agentctl/internal/memory"
+	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/agentctl/internal/sessions"
+	"github.com/nickreck/agentctl/internal/setup"
+	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/agentctl/internal/update"
+	"github.com/nickreck/agentctl/internal/version"
+
+	"golang.org/x/term"
+)
+
+// Run executes one invocation.
+func Run(args []string) int {
+	if len(args) == 0 {
+		return openApp()
+	}
+	switch args[0] {
+	case "version", "--version", "-V":
+		fmt.Println("agentctl " + version.Version)
+		return 0
+	case "help", "--help", "-h":
+		fmt.Println(helpText)
+		return 0
+	case "daemon":
+		if err := daemon.Run(); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return 1
+		}
+		return 0
+	case "mcp":
+		return mcp()
+	case "hook":
+		return hook(args[1:])
+	case "api-schema":
+		os.Stdout.Write(daemon.OpenAPI())
+		fmt.Println()
+		return 0
+	case "setup":
+		return setupCmd(args[1:])
+	case "doctor":
+		return withDaemon(func() error {
+			var body struct {
+				Report string `json:"report"`
+			}
+			if err := client.Do(http.MethodGet, "/v1/doctor", nil, &body); err != nil {
+				return err
+			}
+			fmt.Print(body.Report)
+			return nil
+		})
+	case "app":
+		return openApp()
+	case "quit":
+		return withDaemon(func() error { return client.Do(http.MethodPost, "/v1/quit", map[string]any{}, nil) })
+	case "ls":
+		return ls(args[1:])
+	case "new":
+		return newSession(args[1:])
+	case "update":
+		return updateCmd(args[1:])
+	case "shell":
+		return shell()
+	default:
+		if code := dispatch(args[0], args[1:]); code != 2 || isCommand(args[0]) {
+			return code
+		}
+		return oneShot(args)
+	}
+}
+
+func isCommand(name string) bool {
+	switch name {
+	case "usage", "budget", "analytics", "timesheet", "config", "models", "model", "tool", "status",
+		"repo", "worktrees", "tools", "meetings", "memory", "issue", "feedback", "bug", "prompts",
+		"todos", "todo", "attach", "open", "kill", "close", "rm", "retry", "reopen", "rename",
+		"switch", "diff", "ship", "history":
+		return true
+	}
+	return false
+}
+
+func updateCmd(args []string) int {
+	info := update.Check()
+	if hasFlag(args, "--check") {
+		fmt.Println(info.Message)
+		return 0
+	}
+	argv := update.Argv()
+	fmt.Println(strings.Join(argv, " "))
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdout, cmd.Stderr, cmd.Stdin = os.Stdout, os.Stderr, os.Stdin
+	if err := cmd.Run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	exe := "agentctl"
+	if p, err := exec.LookPath("agentctl"); err == nil {
+		exe = p
+	} else if p, err := os.Executable(); err == nil {
+		exe = p
+	}
+	if err := memory.Wire(exe); err != nil {
+		fmt.Fprintln(os.Stderr, "memory wire:", err)
+	}
+	if client.Healthy() {
+		_ = client.Do(http.MethodPost, "/v1/quit", map[string]any{}, nil)
+		fmt.Println("Restarted the daemon. Reopen the app to load the new version.")
+	}
+	return 0
+}
+
+func withDaemon(fn func() error) int {
+	if err := ensureDaemon(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if err := fn(); err != nil {
+		fmt.Fprintln(os.Stderr, client.FormatError(err))
+		return 1
+	}
+	return 0
+}
+
+func ensureDaemon() error {
+	if err := ipc.CheckPath(paths.Socket()); err != nil {
+		return err
+	}
+	if client.Healthy() {
+		return nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(exe, "daemon")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	for i := 0; i < 50; i++ {
+		if client.Healthy() {
+			return nil
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	return fmt.Errorf("daemon did not start")
+}
+
+func openApp() int {
+	candidates := []string{"/Applications/Agentctl.app"}
+	if exe, err := os.Executable(); err == nil {
+		if app := bundleContaining(exe); app != "" {
+			candidates = append([]string{app}, candidates...)
+		}
+	}
+	for _, app := range candidates {
+		if st, err := os.Stat(app); err == nil && st.IsDir() {
+			cmd := exec.Command("open", app)
+			cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+			if err := cmd.Run(); err == nil {
+				return 0
+			}
+		}
+	}
+	fmt.Fprintln(os.Stderr, "Agentctl.app is not installed. Use agentctl setup, or brew install --cask nickreck/agentctl/agentctl.")
+	return 1
+}
+
+func bundleContaining(exe string) string {
+	lower := strings.ToLower(exe)
+	for _, suffix := range []string{"/contents/macos/agentctl-cli", "/contents/macos/agentctl"} {
+		if strings.HasSuffix(lower, suffix) {
+			// The prefix already ends in the bundle's ".app" directory.
+			return exe[:len(exe)-len(suffix)]
+		}
+	}
+	return ""
+}
+
+func ls(args []string) int {
+	watch, asJSON := hasFlag(args, "--watch") || hasFlag(args, "-w"), hasFlag(args, "--json")
+	if hasFlag(args, "--history") || hasFlag(args, "-a") {
+		return withDaemon(func() error {
+			if asJSON {
+				return printJSON("GET", "/v1/history", nil)
+			}
+			return historyCmd(nil)
+		})
+	}
+	printList := func() error {
+		var body struct {
+			Sessions []sessions.Row `json:"sessions"`
+		}
+		if err := client.Do(http.MethodGet, "/v1/sessions", nil, &body); err != nil {
+			return err
+		}
+		if asJSON {
+			return dumpJSON(body.Sessions)
+		}
+		if watch {
+			fmt.Print("\x1b[H\x1b[2J")
+		}
+		if len(body.Sessions) == 0 {
+			fmt.Println("No sessions yet. agentctl new starts one.")
+			return nil
+		}
+		w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
+		for _, row := range body.Sessions {
+			fmt.Fprintf(w, "%s %s\t%s\t%s\t%s\t%s\t%s\n", mark(row.Status), row.ID[:8], row.Name, row.Repo, row.Tool+" "+row.Model, row.Status, row.Git.Summary)
+		}
+		return w.Flush()
+	}
+	if !watch || asJSON {
+		return withDaemon(printList)
+	}
+	return withDaemon(func() error {
+		if err := printList(); err != nil {
+			return err
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		return client.Events(ctx, func(ev events.Event) {
+			if ev.Type == "session" {
+				_ = printList()
+			}
+		})
+	})
+}
+
+func mark(status string) string {
+	switch status {
+	case sessions.StatusWorking:
+		return "●"
+	case sessions.StatusWaiting, sessions.StatusApproval:
+		return "○"
+	case sessions.StatusFinished:
+		return "✓"
+	default:
+		return "·"
+	}
+}
+
+func newSession(args []string) int {
+	req := sessions.CreateRequest{NewBranch: true}
+	detach, compare := false, false
+	const line = "new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto] [-n name] [--no-repo] [--no-worktree] [--compare] [--default] [-d] [prompt]"
+	for i := 0; i < len(args); i++ {
+		flag := args[i]
+		take := func() (string, bool) {
+			if i+1 >= len(args) {
+				return "", false
+			}
+			i++
+			return args[i], true
+		}
+		var ok = true
+		switch flag {
+		case "-r", "--repo":
+			req.Repo, ok = take()
+		case "--no-repo":
+			req.NoRepo = true
+		case "-b", "--branch":
+			req.Branch, ok = take()
+			req.NewBranch = false
+		case "--new-branch":
+			req.Branch, ok = take()
+			req.NewBranch = true
+		case "--base":
+			req.Base, ok = take()
+		case "--no-worktree":
+			req.NoWorktree = true
+		case "-m", "--model":
+			req.Model, ok = take()
+		case "-n", "--name":
+			req.Name, ok = take()
+		case "-t", "--tool":
+			req.Tool, ok = take()
+		case "--default":
+			req.SetDefault = true
+		case "-d", "--detach":
+			detach = true
+		case "--compare":
+			compare = true
+		case "--":
+			req.Prompt = strings.TrimSpace(req.Prompt + " " + strings.Join(args[i+1:], " "))
+			i = len(args)
+		default:
+			if strings.HasPrefix(flag, "-") {
+				return exitFor(usageErr(line))
+			}
+			req.Prompt = strings.TrimSpace(req.Prompt + " " + flag)
+		}
+		if !ok {
+			return exitFor(usageErr(line))
+		}
+	}
+	if req.Repo == "" && !req.NoRepo {
+		if wd, err := os.Getwd(); err == nil {
+			if top, err := gitx.Run(wd, "rev-parse", "--show-toplevel"); err == nil {
+				req.Repo = top
+			}
+		}
+	}
+	return withDaemon(func() error {
+		if compare {
+			for _, tool := range []string{agents.Claude, agents.Grok} {
+				r := req
+				r.Tool = tool
+				if mt := agents.ModelTool(r.Model); mt != "" && mt != tool {
+					r.Model = ""
+				}
+				if r.Name != "" {
+					r.Name += " (" + tool + ")"
+				}
+				row, err := postSession(r)
+				if err != nil {
+					return fmt.Errorf("%s: %w", tool, err)
+				}
+				fmt.Printf("started %s on %s (%s)\n", row.Name, tool, row.ID[:8])
+			}
+			return nil
+		}
+		row, err := postSession(req)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("started %s (%s)\n", row.Name, row.ID[:8])
+		if detach || !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+			return nil
+		}
+		return attach("/v1/sessions/" + row.ID + "/attach")
+	})
+}
+
+// postSession creates a session, asking before going over a budget.
+func postSession(req sessions.CreateRequest) (sessions.Row, error) {
+	var row sessions.Row
+	err := client.Do(http.MethodPost, "/v1/sessions", req, &row)
+	var se *client.StatusError
+	if errors.As(err, &se) && se.Code == http.StatusConflict {
+		var body struct {
+			BudgetWarning string `json:"budget_warning"`
+		}
+		_ = json.Unmarshal([]byte(se.Body), &body)
+		if body.BudgetWarning == "" {
+			return row, err
+		}
+		fmt.Println(body.BudgetWarning)
+		if !confirm("Start anyway?") {
+			return row, fmt.Errorf("not started")
+		}
+		req.ConfirmBudget = true
+		err = client.Do(http.MethodPost, "/v1/sessions", req, &row)
+	}
+	return row, err
+}
+
+func mcp() int {
+	if err := paths.Ensure(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	forward := func(name string, args map[string]any) (any, error) {
+		if client.Healthy() {
+			var out any
+			err := client.Do(http.MethodPost, "/v1/memory/call", map[string]any{"name": name, "arguments": args}, &out)
+			return out, err
+		}
+		svc, err := memory.Open(paths.MemoryDB())
+		if err != nil {
+			return nil, err
+		}
+		defer svc.Close()
+		write := strings.HasPrefix(name, "record_") || name == "supersede" || name == "flag_incorrect" || name == "memory_ingest"
+		return svc.Call(name, args, write)
+	}
+	if err := memory.ServeMCP(forward); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func hook(args []string) int {
+	if err := hooks.Run(args, os.Stdin); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func setupCmd(args []string) int {
+	opt := setup.Options{}
+	for i := 0; i < len(args); i++ {
+		switch args[i] {
+		case "-y", "--yes":
+			opt.Yes = true
+		case "-n", "--dry-run":
+			opt.DryRun = true
+		case "--no-memory":
+			opt.NoMemory = true
+		case "--tools":
+			i++
+			if i < len(args) {
+				opt.Tools = strings.Split(args[i], ",")
+			}
+		}
+	}
+	if err := paths.Ensure(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	st, err := store.Open(paths.DB())
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer st.Close()
+	if err := setup.Run(st, opt); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	if !opt.NoMemory && !opt.DryRun {
+		exe, _ := os.Executable()
+		if err := memory.Wire(exe); err != nil {
+			fmt.Fprintln(os.Stderr, "memory wire:", err)
+			return 1
+		}
+		fmt.Println("Memory hooks and the MCP server are installed.")
+	}
+	return 0
+}
+
+func shell() int {
+	if err := ensureDaemon(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	fmt.Println("Type a prompt to ask the agent in this repo, or /help for commands.")
+	conv := newConversation()
+	in := bufio.NewReader(os.Stdin)
+	for {
+		fmt.Print("agentctl> ")
+		line, err := in.ReadString('\n')
+		if err == io.EOF {
+			fmt.Println()
+			return 0
+		}
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		_ = client.Do(http.MethodPost, "/v1/shell/history", map[string]string{"line": line}, nil)
+		fields := strings.Fields(line)
+		if !strings.HasPrefix(line, "/") {
+			_ = runShot(fields, conv)
+			continue
+		}
+		name := strings.TrimPrefix(fields[0], "/")
+		switch {
+		case name == "exit" || name == "quit":
+			return 0
+		case name == "help" || name == "?":
+			fmt.Println(shellHelp)
+		case name == "new" || name == "reset":
+			// A fresh conversation. /session starts a daemon session instead.
+			model := conv.model
+			conv = newConversation()
+			conv.model = model
+			fmt.Println("Started a new conversation.")
+		case name == "session":
+			Run(append([]string{"new"}, fields[1:]...))
+		case name == "resume":
+			// Reopen the tool's latest conversation in this repo.
+			_ = runShot(append([]string{"-c"}, fields[1:]...), conv)
+		case name == "open":
+			// Open the tool with no prompt, as a new conversation.
+			_ = runShot(append([]string{"-n"}, fields[1:]...), conv)
+		case name == "model":
+			if err := shellModel(fields[1:], conv); err != nil {
+				fmt.Fprintln(os.Stderr, client.FormatError(err))
+			}
+		case name == "repo" && len(fields) == 2 && !isRepoVerb(fields[1]):
+			if err := shellRepo(fields[1], conv); err != nil {
+				fmt.Fprintln(os.Stderr, client.FormatError(err))
+			}
+		case name == "ls" || name == "doctor" || name == "update" || isCommand(name):
+			Run(append([]string{name}, fields[1:]...))
+		default:
+			fmt.Printf("unknown command /%s\n%s\n", name, shellHelp)
+		}
+	}
+}
+
+const shellHelp = `  /repo              list repos            /repo NAME|PATH   switch to one
+  /repo add PATH [NAME]   /repo clone URL [NAME]   /repo rm NAME
+  /model [NAME]      show or set this shell's model   /model --default NAME   set the global default
+  /models [words]    list models
+  /tool claude|grok|auto   force a tool, or route by model
+  /new               start a fresh conversation
+  /resume            reopen the tool's latest conversation in this repo
+  /open              open the tool with no prompt
+  /status  /doctor   show the repo and model, or check the install
+  /session [prompt]  start a daemon session (attaches; Ctrl-\ detaches, or your "back" key)
+  /ls /attach SESSION /usage /analytics /memory /todos /prompts
+  /exit
+Prompts accept -c (continue latest conversation) and -n (new conversation).`
+
+const helpText = `agentctl runs Claude Code and Grok sessions from one Mac app.
+
+  agentctl                         open the app
+  agentctl PROMPT                  ask the agent once in this terminal
+                                   (-t tool  -m model  -r repo  -c continue latest  -n new conversation)
+  agentctl shell                   keep asking, with conversation continuity per repo
+                                   (/repo /model /models /tool /new /resume /open /status /doctor /exit)
+  agentctl setup                   sign in and wire memory (-y --tools --no-memory --dry-run)
+
+Sessions
+  agentctl new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
+                                   -t claude|grok|auto -n name --no-repo --no-worktree --compare
+                                   --default -d to stay detached)
+  agentctl ls [--watch|--history|--json]
+  agentctl attach SESSION          Ctrl-\ detaches (or the ctrl+ key bound to "back")
+  agentctl rename SESSION NAME
+  agentctl switch SESSION MODEL [tool]
+  agentctl kill|retry|close|rm|reopen SESSION
+  agentctl diff SESSION
+  agentctl ship SESSION [-m title] [--base branch] [--yes] [--merge merge|squash|rebase]
+  agentctl history [query]
+
+Setup
+  agentctl repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
+  agentctl repo use NAME           set the current repo (checked against repo ls)
+  agentctl repo use --none         clear it; "repo use" alone prints it
+  agentctl worktrees ls|prune|rm PATH [--force]
+  agentctl models [--refresh] [filter]   agentctl model ID [tool]
+  agentctl tool claude|grok|auto         agentctl tools [check|add|remove claude|grok]
+  agentctl config show|get KEY|set KEY VALUE|edit|path
+  agentctl status
+
+Insight
+  agentctl usage [--json]          monthly spend and token budgets
+  agentctl analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
+                     [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
+                     [--no-history] [--refresh] [--detail] [--csv|--json]
+  agentctl analytics import        read Claude Code, grok and git history now
+  agentctl timesheet               alias of analytics (Hours view)
+  agentctl meetings ls|import FILE|clear
+  agentctl memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
+  agentctl prompts ls|add NAME TEXT|rm ID
+  agentctl todos ls|add TEXT|done ID|undo ID|rm ID
+
+Other
+  agentctl doctor | update [--check] | quit | version
+  agentctl issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
+                                   files a GitHub issue labelled bug or enhancement;
+                                   feedback and bug are aliases
+
+Budgets are monthly spend (dollars) and monthly tokens. Unpriced usage stays unavailable.`
+
+func isRepoVerb(v string) bool {
+	switch v {
+	case "ls", "add", "clone", "rm", "use":
+		return true
+	}
+	return false
+}
+
+// shellRepo switches the shell to a repo by name or path.
+func shellRepo(ref string, conv *conversation) error {
+	var body struct {
+		Repos []config.Repo `json:"repos"`
+	}
+	if err := client.Do(http.MethodGet, "/v1/repos", nil, &body); err != nil {
+		return err
+	}
+	abs, _ := filepath.Abs(ref)
+	for _, r := range body.Repos {
+		if r.Name == ref || r.Path == ref || r.Path == abs {
+			conv.repo = r.Name
+			return repoUse([]string{r.Name})
+		}
+	}
+	return fmt.Errorf("unknown repo %q (/repo lists them, /repo add PATH adds one)", ref)
+}
