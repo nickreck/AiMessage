@@ -39,7 +39,8 @@ struct AnalyticsSheet: View {
                     Text("Month").tag("month")
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 220)
+                .labelsHidden()
+                .fixedSize()
                 Button { page += 1 } label: { Image(systemName: "chevron.left") }.help("Earlier")
                 Button { page = max(0, page - 1) } label: { Image(systemName: "chevron.right") }
                     .disabled(page == 0).help("Later")
