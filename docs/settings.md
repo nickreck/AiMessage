@@ -41,7 +41,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `active_repo` | text | empty | Current repo for one shots, `new` and to-dos. Use `repo use` |
 | `tools` | list of `claude`, `grok` | empty | Enabled agents. Use `tools add` and `tools remove`, or setup |
 | `tool` | `auto`, `claude`, `grok` | `auto` | Default agent. `auto` follows the model's name, else Claude |
-| `model` | text | empty | Default model. Empty means the agent's own default |
+| `model` | text | `opusplan` | Default model: Opus plans, Sonnet executes. Empty means the agent's own default |
 | `monthly_budget` | map tool to dollars | empty | Monthly spend limit. Keys `claude`, `grok`, `all` |
 | `monthly_token_budget` | map tool to tokens | empty | Monthly token limit. Keys `claude`, `grok`, `all` |
 | `notify` | bool | `true` | Notify when a session you are not watching needs you. The Mac app posts it; with no app connected the daemon does |

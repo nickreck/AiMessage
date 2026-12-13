@@ -68,6 +68,7 @@ func Default() Config {
 	return Config{
 		Version:             1,
 		Tool:                "auto",
+		Model:               "opusplan",
 		Tools:               []string{},
 		MonthlyBudget:       map[string]float64{},
 		MonthlyTokenBudget:  map[string]int64{},
