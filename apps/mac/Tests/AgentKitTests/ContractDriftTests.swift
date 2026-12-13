@@ -50,6 +50,7 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/todos"), ("POST", "/v1/todos"), ("DELETE", "/v1/todos/{id}"),
         ("GET", "/v1/schemes"), ("POST", "/v1/schemes"), ("DELETE", "/v1/schemes/{name}"),
         ("POST", "/v1/schemes/check"), ("POST", "/v1/schemes/describe"), ("POST", "/v1/schemes/use"),
+        ("GET", "/v1/setup"), ("POST", "/v1/setup/jobs"), ("GET", "/v1/setup/jobs/{id}"), ("POST", "/v1/setup/finish"),
         ("GET", "/v1/tools"), ("POST", "/v1/tools/check"), ("POST", "/v1/tools/{tool}/install"),
         ("POST", "/v1/issues"), ("POST", "/v1/terminals"), ("GET", "/v1/terminals/{id}/attach"),
     ]

@@ -378,47 +378,6 @@ struct UpdateSheet: View {
     }
 }
 
-// MARK: Onboarding
-
-struct OnboardingSheet: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @StateObject private var state = ToolsState()
-
-    private var ready: Bool { state.tools.contains { !$0.str("path").isEmpty && $0.bool("authenticated") } }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SheetHeader(title: "Welcome to agentctl", subtitle: "Agentctl runs Claude Code and Grok. At least one needs to be installed and signed in.")
-            if state.loading && state.tools.isEmpty { ProgressView() }
-            ForEach(state.tools.indices, id: \.self) { i in
-                ToolStatusRow(tool: state.tools[i]) { Task { await state.load(model) } }
-            }
-            ErrorLine(text: state.error)
-            if ready {
-                Label("You are ready to go.", systemImage: "checkmark.seal").foregroundStyle(.green)
-            }
-            Text("The setup assistant offers to install missing agents, installs hooks and the memory server, and checks your sign-ins.")
-                .font(.callout).foregroundStyle(.secondary)
-            HStack {
-                Button("Check again") { Task { await state.load(model) } }.disabled(state.loading)
-                if state.loading { ProgressView().controlSize(.small) }
-                Spacer()
-                Button(ready ? "Done" : "Skip") { UserDefaults.standard.set(true, forKey: AppModel.onboardingSeenKey); dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("Run setup") {
-                    UserDefaults.standard.set(true, forKey: AppModel.onboardingSeenKey)
-                    model.openHelper(kind: "setup", title: "Setup")
-                }
-                    .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(20)
-        .frame(width: 560)
-        .task { await state.load(model) }
-    }
-}
-
 // MARK: Issue
 
 struct IssueSheet: View {
