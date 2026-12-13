@@ -1308,6 +1308,111 @@
         ],
         "type": "object"
       },
+      "SetupFinish": {
+        "properties": {
+          "memory": {
+            "type": "boolean"
+          },
+          "repos_dir": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "memory",
+          "repos_dir",
+          "tools"
+        ],
+        "type": "object"
+      },
+      "SetupJob": {
+        "properties": {
+          "command": {
+            "type": "string"
+          },
+          "error": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "output": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "command",
+          "id",
+          "kind",
+          "output",
+          "state",
+          "tool"
+        ],
+        "type": "object"
+      },
+      "SetupJobRequest": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "tool"
+        ],
+        "type": "object"
+      },
+      "SetupStatus": {
+        "properties": {
+          "brew": {
+            "type": "boolean"
+          },
+          "complete": {
+            "type": "boolean"
+          },
+          "memory_enabled": {
+            "type": "boolean"
+          },
+          "memory_wired": {
+            "type": "boolean"
+          },
+          "repos_dir": {
+            "type": "string"
+          },
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "brew",
+          "complete",
+          "memory_enabled",
+          "memory_wired",
+          "repos_dir",
+          "tools"
+        ],
+        "type": "object"
+      },
       "ShipRequest": {
         "properties": {
           "base": {
@@ -2808,6 +2913,144 @@
           }
         },
         "summary": "Set one setting by key; returns the new settings."
+      }
+    },
+    "/v1/setup": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupStatus"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "What the welcome wizard shows: agents (found, signed in), repos folder, memory wiring, whether Homebrew exists."
+      }
+    },
+    "/v1/setup/finish": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupFinish"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Config"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Save the wizard's choices (agents, repos folder, memory), wire memory and mark setup complete."
+      }
+    },
+    "/v1/setup/jobs": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetupJobRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupJob"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Start an installer or sign-in (kind install or login, tool claude or grok) in the background with no terminal; poll the job."
+      }
+    },
+    "/v1/setup/jobs/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupJob"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "One setup job: running, done or failed, with the tail of its output."
       }
     },
     "/v1/shell/history": {

@@ -3,6 +3,7 @@ package doctor
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -59,6 +60,15 @@ func Report(cfg config.Config, mem *memory.Service) string {
 			m := st.(map[string]any)
 			line(true, "memory", fmt.Sprintf("embedder %v", m["embedder"]))
 		}
+	}
+	if cfg.MemoryEnabled {
+		exe, _ := os.Executable()
+		wired := memory.Wired(exe)
+		detail := "hooks and MCP server installed"
+		if !wired {
+			detail = "hooks or MCP server missing; restart the daemon or run agentctl setup"
+		}
+		line(wired, "memory wiring", detail)
 	}
 	line(true, "log", paths.DaemonLog())
 	if _, err := exec.LookPath("lazygit"); err != nil {

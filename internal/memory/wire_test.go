@@ -294,3 +294,26 @@ func TestStaleHooksRemoved(t *testing.T) {
 		}
 	}
 }
+
+func TestWiredTracksWire(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	fakeExe(t)
+	if Wired("/bin/agentctl") {
+		t.Fatal("empty home reads as wired")
+	}
+	if err := Wire("/bin/agentctl"); err != nil {
+		t.Fatal(err)
+	}
+	if !Wired("/bin/agentctl") {
+		t.Fatal("not wired after Wire")
+	}
+	if Wired("/other/agentctl") {
+		t.Fatal("a different binary reads as wired")
+	}
+	if err := Unwire(); err != nil {
+		t.Fatal(err)
+	}
+	if Wired("/bin/agentctl") {
+		t.Fatal("wired after Unwire")
+	}
+}
