@@ -188,7 +188,9 @@ jobs:
   # token, so they skip it; the artifact is still on the run page.
   preview-comment:
     needs: mac
+    # mac needs plan, which is skipped on PRs; without !cancelled() this job would be skipped too.
     if: >-
+      !cancelled() && needs.mac.result == 'success' &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
