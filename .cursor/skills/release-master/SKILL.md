@@ -33,9 +33,10 @@ The app is ad-hoc signed and not notarized (no Developer ID). Brew-installed app
 |------|----------------|
 | `internal/version/version.go` | `var Version = "x.y.z"` |
 | `cmd/agentctl/main.go` | `var version = "x.y.z"` (overrides the above at start-up) |
-| `scripts/build-mac-app.sh` | `CFBundleShortVersionString` and `CFBundleVersion` in the Info.plist heredoc |
 
-`scripts/bump-version.sh <x.y.z|patch|minor|major>` rewrites all four spots. CI fails when they disagree.
+The Info.plist is not a spot: `scripts/build-mac-app.sh` stamps it (and the CLI via `-ldflags`) from `VERSION`, so CI can build the bundle before the bump commit exists.
+
+`scripts/bump-version.sh <x.y.z|patch|minor|major>` rewrites both spots. `scripts/check-versions.sh` (used by CI and the release workflow) fails when they disagree.
 
 **Do not bump by hand by default.** On a push to `master` the release workflow (`scripts/release-decide.sh`) reads the current version:
 
@@ -69,10 +70,11 @@ Before commit:
 
 ## Optional local bundle check
 
-CI builds and smoke tests the release bundle; a local build is only a sanity check.
+CI builds and smoke tests the release bundle once and the release workflow reuses it; a local build is only a sanity check.
 
 ```bash
 AGENTCTL_REQUIRE_ONNX=1 scripts/build-mac-app.sh   # writes dist/Agentctl.app (ad-hoc signed)
+scripts/smoke-test.sh dist/Agentctl.app            # daemon endpoints, doctor, GUI launch, in a temp home
 test -x dist/Agentctl.app/Contents/MacOS/agentctl-cli
 test -f dist/Agentctl.app/Contents/Frameworks/libonnxruntime.dylib
 ```
@@ -93,7 +95,7 @@ Follow repository git safety rules:
 git push origin master
 ```
 
-Do not tag or create releases by hand. When CI passes on `master`, `.github/workflows/release.yml` bumps the version if needed (or skips), builds the bundle, tags `vX.Y.Z`, publishes the release, validates the cask with a brew install and pushes a `Casks: agentctl X.Y.Z [skip ci]` commit as `github-actions[bot]`.
+Do not tag or create releases by hand. When CI passes on `master`, `.github/workflows/release.yml` bumps the version if needed (or skips), takes the bundle CI already built for that version (the `release-bundle` artifact; it builds one itself only when the artifact does not match), tags `vX.Y.Z`, publishes the release, validates the cask with a brew install and pushes a `Casks: agentctl X.Y.Z [skip ci]` commit as `github-actions[bot]`.
 
 ```bash
 gh run list --workflow release.yml -L 3
@@ -102,6 +104,10 @@ git pull --ff-only      # afterwards, to pick up the bot's release and cask comm
 ```
 
 Re-running is safe: `gh run rerun <id>` or `gh workflow run release.yml --ref master`. Never `--force` push. Protected `master` may block the first push: retry the **same** command with smart-mode approval.
+
+## PR previews
+
+A pull request gets an installable build from CI: **Agentctl Preview.app** with its own data in `~/.agentctl-preview`. The PR gets a sticky comment with the command; install with `scripts/install-preview.sh <PR number>` and remove with `scripts/install-preview.sh --uninstall`. Previews are never released and do not bump the version.
 
 ## Manual fallback (CI unavailable)
 

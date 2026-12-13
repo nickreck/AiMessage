@@ -8,13 +8,14 @@ One Homebrew cask. The repository is the tap `nickreck/agentctl`; there is no fo
 
 ## Version files
 
-Four spots hold the version; CI fails when they disagree. `scripts/bump-version.sh <x.y.z|patch|minor|major>` rewrites all of them.
+Two spots hold the version; `scripts/check-versions.sh` fails when they disagree (CI, the release workflow and `release-decide.sh` all call it). `scripts/bump-version.sh <x.y.z|patch|minor|major>` rewrites both.
 
 | File | Field |
 | --- | --- |
 | `internal/version/version.go` | `var Version` |
 | `cmd/agentctl/main.go` | `var version` |
-| `scripts/build-mac-app.sh` | `CFBundleShortVersionString` and `CFBundleVersion` |
+
+The Info.plist has no version of its own: `scripts/build-mac-app.sh` stamps it, and the Go binary (`-ldflags -X main.version`), from the `VERSION` environment variable (default: `version.go`). That is what lets CI build the bundle for the next version before the bump commit exists.
 
 You normally do not edit them: the release workflow bumps the version itself (below). Never edit `version` or `sha256` in `Casks/agentctl.rb`. The release workflow writes them after the release is published and the cask is validated. The cask may trail the code; CI fails if it is ahead of `internal/version/version.go`.
 
@@ -32,16 +33,28 @@ Run the bump locally with `scripts/bump-version.sh minor` if you want to choose 
 
 ## How a release happens
 
-When CI succeeds on a push to `master` (or `release.yml` is run manually on `master`), `.github/workflows/release.yml`:
+The bundle is built once, in CI.
 
-1. Decides the version and bumps it if needed (above), or skips.
-2. Checks that the four version spots agree and are `x.y.z`.
-3. Builds the bundle with `AGENTCTL_REQUIRE_ONNX=1`, smoke tests it, and zips it as `Agentctl-X.Y.Z.zip`.
-4. Tags `vX.Y.Z` at the released commit (the bump commit when there was one) and publishes the GitHub release with the zip.
-5. Validates the cask by installing it with Homebrew from a temporary tap.
-6. Commits the new cask `version` and `sha256` to `master` as `github-actions[bot]` (`[skip ci]`).
+1. On a push to `master`, the `plan` job in `ci.yml` runs `DRY_RUN=1 scripts/release-decide.sh`: the same decision and next version as below, with no commit or push.
+2. The `mac` job runs every check, builds `Agentctl.app` with that version and `AGENTCTL_REQUIRE_ONNX=1`, runs `scripts/smoke-test.sh` on it, and uploads the artifact `release-bundle` (`Agentctl-X.Y.Z.zip`, its `.sha256`, and the commit and version it was built from).
+3. When CI succeeds, `.github/workflows/release.yml` decides for real and bumps the version if needed (above), or skips.
+4. It downloads `release-bundle` from the triggering CI run and reuses it when the checksum, the plist version and `agentctl-cli version` equal the version being released, and nothing but the version files, the cask and docs changed since CI built it. Otherwise (master moved, a manual `workflow_dispatch` run, an expired artifact) it builds and smoke tests the bundle itself, so a release is correct either way.
+5. Tags `vX.Y.Z` at the released commit (the bump commit when there was one) and publishes the GitHub release with the zip.
+6. Validates the cask by installing it with Homebrew from a temporary tap.
+7. Commits the new cask `version` and `sha256` to `master` as `github-actions[bot]` (`[skip ci]`).
 
 Re-running is safe. A leftover draft is deleted, an already published version only reconciles the cask, and a tag at a different commit fails instead of being moved. Re-running after a finished release finds no code commits since the tag and skips. Re-run with `gh run rerun` or `gh workflow run release.yml --ref master`.
+
+## PR previews
+
+On a pull request the same `mac` job builds an installable preview instead: **Agentctl Preview.app**, version `X.Y.Z-pr<N>.<run number>` (the plist short version stays `X.Y.Z`, the build number is the run number), uploaded as the artifact `Agentctl-Preview-pr<N>` for 14 days. It has its own bundle id (`com.nickreck.agentctl.preview`) and its own data folder, `~/.agentctl-preview`, set by an `AgentctlHome` key in its Info.plist that the app exports as `AGENTCTL_HOME` for itself and its daemon. A PR's database migrations never touch `~/.agentctl`, and its daemon uses `~/.agentctl-preview/daemon/daemon.sock`, not the installed app's. A same-repo PR also gets one sticky comment (found by a hidden marker) with the version, commit, run link and install command. Fork PRs have a read-only token and skip the comment; the artifact is on the run page.
+
+```bash
+scripts/install-preview.sh 123              # latest preview of PR 123 -> /Applications, opens it
+scripts/install-preview.sh --uninstall      # quit and remove it (--purge also deletes ~/.agentctl-preview)
+```
+
+It needs `gh` signed in. Not isolated: running `setup`, `memory wire` or `update` from the preview's CLI rewrites the hooks in `~/.claude` and `~/.grok` like any install (the daemon and app never do this on their own).
 
 ## Verify
 
