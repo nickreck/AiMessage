@@ -8,13 +8,16 @@ import (
 	"time"
 
 	"github.com/nickreck/agentctl/internal/client"
+	"github.com/nickreck/agentctl/internal/memory"
 	"github.com/nickreck/agentctl/internal/paths"
 	"github.com/nickreck/agentctl/internal/sessions"
+	"github.com/nickreck/agentctl/internal/store"
 )
 
 func TestDaemonSession(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("AGENTCTL_HOME", home)
+	t.Setenv("HOME", t.TempDir())
 	bin := filepath.Join(home, "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
@@ -64,5 +67,31 @@ func TestDaemonSession(t *testing.T) {
 	}
 	if _, err := os.Stat(paths.Socket()); err == nil {
 		// socket may linger until unlink; the process should have stopped
+	}
+}
+
+func TestEnsureMemoryWiredInstallsOnce(t *testing.T) {
+	t.Setenv("AGENTCTL_HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := paths.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(paths.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	// A real, stable binary: Wire refuses missing and temp paths.
+	ensureMemoryWired(st, "/usr/bin/true")
+	if !memory.Wired("/usr/bin/true") {
+		t.Fatal("memory not wired after daemon start")
+	}
+	cfg, _ := st.LoadConfig()
+	cfg.MemoryEnabled = false
+	_ = st.SaveConfig(cfg)
+	ensureMemoryWired(st, "/usr/bin/false")
+	if memory.Wired("/usr/bin/false") {
+		t.Fatal("wired although memory is turned off")
 	}
 }

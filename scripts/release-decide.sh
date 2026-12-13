@@ -45,6 +45,9 @@ skip() {
 }
 current_version() { scripts/check-versions.sh --release; }
 
+# Commits are authored as github-actions[bot] because the checks above identify
+# bot commits by that name. The push credential (the release GitHub App token
+# from actions/checkout) is separate from the author.
 export GIT_AUTHOR_NAME="$bot" GIT_COMMITTER_NAME="$bot"
 export GIT_AUTHOR_EMAIL=41898282+github-actions[bot]@users.noreply.github.com
 export GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL

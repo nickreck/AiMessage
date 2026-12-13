@@ -121,4 +121,5 @@ xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
 v=$("$app/Contents/MacOS/agentctl-cli" version)
 echo "Installed $app ($v)"
 echo "Data: $home (separate from ~/.agentctl)"
-[ "$open_app" = 0 ] || open "$app"
+# AGENTCTL_NO_WIRE keeps the preview's daemon from rewiring the global Claude/Grok config.
+[ "$open_app" = 0 ] || open --env AGENTCTL_NO_WIRE=1 "$app"

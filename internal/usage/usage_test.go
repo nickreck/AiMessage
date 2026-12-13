@@ -116,3 +116,53 @@ func TestGrokUsageTimesOut(t *testing.T) {
 		t.Fatalf("GrokUsage took %v; the timeout did not apply", d)
 	}
 }
+
+func TestWindows(t *testing.T) {
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	tok := func(n int64) *int64 { return &n }
+	ev := func(tool string, age time.Duration, n, micros int64) store.Usage {
+		return store.Usage{Tool: tool, At: now.Add(-age), InputTokens: tok(n), CostMicros: tok(micros)}
+	}
+	events := []store.Usage{
+		ev("claude", time.Hour, 100, 1_000_000),
+		ev("claude", 6*time.Hour, 200, 2_000_000),
+		ev("claude", 8*24*time.Hour, 400, 4_000_000),
+		ev("grok", time.Hour, 50, 500_000),
+	}
+	cfg := config.Default()
+	cfg.WindowBudget["claude_5h"] = 4
+	cfg.WindowTokenBudget["claude_week"] = 1000
+	cfg.UsageMode = "tokens"
+	rep := Summarize(events, cfg, now)
+	if rep.Mode != "tokens" {
+		t.Fatalf("mode %q", rep.Mode)
+	}
+	var claude, grok ToolMonth
+	for _, tm := range rep.Tools {
+		if tm.Tool == "claude" {
+			claude = tm
+		} else {
+			grok = tm
+		}
+	}
+	if len(claude.Windows) != 2 || claude.Windows[0].ID != "5h" || claude.Windows[1].ID != "week" {
+		t.Fatalf("%+v", claude.Windows)
+	}
+	h5, wk := claude.Windows[0], claude.Windows[1]
+	if h5.TotalTokens != 100 || *h5.SpendRatio != 0.25 || h5.TokenBudget != nil {
+		t.Fatalf("5h %+v", h5)
+	}
+	if wk.TotalTokens != 300 || *wk.TokenRatio != 0.3 || wk.SpendBudget != nil {
+		t.Fatalf("week %+v", wk)
+	}
+	if h5.ResetsAt == nil || !h5.ResetsAt.Equal(now.Add(4*time.Hour)) {
+		t.Fatalf("5h resets %v", h5.ResetsAt)
+	}
+	if len(grok.Windows) != 1 || grok.Windows[0].ID != "month" || grok.Windows[0].TotalTokens != 50 {
+		t.Fatalf("grok %+v", grok.Windows)
+	}
+	cfg.UsageMode = "bogus"
+	if err := config.Validate(&cfg); err == nil {
+		t.Fatal("bad usage_mode accepted")
+	}
+}

@@ -22,7 +22,7 @@ func memoryCmd(args []string) error {
 	}
 	switch args[0] {
 	case "wire", "install":
-		exe, err := os.Executable()
+		exe, err := memory.StableExe()
 		if err != nil {
 			return err
 		}

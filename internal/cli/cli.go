@@ -41,6 +41,7 @@ func Run(args []string) int {
 	if len(args) == 0 {
 		return openApp()
 	}
+	firstRun(args)
 	switch args[0] {
 	case "version", "--version", "-V":
 		fmt.Println("agentctl " + version.Version)
@@ -120,13 +121,9 @@ func updateCmd(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	exe := "agentctl"
-	if p, err := exec.LookPath("agentctl"); err == nil {
-		exe = p
-	} else if p, err := os.Executable(); err == nil {
-		exe = p
-	}
-	if wired, err := wireGlobal(exe); err != nil {
+	if exe, err := memory.StableExe(); err != nil {
+		fmt.Fprintln(os.Stderr, "memory wire:", err)
+	} else if wired, err := wireGlobal(exe); err != nil {
 		fmt.Fprintln(os.Stderr, "memory wire:", err)
 	} else if !wired {
 		fmt.Println(previewWireNote)
@@ -498,13 +495,17 @@ func setupCmd(args []string) int {
 		return 1
 	}
 	defer st.Close()
+	paths.WidenPath() // a fresh install lands in ~/.local/bin or Homebrew, which a bare PATH misses
 	if err := setup.Run(st, opt); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	if !opt.NoMemory && !opt.DryRun {
-		exe, _ := os.Executable()
-		wired, err := wireGlobal(exe)
+		var wired bool
+		exe, err := memory.StableExe()
+		if err == nil {
+			wired, err = wireGlobal(exe)
+		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "memory wire:", err)
 			return 1
