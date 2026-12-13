@@ -193,3 +193,25 @@ func TestWireRefusesInvalidMCPJSON(t *testing.T) {
 		t.Fatalf("file changed: %s", b)
 	}
 }
+
+func TestWiredTracksWire(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	if Wired("/bin/agentctl") {
+		t.Fatal("empty home reads as wired")
+	}
+	if err := Wire("/bin/agentctl"); err != nil {
+		t.Fatal(err)
+	}
+	if !Wired("/bin/agentctl") {
+		t.Fatal("not wired after Wire")
+	}
+	if Wired("/other/agentctl") {
+		t.Fatal("a different binary reads as wired")
+	}
+	if err := Unwire(); err != nil {
+		t.Fatal(err)
+	}
+	if Wired("/bin/agentctl") {
+		t.Fatal("wired after Unwire")
+	}
+}

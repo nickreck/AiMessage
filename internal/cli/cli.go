@@ -41,6 +41,7 @@ func Run(args []string) int {
 	if len(args) == 0 {
 		return openApp()
 	}
+	firstRun(args)
 	switch args[0] {
 	case "version", "--version", "-V":
 		fmt.Println("agentctl " + version.Version)
@@ -483,6 +484,7 @@ func setupCmd(args []string) int {
 		return 1
 	}
 	defer st.Close()
+	paths.WidenPath() // a fresh install lands in ~/.local/bin or Homebrew, which a bare PATH misses
 	if err := setup.Run(st, opt); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

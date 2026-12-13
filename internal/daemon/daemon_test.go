@@ -8,8 +8,10 @@ import (
 	"time"
 
 	"github.com/nickreck/agentctl/internal/client"
+	"github.com/nickreck/agentctl/internal/memory"
 	"github.com/nickreck/agentctl/internal/paths"
 	"github.com/nickreck/agentctl/internal/sessions"
+	"github.com/nickreck/agentctl/internal/store"
 )
 
 func TestDaemonSession(t *testing.T) {
@@ -64,5 +66,30 @@ func TestDaemonSession(t *testing.T) {
 	}
 	if _, err := os.Stat(paths.Socket()); err == nil {
 		// socket may linger until unlink; the process should have stopped
+	}
+}
+
+func TestEnsureMemoryWiredInstallsOnce(t *testing.T) {
+	t.Setenv("AGENTCTL_HOME", t.TempDir())
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := paths.Ensure(); err != nil {
+		t.Fatal(err)
+	}
+	st, err := store.Open(paths.DB())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	ensureMemoryWired(st, "/bin/agentctl")
+	if !memory.Wired("/bin/agentctl") {
+		t.Fatal("memory not wired after daemon start")
+	}
+	cfg, _ := st.LoadConfig()
+	cfg.MemoryEnabled = false
+	_ = st.SaveConfig(cfg)
+	ensureMemoryWired(st, "/moved/agentctl")
+	if memory.Wired("/moved/agentctl") {
+		t.Fatal("wired although memory is turned off")
 	}
 }

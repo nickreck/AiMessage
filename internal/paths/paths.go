@@ -4,6 +4,7 @@ package paths
 import (
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Home is the configuration and data directory.
@@ -65,4 +66,30 @@ func Ensure() error {
 		}
 	}
 	return nil
+}
+
+// WidenPath adds the usual install locations for claude, grok, gh, git, and
+// brew. A daemon launched by the Mac app inherits launchd's minimal PATH.
+func WidenPath() {
+	home, _ := os.UserHomeDir()
+	have := map[string]bool{}
+	parts := filepath.SplitList(os.Getenv("PATH"))
+	for _, p := range parts {
+		have[p] = true
+	}
+	for _, p := range []string{
+		"/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin",
+		filepath.Join(home, ".local", "bin"), filepath.Join(home, ".claude", "local"),
+		filepath.Join(home, ".grok", "bin"), filepath.Join(home, ".bun", "bin"),
+		filepath.Join(home, ".npm-global", "bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin",
+	} {
+		if !have[p] {
+			parts = append(parts, p)
+			have[p] = true
+		}
+	}
+	_ = os.Setenv("PATH", strings.Join(parts, string(filepath.ListSeparator)))
+	if os.Getenv("SHELL") == "" {
+		_ = os.Setenv("SHELL", "/bin/zsh")
+	}
 }
