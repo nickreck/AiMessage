@@ -89,6 +89,6 @@ The command list lives in the `helpText` constant in `internal/cli/cli.go`; [Com
 | `go` | `gofmt`, `go vet`, `go test ./...`, build with `CGO_ENABLED=0`, OpenAPI drift |
 | `vuln` | `govulncheck` |
 | `mac` | `swift build`, `swift test` (includes the contract test), then builds the bundle, verifies the signature and runs `agentctl-cli version` |
-| `version` | The version in `internal/version/version.go`, `cmd/agentctl/main.go` and the plist in `scripts/build-mac-app.sh` must agree, and `Casks/agentctl.rb` must not be ahead of them (the release workflow writes the cask). On a pull request, any change under `cmd`, `internal`, `apps`, `scripts`, `go.mod`, `go.sum` or `Casks` other than tests must raise the version in `internal/version/version.go`, and it must not go down |
+| `version` | The version in `internal/version/version.go`, `cmd/agentctl/main.go` and the plist in `scripts/build-mac-app.sh` must agree, and `Casks/agentctl.rb` must not be ahead of them (the release workflow writes the cask). |
 
-Docs-only changes need no bump. The `release.yml` workflow publishes releases after CI passes on `master`; see [Releasing](releasing.md).
+Pull requests do not bump the version. The `release.yml` workflow bumps it, then publishes the release, after CI passes on `master`; see [Releasing](releasing.md).
