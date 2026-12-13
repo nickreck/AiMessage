@@ -13,11 +13,10 @@ struct TitleBudgetBar: View {
         let resets = resetsText(to: model.budget.str("to"))
         Button { model.present(.analytics) } label: {
             ViewThatFits(in: .horizontal) {
-                content(lines, resets: resets, showResets: true)
-                content(lines, resets: resets, showResets: false)
-                title
+                content(lines, resets: resets, showResets: true).fixedSize()
+                content(lines, resets: resets, showResets: false).fixedSize()
+                title.fixedSize()
             }
-            .fixedSize()
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .contentShape(Rectangle())
@@ -156,10 +155,13 @@ private struct PinnedTitle: View {
 private final class PinnedTitleHost: NSHostingView<PinnedTitle> {
     /// Space reserved on each side for the sidebar button / traffic lights and toolbar buttons.
     static let sideReserve: CGFloat = 330
+    static let minTitleWidth: CGFloat = 130
     override func layout() {
         super.layout()
         guard let bar = superview else { return }
-        let fits = fittingSize.width + 2 * Self.sideReserve <= bar.bounds.width
+        // The host is width-capped to the space between the sides, so ViewThatFits drops
+        // the budget lines first; only hide when even the bare name and version won't fit.
+        let fits = bar.bounds.width - 2 * Self.sideReserve >= Self.minTitleWidth
         if isHidden == fits { isHidden = !fits }
     }
 }
@@ -181,6 +183,7 @@ enum PinnedTitleBar {
         NSLayoutConstraint.activate([
             host.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
             host.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            host.widthAnchor.constraint(lessThanOrEqualTo: bar.widthAnchor, constant: -2 * PinnedTitleHost.sideReserve),
         ])
     }
 }
