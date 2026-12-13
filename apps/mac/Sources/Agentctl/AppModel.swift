@@ -29,6 +29,8 @@ final class AppModel: ObservableObject {
     @Published var columns: NavigationSplitViewVisibility = .all
     /// True after the first attempt to load sessions, whether or not it worked.
     @Published private(set) var loaded = false
+    /// True once the settings (and so the colour scheme) have been read, or the attempt failed. The window stays hidden until then.
+    @Published private(set) var themeReady = false
     @Published private(set) var version = ""
 
     let client = DaemonClient(socketPath: DaemonClient.defaultSocket())
@@ -81,6 +83,8 @@ final class AppModel: ObservableObject {
         guard !booted else { return }
         booted = true
         await ensureDaemon()
+        await reloadSettings()
+        themeReady = true
         await reload()
         await checkHealth()
         listen()
