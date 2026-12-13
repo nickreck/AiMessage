@@ -35,13 +35,15 @@ const (
 
 // CreateRequest starts one session.
 type CreateRequest struct {
-	Name            string `json:"name"`
-	Repo            string `json:"repo"`
-	Branch          string `json:"branch"`
-	Base            string `json:"base"`
-	NewBranch       bool   `json:"new_branch"`
-	Tool            string `json:"tool"`
-	Model           string `json:"model"`
+	Name      string `json:"name"`
+	Repo      string `json:"repo"`
+	Branch    string `json:"branch"`
+	Base      string `json:"base"`
+	NewBranch bool   `json:"new_branch"`
+	Tool      string `json:"tool"`
+	Model     string `json:"model"`
+	// Effort is the thinking effort: empty (the tool default) or one of agents.Efforts for the tool.
+	Effort          string `json:"effort"`
 	Prompt          string `json:"prompt"`
 	NoRepo          bool   `json:"no_repo"`
 	NoWorktree      bool   `json:"no_worktree"`
@@ -120,6 +122,9 @@ func (m *Manager) Preflight(req CreateRequest) (Preflight, error) {
 		return Preflight{}, err
 	}
 	tool, model := m.resolveTool(cfg, req)
+	if err := agents.ValidEffort(tool, req.Effort); err != nil {
+		return Preflight{}, err
+	}
 	out := Preflight{OK: true, Tool: tool, Model: model, Conflicts: []string{}, Alternatives: []string{}}
 	if req.NoRepo {
 		out.Branch = req.Branch
@@ -241,7 +246,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	}
 	now := time.Now()
 	sess := store.Session{
-		ID: id.New(), Name: req.Name, Tool: pre.Tool, Model: pre.Model, Prompt: req.Prompt,
+		ID: id.New(), Name: req.Name, Tool: pre.Tool, Model: pre.Model, Effort: req.Effort, Prompt: req.Prompt,
 		Status: StatusWorking, StartedAt: now, StateAt: now, StatusSource: "launch",
 		Branch: pre.Branch, BaseBranch: req.Base, ProviderSession: req.ProviderSession,
 	}
@@ -330,7 +335,7 @@ func (m *Manager) launch(cfg config.Config, sess store.Session, dir, rules strin
 		}
 	}
 	argv, err := agents.Command(sess.Tool, agents.Launch{
-		Bin: info.Path, Model: sess.Model, WorkDir: dir, Prompt: prompt,
+		Bin: info.Path, Model: sess.Model, Effort: sess.Effort, WorkDir: dir, Prompt: prompt,
 		SessionID: sess.ProviderSession, Resume: resume, Extra: extra,
 		HooksFile: hooksPath, RulesFile: rulesPath,
 		NoMemory: sess.Tool == agents.Grok && cfg.GrokNoBuiltinMemory,
