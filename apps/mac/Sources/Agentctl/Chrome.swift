@@ -26,10 +26,10 @@ struct TitleBudgetBar: View {
     }
 
     private var title: some View {
-        HStack(spacing: 6) {
-            Text("agentctl").font(.title3.weight(.semibold))
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("agentctl").font(.system(size: 20, weight: .bold))
             if !model.version.isEmpty {
-                Text(model.version).font(.body.monospacedDigit()).foregroundStyle(.secondary)
+                Text(model.version).font(.system(size: 13).monospacedDigit()).foregroundStyle(.secondary)
             }
         }
     }
@@ -39,10 +39,9 @@ struct TitleBudgetBar: View {
         if lines.isEmpty {
             title
         } else {
-            HStack(spacing: 12) {
+            VStack(spacing: 2) {
                 title
-                Divider().frame(height: 16)
-                VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 14) {
                     ForEach(lines.indices, id: \.self) { i in line(lines[i], resets: resets, showResets: showResets) }
                 }
             }
@@ -51,21 +50,21 @@ struct TitleBudgetBar: View {
 
     private func line(_ l: BudgetLine, resets: String, showResets: Bool) -> some View {
         let tint = model.theme.tone(l.tone)
-        return HStack(spacing: 8) {
-            Text(l.name).font(.body.weight(.medium))
+        return HStack(spacing: 6) {
+            Text(l.name).font(.system(size: 12, weight: .medium))
             if let ratio = l.ratio {
                 ProgressView(value: min(max(ratio, 0), 1))
                     .progressViewStyle(.linear)
                     .tint(tint)
-                    .frame(width: 100)
-                Text(l.percentText).font(.body.monospacedDigit()).foregroundStyle(tint)
+                    .frame(width: 64)
+                Text(l.percentText).font(.system(size: 12).monospacedDigit()).foregroundStyle(tint)
             } else {
                 Text("\(l.spendDisplay) · \(Fmt.tokens(l.tokens)) tok")
-                    .font(.body.monospacedDigit())
+                    .font(.system(size: 12).monospacedDigit())
                     .foregroundStyle(.secondary)
             }
             if showResets, !resets.isEmpty {
-                Text(resets).font(.body).foregroundStyle(.tertiary)
+                Text(resets).font(.system(size: 12)).foregroundStyle(.tertiary)
             }
         }
         .help(sentence(l, resets: resets))
