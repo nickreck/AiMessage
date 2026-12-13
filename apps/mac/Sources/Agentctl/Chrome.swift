@@ -23,7 +23,7 @@ struct TitleBudgetBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(lines.isEmpty ? "Analytics (\(model.keys("analytics")))" : "Spend and tokens this month. Opens analytics (\(model.keys("analytics")))")
+        .help(model.tip(lines.isEmpty ? "Analytics" : "Spend this month: open analytics", "analytics"))
     }
 
     private var title: some View {
@@ -98,37 +98,37 @@ struct MainToolbar: ToolbarContent {
         // so nothing shifts position.
         ToolbarItemGroup(placement: .navigation) {
             Button { model.toggleSidebar() } label: { Label("Sessions", systemImage: "sidebar.leading") }
-                .help("Show or hide the session list (⌘\\)")
+                .help(model.tip("Show or hide sessions", "sidebar"))
             Button { model.back() } label: { Label("Session list", systemImage: "chevron.backward") }
                 .disabled(model.open == nil)
-                .help("Back to the session list (\(model.keys("back")))")
+                .help(model.tip("Back to session list", "back"))
             Button { model.splitCompare.toggle() } label: {
                 Label("Side by side", systemImage: model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
             }
             .disabled(!canSplit)
-            .help(model.splitCompare ? "Show one compare session at a time" : "Show both compare sessions side by side")
+            .help(model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side"))
         }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.newSession(background: false, compare: false)) } label: {
                 Label("New", systemImage: "plus")
             }
-            .help("New session (\(model.keys("new")))")
+            .help(model.tip("New session", "new"))
             Button { model.present(.newSession(background: false, compare: true)) } label: {
                 Label("Compare Claude and Grok", systemImage: "square.split.2x1")
             }
-            .help("Start Claude and Grok on the same prompt (\(model.keys("compare")))")
+            .help(model.tip("Compare Claude and Grok", "compare"))
             Button { model.present(.analytics) } label: { Label("Analytics", systemImage: "chart.xyaxis.line") }
-                .help("Analytics (\(model.keys("analytics")))")
+                .help(model.tip("Analytics", "analytics"))
             Button { model.present(.todos) } label: { Label("To-dos", systemImage: "checklist") }
-                .help("To-dos (\(model.keys("todos")))")
+                .help(model.tip("To-dos", "todos"))
             Button { model.present(.history) } label: { Label("History", systemImage: "clock.arrow.circlepath") }
-                .help("History of closed sessions (\(model.keys("history")))")
+                .help(model.tip("History", "history"))
         }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.palette) } label: { Label("Go to or do anything", systemImage: "magnifyingglass") }
-                .help("Go to or do anything (\(model.keys("palette")))")
+                .help(model.tip("Command palette", "palette"))
             Button { model.openSettings?() } label: { Label("Settings", systemImage: "gearshape") }
-                .help("Settings (\(model.keys("settings")))")
+                .help(model.tip("Settings", "settings"))
             Menu {
                 Button { model.present(.doctor) } label: { Label("Doctor", systemImage: "stethoscope") }
                 Button { model.present(.memory) } label: { Label("Memory", systemImage: "brain") }
@@ -144,7 +144,7 @@ struct MainToolbar: ToolbarContent {
             } label: {
                 Label("More", systemImage: "ellipsis")
             }
-            .help("More")
+            .help("More: Doctor, Memory, Refresh, Updates, Help, Quit")
         }
     }
 }
