@@ -224,16 +224,58 @@ struct SessionControls: View {
             }
             .disabled(!canSplit)
         }
+        .padding(.horizontal, 3)
+        .padding(.vertical, 3)
+        .modifier(ToolbarBubble())
         .padding(.horizontal, 6)
         .frame(maxHeight: .infinity)
     }
 
     private func control(_ symbol: String, _ tip: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 15)).frame(width: 30, height: 28).contentShape(Rectangle())
+            Image(systemName: symbol)
         }
-        .buttonStyle(.borderless)
+        .buttonStyle(TitlebarIconStyle())
         .help(tip)
+    }
+}
+
+/// The rounded "bubble" the system draws around grouped toolbar items.
+private struct ToolbarBubble: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: Capsule())
+        } else {
+            content
+                .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12)))
+        }
+    }
+}
+
+/// Icon-only button that matches the system toolbar buttons beside it.
+private struct TitlebarIconStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Inner(configuration: configuration)
+    }
+
+    private struct Inner: View {
+        let configuration: ButtonStyle.Configuration
+        @State private var hover = false
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 15, weight: .regular))
+                .foregroundStyle(enabled ? .primary : .tertiary)
+                .frame(width: 34, height: 32)
+                .background(
+                    Capsule()
+                        .fill(Color.primary.opacity(configuration.isPressed ? 0.18 : hover ? 0.09 : 0))
+                )
+                .contentShape(Rectangle())
+                .onHover { hover = $0 }
+        }
     }
 }
 
