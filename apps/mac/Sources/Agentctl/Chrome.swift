@@ -51,34 +51,63 @@ struct TitleBudgetBar: View {
     }
 
     private func line(_ l: BudgetLine, resets: String, showResets: Bool) -> some View {
-        let tint = model.theme.tone(l.tone)
+        let tokenMode = model.budget.str("mode") == "tokens"
+        let windows = l.windows
         return HStack(spacing: 8) {
             Text(l.name).font(.body.weight(.medium))
-            if let ratio = l.ratio {
-                ProgressView(value: min(max(ratio, 0), 1))
-                    .progressViewStyle(.linear)
-                    .tint(tint)
-                    .frame(width: 100)
-                Text(l.percentText).font(.body.monospacedDigit()).foregroundStyle(tint)
-            } else {
+            if windows.isEmpty {
                 Text("\(l.spendDisplay) · \(Fmt.tokens(l.tokens)) tok")
-                    .font(.body.monospacedDigit())
-                    .foregroundStyle(.secondary)
+                    .font(.body.monospacedDigit()).foregroundStyle(.secondary)
             }
-            if showResets, !resets.isEmpty {
-                Text(resets).font(.body).foregroundStyle(.tertiary)
+            ForEach(windows.indices, id: \.self) { i in
+                window(windows[i], tokenMode: tokenMode, showResets: showResets, monthly: windows.count == 1, resets: resets)
             }
         }
-        .help(sentence(l, resets: resets))
+        .help(sentence(l, tokenMode: tokenMode))
     }
 
-    private func sentence(_ l: BudgetLine, resets: String) -> String {
-        var s = "\(l.name): \(l.spendDisplay), \(Fmt.tokens(l.tokens)) tokens this month"
-        if let cap = l.spendBudget { s += " of a \(Fmt.dollars(cap)) budget" }
-        else if let cap = l.tokenBudget { s += " of a \(Fmt.tokens(cap)) token budget" }
-        else { s += ", no budget set" }
-        if !resets.isEmpty { s += " (\(resets))" }
-        return s
+    /// One window: cost is "$spent of $budget", tokens is "used of allotment", each with a progress bar.
+    private func window(_ w: BudgetWindow, tokenMode: Bool, showResets: Bool, monthly: Bool, resets: String) -> some View {
+        let tint = model.theme.tone(w.tone(tokenMode: tokenMode))
+        let used = tokenMode ? "\(Fmt.tokens(w.tokens))" : (w.spendLabel == "unavailable" ? "spend unavailable" : w.spendLabel)
+        let cap = tokenMode ? w.tokenBudget.map { Fmt.tokens($0) } : w.spendBudget.map { Fmt.dollars($0) }
+        return HStack(spacing: 6) {
+            if !monthly { Text(w.label).font(.body).foregroundStyle(.secondary) }
+            if let ratio = w.ratio(tokenMode: tokenMode), let cap {
+                ProgressView(value: min(max(ratio, 0), 1))
+                    .progressViewStyle(.linear).tint(tint).frame(width: 80)
+                Text("\(used) of \(cap)").font(.body.monospacedDigit()).foregroundStyle(tint)
+            } else {
+                Text(cap == nil ? "\(used) · no limit" : used)
+                    .font(.body.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            if showResets, monthly ? !resets.isEmpty : !w.resetsAt.isEmpty {
+                Text(monthly ? resets : windowReset(w)).font(.body).foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    private func windowReset(_ w: BudgetWindow) -> String {
+        guard let d = ISO8601DateFormatter().date(from: w.resetsAt) ?? fractionalISO.date(from: w.resetsAt) else { return "" }
+        let f = DateFormatter()
+        f.dateFormat = w.id == "5h" ? "h:mm a" : "EEE h:mm a"
+        return "resets \(f.string(from: d))"
+    }
+
+    private var fractionalISO: ISO8601DateFormatter {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }
+
+    private func sentence(_ l: BudgetLine, tokenMode: Bool) -> String {
+        var parts: [String] = []
+        for w in l.windows {
+            let used = tokenMode ? "\(Fmt.tokens(w.tokens)) tokens" : w.spendLabel
+            let cap = tokenMode ? w.tokenBudget.map { "\(Fmt.tokens($0)) tokens" } : w.spendBudget.map { Fmt.dollars($0) }
+            parts.append("\(w.label.lowercased()): \(used)" + (cap.map { " of \($0)" } ?? ", no limit set"))
+        }
+        return "\(l.name) \(parts.isEmpty ? l.spendDisplay : parts.joined(separator: "; "))"
     }
 }
 
