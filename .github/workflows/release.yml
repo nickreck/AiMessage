@@ -18,7 +18,7 @@ permissions:
 env:
   HOMEBREW_NO_AUTO_UPDATE: "1"
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
-  GH_TOKEN: ${{ github.token }}
+  # GH_TOKEN is the GitHub App's token, set by each job's "Use the app token" step.
 
 jobs:
   # Decides whether to release and bumps the version when the current one is
@@ -40,8 +40,9 @@ jobs:
       bumped: ${{ steps.decide.outputs.bumped }}
     steps:
       # Pushes to master go through the GitHub App (on the "main" ruleset's bypass
-      # list); the built-in GITHUB_TOKEN cannot bypass it. The app token is only
-      # for git pushes. gh API calls keep using github.token (GH_TOKEN above).
+      # list); the built-in GITHUB_TOKEN cannot bypass it. Every push and gh API
+      # call in this job uses the app token; only download-artifact (which needs
+      # actions: read on this run) keeps github.token.
       - name: Check release app secrets
         env:
           APP_ID: ${{ secrets.RELEASE_APP_ID }}
@@ -59,6 +60,8 @@ jobs:
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
+      - name: Use the app token for gh
+        run: echo "GH_TOKEN=${{ steps.app-token.outputs.token }}" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
@@ -80,8 +83,9 @@ jobs:
       HEAD_SHA: ${{ needs.decide.outputs.head_sha }}
     steps:
       # Pushes to master go through the GitHub App (on the "main" ruleset's bypass
-      # list); the built-in GITHUB_TOKEN cannot bypass it. The app token is only
-      # for git pushes. gh API calls keep using github.token (GH_TOKEN above).
+      # list); the built-in GITHUB_TOKEN cannot bypass it. Every push and gh API
+      # call in this job uses the app token; only download-artifact (which needs
+      # actions: read on this run) keeps github.token.
       - name: Check release app secrets
         env:
           APP_ID: ${{ secrets.RELEASE_APP_ID }}
@@ -99,6 +103,8 @@ jobs:
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
+      - name: Use the app token for gh
+        run: echo "GH_TOKEN=${{ steps.app-token.outputs.token }}" >> "$GITHUB_ENV"
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.decide.outputs.head_sha }}
