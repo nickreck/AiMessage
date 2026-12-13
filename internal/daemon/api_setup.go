@@ -48,6 +48,8 @@ type SetupFinish struct {
 	Tools    []string `json:"tools"`
 	ReposDir string   `json:"repos_dir"`
 	Memory   bool     `json:"memory"`
+	// Model is the default model for new sessions; empty leaves it alone.
+	Model string `json:"model,omitempty"`
 }
 
 // installCommand is a variable so tests never run a real installer.
@@ -120,7 +122,8 @@ func (s *Server) setupStartJob(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !validTool(w, req.Tool) {
+	// "cursor" is only a sign-in: Cursor Agent runs the grok agent's models.
+	if !(req.Tool == CursorTool && req.Kind == "login") && !validTool(w, req.Tool) {
 		return
 	}
 	cfg, _ := s.store.LoadConfig()
@@ -135,11 +138,26 @@ func (s *Server) setupStartJob(w http.ResponseWriter, r *http.Request) {
 		}
 		argv, timeout = []string{"/bin/sh", "-c", command}, 15*time.Minute
 	case "login":
-		path := cfg.ClaudePath
-		if req.Tool == agents.Grok {
-			path = cfg.GrokPath
+		var info agents.Info
+		var err error
+		switch req.Tool {
+		case agents.Grok:
+			grok, _ := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
+			if grok == nil {
+				writeErr(w, http.StatusBadRequest, "grok not found")
+				return
+			}
+			info = *grok
+		case CursorTool:
+			_, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
+			if cursor == nil {
+				writeErr(w, http.StatusBadRequest, "cursor-agent not found")
+				return
+			}
+			info = *cursor
+		default:
+			info, err = agents.Find(req.Tool, cfg.ClaudePath)
 		}
-		info, err := agents.Find(req.Tool, path)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
@@ -217,6 +235,9 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	if dir := strings.TrimSpace(req.ReposDir); dir != "" {
 		cfg.ReposDir = dir
+	}
+	if model := strings.TrimSpace(req.Model); model != "" {
+		cfg.Model = model
 	}
 	cfg.MemoryEnabled = req.Memory
 	cfg.SetupComplete = true

@@ -4,16 +4,15 @@
 
 ```bash
 agentctl models [--refresh] [FILTER]   # tool, model id, "default" marker
-agentctl model ID [claude|grok]        # set the default model (and tool)
-agentctl tool claude|grok|auto         # set the default tool
-agentctl status                        # current tool, model and repo
+agentctl model ID                      # set the default model
+agentctl status                        # current model and repo
 ```
 
 The list comes from the installed agents. Claude models are the aliases printed by `claude --help` for `--model` (falling back to `opus`, `sonnet`, `haiku`). Grok models come from `grok models`. `--refresh` re-reads them. `FILTER` words must all appear in the id or tool name.
 
-**Choosing the tool.** A model name decides the tool when it can: names containing `claude`, `opus`, `sonnet`, `haiku` mean Claude and names containing `grok` mean Grok. Otherwise the default `tool` applies, and with `auto` that is Claude. `agentctl model ID` with no tool picks the tool the same way. If you start a session with no model and the default model belongs to the other tool, the session uses the chosen tool's own default.
+**Choosing the agent.** There is no default agent setting: the model decides. Each model is looked up in the lists the installed agents report (Claude's, `grok models`, and `cursor-agent models` when Cursor Agent is installed), so any model those CLIs offer works, including ones added later. Grok models listed only by Cursor Agent run through `cursor-agent`; a model both list runs through `grok`. If no installed agent lists a name, `claude`, `opus`, `sonnet`, `haiku` and `fable` names go to Claude, names containing `grok` go to Grok, and anything else goes to the first enabled agent. A session with no model uses that agent's own default. If the default model belongs to a different agent than the one you picked for a session, that session uses its own agent's default.
 
-**Defaults.** `model` and `tool` in [Settings](settings.md) are used when a session or one shot names none. `new --default` saves what you chose. In `agentctl shell`, `/model NAME` changes the model for that shell only; `/model --default NAME` changes the global default.
+**Defaults.** `model` in [Settings](settings.md) are used when a session or one shot names none. `new --default` saves what you chose. In `agentctl shell`, `/model NAME` changes the model for that shell only; `/model --default NAME` changes the global default.
 
 ## Monthly budgets
 

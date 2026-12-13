@@ -25,6 +25,7 @@ struct ToolStatusRow: View {
     var refresh: () -> Void = {}
 
     private var name: String { tool.str("name") }
+    private var title: String { name == "cursor" ? "Cursor Agent (Grok models)" : name.capitalized }
     private var path: String { tool.str("path") }
     private var found: Bool { tool["found"] != nil ? tool.bool("found") : !path.isEmpty }
     private var signedIn: Bool { tool.bool("authenticated") }
@@ -37,7 +38,7 @@ struct ToolStatusRow: View {
                 .font(.title3)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(name.capitalized).font(.headline)
+                    Text(title).font(.headline)
                     if !tool.str("version").isEmpty {
                         Text(tool.str("version")).font(.caption.monospaced()).foregroundStyle(.secondary)
                     }

@@ -6,7 +6,7 @@ import SwiftUI
 /// the folder that holds your repositories, and memory. Installs and sign-ins run in the daemon as
 /// background jobs this view polls; Finish saves the choices and wires memory.
 struct OnboardingSheet: View {
-    enum Step: Int, CaseIterable { case agents, folder, memory, done }
+    enum Step: Int, CaseIterable { case agents, folder, model, memory, done }
 
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -17,13 +17,16 @@ struct OnboardingSheet: View {
     @State private var enabled: Set<String> = []
     @State private var jobs: [String: JSON] = [:]  // tool -> latest job
     @State private var reposDir = ""
+    @State private var models: [JSON] = []
+    @State private var defaultModel = ""
     @State private var memory = true
     @State private var error = ""
     @State private var saving = false
 
     private var tools: [JSON] { status.list("tools") }
     private var anyUsable: Bool {
-        tools.contains { enabled.contains($0.str("name")) && $0.bool("found") && $0.bool("authenticated") }
+        // Cursor Agent has no switch of its own: it counts when grok is on.
+        tools.contains { enabled.contains($0.str("name") == "cursor" ? "grok" : $0.str("name")) && $0.bool("found") && $0.bool("authenticated") }
     }
     private var busy: Bool { jobs.values.contains { $0.str("state") == "running" } }
 
@@ -62,6 +65,7 @@ struct OnboardingSheet: View {
         switch s {
         case .agents: return "Agents"
         case .folder: return "Repositories"
+        case .model: return "Model"
         case .memory: return "Memory"
         case .done: return "Done"
         }
@@ -92,6 +96,7 @@ struct OnboardingSheet: View {
         switch step {
         case .agents: agentsPane
         case .folder: folderPane
+        case .model: modelPane
         case .memory: memoryPane
         case .done: donePane
         }
@@ -102,7 +107,7 @@ struct OnboardingSheet: View {
     private var agentsPane: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Which agents do you want to use?").font(.title3.bold())
-            Text("Agentctl runs Claude Code and Grok. Install and sign in to either one here; at least one needs to be ready.")
+            Text("Agentctl runs Claude Code and Grok. Grok can run through the Grok CLI or Cursor Agent, each with its own account. Install and sign in to any of them here; at least one needs to be ready.")
                 .font(.callout).foregroundStyle(.secondary)
             if loading && tools.isEmpty { ProgressView().frame(maxWidth: .infinity) }
             ForEach(tools.indices, id: \.self) { i in agentRow(tools[i]) }
@@ -121,13 +126,17 @@ struct OnboardingSheet: View {
         let running = job?.str("state") == "running"
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 10) {
-                Toggle("", isOn: Binding(
-                    get: { enabled.contains(tname) },
-                    set: { on in if on { enabled.insert(tname) } else { enabled.remove(tname) } }
-                )).labelsHidden().help("Use \(tname.capitalized)")
+                if tname == "cursor" {
+                    Color.clear.frame(width: 22, height: 1)  // follows the Grok switch
+                } else {
+                    Toggle("", isOn: Binding(
+                        get: { enabled.contains(tname) },
+                        set: { on in if on { enabled.insert(tname) } else { enabled.remove(tname) } }
+                    )).labelsHidden().help("Use \(tname.capitalized)")
+                }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(tname.capitalized).font(.headline)
+                        Text(tname == "cursor" ? "Cursor Agent (Grok models)" : tname.capitalized).font(.headline)
                         if !tool.str("version").isEmpty {
                             Text(tool.str("version")).font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
@@ -197,6 +206,24 @@ struct OnboardingSheet: View {
         }
     }
 
+    private var modelPane: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Which model should new sessions use?").font(.title3.bold())
+            Text("You can pick a different model for any session. This is only the starting point, and you can change it in Settings.")
+                .font(.callout).foregroundStyle(.secondary)
+            Picker("Default model", selection: $defaultModel) {
+                Text("Agent's own default").tag("")
+                ForEach(Array(ModelChoice.ordered(models).enumerated()), id: \.offset) { _, m in
+                    Text("\(ModelChoice.toolName(m.str("tool"))) · \(ModelChoice.label(m))").tag(m.str("id"))
+                }
+            }
+            if models.isEmpty {
+                Text("No models found yet. Install and sign in to an agent first, or leave this on the agent's default.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
     private var memoryPane: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Remember across sessions?").font(.title3.bold())
@@ -214,6 +241,7 @@ struct OnboardingSheet: View {
             Text("Ready to go").font(.title3.bold())
             summary("Agents", enabled.isEmpty ? "none selected" : enabled.sorted().map { $0.capitalized }.joined(separator: ", "))
             summary("Repositories", reposDir.isEmpty ? "not set" : reposDir)
+            summary("Model", defaultModel.isEmpty ? "agent's own default" : defaultModel)
             summary("Memory", memory ? "on" : "off")
             Text("Finish saves these choices. You can change any of them later in Settings.")
                 .font(.callout).foregroundStyle(.secondary)
@@ -234,9 +262,12 @@ struct OnboardingSheet: View {
         defer { loading = false }
         do {
             status = try await model.getJSON("/v1/setup")
+            models = (try? await model.getJSON("/v1/models").list("models")) ?? []
             if initial {
-                enabled = Set(tools.filter { $0.bool("found") || $0.bool("enabled") }.map { $0.str("name") })
-                if enabled.isEmpty { enabled = Set(tools.map { $0.str("name") }) }
+                let names = tools.map { $0.str("name") }.filter { $0 != "cursor" }
+                enabled = Set(tools.filter { $0.str("name") != "cursor" && ($0.bool("found") || $0.bool("enabled")) }.map { $0.str("name") })
+                if enabled.isEmpty { enabled = Set(names) }
+                defaultModel = model.settings.str("model")
                 reposDir = status.str("repos_dir")
                 memory = status["memory_enabled"] == nil ? true : status.bool("memory_enabled")
             }
@@ -250,7 +281,7 @@ struct OnboardingSheet: View {
         do {
             var job = try await model.postJSON("/v1/setup/jobs", ["kind": kind, "tool": tool])
             jobs[tool] = job
-            enabled.insert(tool)
+            if tool != "cursor" { enabled.insert(tool) }
             let jobID = job.str("id")
             while job.str("state") == "running" {
                 try? await Task.sleep(for: .milliseconds(700))
@@ -272,7 +303,7 @@ struct OnboardingSheet: View {
         defer { saving = false }
         do {
             _ = try await model.postJSON("/v1/setup/finish", [
-                "tools": enabled.sorted(), "repos_dir": reposDir, "memory": memory,
+                "tools": enabled.sorted(), "repos_dir": reposDir, "memory": memory, "model": defaultModel,
             ])
             markSeen()
             await model.reload()

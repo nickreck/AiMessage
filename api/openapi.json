@@ -226,6 +226,9 @@
           "claude_path": {
             "type": "string"
           },
+          "cursor_path": {
+            "type": "string"
+          },
           "embedder": {
             "type": "string"
           },
@@ -310,9 +313,6 @@
           "timesheet_idle_min": {
             "type": "integer"
           },
-          "tool": {
-            "type": "string"
-          },
           "tools": {
             "items": {
               "type": "string"
@@ -352,6 +352,7 @@
           "claude_args",
           "claude_fallback",
           "claude_path",
+          "cursor_path",
           "embedder",
           "grok_args",
           "grok_fallback",
@@ -372,7 +373,6 @@
           "switch_summary",
           "timesheet_categories",
           "timesheet_idle_min",
-          "tool",
           "tools",
           "usage_mode",
           "version",
@@ -491,9 +491,6 @@
       "DefaultModelRequest": {
         "properties": {
           "model": {
-            "type": "string"
-          },
-          "tool": {
             "type": "string"
           }
         },
@@ -752,6 +749,9 @@
             "type": "string"
           },
           "name": {
+            "type": "string"
+          },
+          "source": {
             "type": "string"
           },
           "tool": {
@@ -1334,6 +1334,9 @@
         "properties": {
           "memory": {
             "type": "boolean"
+          },
+          "model": {
+            "type": "string"
           },
           "repos_dir": {
             "type": "string"

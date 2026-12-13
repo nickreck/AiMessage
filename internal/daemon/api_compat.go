@@ -57,11 +57,6 @@ func (s *Server) setDefaultModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg, ok := s.saveConfigWith(w, func(c *config.Config) error {
-		if body.Tool != "" {
-			if err := config.SetKey(c, "tool", body.Tool); err != nil {
-				return err
-			}
-		}
 		return config.SetKey(c, "model", body.Model)
 	})
 	if ok {

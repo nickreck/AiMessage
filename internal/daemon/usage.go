@@ -115,7 +115,7 @@ func (s *Server) collectUsage(force bool) {
 				continue
 			}
 			cfg, _ := s.store.LoadConfig()
-			info, err := agents.FindCached(agents.Grok, cfg.GrokPath)
+			info, err := agents.FindAny(agents.Grok, "", cfg.GrokPath, cfg.CursorPath)
 			if err != nil {
 				continue
 			}

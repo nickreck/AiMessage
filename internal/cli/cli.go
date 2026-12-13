@@ -98,7 +98,7 @@ func Run(args []string) int {
 
 func isCommand(name string) bool {
 	switch name {
-	case "usage", "budget", "analytics", "timesheet", "config", "models", "model", "tool", "status",
+	case "usage", "budget", "analytics", "timesheet", "config", "models", "model", "status",
 		"repo", "worktrees", "tools", "meetings", "memory", "issue", "feedback", "bug", "prompts",
 		"todos", "todo", "attach", "open", "kill", "close", "rm", "retry", "reopen", "rename",
 		"switch", "diff", "ship", "history":
@@ -382,10 +382,11 @@ func newSession(args []string) int {
 	}
 	return withDaemon(func() error {
 		if compare {
+			cfg, _ := loadConfig()
 			for _, tool := range []string{agents.Claude, agents.Grok} {
 				r := req
 				r.Tool = tool
-				if mt := agents.ModelTool(r.Model); mt != "" && mt != tool {
+				if mt := agents.OwnerOf(cfg.AgentPaths(), r.Model); mt != "" && mt != tool {
 					r.Model = ""
 				}
 				if r.Name != "" {
@@ -478,6 +479,11 @@ func setupCmd(args []string) int {
 			opt.DryRun = true
 		case "--no-memory":
 			opt.NoMemory = true
+		case "--model":
+			i++
+			if i < len(args) {
+				opt.Model = args[i]
+			}
 		case "--tools":
 			i++
 			if i < len(args) {
@@ -601,7 +607,7 @@ const helpText = `agentctl runs Claude Code and Grok sessions from one Mac app.
                                    (-t tool  -m model  -r repo  -c continue latest  -n new conversation)
   agentctl shell                   keep asking, with conversation continuity per repo
                                    (/repo /model /models /tool /new /resume /open /status /doctor /exit)
-  agentctl setup                   sign in and wire memory (-y --tools --no-memory --dry-run)
+  agentctl setup                   sign in, pick a default model, wire memory (-y --tools --model --no-memory --dry-run)
 
 Sessions
   agentctl new [prompt]            start a session and attach (-r repo -b branch --base ref -m model

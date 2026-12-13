@@ -42,11 +42,7 @@ func (s *Server) summarize(prompt string) (string, error) {
 	}
 	var last error
 	for _, tool := range []string{agents.Claude, agents.Grok} {
-		path := cfg.ClaudePath
-		if tool == agents.Grok {
-			path = cfg.GrokPath
-		}
-		info, err := agents.FindCached(tool, path)
+		info, err := agents.FindAny(tool, cfg.ClaudePath, cfg.GrokPath, cfg.CursorPath)
 		if err != nil {
 			last = err
 			continue

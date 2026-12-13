@@ -67,12 +67,6 @@ func TestFindIdentifies(t *testing.T) {
 	}
 }
 
-func TestRoute(t *testing.T) {
-	if Route("auto", "opus") != Claude || Route("", "grok-4") != Grok || Route("grok", "opus") != Grok {
-		t.Fatal(Route("auto", "opus"), Route("", "grok-4"), Route("grok", "opus"))
-	}
-}
-
 func join(args []string) string {
 	out := ""
 	for i, a := range args {
@@ -162,11 +156,79 @@ func TestOpusplanLaunch(t *testing.T) {
 	if ModelTool("opusplan") != Claude || ModelTool("fable") != Claude {
 		t.Fatal("aliases should route to claude")
 	}
-	if err := ValidEffort(Route("", "opusplan"), "high"); err != nil {
+	if err := ValidEffort(Claude, "high"); err != nil {
 		t.Fatal(err)
 	}
 	args, _ := Command(Claude, Launch{Bin: "claude", Model: "opusplan", Effort: "high"})
 	if !contains(join(args), "--model opusplan") {
 		t.Fatal(join(args))
+	}
+}
+
+func fakeGrokCLI(t *testing.T, dir, name, models string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	script := "#!/bin/sh\ncase \"$1\" in\n--version) echo 'grok 9.9';;\nmodels) printf 'Available models:\\n" + models + "';;\nesac\n"
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestGrokBackendsPickByModel(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", t.TempDir()) // no real grok or cursor-agent found by name
+	t.Setenv("AGENTCTL_GROK_BIN", "")
+	t.Setenv("AGENTCTL_CURSOR_BIN", "")
+	grok := fakeGrokCLI(t, dir, "grok", "  * grok-4.7 (default)\\n")
+	cursor := fakeGrokCLI(t, dir, "cursor-agent", "  - grok-4.7\\n  - composer-2.5\\n")
+
+	list := GrokModelList(grok, cursor)
+	got := map[string]string{}
+	for _, m := range list {
+		got[m.ID] = m.Source
+	}
+	if len(got) != 2 || got["grok-4.7"] != SourceGrok || got["composer-2.5"] != SourceCursor {
+		t.Fatalf("model sources = %v", got)
+	}
+	for model, want := range map[string]string{"": grok, "grok-4.7": grok, "composer-2.5": cursor, "unknown": grok} {
+		info, err := GrokBin(grok, cursor, model)
+		if err != nil || info.Path != want {
+			t.Errorf("GrokBin(%q) = %q, %v; want %q", model, info.Path, err, want)
+		}
+	}
+	// Only Cursor Agent installed: it runs everything.
+	info, err := GrokBin(filepath.Join(dir, "missing"), cursor, "grok-4.7")
+	if err != nil || info.Path != cursor {
+		t.Errorf("cursor only: %q, %v", info.Path, err)
+	}
+}
+
+func TestPickFollowsLiveModelLists(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("AGENTCTL_CLAUDE_BIN", "")
+	t.Setenv("AGENTCTL_GROK_BIN", "")
+	t.Setenv("AGENTCTL_CURSOR_BIN", "")
+	ForgetCached()
+	claude := filepath.Join(dir, "claude")
+	if err := os.WriteFile(claude, []byte("#!/bin/sh\necho 'claude 9.9'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	grok := fakeGrokCLI(t, dir, "grok", "  * grok-4.7 (default)\\n")
+	cursor := fakeGrokCLI(t, dir, "cursor-agent", "  - grok-4.7\\n  - composer-2.5\\n  - brand-new-model-9\\n")
+	p := Paths{Claude: claude, Grok: grok, Cursor: cursor}
+	for _, c := range []struct{ model, def, want string }{
+		{"composer-2.5", Claude, Grok},      // only Cursor Agent lists it
+		{"brand-new-model-9", Claude, Grok}, // any id a CLI reports works, no name rules
+		{"grok-4.7", Claude, Grok},
+		{"opus", Grok, Claude}, // a Claude alias
+		{"", Grok, Grok},       // no model: the default agent
+		{"", "", Claude},
+		{"unlisted-model", Grok, Grok}, // nothing lists it: the default agent
+	} {
+		if got := Pick(p, c.model, c.def); got != c.want {
+			t.Errorf("Pick(%q, default %q) = %q, want %q", c.model, c.def, got, c.want)
+		}
 	}
 }
