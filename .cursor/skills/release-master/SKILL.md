@@ -1,7 +1,7 @@
 ---
 name: release-master
 description: >-
-  Bump the agentctl version, commit and push to origin master; CI builds the Mac
+  Release agentctl: push to origin master; CI bumps the version, builds the Mac
   app, publishes the GitHub release and updates the Homebrew cask. Use when the
   user asks to version bump, release, ship, commit and push to master, or bump
   brew.
@@ -27,25 +27,28 @@ The cask links `Contents/MacOS/agentctl-cli` onto PATH with `binary "...", targe
 
 The app is ad-hoc signed and not notarized (no Developer ID). Brew-installed apps get `com.apple.quarantine`, so the cask clears it for Agentctl.app in `postflight_steps` (`run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/Agentctl.app"]`) and prints a caveat. Current Homebrew rejects legacy `postflight do` blocks in `brew style` and requires `postflight_steps`; relative args are not resolved against `base:` (only the command is), so use the `{{appdir}}` template in args. `brew style` must be run on the file path (`brew style Casks/agentctl.rb`); running it by token autocorrects the tap clone under `/opt/homebrew/Library/Taps`, not the repo.
 
-## Version files (keep in sync)
+## Version files (CI bumps them)
 
-| File | What to change |
+| File | What changes |
 |------|----------------|
 | `internal/version/version.go` | `var Version = "x.y.z"` |
 | `cmd/agentctl/main.go` | `var version = "x.y.z"` (overrides the above at start-up) |
 | `scripts/build-mac-app.sh` | `CFBundleShortVersionString` and `CFBundleVersion` in the Info.plist heredoc |
 
-CI fails a PR that changes code without raising `internal/version/version.go`, and fails when these files disagree.
+`scripts/bump-version.sh <x.y.z|patch|minor|major>` rewrites all four spots. CI fails when they disagree.
+
+**Do not bump by hand by default.** On a push to `master` the release workflow (`scripts/release-decide.sh`) reads the current version:
+
+- Tag `v<current>` does not exist: releases it as is (a manual bump still works).
+- Tag exists: bumps the patch version, commits `Release X.Y.Z [skip ci]` as `github-actions[bot]`, pushes it, and tags/builds that commit.
+- Put `[minor]` or `[major]` in any commit message since the last tag to bump minor or major instead (major wins).
+- Put `[no release]` in a commit message to avoid a release. A push is skipped when every commit since the last tag has it, or only touches `docs/**`, `*.md`, `.cursor/**` or `Casks/**`.
 
 **Never edit `version` or `sha256` in `Casks/agentctl.rb`.** The release workflow writes them after it publishes the release and validates a `brew install`. The cask may trail the code; CI fails if it is ahead of `internal/version/version.go`.
 
 ## Choose the version
 
-1. If the user names a version, use it.
-2. Otherwise read the current version from `internal/version/version.go`, then:
-   - **Patch** (`z+1`): fixes, small tweaks, docs-only.
-   - **Minor** (`y+1`, `z=0`): new features or noticeable UX changes.
-   - **Major** (`x+1`): breaking changes (rare for this repo).
+Default to the automatic patch bump. If the change is a feature or noticeable UX change, put `[minor]` in the commit message; for a breaking change put `[major]`. If the user names an exact version, run `scripts/bump-version.sh x.y.z` and commit it (the tag does not exist yet, so it is released as is).
 
 ## Pre-flight
 
@@ -82,7 +85,7 @@ Follow repository git safety rules:
 
 - Never change `git config`, skip hooks, or force-push `master`.
 - Stage only what belongs in the release; `git add` relevant paths or `-A` when the user intends a full ship.
-- Message via HEREDOC; summarize **why** in 1-2 sentences, mention the version in the subject when appropriate (`<Subject> (x.y.z).`).
+- Message via HEREDOC; summarize **why** in 1-2 sentences. Add the `[minor]`, `[major]` or `[no release]` marker when it applies. Do not write those markers in a message unless you mean them: they are matched anywhere in it.
 
 ## Push; CI releases
 
@@ -90,12 +93,12 @@ Follow repository git safety rules:
 git push origin master
 ```
 
-Do not tag or create releases by hand. When CI passes on `master`, `.github/workflows/release.yml` builds the bundle, tags `vX.Y.Z`, publishes the release, validates the cask with a brew install and pushes a `Casks: agentctl X.Y.Z [skip ci]` commit as `github-actions[bot]`.
+Do not tag or create releases by hand. When CI passes on `master`, `.github/workflows/release.yml` bumps the version if needed (or skips), builds the bundle, tags `vX.Y.Z`, publishes the release, validates the cask with a brew install and pushes a `Casks: agentctl X.Y.Z [skip ci]` commit as `github-actions[bot]`.
 
 ```bash
 gh run list --workflow release.yml -L 3
 gh run watch            # pick the release run
-git pull --ff-only      # afterwards, to pick up the bot's cask commit
+git pull --ff-only      # afterwards, to pick up the bot's release and cask commits
 ```
 
 Re-running is safe: `gh run rerun <id>` or `gh workflow run release.yml --ref master`. Never `--force` push. Protected `master` may block the first push: retry the **same** command with smart-mode approval.
@@ -131,7 +134,7 @@ If `agentctl version` is old, the cask `binary` link or the zip is stale: check 
 
 Tell the user:
 
-- New version number
+- New version number (the bot's `Release X.Y.Z` commit, or "skipped" and why)
 - Commit hash and one-line subject
 - The release workflow run URL and the release URL
 - The sha from the bot's cask commit (`git pull --ff-only`, then `git log -1 -- Casks/agentctl.rb`)

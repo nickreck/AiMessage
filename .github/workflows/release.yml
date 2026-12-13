@@ -18,21 +18,47 @@ env:
   HOMEBREW_NO_AUTO_UPDATE: "1"
   HOMEBREW_NO_INSTALL_CLEANUP: "1"
   GH_TOKEN: ${{ github.token }}
-  HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
 
 jobs:
-  release:
+  # Decides whether to release and bumps the version when the current one is
+  # already released. Runs inside the `release` concurrency group, so two pushes
+  # never bump from the same base: the second run fetches master again and
+  # reads the version the first run committed.
+  decide:
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
       (github.event_name == 'workflow_run' &&
        github.event.workflow_run.conclusion == 'success' &&
        github.event.workflow_run.event == 'push' &&
        github.event.workflow_run.head_branch == 'master')
-    runs-on: macos-26
+    runs-on: ubuntu-latest
+    outputs:
+      action: ${{ steps.decide.outputs.action }}
+      head_sha: ${{ steps.decide.outputs.head_sha }}
+      version: ${{ steps.decide.outputs.version }}
+      bumped: ${{ steps.decide.outputs.bumped }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+      - name: Decide and bump the version
+        id: decide
+        env:
+          TRIGGER_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+        run: scripts/release-decide.sh
+
+  release:
+    needs: decide
+    if: needs.decide.outputs.action == 'release'
+    runs-on: macos-26
+    env:
+      # The bump commit when one was made, else the CI-tested commit.
+      HEAD_SHA: ${{ needs.decide.outputs.head_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.decide.outputs.head_sha }}
           fetch-depth: 0
       - uses: actions/setup-go@v6
         with:
