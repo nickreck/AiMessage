@@ -592,6 +592,12 @@ func grokBackends(grokPath, cursorPath string) (grok, cursor *Info) {
 	return grok, cursor
 }
 
+// GrokCLIs is the Grok CLI and the Cursor Agent CLI that are installed. Each has
+// its own sign-in; either may be nil.
+func GrokCLIs(grokPath, cursorPath string) (grok, cursor *Info) {
+	return grokBackends(grokPath, cursorPath)
+}
+
 func sameFile(a, b string) bool {
 	ra, err1 := filepath.EvalSymlinks(a)
 	rb, err2 := filepath.EvalSymlinks(b)

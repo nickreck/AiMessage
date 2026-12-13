@@ -51,27 +51,19 @@ func Run(st *store.Store, opt Options) error {
 	}
 	cfg.Tools = tools
 	if !opt.DryRun {
-		for _, tool := range tools {
-			path := cfg.ClaudePath
-			if tool == agents.Grok {
-				path = cfg.GrokPath
-			}
-			info, err := agents.Find(tool, path)
-			if err != nil {
-				fmt.Fprintf(opt.Out, "%s was not found (%v). Install it and rerun setup.\n", tool, err)
+		for _, acct := range accounts(opt.Out, cfg, tools) {
+			ok, _ := agents.Authenticated(acct.tool, acct.path)
+			if ok {
 				continue
 			}
-			ok, _ := agents.Authenticated(tool, info.Path)
-			if !ok {
-				fmt.Fprintf(opt.Out, "Sign in to %s? [y/N] ", tool)
-				if opt.Yes || answerYes(in) {
-					login := exec.Command(info.Path, "login")
-					if tool == agents.Claude {
-						login = exec.Command(info.Path, "auth", "login")
-					}
-					login.Stdin, login.Stdout, login.Stderr = os.Stdin, os.Stdout, os.Stderr
-					_ = login.Run()
+			fmt.Fprintf(opt.Out, "Sign in to %s? [y/N] ", acct.label)
+			if opt.Yes || answerYes(in) {
+				login := exec.Command(acct.path, "login")
+				if acct.tool == agents.Claude {
+					login = exec.Command(acct.path, "auth", "login")
 				}
+				login.Stdin, login.Stdout, login.Stderr = os.Stdin, os.Stdout, os.Stderr
+				_ = login.Run()
 			}
 		}
 	}
@@ -115,6 +107,38 @@ func splitTools(s string) []string {
 		out = append(out, agents.Grok)
 	}
 	return out
+}
+
+// account is one sign-in: Claude, the Grok CLI, or Cursor Agent.
+type account struct{ label, tool, path string }
+
+// accounts is the installed CLI behind each chosen agent. Grok has two, the
+// Grok CLI (grok.com account) and Cursor Agent (cursor.com account), and each
+// that is installed gets its own sign-in. A missing agent is reported.
+func accounts(out io.Writer, cfg config.Config, tools []string) []account {
+	var list []account
+	for _, tool := range tools {
+		switch tool {
+		case agents.Claude:
+			if info, err := agents.Find(tool, cfg.ClaudePath); err == nil {
+				list = append(list, account{"claude", tool, info.Path})
+			} else {
+				fmt.Fprintf(out, "claude was not found (%v). Install it and rerun setup.\n", err)
+			}
+		case agents.Grok:
+			grok, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
+			if grok == nil && cursor == nil {
+				fmt.Fprintln(out, "grok was not found (no grok or cursor-agent). Install one and rerun setup.")
+			}
+			if grok != nil {
+				list = append(list, account{"grok", tool, grok.Path})
+			}
+			if cursor != nil {
+				list = append(list, account{"cursor-agent (Cursor account)", tool, cursor.Path})
+			}
+		}
+	}
+	return list
 }
 
 // askModel lists the models the chosen agents offer and returns the pick: a
