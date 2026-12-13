@@ -73,6 +73,22 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(spendText("$1.00"), "$1.00")
     }
 
+    func testBudgetWindows() {
+        let line = BudgetLine(["tool": "claude", "level": "ok", "windows": [
+            ["id": "5h", "label": "5 hour", "spend": "$2.00", "total_tokens": 900, "spend_budget": 4.0, "spend_ratio": 0.5,
+             "token_budget": 1000, "token_ratio": 0.9],
+            ["id": "week", "label": "Weekly", "spend": "unavailable", "total_tokens": 10],
+        ]])
+        XCTAssertEqual(line.windows.map(\.id), ["5h", "week"])
+        let w = line.windows[0]
+        XCTAssertEqual(w.ratio(tokenMode: false), 0.5)
+        XCTAssertEqual(w.tone(tokenMode: false), .good)
+        XCTAssertEqual(w.ratio(tokenMode: true), 0.9)
+        XCTAssertEqual(w.tone(tokenMode: true), .wait)
+        XCTAssertNil(line.windows[1].ratio(tokenMode: true))
+        XCTAssertEqual(line.windows[1].spendLabel, "unavailable")
+    }
+
     func testBudgetLine() {
         let none = BudgetLine(["tool": "claude", "spend": "unavailable", "total_tokens": 5, "level": "ok"])
         XCTAssertEqual(none.name, "Claude")

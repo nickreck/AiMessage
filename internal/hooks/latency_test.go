@@ -52,7 +52,8 @@ func startRealDaemon(t *testing.T, bin string) []string {
 	}
 	t.Cleanup(func() { os.RemoveAll(home) })
 	seedMemory(t, home)
-	env := append(os.Environ(), "AGENTCTL_HOME="+home, "AGENTCTL_EMBEDDER=hash", "AGENTCTL_CAPTURE=", "AGENTCTL_SESSION=")
+	// HOME too: the daemon wires memory into $HOME on start.
+	env := append(os.Environ(), "HOME="+home, "AGENTCTL_HOME="+home, "AGENTCTL_EMBEDDER=hash", "AGENTCTL_CAPTURE=", "AGENTCTL_SESSION=")
 	t.Setenv("AGENTCTL_HOME", home)
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, bin, "daemon")

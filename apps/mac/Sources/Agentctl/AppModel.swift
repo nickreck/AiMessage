@@ -9,7 +9,9 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var sessions: [Session] = []
     @Published private(set) var budget: JSON = [:]
-    @Published private(set) var settings: JSON = [:]
+    @Published private(set) var settings: JSON = [:] {
+        didSet { syncAppAppearance() }
+    }
     @Published var selectedID: String?
     @Published var open: OpenTarget? {
         didSet { if open != oldValue { Task { await reportViewing() } } }
@@ -29,6 +31,8 @@ final class AppModel: ObservableObject {
     @Published var columns: NavigationSplitViewVisibility = .all
     /// True after the first attempt to load sessions, whether or not it worked.
     @Published private(set) var loaded = false
+    /// True once the settings (and so the colour scheme) have been read, or the attempt failed. The window stays hidden until then.
+    @Published private(set) var themeReady = false
     @Published private(set) var version = ""
 
     let client = DaemonClient(socketPath: DaemonClient.defaultSocket())
@@ -66,9 +70,25 @@ final class AppModel: ObservableObject {
         (keymap[action] ?? []).map(Keymap.label).joined(separator: " ")
     }
 
+    /// Tooltip text: the control's name, then its hotkeys when it has any.
+    func tip(_ name: String, _ action: String? = nil) -> String {
+        let k = action.map { keys($0) } ?? ""
+        return k.isEmpty ? name : "\(name) (\(k))"
+    }
+
     var notifyEnabled: Bool { settings["notify"] == nil ? true : settings.bool("notify") }
 
     var theme: AppTheme { AppTheme(activeScheme) }
+
+    /// Alerts, confirmation dialogs, menus and file panels are AppKit and follow the app
+    /// appearance, not SwiftUI's color scheme, so keep it in step with the theme. This runs
+    /// only when settings change and only writes a different value: setting it from inside
+    /// a view update re-triggers every hosting view's environment and loops the layout pass.
+    private func syncAppAppearance() {
+        let name = theme.appAppearanceName
+        guard NSApp.appearance?.name != name else { return }
+        NSApp.appearance = name.flatMap(NSAppearance.init(named:))
+    }
 
     var activeScheme: JSON? {
         let name = settings.str("active_scheme")
@@ -81,6 +101,8 @@ final class AppModel: ObservableObject {
         guard !booted else { return }
         booted = true
         await ensureDaemon()
+        await reloadSettings()
+        themeReady = true
         await reload()
         await checkHealth()
         listen()
@@ -298,7 +320,27 @@ final class AppModel: ObservableObject {
         }
         content.userInfo = ["session": id]
         content.sound = .default
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "agentctl-\(id)", content: content, trigger: nil))
+        let request = UNNotificationRequest(identifier: "agentctl-\(id)", content: content, trigger: nil)
+        let center = UNUserNotificationCenter.current()
+        Task {
+            // While the app is connected the daemon stays quiet, so a notification the system
+            // drops here is lost. Say why instead of failing silently.
+            let settings = await center.notificationSettings()
+            switch settings.authorizationStatus {
+            case .denied:
+                toast = "Notifications are off for Agentctl. Turn them on in System Settings > Notifications."
+                return
+            case .notDetermined:
+                _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+            default:
+                break
+            }
+            do {
+                try await center.add(request)
+            } catch {
+                toast = "Could not post a notification: \(error.localizedDescription)"
+            }
+        }
     }
 
     // MARK: Navigation
@@ -585,8 +627,12 @@ final class AppModel: ObservableObject {
     private func checkOnboarding() async {
         guard let obj = try? await client.json("GET", "/v1/tools") as? JSON else { return }
         let ready = obj.list("tools").contains { !$0.str("path").isEmpty && $0.bool("authenticated") }
-        if !ready, sheet == nil { sheet = .onboarding }
+        // First boot: offer setup (install agents, sign in, wire memory) once, even when an agent is already usable.
+        let firstBoot = !settings.bool("setup_complete") && !UserDefaults.standard.bool(forKey: AppModel.onboardingSeenKey)
+        if (!ready || firstBoot), sheet == nil { sheet = .onboarding }
     }
+
+    static let onboardingSeenKey = "onboardingSeen"
 
     // MARK: Quit
 

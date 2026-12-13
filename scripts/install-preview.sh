@@ -52,8 +52,23 @@ quit_preview() {
   pkill -f "$name.app/Contents/MacOS" 2>/dev/null || true
 }
 
+# Older previews wired their own binary into ~/.claude and ~/.grok. Point those
+# entries back at the installed app, or remove them when there is none.
+clean_hooks() {
+  grep -qs "Agentctl Preview.app" "$HOME/.claude/settings.json" "$HOME/.claude.json" \
+    "$HOME/.grok/hooks/agentctl.json" "$HOME/.grok/mcp.json" || return 0
+  local main="/Applications/Agentctl.app/Contents/MacOS/agentctl-cli"
+  if [ -x "$main" ]; then
+    "$main" memory wire >/dev/null && echo "Pointed agentctl's hooks back at the installed app"
+  elif [ -x "$app/Contents/MacOS/agentctl-cli" ]; then
+    "$app/Contents/MacOS/agentctl-cli" memory unwire >/dev/null && echo "Removed the hooks the preview had installed"
+  fi
+}
+
 if [ "$uninstall" = 1 ]; then
   quit_preview
+  # The preview's own CLI refuses to wire, so unwire still needs it before it is deleted.
+  clean_hooks
   rm -rf "$app"
   echo "Removed $app"
   if [ "$purge" = 1 ]; then
@@ -96,6 +111,7 @@ src="$work/x/$name.app"
 codesign --verify --deep --strict "$src"
 
 quit_preview
+clean_hooks
 mkdir -p "$dest"
 rm -rf "$app"
 ditto "$src" "$app"
@@ -105,4 +121,5 @@ xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
 v=$("$app/Contents/MacOS/agentctl-cli" version)
 echo "Installed $app ($v)"
 echo "Data: $home (separate from ~/.agentctl)"
-[ "$open_app" = 0 ] || open "$app"
+# AGENTCTL_NO_WIRE keeps the preview's daemon from rewiring the global Claude/Grok config.
+[ "$open_app" = 0 ] || open --env AGENTCTL_NO_WIRE=1 "$app"
