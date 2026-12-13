@@ -1,3 +1,4 @@
+import AgentKit
 import AppKit
 import SwiftUI
 
@@ -7,15 +8,24 @@ struct Rail: View {
     @FocusState private var searchFocused: Bool
 
     var body: some View {
+        let theme = model.theme
         List(selection: $model.selectedID) {
             ForEach(model.visible) { session in
-                SessionRow(session: session, isOpen: model.open?.sessionID == session.id)
+                let selected = model.selectedID == session.id
+                SessionRow(session: session, isOpen: model.open?.sessionID == session.id, selected: selected)
                     .tag(session.id)
                     .contentShape(Rectangle())
                     .onTapGesture { model.openSession(session.id) }
                     .contextMenu { SessionMenu(session: session) }
+                    .listRowBackground(
+                        RoundedRectangle(cornerRadius: 6)
+                            .fill(selected ? Color.accentColor : Color.clear)
+                            .padding(.horizontal, 6)
+                    )
             }
         }
+        .scrollContentBackground(theme.isSystem ? .automatic : .hidden)
+        .background(theme.isSystem ? Color.clear : theme.surface)
         .searchable(text: $model.query, placement: .sidebar, prompt: "Search")
         .searchFocused($searchFocused)
         .onSubmit(of: .search) {
@@ -34,62 +44,97 @@ struct Rail: View {
                 ContentUnavailableView("No sessions", systemImage: "terminal", description: Text("Press \(model.keys("new")) to start one."))
             }
         }
-        .navigationTitle("Sessions")
     }
 }
 
 struct SessionRow: View {
+    @EnvironmentObject var model: AppModel
     let session: Session
     let isOpen: Bool
+    var selected = false
+    @State private var hover = false
+
+    private var secondary: Color { selected ? .white.opacity(0.8) : .secondary }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: StatusStyle.glyph(session.status))
-                .foregroundStyle(StatusStyle.color(session.status))
-                .help(session.status)
-                .padding(.top, 2)
+            StatusDot(status: session.status)
+                .padding(.top, 1)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 4) {
-                    Text(session.name).fontWeight(isOpen ? .semibold : .medium).lineLimit(1)
-                    if isOpen { Image(systemName: "terminal").font(.caption2).foregroundStyle(.secondary) }
+                HStack(spacing: 6) {
+                    Text(session.name)
+                        .fontWeight(isOpen ? .semibold : .medium)
+                        .foregroundStyle(selected ? Color.white : Color.primary)
+                        .lineLimit(1)
+                    if model.isCompare(session.id) {
+                        HStack(spacing: 2) {
+                            Image(systemName: "square.split.2x1")
+                            Text(session.tool.capitalized)
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(secondary)
+                        .help("Part of a compare pair")
+                    }
                 }
                 if !session.subtitle.isEmpty {
-                    Text(session.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(session.subtitle).font(.caption).foregroundStyle(secondary).lineLimit(1)
                 }
                 if !session.gitSummary.isEmpty {
-                    Text(session.gitSummary).font(.caption).foregroundStyle(StatusStyle.tone(session.gitTone)).lineLimit(1)
+                    Text(session.gitSummary).font(.caption)
+                        .foregroundStyle(selected ? .white.opacity(0.8) : StatusStyle.tone(session.gitTone))
+                        .lineLimit(1)
                 }
             }
             Spacer(minLength: 0)
+            if hover {
+                Button {
+                    if session.exited { model.remove(session.id) } else { model.close(session.id) }
+                } label: {
+                    Image(systemName: "xmark").font(.caption.weight(.semibold)).padding(4)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(secondary)
+                .help(session.exited ? "Remove this session" : "Close this session")
+            }
         }
         .padding(.vertical, 2)
+        .padding(.horizontal, 6)
+        .onHover { hover = $0 }
     }
 }
 
 /// Session actions shared by the row context menu and the detail pane's overflow menu.
+/// Each action selects its session first so menu commands that act on the selection agree.
 struct SessionMenu: View {
     @EnvironmentObject var model: AppModel
     let session: Session
 
+    private func act(_ work: @escaping () -> Void) -> () -> Void {
+        { model.selectedID = session.id; work() }
+    }
+
     var body: some View {
-        Button("Open") { model.openSession(session.id) }
-        Button("Rename…") { model.present(.rename(session.id)) }
-        Button("Change Model…") { model.present(.changeModel(session.id)) }
+        Button("Open", action: act { model.openSession(session.id) })
+        if model.isCompare(session.id) {
+            Button("Open Side by Side", action: act { model.openSideBySide(session.id) })
+        }
+        Button("Rename…", action: act { model.present(.rename(session.id)) })
+        Button("Change Model…", action: act { model.present(.changeModel(session.id)) })
         if session.can("retry") || session.exited {
-            Button("Retry") { model.retry(session.id) }
+            Button("Retry", action: act { model.retry(session.id) })
         }
         Divider()
-        Button("Show Changes") { model.present(.diff(session.id)) }
-        Button("Ship…") { model.present(.ship(session.id)) }
+        Button("Show Changes", action: act { model.present(.diff(session.id)) })
+        Button("Ship…", action: act { model.present(.ship(session.id)) })
         if !session.prURL.isEmpty, let url = URL(string: session.prURL) {
-            Button("Open Pull Request") { NSWorkspace.shared.open(url) }
+            Button("Open Pull Request", action: act { NSWorkspace.shared.open(url) })
         }
         Divider()
-        Button("Open Editor") { model.openHelper(kind: "editor", title: "Editor · \(session.name)", session: session) }
-        Button("Open Lazygit") { model.openHelper(kind: "lazygit", title: "lazygit · \(session.name)", session: session) }
-        Button("Show in Finder") { model.revealInFinder(session) }.disabled(session.workdir.isEmpty)
+        Button("Open Editor", action: act { model.openHelper(kind: "editor", title: "Editor · \(session.name)", session: session) })
+        Button("Open Lazygit", action: act { model.openHelper(kind: "lazygit", title: "lazygit · \(session.name)", session: session) })
+        Button("Show in Finder", action: act { model.revealInFinder(session) }).disabled(session.workdir.isEmpty)
         Divider()
-        Button("Close") { model.close(session.id) }
-        Button("Remove", role: .destructive) { model.remove(session.id) }
+        Button("Close", action: act { model.close(session.id) })
+        Button("Remove", role: .destructive, action: act { model.remove(session.id) })
     }
 }

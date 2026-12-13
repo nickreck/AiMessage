@@ -10,7 +10,7 @@ struct AgentctlApp: App {
         WindowGroup("Agentctl", id: "main") {
             RootView()
                 .environmentObject(model)
-                .frame(minWidth: 960, minHeight: 640)
+                .frame(minWidth: 820, minHeight: 520)
         }
         .commands { AppCommands(model: model) }
 
@@ -34,15 +34,12 @@ struct AppCommands: Commands {
                 .shortcut("compare", in: km)
         }
         CommandGroup(after: .sidebar) {
+            Button("Show or Hide Sidebar") { model.toggleSidebar() }.shortcut("sidebar", in: km)
             Button("Command Palette") { model.present(.palette) }.shortcut("palette", in: km)
-            Button("Back to List") { model.back() }.shortcut("back", in: km).disabled(model.open == nil)
-            Button("Next Session") { model.cycleOpen(1) }.shortcut("next", in: km)
-            Button("Previous Session") { model.cycleOpen(-1) }.shortcut("prev", in: km)
-            Button(model.splitCompare ? "Show Compare Sessions One at a Time" : "Show Compare Sessions Side by Side") {
+            Button(model.splitCompare ? "Show Compare One at a Time" : "Show Compare Side by Side") {
                 model.splitCompare.toggle()
             }
             .disabled(model.comparePair.count != 2)
-            Button("Refresh") { Task { await model.reload() } }
             Divider()
         }
         CommandMenu("Session") {
@@ -55,6 +52,15 @@ struct AppCommands: Commands {
             Button("Show Changes") { if let id = current?.id { model.present(.diff(id)) } }.disabled(current == nil)
             Button("Retry") { if let id = current?.id { model.retry(id) } }.disabled(current == nil)
             Divider()
+            Button("Back to List") { model.back() }.shortcut("back", in: km).disabled(model.open == nil)
+            Button("Previous Session") { model.cycleOpen(-1) }.shortcut("prev", in: km)
+            Button("Next Session") { model.cycleOpen(1) }.shortcut("next", in: km)
+            Divider()
+            ForEach(1...9, id: \.self) { n in
+                Button("Session \(n)") { model.jump(to: n) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
+            }
+            Divider()
             Button("Open Editor") { if let s = current { model.openHelper(kind: "editor", title: "Editor · \(s.name)", session: s) } }
                 .disabled(current == nil)
             Button("Open Lazygit") { if let s = current { model.openHelper(kind: "lazygit", title: "lazygit · \(s.name)", session: s) } }
@@ -65,9 +71,9 @@ struct AppCommands: Commands {
             Button("Close") { if let id = current?.id { model.close(id) } }.disabled(current == nil)
             Button("Remove") { if let id = current?.id { model.remove(id) } }.disabled(current == nil)
         }
-        CommandMenu("Go") {
-            Button("History") { model.present(.history) }.shortcut("history", in: km)
+        CommandMenu("Reports") {
             Button("Analytics") { model.present(.analytics) }.shortcut("analytics", in: km)
+            Button("History") { model.present(.history) }.shortcut("history", in: km)
             Button("Memory") { model.present(.memory) }.shortcut("memory", in: km)
             Button("To-dos") { model.present(.todos) }.shortcut("todos", in: km)
             Button("Doctor") { model.present(.doctor) }.shortcut("doctor", in: km)
@@ -76,8 +82,6 @@ struct AppCommands: Commands {
             Button("Keyboard Shortcuts") { model.present(.help) }.shortcut("help", in: km)
             Button("Report an Issue…") { model.present(.issue) }
             Button("Check for Updates…") { Task { await model.checkUpdate(userInitiated: true) } }
-            Divider()
-            Button("Quit Daemon and App") { NSApp.terminate(nil) }
         }
     }
 }

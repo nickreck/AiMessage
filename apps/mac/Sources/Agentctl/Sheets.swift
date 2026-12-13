@@ -6,16 +6,21 @@ import UniformTypeIdentifiers
 // MARK: New session
 
 struct NewSessionSheet: View {
+    enum Mode: Hashable { case new, background, compare }
+
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let background: Bool
     let compare: Bool
 
+    @State private var mode: Mode = .new
     @State private var repos: [JSON] = []
     @State private var models: [JSON] = []
     @State private var repo = ""
     @State private var tool = "auto"
     @State private var modelID = ""
+    @State private var claudeModel = ""
+    @State private var grokModel = ""
     @State private var name = ""
     @State private var prompt = ""
     @State private var conflicts: [String] = []
@@ -24,91 +29,133 @@ struct NewSessionSheet: View {
     @State private var busy = false
     @State private var loaded = false
 
-    private var visibleModels: [JSON] {
-        compare || tool == "auto" ? models : models.filter { $0.str("tool") == tool }
+    private var isCompare: Bool { mode == .compare }
+
+    private func models(for tool: String) -> [JSON] {
+        tool == "auto" ? models : models.filter { $0.str("tool") == tool }
     }
 
     private var canStart: Bool {
-        !busy && (!compare || !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        !busy && (!isCompare || !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+    }
+
+    private var title: String {
+        switch mode {
+        case .new: return "New session"
+        case .background: return "New session in background"
+        case .compare: return "Compare Claude and Grok"
+        }
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SheetHeader(title: compare ? "Compare Claude and Grok" : (background ? "New session in background" : "New session"),
-                        subtitle: compare ? "Starts one session per agent on the same prompt." : "")
-            Form {
-                Picker("Repository", selection: $repo) {
-                    Text("No repository").tag("")
-                    ForEach(repos.indices, id: \.self) { i in
-                        Text(repos[i].str("name")).tag(repos[i].str("name"))
-                    }
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 10) {
+                SheetHeader(title: title,
+                            subtitle: isCompare ? "Starts one session per agent on the same prompt." : "")
+                Picker("", selection: $mode) {
+                    Text("New").tag(Mode.new)
+                    Text("Background").tag(Mode.background)
+                    Text("Compare Claude & Grok").tag(Mode.compare)
                 }
-                if compare {
-                    LabeledContent("Agents", value: "Claude and Grok")
-                } else {
-                    Picker("Agent", selection: $tool) {
-                        Text("Auto").tag("auto")
-                        Text("Claude").tag("claude")
-                        Text("Grok").tag("grok")
-                    }
-                }
-                Picker("Model", selection: $modelID) {
-                    Text("Default").tag("")
-                    ForEach(visibleModels.indices, id: \.self) { i in
-                        let m = visibleModels[i]
-                        Text(m.str("name").isEmpty ? m.str("id") : m.str("name")).tag(m.str("id"))
-                    }
-                    if !modelID.isEmpty, !visibleModels.contains(where: { $0.str("id") == modelID }) {
-                        Text(modelID).tag(modelID)
-                    }
-                }
-                if compare, !modelID.isEmpty {
-                    Text("A model only applies to the agent it belongs to; the other agent uses its default.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                TextField("Name (optional)", text: $name)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(compare ? "Prompt (required)" : "Prompt (optional)")
-                    TextEditor(text: $prompt)
-                        .font(.body)
-                        .frame(minHeight: 90)
-                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
-                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
             }
-            .formStyle(.columns)
-
-            if !conflicts.isEmpty {
-                VStack(alignment: .leading, spacing: 2) {
-                    Label("This can't start yet", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                    ForEach(conflicts, id: \.self) { Text("• " + $0).font(.callout) }
+            .padding(20)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Picker("Repository", selection: $repo) {
+                        Text("No repository").tag("")
+                        ForEach(repos.indices, id: \.self) { i in
+                            Text(repos[i].str("name")).tag(repos[i].str("name"))
+                        }
+                    }
+                    if isCompare {
+                        HStack(alignment: .top, spacing: 12) {
+                            lane("Claude", tool: "claude", selection: $claudeModel)
+                            lane("Grok", tool: "grok", selection: $grokModel)
+                        }
+                    } else {
+                        Picker("Agent", selection: $tool) {
+                            Text("Auto").tag("auto")
+                            Text("Claude").tag("claude")
+                            Text("Grok").tag("grok")
+                        }
+                        modelPicker("Model", tool: tool, selection: $modelID)
+                    }
+                    TextField("Name (optional)", text: $name)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(isCompare ? "Prompt (required, both agents get it)" : "Prompt (optional)")
+                        TextEditor(text: $prompt)
+                            .font(.body)
+                            .frame(minHeight: 130)
+                            .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
+                    }
+                    if !conflicts.isEmpty {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Label("This can't start yet", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                            ForEach(conflicts, id: \.self) { Text("• " + $0).font(.callout) }
+                        }
+                    }
+                    WarningLine(text: budgetWarning)
+                    ErrorLine(text: error)
                 }
+                .padding(20)
             }
-            WarningLine(text: budgetWarning)
-            ErrorLine(text: error)
-
+            Divider()
             HStack {
-                if busy { ProgressView().controlSize(.small) }
-                Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Text("esc cancels").font(.caption).foregroundStyle(.tertiary)
+                Spacer()
+                if busy { ProgressView().controlSize(.small) }
                 if !budgetWarning.isEmpty {
                     Button("Start anyway") { Task { await start(confirm: true) } }
+                        .buttonStyle(KeyButtonStyle(key: "", prominent: true))
                         .disabled(busy)
                 } else {
-                    Button(compare ? "Start both" : (background ? "Start in background" : "Start")) {
+                    Button(isCompare ? "Start both" : (mode == .background ? "Start in background" : "Start")) {
                         Task { await start(confirm: false) }
                     }
+                    .buttonStyle(KeyButtonStyle(key: "⏎", prominent: true))
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canStart)
                 }
             }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 12)
         }
-        .padding(20)
-        .frame(width: 520)
+        .frame(width: 620, height: 520)
         .task { await load() }
+        .onAppear { mode = compare ? .compare : (background ? .background : .new) }
         .onChange(of: tool) { _, _ in
-            if !modelID.isEmpty, !visibleModels.contains(where: { $0.str("id") == modelID }) { modelID = "" }
+            if !modelID.isEmpty, !models(for: tool).contains(where: { $0.str("id") == modelID }) { modelID = "" }
         }
         .onChange(of: prompt) { _, _ in budgetWarning = ""; conflicts = [] }
+        .onChange(of: mode) { _, _ in budgetWarning = ""; conflicts = [] }
+    }
+
+    private func modelPicker(_ label: String, tool: String, selection: Binding<String>) -> some View {
+        let options = models(for: tool)
+        return Picker(label, selection: selection) {
+            Text("Default").tag("")
+            ForEach(options.indices, id: \.self) { i in
+                let m = options[i]
+                Text(m.str("name").isEmpty ? m.str("id") : m.str("name")).tag(m.str("id"))
+            }
+            if !selection.wrappedValue.isEmpty, !options.contains(where: { $0.str("id") == selection.wrappedValue }) {
+                Text(selection.wrappedValue).tag(selection.wrappedValue)
+            }
+        }
+    }
+
+    private func lane(_ title: String, tool: String, selection: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Label(title, systemImage: "terminal").font(.headline)
+            modelPicker("Model", tool: tool, selection: selection)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
     }
 
     private func load() async {
@@ -127,7 +174,14 @@ struct NewSessionSheet: View {
             models = try await model.getJSON("/v1/models").list("models")
         } catch { self.error = "Could not load models: \(errorText(error))" }
         let defaultModel = model.settings.str("model")
-        if !defaultModel.isEmpty { modelID = defaultModel }
+        if !defaultModel.isEmpty {
+            modelID = defaultModel
+            switch Compare.modelTool(defaultModel) {
+            case "claude": claudeModel = defaultModel
+            case "grok": grokModel = defaultModel
+            default: break
+            }
+        }
     }
 
     private func start(confirm: Bool) async {
@@ -136,7 +190,9 @@ struct NewSessionSheet: View {
         conflicts = []
         defer { busy = false }
         let outcome = await model.create(repo: repo, model: modelID, tool: tool, name: name, prompt: prompt,
-                                         background: background, compare: compare, confirmBudget: confirm)
+                                         background: mode == .background, compare: isCompare,
+                                         compareModels: isCompare ? ["claude": claudeModel, "grok": grokModel] : nil,
+                                         confirmBudget: confirm)
         switch outcome {
         case .started: dismiss()
         case .conflicts(let list): conflicts = list
@@ -344,13 +400,16 @@ struct RenameSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SheetHeader(title: "Rename session")
-            TextField("Name", text: $name).onSubmit { Task { await save() } }
+            Text("Rename session").font(.title3.bold())
+            TextField("Name", text: $name)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit { Task { await save() } }
             ErrorLine(text: error)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Rename") { Task { await save() } }
+                    .buttonStyle(KeyButtonStyle(key: "", prominent: true))
                     .keyboardShortcut(.defaultAction)
                     .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty)
             }

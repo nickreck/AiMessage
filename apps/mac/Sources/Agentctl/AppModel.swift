@@ -27,9 +27,16 @@ final class AppModel: ObservableObject {
     @Published var searchActive = false
     @Published var focusSearch = false
     @Published var columns: NavigationSplitViewVisibility = .all
+    /// True after the first attempt to load sessions, whether or not it worked.
+    @Published private(set) var loaded = false
+    @Published private(set) var version = ""
 
     let client = DaemonClient(socketPath: DaemonClient.defaultSocket())
     var openWindow: (() -> Void)?
+    /// Set by the root view from @Environment(\.openSettings).
+    var openSettings: (() -> Void)?
+    /// True once the daemon said it is quitting, so the app should close without asking it again.
+    private(set) var daemonQuit = false
     private var booted = false
     private var reloadTask: Task<Void, Never>?
 
@@ -50,11 +57,18 @@ final class AppModel: ObservableObject {
         mergeKeymap(Keymap.defaults, parseKeymap(settings["keymap"]))
     }
 
+    /// The first key label for an action, or "" when it has none.
+    func firstKey(_ action: String) -> String {
+        keymap[action]?.first.map(Keymap.label) ?? ""
+    }
+
     func keys(_ action: String) -> String {
         (keymap[action] ?? []).map(Keymap.label).joined(separator: " ")
     }
 
     var notifyEnabled: Bool { settings["notify"] == nil ? true : settings.bool("notify") }
+
+    var theme: AppTheme { AppTheme(activeScheme) }
 
     var activeScheme: JSON? {
         let name = settings.str("active_scheme")
@@ -68,13 +82,20 @@ final class AppModel: ObservableObject {
         booted = true
         await ensureDaemon()
         await reload()
+        Task { await loadVersion() }
         listen()
         startViewingLoop()
         await checkUpdate(userInitiated: false)
         await checkOnboarding()
     }
 
-    private func ensureDaemon() async {
+    private func loadVersion() async {
+        if let obj = try? await client.json("GET", "/v1/health") as? JSON, !obj.str("version").isEmpty {
+            version = obj.str("version")
+        }
+    }
+
+    func ensureDaemon() async {
         if (try? await client.get("/v1/health")) != nil { return }
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: daemonBinary())
@@ -116,7 +137,14 @@ final class AppModel: ObservableObject {
         } catch {
             status = "\(error)"
         }
+        loaded = true
         if let id = selectedID, session(id) == nil { selectedID = nil }
+        if let id = open?.sessionID, session(id) == nil { open = nil }
+        if !comparePair.isEmpty {
+            let kept = comparePair.filter { session($0) != nil }
+            let pruned = kept.count < 2 ? [] : kept
+            if pruned != comparePair { comparePair = pruned }
+        }
         updateBadge()
     }
 
@@ -144,8 +172,18 @@ final class AppModel: ObservableObject {
             for await data in stream {
                 guard let ev = (try? JSONSerialization.jsonObject(with: data)) as? JSON else { continue }
                 switch ev.str("type") {
-                case "session", "git", "hello":
+                case "hello":
+                    status = "Ready"
                     scheduleReload()
+                case "session", "git":
+                    scheduleReload()
+                case "quit":
+                    if !quitting {
+                        daemonQuit = true
+                        NSApp.terminate(nil)
+                    }
+                case "_disconnected":
+                    status = "Disconnected from the daemon"
                 case "notify":
                     scheduleReload()
                     notify(ev.obj("data"))
@@ -158,6 +196,31 @@ final class AppModel: ObservableObject {
                 }
             }
         }
+    }
+
+    // MARK: Compare and navigation helpers
+
+    func isCompare(_ id: String) -> Bool { comparePair.count == 2 && comparePair.contains(id) }
+
+    func comparePartner(of id: String) -> Session? {
+        guard isCompare(id), let other = comparePair.first(where: { $0 != id }) else { return nil }
+        return session(other)
+    }
+
+    func openSideBySide(_ id: String) {
+        splitCompare = true
+        openSession(id)
+    }
+
+    /// Opens the nth visible session (1-based).
+    func jump(to n: Int) {
+        let list = visible
+        guard n >= 1, n <= list.count else { return }
+        openSession(list[n - 1].id)
+    }
+
+    func toggleSidebar() {
+        withAnimation { columns = columns == .detailOnly ? .all : .detailOnly }
     }
 
     // MARK: Viewing, badge, notifications
@@ -426,7 +489,8 @@ final class AppModel: ObservableObject {
     /// Conflicts and budget warnings come back to the caller so the sheet can show them; errors also toast.
     @discardableResult
     func create(repo: String, model: String, tool: String, name: String, prompt: String,
-                background: Bool, compare: Bool, confirmBudget: Bool = false) async -> CreateOutcome {
+                background: Bool, compare: Bool, compareModels: [String: String]? = nil,
+                confirmBudget: Bool = false) async -> CreateOutcome {
         let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if compare && trimmedPrompt.isEmpty {
             let msg = "Compare needs a prompt so both agents get the same task."
@@ -436,7 +500,7 @@ final class AppModel: ObservableObject {
         let requests: [JSON] = (compare ? Compare.tools : [tool]).map { t in
             [
                 "repo": repo,
-                "model": compare ? Compare.model(model, for: t) : model,
+                "model": compare ? (compareModels?[t] ?? Compare.model(model, for: t)) : model,
                 "tool": t,
                 "name": compare ? Compare.name(name, tool: t) : name,
                 "prompt": trimmedPrompt,
@@ -520,7 +584,7 @@ final class AppModel: ObservableObject {
 
     // MARK: Quit
 
-    private var quitting = false
+    private(set) var quitting = false
 
     /// Asks the daemon to quit, giving up after two seconds.
     func quitDaemon(then done: @escaping @MainActor () -> Void) {

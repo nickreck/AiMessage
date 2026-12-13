@@ -8,7 +8,7 @@ The API listens on a Unix socket, `~/.agentctl/daemon/daemon.sock` (`$AGENTCTL_H
 
 ```bash
 curl --unix-socket ~/.agentctl/daemon/daemon.sock http://agentctl/v1/health
-# {"api_version":1,"ok":true,"version":"1.0.0"}
+# {"api_version":1,"ok":true,"version":"1.1.0"}
 ```
 
 The socket path must fit in 103 bytes on macOS, see [Troubleshooting](troubleshooting.md).

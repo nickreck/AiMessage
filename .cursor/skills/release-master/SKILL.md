@@ -1,10 +1,10 @@
 ---
 name: release-master
 description: >-
-  Bump the agentctl version, build the Mac app bundle, publish a GitHub release
-  zip, update the Homebrew cask (version and sha256), commit and push to origin
-  master. Use when the user asks to version bump, release, ship, commit and push
-  to master, or bump brew.
+  Bump the agentctl version, commit and push to origin master; CI builds the Mac
+  app, publishes the GitHub release and updates the Homebrew cask. Use when the
+  user asks to version bump, release, ship, commit and push to master, or bump
+  brew.
 ---
 
 # Release agentctl
@@ -33,10 +33,11 @@ The app is ad-hoc signed and not notarized (no Developer ID). Brew-installed app
 |------|----------------|
 | `internal/version/version.go` | `var Version = "x.y.z"` |
 | `cmd/agentctl/main.go` | `var version = "x.y.z"` (overrides the above at start-up) |
-| `Casks/agentctl.rb` | `version "x.y.z"` (and `sha256`, see below) |
 | `scripts/build-mac-app.sh` | `CFBundleShortVersionString` and `CFBundleVersion` in the Info.plist heredoc |
 
 CI fails a PR that changes code without raising `internal/version/version.go`, and fails when these files disagree.
+
+**Never edit `version` or `sha256` in `Casks/agentctl.rb`.** The release workflow writes them after it publishes the release and validates a `brew install`. The cask may trail the code; CI fails if it is ahead of `internal/version/version.go`.
 
 ## Choose the version
 
@@ -63,23 +64,17 @@ Before commit:
 - `go run ./cmd/agentctl api-schema | diff -u api/openapi.json -` is clean (regenerate `api/openapi.json` when routes or types changed).
 - Update `README.md` / `docs/` when behavior changed; skip if the user asked for a version-only bump.
 
-## Build the release zip and compute the cask checksum
+## Optional local bundle check
+
+CI builds and smoke tests the release bundle; a local build is only a sanity check.
 
 ```bash
-V=x.y.z
-scripts/build-mac-app.sh                      # writes dist/Agentctl.app (ad-hoc signed)
+AGENTCTL_REQUIRE_ONNX=1 scripts/build-mac-app.sh   # writes dist/Agentctl.app (ad-hoc signed)
 test -x dist/Agentctl.app/Contents/MacOS/agentctl-cli
-# The script also fetches and signs libonnxruntime.dylib into Contents/Frameworks
-# (scripts/fetch-onnxruntime.sh). For a release, make a failed fetch fatal:
-#   AGENTCTL_REQUIRE_ONNX=1 scripts/build-mac-app.sh
 test -f dist/Agentctl.app/Contents/Frameworks/libonnxruntime.dylib
-ditto -c -k --sequesterRsrc --keepParent dist/Agentctl.app "dist/Agentctl-$V.zip"
-SHA=$(shasum -a 256 "dist/Agentctl-$V.zip" | awk '{print $1}')
-sed -i '' -E "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" Casks/agentctl.rb
-sed -i '' -E "s/^  version \".*\"/  version \"$V\"/" Casks/agentctl.rb
 ```
 
-The cask `url` is `https://github.com/nickreck/agentctl/releases/download/v#{version}/Agentctl-#{version}.zip`, so the zip must be uploaded under exactly that name. Until the first real release the checked-in `sha256` is all zeros (a placeholder); never leave a placeholder in a commit that is tagged as a release.
+The cask `url` is `https://github.com/nickreck/agentctl/releases/download/v#{version}/Agentctl-#{version}.zip`, so the release asset must be named exactly that.
 
 ## Commit
 
@@ -89,15 +84,38 @@ Follow repository git safety rules:
 - Stage only what belongs in the release; `git add` relevant paths or `-A` when the user intends a full ship.
 - Message via HEREDOC; summarize **why** in 1-2 sentences, mention the version in the subject when appropriate (`<Subject> (x.y.z).`).
 
-## Push, tag, publish the release
+## Push; CI releases
 
 ```bash
+git push origin master
+```
+
+Do not tag or create releases by hand. When CI passes on `master`, `.github/workflows/release.yml` builds the bundle, tags `vX.Y.Z`, publishes the release, validates the cask with a brew install and pushes a `Casks: agentctl X.Y.Z [skip ci]` commit as `github-actions[bot]`.
+
+```bash
+gh run list --workflow release.yml -L 3
+gh run watch            # pick the release run
+git pull --ff-only      # afterwards, to pick up the bot's cask commit
+```
+
+Re-running is safe: `gh run rerun <id>` or `gh workflow run release.yml --ref master`. Never `--force` push. Protected `master` may block the first push: retry the **same** command with smart-mode approval.
+
+## Manual fallback (CI unavailable)
+
+Only when Actions cannot run. Build with `AGENTCTL_REQUIRE_ONNX=1 scripts/build-mac-app.sh`, then:
+
+```bash
+V=x.y.z
+ditto -c -k --sequesterRsrc --keepParent dist/Agentctl.app "dist/Agentctl-$V.zip"
+SHA=$(shasum -a 256 "dist/Agentctl-$V.zip" | awk '{print $1}')
+sed -i '' -E "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" Casks/agentctl.rb
+sed -i '' -E "s/^  version \".*\"/  version \"$V\"/" Casks/agentctl.rb
 git push origin master
 git tag "v$V" && git push origin "v$V"
 gh release create "v$V" "dist/Agentctl-$V.zip" --title "agentctl $V" --notes "<changes>"
 ```
 
-Commit the cask change (with the real `sha256`) together with the version bump, and upload the zip before anyone runs `brew upgrade`. Protected `master` may block the first push: retry the **same** command with smart-mode approval, never `--force` unless the user explicitly asks.
+Upload the zip before anyone runs `brew upgrade`.
 
 ## Verify the install path
 
@@ -115,5 +133,6 @@ Tell the user:
 
 - New version number
 - Commit hash and one-line subject
-- Release URL and the `sha256` written into the cask
+- The release workflow run URL and the release URL
+- The sha from the bot's cask commit (`git pull --ff-only`, then `git log -1 -- Casks/agentctl.rb`)
 - Confirm push reached `origin/master`

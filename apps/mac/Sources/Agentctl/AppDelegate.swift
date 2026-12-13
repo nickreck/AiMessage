@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if model.daemonQuit { return .terminateNow }
         model.quitDaemon {
             NSApp.reply(toApplicationShouldTerminate: true)
         }

@@ -41,7 +41,6 @@ These are real and open.
 2. **Issue images** are uploaded to the `feedback-attachments` prerelease with `gh release upload`. If that fails the issue is filed anyway and lists the images' local paths, which others cannot open.
 3. **Embedding model** is the 8-bit quantized nomic-embed-text v1.5 at 512 dimensions, not a full-precision model. Until the runtime and the roughly 137 MB model are present, search uses hash embeddings plus full-text.
 4. **The automatic fallback model** switches only when the agent process exits on a usage or rate limit. A session that prints a limit message and stays open is not switched; use Retry or `switch`.
-5. **The cask checksum is a placeholder** until the first release zip is published. See [Releasing](releasing.md).
 
 ## Command line and API notes
 

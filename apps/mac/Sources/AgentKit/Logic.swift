@@ -80,3 +80,100 @@ public func formatSeconds(_ s: Int64) -> String {
     let h = s / 3600, m = (s % 3600) / 60
     return h > 0 ? "\(h)h \(m)m" : "\(m)m"
 }
+
+/// How a status or budget reads: maps to a theme colour in the app.
+public enum Tone: String, Sendable {
+    case good, wait, bad, quiet
+}
+
+/// One tool's line in the budget bar, from one entry of GET /v1/budget "tools".
+public struct BudgetLine: Sendable {
+    public let name: String
+    public let ratio: Double?
+    public let tone: Tone
+    public let spendLabel: String
+    public let tokens: Int64
+    public let spendBudget: Double?
+    public let tokenBudget: Int64?
+
+    public init(_ tool: JSON) {
+        let raw = tool.str("tool")
+        name = raw.prefix(1).uppercased() + raw.dropFirst()
+        ratio = tool.double("spend_ratio") ?? tool.double("token_ratio")
+        switch tool.str("level") {
+        case "over": tone = .bad
+        case "warn": tone = .wait
+        default: tone = .good
+        }
+        spendLabel = spendText(tool.str("spend"))
+        tokens = tool.int("total_tokens") ?? 0
+        spendBudget = tool.double("spend_budget")
+        tokenBudget = tool.int("token_budget")
+    }
+
+    public var hasBudget: Bool { ratio != nil }
+
+    public var percentText: String {
+        guard let ratio else { return "" }
+        return "\(Int((ratio * 100).rounded()))%"
+    }
+
+    /// Spend text for a line without a budget; never "$0.00" for missing spend.
+    public var spendDisplay: String { spendLabel == "unavailable" ? "spend unavailable" : spendLabel }
+}
+
+/// "resets Jan 1": the first day of the month after the ISO date `to` (or a month's end timestamp).
+public func resetsText(to iso: String) -> String {
+    var cal = Calendar(identifier: .gregorian)
+    cal.timeZone = TimeZone(identifier: "UTC")!
+    let date: Date?
+    if let d = ISO8601DateFormatter().date(from: iso) {
+        date = d
+    } else {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = cal.timeZone
+        f.dateFormat = "yyyy-MM-dd"
+        date = f.date(from: String(iso.prefix(10)))
+    }
+    guard let date,
+          let start = cal.date(from: cal.dateComponents([.year, .month], from: date)),
+          let next = cal.date(byAdding: .month, value: 1, to: start) else { return "" }
+    let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    let c = cal.dateComponents([.month, .day], from: next)
+    return "resets \(months[(c.month ?? 1) - 1]) \(c.day ?? 1)"
+}
+
+/// The glyph, words and tone of a session status.
+public enum StatusGlyph {
+    public static func symbol(_ status: String) -> String {
+        switch status {
+        case "working": return "●"
+        case "waiting": return "◐"
+        case "approval": return "!"
+        case "finished": return "✓"
+        case "stopped": return "■"
+        default: return "○"
+        }
+    }
+
+    public static func words(_ status: String) -> String {
+        switch status {
+        case "working": return "Working"
+        case "waiting": return "Waiting for you"
+        case "approval": return "Needs approval"
+        case "finished": return "Finished"
+        case "stopped": return "Stopped"
+        default: return status.prefix(1).uppercased() + status.dropFirst()
+        }
+    }
+
+    public static func tone(_ status: String) -> Tone {
+        switch status {
+        case "working", "finished": return .good
+        case "waiting": return .wait
+        case "approval": return .bad
+        default: return .quiet
+        }
+    }
+}

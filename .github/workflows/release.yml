@@ -1,0 +1,253 @@
+name: Release
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [master]
+  workflow_dispatch:
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  HOMEBREW_NO_AUTO_UPDATE: "1"
+  HOMEBREW_NO_INSTALL_CLEANUP: "1"
+  GH_TOKEN: ${{ github.token }}
+  HEAD_SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  release:
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/master') ||
+      (github.event_name == 'workflow_run' &&
+       github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'master')
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-go@v6
+        with:
+          go-version: "1.26"
+          check-latest: true
+
+      - name: Version
+        id: version
+        run: |
+          v=$(sed -nE 's/^var Version = "([^"]+)".*/\1/p' internal/version/version.go)
+          m=$(sed -nE 's/^var version = "([^"]+)".*/\1/p' cmd/agentctl/main.go)
+          p=$(sed -nE 's|.*<key>CFBundleShortVersionString</key><string>([^<]+)</string>.*|\1|p' scripts/build-mac-app.sh)
+          b=$(sed -nE 's|.*<key>CFBundleVersion</key><string>([^<]+)</string>.*|\1|p' scripts/build-mac-app.sh)
+          echo "version.go=$v main.go=$m plist=$p bundle=$b"
+          if [ "$v" != "$m" ] || [ "$v" != "$p" ] || [ "$v" != "$b" ]; then
+            echo "::error::version.go, main.go and the plist (short and bundle version) must agree"
+            exit 1
+          fi
+          if ! printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Version '$v' is not x.y.z"
+            exit 1
+          fi
+          {
+            echo "version=$v"
+            echo "tag=v$v"
+            echo "asset=Agentctl-$v.zip"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Test (manual runs)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          go test ./...
+          swift test --package-path apps/mac
+
+      - name: Inspect release state
+        id: state
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+          ASSET: ${{ steps.version.outputs.asset }}
+        run: |
+          # Remove leftover drafts from an interrupted run.
+          for id in $(gh api "repos/$GITHUB_REPOSITORY/releases" --paginate \
+              --jq ".[] | select(.draft and .tag_name == \"$TAG\") | .id"); do
+            echo "Deleting leftover draft release $id"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$id"
+          done
+
+          tag_sha=$(git ls-remote origin "refs/tags/$TAG^{}" | awk '{print $1}')
+          [ -n "$tag_sha" ] || tag_sha=$(git ls-remote origin "refs/tags/$TAG" | awk '{print $1}')
+          echo "tag_sha=${tag_sha:-none} head=$HEAD_SHA"
+
+          mode=publish
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > "$RUNNER_TEMP/release.json" 2>/dev/null; then
+            digest=$(jq -r --arg a "$ASSET" '[.assets[] | select(.name == $a)][0].digest // empty' "$RUNNER_TEMP/release.json")
+            has_asset=$(jq -r --arg a "$ASSET" '[.assets[] | select(.name == $a)] | length' "$RUNNER_TEMP/release.json")
+            if [ "$has_asset" -gt 0 ]; then
+              mode=reconcile
+              sha="${digest#sha256:}"
+              if [ -z "$sha" ]; then
+                mkdir -p "$RUNNER_TEMP/dl"
+                gh release download "$TAG" -p "$ASSET" -D "$RUNNER_TEMP/dl" --clobber
+                sha=$(shasum -a 256 "$RUNNER_TEMP/dl/$ASSET" | awk '{print $1}')
+              fi
+              echo "SHA=$sha" >> "$GITHUB_ENV"
+            elif [ "$tag_sha" = "$HEAD_SHA" ]; then
+              mode=upload
+            else
+              echo "::error::$TAG is published without $ASSET and its tag is at ${tag_sha:-nothing}, not $HEAD_SHA"
+              exit 1
+            fi
+          elif [ -n "$tag_sha" ] && [ "$tag_sha" != "$HEAD_SHA" ]; then
+            echo "::error::Tag $TAG exists at $tag_sha, not $HEAD_SHA, and no release is published. Bump the version."
+            exit 1
+          fi
+          echo "mode=$mode"
+          {
+            echo "mode=$mode"
+            echo "tag_exists=$([ -n "$tag_sha" ] && echo true || echo false)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Build and smoke test
+        if: steps.state.outputs.mode != 'reconcile'
+        env:
+          V: ${{ steps.version.outputs.version }}
+          ASSET: ${{ steps.version.outputs.asset }}
+        run: |
+          AGENTCTL_REQUIRE_ONNX=1 scripts/build-mac-app.sh
+          app=dist/Agentctl.app
+          test -x "$app/Contents/MacOS/Agentctl"
+          test -x "$app/Contents/MacOS/agentctl-cli"
+          test -f "$app/Contents/Frameworks/libonnxruntime.dylib"
+          codesign --verify --deep --strict "$app"
+          pv=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
+          test "$pv" = "$V"
+          "$app/Contents/MacOS/agentctl-cli" version | tee "$RUNNER_TEMP/cli-version.txt"
+          grep -q "$V" "$RUNNER_TEMP/cli-version.txt"
+
+          ditto -c -k --sequesterRsrc --keepParent "$app" "dist/$ASSET"
+          # The cask installs the unzipped bundle, so verify that copy.
+          rm -rf "$RUNNER_TEMP/unzip"
+          mkdir -p "$RUNNER_TEMP/unzip"
+          ditto -x -k "dist/$ASSET" "$RUNNER_TEMP/unzip"
+          codesign --verify --deep --strict "$RUNNER_TEMP/unzip/Agentctl.app"
+          echo "SHA=$(shasum -a 256 "dist/$ASSET" | awk '{print $1}')" >> "$GITHUB_ENV"
+
+      - name: Publish release
+        if: steps.state.outputs.mode != 'reconcile'
+        env:
+          MODE: ${{ steps.state.outputs.mode }}
+          TAG_EXISTS: ${{ steps.state.outputs.tag_exists }}
+          V: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          ASSET: ${{ steps.version.outputs.asset }}
+        run: |
+          if [ "$MODE" = upload ]; then
+            gh release upload "$TAG" "dist/$ASSET" --clobber
+            exit 0
+          fi
+          if [ "$TAG_EXISTS" != true ]; then
+            git tag "$TAG" "$HEAD_SHA"
+            git push origin "refs/tags/$TAG"
+          fi
+          prev=""
+          for t in $(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' | sort -V -r); do
+            [ "$t" = "$TAG" ] && continue
+            if [ "$(printf '%s\n%s\n' "$t" "$TAG" | sort -V | tail -1)" = "$TAG" ]; then
+              prev=$t
+              break
+            fi
+          done
+          args=(--generate-notes)
+          [ -z "$prev" ] || args+=(--notes-start-tag "$prev")
+          gh release create "$TAG" "dist/$ASSET" --draft --verify-tag \
+            --title "agentctl $V" "${args[@]}"
+          gh release edit "$TAG" --draft=false --latest
+
+      - name: Validate cask
+        id: validate
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          [ -n "$SHA" ]
+          cur=$(git show origin/master:Casks/agentctl.rb)
+          cv=$(printf '%s\n' "$cur" | sed -nE 's/^ *version "([^"]+)".*/\1/p' | head -1)
+          cs=$(printf '%s\n' "$cur" | sed -nE 's/^ *sha256 "([^"]+)".*/\1/p' | head -1)
+          if [ "$cv" = "$V" ] && [ "$cs" = "$SHA" ]; then
+            echo "Cask on master already matches $V; skipping validation."
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          brew tap-new --no-git local/ci
+          dir="$(brew --repository local/ci)/Casks"
+          mkdir -p "$dir"
+          cp Casks/agentctl.rb "$dir/agentctl.rb"
+          sed -i '' -E "s/^  version \".*\"/  version \"$V\"/" "$dir/agentctl.rb"
+          sed -i '' -E "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" "$dir/agentctl.rb"
+          brew style "$dir/agentctl.rb"
+          brew audit --cask local/ci/agentctl || echo "::warning::brew audit reported problems"
+          brew install --cask local/ci/agentctl
+          agentctl version | tee "$RUNNER_TEMP/brew-version.txt"
+          grep -q "$V" "$RUNNER_TEMP/brew-version.txt"
+          if xattr -p com.apple.quarantine /Applications/Agentctl.app 2>/dev/null; then
+            echo "::error::Quarantine attribute was not cleared"
+            exit 1
+          fi
+          brew uninstall --cask local/ci/agentctl
+
+      - name: Commit cask
+        id: cask
+        env:
+          V: ${{ steps.version.outputs.version }}
+        run: |
+          export GIT_AUTHOR_NAME=github-actions[bot] GIT_COMMITTER_NAME=github-actions[bot]
+          export GIT_AUTHOR_EMAIL=41898282+github-actions[bot]@users.noreply.github.com
+          export GIT_COMMITTER_EMAIL=41898282+github-actions[bot]@users.noreply.github.com
+          for attempt in 1 2 3 4 5; do
+            git fetch origin master
+            git checkout -B release-cask origin/master
+            c=$(sed -nE 's/^ *version "([^"]+)".*/\1/p' Casks/agentctl.rb | head -1)
+            if [ "$c" != "$V" ] && [ "$(printf '%s\n%s\n' "$c" "$V" | sort -V | tail -1)" != "$V" ]; then
+              echo "Cask is at $c, newer than $V; not moving backwards."
+              exit 0
+            fi
+            sed -i '' -E "s/^  version \".*\"/  version \"$V\"/" Casks/agentctl.rb
+            sed -i '' -E "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" Casks/agentctl.rb
+            if git diff --quiet -- Casks/agentctl.rb; then
+              echo "Cask already up to date."
+              exit 0
+            fi
+            git add Casks/agentctl.rb
+            git commit -m "Casks: agentctl $V [skip ci]"
+            if git push origin HEAD:refs/heads/master; then
+              echo "pushed=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "Push failed (attempt $attempt); retrying."
+            sleep $((attempt * 3))
+          done
+          echo "::error::Could not push the cask commit after 5 attempts"
+          exit 1
+
+      - name: Summary
+        if: always()
+        env:
+          V: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+          MODE: ${{ steps.state.outputs.mode }}
+          PUSHED: ${{ steps.cask.outputs.pushed }}
+        run: |
+          {
+            echo "## Release ${V:-unknown}"
+            echo
+            echo "- Mode: ${MODE:-n/a}"
+            echo "- Commit: $HEAD_SHA"
+            [ -z "$TAG" ] || echo "- Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+            [ -z "$SHA" ] || echo "- sha256: $SHA"
+            [ -z "$PUSHED" ] || echo "- Cask commit: $PUSHED"
+          } >> "$GITHUB_STEP_SUMMARY"

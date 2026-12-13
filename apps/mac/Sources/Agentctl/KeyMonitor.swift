@@ -83,8 +83,8 @@ final class ListKeyMonitor {
         case "search":
             model.columns = .all
             model.focusSearch = true
-        case "sidebar": model.columns = model.columns == .detailOnly ? .all : .detailOnly
-        case "settings": NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+        case "sidebar": model.toggleSidebar()
+        case "settings": model.openSettings?()
         case "quit": NSApp.terminate(nil)
         default: return false
         }

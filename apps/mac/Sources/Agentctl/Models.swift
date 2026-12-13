@@ -80,13 +80,7 @@ enum StatusStyle {
     }
 
     static func color(_ status: String) -> Color {
-        switch status {
-        case "working": return .blue
-        case "waiting": return .orange
-        case "approval": return .red
-        case "finished": return .green
-        default: return .secondary
-        }
+        AppTheme().tone(StatusGlyph.tone(status))
     }
 
     static func tone(_ tone: String) -> Color {

@@ -55,4 +55,47 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(spendText(""), "unavailable")
         XCTAssertEqual(spendText("$1.00"), "$1.00")
     }
+
+    func testBudgetLine() {
+        let none = BudgetLine(["tool": "claude", "spend": "unavailable", "total_tokens": 5, "level": "ok"])
+        XCTAssertEqual(none.name, "Claude")
+        XCTAssertFalse(none.hasBudget)
+        XCTAssertEqual(none.spendLabel, "unavailable")
+        XCTAssertFalse(none.spendDisplay.contains("$0.00"))
+        let warn = BudgetLine(["tool": "grok", "spend": "$8.50", "spend_ratio": 0.85, "level": "warn"])
+        XCTAssertEqual(warn.percentText, "85%")
+        XCTAssertEqual(warn.tone, .wait)
+        let over = BudgetLine(["tool": "grok", "token_ratio": 1.2, "level": "over"])
+        XCTAssertEqual(over.percentText, "120%")
+        XCTAssertEqual(over.tone, .bad)
+        XCTAssertEqual(BudgetLine(["tool": "x", "level": "ok"]).tone, .good)
+    }
+
+    func testUnavailableSpendNeverZero() {
+        let line = BudgetLine(["tool": "claude", "spend": "unavailable", "level": "ok"])
+        XCTAssertNotEqual(line.spendLabel, "$0.00")
+        XCTAssertEqual(BudgetLine(["tool": "claude", "level": "ok"]).spendLabel, "unavailable")
+        XCTAssertEqual(spendText("unavailable"), "unavailable")
+    }
+
+    func testStatusGlyph() {
+        XCTAssertEqual(StatusGlyph.symbol("working"), "●")
+        XCTAssertEqual(StatusGlyph.words("waiting"), "Waiting for you")
+        XCTAssertEqual(StatusGlyph.tone("waiting"), .wait)
+        XCTAssertEqual(StatusGlyph.symbol("approval"), "!")
+        XCTAssertEqual(StatusGlyph.tone("approval"), .bad)
+        XCTAssertEqual(StatusGlyph.symbol("finished"), "✓")
+        XCTAssertEqual(StatusGlyph.tone("finished"), .good)
+        XCTAssertEqual(StatusGlyph.symbol("stopped"), "■")
+        XCTAssertEqual(StatusGlyph.tone("stopped"), .quiet)
+        XCTAssertEqual(StatusGlyph.symbol("weird"), "○")
+        XCTAssertEqual(StatusGlyph.words("weird"), "Weird")
+        XCTAssertEqual(StatusGlyph.tone("working"), .good)
+    }
+
+    func testResetsText() {
+        XCTAssertEqual(resetsText(to: "2026-12-31T23:59:59Z"), "resets Jan 1")
+        XCTAssertEqual(resetsText(to: "2026-03-15"), "resets Apr 1")
+        XCTAssertEqual(resetsText(to: "garbage"), "")
+    }
 }

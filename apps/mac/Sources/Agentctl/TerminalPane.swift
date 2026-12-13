@@ -173,23 +173,33 @@ struct TerminalHost: NSViewRepresentable {
     }
 }
 
-/// The terminal plus its title strip and connection/exit overlays.
+/// The terminal plus connection/exit overlays. In a compare lane it also shows a thin title strip.
 struct TerminalScreen: View {
     @EnvironmentObject var model: AppModel
     let target: OpenTarget
+    var lane: Bool
     @StateObject private var controller: TerminalController
 
-    init(target: OpenTarget) {
+    init(target: OpenTarget, lane: Bool = false) {
         self.target = target
+        self.lane = lane
         _controller = StateObject(wrappedValue: TerminalController(target: target, socketPath: AppModel.shared.client.socketPath))
     }
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            ZStack {
+            if lane { laneStrip }
+            ZStack(alignment: .topTrailing) {
                 TerminalHost(controller: controller, scheme: model.activeScheme)
                 overlay
+                if !lane, isConnecting {
+                    phaseLabel
+                        .font(.caption)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(.regularMaterial, in: Capsule())
+                        .padding(8)
+                }
             }
         }
         .onDisappear { controller.close() }
@@ -202,15 +212,12 @@ struct TerminalScreen: View {
         }
     }
 
-    private var header: some View {
+    private var laneStrip: some View {
         HStack(spacing: 8) {
-            Button { model.back() } label: { Image(systemName: "chevron.left") }
-                .buttonStyle(.borderless)
-                .help("Back (\(model.keys("back")))")
             if let id = target.sessionID, let s = model.session(id) {
-                Image(systemName: StatusStyle.glyph(s.status)).foregroundStyle(StatusStyle.color(s.status))
-                Text(s.name).fontWeight(.semibold)
-                Text(s.subtitle).foregroundStyle(.secondary).lineLimit(1)
+                StatusDot(status: s.status)
+                Text(s.tool.capitalized).fontWeight(.bold)
+                if !s.model.isEmpty { Text(s.model).foregroundStyle(.secondary).lineLimit(1) }
                 if !s.gitSummary.isEmpty {
                     Text(s.gitSummary).foregroundStyle(StatusStyle.tone(s.gitTone)).lineLimit(1)
                 }
@@ -219,20 +226,21 @@ struct TerminalScreen: View {
             }
             Spacer()
             phaseLabel
-            if let id = target.sessionID, model.comparePair.count == 2, model.comparePair.contains(id),
-               model.comparePair.allSatisfy({ model.session($0) != nil }) {
-                Toggle(isOn: $model.splitCompare) {
-                    Label("Side by side", systemImage: "rectangle.split.2x1")
-                }
-                .toggleStyle(.button)
-                .buttonStyle(.borderless)
-                .help("Show both compare sessions side by side")
-            }
         }
-        .font(.callout)
+        .font(.caption)
         .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .frame(height: 26)
         .background(.bar)
+        .overlay(alignment: .bottom) { Divider() }
+        .contentShape(Rectangle())
+        .onTapGesture { if let id = target.sessionID { model.selectedID = id } }
+    }
+
+    private var isConnecting: Bool {
+        switch controller.phase {
+        case .connecting, .reconnecting: return true
+        default: return false
+        }
     }
 
     @ViewBuilder

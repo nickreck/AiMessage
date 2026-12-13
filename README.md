@@ -54,7 +54,7 @@ Detach from an attached session with Ctrl-\ (or your keymap's `back` key). The s
 | [Command line](docs/command-line.md) | Every command and flag |
 | [Daemon API](docs/api.md) | Socket, events, attach frames, routes, OpenAPI |
 | [Development](docs/development.md) | Layout, build and test, CI |
-| [Releasing](docs/releasing.md) | Version files, bundle, cask |
+| [Releasing](docs/releasing.md) | Version files, automated releases, cask |
 | [Parity](docs/parity.md) | How agentctl compares with promptctl, and what is not done |
 
 ## Status
