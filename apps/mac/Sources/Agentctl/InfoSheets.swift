@@ -39,7 +39,8 @@ struct AnalyticsSheet: View {
                     Text("Month").tag("month")
                 }
                 .pickerStyle(.segmented)
-                .frame(width: 220)
+                .labelsHidden()
+                .fixedSize()
                 Button { page += 1 } label: { Image(systemName: "chevron.left") }.help("Earlier")
                 Button { page = max(0, page - 1) } label: { Image(systemName: "chevron.right") }
                     .disabled(page == 0).help("Later")
@@ -51,17 +52,25 @@ struct AnalyticsSheet: View {
                 }
                 .disabled(report.str("hours_csv").isEmpty)
             }
-            Picker("", selection: $tab) {
-                ForEach(tabs, id: \.self) { Text($0).tag($0) }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(tabs, id: \.self) { t in
+                        Button { tab = t } label: {
+                            Text(t).padding(.horizontal, 10).padding(.vertical, 4)
+                                .background(tab == t ? Color.accentColor.opacity(0.25) : Color.clear, in: Capsule())
+                                .foregroundStyle(tab == t ? Color.accentColor : Color.secondary)
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
             ErrorLine(text: error)
             ScrollView { content.frame(maxWidth: .infinity, alignment: .leading) }
             HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
         }
         .padding(20)
-        .frame(minWidth: 700, minHeight: 500)
+        .frame(minWidth: 760, idealWidth: 820, minHeight: 540, idealHeight: 600)
         .task(id: "\(period)-\(page)") { await load() }
     }
 
@@ -92,6 +101,17 @@ struct AnalyticsSheet: View {
                 if (o.int("history_sec") ?? 0) > 0 { stat("From imported history", o.int("history_sec")) }
             }
             .padding(.top, 8)
+            let days = points(report.list("time"), label: { String($0.str("day").suffix(5)) }, order: { _ in 0 })
+            if !days.isEmpty {
+                Text("Hours per day").font(.headline).padding(.top, 10)
+                stackedChart(days)
+            }
+            let split = [("Typed", o.int("typed_sec")), ("Viewed", o.int("viewed_sec")), ("Agents", o.int("agent_sec")), ("Meetings", o.int("meeting_sec"))]
+                .map { ($0.0, Double($0.1 ?? 0) / 3600) }
+            if split.contains(where: { $0.1 > 0 }) {
+                Text("Where the time went").font(.headline).padding(.top, 6)
+                barList(split, unit: "h")
+            }
             if report.bool("history") {
                 Text("Includes time reconstructed from Claude Code transcripts, Grok logs and git history"
                      + ((o.int("history_sec") ?? 0) > 0 ? " (already counted above)." : "."))
@@ -104,6 +124,7 @@ struct AnalyticsSheet: View {
             table(["Day", "Typed", "Viewed", "Agents", "Meetings"],
                   report.list("time").map { [$0.str("day"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec"), dur($0, "meeting_sec")] })
         case "Repos":
+            barList(report.list("repos").map { ($0.str("repo").isEmpty ? "(none)" : $0.str("repo"), hrs($0)) }, unit: "h")
             table(["Repo", "Typed", "Viewed", "Agents", "Meetings"],
                   report.list("repos").map { [$0.str("repo").isEmpty ? "(none)" : $0.str("repo"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec"), dur($0, "meeting_sec")] })
         case "Branches":
@@ -117,14 +138,17 @@ struct AnalyticsSheet: View {
         case "Trends":
             trends
         case "Categories":
+            barList(report.list("categories").map { ($0.str("category"), Double($0.int("total_sec") ?? 0) / 3600) }, unit: "h")
             table(["Category", "Work", "Meetings", "Out of office", "Total"],
                   report.list("categories").map {
                       [$0.str("category"), dur($0, "work_sec"), dur($0, "meeting_sec"), dur($0, "ooo_sec"), dur($0, "total_sec")]
                   })
         case "Agents":
+            barList(report.list("agents").map { ($0.str("tool"), Double($0.int("agent_sec") ?? 0) / 3600) }, unit: "h")
             table(["Agent", "Time", "Tokens", "Spend"],
                   report.list("agents").map { [$0.str("tool"), dur($0, "agent_sec"), Fmt.tokens($0.int("total_tokens") ?? 0), spendText($0.str("spend"))] })
         case "Sessions":
+            barList(report.list("sessions").prefix(12).map { (model.session($0.str("session_id"))?.name ?? String($0.str("session_id").prefix(8)), Double($0.int("agent_sec") ?? 0) / 3600) }, unit: "h")
             table(["Session", "Repo", "Agent", "Agent time", "Typed", "Viewed"],
                   report.list("sessions").map {
                       [model.session($0.str("session_id"))?.name ?? String($0.str("session_id").prefix(8)),
@@ -132,6 +156,7 @@ struct AnalyticsSheet: View {
                   })
         default:
             let spend = report.obj("spend")
+            barList(spend.list("tools").map { ($0.str("tool"), Double($0.str("spend")) ?? 0) }, unit: "$")
             table(["Agent", "Spend", "Tokens", "Budget"],
                   spend.list("tools").map { t in
                       let cap = t.double("spend_budget").map { Fmt.dollars($0) } ?? "none"
@@ -187,6 +212,37 @@ struct AnalyticsSheet: View {
         .chartXScale(domain: Array(Dictionary(grouping: data, by: \.order).sorted { $0.key < $1.key }.compactMap { $0.value.first?.label }))
         .chartYAxisLabel("hours")
         .frame(height: 160)
+    }
+
+    private func hrs(_ r: JSON) -> Double {
+        Double((r.int("typed_sec") ?? 0) + (r.int("viewed_sec") ?? 0) + (r.int("agent_sec") ?? 0)) / 3600
+    }
+
+    private func stackedChart(_ data: [TrendPoint]) -> some View {
+        Chart(data) { p in
+            BarMark(x: .value("Day", p.label), y: .value("Hours", p.hours))
+                .foregroundStyle(by: .value("Kind", p.series))
+        }
+        .chartYAxisLabel("hours")
+        .frame(height: 180)
+    }
+
+    /// Horizontal bars for a ranked list; hidden when every value is zero.
+    @ViewBuilder
+    private func barList(_ rows: [(String, Double)], unit: String) -> some View {
+        let data = rows.filter { $0.1 > 0 }
+        if !data.isEmpty {
+            Chart(data.indices, id: \.self) { i in
+                BarMark(x: .value("Amount", data[i].1), y: .value("Name", data[i].0))
+                    .foregroundStyle(Color.accentColor)
+                    .annotation(position: .trailing) {
+                        Text(unit == "$" ? Fmt.dollars(data[i].1) : String(format: "%.1fh", data[i].1)).font(.caption2).foregroundStyle(.secondary)
+                    }
+            }
+            .chartYScale(domain: data.map { $0.0 })
+            .frame(height: CGFloat(max(60, data.count * 28 + 20)))
+            .padding(.vertical, 6)
+        }
     }
 
     private func dur(_ row: JSON, _ key: String) -> String { Fmt.duration(row.int(key) ?? 0) }
