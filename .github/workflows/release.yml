@@ -13,6 +13,7 @@ concurrency:
 
 permissions:
   contents: write
+  actions: read   # download the bundle CI built
 
 env:
   HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -68,19 +69,7 @@ jobs:
       - name: Version
         id: version
         run: |
-          v=$(sed -nE 's/^var Version = "([^"]+)".*/\1/p' internal/version/version.go)
-          m=$(sed -nE 's/^var version = "([^"]+)".*/\1/p' cmd/agentctl/main.go)
-          p=$(sed -nE 's|.*<key>CFBundleShortVersionString</key><string>([^<]+)</string>.*|\1|p' scripts/build-mac-app.sh)
-          b=$(sed -nE 's|.*<key>CFBundleVersion</key><string>([^<]+)</string>.*|\1|p' scripts/build-mac-app.sh)
-          echo "version.go=$v main.go=$m plist=$p bundle=$b"
-          if [ "$v" != "$m" ] || [ "$v" != "$p" ] || [ "$v" != "$b" ]; then
-            echo "::error::version.go, main.go and the plist (short and bundle version) must agree"
-            exit 1
-          fi
-          if ! printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "::error::Version '$v' is not x.y.z"
-            exit 1
-          fi
+          v=$(scripts/check-versions.sh --release)
           {
             echo "version=$v"
             echo "tag=v$v"
@@ -139,13 +128,57 @@ jobs:
             echo "tag_exists=$([ -n "$tag_sha" ] && echo true || echo false)"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Build and smoke test
-        if: steps.state.outputs.mode != 'reconcile'
+      # CI built and smoke tested the bundle for this version already (release-bundle).
+      - name: Download CI bundle
+        id: download
+        if: steps.state.outputs.mode != 'reconcile' && github.event_name == 'workflow_run'
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: release-bundle
+          path: ci-bundle
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+
+      - name: Use the CI bundle
+        id: reuse
+        if: steps.state.outputs.mode != 'reconcile' && steps.download.outcome == 'success'
         env:
           V: ${{ steps.version.outputs.version }}
           ASSET: ${{ steps.version.outputs.asset }}
         run: |
-          AGENTCTL_REQUIRE_ONNX=1 scripts/build-mac-app.sh
+          # Any mismatch (master moved, a different version) falls back to building.
+          fallback() { echo "::notice::Not reusing the CI bundle: $1"; exit 0; }
+          zip="ci-bundle/$ASSET"
+          [ -f "$zip" ] && [ -f "$zip.sha256" ] || fallback "no $ASSET in the artifact"
+          (cd ci-bundle && shasum -a 256 -c "$ASSET.sha256") || fallback "checksum mismatch"
+          [ "$(cat ci-bundle/version.txt)" = "$V" ] || fallback "built for $(cat ci-bundle/version.txt), releasing $V"
+          built=$(cat ci-bundle/commit.txt)
+          git cat-file -e "$built^{commit}" 2>/dev/null || fallback "built from unknown commit $built"
+          # Only the version spots and the cask may differ from what CI built.
+          extra=$(git diff --name-only "$built" "$HEAD_SHA" -- . ':!internal/version/version.go' ':!cmd/agentctl/main.go' ':!Casks' ':!docs' ':!*.md' ':!.cursor')
+          [ -z "$extra" ] || fallback "code changed since CI built $built: $extra"
+          rm -rf "$RUNNER_TEMP/unzip" && mkdir -p "$RUNNER_TEMP/unzip"
+          ditto -x -k "$zip" "$RUNNER_TEMP/unzip"
+          app="$RUNNER_TEMP/unzip/Agentctl.app"
+          codesign --verify --deep --strict "$app" || fallback "signature check failed"
+          test -f "$app/Contents/Frameworks/libonnxruntime.dylib" || fallback "no onnxruntime in the bundle"
+          pv=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
+          [ "$pv" = "$V" ] || fallback "plist version $pv"
+          [ "$("$app/Contents/MacOS/agentctl-cli" version)" = "agentctl $V" ] || fallback "cli version differs"
+          mkdir -p dist
+          cp "$zip" "dist/$ASSET"
+          echo "SHA=$(shasum -a 256 "dist/$ASSET" | awk '{print $1}')" >> "$GITHUB_ENV"
+          echo "reused=true" >> "$GITHUB_OUTPUT"
+          echo "Reusing the bundle CI built from $built"
+
+      - name: Build and smoke test
+        if: steps.state.outputs.mode != 'reconcile' && steps.reuse.outputs.reused != 'true'
+        env:
+          V: ${{ steps.version.outputs.version }}
+          ASSET: ${{ steps.version.outputs.asset }}
+        run: |
+          VERSION="$V" AGENTCTL_REQUIRE_ONNX=1 scripts/build-mac-app.sh
           app=dist/Agentctl.app
           test -x "$app/Contents/MacOS/Agentctl"
           test -x "$app/Contents/MacOS/agentctl-cli"
@@ -153,8 +186,8 @@ jobs:
           codesign --verify --deep --strict "$app"
           pv=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
           test "$pv" = "$V"
-          "$app/Contents/MacOS/agentctl-cli" version | tee "$RUNNER_TEMP/cli-version.txt"
-          grep -q "$V" "$RUNNER_TEMP/cli-version.txt"
+          test "$("$app/Contents/MacOS/agentctl-cli" version)" = "agentctl $V"
+          EXPECT_VERSION="$V" scripts/smoke-test.sh "$app"
 
           ditto -c -k --sequesterRsrc --keepParent "$app" "dist/$ASSET"
           # The cask installs the unzipped bundle, so verify that copy.

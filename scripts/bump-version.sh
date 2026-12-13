@@ -4,9 +4,8 @@
 #   scripts/bump-version.sh patch|minor|major
 #   scripts/bump-version.sh 1.2.0
 #
-# Spots: internal/version/version.go, cmd/agentctl/main.go, and
-# CFBundleShortVersionString + CFBundleVersion in scripts/build-mac-app.sh.
-# Never touches Casks/agentctl.rb (the release workflow owns it).
+# Spots: internal/version/version.go and cmd/agentctl/main.go. The Info.plist is
+# stamped from the version when scripts/build-mac-app.sh runs. Never touches Casks/agentctl.rb (the release workflow owns it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,19 +14,16 @@ arg="${1:-}"
 
 go_file=internal/version/version.go
 main_file=cmd/agentctl/main.go
-plist_file=scripts/build-mac-app.sh
 semver='^[0-9]+\.[0-9]+\.[0-9]+$'
 
 read_versions() {
   v=$(sed -nE 's/^var Version = "([^"]+)".*/\1/p' "$go_file")
   m=$(sed -nE 's/^var version = "([^"]+)".*/\1/p' "$main_file")
-  p=$(sed -nE 's|.*<key>CFBundleShortVersionString</key><string>([^<]+)</string>.*|\1|p' "$plist_file")
-  b=$(sed -nE 's|.*<key>CFBundleVersion</key><string>([^<]+)</string>.*|\1|p' "$plist_file")
 }
 
 read_versions
-if [ "$v" != "$m" ] || [ "$v" != "$p" ] || [ "$v" != "$b" ]; then
-  echo "version files disagree: version.go=$v main.go=$m plist=$p bundle=$b" >&2
+if [ "$v" != "$m" ]; then
+  echo "version files disagree: version.go=$v main.go=$m" >&2
   exit 1
 fi
 printf '%s' "$v" | grep -Eq "$semver" || { echo "current version '$v' is not x.y.z" >&2; exit 1; }
@@ -44,14 +40,11 @@ printf '%s' "$new" | grep -Eq "$semver" || { echo "'$arg' is not x.y.z, patch, m
 # -i.bak works the same on BSD (macOS) and GNU sed.
 sed -E -i.bak "s/^(var Version = \")[^\"]*\"/\1$new\"/" "$go_file"
 sed -E -i.bak "s/^(var version = \")[^\"]*\"/\1$new\"/" "$main_file"
-sed -E -i.bak \
-  -e "s|(<key>CFBundleShortVersionString</key><string>)[^<]*|\1$new|" \
-  -e "s|(<key>CFBundleVersion</key><string>)[^<]*|\1$new|" "$plist_file"
-rm -f "$go_file.bak" "$main_file.bak" "$plist_file.bak"
+rm -f "$go_file.bak" "$main_file.bak"
 
 read_versions
-if [ "$v" != "$new" ] || [ "$m" != "$new" ] || [ "$p" != "$new" ] || [ "$b" != "$new" ]; then
-  echo "rewrite failed: version.go=$v main.go=$m plist=$p bundle=$b (wanted $new)" >&2
+if [ "$v" != "$new" ] || [ "$m" != "$new" ]; then
+  echo "rewrite failed: version.go=$v main.go=$m (wanted $new)" >&2
   exit 1
 fi
 echo "$v -> $new" >&2

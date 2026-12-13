@@ -30,7 +30,19 @@ public struct DaemonClient: Sendable {
     public let socketPath: String
     public init(socketPath: String) { self.socketPath = socketPath }
 
+    /// A bundle can carry its own data folder (the PR preview app sets `AgentctlHome` to
+    /// ~/.agentctl-preview). Exporting it as AGENTCTL_HOME points this process and the daemon it
+    /// starts at that folder. LSEnvironment cannot do this because it does not expand `~`.
+    /// An AGENTCTL_HOME already in the environment wins.
+    public static func applyBundleHome(_ bundle: Bundle = .main) {
+        guard ProcessInfo.processInfo.environment["AGENTCTL_HOME"]?.isEmpty ?? true,
+              let raw = bundle.object(forInfoDictionaryKey: "AgentctlHome") as? String, !raw.isEmpty
+        else { return }
+        setenv("AGENTCTL_HOME", (raw as NSString).expandingTildeInPath, 1)
+    }
+
     public static func defaultSocket() -> String {
+        applyBundleHome()
         if let home = ProcessInfo.processInfo.environment["AGENTCTL_HOME"], !home.isEmpty {
             return home + "/daemon/daemon.sock"
         }

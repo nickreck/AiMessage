@@ -9,6 +9,10 @@
 #   bumped    true | false
 #   reason    one line explaining a skip
 #
+# DRY_RUN=1 (or --dry-run) computes the same answer without committing or pushing:
+# `version` is the version the release would have, and `head_sha` is the base commit.
+# CI uses it to build the release bundle before the bump commit exists.
+#
 # Rules, in order, against the latest origin/master:
 #  - TRIGGER_SHA must still be master, or be followed only by github-actions[bot]
 #    commits (cask / release commits). Anything else means a newer push owns the
@@ -24,6 +28,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+dry="${DRY_RUN:-0}"
+[ "${1:-}" != "--dry-run" ] || dry=1
 trigger="${TRIGGER_SHA:?TRIGGER_SHA is required}"
 out="${GITHUB_OUTPUT:-/dev/null}"
 bot='github-actions[bot]'
@@ -32,24 +38,12 @@ emit() { printf '%s\n' "$@" >> "$out"; }
 skip() {
   echo "Skipping release: $1"
   emit "action=skip" "reason=$1"
-  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ "$dry" != 1 ]; then
     printf '## Release skipped\n\n%s\n' "$1" >> "$GITHUB_STEP_SUMMARY"
   fi
   exit 0
 }
-current_version() {
-  local v m p b
-  v=$(sed -nE 's/^var Version = "([^"]+)".*/\1/p' internal/version/version.go)
-  m=$(sed -nE 's/^var version = "([^"]+)".*/\1/p' cmd/agentctl/main.go)
-  p=$(sed -nE 's|.*<key>CFBundleShortVersionString</key><string>([^<]+)</string>.*|\1|p' scripts/build-mac-app.sh)
-  b=$(sed -nE 's|.*<key>CFBundleVersion</key><string>([^<]+)</string>.*|\1|p' scripts/build-mac-app.sh)
-  if [ "$v" != "$m" ] || [ "$v" != "$p" ] || [ "$v" != "$b" ]; then
-    echo "::error::version.go=$v main.go=$m plist=$p bundle=$b must agree" >&2
-    return 1
-  fi
-  printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::Version '$v' is not x.y.z" >&2; return 1; }
-  printf '%s' "$v"
-}
+current_version() { scripts/check-versions.sh --release; }
 
 export GIT_AUTHOR_NAME="$bot" GIT_COMMITTER_NAME="$bot"
 export GIT_AUTHOR_EMAIL=41898282+github-actions[bot]@users.noreply.github.com
@@ -109,7 +103,13 @@ for attempt in 1 2 3 4 5; do
 
   new=$(scripts/bump-version.sh "$kind")
   echo "Bumping $v -> $new ($kind), triggered by $worth."
-  git add internal/version/version.go cmd/agentctl/main.go scripts/build-mac-app.sh
+  if [ "$dry" = 1 ]; then
+    git checkout --quiet -- internal/version/version.go cmd/agentctl/main.go
+    echo "Dry run: not committing."
+    emit "action=release" "head_sha=$base" "version=$new" "bumped=true"
+    exit 0
+  fi
+  git add internal/version/version.go cmd/agentctl/main.go
   git commit --quiet -m "Release $new [skip ci]"
   if git push origin HEAD:refs/heads/master; then
     emit "action=release" "head_sha=$(git rev-parse HEAD)" "version=$new" "bumped=true"
