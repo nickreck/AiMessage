@@ -195,7 +195,8 @@ struct SessionControls: View {
             }
             .disabled(!canSplit)
         }
-        .padding(.horizontal, 4)
+        .padding(.horizontal, 3)
+        .padding(.vertical, 3)
         .modifier(ToolbarBubble())
         .padding(.horizontal, 6)
         .frame(maxHeight: .infinity)
@@ -238,9 +239,9 @@ private struct TitlebarIconStyle: ButtonStyle {
             configuration.label
                 .font(.system(size: 15, weight: .regular))
                 .foregroundStyle(enabled ? .primary : .tertiary)
-                .frame(width: 30, height: 28)
+                .frame(width: 34, height: 32)
                 .background(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    Capsule()
                         .fill(Color.primary.opacity(configuration.isPressed ? 0.18 : hover ? 0.09 : 0))
                 )
                 .contentShape(Rectangle())
