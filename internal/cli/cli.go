@@ -120,13 +120,9 @@ func updateCmd(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	exe := "agentctl"
-	if p, err := exec.LookPath("agentctl"); err == nil {
-		exe = p
-	} else if p, err := os.Executable(); err == nil {
-		exe = p
-	}
-	if err := memory.Wire(exe); err != nil {
+	if exe, err := memory.StableExe(); err != nil {
+		fmt.Fprintln(os.Stderr, "memory wire:", err)
+	} else if err := memory.Wire(exe); err != nil {
 		fmt.Fprintln(os.Stderr, "memory wire:", err)
 	}
 	if client.Healthy() {
@@ -488,8 +484,11 @@ func setupCmd(args []string) int {
 		return 1
 	}
 	if !opt.NoMemory && !opt.DryRun {
-		exe, _ := os.Executable()
-		if err := memory.Wire(exe); err != nil {
+		exe, err := memory.StableExe()
+		if err == nil {
+			err = memory.Wire(exe)
+		}
+		if err != nil {
 			fmt.Fprintln(os.Stderr, "memory wire:", err)
 			return 1
 		}

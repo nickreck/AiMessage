@@ -10,7 +10,15 @@ import (
 
 // Wire merges agentctl hooks into Claude settings and writes Grok's hook file.
 // Commands no-op unless AGENTCTL_SESSION is set, except the memory MCP entry.
+// AGENTCTL_NO_WIRE=1 makes it a no-op, and an unstable or missing exe is an
+// error so no caller can write a temp path into the user's config.
 func Wire(exe string) error {
+	if os.Getenv("AGENTCTL_NO_WIRE") == "1" {
+		return nil
+	}
+	if err := checkExe(exe); err != nil {
+		return err
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -68,6 +76,30 @@ func ours(command string) bool {
 	return strings.Contains(filepath.Base(exe), "agentctl") && strings.HasPrefix(rest, " hook ")
 }
 
+// stale reports whether a hook command has agentctl's form ("<exe>" hook
+// <event>) but its binary is a test binary or an agentctl binary that no
+// longer exists. Other hooks
+// are never stale, whatever they point at.
+func stale(command string) bool {
+	command = strings.TrimSpace(command)
+	if !strings.HasPrefix(command, `"`) {
+		return false
+	}
+	end := strings.Index(command[1:], `"`)
+	if end < 0 || !strings.HasPrefix(command[end+2:], " hook ") {
+		return false
+	}
+	exe := command[1 : end+1]
+	if strings.HasSuffix(filepath.Base(exe), ".test") {
+		return true
+	}
+	if !strings.Contains(filepath.Base(exe), "agentctl") || !filepath.IsAbs(exe) {
+		return false
+	}
+	_, err := statExe(exe)
+	return os.IsNotExist(err)
+}
+
 // stripOurs removes agentctl entries from one event's group list, keeping
 // every other group and entry (and any unknown fields) untouched.
 func stripOurs(groups any) []any {
@@ -87,7 +119,7 @@ func stripOurs(groups any) []any {
 		kept := make([]any, 0, len(entries))
 		for _, e := range entries {
 			if m, ok := e.(map[string]any); ok {
-				if c, _ := m["command"].(string); ours(c) {
+				if c, _ := m["command"].(string); ours(c) || stale(c) {
 					continue
 				}
 			}
