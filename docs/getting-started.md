@@ -20,17 +20,19 @@ For each tool it tries, in order: the path in settings (`claude_path` or `grok_p
 
 ## Run setup
 
+The first time you run any agentctl command in a terminal, it offers to run setup (once; say no and it won't ask again). The Mac app shows its welcome sheet on first launch with the same offer.
+
 Every daemon start checks the memory wiring and repairs it: if the hooks or the MCP server are missing, or point at an old binary after a move or upgrade, it reinstalls them (unless memory is turned off). Opening the app or running any command starts the daemon, so memory works after the first launch even before you run setup. Setup is still where you pick agents and sign in.
 
 ```bash
 agentctl setup
 ```
 
-Setup asks which agents to enable, offers to sign in to any that are signed out (it runs `claude auth login` or `grok login` for you), asks for the folder that holds your repositories if none is set, saves the choices, and installs memory hooks and the MCP server for Claude and Grok. Flags:
+Setup asks which agents to enable, offers to install any that are missing (`claude` with Anthropic's installer, `grok` with `brew install --cask grok-build`), offers to sign in to any that are signed out (it runs `claude auth login` or `grok login` for you), asks for the folder that holds your repositories if none is set, saves the choices, and installs memory hooks and the MCP server for Claude and Grok. Flags:
 
 | Flag | Effect |
 | --- | --- |
-| `-y`, `--yes` | No questions. Enables both agents unless `--tools` says otherwise, and answers yes to sign-in |
+| `-y`, `--yes` | No questions. Enables both agents unless `--tools` says otherwise, and answers yes to installing and signing in |
 | `--tools claude,grok` | Which agents to enable |
 | `--no-memory` | Do not install memory hooks or the MCP server, and turn `memory_enabled` off |
 | `-n`, `--dry-run` | Ask the questions, but sign in to nothing, save nothing and install no hooks |

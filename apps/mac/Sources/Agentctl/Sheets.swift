@@ -398,14 +398,18 @@ struct OnboardingSheet: View {
             if ready {
                 Label("You are ready to go.", systemImage: "checkmark.seal").foregroundStyle(.green)
             }
-            Text("The setup assistant installs hooks and the memory server, and checks your sign-ins.")
+            Text("The setup assistant offers to install missing agents, installs hooks and the memory server, and checks your sign-ins.")
                 .font(.callout).foregroundStyle(.secondary)
             HStack {
                 Button("Check again") { Task { await state.load(model) } }.disabled(state.loading)
                 if state.loading { ProgressView().controlSize(.small) }
                 Spacer()
-                Button(ready ? "Done" : "Skip") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Run setup") { model.openHelper(kind: "setup", title: "Setup") }
+                Button(ready ? "Done" : "Skip") { UserDefaults.standard.set(true, forKey: AppModel.onboardingSeenKey); dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Run setup") {
+                    UserDefaults.standard.set(true, forKey: AppModel.onboardingSeenKey)
+                    model.openHelper(kind: "setup", title: "Setup")
+                }
                     .keyboardShortcut(.defaultAction)
             }
         }
