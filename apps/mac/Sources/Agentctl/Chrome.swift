@@ -191,11 +191,37 @@ struct SidebarToggleButton: View {
     @EnvironmentObject var model: AppModel
     var body: some View {
         Button { model.toggleSidebar() } label: {
-            Label("Sessions", systemImage: "sidebar.leading").font(.caption.weight(.medium))
+            Label("Session list", systemImage: "sidebar.leading").labelStyle(.iconOnly)
         }
-        .buttonStyle(KeyButtonStyle(key: "⌘\\"))
-        .help("Show or hide the session list (⌘\\)")
+        .buttonStyle(TitlebarIconStyle())
+        .help("Show or hide the session list (\(model.keys("sidebar")))")
         .padding(.leading, 6)
+    }
+}
+
+/// Icon-only button that matches the system toolbar buttons beside it.
+private struct TitlebarIconStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Inner(configuration: configuration)
+    }
+
+    private struct Inner: View {
+        let configuration: ButtonStyle.Configuration
+        @State private var hover = false
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 15, weight: .regular))
+                .foregroundStyle(enabled ? .primary : .tertiary)
+                .frame(width: 34, height: 28)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.primary.opacity(configuration.isPressed ? 0.18 : hover ? 0.09 : 0))
+                )
+                .contentShape(Rectangle())
+                .onHover { hover = $0 }
+        }
     }
 }
 
