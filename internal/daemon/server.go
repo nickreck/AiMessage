@@ -12,8 +12,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -35,6 +33,7 @@ type Server struct {
 	bus   *events.Bus
 	sess  *sessions.Manager
 	mem   *memory.Service
+	setup setupJobs
 	ln    net.Listener
 	http  *http.Server
 	quit  chan struct{}
@@ -60,7 +59,7 @@ func Run() error {
 	}
 	closeLog := startLog()
 	defer closeLog()
-	widenPath()
+	paths.WidenPath()
 	st, err := store.Open(paths.DB())
 	if err != nil {
 		return err
@@ -71,6 +70,7 @@ func Run() error {
 		return err
 	}
 	exe, _ := os.Executable()
+	ensureMemoryWired(st, exe)
 	bus := events.New()
 	srv := &Server{
 		store: st, bus: bus, mem: mem, quit: make(chan struct{}),
@@ -117,30 +117,21 @@ func Run() error {
 	return nil
 }
 
-// widenPath adds the usual install locations for claude, grok, gh, git, and
-// brew. A daemon launched by the Mac app inherits launchd's minimal PATH.
-func widenPath() {
-	home, _ := os.UserHomeDir()
-	have := map[string]bool{}
-	parts := filepath.SplitList(os.Getenv("PATH"))
-	for _, p := range parts {
-		have[p] = true
+// ensureMemoryWired installs the memory hooks and MCP entries for both agents
+// when they are missing or point at another binary (a moved app, a brew
+// upgrade). It runs on every daemon start, which the app and every command
+// trigger, so a fresh install needs no separate setup for memory to work.
+// It does nothing when memory is turned off.
+func ensureMemoryWired(st *store.Store, exe string) {
+	cfg, err := st.LoadConfig()
+	if err != nil || !cfg.MemoryEnabled || exe == "" || memory.Wired(exe) {
+		return
 	}
-	for _, p := range []string{
-		"/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin",
-		filepath.Join(home, ".local", "bin"), filepath.Join(home, ".claude", "local"),
-		filepath.Join(home, ".grok", "bin"), filepath.Join(home, ".bun", "bin"),
-		filepath.Join(home, ".npm-global", "bin"), "/usr/bin", "/bin", "/usr/sbin", "/sbin",
-	} {
-		if !have[p] {
-			parts = append(parts, p)
-			have[p] = true
-		}
+	if err := memory.Wire(exe); err != nil {
+		slog.Warn("wiring memory", "err", err)
+		return
 	}
-	_ = os.Setenv("PATH", strings.Join(parts, string(filepath.ListSeparator)))
-	if os.Getenv("SHELL") == "" {
-		_ = os.Setenv("SHELL", "/bin/zsh")
-	}
+	slog.Info("memory hooks and MCP server installed", "exe", exe)
 }
 
 func (s *Server) loop() {
@@ -259,6 +250,10 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/schemes/describe", s.describeScheme},
 		{"GET /v1/tools", s.toolsList},
 		{"POST /v1/tools/{tool}/install", s.installTool},
+		{"GET /v1/setup", s.setupStatus},
+		{"POST /v1/setup/jobs", s.setupStartJob},
+		{"GET /v1/setup/jobs/{id}", s.setupJob},
+		{"POST /v1/setup/finish", s.setupFinish},
 		{"POST /v1/tools/check", s.checkTool},
 		{"POST /v1/issues", s.issue},
 		{"POST /v1/terminals", s.terminal},

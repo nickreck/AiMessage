@@ -611,8 +611,12 @@ final class AppModel: ObservableObject {
     private func checkOnboarding() async {
         guard let obj = try? await client.json("GET", "/v1/tools") as? JSON else { return }
         let ready = obj.list("tools").contains { !$0.str("path").isEmpty && $0.bool("authenticated") }
-        if !ready, sheet == nil { sheet = .onboarding }
+        // First boot: offer setup (install agents, sign in, wire memory) once, even when an agent is already usable.
+        let firstBoot = !settings.bool("setup_complete") && !UserDefaults.standard.bool(forKey: AppModel.onboardingSeenKey)
+        if (!ready || firstBoot), sheet == nil { sheet = .onboarding }
     }
+
+    static let onboardingSeenKey = "onboardingSeen"
 
     // MARK: Quit
 
