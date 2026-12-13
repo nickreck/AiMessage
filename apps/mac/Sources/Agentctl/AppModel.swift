@@ -9,7 +9,9 @@ final class AppModel: ObservableObject {
 
     @Published private(set) var sessions: [Session] = []
     @Published private(set) var budget: JSON = [:]
-    @Published private(set) var settings: JSON = [:]
+    @Published private(set) var settings: JSON = [:] {
+        didSet { syncAppAppearance() }
+    }
     @Published var selectedID: String?
     @Published var open: OpenTarget? {
         didSet { if open != oldValue { Task { await reportViewing() } } }
@@ -75,6 +77,16 @@ final class AppModel: ObservableObject {
     var notifyEnabled: Bool { settings["notify"] == nil ? true : settings.bool("notify") }
 
     var theme: AppTheme { AppTheme(activeScheme) }
+
+    /// Alerts, confirmation dialogs, menus and file panels are AppKit and follow the app
+    /// appearance, not SwiftUI's color scheme, so keep it in step with the theme. This runs
+    /// only when settings change and only writes a different value: setting it from inside
+    /// a view update re-triggers every hosting view's environment and loops the layout pass.
+    private func syncAppAppearance() {
+        let name = theme.appAppearanceName
+        guard NSApp.appearance?.name != name else { return }
+        NSApp.appearance = name.flatMap(NSAppearance.init(named:))
+    }
 
     var activeScheme: JSON? {
         let name = settings.str("active_scheme")
