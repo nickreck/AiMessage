@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 )
 
@@ -249,4 +250,80 @@ func removeMCP(home string) error {
 		}
 	}
 	return nil
+}
+
+// Wired reports whether Grok's hook file, Claude's hooks and both memory MCP
+// entries already point at exe. It reads only; a missing or stale piece, or
+// an unreadable file, reads as not wired.
+func Wired(exe string) bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	return grokWired(home, exe) && claudeWired(home, exe) && mcpWired(home, exe)
+}
+
+func readJSON(path string) (map[string]any, bool) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	var root map[string]any
+	if json.Unmarshal(b, &root) != nil {
+		return nil, false
+	}
+	return root, true
+}
+
+func grokWired(home, exe string) bool {
+	got, ok := readJSON(filepath.Join(home, ".grok", "hooks", "agentctl.json"))
+	if !ok {
+		return false
+	}
+	raw, _ := json.Marshal(map[string]any{"hooks": hookGroups(exe)})
+	var want map[string]any
+	_ = json.Unmarshal(raw, &want)
+	return reflect.DeepEqual(got, want)
+}
+
+func claudeWired(home, exe string) bool {
+	root, ok := readJSON(filepath.Join(home, ".claude", "settings.json"))
+	if !ok {
+		return false
+	}
+	hooks, _ := root["hooks"].(map[string]any)
+	for event, v := range hookGroups(exe) {
+		want := v.([]any)[0].(map[string]any)["hooks"].([]any)[0].(map[string]any)["command"].(string)
+		found := false
+		groups, _ := hooks[event].([]any)
+		for _, g := range groups {
+			grp, _ := g.(map[string]any)
+			entries, _ := grp["hooks"].([]any)
+			for _, e := range entries {
+				if m, ok := e.(map[string]any); ok && m["command"] == want {
+					found = true
+				}
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+func mcpWired(home, exe string) bool {
+	for _, path := range mcpPaths(home) {
+		root, ok := readJSON(path)
+		if !ok {
+			return false
+		}
+		servers, _ := root["mcpServers"].(map[string]any)
+		entry, _ := servers[mcpName].(map[string]any)
+		args, _ := entry["args"].([]any)
+		if entry["command"] != exe || len(args) != 1 || args[0] != "mcp" {
+			return false
+		}
+	}
+	return true
 }

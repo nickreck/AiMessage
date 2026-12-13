@@ -20,6 +20,8 @@ For each tool it tries, in order: the path in settings (`claude_path` or `grok_p
 
 ## Run setup
 
+Every daemon start checks the memory wiring and repairs it: if the hooks or the MCP server are missing, or point at an old binary after a move or upgrade, it reinstalls them (unless memory is turned off). Opening the app or running any command starts the daemon, so memory works after the first launch even before you run setup. Setup is still where you pick agents and sign in.
+
 ```bash
 agentctl setup
 ```
@@ -39,7 +41,7 @@ Then check the install:
 agentctl doctor
 ```
 
-Doctor prints a line per check: `git`, `gh`, `claude`, `grok` (with path and sign-in state), `memory` (with the active embedder), `log` (the daemon log path) and `lazygit` (optional).
+Doctor prints a line per check: `git`, `gh`, `claude`, `grok` (with path and sign-in state), `memory` (with the active embedder), `memory wiring` (hooks and MCP server installed for this binary), `log` (the daemon log path) and `lazygit` (optional).
 
 ## Tell agentctl where your repos are
 

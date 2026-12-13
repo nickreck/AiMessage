@@ -71,6 +71,7 @@ func Run() error {
 		return err
 	}
 	exe, _ := os.Executable()
+	ensureMemoryWired(st, exe)
 	bus := events.New()
 	srv := &Server{
 		store: st, bus: bus, mem: mem, quit: make(chan struct{}),
@@ -115,6 +116,23 @@ func Run() error {
 	}
 	<-srv.stopped
 	return nil
+}
+
+// ensureMemoryWired installs the memory hooks and MCP entries for both agents
+// when they are missing or point at another binary (a moved app, a brew
+// upgrade). It runs on every daemon start, which the app and every command
+// trigger, so a fresh install needs no separate setup for memory to work.
+// It does nothing when memory is turned off.
+func ensureMemoryWired(st *store.Store, exe string) {
+	cfg, err := st.LoadConfig()
+	if err != nil || !cfg.MemoryEnabled || exe == "" || memory.Wired(exe) {
+		return
+	}
+	if err := memory.Wire(exe); err != nil {
+		slog.Warn("wiring memory", "err", err)
+		return
+	}
+	slog.Info("memory hooks and MCP server installed", "exe", exe)
 }
 
 // widenPath adds the usual install locations for claude, grok, gh, git, and
