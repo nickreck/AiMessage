@@ -87,19 +87,26 @@ struct TitleBudgetBar: View {
 struct MainToolbar: ToolbarContent {
     @ObservedObject var model: AppModel
 
+    private var canSplit: Bool {
+        guard let id = model.open?.sessionID else { return false }
+        return model.isCompare(id) && model.comparePartner(of: id) != nil
+    }
+
     var body: some ToolbarContent {
+        // Every item is always present, in a fixed order, and is an icon-only system
+        // toolbar button. Items that don't apply right now are disabled, never removed,
+        // so nothing shifts position.
         ToolbarItemGroup(placement: .navigation) {
-            if model.open != nil {
-                Button { model.back() } label: { Label("Session list", systemImage: "chevron.backward") }
-                    .help("Back to the session list (\(model.keys("back")))")
+            Button { model.toggleSidebar() } label: { Label("Sessions", systemImage: "sidebar.leading") }
+                .help("Show or hide the session list (⌘\\)")
+            Button { model.back() } label: { Label("Session list", systemImage: "chevron.backward") }
+                .disabled(model.open == nil)
+                .help("Back to the session list (\(model.keys("back")))")
+            Button { model.splitCompare.toggle() } label: {
+                Label("Side by side", systemImage: model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
             }
-            if let id = model.open?.sessionID, model.isCompare(id), model.comparePartner(of: id) != nil {
-                Toggle(isOn: $model.splitCompare) {
-                    Label("Side by side", systemImage: "rectangle.split.2x1")
-                }
-                .toggleStyle(.button)
-                .help(model.splitCompare ? "Show one compare session at a time" : "Show both compare sessions side by side")
-            }
+            .disabled(!canSplit)
+            .help(model.splitCompare ? "Show one compare session at a time" : "Show both compare sessions side by side")
         }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.newSession(background: false, compare: false)) } label: {
@@ -135,7 +142,7 @@ struct MainToolbar: ToolbarContent {
                 Divider()
                 Button { NSApp.terminate(nil) } label: { Label("Quit (stops sessions)", systemImage: "power") }
             } label: {
-                Label("More", systemImage: "ellipsis.circle")
+                Label("More", systemImage: "ellipsis")
             }
             .help("More")
         }
@@ -185,35 +192,10 @@ enum PinnedTitleBar {
     }
 }
 
-// MARK: Sidebar toggle in the title bar
-
-struct SidebarToggleButton: View {
-    @EnvironmentObject var model: AppModel
-    var body: some View {
-        Button { model.toggleSidebar() } label: {
-            Label("Sessions", systemImage: "sidebar.leading").font(.caption.weight(.medium))
-        }
-        .buttonStyle(KeyButtonStyle(key: "⌘\\"))
-        .help("Show or hide the session list (⌘\\)")
-        .padding(.leading, 6)
-    }
-}
+// MARK: System sidebar toggle
 
 @MainActor
 enum SidebarAccessory {
-    static let identifier = NSUserInterfaceItemIdentifier("agentctl.sidebarToggle")
-
-    static func install(in window: NSWindow) {
-        if window.titlebarAccessoryViewControllers.contains(where: { $0.identifier == identifier }) { return }
-        let host = NSHostingView(rootView: SidebarToggleButton().environmentObject(AppModel.shared))
-        host.frame.size = host.fittingSize
-        let vc = NSTitlebarAccessoryViewController()
-        vc.identifier = identifier
-        vc.layoutAttribute = .leading
-        vc.view = host
-        window.addTitlebarAccessoryViewController(vc)
-    }
-
     /// Hides the system's own sidebar toggle items so only ours shows.
     static func hideSystemToggle(in window: NSWindow) {
         for item in window.toolbar?.items ?? [] where item.itemIdentifier.rawValue.contains("toggleSidebar") {
