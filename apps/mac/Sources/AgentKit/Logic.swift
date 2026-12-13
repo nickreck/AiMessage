@@ -36,8 +36,8 @@ public enum Compare {
     /// The tool a model name belongs to, or "" when it doesn't say (mirrors the CLI).
     public static func modelTool(_ model: String) -> String {
         let m = model.lowercased()
-        if m.contains("claude") || m == "opus" || m == "sonnet" || m == "haiku"
-            || m.hasPrefix("opus") || m.hasPrefix("sonnet") || m.hasPrefix("haiku") {
+        if m.contains("claude") || m.hasPrefix("opus") || m.hasPrefix("sonnet")
+            || m.hasPrefix("haiku") || m.hasPrefix("fable") {
             return "claude"
         }
         if m.contains("grok") { return "grok" }

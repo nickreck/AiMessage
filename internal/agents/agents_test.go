@@ -96,3 +96,77 @@ func stringIndex(s, sub string) int {
 	}
 	return -1
 }
+
+func TestCommandEffort(t *testing.T) {
+	args, _ := Command(Claude, Launch{Bin: "claude", Effort: "high"})
+	if !contains(join(args), "--effort high") {
+		t.Fatalf("got %s", join(args))
+	}
+	args, _ = Command(Grok, Launch{Bin: "grok", Effort: "low"})
+	if !contains(join(args), "--reasoning-effort low") {
+		t.Fatalf("got %s", join(args))
+	}
+}
+
+func TestValidEffort(t *testing.T) {
+	for _, c := range []struct {
+		tool, effort string
+		ok           bool
+	}{{Claude, "", true}, {Claude, "max", true}, {Grok, "max", false}, {Grok, "high", true}, {Claude, "huge", false}} {
+		if got := ValidEffort(c.tool, c.effort) == nil; got != c.ok {
+			t.Errorf("%s %q: ok=%v", c.tool, c.effort, got)
+		}
+	}
+}
+
+func TestClaudeModelListFallback(t *testing.T) {
+	got := claudeModelList(nil)
+	var ids []string
+	for _, m := range got {
+		ids = append(ids, m.ID)
+		if m.Default || m.Tool != Claude {
+			t.Fatalf("unexpected %+v", m)
+		}
+	}
+	want := "opus sonnet haiku fable opusplan claude-opus-5-5 claude-sonnet-5-5 claude-haiku-5-5 claude-fable-5-2 claude-fable-5-1 claude-fable-5 claude-opus-5 claude-sonnet-5 claude-opus-4-8"
+	if join(ids) != want {
+		t.Fatalf("got %s", join(ids))
+	}
+	if got[4].Name != "Opus to plan, Sonnet to execute" || got[5].Name != "Opus 5.5" || got[8].Name != "Fable 5.2" {
+		t.Fatalf("labels: %+v", got[:7])
+	}
+}
+
+func TestClaudeModelListMergesHelp(t *testing.T) {
+	help := "  -h, --help  x\n  --model <model>   Model. Use an alias ('fable', 'opus', 'sonnet', 'mythos')\n                    or 'claude-opus-5-6' or 'claude-opus-5-5'.\n  -n, --name <name>  Name 'other'\n"
+	names := modelHelpNames(help)
+	if join(names) != "fable opus sonnet mythos claude-opus-5-6 claude-opus-5-5" {
+		t.Fatalf("names %v", names)
+	}
+	got := claudeModelList(names)
+	if got[5].ID != "mythos" || got[6].ID != "claude-opus-5-6" {
+		t.Fatalf("alias not merged after aliases: %+v", got[:7])
+	}
+	count := 0
+	for _, m := range got {
+		if m.ID == "claude-opus-5-5" || m.ID == "opus" {
+			count++
+		}
+	}
+	if count != 2 {
+		t.Fatalf("duplicates: %+v", got)
+	}
+}
+
+func TestOpusplanLaunch(t *testing.T) {
+	if ModelTool("opusplan") != Claude || ModelTool("fable") != Claude {
+		t.Fatal("aliases should route to claude")
+	}
+	if err := ValidEffort(Route("", "opusplan"), "high"); err != nil {
+		t.Fatal(err)
+	}
+	args, _ := Command(Claude, Launch{Bin: "claude", Model: "opusplan", Effort: "high"})
+	if !contains(join(args), "--model opusplan") {
+		t.Fatal(join(args))
+	}
+}

@@ -10,6 +10,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -147,6 +149,25 @@ func Command(tool string, l Launch) ([]string, error) {
 	}
 }
 
+// Efforts lists the thinking efforts each tool accepts, besides empty (the tool's default).
+var Efforts = map[string][]string{
+	Claude: {"low", "medium", "high", "xhigh", "max"},
+	Grok:   {"low", "medium", "high"},
+}
+
+// ValidEffort reports whether effort is empty or accepted by tool.
+func ValidEffort(tool, effort string) error {
+	if effort == "" {
+		return nil
+	}
+	for _, e := range Efforts[tool] {
+		if e == effort {
+			return nil
+		}
+	}
+	return fmt.Errorf("effort %q is not supported by %s (use %s)", effort, tool, strings.Join(Efforts[tool], ", "))
+}
+
 func claudeArgs(l Launch) []string {
 	args := []string{l.Bin}
 	if l.Model != "" {
@@ -202,8 +223,29 @@ func grokArgs(l Launch) []string {
 
 var modelAlias = regexp.MustCompile(`['"]([a-zA-Z0-9._:-]+)['"]`)
 
-// ClaudeModels reads model aliases from `claude --help`. When none are found
-// it returns opus, sonnet, and haiku so the picker still works.
+// claudeAliases are Claude Code's own model aliases with their picker labels, listed
+// first. They match promptctl's catalog.
+var claudeAliases = []Model{
+	{ID: "opus", Name: "Opus (latest)", Tool: Claude},
+	{ID: "sonnet", Name: "Sonnet (latest)", Tool: Claude},
+	{ID: "haiku", Name: "Haiku (latest)", Tool: Claude},
+	{ID: "fable", Name: "Fable (latest)", Tool: Claude},
+	{ID: "opusplan", Name: "Opus to plan, Sonnet to execute", Tool: Claude},
+}
+
+// claudeFallbackIDs are the full Claude model ids offered when the CLI lists none.
+var claudeFallbackIDs = []string{
+	"claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5",
+	"claude-fable-5-1", "claude-opus-5", "claude-sonnet-5", "claude-fable-5", "claude-opus-4-8",
+}
+
+// claudeBaseID matches a full Claude model id such as claude-opus-5-5.
+var claudeBaseID = regexp.MustCompile(`^claude-(?:opus|sonnet|haiku|fable)-\d+(?:-\d+)?$`)
+
+// ClaudeModels is the Claude Code aliases, then the full model ids newest first.
+// Quoted names in the `--model` help text that are not already known (a new alias
+// or id) are added after the aliases. Claude has no command that names its own
+// default model, so none is marked Default.
 func ClaudeModels(bin string) ([]Model, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
@@ -211,25 +253,103 @@ func ClaudeModels(bin string) ([]Model, error) {
 	if err != nil && len(out) == 0 {
 		return nil, err
 	}
-	text := string(out)
-	var ids []string
-	if i := strings.Index(text, "--model"); i >= 0 {
-		line := text[i:]
-		if nl := strings.IndexByte(line, '\n'); nl >= 0 {
-			line = line[:nl]
+	return claudeModelList(modelHelpNames(string(out))), nil
+}
+
+// modelHelpNames is the quoted names in the --model entry of `claude --help`: the
+// option line and its indented continuation lines.
+func modelHelpNames(help string) []string {
+	var names []string
+	in := false
+	for _, line := range strings.Split(help, "\n") {
+		trim := strings.TrimSpace(line)
+		if !in {
+			if strings.HasPrefix(trim, "--model ") || strings.Contains(trim, " --model ") && strings.HasPrefix(trim, "-") {
+				in = true
+			} else {
+				continue
+			}
+		} else if strings.HasPrefix(trim, "-") || trim == "" {
+			break
 		}
 		for _, m := range modelAlias.FindAllStringSubmatch(line, -1) {
-			ids = append(ids, m[1])
+			names = append(names, m[1])
 		}
 	}
-	if len(ids) == 0 {
-		ids = []string{"opus", "sonnet", "haiku"}
+	return names
+}
+
+// claudeModelList builds the picker list from names found in the help text.
+func claudeModelList(found []string) []Model {
+	known := map[string]bool{}
+	out := append([]Model{}, claudeAliases...)
+	for _, m := range out {
+		known[m.ID] = true
 	}
-	var models []Model
-	for i, id := range ids {
-		models = append(models, Model{ID: id, Name: id, Tool: Claude, Default: i == 0})
+	var ids []string
+	for _, id := range claudeFallbackIDs {
+		known[id] = true
+		ids = append(ids, id)
 	}
-	return models, nil
+	for _, name := range found {
+		name = strings.TrimSpace(name)
+		if name == "" || known[name] {
+			continue
+		}
+		known[name] = true
+		switch {
+		case claudeBaseID.MatchString(name):
+			ids = append(ids, name)
+		case !strings.Contains(name, "-") && strings.ToLower(name) == name && !strings.ContainsAny(name, "0123456789.:"):
+			out = append(out, Model{ID: name, Name: name, Tool: Claude})
+		}
+	}
+	sort.SliceStable(ids, func(i, j int) bool { return claudeLess(claudeSortKey(ids[j]), claudeSortKey(ids[i])) })
+	for _, id := range ids {
+		out = append(out, Model{ID: id, Name: claudeLabel(id), Tool: Claude})
+	}
+	return out
+}
+
+// claudeSortKey orders ids by their version numbers, then family (fable, opus,
+// sonnet, haiku).
+func claudeSortKey(id string) []int {
+	family := map[string]int{"fable": 4, "opus": 3, "sonnet": 2, "haiku": 1}
+	parts := strings.Split(id, "-")
+	var key []int
+	for _, p := range parts[min(2, len(parts)):] {
+		if n, err := strconv.Atoi(p); err == nil {
+			key = append(key, n)
+		}
+	}
+	f := 0
+	if len(parts) > 1 {
+		f = family[parts[1]]
+	}
+	return append(key, 0, f)
+}
+
+// claudeLess compares keys like tuples.
+func claudeLess(a, b []int) bool {
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] != b[i] {
+			return a[i] < b[i]
+		}
+	}
+	return len(a) < len(b)
+}
+
+// claudeLabel is a readable name for a full id: claude-opus-5-5 is "Opus 5.5".
+func claudeLabel(id string) string {
+	parts := strings.Split(id, "-")
+	if len(parts) < 2 {
+		return id
+	}
+	name := parts[1]
+	if name != "" {
+		name = strings.ToUpper(name[:1]) + strings.ToLower(name[1:])
+	}
+	return name + " " + strings.Join(parts[2:], ".")
 }
 
 // GrokModels parses `grok models`. A line starting with * or - is a model.
@@ -324,7 +444,7 @@ func Auto(defaultTool, model string) string {
 func ModelTool(model string) string {
 	m := strings.ToLower(model)
 	switch {
-	case strings.Contains(m, "claude") || m == "opus" || m == "sonnet" || m == "haiku" || strings.HasPrefix(m, "opus") || strings.HasPrefix(m, "sonnet") || strings.HasPrefix(m, "haiku"):
+	case strings.Contains(m, "claude") || strings.HasPrefix(m, "opus") || strings.HasPrefix(m, "sonnet") || strings.HasPrefix(m, "haiku") || strings.HasPrefix(m, "fable"):
 		return Claude
 	case strings.Contains(m, "grok"):
 		return Grok

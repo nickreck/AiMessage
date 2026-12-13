@@ -82,4 +82,5 @@ var migrations = []string{
 	   dedupe_key TEXT NOT NULL UNIQUE,
 	   at INTEGER NOT NULL
 	 );`,
+	`ALTER TABLE sessions ADD COLUMN effort TEXT NOT NULL DEFAULT ''`,
 }

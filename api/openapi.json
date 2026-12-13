@@ -375,6 +375,9 @@
           "confirm_budget": {
             "type": "boolean"
           },
+          "effort": {
+            "type": "string"
+          },
           "model": {
             "type": "string"
           },
@@ -416,6 +419,7 @@
           "base",
           "branch",
           "confirm_budget",
+          "effort",
           "model",
           "name",
           "new_branch",
@@ -1200,6 +1204,9 @@
           },
           "closed": {
             "type": "boolean"
+          },
+          "effort": {
+            "type": "string"
           },
           "exit_code": {
             "type": "integer"

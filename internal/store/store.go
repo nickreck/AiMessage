@@ -27,6 +27,7 @@ type Session struct {
 	BaseBranch      string    `json:"base_branch,omitempty"`
 	Tool            string    `json:"tool,omitempty"`
 	Model           string    `json:"model,omitempty"`
+	Effort          string    `json:"effort,omitempty"`
 	ProviderSession string    `json:"provider_session,omitempty"`
 	Worktree        string    `json:"worktree,omitempty"`
 	Prompt          string    `json:"prompt,omitempty"`
@@ -151,8 +152,8 @@ func (s *Store) SaveSession(sess Session) error {
 	_, err := s.DB.Exec(`INSERT INTO sessions(
 		id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		fallback_model, hook_state, status_source, effort)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		 name=excluded.name, repo=excluded.repo, repo_path=excluded.repo_path, branch=excluded.branch,
 		 base_branch=excluded.base_branch, tool=excluded.tool, model=excluded.model,
@@ -160,17 +161,17 @@ func (s *Store) SaveSession(sess Session) error {
 		 status=excluded.status, activity=excluded.activity, started_at=excluded.started_at, state_at=excluded.state_at,
 		 exit_code=excluded.exit_code, closed=excluded.closed, pr_number=excluded.pr_number, pr_url=excluded.pr_url,
 		 pr_state=excluded.pr_state, pr_base=excluded.pr_base, pr_head=excluded.pr_head,
-		 fallback_model=excluded.fallback_model, hook_state=excluded.hook_state, status_source=excluded.status_source`,
+		 fallback_model=excluded.fallback_model, hook_state=excluded.hook_state, status_source=excluded.status_source, effort=excluded.effort`,
 		sess.ID, sess.Name, sess.Repo, sess.RepoPath, sess.Branch, sess.BaseBranch, sess.Tool, sess.Model,
 		sess.ProviderSession, sess.Worktree, sess.Prompt, sess.Status, sess.Activity,
 		sess.StartedAt.Unix(), sess.StateAt.Unix(), exit, closed, sess.PRNumber, sess.PRURL, sess.PRState,
-		sess.PRBase, sess.PRHead, sess.FallbackModel, sess.HookState, sess.StatusSource)
+		sess.PRBase, sess.PRHead, sess.FallbackModel, sess.HookState, sess.StatusSource, sess.Effort)
 	return err
 }
 
 const sessionCols = `id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source`
+		fallback_model, hook_state, status_source, effort`
 
 // GetSession loads one session.
 func (s *Store) GetSession(id string) (Session, error) {
@@ -224,7 +225,7 @@ func scanSession(sc rowScanner) (Session, error) {
 	var closed int
 	err := sc.Scan(&sess.ID, &sess.Name, &sess.Repo, &sess.RepoPath, &sess.Branch, &sess.BaseBranch, &sess.Tool, &sess.Model,
 		&sess.ProviderSession, &sess.Worktree, &sess.Prompt, &sess.Status, &sess.Activity, &started, &state, &exit, &closed,
-		&sess.PRNumber, &sess.PRURL, &sess.PRState, &sess.PRBase, &sess.PRHead, &sess.FallbackModel, &sess.HookState, &sess.StatusSource)
+		&sess.PRNumber, &sess.PRURL, &sess.PRState, &sess.PRBase, &sess.PRHead, &sess.FallbackModel, &sess.HookState, &sess.StatusSource, &sess.Effort)
 	if err != nil {
 		return Session{}, err
 	}

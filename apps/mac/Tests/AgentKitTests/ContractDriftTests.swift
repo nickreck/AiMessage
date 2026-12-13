@@ -44,7 +44,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/history/{id}/reopen"), ("POST", "/v1/history/{id}/forget"), ("GET", "/v1/history"),
         ("GET", "/v1/budget"), ("GET", "/v1/settings"), ("POST", "/v1/settings"),
         ("GET", "/v1/update"), ("GET", "/v1/doctor"),
-        ("GET", "/v1/repos"), ("GET", "/v1/models"),
+        ("GET", "/v1/repos"), ("POST", "/v1/repos"), ("GET", "/v1/models"),
         ("GET", "/v1/analytics"), ("GET", "/v1/memory/status"), ("GET", "/v1/memory/review"),
         ("POST", "/v1/memory/search"), ("POST", "/v1/memory/ingest"),
         ("GET", "/v1/todos"), ("POST", "/v1/todos"), ("DELETE", "/v1/todos/{id}"),
@@ -112,8 +112,9 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/budget", ["tools[].tool", "tools[].spend", "tools[].level", "tools[].spend_budget",
                                "tools[].token_budget", "tools[].total_tokens", "total.spend", "total.total_tokens",
                                "total.level"]),
-        ("GET", "/v1/models", ["models[].id", "models[].name", "models[].tool"]),
-        ("GET", "/v1/repos", ["repos[].name"]),
+        ("GET", "/v1/models", ["models[].id", "models[].name", "models[].tool", "models[].default"]),
+        ("GET", "/v1/repos", ["repos[].name", "repos[].path", "active"]),
+        ("POST", "/v1/repos", ["name", "path"]),
         ("GET", "/v1/analytics", ["from", "to", "hours_csv", "overview.typed_sec", "overview.viewed_sec",
                                   "overview.agent_sec", "overview.meeting_sec",
                                   "time[].day", "time[].typed_sec", "time[].viewed_sec", "time[].agent_sec", "time[].meeting_sec",
@@ -135,8 +136,9 @@ final class ContractDriftTests: XCTestCase {
 
     /// Keys the app sends in requests, for routes whose body has a schema.
     static let requestKeys: [(String, String, [String])] = [
-        ("POST", "/v1/sessions", ["repo", "model", "tool", "name", "prompt", "new_branch", "no_repo", "confirm_budget"]),
-        ("POST", "/v1/sessions/preflight", ["repo", "model", "tool", "name", "prompt", "new_branch", "no_repo", "confirm_budget"]),
+        ("POST", "/v1/sessions", ["repo", "model", "tool", "name", "prompt", "new_branch", "no_repo", "confirm_budget", "effort"]),
+        ("POST", "/v1/sessions/preflight", ["repo", "model", "tool", "name", "prompt", "new_branch", "no_repo", "confirm_budget", "effort"]),
+        ("POST", "/v1/repos", ["path", "url"]),
         ("POST", "/v1/quit", ["when"]),
         ("POST", "/v1/settings", ["key", "value"]),
         ("POST", "/v1/issues", ["kind", "title", "body", "images"]),
