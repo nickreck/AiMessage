@@ -69,7 +69,7 @@ func Run() error {
 		_ = st.Close()
 		return err
 	}
-	exe, _ := os.Executable()
+	exe, _ := wireExe()
 	ensureMemoryWired(st, exe)
 	bus := events.New()
 	srv := &Server{
@@ -116,6 +116,10 @@ func Run() error {
 	<-srv.stopped
 	return nil
 }
+
+// wireExe resolves the agentctl path written into agent config. Tests replace
+// it, because a test binary is never a stable path to wire.
+var wireExe = memory.StableExe
 
 // ensureMemoryWired installs the memory hooks and MCP entries for both agents
 // when they are missing or point at another binary (a moved app, a brew

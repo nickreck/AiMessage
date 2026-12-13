@@ -9,6 +9,19 @@ import (
 	"testing"
 )
 
+// fakeExe lets Wire accept /bin/agentctl, which does not exist, for the test.
+func fakeExe(t *testing.T) {
+	t.Helper()
+	old := statExe
+	statExe = func(p string) (os.FileInfo, error) {
+		if p == "/bin/agentctl" {
+			return os.Stat("/bin/sh")
+		}
+		return old(p)
+	}
+	t.Cleanup(func() { statExe = old })
+}
+
 func readSettings(t *testing.T, home string) map[string]any {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
@@ -140,6 +153,7 @@ func TestHookPromptUsesPayloadAndCaptureQueues(t *testing.T) {
 func TestWireMCPMergesAndUnwireRemoves(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	fakeExe(t)
 	_ = os.MkdirAll(filepath.Join(home, ".grok"), 0o700)
 	grok := filepath.Join(home, ".grok", "mcp.json")
 	claude := filepath.Join(home, ".claude.json")
@@ -183,6 +197,7 @@ func TestWireMCPMergesAndUnwireRemoves(t *testing.T) {
 func TestWireRefusesInvalidMCPJSON(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	fakeExe(t)
 	_ = os.MkdirAll(filepath.Join(home, ".grok"), 0o700)
 	grok := filepath.Join(home, ".grok", "mcp.json")
 	_ = os.WriteFile(grok, []byte(`{not json`), 0o600)
@@ -194,8 +209,95 @@ func TestWireRefusesInvalidMCPJSON(t *testing.T) {
 	}
 }
 
+func TestUnstable(t *testing.T) {
+	cases := map[string]bool{
+		"/tmp/ac-1/bin/agentctl-cli":                                                   true,
+		"/private/tmp/x/agentctl":                                                      true,
+		"/var/folders/ab/cd/T/go-build123/b001/daemon.test":                            true,
+		"/private/var/folders/ab/agentctl":                                             true,
+		"/Users/a/Library/AppTranslocation/X/Agentctl.app/Contents/MacOS/agentctl-cli": true,
+		"/Users/a/go/pkg/go-build9/agentctl":                                           true,
+		"/Users/a/src/daemon.test":                                                     true,
+		"":                                                                             true,
+		"/Applications/Agentctl.app/Contents/MacOS/agentctl-cli":                       false,
+		"/usr/local/bin/agentctl":                                                      false,
+		"/Users/a/go/bin/agentctl":                                                     false,
+		"/tmpfoo/agentctl":                                                             false,
+	}
+	for p, want := range cases {
+		if got := Unstable(p); got != want {
+			t.Errorf("Unstable(%q) = %v, want %v", p, got, want)
+		}
+	}
+}
+
+func TestWireRejectsUnstableExe(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	for _, exe := range []string{"/tmp/ac-1/bin/agentctl-cli", "/Users/a/daemon.test", "agentctl", "/nonexistent/agentctl"} {
+		if err := Wire(exe); err == nil {
+			t.Errorf("Wire(%q) = nil, want error", exe)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(home, ".claude")); err == nil {
+		t.Error("Wire wrote config despite rejecting the exe")
+	}
+}
+
+func TestWireNoWireEnv(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("AGENTCTL_NO_WIRE", "1")
+	if err := Wire("/usr/bin/true"); err != nil {
+		t.Fatal(err)
+	}
+	if entries, _ := os.ReadDir(home); len(entries) != 0 {
+		t.Errorf("AGENTCTL_NO_WIRE wrote %d entries", len(entries))
+	}
+}
+
+func TestStaleHooksRemoved(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	fakeExe(t)
+	live := filepath.Join(home, "live-agentctl")
+	_ = os.WriteFile(live, []byte("x"), 0o755)
+	dir := filepath.Join(home, ".claude")
+	_ = os.MkdirAll(dir, 0o700)
+	hook := func(c string) any {
+		return map[string]any{"hooks": []any{map[string]any{"type": "command", "command": c}}}
+	}
+	cfg := map[string]any{"hooks": map[string]any{"Stop": []any{
+		hook(`"/var/folders/x/go-build1/daemon.test" hook stop`),
+		hook(`"/tmp/gone/bin/agentctl-cli" hook stop`),
+		hook(`"/usr/local/bin/mytool" hook stop`),
+		hook(`"` + home + `/missing-agentctl" hook stop`),
+		hook(`"` + home + `/missing-tool" hook stop`),
+		hook(`"` + live + `" hook stop`),
+		hook(`echo done`),
+	}}}
+	raw, _ := json.Marshal(cfg)
+	_ = os.WriteFile(filepath.Join(dir, "settings.json"), raw, 0o600)
+	if err := Unwire(); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(filepath.Join(dir, "settings.json"))
+	s := string(b)
+	for _, gone := range []string{"daemon.test", "/tmp/gone", "missing-agentctl"} {
+		if strings.Contains(s, gone) {
+			t.Errorf("stale hook %q kept", gone)
+		}
+	}
+	for _, kept := range []string{"/usr/local/bin/mytool", "missing-tool", "echo done"} {
+		if !strings.Contains(s, kept) {
+			t.Errorf("user hook %q removed", kept)
+		}
+	}
+}
+
 func TestWiredTracksWire(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
+	fakeExe(t)
 	if Wired("/bin/agentctl") {
 		t.Fatal("empty home reads as wired")
 	}
@@ -213,5 +315,13 @@ func TestWiredTracksWire(t *testing.T) {
 	}
 	if Wired("/bin/agentctl") {
 		t.Fatal("wired after Unwire")
+	}
+}
+
+func TestStableExeRefusesTestBinary(t *testing.T) {
+	// This process is a go test binary in a build dir: it must not fall back to
+	// an installed agentctl, or a test could wire the user's real install.
+	if exe, err := StableExe(); err == nil {
+		t.Fatalf("StableExe() = %q from a test binary, want error", exe)
 	}
 }

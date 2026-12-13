@@ -17,6 +17,7 @@ import (
 func TestDaemonSession(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("AGENTCTL_HOME", home)
+	t.Setenv("HOME", t.TempDir())
 	bin := filepath.Join(home, "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
@@ -81,15 +82,16 @@ func TestEnsureMemoryWiredInstallsOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	ensureMemoryWired(st, "/bin/agentctl")
-	if !memory.Wired("/bin/agentctl") {
+	// A real, stable binary: Wire refuses missing and temp paths.
+	ensureMemoryWired(st, "/usr/bin/true")
+	if !memory.Wired("/usr/bin/true") {
 		t.Fatal("memory not wired after daemon start")
 	}
 	cfg, _ := st.LoadConfig()
 	cfg.MemoryEnabled = false
 	_ = st.SaveConfig(cfg)
-	ensureMemoryWired(st, "/moved/agentctl")
-	if memory.Wired("/moved/agentctl") {
+	ensureMemoryWired(st, "/usr/bin/false")
+	if memory.Wired("/usr/bin/false") {
 		t.Fatal("wired although memory is turned off")
 	}
 }

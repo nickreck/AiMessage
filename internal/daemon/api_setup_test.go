@@ -27,6 +27,9 @@ func TestSetupWizardAPI(t *testing.T) {
 	orig := installCommand
 	installCommand = func(tool string) string { return "echo installing " + tool }
 	defer func() { installCommand = orig }()
+	origExe := wireExe
+	wireExe = func() (string, error) { return "/usr/bin/true", nil }
+	defer func() { wireExe = origExe }()
 	h := newHarness(t)
 
 	var st SetupStatus
