@@ -33,6 +33,7 @@ type Server struct {
 	bus   *events.Bus
 	sess  *sessions.Manager
 	mem   *memory.Service
+	setup setupJobs
 	ln    net.Listener
 	http  *http.Server
 	quit  chan struct{}
@@ -249,6 +250,10 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/schemes/describe", s.describeScheme},
 		{"GET /v1/tools", s.toolsList},
 		{"POST /v1/tools/{tool}/install", s.installTool},
+		{"GET /v1/setup", s.setupStatus},
+		{"POST /v1/setup/jobs", s.setupStartJob},
+		{"GET /v1/setup/jobs/{id}", s.setupJob},
+		{"POST /v1/setup/finish", s.setupFinish},
 		{"POST /v1/tools/check", s.checkTool},
 		{"POST /v1/issues", s.issue},
 		{"POST /v1/terminals", s.terminal},
