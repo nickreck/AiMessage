@@ -237,17 +237,12 @@ func openApp() int {
 
 const previewWireNote = "This is a preview build: it leaves the hooks and MCP entries in ~/.claude and ~/.grok to the installed agentctl, so nothing is left behind when the preview is removed."
 
-// isPreview reports whether exe is inside an "Agentctl Preview.app" bundle.
-func isPreview(exe string) bool {
-	return strings.Contains(exe, "Agentctl Preview.app/")
-}
-
 // wireGlobal installs the global hooks and MCP entries for exe. A preview
 // build installs nothing: its sessions get per-session hook settings, and the
 // installed app's global hooks already reach the preview's daemon through the
 // AGENTCTL_HOME its sessions inherit. wired is false when it skipped.
 func wireGlobal(exe string) (wired bool, err error) {
-	if isPreview(exe) {
+	if memory.IsPreview(exe) {
 		return false, nil
 	}
 	return true, memory.Wire(exe)

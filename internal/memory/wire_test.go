@@ -193,3 +193,27 @@ func TestWireRefusesInvalidMCPJSON(t *testing.T) {
 		t.Fatalf("file changed: %s", b)
 	}
 }
+
+func TestEnsureWiredRepairsMissingOrBrokenEntry(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	exe := filepath.Join(t.TempDir(), "agentctl")
+	if err := os.WriteFile(exe, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if wired, err := EnsureWired("/Applications/Agentctl Preview.app/Contents/MacOS/agentctl-cli"); err != nil || wired {
+		t.Fatalf("preview wired=%v err=%v", wired, err)
+	}
+	if wired, err := EnsureWired(exe); err != nil || !wired {
+		t.Fatalf("missing entry: wired=%v err=%v", wired, err)
+	}
+	if wired, _ := EnsureWired(exe); wired {
+		t.Fatal("a healthy entry was rewired")
+	}
+	if err := os.Remove(exe); err != nil {
+		t.Fatal(err)
+	}
+	if !NeedsWire(home) {
+		t.Fatal("an entry whose binary is gone should need wiring")
+	}
+}

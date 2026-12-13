@@ -11,6 +11,7 @@ import (
 	"github.com/nickreck/agentctl/internal/client"
 	"github.com/nickreck/agentctl/internal/memory"
 	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/agentctl/internal/store"
 )
 
 const memoryUsage = "memory status|search QUERY|ingest PATH|sources|explore NAME|review|tidy [--apply]|projects [--json]|wire|unwire"
@@ -30,6 +31,7 @@ func memoryCmd(args []string) error {
 			return err
 		}
 		if wired {
+			setMemoryEnabled(true)
 			fmt.Println("Memory hooks and the MCP server are installed for Claude and Grok.")
 		} else {
 			fmt.Println(previewWireNote)
@@ -39,6 +41,8 @@ func memoryCmd(args []string) error {
 		if err := memory.Unwire(); err != nil {
 			return err
 		}
+		// Off stays off: the daemon only re-wires while memory_enabled is on.
+		setMemoryEnabled(false)
 		fmt.Println("Removed agentctl's memory hooks from Claude and Grok. Your other hooks were kept.")
 		return nil
 	case "projects":
@@ -160,4 +164,18 @@ func memoryProjects(w interface{ Write([]byte) (int, error) }, args []string) er
 		fmt.Fprintln(w, line)
 	}
 	return nil
+}
+
+// setMemoryEnabled records the choice so the daemon knows whether to keep
+// memory wired. Failing to save is not fatal to wire or unwire.
+func setMemoryEnabled(on bool) {
+	st, err := store.Open(paths.DB())
+	if err != nil {
+		return
+	}
+	defer st.Close()
+	if cfg, err := st.LoadConfig(); err == nil {
+		cfg.MemoryEnabled = on
+		_ = st.SaveConfig(cfg)
+	}
 }

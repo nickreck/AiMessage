@@ -18,6 +18,8 @@ agentctl memory unwire    # remove agentctl's hooks and MCP entries
 - Claude: hooks merged into `~/.claude/settings.json` and an `agentctl-memory` server in `~/.claude.json`.
 - Grok: `~/.grok/hooks/agentctl.json` and `~/.grok/mcp.json`.
 
+When the daemon starts with `memory_enabled` on and setup done, it runs wire itself if the `agentctl-memory` entry in `~/.claude.json` is missing or points at a binary that no longer exists. A preview build never does. `memory unwire` sets `memory_enabled` off so a deliberate removal stays removed, and `memory wire` sets it on.
+
 Wire keeps your own hooks: it first removes only the agentctl entries it wrote before (recognized by the `agentctl ... hook` command), then adds the current ones next to yours. `unwire` removes only agentctl's hook entries from Claude's settings, deletes Grok's `agentctl.json`, and removes the `agentctl-memory` entry from `~/.claude.json` and `~/.grok/mcp.json`; your other hooks and MCP servers stay. The MCP files are merged the same way: only the `agentctl-memory` server is replaced, other servers and unknown keys are kept, and the file is written atomically. A settings or MCP file that is not valid JSON is left unchanged and the command stops with an error.
 
 The hooks: session start and each prompt add context from memory; a stop can ask the agent once per 20 minutes to save anything durable; compaction and session end queue the transcript for capture. The daemon turns queued transcripts into records with a headless agent run, after redacting secrets. Hooks only enqueue, so they return immediately. If the daemon is not running they use the database directly, and they never fail the agent. Agent runs that agentctl starts itself for drafting and capture never trigger hooks.

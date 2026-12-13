@@ -250,3 +250,44 @@ func removeMCP(home string) error {
 	}
 	return nil
 }
+
+// IsPreview reports whether exe is inside an "Agentctl Preview.app" bundle.
+func IsPreview(exe string) bool {
+	return strings.Contains(exe, "Agentctl Preview.app/")
+}
+
+// NeedsWire reports whether Claude's memory MCP entry is missing or points at
+// a binary that no longer exists, so the memory server cannot start.
+func NeedsWire(home string) bool {
+	b, err := os.ReadFile(filepath.Join(home, ".claude.json"))
+	if err != nil {
+		return true
+	}
+	var root struct {
+		Servers map[string]struct {
+			Command string `json:"command"`
+		} `json:"mcpServers"`
+	}
+	if json.Unmarshal(b, &root) != nil {
+		return false // unreadable: Wire would refuse it anyway
+	}
+	entry, ok := root.Servers[mcpName]
+	if !ok || entry.Command == "" {
+		return true
+	}
+	_, err = os.Stat(entry.Command)
+	return err != nil
+}
+
+// EnsureWired wires hooks and the MCP server when memory is on but its entry
+// is missing or broken. It reports whether it wired. A preview build never does.
+func EnsureWired(exe string) (bool, error) {
+	if IsPreview(exe) {
+		return false, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || !NeedsWire(home) {
+		return false, err
+	}
+	return true, Wire(exe)
+}

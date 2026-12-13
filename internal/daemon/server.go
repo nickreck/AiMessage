@@ -71,6 +71,7 @@ func Run() error {
 		return err
 	}
 	exe, _ := os.Executable()
+	ensureMemoryWired(st, exe)
 	bus := events.New()
 	srv := &Server{
 		store: st, bus: bus, mem: mem, quit: make(chan struct{}),
@@ -498,4 +499,20 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// ensureMemoryWired turns the memory MCP server and hooks back on when memory
+// is enabled and setup has run, but the entry is missing or points at a binary
+// that is gone (say, a removed preview). `memory unwire` turns memory_enabled
+// off, so a deliberate removal stays removed.
+func ensureMemoryWired(st *store.Store, exe string) {
+	cfg, err := st.LoadConfig()
+	if err != nil || !cfg.MemoryEnabled || !cfg.SetupComplete {
+		return
+	}
+	if wired, err := memory.EnsureWired(exe); err != nil {
+		slog.Warn("wiring memory", "err", err)
+	} else if wired {
+		slog.Info("memory was not wired; installed hooks and the MCP server")
+	}
 }
