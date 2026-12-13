@@ -65,6 +65,16 @@ private struct ThemedModifier: ViewModifier {
     var clear = false
 
     func body(content: Content) -> some View {
+        styled(content)
+            // Alerts, confirmation dialogs, menus and file panels are AppKit and follow the
+            // app appearance, not SwiftUI's color scheme, so keep it in step with the theme.
+            .task(id: "\(theme.isSystem)-\(theme.isDark)") {
+                NSApp.appearance = theme.isSystem ? nil : NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
+            }
+    }
+
+    @ViewBuilder
+    private func styled(_ content: Content) -> some View {
         if theme.isSystem {
             content.environment(\.appTheme, theme)
         } else {

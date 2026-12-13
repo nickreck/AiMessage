@@ -23,7 +23,7 @@ struct TitleBudgetBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(lines.isEmpty ? "Analytics (\(model.keys("analytics")))" : "Spend and tokens this month. Opens analytics (\(model.keys("analytics")))")
+        .help(model.tip(lines.isEmpty ? "Analytics" : "Spend this month: open analytics", "analytics"))
     }
 
     private var title: some View {
@@ -88,40 +88,27 @@ struct MainToolbar: ToolbarContent {
     @ObservedObject var model: AppModel
 
     var body: some ToolbarContent {
-        ToolbarItemGroup(placement: .navigation) {
-            if model.open != nil {
-                Button { model.back() } label: { Label("Session list", systemImage: "chevron.backward") }
-                    .help("Back to the session list (\(model.keys("back")))")
-            }
-            if let id = model.open?.sessionID, model.isCompare(id), model.comparePartner(of: id) != nil {
-                Toggle(isOn: $model.splitCompare) {
-                    Label("Side by side", systemImage: "rectangle.split.2x1")
-                }
-                .toggleStyle(.button)
-                .help(model.splitCompare ? "Show one compare session at a time" : "Show both compare sessions side by side")
-            }
-        }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.newSession(background: false, compare: false)) } label: {
                 Label("New", systemImage: "plus")
             }
-            .help("New session (\(model.keys("new")))")
+            .help(model.tip("New session", "new"))
             Button { model.present(.newSession(background: false, compare: true)) } label: {
                 Label("Compare Claude and Grok", systemImage: "square.split.2x1")
             }
-            .help("Start Claude and Grok on the same prompt (\(model.keys("compare")))")
+            .help(model.tip("Compare Claude and Grok", "compare"))
             Button { model.present(.analytics) } label: { Label("Analytics", systemImage: "chart.xyaxis.line") }
-                .help("Analytics (\(model.keys("analytics")))")
+                .help(model.tip("Analytics", "analytics"))
             Button { model.present(.todos) } label: { Label("To-dos", systemImage: "checklist") }
-                .help("To-dos (\(model.keys("todos")))")
+                .help(model.tip("To-dos", "todos"))
             Button { model.present(.history) } label: { Label("History", systemImage: "clock.arrow.circlepath") }
-                .help("History of closed sessions (\(model.keys("history")))")
+                .help(model.tip("History", "history"))
         }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.palette) } label: { Label("Go to or do anything", systemImage: "magnifyingglass") }
-                .help("Go to or do anything (\(model.keys("palette")))")
+                .help(model.tip("Command palette", "palette"))
             Button { model.openSettings?() } label: { Label("Settings", systemImage: "gearshape") }
-                .help("Settings (\(model.keys("settings")))")
+                .help(model.tip("Settings", "settings"))
             Menu {
                 Button { model.present(.doctor) } label: { Label("Doctor", systemImage: "stethoscope") }
                 Button { model.present(.memory) } label: { Label("Memory", systemImage: "brain") }
@@ -135,9 +122,9 @@ struct MainToolbar: ToolbarContent {
                 Divider()
                 Button { NSApp.terminate(nil) } label: { Label("Quit (stops sessions)", systemImage: "power") }
             } label: {
-                Label("More", systemImage: "ellipsis.circle")
+                Label("More", systemImage: "ellipsis")
             }
-            .help("More")
+            .help("More: Doctor, Memory, Refresh, Updates, Help, Quit")
         }
     }
 }
@@ -185,27 +172,49 @@ enum PinnedTitleBar {
     }
 }
 
-// MARK: Sidebar toggle in the title bar
+// MARK: Pinned session controls
 
-struct SidebarToggleButton: View {
+/// Sidebar toggle, back and side-by-side. Hosted as a titlebar accessory next to the
+/// traffic lights, because toolbar items in a split view slide with the sidebar divider.
+struct SessionControls: View {
     @EnvironmentObject var model: AppModel
+
+    private var canSplit: Bool {
+        guard let id = model.open?.sessionID else { return false }
+        return model.isCompare(id) && model.comparePartner(of: id) != nil
+    }
+
     var body: some View {
-        Button { model.toggleSidebar() } label: {
-            Label("Sessions", systemImage: "sidebar.leading").font(.caption.weight(.medium))
+        HStack(spacing: 2) {
+            control("sidebar.leading", model.tip("Show or hide sessions", "sidebar")) { model.toggleSidebar() }
+            control("chevron.backward", model.tip("Back to session list", "back")) { model.back() }
+                .disabled(model.open == nil)
+            control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
+                    model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
+                model.splitCompare.toggle()
+            }
+            .disabled(!canSplit)
         }
-        .buttonStyle(KeyButtonStyle(key: "⌘\\"))
-        .help("Show or hide the session list (⌘\\)")
-        .padding(.leading, 6)
+        .padding(.horizontal, 6)
+        .frame(maxHeight: .infinity)
+    }
+
+    private func control(_ symbol: String, _ tip: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 15)).frame(width: 30, height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(tip)
     }
 }
 
 @MainActor
 enum SidebarAccessory {
-    static let identifier = NSUserInterfaceItemIdentifier("agentctl.sidebarToggle")
+    static let identifier = NSUserInterfaceItemIdentifier("agentctl.sessionControls")
 
     static func install(in window: NSWindow) {
         if window.titlebarAccessoryViewControllers.contains(where: { $0.identifier == identifier }) { return }
-        let host = NSHostingView(rootView: SidebarToggleButton().environmentObject(AppModel.shared))
+        let host = NSHostingView(rootView: SessionControls().environmentObject(AppModel.shared).themedClear(AppModel.shared.theme))
         host.frame.size = host.fittingSize
         let vc = NSTitlebarAccessoryViewController()
         vc.identifier = identifier

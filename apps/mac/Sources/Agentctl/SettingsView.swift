@@ -15,6 +15,7 @@ struct SettingsView: View {
             KeysPane().tabItem { Label("Keys", systemImage: "keyboard") }
         }
         .frame(width: 680, height: 580)
+        .themed(model.theme)
         .task { await model.reloadSettings() }
     }
 }
