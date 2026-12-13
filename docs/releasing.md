@@ -64,3 +64,9 @@ agentctl version
 ```
 
 Releases are done only when asked. See [Development](development.md) for CI.
+
+## Pushing to master (GitHub App)
+
+`master` is protected by the "main" ruleset (no deletion, no force push, pull request required). The release workflow pushes the `Release X.Y.Z [skip ci]` and `Casks: ...` commits through a GitHub App (ID 6200310) that is on the ruleset's bypass list; the built-in `GITHUB_TOKEN` cannot bypass it. The `decide` and `release` jobs mint a token with `actions/create-github-app-token` from the repo secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` and pass it to `actions/checkout`, so `git push` authenticates as the app. The commits are still authored as `github-actions[bot]` (`release-decide.sh` identifies bot commits by that name). `gh` API calls keep using `github.token`. Both commit messages carry `[skip ci]`, so the app's pushes do not start CI (and so no Release run follows).
+
+To rotate the key: in the app's settings generate a new private key, run `gh secret set RELEASE_APP_PRIVATE_KEY --repo nickreck/agentctl < new-key.pem`, then delete the old key in the app's settings and the .pem file locally. If the secrets are missing the workflow fails early with a message naming them.
