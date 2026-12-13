@@ -359,3 +359,9 @@ func mcpWired(home, exe string) bool {
 	}
 	return true
 }
+
+// IsPreview reports whether exe is inside an "Agentctl Preview.app" bundle.
+// A preview never wires global config; the installed app's entries serve it.
+func IsPreview(exe string) bool {
+	return strings.Contains(exe, "Agentctl Preview.app/")
+}

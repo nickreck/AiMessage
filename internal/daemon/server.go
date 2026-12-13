@@ -128,7 +128,7 @@ var wireExe = memory.StableExe
 // It does nothing when memory is turned off.
 func ensureMemoryWired(st *store.Store, exe string) {
 	cfg, err := st.LoadConfig()
-	if err != nil || !cfg.MemoryEnabled || exe == "" || memory.Wired(exe) {
+	if err != nil || !cfg.MemoryEnabled || exe == "" || memory.IsPreview(exe) || memory.Wired(exe) {
 		return
 	}
 	if err := memory.Wire(exe); err != nil {
