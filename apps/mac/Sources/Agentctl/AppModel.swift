@@ -66,6 +66,12 @@ final class AppModel: ObservableObject {
         (keymap[action] ?? []).map(Keymap.label).joined(separator: " ")
     }
 
+    /// Tooltip text: the control's name, then its hotkeys when it has any.
+    func tip(_ name: String, _ action: String? = nil) -> String {
+        let k = action.map { keys($0) } ?? ""
+        return k.isEmpty ? name : "\(name) (\(k))"
+    }
+
     var notifyEnabled: Bool { settings["notify"] == nil ? true : settings.bool("notify") }
 
     var theme: AppTheme { AppTheme(activeScheme) }
