@@ -15,6 +15,7 @@ import (
 func TestDaemonSession(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("AGENTCTL_HOME", home)
+	t.Setenv("HOME", t.TempDir())
 	bin := filepath.Join(home, "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)

@@ -37,6 +37,9 @@ esac
 STUB
 chmod +x "$dir/bin/claude"
 
+# The daemon must never touch the real ~/.claude, ~/.claude.json or ~/.grok.
+mkdir -p "$dir/home"
+export HOME="$dir/home" AGENTCTL_NO_WIRE=1
 export AGENTCTL_HOME="$home" AGENTCTL_EMBEDDER=hash AGENTCTL_CLAUDE_BIN="$dir/bin/claude"
 export PATH="$dir/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 
