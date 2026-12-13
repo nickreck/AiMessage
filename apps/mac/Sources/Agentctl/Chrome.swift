@@ -142,6 +142,49 @@ struct MainToolbar: ToolbarContent {
     }
 }
 
+// MARK: Window-centred title
+
+private struct PinnedTitle: View {
+    @ObservedObject var model: AppModel
+    var body: some View {
+        TitleBudgetBar().environmentObject(model).themedClear(model.theme)
+    }
+}
+
+/// Hosts the title; ignores clicks outside the content and hides itself when the
+/// titlebar is too narrow to fit it clear of the toolbar items on both sides.
+private final class PinnedTitleHost: NSHostingView<PinnedTitle> {
+    /// Space reserved on each side for the sidebar button / traffic lights and toolbar buttons.
+    static let sideReserve: CGFloat = 330
+    override func layout() {
+        super.layout()
+        guard let bar = superview else { return }
+        let fits = fittingSize.width + 2 * Self.sideReserve <= bar.bounds.width
+        if isHidden == fits { isHidden = !fits }
+    }
+}
+
+@MainActor
+enum PinnedTitleBar {
+    static let identifier = NSUserInterfaceItemIdentifier("agentctl.pinnedTitle")
+
+    /// Pins the title to the centre of the whole titlebar, independent of the sidebar split.
+    static func install(in window: NSWindow) {
+        guard let bar = window.standardWindowButton(.closeButton)?.superview else { return }
+        if bar.subviews.contains(where: { $0.identifier == identifier }) { return }
+        let host = PinnedTitleHost(rootView: PinnedTitle(model: AppModel.shared))
+        host.identifier = identifier
+        host.translatesAutoresizingMaskIntoConstraints = false
+        host.wantsLayer = true
+        host.layer?.backgroundColor = NSColor.clear.cgColor
+        bar.addSubview(host, positioned: .below, relativeTo: nil)
+        NSLayoutConstraint.activate([
+            host.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
+            host.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+        ])
+    }
+}
+
 // MARK: Sidebar toggle in the title bar
 
 struct SidebarToggleButton: View {

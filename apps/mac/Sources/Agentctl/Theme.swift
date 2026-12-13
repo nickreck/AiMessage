@@ -62,6 +62,7 @@ extension EnvironmentValues {
 private struct ThemedModifier: ViewModifier {
     let theme: AppTheme
     var sheet = false
+    var clear = false
 
     func body(content: Content) -> some View {
         if theme.isSystem {
@@ -72,7 +73,7 @@ private struct ThemedModifier: ViewModifier {
                 .tint(theme.accent)
                 .foregroundStyle(theme.text)
                 .scrollContentBackground(.hidden)
-                .background(sheet ? theme.surface : theme.background)
+                .background(clear ? Color.clear : (sheet ? theme.surface : theme.background))
                 .presentationBackground(theme.surface)
                 .preferredColorScheme(theme.isDark ? .dark : .light)
         }
@@ -81,5 +82,7 @@ private struct ThemedModifier: ViewModifier {
 
 extension View {
     func themed(_ theme: AppTheme) -> some View { modifier(ThemedModifier(theme: theme)) }
+    /// Theme colors, tint and scheme without painting a background (for chrome sitting on the titlebar).
+    func themedClear(_ theme: AppTheme) -> some View { modifier(ThemedModifier(theme: theme, clear: true)) }
     func themedSheet(_ theme: AppTheme) -> some View { modifier(ThemedModifier(theme: theme, sheet: true)) }
 }
