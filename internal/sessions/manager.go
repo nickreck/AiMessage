@@ -430,6 +430,26 @@ func (m *Manager) List() ([]Row, error) {
 	return out, nil
 }
 
+// Busy counts live sessions whose agent is mid-turn (working) or waiting on a
+// tool approval. Finished, stopped and idle-waiting sessions are not busy.
+func (m *Manager) Busy() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for _, lv := range m.live {
+		if lv.proc == nil {
+			continue
+		}
+		if ex, _ := lv.proc.Exited(); ex {
+			continue
+		}
+		if st, _ := effective(lv); st == StatusWorking || st == StatusApproval {
+			n++
+		}
+	}
+	return n
+}
+
 // Get returns one session.
 func (m *Manager) Get(id string) (Row, error) {
 	m.mu.Lock()

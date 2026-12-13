@@ -62,3 +62,25 @@ func openTest(t *testing.T) *Store {
 	t.Cleanup(func() { _ = s.Close() })
 	return s
 }
+
+func TestLoadConfigMergesNewBuiltinSchemes(t *testing.T) {
+	s := openTest(t)
+	c := config.Default()
+	b := config.BuiltinSchemes()
+	c.Schemes = []config.Scheme{b[0], b[1], {Name: "custom", Background: "#101010", Foreground: "#FFFFFF"}}
+	if err := s.SaveConfig(c); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LoadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Schemes) != len(b)+1 || got.Schemes[len(b)].Name != "custom" {
+		t.Fatalf("%+v", got.Schemes)
+	}
+	for i, want := range b {
+		if got.Schemes[i].Name != want.Name || !got.Schemes[i].Builtin {
+			t.Fatalf("slot %d: %+v", i, got.Schemes[i])
+		}
+	}
+}

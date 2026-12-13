@@ -98,3 +98,21 @@ func writeJSONL(t *testing.T) string {
 	}
 	return path
 }
+
+func TestGrokUsageTimesOut(t *testing.T) {
+	dir := t.TempDir()
+	bin := filepath.Join(dir, "grok")
+	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexec sleep 30\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	old := grokUsageTimeout
+	grokUsageTimeout = 200 * time.Millisecond
+	defer func() { grokUsageTimeout = old }()
+	start := time.Now()
+	if _, err := GrokUsage(bin, "s1", Table{}); err == nil {
+		t.Fatal("want an error from a stuck grok")
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Fatalf("GrokUsage took %v; the timeout did not apply", d)
+	}
+}

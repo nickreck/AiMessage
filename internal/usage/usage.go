@@ -7,6 +7,7 @@ package usage
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -383,9 +384,16 @@ func applyPrice(ev *store.Usage, prices Table) {
 	}
 }
 
+// grokUsageTimeout bounds `grok usage`, so a stuck grok can't stall the
+// daemon's tick loop or its shutdown.
+var grokUsageTimeout = 10 * time.Second
+
 // GrokUsage runs `grok usage <session>` and parses it.
 func GrokUsage(bin, sessionID string, prices Table) (store.Usage, error) {
-	cmd := exec.Command(bin, "usage", sessionID)
+	ctx, cancel := context.WithTimeout(context.Background(), grokUsageTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "usage", sessionID)
+	cmd.WaitDelay = time.Second
 	out, err := cmd.CombinedOutput()
 	ev, ok := ParseGrokUsage(sessionID, string(out), prices)
 	if !ok {

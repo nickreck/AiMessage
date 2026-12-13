@@ -41,6 +41,8 @@ func shapes() map[string]shape {
 			req: sessions.CreateRequest{}, res: sessions.Row{}},
 		"POST /v1/sessions/preflight": {summary: "Check a create request: branch and worktree conflicts, alternatives, budget warning.",
 			req: sessions.CreateRequest{}, res: sessions.Preflight{}},
+		"POST /v1/quit":                 {summary: "Stop the daemon. when is now (default), idle (wait until no session is working or waiting for approval; pending is true while waiting) or cancel (drop a scheduled idle quit).", req: QuitRequest{}, res: QuitReply{}},
+		"GET /v1/health":                {summary: "Liveness, version, API version, and whether an idle quit is scheduled.", res: HealthReply{}},
 		"GET /v1/sessions":              {summary: "List open sessions.", res: SessionList{}},
 		"GET /v1/sessions/{id}":         {summary: "One session.", res: sessions.Row{}},
 		"POST /v1/sessions/{id}/resize": {summary: "Tell a running session's terminal its new size (attach streams can send an R frame instead).", req: ResizeRequest{}},

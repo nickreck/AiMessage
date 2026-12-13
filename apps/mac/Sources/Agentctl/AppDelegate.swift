@@ -31,10 +31,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         return true
     }
 
+    static var closeQuits: Bool { UserDefaults.standard.object(forKey: "closeWindowQuits") as? Bool ?? true }
+
+    private var prompting = false
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if model.daemonQuit { return .terminateNow }
-        model.quitDaemon {
-            NSApp.reply(toApplicationShouldTerminate: true)
+        if prompting { return .terminateCancel }
+        let busy = model.busySessions
+        if busy.isEmpty {
+            model.quitDaemon { NSApp.reply(toApplicationShouldTerminate: true) }
+            return .terminateLater
+        }
+        prompting = true
+        QuitPrompt.show(busy: busy) { [weak self] choice in
+            self?.prompting = false
+            switch choice {
+            case .whenFinished:
+                AppModel.shared.quitDaemon(whenIdle: true) { NSApp.reply(toApplicationShouldTerminate: true) }
+            case .now:
+                AppModel.shared.quitDaemon { NSApp.reply(toApplicationShouldTerminate: true) }
+            case .cancel:
+                NSApp.reply(toApplicationShouldTerminate: false)
+            }
         }
         return .terminateLater
     }

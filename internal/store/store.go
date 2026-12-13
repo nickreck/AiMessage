@@ -103,9 +103,7 @@ func (s *Store) LoadConfig() (config.Config, error) {
 	if c.Keymap == nil {
 		c.Keymap = config.DefaultKeymap()
 	}
-	if len(c.Schemes) == 0 {
-		c.Schemes = config.BuiltinSchemes()
-	}
+	c.Schemes = config.MergeBuiltinSchemes(c.Schemes)
 	return c, nil
 }
 

@@ -78,7 +78,7 @@ func Run(args []string) int {
 	case "app":
 		return openApp()
 	case "quit":
-		return withDaemon(func() error { return client.Do(http.MethodPost, "/v1/quit", map[string]any{}, nil) })
+		return quitCmd(args[1:])
 	case "ls":
 		return ls(args[1:])
 	case "new":
@@ -132,6 +132,46 @@ func updateCmd(args []string) int {
 	if client.Healthy() {
 		_ = client.Do(http.MethodPost, "/v1/quit", map[string]any{}, nil)
 		fmt.Println("Restarted the daemon. Reopen the app to load the new version.")
+	}
+	return 0
+}
+
+// quitCmd stops the daemon now, when no session is busy, or cancels a
+// scheduled quit. It never starts a daemon just to stop it.
+func quitCmd(args []string) int {
+	when := "now"
+	for _, a := range args {
+		switch a {
+		case "--when-idle":
+			when = "idle"
+		case "--cancel":
+			when = "cancel"
+		default:
+			fmt.Fprintln(os.Stderr, "usage: agentctl quit [--when-idle|--cancel]")
+			return 2
+		}
+	}
+	if !client.Healthy() {
+		fmt.Println("The daemon is not running.")
+		return 0
+	}
+	var reply struct {
+		Pending bool `json:"pending"`
+		Busy    int  `json:"busy"`
+	}
+	if err := client.Do(http.MethodPost, "/v1/quit", map[string]any{"when": when}, &reply); err != nil {
+		fmt.Fprintln(os.Stderr, client.FormatError(err))
+		return 1
+	}
+	switch {
+	case when == "cancel":
+		fmt.Println("The daemon will keep running.")
+	case reply.Pending:
+		what := fmt.Sprintf("%d sessions finish", reply.Busy)
+		if reply.Busy == 1 {
+			what = "1 session finishes"
+		}
+		fmt.Printf("The daemon will quit when %s. Cancel with agentctl quit --cancel.\n", what)
 	}
 	return 0
 }
@@ -578,7 +618,7 @@ Insight
   agentctl todos ls|add TEXT|done ID|undo ID|rm ID
 
 Other
-  agentctl doctor | update [--check] | quit | version
+  agentctl doctor | update [--check] | quit [--when-idle|--cancel] | version
   agentctl issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
                                    files a GitHub issue labelled bug or enhancement;
                                    feedback and bug are aliases

@@ -8,8 +8,10 @@ The API listens on a Unix socket, `~/.agentctl/daemon/daemon.sock` (`$AGENTCTL_H
 
 ```bash
 curl --unix-socket ~/.agentctl/daemon/daemon.sock http://agentctl/v1/health
-# {"api_version":1,"ok":true,"version":"1.1.0"}
+# {"ok":true,"version":"1.1.2","api_version":1,"quit_pending":false}
 ```
+
+`quit_pending` is true while the daemon waits to quit once no session is busy. `POST /v1/quit` takes an optional body `{"when":"now"|"idle"|"cancel"}`: `now` (the default) stops the daemon; `idle` stops it at once if no session is working or waiting for approval, otherwise schedules it and replies `{"ok":true,"pending":true,"busy":N}`; `cancel` drops a scheduled quit. Creating, retrying or reopening a session also cancels it.
 
 The socket path must fit in 103 bytes on macOS, see [Troubleshooting](troubleshooting.md).
 
@@ -51,7 +53,7 @@ Input on a session attach counts as typing for [analytics](analytics.md). `POST 
 | History | `GET /v1/history`, `POST /v1/history/{id}/reopen`, `POST /v1/history/{id}/forget`, `DELETE /v1/history/{id}` |
 | Repos and worktrees | `GET`/`POST /v1/repos`, `DELETE /v1/repos/{name}`, `GET /v1/repos/{name}/branches`, `POST /v1/repos/active`, `GET /v1/worktrees`, `POST /v1/worktrees/prune`, `POST /v1/worktrees/remove` |
 | Models and tools | `GET /v1/models`, `POST /v1/models/refresh`, `POST /v1/models/default`, `GET /v1/tools`, `POST /v1/tools/check`, `POST /v1/tools/{tool}/` `set`, `remove`, `check`, `install` |
-| Settings | `GET`/`POST /v1/settings`, `GET`/`POST /v1/schemes`, `DELETE /v1/schemes/{name}`, `POST /v1/schemes/` `use`, `check`, `describe` |
+| Settings | `GET`/`POST /v1/settings`, `GET`/`POST /v1/schemes`, `DELETE /v1/schemes/{name}`, `POST /v1/schemes/` `use`, `check`, `describe`. `POST /v1/schemes` rejects a built-in scheme's name with 400; save a copy under a new name. |
 | Budget | `GET /v1/budget`, `POST /v1/budget/check`, `GET /v1/usage` (all three return the month report) |
 | Analytics | `GET /v1/analytics`, `POST /v1/analytics/import`, `GET`/`POST /v1/meetings`, `POST /v1/meetings/import`, `DELETE /v1/meetings` |
 | Notes | `GET`/`POST /v1/todos`, `POST`/`DELETE /v1/todos/{id}`, `GET`/`POST /v1/prompts`, `DELETE /v1/prompts/{id}`, `GET`/`POST /v1/shell/history` |

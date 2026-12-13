@@ -14,6 +14,8 @@ struct AppTheme: Equatable {
     var wait = Color.orange
     var bad = Color.red
     var good = Color.green
+    /// Label colour on accent-filled controls (selected row, prominent button).
+    var onAccent = Color.white
 
     init(_ scheme: JSON? = nil) {
         guard let scheme, let bg = NSColor(hex: scheme.str("background")) else { return }
@@ -25,6 +27,11 @@ struct AppTheme: Equatable {
         if let c = NSColor(hex: scheme.str("muted")) { muted = Color(nsColor: c) }
         if let c = NSColor(hex: scheme.str("warning")) { wait = Color(nsColor: c) }
         if let c = NSColor(hex: scheme.str("danger")) { bad = Color(nsColor: c) }
+        if let accentHex = Palette.normalizedHex(scheme.str("accent")),
+           let bgHex = Palette.normalizedHex(scheme.str("background")),
+           let c = NSColor(hex: Palette.labelHex(onAccent: accentHex, background: bgHex)) {
+            onAccent = Color(nsColor: c)
+        }
         surface = Color(nsColor: bg.blended(withFraction: 0.06, of: fg) ?? bg)
         let rgb = bg.usingColorSpace(.sRGB) ?? bg
         let lum = 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent

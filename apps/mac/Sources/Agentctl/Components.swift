@@ -103,6 +103,7 @@ struct KeyButtonStyle: ButtonStyle {
         let prominent: Bool
         let enabled: Bool
         @State private var hover = false
+        @Environment(\.appTheme) private var theme
 
         var body: some View {
             HStack(spacing: 8) {
@@ -113,13 +114,13 @@ struct KeyButtonStyle: ButtonStyle {
                             .font(.caption.monospaced())
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(.white.opacity(0.2), in: RoundedRectangle(cornerRadius: 4))
+                            .background(theme.onAccent.opacity(0.2), in: RoundedRectangle(cornerRadius: 4))
                     } else {
                         KeyChip(text: key)
                     }
                 }
             }
-            .foregroundStyle(prominent ? Color.white : Color.primary)
+            .foregroundStyle(prominent ? theme.onAccent : Color.primary)
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
             .background(fill, in: RoundedRectangle(cornerRadius: 8))
@@ -131,7 +132,7 @@ struct KeyButtonStyle: ButtonStyle {
         }
 
         private var fill: Color {
-            if prominent { return Color.accentColor.opacity(hover ? 0.85 : 1) }
+            if prominent { return theme.accent.opacity(hover ? 0.85 : 1) }
             return hover ? Color.accentColor.opacity(0.25) : Color(nsColor: .controlBackgroundColor)
         }
     }

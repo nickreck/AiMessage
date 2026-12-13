@@ -48,7 +48,7 @@ Insight
   agentctl todos ls|add TEXT|done ID|undo ID|rm ID
 
 Other
-  agentctl doctor | update [--check] | quit | version
+  agentctl doctor | update [--check] | quit [--when-idle|--cancel] | version
   agentctl issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
                                    files a GitHub issue labelled bug or enhancement;
                                    feedback and bug are aliases
@@ -120,7 +120,7 @@ See [Shipping](shipping.md). `issue`, `feedback` and `bug` are the same command;
 
 ## Other
 
-`update` runs `brew upgrade --cask nickreck/agentctl/agentctl`, re-wires memory and restarts the daemon; `update --check` only reports. `quit` stops the daemon (open sessions are resumed on the next start). `app` also opens the app.
+`update` runs `brew upgrade --cask nickreck/agentctl/agentctl`, re-wires memory and restarts the daemon; `update --check` only reports. `quit` stops the daemon (open sessions are resumed on the next start). `quit --when-idle` waits until no session is working or waiting for approval; `quit --cancel` drops that scheduled quit. `app` also opens the app.
 
 Plumbing commands, not for daily use: `daemon` (run the daemon in the foreground), `mcp` (MCP server on stdio), `hook EVENT` (called by agent hooks), `api-schema` (print the OpenAPI document).
 

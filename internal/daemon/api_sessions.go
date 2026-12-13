@@ -50,6 +50,7 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.cancelIdleQuit("new session")
 	if req.SetDefault {
 		cfg, _ = s.store.LoadConfig()
 		cfg.Model = row.Model
@@ -285,6 +286,7 @@ func (s *Server) retry(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.cancelIdleQuit("retry")
 	writeJSON(w, http.StatusOK, row)
 }
 
@@ -303,6 +305,7 @@ func (s *Server) reopen(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.cancelIdleQuit("reopen")
 	writeJSON(w, http.StatusOK, row)
 }
 

@@ -179,7 +179,19 @@ func (s *Server) saveScheme(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	body.Name = strings.TrimSpace(body.Name)
+	if body.Name == "" {
+		writeErr(w, http.StatusBadRequest, "scheme name is required")
+		return
+	}
 	cfg, _ := s.store.LoadConfig()
+	for _, sc := range cfg.Schemes {
+		if sc.Name == body.Name && sc.Builtin {
+			writeErr(w, http.StatusBadRequest, "built-in schemes keep their colors; save under a new name")
+			return
+		}
+	}
+	body.Builtin = false
 	replaced := false
 	for i, sc := range cfg.Schemes {
 		if sc.Name == body.Name {

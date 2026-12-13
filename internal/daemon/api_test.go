@@ -373,6 +373,9 @@ func TestSchemeUse(t *testing.T) {
 	if h.config()["active_scheme"] != name {
 		t.Fatal("not persisted")
 	}
+	// Built-in names cannot be overwritten, and names are required.
+	h.want(400, "POST", "/v1/schemes", map[string]string{"name": "night", "background": "#000000", "foreground": "#ffffff", "accent": "#00ff00", "warning": "#ffff00", "danger": "#ff0000", "muted": "#888888"}, nil)
+	h.want(400, "POST", "/v1/schemes", map[string]string{"name": "", "background": "#000000"}, nil)
 	// Deleting the active custom scheme falls back to system.
 	h.want(200, "POST", "/v1/schemes", map[string]string{"name": "mine", "background": "#000000", "foreground": "#ffffff", "accent": "#00ff00", "warning": "#ffff00", "danger": "#ff0000", "muted": "#888888"}, nil)
 	h.want(200, "POST", "/v1/schemes/use", map[string]string{"name": "mine"}, nil)
@@ -896,5 +899,90 @@ func TestQuitPublishesEventToSSE(t *testing.T) {
 	case <-h.srv.stopped:
 	case <-time.After(5 * time.Second):
 		t.Fatal("daemon did not finish shutting down")
+	}
+}
+
+func quitHarness(t *testing.T) *harness {
+	h := newHarness(t)
+	close(h.srv.loopDone)
+	h.srv.http = &http.Server{}
+	return h
+}
+
+func (h *harness) stopped(within time.Duration) bool {
+	select {
+	case <-h.srv.stopped:
+		return true
+	case <-time.After(within):
+		return false
+	}
+}
+
+func TestQuitWhenIdleWaitsForBusySessions(t *testing.T) {
+	h := quitHarness(t)
+	row := h.newSession("work")
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/state", map[string]string{"state": "approval"}, nil)
+
+	var reply QuitReply
+	h.want(200, "POST", "/v1/quit", QuitRequest{When: "idle"}, &reply)
+	if !reply.OK || !reply.Pending || reply.Busy != 1 {
+		t.Fatalf("reply = %+v, want pending with 1 busy", reply)
+	}
+	var health HealthReply
+	h.want(200, "GET", "/v1/health", nil, &health)
+	if !health.QuitPending {
+		t.Fatal("health.quit_pending = false while a quit is scheduled")
+	}
+	h.srv.checkIdleQuit()
+	if h.stopped(300 * time.Millisecond) {
+		t.Fatal("daemon stopped while a session awaited approval")
+	}
+
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/state", map[string]string{"state": "waiting"}, nil)
+	h.srv.checkIdleQuit()
+	if !h.stopped(5 * time.Second) {
+		t.Fatal("daemon did not stop once the session was waiting")
+	}
+}
+
+func TestQuitWhenIdleCancel(t *testing.T) {
+	h := quitHarness(t)
+	row := h.newSession("work")
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/state", map[string]string{"state": "approval"}, nil)
+
+	pending := func() bool {
+		var health HealthReply
+		h.want(200, "GET", "/v1/health", nil, &health)
+		return health.QuitPending
+	}
+	h.want(200, "POST", "/v1/quit", QuitRequest{When: "idle"}, nil)
+	if !pending() {
+		t.Fatal("quit not scheduled")
+	}
+	h.want(200, "POST", "/v1/quit", QuitRequest{When: "cancel"}, nil)
+	if pending() {
+		t.Fatal("cancel did not clear the scheduled quit")
+	}
+
+	h.want(200, "POST", "/v1/quit", QuitRequest{When: "idle"}, nil)
+	h.newSession("another")
+	if pending() {
+		t.Fatal("creating a session did not cancel the scheduled quit")
+	}
+	h.want(400, "POST", "/v1/quit", QuitRequest{When: "bogus"}, nil)
+	if h.stopped(200 * time.Millisecond) {
+		t.Fatal("daemon stopped unexpectedly")
+	}
+}
+
+func TestQuitWhenIdleNoSessions(t *testing.T) {
+	h := quitHarness(t)
+	var reply QuitReply
+	h.want(200, "POST", "/v1/quit", QuitRequest{When: "idle"}, &reply)
+	if !reply.OK || reply.Pending {
+		t.Fatalf("reply = %+v, want ok and not pending", reply)
+	}
+	if !h.stopped(5 * time.Second) {
+		t.Fatal("daemon did not stop with nothing busy")
 	}
 }

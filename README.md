@@ -1,6 +1,6 @@
 # agentctl
 
-One screen for Claude Code and Grok. agentctl is a Mac app and a command line over one local daemon. Each session runs in its own git worktree, keeps running when the window closes, and counts spend and tokens against monthly budgets you set. A memory service remembers decisions and lessons across sessions and across both agents.
+One screen for Claude Code and Grok. agentctl is a Mac app and a command line over one local daemon. Each session runs in its own git worktree, is quit by closing the window (it asks first if an agent is still working, and open sessions resume next start), and counts spend and tokens against monthly budgets you set. A memory service remembers decisions and lessons across sessions and across both agents.
 
 ## Install
 
