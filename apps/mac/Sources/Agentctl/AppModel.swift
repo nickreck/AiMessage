@@ -298,7 +298,27 @@ final class AppModel: ObservableObject {
         }
         content.userInfo = ["session": id]
         content.sound = .default
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "agentctl-\(id)", content: content, trigger: nil))
+        let request = UNNotificationRequest(identifier: "agentctl-\(id)", content: content, trigger: nil)
+        let center = UNUserNotificationCenter.current()
+        Task {
+            // While the app is connected the daemon stays quiet, so a notification the system
+            // drops here is lost. Say why instead of failing silently.
+            let settings = await center.notificationSettings()
+            switch settings.authorizationStatus {
+            case .denied:
+                toast = "Notifications are off for Agentctl. Turn them on in System Settings > Notifications."
+                return
+            case .notDetermined:
+                _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+            default:
+                break
+            }
+            do {
+                try await center.add(request)
+            } catch {
+                toast = "Could not post a notification: \(error.localizedDescription)"
+            }
+        }
     }
 
     // MARK: Navigation
