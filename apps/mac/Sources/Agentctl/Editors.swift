@@ -46,11 +46,13 @@ enum Editors {
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: "/usr/bin/open")
         proc.arguments = ["-a", editor.appName, folder]
-        let err = Pipe()
-        proc.standardError = err
-        try proc.run()
-        proc.waitUntilExit()
-        if proc.terminationStatus != 0 {
+        proc.standardError = Pipe()
+        // Wait for `open` off the main actor so the UI never freezes.
+        let status: Int32 = try await withCheckedThrowingContinuation { cont in
+            proc.terminationHandler = { cont.resume(returning: $0.terminationStatus) }
+            do { try proc.run() } catch { proc.terminationHandler = nil; cont.resume(throwing: error) }
+        }
+        if status != 0 {
             throw DaemonError.connect("\(editor.title) is not installed")
         }
     }

@@ -456,81 +456,139 @@ struct PaletteSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    @State private var sel = 0
     @FocusState private var focused: Bool
 
     private struct Item: Identifiable {
         let id: String
+        let group: String
+        let icon: String
         let title: String
+        var subtitle = ""
         let hint: String
         let run: @MainActor () -> Void
     }
 
     private var items: [Item] {
         let m = model
-        var out: [Item] = [
-            Item(id: "new", title: "New session", hint: m.keys("new")) { m.present(.newSession(background: false, compare: false)) },
-            Item(id: "bg", title: "New session in background", hint: m.keys("new_background")) { m.present(.newSession(background: true, compare: false)) },
-            Item(id: "compare", title: "Compare Claude and Grok", hint: m.keys("compare")) { m.present(.newSession(background: false, compare: true)) },
-        ]
-        if let s = m.selected {
-            out += [
-                Item(id: "open", title: "Open \(s.name)", hint: m.keys("open")) { m.openSession(s.id); m.sheet = nil },
-                Item(id: "ship", title: "Ship \(s.name)", hint: m.keys("ship")) { m.present(.ship(s.id)) },
-                Item(id: "model", title: "Change model", hint: m.keys("model")) { m.present(.changeModel(s.id)) },
-                Item(id: "rename", title: "Rename", hint: m.keys("rename")) { m.present(.rename(s.id)) },
-                Item(id: "diff", title: "Show changes", hint: "") { m.present(.diff(s.id)) },
-                Item(id: "editor", title: "Open in editor", hint: "") { m.sheet = nil; m.openEditor(s) },
-                Item(id: "lazygit", title: "Open lazygit", hint: "") { m.openHelper(kind: "lazygit", title: "lazygit · \(s.name)", session: s) },
-                Item(id: "finder", title: "Show in Finder", hint: "") { m.sheet = nil; m.revealInFinder(s) },
-                Item(id: "retry", title: "Retry", hint: m.keys("retry")) { m.sheet = nil; m.retry(s.id) },
-                Item(id: "close", title: "Close session", hint: m.keys("close")) { m.sheet = nil; m.close(s.id) },
-            ]
+        var out: [Item] = []
+        for s in m.sessions {
+            let open = m.open?.sessionID == s.id
+            let sub = [s.subtitle, StatusGlyph.words(s.status)].filter { !$0.isEmpty }.joined(separator: " · ")
+            out.append(Item(id: "s-" + s.id, group: "Sessions", icon: open ? "terminal.fill" : "terminal",
+                            title: s.name, subtitle: sub, hint: "") {
+                m.selectedID = s.id; m.openSession(s.id); m.sheet = nil
+            })
         }
         out += [
-            Item(id: "history", title: "History", hint: m.keys("history")) { m.present(.history) },
-            Item(id: "analytics", title: "Analytics", hint: m.keys("analytics")) { m.present(.analytics) },
-            Item(id: "memory", title: "Memory", hint: m.keys("memory")) { m.present(.memory) },
-            Item(id: "todos", title: "To-dos", hint: m.keys("todos")) { m.present(.todos) },
-            Item(id: "doctor", title: "Doctor", hint: m.keys("doctor")) { m.present(.doctor) },
-            Item(id: "issue", title: "Report an issue", hint: m.keys("feedback")) { m.present(.issue) },
-            Item(id: "help", title: "Keyboard shortcuts", hint: m.keys("help")) { m.present(.help) },
-            Item(id: "settings", title: "Settings", hint: m.keys("settings")) {
-                m.sheet = nil
-                NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-            },
-            Item(id: "update", title: "Check for updates", hint: "") { m.sheet = nil; Task { await m.checkUpdate(userInitiated: true) } },
-            Item(id: "refresh", title: "Refresh", hint: m.keys("refresh")) { m.sheet = nil; Task { await m.reload() } },
-            Item(id: "quit", title: "Quit agentctl", hint: m.keys("quit")) { NSApp.terminate(nil) },
+            Item(id: "new", group: "Start", icon: "plus", title: "New session", hint: m.keys("new")) { m.present(.newSession(background: false, compare: false)) },
+            Item(id: "bg", group: "Start", icon: "plus.square.on.square", title: "New session in background", hint: m.keys("new_background")) { m.present(.newSession(background: true, compare: false)) },
+            Item(id: "compare", group: "Start", icon: "square.split.2x1", title: "Compare Claude and Grok", hint: m.keys("compare")) { m.present(.newSession(background: false, compare: true)) },
+            Item(id: "history", group: "Start", icon: "clock.arrow.circlepath", title: "History", hint: m.keys("history")) { m.present(.history) },
+            Item(id: "todos", group: "Start", icon: "checklist", title: "To-dos", hint: m.keys("todos")) { m.present(.todos) },
         ]
-        for s in m.sessions {
-            out.append(Item(id: "s-" + s.id, title: "Go to \(s.name)", hint: s.repo) { m.selectedID = s.id; m.openSession(s.id); m.sheet = nil })
+        if let s = m.selected {
+            let g = "This session"
+            out += [
+                Item(id: "ship", group: g, icon: "arrow.up.circle", title: "Ship \(s.name)", hint: m.keys("ship")) { m.present(.ship(s.id)) },
+                Item(id: "model", group: g, icon: "cpu", title: "Change model", hint: m.keys("model")) { m.present(.changeModel(s.id)) },
+                Item(id: "rename", group: g, icon: "pencil", title: "Rename", hint: m.keys("rename")) { m.present(.rename(s.id)) },
+                Item(id: "diff", group: g, icon: "doc.text.magnifyingglass", title: "Show changes", hint: "") { m.present(.diff(s.id)) },
+                Item(id: "editor", group: g, icon: "chevron.left.forwardslash.chevron.right", title: "Open in editor", hint: "") { m.sheet = nil; m.openEditor(s) },
+                Item(id: "lazygit", group: g, icon: "arrow.triangle.branch", title: "Open lazygit", hint: "") { m.openHelper(kind: "lazygit", title: "lazygit · \(s.name)", session: s) },
+                Item(id: "finder", group: g, icon: "folder", title: "Show in Finder", hint: "") { m.sheet = nil; m.revealInFinder(s) },
+                Item(id: "retry", group: g, icon: "arrow.triangle.2.circlepath", title: "Retry", hint: m.keys("retry")) { m.sheet = nil; m.retry(s.id) },
+                Item(id: "close", group: g, icon: "xmark.circle", title: "Close session", hint: m.keys("close")) { m.sheet = nil; m.close(s.id) },
+            ]
+            if m.isCompare(s.id) {
+                out.append(Item(id: "sbs", group: g, icon: "rectangle.split.2x1", title: "Open side by side", hint: "") {
+                    m.sheet = nil; m.openSideBySide(s.id)
+                })
+            }
         }
+        out += [
+            Item(id: "analytics", group: "Reports", icon: "chart.xyaxis.line", title: "Analytics", hint: m.keys("analytics")) { m.present(.analytics) },
+            Item(id: "memory", group: "Reports", icon: "brain", title: "Memory", hint: m.keys("memory")) { m.present(.memory) },
+            Item(id: "doctor", group: "Reports", icon: "stethoscope", title: "Doctor", hint: m.keys("doctor")) { m.present(.doctor) },
+            Item(id: "issue", group: "Reports", icon: "ladybug", title: "Report an issue", hint: m.keys("feedback")) { m.present(.issue) },
+            Item(id: "refresh", group: "Reports", icon: "arrow.clockwise", title: "Refresh", hint: m.keys("refresh")) { m.sheet = nil; Task { await m.reload() } },
+            Item(id: "help", group: "Help", icon: "questionmark.circle", title: "Keyboard help", hint: m.keys("help")) { m.present(.help) },
+            Item(id: "settings", group: "Help", icon: "gearshape", title: "Settings", hint: m.keys("settings")) {
+                m.sheet = nil
+                m.openSettings?()
+            },
+            Item(id: "update", group: "Help", icon: "arrow.down.circle", title: "Check for updates", hint: "") { m.sheet = nil; Task { await m.checkUpdate(userInitiated: true) } },
+            Item(id: "quit", group: "Help", icon: "power", title: "Quit (stops sessions)", hint: m.keys("quit")) { NSApp.terminate(nil) },
+        ]
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? out : out.filter { $0.title.lowercased().contains(q) }
+        return q.isEmpty ? out : out.filter {
+            $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) || $0.group.lowercased().contains(q)
+        }
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            TextField("Type a command", text: $query)
-                .textFieldStyle(.plain)
-                .font(.title3)
-                .padding(12)
-                .focused($focused)
-                .onSubmit { if let first = items.first { first.run() } }
-            Divider()
-            List(items) { item in
-                HStack {
-                    Text(item.title)
-                    Spacer()
-                    Text(item.hint).font(.caption).foregroundStyle(.secondary)
+        let list = items
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Go to or do anything").font(.title3.bold())
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Type to search", text: $query)
+                    .textFieldStyle(.plain)
+                    .focused($focused)
+                    .onSubmit { run(list) }
+                    .onKeyPress(.upArrow) { sel = max(sel - 1, 0); return .handled }
+                    .onKeyPress(.downArrow) { sel = min(sel + 1, max(list.count - 1, 0)); return .handled }
+            }
+            .padding(8)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(list.enumerated()), id: \.element.id) { i, item in
+                            row(item, selected: i == sel)
+                                .id(item.id)
+                                .onTapGesture { item.run() }
+                        }
+                    }
                 }
-                .contentShape(Rectangle())
-                .onTapGesture { item.run() }
+                .onChange(of: sel) { _, n in
+                    if list.indices.contains(n) { proxy.scrollTo(list[n].id) }
+                }
+            }
+            Text("Type to search · ↑ ↓ move · ⏎ or click does it · esc closes")
+                .font(.caption).foregroundStyle(.tertiary)
+        }
+        .padding(16)
+        .frame(width: 560, height: 460)
+        .onAppear { focused = true }
+        .onChange(of: query) { _, _ in sel = 0 }
+        .onExitCommand { dismiss() }
+    }
+
+    private func run(_ list: [Item]) {
+        if list.indices.contains(sel) { list[sel].run() }
+    }
+
+    private func row(_ item: Item, selected: Bool) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: item.icon).frame(width: 18).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title).lineLimit(1)
+                if !item.subtitle.isEmpty {
+                    Text(item.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer()
+            if !item.hint.isEmpty {
+                KeyChip(text: item.hint)
+            } else {
+                Text(item.group).font(.caption2).foregroundStyle(.tertiary)
             }
         }
-        .frame(width: 480, height: 420)
-        .onAppear { focused = true }
-        .onExitCommand { dismiss() }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(selected ? Color.accentColor.opacity(0.25) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+        .contentShape(Rectangle())
     }
 }
 
@@ -618,22 +676,59 @@ struct HelpSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
 
+    private struct Row: Identifiable {
+        let id = UUID()
+        let key: String
+        let text: String
+    }
+
+    private func rows(_ actions: [String]) -> [Row] {
+        actions.compactMap { a in
+            let k = model.keys(a)
+            return k.isEmpty ? nil : Row(key: k, text: Keymap.titles[a] ?? a)
+        }
+    }
+
+    private var whereLine: String {
+        model.open != nil
+            ? "You are inside a session. The keys for it come first."
+            : "You are in the session list. The keys for it come first."
+    }
+
     var body: some View {
-        let keys = model.keymap
-        let actions = keys.keys.sorted { (Keymap.titles[$0] ?? $0) < (Keymap.titles[$1] ?? $1) }
+        let list = rows(["open", "new", "new_background", "compare", "ship", "model", "rename", "close", "retry", "search", "history", "todos", "memory", "analytics"])
+        let inside = rows(["back", "prev", "next", "palette"])
+        let anywhere = rows(["palette", "help", "settings", "refresh", "sidebar", "doctor", "feedback", "quit"])
+            + [Row(key: "⌘1–⌘9", text: "Jump to session 1 to 9")]
+        let cmp = rows(["compare"]) + [
+            Row(key: "Side by side", text: "Toolbar or View menu toggles both lanes at once"),
+            Row(key: "Lanes", text: "Click a lane's strip to focus that agent"),
+        ]
+        let sections: [(String, [Row])] = model.open != nil
+            ? [("Inside a session", inside), ("In the session list", list), ("Anywhere", anywhere), ("Compare", cmp)]
+            : [("In the session list", list), ("Inside a session", inside), ("Anywhere", anywhere), ("Compare", cmp)]
         VStack(alignment: .leading, spacing: 10) {
-            SheetHeader(title: "Keyboard shortcuts", subtitle: "Change them in Settings.")
-            List(actions, id: \.self) { action in
-                HStack {
-                    Text(Keymap.titles[action] ?? action)
-                    Spacer()
-                    Text((keys[action] ?? []).map(Keymap.label).joined(separator: "   "))
-                        .font(.callout.monospaced()).foregroundStyle(.secondary)
+            SheetHeader(title: "Keyboard help", subtitle: "Change them in Settings.")
+            Text(whereLine).foregroundStyle(.secondary)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(sections, id: \.0) { section in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(section.0).font(.headline)
+                            ForEach(section.1) { r in
+                                HStack(alignment: .firstTextBaseline) {
+                                    Text(r.key).font(.callout.monospaced()).frame(width: 130, alignment: .leading)
+                                    Text(r.text)
+                                }
+                            }
+                        }
+                    }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
         }
         .padding(20)
-        .frame(width: 480, height: 520)
+        .frame(width: 600, height: 560)
     }
 }

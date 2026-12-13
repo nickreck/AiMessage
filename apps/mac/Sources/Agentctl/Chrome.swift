@@ -1,0 +1,315 @@
+import AgentKit
+import AppKit
+import SwiftUI
+
+// MARK: Title budget bar
+
+/// The centre of the toolbar: app name, version, and one line per tool's monthly budget.
+struct TitleBudgetBar: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let lines = model.budget.list("tools").map(BudgetLine.init)
+        let resets = resetsText(to: model.budget.str("to"))
+        Button { model.present(.analytics) } label: {
+            ViewThatFits(in: .horizontal) {
+                content(lines, resets: resets, showResets: true)
+                content(lines, resets: resets, showResets: false)
+                title
+            }
+            .fixedSize()
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(lines.isEmpty ? "Analytics (\(model.keys("analytics")))" : "Spend and tokens this month. Opens analytics (\(model.keys("analytics")))")
+    }
+
+    private var title: some View {
+        HStack(spacing: 6) {
+            Text("agentctl").font(.title3.weight(.semibold))
+            if !model.version.isEmpty {
+                Text(model.version).font(.body.monospacedDigit()).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func content(_ lines: [BudgetLine], resets: String, showResets: Bool) -> some View {
+        if lines.isEmpty {
+            title
+        } else {
+            HStack(spacing: 12) {
+                title
+                Divider().frame(height: 16)
+                VStack(alignment: .leading, spacing: 18) {
+                    ForEach(lines.indices, id: \.self) { i in line(lines[i], resets: resets, showResets: showResets) }
+                }
+            }
+        }
+    }
+
+    private func line(_ l: BudgetLine, resets: String, showResets: Bool) -> some View {
+        let tint = model.theme.tone(l.tone)
+        return HStack(spacing: 8) {
+            Text(l.name).font(.body.weight(.medium))
+            if let ratio = l.ratio {
+                ProgressView(value: min(max(ratio, 0), 1))
+                    .progressViewStyle(.linear)
+                    .tint(tint)
+                    .frame(width: 100)
+                Text(l.percentText).font(.body.monospacedDigit()).foregroundStyle(tint)
+            } else {
+                Text("\(l.spendDisplay) · \(Fmt.tokens(l.tokens)) tok")
+                    .font(.body.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+            if showResets, !resets.isEmpty {
+                Text(resets).font(.body).foregroundStyle(.tertiary)
+            }
+        }
+        .help(sentence(l, resets: resets))
+    }
+
+    private func sentence(_ l: BudgetLine, resets: String) -> String {
+        var s = "\(l.name): \(l.spendDisplay), \(Fmt.tokens(l.tokens)) tokens this month"
+        if let cap = l.spendBudget { s += " of a \(Fmt.dollars(cap)) budget" }
+        else if let cap = l.tokenBudget { s += " of a \(Fmt.tokens(cap)) token budget" }
+        else { s += ", no budget set" }
+        if !resets.isEmpty { s += " (\(resets))" }
+        return s
+    }
+}
+
+// MARK: Toolbar
+
+struct MainToolbar: ToolbarContent {
+    @ObservedObject var model: AppModel
+
+    var body: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigation) {
+            if model.open != nil {
+                Button { model.back() } label: { Label("Session list", systemImage: "chevron.backward") }
+                    .help("Back to the session list (\(model.keys("back")))")
+            }
+            if let id = model.open?.sessionID, model.isCompare(id), model.comparePartner(of: id) != nil {
+                Toggle(isOn: $model.splitCompare) {
+                    Label("Side by side", systemImage: "rectangle.split.2x1")
+                }
+                .toggleStyle(.button)
+                .help(model.splitCompare ? "Show one compare session at a time" : "Show both compare sessions side by side")
+            }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button { model.present(.newSession(background: false, compare: false)) } label: {
+                Label("New", systemImage: "plus")
+            }
+            .help("New session (\(model.keys("new")))")
+            Button { model.present(.newSession(background: false, compare: true)) } label: {
+                Label("Compare Claude and Grok", systemImage: "square.split.2x1")
+            }
+            .help("Start Claude and Grok on the same prompt (\(model.keys("compare")))")
+            Button { model.present(.analytics) } label: { Label("Analytics", systemImage: "chart.xyaxis.line") }
+                .help("Analytics (\(model.keys("analytics")))")
+            Button { model.present(.todos) } label: { Label("To-dos", systemImage: "checklist") }
+                .help("To-dos (\(model.keys("todos")))")
+            Button { model.present(.history) } label: { Label("History", systemImage: "clock.arrow.circlepath") }
+                .help("History of closed sessions (\(model.keys("history")))")
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button { model.present(.palette) } label: { Label("Go to or do anything", systemImage: "magnifyingglass") }
+                .help("Go to or do anything (\(model.keys("palette")))")
+            Button { model.openSettings?() } label: { Label("Settings", systemImage: "gearshape") }
+                .help("Settings (\(model.keys("settings")))")
+            Menu {
+                Button { model.present(.doctor) } label: { Label("Doctor", systemImage: "stethoscope") }
+                Button { model.present(.memory) } label: { Label("Memory", systemImage: "brain") }
+                Button { model.present(.issue) } label: { Label("Report an Issue", systemImage: "ladybug") }
+                Button { Task { await model.reload() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                Button { Task { await model.checkUpdate(userInitiated: true) } } label: {
+                    Label("Check for Updates", systemImage: "arrow.down.circle")
+                }
+                Divider()
+                Button { model.present(.help) } label: { Label("Keyboard Shortcuts", systemImage: "questionmark.circle") }
+                Divider()
+                Button { NSApp.terminate(nil) } label: { Label("Quit (stops sessions)", systemImage: "power") }
+            } label: {
+                Label("More", systemImage: "ellipsis.circle")
+            }
+            .help("More")
+        }
+    }
+}
+
+// MARK: Sidebar toggle in the title bar
+
+struct SidebarToggleButton: View {
+    @EnvironmentObject var model: AppModel
+    var body: some View {
+        Button { model.toggleSidebar() } label: {
+            Label("Sessions", systemImage: "sidebar.leading").font(.caption.weight(.medium))
+        }
+        .buttonStyle(KeyButtonStyle(key: "⌘\\"))
+        .help("Show or hide the session list (⌘\\)")
+        .padding(.leading, 6)
+    }
+}
+
+@MainActor
+enum SidebarAccessory {
+    static let identifier = NSUserInterfaceItemIdentifier("agentctl.sidebarToggle")
+
+    static func install(in window: NSWindow) {
+        if window.titlebarAccessoryViewControllers.contains(where: { $0.identifier == identifier }) { return }
+        let host = NSHostingView(rootView: SidebarToggleButton().environmentObject(AppModel.shared))
+        host.frame.size = host.fittingSize
+        let vc = NSTitlebarAccessoryViewController()
+        vc.identifier = identifier
+        vc.layoutAttribute = .leading
+        vc.view = host
+        window.addTitlebarAccessoryViewController(vc)
+    }
+
+    /// Hides the system's own sidebar toggle items so only ours shows.
+    static func hideSystemToggle(in window: NSWindow) {
+        for item in window.toolbar?.items ?? [] where item.itemIdentifier.rawValue.contains("toggleSidebar") {
+            item.isHidden = true
+        }
+    }
+}
+
+// MARK: Hint bar
+
+struct HintBar: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+            HStack(spacing: 14) {
+                if let id = model.open?.sessionID {
+                    hint("back", "session list")
+                    hint("palette", "go to…")
+                    hint("new", "new")
+                    HStack(spacing: 4) {
+                        KeyChip(text: "⌘[")
+                        KeyChip(text: "⌘]")
+                        Text("previous · next")
+                    }
+                    if model.isCompare(id), model.comparePartner(of: id) != nil {
+                        Text(model.splitCompare ? "side by side" : "one at a time")
+                    }
+                } else if model.open != nil {
+                    hint("back", "session list")
+                    hint("palette", "go to…")
+                } else {
+                    HStack(spacing: 4) {
+                        KeyChip(text: "j")
+                        KeyChip(text: "k")
+                        Text("move")
+                    }
+                    hint("open", "open")
+                    hint("new", "new session")
+                    hint("compare", "compare")
+                    hint("ship", "ship")
+                    hint("search", "search")
+                    hint("palette", "everything")
+                }
+                hint("help", "help")
+                Spacer()
+                if model.status != "Ready" {
+                    Text(model.status).foregroundStyle(.secondary)
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .lineLimit(1)
+        }
+        .background(model.theme.isSystem ? AnyShapeStyle(.bar) : AnyShapeStyle(model.theme.surface))
+        .contentShape(Rectangle())
+        .onTapGesture { model.present(.help) }
+    }
+
+    @ViewBuilder
+    private func hint(_ action: String, _ word: String) -> some View {
+        let key = model.firstKey(action)
+        if !key.isEmpty {
+            HStack(spacing: 4) {
+                KeyChip(text: key)
+                Text(word)
+            }
+        }
+    }
+}
+
+// MARK: Update banner
+
+struct UpdateBanner: View {
+    @EnvironmentObject var model: AppModel
+    let info: JSON
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.down.circle.fill").foregroundStyle(.yellow)
+                let latest = info.str("latest")
+                Text("agentctl \(latest.isEmpty ? "update" : latest) is out.")
+                Spacer()
+                Button("Update") { model.openHelper(kind: "update", title: "Update") }
+                Button("Dismiss") { model.dismissUpdateBanner() }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 6)
+            .background(Color.yellow.opacity(0.15))
+            Divider()
+        }
+    }
+}
+
+// MARK: Loading and empty states
+
+struct LoadingView: View {
+    var body: some View {
+        ProgressView()
+            .controlSize(.large)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct EmptyHome: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if model.loaded && model.status != "Ready" {
+            ContentUnavailableView {
+                Label("Can't reach the agentctl daemon", systemImage: "exclamationmark.triangle")
+            } description: {
+                Text(model.status)
+            } actions: {
+                Button("Restart daemon") { Task { await model.ensureDaemon(); await model.reload() } }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack(spacing: 14) {
+                Image(systemName: "terminal").font(.system(size: 40)).foregroundStyle(.secondary)
+                Text("Your sessions live here").font(.title2.bold())
+                Text("A session is an AI agent (Claude or Grok) working in a repo. Start one and it shows up on the left.")
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 420)
+                HStack(spacing: 10) {
+                    Button { model.present(.newSession(background: false, compare: false)) } label: { Text("New session") }
+                        .buttonStyle(KeyButtonStyle(key: model.firstKey("new"), prominent: true))
+                    Button { model.present(.newSession(background: false, compare: true)) } label: { Text("Compare Claude and Grok") }
+                        .buttonStyle(KeyButtonStyle(key: model.firstKey("compare")))
+                }
+                Text("Older sessions are under History.").font(.caption).foregroundStyle(.tertiary)
+            }
+            .padding(30)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+}

@@ -159,8 +159,15 @@ func (s *Server) loop() {
 // databases so no in-flight request sees a closed store.
 func (s *Server) shutdown() {
 	s.once.Do(func() {
+		// Tell the app first so it can terminate without re-asking the
+		// daemon; the events handler drains this before it exits.
+		s.bus.Publish(events.Event{Type: "quit"})
 		close(s.quit)
 		<-s.loopDone
+		// Bounded wait for connected app streams to flush the quit event.
+		for deadline := time.Now().Add(2 * time.Second); s.apps.Load() > 0 && time.Now().Before(deadline); {
+			time.Sleep(10 * time.Millisecond)
+		}
 		s.collectUsage(true)
 		s.sess.Shutdown()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -301,7 +308,20 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-s.quit:
-			return
+			// Flush anything already queued (notably the "quit" event).
+			for {
+				select {
+				case ev, ok := <-ch:
+					if !ok {
+						return
+					}
+					raw, _ := json.Marshal(ev)
+					fmt.Fprintf(w, "data: %s\n\n", raw)
+					flusher.Flush()
+				default:
+					return
+				}
+			}
 		case ev, ok := <-ch:
 			if !ok {
 				return

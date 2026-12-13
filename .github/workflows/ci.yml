@@ -46,7 +46,7 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
 
   mac:
-    runs-on: macos-latest
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
@@ -78,9 +78,19 @@ jobs:
           m=$(sed -nE 's/^var version = "([^"]+)".*/\1/p' cmd/agentctl/main.go)
           c=$(sed -nE 's/^ *version "([^"]+)".*/\1/p' Casks/agentctl.rb | head -1)
           p=$(sed -nE 's|.*<key>CFBundleShortVersionString</key><string>([^<]+)</string>.*|\1|p' scripts/build-mac-app.sh)
-          echo "version.go=$v main.go=$m cask=$c plist=$p"
+          b=$(sed -nE 's|.*<key>CFBundleVersion</key><string>([^<]+)</string>.*|\1|p' scripts/build-mac-app.sh)
+          echo "version.go=$v main.go=$m plist=$p bundle=$b cask=$c"
           test -n "$v"
-          test "$v" = "$m" && test "$v" = "$c" && test "$v" = "$p"
+          if [ "$v" != "$m" ] || [ "$v" != "$p" ] || [ "$v" != "$b" ]; then
+            echo "::error::version.go, main.go and the plist (short and bundle version) must agree"
+            exit 1
+          fi
+          # The release workflow writes the cask after publishing, so it may trail but never lead.
+          highest=$(printf '%s\n%s\n' "$c" "$v" | sort -V | tail -1)
+          if [ "$highest" != "$v" ]; then
+            echo "::error::Casks/agentctl.rb version $c is ahead of $v"
+            exit 1
+          fi
       - name: Pull requests that change code bump the version
         if: github.event_name == 'pull_request'
         run: |

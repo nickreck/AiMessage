@@ -59,9 +59,9 @@ public struct DaemonClient: Sendable {
                         try DaemonClient(socketPath: path).readEvents { data in
                             continuation.yield(data)
                         }
-                    } catch {
-                        Thread.sleep(forTimeInterval: 1)
-                    }
+                    } catch {}
+                    continuation.yield(Data(#"{"type":"_disconnected"}"#.utf8))
+                    Thread.sleep(forTimeInterval: 1)
                 }
             }
             thread.start()

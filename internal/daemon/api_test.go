@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json"
 	"net/http"
@@ -845,5 +846,55 @@ func TestUsageLimitStopsWhenAutoFallbackIsOff(t *testing.T) {
 	})
 	if got.Model != "opus" {
 		t.Fatalf("model changed: %s", got.Model)
+	}
+}
+
+func TestQuitPublishesEventToSSE(t *testing.T) {
+	h := newHarness(t)
+	// The harness never runs the tick loop or the real listener.
+	close(h.srv.loopDone)
+	h.srv.http = &http.Server{}
+
+	resp, err := http.Get(h.http.URL + "/v1/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	lines := make(chan string, 16)
+	go func() {
+		sc := bufio.NewScanner(resp.Body)
+		for sc.Scan() {
+			lines <- sc.Text()
+		}
+		close(lines)
+	}()
+	next := func() (string, bool) {
+		select {
+		case l, ok := <-lines:
+			return l, ok
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for SSE data")
+			return "", false
+		}
+	}
+	if l, _ := next(); !strings.Contains(l, `"hello"`) {
+		t.Fatalf("first event = %q, want hello", l)
+	}
+
+	h.want(200, "POST", "/v1/quit", nil, nil)
+
+	gotQuit := false
+	for l, ok := next(); ok; l, ok = next() {
+		if strings.HasPrefix(l, "data:") && strings.Contains(l, `"type":"quit"`) {
+			gotQuit = true
+		}
+	}
+	if !gotQuit {
+		t.Fatal("SSE stream ended without a quit event")
+	}
+	select {
+	case <-h.srv.stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("daemon did not finish shutting down")
 	}
 }
