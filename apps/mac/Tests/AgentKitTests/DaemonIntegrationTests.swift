@@ -362,7 +362,8 @@ final class DaemonIntegrationTests: XCTestCase {
     func testToolsListShapeAndCheck() async throws {
         let t = try await d.json("GET", "/v1/tools")
         let tools = t.list("tools")
-        XCTAssertEqual(tools.map { $0.str("name") }, ["claude", "grok"])
+        // A "cursor" row follows when Cursor Agent is installed on this machine.
+        XCTAssertEqual(tools.map { $0.str("name") }.filter { $0 != "cursor" }, ["claude", "grok"])
         let claude = tools[0]
         XCTAssertFalse(claude.str("path").isEmpty)
         XCTAssertTrue(claude.bool("authenticated"))

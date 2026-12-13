@@ -282,6 +282,7 @@ private struct ToolsPane: View {
     @EnvironmentObject var model: AppModel
     @State private var claudePath = ""
     @State private var grokPath = ""
+    @State private var cursorPath = ""
     @State private var claudeArgs = ""
     @State private var grokArgs = ""
     @State private var copyGlobs = ""
@@ -307,6 +308,7 @@ private struct ToolsPane: View {
                 }
                 toolSection("Claude Code", id: "claude", path: $claudePath, args: $claudeArgs)
                 toolSection("Grok", id: "grok", path: $grokPath, args: $grokArgs)
+                toolSection("Cursor Agent (Grok models)", id: "cursor", path: $cursorPath, args: nil)
                 Section {
                     TextField("Files copied into new worktrees (comma separated)", text: $copyGlobs)
                 } header: { Text("Worktrees") } footer: { Text("Glob patterns such as .env, .env.*") }
@@ -319,6 +321,7 @@ private struct ToolsPane: View {
         .onAppear {
             claudePath = model.settings.str("claude_path")
             grokPath = model.settings.str("grok_path")
+            cursorPath = model.settings.str("cursor_path")
             claudeArgs = model.settings.strings("claude_args").joined(separator: ", ")
             grokArgs = model.settings.strings("grok_args").joined(separator: ", ")
             copyGlobs = model.settings.strings("worktree_copy").joined(separator: ", ")
@@ -326,23 +329,26 @@ private struct ToolsPane: View {
     }
 
     @ViewBuilder
-    private func toolSection(_ title: String, id: String, path: Binding<String>, args: Binding<String>) -> some View {
+    private func toolSection(_ title: String, id: String, path: Binding<String>, args: Binding<String>?) -> some View {
         Section {
             PathField(label: "Path", text: path, prompt: "found automatically", kind: .file,
                       panelMessage: "Choose the \(title) executable")
-            TextField("Extra arguments (comma separated)", text: args)
+            if let args { TextField("Extra arguments (comma separated)", text: args) }
             HStack {
                 Button("Check") { Task { await check(id) } }.disabled(checking.contains(id))
                 if checking.contains(id) { ProgressView().controlSize(.small) }
                 Text(checks[id] ?? "").font(.callout)
             }
-        } header: { Text(title) } footer: { Text("Leave Path empty to find it automatically.") }
+        } header: { Text(title) } footer: {
+            Text(args == nil ? "Leave Path empty to find it automatically. Uses the Grok extra arguments above."
+                             : "Leave Path empty to find it automatically.")
+        }
     }
 
     private func save() async {
         saved = false
         error = await saveSettings(model, [
-            ("claude_path", claudePath), ("grok_path", grokPath),
+            ("claude_path", claudePath), ("grok_path", grokPath), ("cursor_path", cursorPath),
             ("claude_args", splitBindings(claudeArgs)), ("grok_args", splitBindings(grokArgs)),
             ("worktree_copy", splitBindings(copyGlobs)),
         ])
@@ -354,7 +360,7 @@ private struct ToolsPane: View {
         checking.insert(tool)
         defer { checking.remove(tool) }
         // Save the path first so the daemon checks what is typed here.
-        let path = tool == "claude" ? claudePath : grokPath
+        let path = tool == "claude" ? claudePath : (tool == "cursor" ? cursorPath : grokPath)
         _ = await saveSettings(model, [("\(tool)_path", path)])
         do {
             let r = try await model.postJSON("/v1/tools/check", ["tool": tool])

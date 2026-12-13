@@ -570,7 +570,7 @@ func grokModelsCached(bin string) []Model {
 // grokBackends is the Grok CLI and the Cursor Agent CLI that are installed, in
 // that order, without listing the same binary twice.
 func grokBackends(grokPath, cursorPath string) (grok, cursor *Info) {
-	if info, err := Find(Grok, grokPath); err == nil && baseOf(info.Path) != CursorBin {
+	if info, err := FindCached(Grok, grokPath); err == nil && baseOf(info.Path) != CursorBin {
 		grok = &info
 	}
 	cpath := cursorPath
@@ -580,16 +580,38 @@ func grokBackends(grokPath, cursorPath string) (grok, cursor *Info) {
 	if cpath == "" {
 		cpath = CursorBin
 	}
-	if info, err := Find(Grok, cpath); err == nil && (grok == nil || !sameFile(grok.Path, info.Path)) {
+	if info, err := FindCached(Grok, cpath); err == nil && (grok == nil || !sameFile(grok.Path, info.Path)) {
 		cursor = &info
 	}
 	if grok == nil && cursor == nil {
 		// A grok binary renamed to cursor-agent, or nothing at all.
-		if info, err := Find(Grok, grokPath); err == nil {
+		if info, err := FindCached(Grok, grokPath); err == nil {
 			grok = &info
 		}
 	}
 	return grok, cursor
+}
+
+// ForgetCached drops remembered lookups, e.g. after installing a CLI.
+func ForgetCached() {
+	findMu.Lock()
+	findCache = map[string]cached{}
+	findMu.Unlock()
+	modelsMu.Lock()
+	modelsCache = map[string]modelsCached{}
+	modelsMu.Unlock()
+}
+
+// GrokInstallCommand installs the Grok CLI.
+const GrokInstallCommand = "brew install --cask grok-build"
+
+// FindAny locates the CLI for a tool. For grok it is the Grok CLI, or Cursor Agent
+// when that is the only one installed (the cursor path is honored).
+func FindAny(tool, claudePath, grokPath, cursorPath string) (Info, error) {
+	if tool == Grok {
+		return GrokBin(grokPath, cursorPath, "")
+	}
+	return FindCached(tool, claudePath)
 }
 
 // GrokCLIs is the Grok CLI and the Cursor Agent CLI that are installed. Each has

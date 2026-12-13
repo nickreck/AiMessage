@@ -51,7 +51,7 @@ func Run(st *store.Store, opt Options) error {
 	}
 	cfg.Tools = tools
 	if !opt.DryRun {
-		for _, acct := range accounts(opt.Out, cfg, tools) {
+		for _, acct := range accounts(in, opt.Out, opt.Yes, cfg, tools) {
 			ok, _ := agents.Authenticated(acct.tool, acct.path)
 			if ok {
 				continue
@@ -115,7 +115,7 @@ type account struct{ label, tool, path string }
 // accounts is the installed CLI behind each chosen agent. Grok has two, the
 // Grok CLI (grok.com account) and Cursor Agent (cursor.com account), and each
 // that is installed gets its own sign-in. A missing agent is reported.
-func accounts(out io.Writer, cfg config.Config, tools []string) []account {
+func accounts(in *bufio.Reader, out io.Writer, yes bool, cfg config.Config, tools []string) []account {
 	var list []account
 	for _, tool := range tools {
 		switch tool {
@@ -127,8 +127,11 @@ func accounts(out io.Writer, cfg config.Config, tools []string) []account {
 			}
 		case agents.Grok:
 			grok, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
+			if grok == nil && cursor == nil && installGrok(in, out, yes) {
+				grok, cursor = agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
+			}
 			if grok == nil && cursor == nil {
-				fmt.Fprintln(out, "grok was not found (no grok or cursor-agent). Install one and rerun setup.")
+				fmt.Fprintln(out, "Neither grok nor cursor-agent was found. Install one and rerun setup.")
 			}
 			if grok != nil {
 				list = append(list, account{"grok", tool, grok.Path})
@@ -139,6 +142,22 @@ func accounts(out io.Writer, cfg config.Config, tools []string) []account {
 		}
 	}
 	return list
+}
+
+// installGrok offers to install the Grok CLI when no Grok CLI is on the machine.
+func installGrok(in *bufio.Reader, out io.Writer, yes bool) bool {
+	fmt.Fprintf(out, "No Grok CLI found (grok or cursor-agent). Install grok with `%s`? [y/N] ", agents.GrokInstallCommand)
+	if !yes && !answerYes(in) {
+		return false
+	}
+	cmd := exec.Command("/bin/sh", "-c", agents.GrokInstallCommand)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		fmt.Fprintln(out, "install failed:", err)
+		return false
+	}
+	agents.ForgetCached()
+	return true
 }
 
 // askModel lists the models the chosen agents offer and returns the pick: a

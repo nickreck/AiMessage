@@ -57,7 +57,7 @@ var toolInstall = map[string]installSpec{
 	},
 	agents.Grok: {
 		hint:    "Install Grok Build with Homebrew: brew install --cask grok-build",
-		command: "brew install --cask grok-build",
+		command: agents.GrokInstallCommand,
 		login:   "grok login",
 	},
 }
@@ -100,6 +100,9 @@ func (s *Server) toolsList(w http.ResponseWriter, r *http.Request) {
 				grok, _ := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
 				if grok == nil {
 					info, err = agents.Info{}, fmt.Errorf("grok not found")
+					if _, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath); cursor != nil {
+						item.InstallHint = "Optional: Cursor Agent already runs Grok models. " + item.InstallHint
+					}
 				} else {
 					info, err = *grok, nil
 				}

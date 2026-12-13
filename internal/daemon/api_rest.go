@@ -300,6 +300,14 @@ func (s *Server) checkToolNamed(w http.ResponseWriter, tool string) {
 	}
 	authTool := body.Tool
 	info, err := agents.Find(body.Tool, path)
+	if body.Tool == agents.Grok {
+		// Check the Grok CLI itself; Cursor Agent has its own check.
+		if grok, _ := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath); grok != nil {
+			info, err = *grok, nil
+		} else {
+			info, err = agents.Info{}, fmt.Errorf("grok not found")
+		}
+	}
 	if body.Tool == CursorTool {
 		authTool = agents.Grok
 		if _, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath); cursor != nil {

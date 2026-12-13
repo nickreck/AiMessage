@@ -318,11 +318,7 @@ func (s *Server) bin(tool string) string {
 	if err != nil {
 		return ""
 	}
-	path := cfg.ClaudePath
-	if tool == agents.Grok {
-		path = cfg.GrokPath
-	}
-	info, err := agents.FindCached(tool, path)
+	info, err := agents.FindAny(tool, cfg.ClaudePath, cfg.GrokPath, cfg.CursorPath)
 	if err != nil {
 		return ""
 	}
