@@ -15,6 +15,29 @@ type ErrorBody struct {
 	BudgetWarning string `json:"budget_warning,omitempty"` // 409 on session create when over budget
 }
 
+// QuitRequest is the body of POST /v1/quit. When is "now" (default), "idle"
+// (quit once no session is working or waiting for approval) or "cancel"
+// (drop a scheduled idle quit).
+type QuitRequest struct {
+	When string `json:"when,omitempty"`
+}
+
+// QuitReply is POST /v1/quit. Pending is true when an idle quit was scheduled
+// because Busy sessions are still running.
+type QuitReply struct {
+	OK      bool `json:"ok"`
+	Pending bool `json:"pending"`
+	Busy    int  `json:"busy"`
+}
+
+// HealthReply is GET /v1/health.
+type HealthReply struct {
+	OK          bool   `json:"ok"`
+	Version     string `json:"version"`
+	APIVersion  int    `json:"api_version"`
+	QuitPending bool   `json:"quit_pending"`
+}
+
 // SettingRequest sets one setting by key (dotted for map entries). Values are
 // strings; lists and maps are JSON text.
 type SettingRequest struct {

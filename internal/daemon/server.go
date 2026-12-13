@@ -48,6 +48,9 @@ type Server struct {
 	// apps counts clients on the events stream (the Mac app); while there are
 	// none the daemon posts desktop notifications itself.
 	apps atomic.Int32
+
+	// idleQuit is set when the app asked to quit once every session is idle.
+	idleQuit atomic.Bool
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -150,6 +153,7 @@ func (s *Server) loop() {
 			return
 		case <-tick.C:
 			s.sess.Tick()
+			s.checkIdleQuit()
 			s.collectUsage(false)
 		}
 	}
@@ -286,7 +290,7 @@ func (s *Server) routes(mux *http.ServeMux) {
 }
 
 func (s *Server) health(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "version": version.Version, "api_version": 1})
+	writeJSON(w, http.StatusOK, HealthReply{OK: true, Version: version.Version, APIVersion: 1, QuitPending: s.idleQuit.Load()})
 }
 
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
@@ -334,8 +338,51 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) quitHandler(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
-	go s.shutdown()
+	var req QuitRequest
+	if r.ContentLength != 0 {
+		if err := readJSON(r, &req); err != nil && err != io.EOF {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	switch req.When {
+	case "", "now":
+		writeJSON(w, http.StatusOK, QuitReply{OK: true})
+		go s.shutdown()
+	case "idle":
+		busy := s.sess.Busy()
+		if busy == 0 {
+			writeJSON(w, http.StatusOK, QuitReply{OK: true})
+			go s.shutdown()
+			return
+		}
+		s.idleQuit.Store(true)
+		slog.Info("quit scheduled", "busy", busy)
+		writeJSON(w, http.StatusOK, QuitReply{OK: true, Pending: true, Busy: busy})
+	case "cancel":
+		s.cancelIdleQuit("request")
+		writeJSON(w, http.StatusOK, QuitReply{OK: true})
+	default:
+		writeErr(w, http.StatusBadRequest, "when must be now, idle or cancel")
+	}
+}
+
+// checkIdleQuit stops the daemon once a scheduled quit has nothing left to wait for.
+func (s *Server) checkIdleQuit() {
+	if s.idleQuit.Load() && s.sess.Busy() == 0 {
+		if s.idleQuit.CompareAndSwap(true, false) {
+			slog.Info("sessions idle; quitting")
+			go s.shutdown()
+		}
+	}
+}
+
+// cancelIdleQuit drops a scheduled quit; anything that shows the user wants
+// the daemon running calls it.
+func (s *Server) cancelIdleQuit(reason string) {
+	if s.idleQuit.Swap(false) {
+		slog.Info("quit when idle cancelled", "reason", reason)
+	}
 }
 
 func (s *Server) viewing(w http.ResponseWriter, r *http.Request) {

@@ -19,7 +19,7 @@ struct Rail: View {
                     .contextMenu { SessionMenu(session: session) }
                     .listRowBackground(
                         RoundedRectangle(cornerRadius: 6)
-                            .fill(selected ? Color.accentColor : Color.clear)
+                            .fill(selected ? theme.accent : Color.clear)
                             .padding(.horizontal, 6)
                     )
             }
@@ -49,12 +49,13 @@ struct Rail: View {
 
 struct SessionRow: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.appTheme) private var theme
     let session: Session
     let isOpen: Bool
     var selected = false
     @State private var hover = false
 
-    private var secondary: Color { selected ? .white.opacity(0.8) : .secondary }
+    private var secondary: Color { selected ? theme.onAccent.opacity(0.8) : .secondary }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -64,7 +65,7 @@ struct SessionRow: View {
                 HStack(spacing: 6) {
                     Text(session.name)
                         .fontWeight(isOpen ? .semibold : .medium)
-                        .foregroundStyle(selected ? Color.white : Color.primary)
+                        .foregroundStyle(selected ? theme.onAccent : Color.primary)
                         .lineLimit(1)
                     if model.isCompare(session.id) {
                         HStack(spacing: 2) {
@@ -81,7 +82,7 @@ struct SessionRow: View {
                 }
                 if !session.gitSummary.isEmpty {
                     Text(session.gitSummary).font(.caption)
-                        .foregroundStyle(selected ? .white.opacity(0.8) : StatusStyle.tone(session.gitTone))
+                        .foregroundStyle(selected ? theme.onAccent.opacity(0.8) : StatusStyle.tone(session.gitTone))
                         .lineLimit(1)
                 }
             }

@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSetKey(t *testing.T) {
 	c := Default()
@@ -50,4 +53,54 @@ func TestSetKeyDeletesMapEntries(t *testing.T) {
 	if _, ok := c.MonthlyTokenBudget["claude"]; ok {
 		t.Fatalf("%+v", c.MonthlyTokenBudget)
 	}
+}
+
+func TestMergeBuiltinSchemes(t *testing.T) {
+	names := func(l []Scheme) []string {
+		var out []string
+		for _, s := range l {
+			out = append(out, s.Name)
+		}
+		return out
+	}
+	builtin := BuiltinSchemes()
+	want := names(builtin)
+
+	t.Run("old list gains new built-ins", func(t *testing.T) {
+		got := MergeBuiltinSchemes(builtin[:3])
+		if strings.Join(names(got), ",") != strings.Join(want, ",") {
+			t.Fatalf("%v", names(got))
+		}
+	})
+	t.Run("outdated built-in is replaced", func(t *testing.T) {
+		old := []Scheme{{Name: "night", Builtin: true, Background: "#000000"}}
+		got := MergeBuiltinSchemes(old)
+		for _, s := range got {
+			if s.Name == "night" && s.Background != "#16181D" {
+				t.Fatalf("night not refreshed: %+v", s)
+			}
+		}
+	})
+	t.Run("custom kept after built-ins", func(t *testing.T) {
+		got := MergeBuiltinSchemes([]Scheme{{Name: "zed"}, {Name: "alpha"}})
+		n := names(got)
+		if len(n) != len(want)+2 || n[len(n)-2] != "zed" || n[len(n)-1] != "alpha" {
+			t.Fatalf("%v", n)
+		}
+	})
+	t.Run("custom with built-in name kept not duplicated", func(t *testing.T) {
+		got := MergeBuiltinSchemes([]Scheme{{Name: "nordic", Background: "#123456"}})
+		count := 0
+		for _, s := range got {
+			if s.Name == "nordic" {
+				count++
+				if s.Builtin || s.Background != "#123456" {
+					t.Fatalf("%+v", s)
+				}
+			}
+		}
+		if count != 1 || len(got) != len(want) {
+			t.Fatalf("%v", names(got))
+		}
+	})
 }

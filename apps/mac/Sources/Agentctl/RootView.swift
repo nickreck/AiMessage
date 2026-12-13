@@ -14,6 +14,7 @@ struct RootView: View {
         .background(WindowAccessor { window in
             keys.install(window: window, model: model)
             if let window {
+                CloseGuard.install(on: window)
                 SidebarAccessory.install(in: window)
                 SidebarAccessory.hideSystemToggle(in: window)
             }

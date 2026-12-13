@@ -82,16 +82,20 @@ final class AppModel: ObservableObject {
         booted = true
         await ensureDaemon()
         await reload()
-        Task { await loadVersion() }
+        await checkHealth()
         listen()
         startViewingLoop()
         await checkUpdate(userInitiated: false)
         await checkOnboarding()
     }
 
-    private func loadVersion() async {
-        if let obj = try? await client.json("GET", "/v1/health") as? JSON, !obj.str("version").isEmpty {
-            version = obj.str("version")
+    /// Reads the version, and cancels a quit an earlier run left scheduled in the daemon.
+    private func checkHealth() async {
+        guard let obj = try? await client.json("GET", "/v1/health") as? JSON else { return }
+        if !obj.str("version").isEmpty { version = obj.str("version") }
+        if obj.bool("quit_pending") {
+            _ = try? await client.post("/v1/quit", ["when": "cancel"])
+            toast = "Cancelled the scheduled quit; agentctl keeps running"
         }
     }
 
@@ -586,9 +590,14 @@ final class AppModel: ObservableObject {
 
     private(set) var quitting = false
 
-    /// Asks the daemon to quit, giving up after two seconds.
-    func quitDaemon(then done: @escaping @MainActor () -> Void) {
-        guard !quitting else { return }
+    /// Sessions that quitting now would interrupt (see QuitPolicy).
+    var busySessions: [Session] {
+        sessions.filter { QuitPolicy.isBusy(status: $0.status, exited: $0.exited) }
+    }
+
+    /// Asks the daemon to quit, now or once every session is idle, giving up after two seconds.
+    func quitDaemon(whenIdle: Bool = false, then done: @escaping @MainActor () -> Void) {
+        guard !quitting else { done(); return }
         quitting = true
         var finished = false
         let finish = {
@@ -597,7 +606,7 @@ final class AppModel: ObservableObject {
             done()
         }
         Task {
-            _ = try? await client.post("/v1/quit", [:])
+            _ = try? await client.post("/v1/quit", ["when": whenIdle ? "idle" : "now"])
             finish()
         }
         Task {

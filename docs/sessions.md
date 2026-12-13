@@ -1,6 +1,6 @@
 # Sessions
 
-A session is one agent (Claude Code or Grok) running in a terminal that the daemon owns. It survives closing the Mac app, closing your terminal and quitting the command line. Each session normally gets its own git branch and worktree.
+A session is one agent (Claude Code or Grok) running in a terminal that the daemon owns. Closing the Mac app window quits agentctl (see [Quitting](#quitting)); open sessions resume the next time it starts. Sessions survive closing your terminal and quitting the command line. Each session normally gets its own git branch and worktree.
 
 ## Starting a session
 
@@ -109,6 +109,18 @@ agentctl reopen SESSION     # resume a closed session
 `reopen` relaunches the agent in the same worktree and resumes its conversation when the agent saved one. If it did not, the original prompt is sent again. The app's History sheet also has Forget, which deletes the record.
 
 **Restore.** When the daemon stops, open sessions stay open in the database. The next daemon start relaunches each one that had not finished or stopped, resuming its conversation. A session whose agent cannot be launched is marked `stopped`.
+
+## Quitting
+
+Closing the Mac app window, pressing Cmd-W on the last window, and Cmd-Q (or `q` in the session list) all quit agentctl. If no session is working, it quits at once. If any session is working or waiting for approval, the app asks:
+
+- **Quit When Finished** closes the window now and stops agentctl once every session is done or waiting for you.
+- **Quit Now** stops the sessions. agentctl reopens them next time, but the step in progress is interrupted.
+- **Cancel** keeps everything running.
+
+Only live sessions that are working or need approval count as busy; sessions waiting for you, finished or stopped do not. A session waiting for approval keeps agentctl running until you answer it. A scheduled quit is cancelled by opening the app again, starting or reopening a session, or `agentctl quit --cancel`. `agentctl quit --when-idle` schedules the same quit from the command line.
+
+To keep sessions running in the background after the window closes, turn off "Closing the window quits agentctl" in Settings.
 
 ## Helper terminals
 

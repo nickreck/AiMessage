@@ -45,6 +45,10 @@ A status with source `fallback` (see `agentctl ls --json`) means the agent's hoo
 
 Hooks always fail open: a missing daemon never blocks the agent.
 
+## The daemon is still running after I closed the app
+
+If "Closing the window quits agentctl" is off in Settings, the daemon keeps running on purpose. Otherwise you probably chose Quit When Finished: agentctl stops once every session is done or waiting for you, and a session waiting for approval keeps it running until you answer. Run `agentctl quit --cancel` to keep it running, or `agentctl quit` to stop it now.
+
 ## Notifications do not appear
 
 Check `notify` is true, that the app is allowed to notify in System Settings, and that you are not looking at the session (the focused session never notifies). When the Mac app is not running (no client on the events stream), the daemon posts the notification itself through `osascript`, honoring `notify` the same way; if that fails, `~/.agentctl/logs/daemon.log` says why. macOS may ask you to allow notifications from Script Editor or osascript the first time.

@@ -120,6 +120,11 @@ final class TerminalController: ObservableObject, TerminalViewDelegate {
         let fg = scheme.flatMap { NSColor(hex: $0.str("foreground")) } ?? .textColor
         if view.nativeBackgroundColor != bg { view.nativeBackgroundColor = bg }
         if view.nativeForegroundColor != fg { view.nativeForegroundColor = fg }
+        if let accent = scheme.flatMap({ NSColor(hex: $0.str("accent")) }) {
+            view.caretColor = accent
+        } else {
+            view.caretColor = .selectedControlColor
+        }
     }
 
     // MARK: TerminalViewDelegate

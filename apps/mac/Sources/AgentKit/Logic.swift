@@ -177,3 +177,28 @@ public enum StatusGlyph {
         }
     }
 }
+
+/// What the quit prompt says and which sessions count as busy. The daemon applies
+/// the same rule when it waits for sessions to finish.
+public enum QuitPolicy {
+    /// A live session mid-turn or waiting on an approval.
+    public static func isBusy(status: String, exited: Bool) -> Bool {
+        !exited && (status == "working" || status == "approval")
+    }
+
+    public static func title(names: [String]) -> String {
+        names.count == 1 ? "\u{2018}\(names[0])\u{2019} is still working" : "\(names.count) sessions are still running"
+    }
+
+    public static func detail(items: [(name: String, status: String)]) -> String {
+        var lines = items.prefix(3).map { "\($0.name) (\($0.status == "approval" ? "needs approval" : "working"))" }
+        if items.count > 3 { lines.append("and \(items.count - 3) more") }
+        var text = lines.joined(separator: "\n")
+        text += "\n\nQuit When Finished closes the window now and stops agentctl once every session is done or waiting for you. "
+        text += "Quit Now stops them; agentctl reopens them next time, but the step in progress is interrupted."
+        if items.contains(where: { $0.status == "approval" }) {
+            text += "\n\nA session waiting for approval keeps agentctl running until you answer it."
+        }
+        return text
+    }
+}

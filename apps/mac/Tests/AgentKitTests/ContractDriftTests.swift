@@ -95,6 +95,7 @@ final class ContractDriftTests: XCTestCase {
     /// Keys the app reads from responses; "a[].b" descends through an array. Only routes whose
     /// 200 response has a schema are checked; the rest are untyped maps in the spec.
     static let responseKeys: [(String, String, [String])] = [
+        ("GET", "/v1/health", ["version", "quit_pending"]),
         ("GET", "/v1/sessions", ["sessions[].id", "sessions[].name", "sessions[].repo", "sessions[].repo_path",
                                  "sessions[].branch", "sessions[].base_branch", "sessions[].tool", "sessions[].model",
                                  "sessions[].status", "sessions[].activity", "sessions[].worktree", "sessions[].prompt",
@@ -136,6 +137,7 @@ final class ContractDriftTests: XCTestCase {
     static let requestKeys: [(String, String, [String])] = [
         ("POST", "/v1/sessions", ["repo", "model", "tool", "name", "prompt", "new_branch", "no_repo", "confirm_budget"]),
         ("POST", "/v1/sessions/preflight", ["repo", "model", "tool", "name", "prompt", "new_branch", "no_repo", "confirm_budget"]),
+        ("POST", "/v1/quit", ["when"]),
         ("POST", "/v1/settings", ["key", "value"]),
         ("POST", "/v1/issues", ["kind", "title", "body", "images"]),
         ("POST", "/v1/memory/search", ["query"]),

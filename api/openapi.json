@@ -554,6 +554,29 @@
         ],
         "type": "object"
       },
+      "HealthReply": {
+        "properties": {
+          "api_version": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "quit_pending": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "api_version",
+          "ok",
+          "quit_pending",
+          "version"
+        ],
+        "type": "object"
+      },
       "HourStat": {
         "properties": {
           "agent_sec": {
@@ -920,6 +943,33 @@
           "tool",
           "worktree"
         ],
+        "type": "object"
+      },
+      "QuitReply": {
+        "properties": {
+          "busy": {
+            "type": "integer"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "pending": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "busy",
+          "ok",
+          "pending"
+        ],
+        "type": "object"
+      },
+      "QuitRequest": {
+        "properties": {
+          "when": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "Repo": {
@@ -1738,7 +1788,29 @@
     },
     "/v1/health": {
       "get": {
-        "summary": "GET /v1/health"
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Liveness, version, API version, and whether an idle quit is scheduled."
       }
     },
     "/v1/history": {
@@ -2042,7 +2114,39 @@
     },
     "/v1/quit": {
       "post": {
-        "summary": "POST /v1/quit"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuitRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuitReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Stop the daemon. when is now (default), idle (wait until no session is working or waiting for approval; pending is true while waiting) or cancel (drop a scheduled idle quit)."
       }
     },
     "/v1/repos": {

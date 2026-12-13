@@ -16,6 +16,23 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(merged["ship"], ["p"])
     }
 
+    func testQuitPolicy() {
+        XCTAssertTrue(QuitPolicy.isBusy(status: "working", exited: false))
+        XCTAssertTrue(QuitPolicy.isBusy(status: "approval", exited: false))
+        XCTAssertFalse(QuitPolicy.isBusy(status: "waiting", exited: false))
+        XCTAssertFalse(QuitPolicy.isBusy(status: "working", exited: true))
+        XCTAssertFalse(QuitPolicy.isBusy(status: "finished", exited: false))
+        XCTAssertEqual(QuitPolicy.title(names: ["fix"]), "\u{2018}fix\u{2019} is still working")
+        XCTAssertEqual(QuitPolicy.title(names: ["a", "b"]), "2 sessions are still running")
+        let four: [(name: String, status: String)] = [("a", "working"), ("b", "working"), ("c", "working"), ("d", "working")]
+        let text = QuitPolicy.detail(items: four)
+        XCTAssertTrue(text.contains("a (working)\nb (working)\nc (working)\nand 1 more"))
+        XCTAssertFalse(text.contains("keeps agentctl running"))
+        let appr = QuitPolicy.detail(items: [("x", "approval")])
+        XCTAssertTrue(appr.contains("x (needs approval)"))
+        XCTAssertTrue(appr.contains("keeps agentctl running until you answer it"))
+    }
+
     func testSplitBindings() {
         XCTAssertEqual(splitBindings(" n , cmd+n,,"), ["n", "cmd+n"])
     }

@@ -58,7 +58,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `grok_no_builtin_memory` | bool | `false` | Start Grok with `--no-memory` so only agentctl memory is used |
 | `issue_repo` | text, `owner/name` | `nickreck/agentctl` | GitHub repo that `issue` files into |
 | `active_scheme` | text | `system` | Color scheme name |
-| `schemes` | list of schemes | `system`, `day`, `night` | Color schemes, see below |
+| `schemes` | list of schemes | `system`, `day`, `night`, `auburn`, `falcons`, `nordic` | Color schemes, see below |
 | `keymap` | map action to key list | see below | Shortcuts for the Mac app |
 | `setup_complete` | bool | `false` | Set when setup has run |
 | `version` | whole number | `1` | Settings format version. Leave it alone |
@@ -69,9 +69,11 @@ Validation: `tool` must be `auto`, `claude` or `grok`; `embedder` must be `auto`
 
 ## Color schemes
 
-A scheme has a name and six colors written `#RRGGBB`: `background`, `foreground`, `accent`, `warning`, `danger` and `muted`. The scheme colors the app's terminal. `system` follows the macOS light or dark appearance and cannot be edited or deleted; `day` and `night` are also built in and cannot be deleted. Change the active scheme with `agentctl config set active_scheme night`, or in Settings, Look.
+A scheme has a name and six colors written `#RRGGBB`: `background`, `foreground`, `accent`, `warning`, `danger` and `muted`. The scheme colors the whole window (session list, panels, sheets) and the terminal. `system` follows the macOS light or dark appearance and cannot be edited or deleted.
 
-In Settings, Look you can edit a scheme with color pickers, save it under a new name, delete your own schemes and check contrast. The check uses the WCAG contrast ratio between foreground and background and passes at 4.5 to 1 or better. The Generate button asks Claude to propose a palette from a description such as "warm dusk"; it fills the editor and you save it yourself. These actions map to `POST /v1/schemes`, `DELETE /v1/schemes/{name}`, `POST /v1/schemes/check` and `POST /v1/schemes/describe`.
+Built-in schemes: `system`, `day`, `night`, `auburn`, `falcons` (shown as "Atlanta Falcons") and `nordic`. The last three are dark. Built-ins appear for existing users after an update; your own schemes are kept after them. Built-ins cannot be deleted or overwritten: `POST /v1/schemes` with a built-in name returns 400, so save a copy under a new name. A custom scheme you saved earlier under a built-in's name keeps that name and replaces the built-in. Change the active scheme with `agentctl config set active_scheme nordic`, or in Settings, Appearance.
+
+In Settings, Appearance you pick a scheme from swatch cards, then edit it with color pickers or hex fields (`#RGB` or `#RRGGBB`), save it under a new name, and delete your own schemes. Live badges show the contrast of text on the background and of the button label on the accent color, graded against WCAG: 4.5 to 1 is AA and 7 to 1 is AAA. The built-in schemes keep text at 7 to 1 or better. The label on accent-filled controls (the selected session row, prominent buttons) is white when it reaches 4.5 to 1 on the accent; otherwise it is the scheme background if that reaches 4.5 to 1, otherwise white or black, whichever contrasts more. This changes `night`, whose selected-row text is now `#16181D` instead of white. The Generate button asks Claude to propose a palette from a description such as "warm dusk"; it fills the editor and you save it yourself. These actions map to `POST /v1/schemes`, `DELETE /v1/schemes/{name}`, `POST /v1/schemes/check` and `POST /v1/schemes/describe`.
 
 ## Keymap
 

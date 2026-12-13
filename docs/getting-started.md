@@ -70,7 +70,7 @@ agentctl attach rate         # id, id prefix or a unique name (or part of one)
 agentctl new -d -n docs "update the docs"   # start without attaching
 ```
 
-Open the Mac app with `agentctl` (no arguments). It shows the same sessions, with a terminal for each. See [Sessions](sessions.md).
+Open the Mac app with `agentctl` (no arguments). It shows the same sessions, with a terminal for each. See [Sessions](sessions.md). Closing the window quits agentctl, asking first if an agent is still working; open sessions resume the next time you start it.
 
 ## Where things live
 

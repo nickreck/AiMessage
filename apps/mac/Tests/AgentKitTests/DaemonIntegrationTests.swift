@@ -33,6 +33,21 @@ final class DaemonIntegrationTests: XCTestCase {
         XCTAssertNotNil(s["notify"])
     }
 
+    func testBuiltinSchemesPresentAndReadable() async throws {
+        let r = try await d.json("GET", "/v1/schemes")
+        let list = r.list("schemes")
+        let builtins = list.filter { $0.bool("builtin") }
+        XCTAssertEqual(Array(builtins.map { $0.str("name") }.prefix(6)), ["system", "day", "night", "auburn", "falcons", "nordic"])
+        for s in builtins where s.str("name") != "system" {
+            let name = s.str("name")
+            XCTAssertGreaterThanOrEqual(Palette.contrast(s.str("foreground"), s.str("background")), 7, name)
+            let label = Palette.labelHex(onAccent: s.str("accent"), background: s.str("background"))
+            XCTAssertGreaterThanOrEqual(Palette.contrast(label, s.str("accent")), 4.5, name)
+        }
+        // Built-in names are protected.
+        await expectHTTP(400) { try await d.json("POST", "/v1/schemes", ["name": "nordic", "background": "#000000"]) }
+    }
+
     func testSettingsDottedBudgetKeysAndClear() async throws {
         var s = try await d.json("POST", "/v1/settings", ["key": "monthly_budget.claude", "value": settingText(125.5)])
         XCTAssertEqual(s.numbers("monthly_budget")["claude"]?.doubleValue, 125.5)

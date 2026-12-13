@@ -128,7 +128,40 @@ func BuiltinSchemes() []Scheme {
 		{Name: "system", Builtin: true, Background: "#00000000", Foreground: "#00000000", Accent: "#5B8DEF", Warning: "#E6A817", Danger: "#E05252", Muted: "#8A8F98"},
 		{Name: "day", Builtin: true, Background: "#F7F5F2", Foreground: "#1C1B19", Accent: "#2F6FED", Warning: "#A15C07", Danger: "#C2413B", Muted: "#6B6560"},
 		{Name: "night", Builtin: true, Background: "#16181D", Foreground: "#E7E4DF", Accent: "#7AA2F7", Warning: "#E6A817", Danger: "#F07178", Muted: "#8B909A"},
+		{Name: "auburn", Builtin: true, Background: "#0C2340", Foreground: "#F5F3EF", Accent: "#E87722", Warning: "#F2C14E", Danger: "#FF6F7D", Muted: "#A7B4C8"},
+		{Name: "falcons", Builtin: true, Background: "#121212", Foreground: "#ECEEEF", Accent: "#A71930", Warning: "#E9B949", Danger: "#FF6B6B", Muted: "#A5ACAF"},
+		{Name: "nordic", Builtin: true, Background: "#2E3440", Foreground: "#ECEFF4", Accent: "#88C0D0", Warning: "#EBCB8B", Danger: "#E0868F", Muted: "#A9B2C3"},
 	}
+}
+
+// MergeBuiltinSchemes returns the built-in schemes in their defined order,
+// followed by the saved user schemes in saved order. A saved built-in is
+// replaced by the current definition. A saved custom scheme that reuses a
+// built-in's name keeps that slot, and the built-in is not added.
+func MergeBuiltinSchemes(saved []Scheme) []Scheme {
+	custom := map[string]Scheme{}
+	for _, sc := range saved {
+		if !sc.Builtin {
+			custom[sc.Name] = sc
+		}
+	}
+	builtinNames := map[string]bool{}
+	var out []Scheme
+	for _, b := range BuiltinSchemes() {
+		builtinNames[b.Name] = true
+		if c, ok := custom[b.Name]; ok {
+			out = append(out, c)
+			continue
+		}
+		out = append(out, b)
+	}
+	for _, sc := range saved {
+		if builtinNames[sc.Name] {
+			continue
+		}
+		out = append(out, sc)
+	}
+	return out
 }
 
 // ToolEnabled reports whether name is in the enabled tool list.
