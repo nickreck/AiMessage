@@ -15,6 +15,7 @@ struct RootView: View {
             keys.install(window: window, model: model)
             if let window {
                 CloseGuard.install(on: window)
+                SidebarAccessory.install(in: window)
                 PinnedTitleBar.install(in: window)
                 SidebarAccessory.hideSystemToggle(in: window)
             }

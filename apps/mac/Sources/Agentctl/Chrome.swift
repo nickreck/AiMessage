@@ -87,27 +87,7 @@ struct TitleBudgetBar: View {
 struct MainToolbar: ToolbarContent {
     @ObservedObject var model: AppModel
 
-    private var canSplit: Bool {
-        guard let id = model.open?.sessionID else { return false }
-        return model.isCompare(id) && model.comparePartner(of: id) != nil
-    }
-
     var body: some ToolbarContent {
-        // Every item is always present, in a fixed order, and is an icon-only system
-        // toolbar button. Items that don't apply right now are disabled, never removed,
-        // so nothing shifts position.
-        ToolbarItemGroup(placement: .navigation) {
-            Button { model.toggleSidebar() } label: { Label("Sessions", systemImage: "sidebar.leading") }
-                .help(model.tip("Show or hide sessions", "sidebar"))
-            Button { model.back() } label: { Label("Session list", systemImage: "chevron.backward") }
-                .disabled(model.open == nil)
-                .help(model.tip("Back to session list", "back"))
-            Button { model.splitCompare.toggle() } label: {
-                Label("Side by side", systemImage: model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
-            }
-            .disabled(!canSplit)
-            .help(model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side"))
-        }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.newSession(background: false, compare: false)) } label: {
                 Label("New", systemImage: "plus")
@@ -192,10 +172,57 @@ enum PinnedTitleBar {
     }
 }
 
-// MARK: System sidebar toggle
+// MARK: Pinned session controls
+
+/// Sidebar toggle, back and side-by-side. Hosted as a titlebar accessory next to the
+/// traffic lights, because toolbar items in a split view slide with the sidebar divider.
+struct SessionControls: View {
+    @EnvironmentObject var model: AppModel
+
+    private var canSplit: Bool {
+        guard let id = model.open?.sessionID else { return false }
+        return model.isCompare(id) && model.comparePartner(of: id) != nil
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            control("sidebar.leading", model.tip("Show or hide sessions", "sidebar")) { model.toggleSidebar() }
+            control("chevron.backward", model.tip("Back to session list", "back")) { model.back() }
+                .disabled(model.open == nil)
+            control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
+                    model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
+                model.splitCompare.toggle()
+            }
+            .disabled(!canSplit)
+        }
+        .padding(.horizontal, 6)
+        .frame(maxHeight: .infinity)
+    }
+
+    private func control(_ symbol: String, _ tip: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 15)).frame(width: 30, height: 28).contentShape(Rectangle())
+        }
+        .buttonStyle(.borderless)
+        .help(tip)
+    }
+}
 
 @MainActor
 enum SidebarAccessory {
+    static let identifier = NSUserInterfaceItemIdentifier("agentctl.sessionControls")
+
+    static func install(in window: NSWindow) {
+        if window.titlebarAccessoryViewControllers.contains(where: { $0.identifier == identifier }) { return }
+        let host = NSHostingView(rootView: SessionControls().environmentObject(AppModel.shared).themedClear(AppModel.shared.theme))
+        host.frame.size = host.fittingSize
+        let vc = NSTitlebarAccessoryViewController()
+        vc.identifier = identifier
+        vc.layoutAttribute = .leading
+        vc.view = host
+        window.addTitlebarAccessoryViewController(vc)
+    }
+
     /// Hides the system's own sidebar toggle items so only ours shows.
     static func hideSystemToggle(in window: NSWindow) {
         for item in window.toolbar?.items ?? [] where item.itemIdentifier.rawValue.contains("toggleSidebar") {
