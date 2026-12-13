@@ -38,16 +38,24 @@ func Unstable(path string) bool {
 }
 
 // StableExe returns a path to the agentctl binary that is safe to write into
-// user config. It prefers the running executable, then agentctl on PATH, then
-// the installed app's CLI.
+// user config: the running executable when it is stable. Only a translocated
+// copy of the app (Gatekeeper runs quarantined apps from a random read-only
+// path) falls back to agentctl on PATH, then the installed app's CLI. A temp or
+// test build gets an error, so it can never wire the user's real install from a
+// throwaway process.
 func StableExe() (string, error) {
-	if exe, err := os.Executable(); err == nil {
-		if r, err := filepath.EvalSymlinks(exe); err == nil {
-			exe = r
-		}
-		if !Unstable(exe) {
-			return exe, nil
-		}
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	if r, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = r
+	}
+	if !Unstable(exe) {
+		return exe, nil
+	}
+	if !strings.Contains(exe, "/AppTranslocation/") {
+		return "", errors.New("not wiring from a temp or test build: " + exe)
 	}
 	if p, err := exec.LookPath("agentctl"); err == nil {
 		if abs, err := filepath.Abs(p); err == nil {

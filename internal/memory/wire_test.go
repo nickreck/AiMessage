@@ -317,3 +317,11 @@ func TestWiredTracksWire(t *testing.T) {
 		t.Fatal("wired after Unwire")
 	}
 }
+
+func TestStableExeRefusesTestBinary(t *testing.T) {
+	// This process is a go test binary in a build dir: it must not fall back to
+	// an installed agentctl, or a test could wire the user's real install.
+	if exe, err := StableExe(); err == nil {
+		t.Fatalf("StableExe() = %q from a test binary, want error", exe)
+	}
+}

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -101,7 +100,7 @@ func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	exe, _ := os.Executable()
+	exe, _ := wireExe()
 	_, brewErr := exec.LookPath("brew")
 	writeJSON(w, http.StatusOK, SetupStatus{
 		Complete:      cfg.SetupComplete,
@@ -222,7 +221,7 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 	cfg.MemoryEnabled = req.Memory
 	cfg.SetupComplete = true
 	if req.Memory {
-		exe, _ := os.Executable()
+		exe, _ := wireExe()
 		if err := memory.Wire(exe); err != nil {
 			writeErr(w, http.StatusInternalServerError, "memory wiring: "+err.Error())
 			return

@@ -3,7 +3,6 @@ package doctor
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 	"strings"
 
@@ -62,7 +61,7 @@ func Report(cfg config.Config, mem *memory.Service) string {
 		}
 	}
 	if cfg.MemoryEnabled {
-		exe, _ := os.Executable()
+		exe, _ := memory.StableExe()
 		wired := memory.Wired(exe)
 		detail := "hooks and MCP server installed"
 		if !wired {
