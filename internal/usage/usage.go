@@ -84,6 +84,23 @@ type ToolMonth struct {
 	SpendRatio   *float64 `json:"spend_ratio,omitempty"`
 	TokenRatio   *float64 `json:"token_ratio,omitempty"`
 	Level        string   `json:"level"`
+	// Windows are the periods this tool's limit is counted over: a rolling
+	// 5-hour and weekly window for Claude, the calendar month for the others.
+	Windows []Window `json:"windows"`
+}
+
+// Window is usage inside one limit period, with that period's budgets.
+type Window struct {
+	ID          string     `json:"id"`
+	Label       string     `json:"label"`
+	SpendMicros *int64     `json:"spend_micros,omitempty"`
+	Spend       string     `json:"spend"`
+	TotalTokens int64      `json:"total_tokens"`
+	SpendBudget *float64   `json:"spend_budget,omitempty"`
+	TokenBudget *int64     `json:"token_budget,omitempty"`
+	SpendRatio  *float64   `json:"spend_ratio,omitempty"`
+	TokenRatio  *float64   `json:"token_ratio,omitempty"`
+	ResetsAt    *time.Time `json:"resets_at,omitempty"`
 }
 
 // MonthReport is the budget bar and the usage screen.
@@ -93,6 +110,8 @@ type MonthReport struct {
 	Tools []ToolMonth `json:"tools"`
 	Total ToolMonth   `json:"total"`
 	Note  string      `json:"note"`
+	// Mode is how the budget bar measures usage: "cost" or "tokens".
+	Mode string `json:"mode"`
 }
 
 // Summarize folds usage events into the current month and applies budgets.
@@ -127,7 +146,7 @@ func Summarize(events []store.Usage, cfg config.Config, now time.Time) MonthRepo
 			*tm.SpendMicros += *e.CostMicros
 		}
 	}
-	rep := MonthReport{From: from, To: to, Note: "Spend is estimated from provider usage or pricing.json. Unpriced usage stays unavailable."}
+	rep := MonthReport{From: from, To: to, Mode: cfg.UsageMode, Note: "Spend is estimated from provider usage or pricing.json. Unpriced usage stays unavailable."}
 	var names []string
 	for name := range by {
 		names = append(names, name)
@@ -143,6 +162,7 @@ func Summarize(events []store.Usage, cfg config.Config, now time.Time) MonthRepo
 	sortStrings(names)
 	for _, name := range names {
 		tm := finish(*by[name], cfg)
+		tm.Windows = windows(name, tm, events, cfg, now, to)
 		rep.Tools = append(rep.Tools, tm)
 		rep.Total.InputTokens += tm.InputTokens
 		rep.Total.OutputTokens += tm.OutputTokens
@@ -160,7 +180,82 @@ func Summarize(events []store.Usage, cfg config.Config, now time.Time) MonthRepo
 	}
 	rep.Total.Tool = "all"
 	rep.Total = finish(rep.Total, cfg)
+	rep.Total.Windows = windows("all", rep.Total, nil, cfg, now, to)
+	if rep.Mode != "tokens" {
+		rep.Mode = "cost"
+	}
 	return rep
+}
+
+// Rolling windows Claude's limits are counted over.
+var claudeWindows = []struct {
+	id, label string
+	span      time.Duration
+}{
+	{"5h", "5 hour", 5 * time.Hour},
+	{"week", "Weekly", 7 * 24 * time.Hour},
+}
+
+// windows builds a tool's limit windows. Claude counts its limits over a
+// rolling 5 hours and a rolling week; everything else resets monthly, so its
+// month totals are its one window.
+func windows(tool string, month ToolMonth, events []store.Usage, cfg config.Config, now, monthEnd time.Time) []Window {
+	if tool != "claude" {
+		return []Window{{
+			ID: "month", Label: "Monthly",
+			SpendMicros: month.SpendMicros, Spend: month.Spend, TotalTokens: month.TotalTokens,
+			SpendBudget: month.SpendBudget, TokenBudget: month.TokenBudget,
+			SpendRatio: month.SpendRatio, TokenRatio: month.TokenRatio,
+			ResetsAt: &monthEnd,
+		}}
+	}
+	var out []Window
+	for _, def := range claudeWindows {
+		w := Window{ID: def.id, Label: def.label, Spend: "unavailable"}
+		var first time.Time
+		for _, e := range events {
+			if e.Tool != tool || e.At.After(now) || !e.At.After(now.Add(-def.span)) {
+				continue
+			}
+			if first.IsZero() || e.At.Before(first) {
+				first = e.At
+			}
+			for _, n := range []*int64{e.InputTokens, e.OutputTokens, e.CachedTokens} {
+				if n != nil {
+					w.TotalTokens += *n
+				}
+			}
+			if e.CostMicros != nil {
+				if w.SpendMicros == nil {
+					z := int64(0)
+					w.SpendMicros = &z
+				}
+				*w.SpendMicros += *e.CostMicros
+			}
+		}
+		if w.SpendMicros != nil {
+			w.Spend = fmt.Sprintf("$%.2f", float64(*w.SpendMicros)/1_000_000)
+		}
+		if !first.IsZero() {
+			r := first.Add(def.span)
+			w.ResetsAt = &r
+		}
+		key := tool + "_" + def.id
+		if dollars := cfg.WindowBudget[key]; dollars > 0 {
+			w.SpendBudget = &dollars
+			if w.SpendMicros != nil {
+				ratio := float64(*w.SpendMicros) / 1_000_000 / dollars
+				w.SpendRatio = &ratio
+			}
+		}
+		if tokens := cfg.WindowTokenBudget[key]; tokens > 0 {
+			w.TokenBudget = &tokens
+			ratio := float64(w.TotalTokens) / float64(tokens)
+			w.TokenRatio = &ratio
+		}
+		out = append(out, w)
+	}
+	return out
 }
 
 func finish(tm ToolMonth, cfg config.Config) ToolMonth {

@@ -30,7 +30,7 @@ agentctl config set monthly_budget.claude ""
 agentctl config set keymap.new null      # back to the default binding
 ```
 
-Only one level of dotted key is supported, and only on map settings (`monthly_budget`, `monthly_token_budget`, `keymap`, `timesheet_categories`). A value that fails validation is rejected and nothing is saved. `~` at the start of `repos_dir`, `claude_path` and `grok_path` expands to your home folder.
+Only one level of dotted key is supported, and only on map settings (`monthly_budget`, `monthly_token_budget`, `window_budget`, `window_token_budget`, `keymap`, `timesheet_categories`). A value that fails validation is rejected and nothing is saved. `~` at the start of `repos_dir`, `claude_path` and `grok_path` expands to your home folder.
 
 ## Every setting
 
@@ -44,6 +44,9 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `model` | text | `opusplan` | Default model: Opus plans, Sonnet executes. Empty means the agent's own default |
 | `monthly_budget` | map tool to dollars | empty | Monthly spend limit. Keys `claude`, `grok`, `all` |
 | `monthly_token_budget` | map tool to tokens | empty | Monthly token limit. Keys `claude`, `grok`, `all` |
+| `window_budget` | map window to dollars | empty | Claude's spend limits. Keys `claude_5h` (rolling 5 hours), `claude_week` (rolling 7 days) |
+| `window_token_budget` | map window to tokens | empty | Claude's token limits, same keys |
+| `usage_mode` | `cost`, `tokens` | `cost` | What the toolbar meter shows: dollars spent against the budget, or tokens used against the allotment |
 | `notify` | bool | `true` | Notify when a session you are not watching needs you. The Mac app posts it; with no app connected the daemon does |
 | `activity_log` | bool | `true` | Record typing, watching and agent time for analytics |
 | `timesheet_categories` | map of repo name to category | `{}` | Timesheet category for each repo, set one with `config set timesheet_categories.REPO "Category"` and clear it with an empty value. A repo with no entry is its own category. See [Analytics](analytics.md) |
