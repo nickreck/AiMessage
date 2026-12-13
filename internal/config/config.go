@@ -29,22 +29,28 @@ type Scheme struct {
 
 // Config is everything agentctl remembers between launches.
 type Config struct {
-	Version            int                 `json:"version"`
-	SetupComplete      bool                `json:"setup_complete"`
-	ReposDir           string              `json:"repos_dir"`
-	Repos              []Repo              `json:"repos"`
-	Tools              []string            `json:"tools"`
-	Model              string              `json:"model"`
-	Tool               string              `json:"tool"`
-	MonthlyBudget      map[string]float64  `json:"monthly_budget"`
-	MonthlyTokenBudget map[string]int64    `json:"monthly_token_budget"`
-	Notify             bool                `json:"notify"`
-	ActivityLog        bool                `json:"activity_log"`
-	Keymap             map[string][]string `json:"keymap"`
-	Schemes            []Scheme            `json:"schemes"`
-	ActiveScheme       string              `json:"active_scheme"`
-	ClaudePath         string              `json:"claude_path"`
-	GrokPath           string              `json:"grok_path"`
+	Version            int                `json:"version"`
+	SetupComplete      bool               `json:"setup_complete"`
+	ReposDir           string             `json:"repos_dir"`
+	Repos              []Repo             `json:"repos"`
+	Tools              []string           `json:"tools"`
+	Model              string             `json:"model"`
+	Tool               string             `json:"tool"`
+	MonthlyBudget      map[string]float64 `json:"monthly_budget"`
+	MonthlyTokenBudget map[string]int64   `json:"monthly_token_budget"`
+	// WindowBudget and WindowTokenBudget cap Claude's rolling windows, keyed
+	// claude_5h and claude_week, in dollars and tokens.
+	WindowBudget      map[string]float64 `json:"window_budget"`
+	WindowTokenBudget map[string]int64   `json:"window_token_budget"`
+	// UsageMode is what the toolbar budget bar measures: "cost" or "tokens".
+	UsageMode    string              `json:"usage_mode"`
+	Notify       bool                `json:"notify"`
+	ActivityLog  bool                `json:"activity_log"`
+	Keymap       map[string][]string `json:"keymap"`
+	Schemes      []Scheme            `json:"schemes"`
+	ActiveScheme string              `json:"active_scheme"`
+	ClaudePath   string              `json:"claude_path"`
+	GrokPath     string              `json:"grok_path"`
 	// CursorPath is the Cursor Agent CLI, a second way to run Grok models.
 	CursorPath       string   `json:"cursor_path"`
 	ClaudeArgs       []string `json:"claude_args"`
@@ -70,9 +76,13 @@ func Default() Config {
 	return Config{
 		Version:             1,
 		Tool:                "auto",
+		Model:               "opusplan",
 		Tools:               []string{},
 		MonthlyBudget:       map[string]float64{},
 		MonthlyTokenBudget:  map[string]int64{},
+		WindowBudget:        map[string]float64{},
+		WindowTokenBudget:   map[string]int64{},
+		UsageMode:           "cost",
 		Notify:              true,
 		ActivityLog:         true,
 		Keymap:              DefaultKeymap(),
@@ -276,6 +286,21 @@ func Validate(c *Config) error {
 	case "", "auto", "claude", "grok":
 	default:
 		return fmt.Errorf("tool must be auto, claude, or grok")
+	}
+	switch c.UsageMode {
+	case "", "cost", "tokens":
+	default:
+		return fmt.Errorf("usage_mode must be cost or tokens")
+	}
+	for name, n := range c.WindowBudget {
+		if n < 0 {
+			return fmt.Errorf("window_budget.%s must be >= 0", name)
+		}
+	}
+	for name, n := range c.WindowTokenBudget {
+		if n < 0 {
+			return fmt.Errorf("window_token_budget.%s must be >= 0", name)
+		}
 	}
 	switch c.Embedder {
 	case "", "auto", "hash", "onnx":

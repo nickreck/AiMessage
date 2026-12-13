@@ -83,6 +83,10 @@ final class DaemonFixture: @unchecked Sendable {
 
         var env = ProcessInfo.processInfo.environment
         env["AGENTCTL_HOME"] = home
+        // Keep the daemon away from the real ~/.claude, ~/.claude.json and ~/.grok.
+        let fakeHome = dir + "/home"
+        try fm.createDirectory(atPath: fakeHome, withIntermediateDirectories: true)
+        env["HOME"] = fakeHome
         env["AGENTCTL_EMBEDDER"] = "hash"
         env["AGENTCTL_CLAUDE_BIN"] = claude
         env["PATH"] = bin + ":/usr/bin:/bin:/usr/sbin:/sbin"

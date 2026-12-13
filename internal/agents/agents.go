@@ -63,6 +63,18 @@ var grokCandidates = []string{"grok", "grok-build", CursorBin}
 // account. It takes the same arguments as grok but lists a different set of models.
 const CursorBin = "cursor-agent"
 
+// InstallCommand is the shell command that installs a tool's CLI, or "" when
+// there is none. The daemon's Tools pane and agentctl setup both use it.
+func InstallCommand(tool string) string {
+	switch tool {
+	case Claude:
+		return "curl -fsSL https://claude.ai/install.sh | bash"
+	case Grok:
+		return "brew install --cask grok-build"
+	}
+	return ""
+}
+
 // Find locates a tool binary and checks that it identifies as that product.
 // Order: configured path, AGENTCTL_CLAUDE_BIN / AGENTCTL_GROK_BIN, then candidates.
 // A bare "agent" binary is never accepted.
@@ -601,9 +613,6 @@ func ForgetCached() {
 	modelsCache = map[string]modelsCached{}
 	modelsMu.Unlock()
 }
-
-// GrokInstallCommand installs the Grok CLI.
-const GrokInstallCommand = "brew install --cask grok-build"
 
 // FindAny locates the CLI for a tool. For grok it is the Grok CLI, or Cursor Agent
 // when that is the only one installed (the cursor path is honored).

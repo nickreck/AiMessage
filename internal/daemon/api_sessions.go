@@ -450,8 +450,8 @@ func (s *Server) branches(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"branches": list, "default": gitx.DefaultBranch(path)})
 }
 
-func (s *Server) models(w http.ResponseWriter, r *http.Request) {
-	cfg, _ := s.store.LoadConfig()
+// allModels is the models of every installed agent CLI.
+func (s *Server) allModels(cfg config.Config) []agents.Model {
 	var models []agents.Model
 	if info, err := agents.Find(agents.Claude, cfg.ClaudePath); err == nil {
 		if list, err := agents.ClaudeModels(info.Path); err == nil {
@@ -462,7 +462,12 @@ func (s *Server) models(w http.ResponseWriter, r *http.Request) {
 	if models == nil {
 		models = []agents.Model{}
 	}
-	writeJSON(w, http.StatusOK, ModelList{Models: models})
+	return models
+}
+
+func (s *Server) models(w http.ResponseWriter, r *http.Request) {
+	cfg, _ := s.store.LoadConfig()
+	writeJSON(w, http.StatusOK, ModelList{Models: s.allModels(cfg)})
 }
 
 func (s *Server) prompts(w http.ResponseWriter, r *http.Request) {

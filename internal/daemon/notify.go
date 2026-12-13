@@ -2,8 +2,11 @@ package daemon
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
@@ -64,6 +67,9 @@ func osascriptNotify(title, body string) error {
 	if runtime.GOOS != "darwin" {
 		return nil
 	}
+	if err := appNotify(title, body); err == nil {
+		return nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	return exec.CommandContext(ctx, "osascript",
@@ -71,6 +77,22 @@ func osascriptNotify(title, body string) error {
 		"-e", "display notification (item 2 of argv) with title (item 1 of argv)",
 		"-e", "end run",
 		"--", title, body).Run()
+}
+
+// appNotify posts through the Mac app's own binary so the notification carries the app icon.
+// It fails (and the caller falls back to osascript) when the daemon is not running from an app bundle.
+func appNotify(title, body string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	app := filepath.Join(filepath.Dir(exe), "Agentctl")
+	if _, err := os.Stat(app); err != nil || !strings.Contains(app, ".app/Contents/MacOS/") {
+		return errors.New("not running from an app bundle")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	return exec.CommandContext(ctx, app, "--post-notification", title, body).Run()
 }
 
 // notifyLoop posts notifications for sessions that need attention while no

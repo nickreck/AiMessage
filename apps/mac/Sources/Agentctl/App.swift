@@ -1,7 +1,40 @@
 import AppKit
 import SwiftUI
+import UserNotifications
 
+/// Entry point. `Agentctl --post-notification <title> <body>` posts one notification under the
+/// app's own identity (so it carries the app icon) and exits; the daemon uses it when no window is open.
 @main
+enum Launcher {
+    static func main() {
+        let args = CommandLine.arguments
+        if args.count == 4, args[1] == "--post-notification" {
+            exit(postNotification(title: args[2], body: args[3]))
+        }
+        AgentctlApp.main()
+    }
+
+    private static func postNotification(title: String, body: String) -> Int32 {
+        guard Bundle.main.bundleIdentifier != nil else { return 2 }
+        let center = UNUserNotificationCenter.current()
+        let done = DispatchSemaphore(value: 0)
+        var status: Int32 = 1
+        center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
+            guard granted else { status = 3; done.signal(); return }
+            let content = UNMutableNotificationContent()
+            content.title = title
+            content.body = body
+            content.sound = .default
+            center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { error in
+                status = error == nil ? 0 : 1
+                done.signal()
+            }
+        }
+        _ = done.wait(timeout: .now() + 10)
+        return status
+    }
+}
+
 struct AgentctlApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel.shared

@@ -41,7 +41,7 @@ func Report(cfg config.Config, mem *memory.Service) string {
 	grok, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
 	switch {
 	case grok == nil && cursor == nil:
-		clis = append(clis, cli{agents.Grok, agents.Grok, agents.Info{}, fmt.Errorf("neither grok nor cursor-agent found (%s)", agents.GrokInstallCommand)})
+		clis = append(clis, cli{agents.Grok, agents.Grok, agents.Info{}, fmt.Errorf("neither grok nor cursor-agent found (%s)", agents.InstallCommand(agents.Grok))})
 	default:
 		if grok != nil {
 			clis = append(clis, cli{agents.Grok, agents.Grok, *grok, nil})
@@ -74,6 +74,15 @@ func Report(cfg config.Config, mem *memory.Service) string {
 			m := st.(map[string]any)
 			line(true, "memory", fmt.Sprintf("embedder %v", m["embedder"]))
 		}
+	}
+	if cfg.MemoryEnabled {
+		exe, _ := memory.StableExe()
+		wired := memory.Wired(exe)
+		detail := "hooks and MCP server installed"
+		if !wired {
+			detail = "hooks or MCP server missing; restart the daemon or run agentctl setup"
+		}
+		line(wired, "memory wiring", detail)
 	}
 	line(true, "log", paths.DaemonLog())
 	if _, err := exec.LookPath("lazygit"); err != nil {

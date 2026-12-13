@@ -25,6 +25,8 @@ type Options struct {
 	Model string
 	In    io.Reader
 	Out   io.Writer
+	// Install runs an installer command with the terminal attached. Nil runs it with sh -c.
+	Install func(command string) error
 }
 
 // Run asks which agents to enable, offers login, and wires memory hooks.
@@ -35,11 +37,18 @@ func Run(st *store.Store, opt Options) error {
 	if opt.Out == nil {
 		opt.Out = os.Stdout
 	}
+	if opt.Install == nil {
+		opt.Install = func(command string) error {
+			c := exec.Command("/bin/sh", "-c", command)
+			c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+			return c.Run()
+		}
+	}
+	in := bufio.NewReader(opt.In)
 	cfg, err := st.LoadConfig()
 	if err != nil {
 		return err
 	}
-	in := bufio.NewReader(opt.In)
 	tools := opt.Tools
 	if len(tools) == 0 && !opt.Yes {
 		fmt.Fprint(opt.Out, "Which agents? claude, grok, or both: ")
@@ -51,13 +60,13 @@ func Run(st *store.Store, opt Options) error {
 	}
 	cfg.Tools = tools
 	if !opt.DryRun {
-		for _, acct := range accounts(in, opt.Out, opt.Yes, cfg, tools) {
+		for _, acct := range accounts(in, opt, cfg, tools) {
 			ok, _ := agents.Authenticated(acct.tool, acct.path)
 			if ok {
 				continue
 			}
 			fmt.Fprintf(opt.Out, "Sign in to %s? [y/N] ", acct.label)
-			if opt.Yes || answerYes(in) {
+			if opt.Yes || answer(in, false) {
 				login := exec.Command(acct.path, "login")
 				if acct.tool == agents.Claude {
 					login = exec.Command(acct.path, "auth", "login")
@@ -112,26 +121,33 @@ func splitTools(s string) []string {
 // account is one sign-in: Claude, the Grok CLI, or Cursor Agent.
 type account struct{ label, tool, path string }
 
-// accounts is the installed CLI behind each chosen agent. Grok has two, the
-// Grok CLI (grok.com account) and Cursor Agent (cursor.com account), and each
-// that is installed gets its own sign-in. A missing agent is reported.
-func accounts(in *bufio.Reader, out io.Writer, yes bool, cfg config.Config, tools []string) []account {
+// accounts is the installed CLI behind each chosen agent. Grok has two, the Grok
+// CLI (grok.com account) and Cursor Agent (cursor.com account), and each that is
+// installed gets its own sign-in. When no Grok CLI is installed, setup offers to
+// install grok.
+func accounts(in *bufio.Reader, opt Options, cfg config.Config, tools []string) []account {
 	var list []account
 	for _, tool := range tools {
 		switch tool {
 		case agents.Claude:
-			if info, err := agents.Find(tool, cfg.ClaudePath); err == nil {
-				list = append(list, account{"claude", tool, info.Path})
-			} else {
-				fmt.Fprintf(out, "claude was not found (%v). Install it and rerun setup.\n", err)
+			info, err := agents.Find(tool, cfg.ClaudePath)
+			if err != nil {
+				info, err = offerInstall(tool, cfg.ClaudePath, err, in, opt)
 			}
+			if err != nil {
+				fmt.Fprintf(opt.Out, "%s is not installed (%v). Install it and rerun setup.\n", tool, err)
+				continue
+			}
+			list = append(list, account{"claude", tool, info.Path})
 		case agents.Grok:
 			grok, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
-			if grok == nil && cursor == nil && installGrok(in, out, yes) {
-				grok, cursor = agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
-			}
 			if grok == nil && cursor == nil {
-				fmt.Fprintln(out, "Neither grok nor cursor-agent was found. Install one and rerun setup.")
+				if _, err := offerInstall(tool, cfg.GrokPath, fmt.Errorf("neither grok nor cursor-agent found"), in, opt); err == nil {
+					agents.ForgetCached()
+					grok, cursor = agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
+				} else {
+					fmt.Fprintf(opt.Out, "grok is not installed (%v). Install grok or cursor-agent and rerun setup.\n", err)
+				}
 			}
 			if grok != nil {
 				list = append(list, account{"grok", tool, grok.Path})
@@ -142,22 +158,6 @@ func accounts(in *bufio.Reader, out io.Writer, yes bool, cfg config.Config, tool
 		}
 	}
 	return list
-}
-
-// installGrok offers to install the Grok CLI when no Grok CLI is on the machine.
-func installGrok(in *bufio.Reader, out io.Writer, yes bool) bool {
-	fmt.Fprintf(out, "No Grok CLI found (grok or cursor-agent). Install grok with `%s`? [y/N] ", agents.GrokInstallCommand)
-	if !yes && !answerYes(in) {
-		return false
-	}
-	cmd := exec.Command("/bin/sh", "-c", agents.GrokInstallCommand)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
-		fmt.Fprintln(out, "install failed:", err)
-		return false
-	}
-	agents.ForgetCached()
-	return true
 }
 
 // askModel lists the models the chosen agents offer and returns the pick: a
@@ -206,8 +206,37 @@ func pickModel(text string, list []agents.Model) string {
 	return text
 }
 
-func answerYes(in *bufio.Reader) bool {
+// offerInstall asks whether to install a missing agent, runs the installer
+// and looks for the tool again. -y counts as yes.
+func offerInstall(tool, path string, notFound error, in *bufio.Reader, opt Options) (agents.Info, error) {
+	command := agents.InstallCommand(tool)
+	if command == "" {
+		return agents.Info{}, notFound
+	}
+	fmt.Fprintf(opt.Out, "%s is not installed. Install it now with `%s`? [Y/n] ", tool, command)
+	if !opt.Yes && !answer(in, true) {
+		return agents.Info{}, notFound
+	}
+	if opt.Yes {
+		fmt.Fprintln(opt.Out, "yes")
+	}
+	if strings.HasPrefix(command, "brew ") {
+		if _, err := exec.LookPath("brew"); err != nil {
+			return agents.Info{}, fmt.Errorf("Homebrew is not installed; see https://brew.sh")
+		}
+	}
+	if err := opt.Install(command); err != nil {
+		return agents.Info{}, fmt.Errorf("the installer failed: %w", err)
+	}
+	return agents.Find(tool, path)
+}
+
+// answer reads one line and reports yes. An empty line gives def.
+func answer(in *bufio.Reader, def bool) bool {
 	line, _ := in.ReadString('\n')
 	line = strings.TrimSpace(strings.ToLower(line))
+	if line == "" {
+		return def
+	}
 	return line == "y" || line == "yes"
 }

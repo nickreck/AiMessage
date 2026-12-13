@@ -95,6 +95,8 @@ public struct BudgetLine: Sendable {
     public let tokens: Int64
     public let spendBudget: Double?
     public let tokenBudget: Int64?
+    /// The periods this tool's limit is counted over: Claude's 5 hour and weekly windows, a month for the rest.
+    public let windows: [BudgetWindow]
 
     public init(_ tool: JSON) {
         let raw = tool.str("tool")
@@ -109,6 +111,7 @@ public struct BudgetLine: Sendable {
         tokens = tool.int("total_tokens") ?? 0
         spendBudget = tool.double("spend_budget")
         tokenBudget = tool.int("token_budget")
+        windows = tool.list("windows").map(BudgetWindow.init)
     }
 
     public var hasBudget: Bool { ratio != nil }
@@ -120,6 +123,39 @@ public struct BudgetLine: Sendable {
 
     /// Spend text for a line without a budget; never "$0.00" for missing spend.
     public var spendDisplay: String { spendLabel == "unavailable" ? "spend unavailable" : spendLabel }
+}
+
+/// One limit window of a tool (GET /v1/budget tools[].windows[]), measured either in dollars or in tokens.
+public struct BudgetWindow: Sendable {
+    public let id: String
+    public let label: String
+    public let spendLabel: String
+    public let tokens: Int64
+    public let spendBudget: Double?
+    public let tokenBudget: Int64?
+    public let spendRatio: Double?
+    public let tokenRatio: Double?
+    public let resetsAt: String
+
+    public init(_ w: JSON) {
+        id = w.str("id")
+        label = w.str("label")
+        spendLabel = spendText(w.str("spend"))
+        tokens = w.int("total_tokens") ?? 0
+        spendBudget = w.double("spend_budget")
+        tokenBudget = w.int("token_budget")
+        spendRatio = w.double("spend_ratio")
+        tokenRatio = w.double("token_ratio")
+        resetsAt = w.str("resets_at")
+    }
+
+    /// Fraction of the limit used in the chosen mode; nil without a limit (or, for cost, without a price).
+    public func ratio(tokenMode: Bool) -> Double? { tokenMode ? tokenRatio : spendRatio }
+
+    public func tone(tokenMode: Bool) -> Tone {
+        guard let r = ratio(tokenMode: tokenMode) else { return .good }
+        return r >= 1 ? .bad : r >= 0.8 ? .wait : .good
+    }
 }
 
 /// "resets Jan 1": the first day of the month after the ISO date `to` (or a month's end timestamp).

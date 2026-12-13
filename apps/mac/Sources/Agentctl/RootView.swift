@@ -1,4 +1,5 @@
 import AgentKit
+import AppKit
 import SwiftUI
 
 struct RootView: View {
@@ -6,6 +7,7 @@ struct RootView: View {
     @Environment(\.openWindow) private var openWindow
     @Environment(\.openSettings) private var openSettings
     @State private var keys = ListKeyMonitor()
+    @State private var window: NSWindow?
 
     var body: some View {
         Group {
@@ -13,6 +15,8 @@ struct RootView: View {
         }
         .background(WindowAccessor { window in
             keys.install(window: window, model: model)
+            self.window = window
+            window?.alphaValue = model.themeReady ? 1 : 0
             if let window {
                 CloseGuard.install(on: window)
                 SidebarAccessory.install(in: window)
@@ -20,6 +24,7 @@ struct RootView: View {
                 SidebarAccessory.hideSystemToggle(in: window)
             }
         })
+        .onChange(of: model.themeReady) { _, ready in window?.alphaValue = ready ? 1 : 0 }
         .onAppear {
             model.openWindow = { openWindow(id: "main") }
             model.openSettings = { openSettings() }
