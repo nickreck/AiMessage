@@ -3,205 +3,6 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: New session
-
-struct NewSessionSheet: View {
-    enum Mode: Hashable { case new, background, compare }
-
-    @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    let background: Bool
-    let compare: Bool
-
-    @State private var mode: Mode = .new
-    @State private var repos: [JSON] = []
-    @State private var models: [JSON] = []
-    @State private var repo = ""
-    @State private var tool = "auto"
-    @State private var modelID = ""
-    @State private var claudeModel = ""
-    @State private var grokModel = ""
-    @State private var name = ""
-    @State private var prompt = ""
-    @State private var conflicts: [String] = []
-    @State private var budgetWarning = ""
-    @State private var error = ""
-    @State private var busy = false
-    @State private var loaded = false
-
-    private var isCompare: Bool { mode == .compare }
-
-    private func models(for tool: String) -> [JSON] {
-        tool == "auto" ? models : models.filter { $0.str("tool") == tool }
-    }
-
-    private var canStart: Bool {
-        !busy && (!isCompare || !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-    }
-
-    private var title: String {
-        switch mode {
-        case .new: return "New session"
-        case .background: return "New session in background"
-        case .compare: return "Compare Claude and Grok"
-        }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 10) {
-                SheetHeader(title: title,
-                            subtitle: isCompare ? "Starts one session per agent on the same prompt." : "")
-                Picker("", selection: $mode) {
-                    Text("New").tag(Mode.new)
-                    Text("Background").tag(Mode.background)
-                    Text("Compare Claude & Grok").tag(Mode.compare)
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-            }
-            .padding(20)
-            Divider()
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Picker("Repository", selection: $repo) {
-                        Text("No repository").tag("")
-                        ForEach(repos.indices, id: \.self) { i in
-                            Text(repos[i].str("name")).tag(repos[i].str("name"))
-                        }
-                    }
-                    if isCompare {
-                        HStack(alignment: .top, spacing: 12) {
-                            lane("Claude", tool: "claude", selection: $claudeModel)
-                            lane("Grok", tool: "grok", selection: $grokModel)
-                        }
-                    } else {
-                        Picker("Agent", selection: $tool) {
-                            Text("Auto").tag("auto")
-                            Text("Claude").tag("claude")
-                            Text("Grok").tag("grok")
-                        }
-                        modelPicker("Model", tool: tool, selection: $modelID)
-                    }
-                    TextField("Name (optional)", text: $name)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(isCompare ? "Prompt (required, both agents get it)" : "Prompt (optional)")
-                        TextEditor(text: $prompt)
-                            .font(.body)
-                            .frame(minHeight: 130)
-                            .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
-                    }
-                    if !conflicts.isEmpty {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Label("This can't start yet", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                            ForEach(conflicts, id: \.self) { Text("• " + $0).font(.callout) }
-                        }
-                    }
-                    WarningLine(text: budgetWarning)
-                    ErrorLine(text: error)
-                }
-                .padding(20)
-            }
-            Divider()
-            HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Text("esc cancels").font(.caption).foregroundStyle(.tertiary)
-                Spacer()
-                if busy { ProgressView().controlSize(.small) }
-                if !budgetWarning.isEmpty {
-                    Button("Start anyway") { Task { await start(confirm: true) } }
-                        .buttonStyle(KeyButtonStyle(key: "", prominent: true))
-                        .disabled(busy)
-                } else {
-                    Button(isCompare ? "Start both" : (mode == .background ? "Start in background" : "Start")) {
-                        Task { await start(confirm: false) }
-                    }
-                    .buttonStyle(KeyButtonStyle(key: "⏎", prominent: true))
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(!canStart)
-                }
-            }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
-        }
-        .frame(width: 620, height: 520)
-        .task { await load() }
-        .onAppear { mode = compare ? .compare : (background ? .background : .new) }
-        .onChange(of: tool) { _, _ in
-            if !modelID.isEmpty, !models(for: tool).contains(where: { $0.str("id") == modelID }) { modelID = "" }
-        }
-        .onChange(of: prompt) { _, _ in budgetWarning = ""; conflicts = [] }
-        .onChange(of: mode) { _, _ in budgetWarning = ""; conflicts = [] }
-    }
-
-    private func modelPicker(_ label: String, tool: String, selection: Binding<String>) -> some View {
-        let options = models(for: tool)
-        return Picker(label, selection: selection) {
-            Text("Default").tag("")
-            ForEach(options.indices, id: \.self) { i in
-                let m = options[i]
-                Text(m.str("name").isEmpty ? m.str("id") : m.str("name")).tag(m.str("id"))
-            }
-            if !selection.wrappedValue.isEmpty, !options.contains(where: { $0.str("id") == selection.wrappedValue }) {
-                Text(selection.wrappedValue).tag(selection.wrappedValue)
-            }
-        }
-    }
-
-    private func lane(_ title: String, tool: String, selection: Binding<String>) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label(title, systemImage: "terminal").font(.headline)
-            modelPicker("Model", tool: tool, selection: selection)
-        }
-        .padding(10)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-    }
-
-    private func load() async {
-        guard !loaded else { return }
-        loaded = true
-        do {
-            let r = try await model.getJSON("/v1/repos")
-            repos = r.list("repos")
-            let active = r.str("active")
-            if repos.contains(where: { $0.str("name") == active }) { repo = active }
-            else if let first = repos.first { repo = first.str("name") }
-        } catch { self.error = "Could not load repositories: \(errorText(error))" }
-        let configured = model.settings.str("tool")
-        if ["claude", "grok"].contains(configured) { tool = configured }
-        do {
-            models = try await model.getJSON("/v1/models").list("models")
-        } catch { self.error = "Could not load models: \(errorText(error))" }
-        let defaultModel = model.settings.str("model")
-        if !defaultModel.isEmpty {
-            modelID = defaultModel
-            switch Compare.modelTool(defaultModel) {
-            case "claude": claudeModel = defaultModel
-            case "grok": grokModel = defaultModel
-            default: break
-            }
-        }
-    }
-
-    private func start(confirm: Bool) async {
-        busy = true
-        error = ""
-        conflicts = []
-        defer { busy = false }
-        let outcome = await model.create(repo: repo, model: modelID, tool: tool, name: name, prompt: prompt,
-                                         background: mode == .background, compare: isCompare,
-                                         compareModels: isCompare ? ["claude": claudeModel, "grok": grokModel] : nil,
-                                         confirmBudget: confirm)
-        switch outcome {
-        case .started: dismiss()
-        case .conflicts(let list): conflicts = list
-        case .budgetWarning(let text): budgetWarning = text
-        case .failed(let text): error = text
-        }
-    }
-}
-
 // MARK: Ship
 
 struct ShipSheet: View {
@@ -320,26 +121,25 @@ struct ChangeModelSheet: View {
     @Environment(\.dismiss) private var dismiss
     let sessionID: String
     @State private var models: [JSON] = []
-    @State private var choice = ""
+    @State private var sel: String?
+    @State private var typing = false
+    @State private var typed = ""
     @State private var summary = ""
     @State private var needsConfirm = false
     @State private var busy = false
     @State private var error = ""
 
     private var session: Session? { model.session(sessionID) }
-    private var chosen: JSON? { models.first { $0.str("id") == choice } }
+
+    /// The model asked for: the picked row, or the typed id behind "Other…".
+    private var choice: String { sel == ModelChoice.other ? typed.trimmingCharacters(in: .whitespaces) : (sel ?? "") }
+    private var chosenTool: String {
+        models.first { $0.str("id") == choice }?.str("tool") ?? Compare.modelTool(choice)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             SheetHeader(title: "Change model", subtitle: session.map { "\($0.name) · now \($0.tool) \($0.model.isEmpty ? "default" : $0.model)" } ?? "")
-            Picker("Model", selection: $choice) {
-                Text("Choose a model").tag("")
-                ForEach(models.indices, id: \.self) { i in
-                    let m = models[i]
-                    Text("\(m.str("tool")) · \(m.str("name").isEmpty ? m.str("id") : m.str("name"))").tag(m.str("id"))
-                }
-            }
-            .disabled(needsConfirm)
             if needsConfirm {
                 Text("Switching agents starts a new conversation. This summary carries the work over; edit it if needed.")
                     .font(.callout).foregroundStyle(.secondary)
@@ -347,19 +147,37 @@ struct ChangeModelSheet: View {
                     .font(.system(.callout, design: .monospaced))
                     .frame(minHeight: 180)
                     .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
+            } else if typing {
+                Text("Type a model id.").font(.callout).foregroundStyle(.secondary)
+                ModelOtherField(text: $typed) { Task { await change(confirm: false) } }
+            } else {
+                Text("Which model should it use? Press / to search.").font(.callout).foregroundStyle(.secondary)
+                ModelPickList(models: ModelChoice.ordered(models), current: session?.model ?? "",
+                              configured: model.settings.str("model"), selection: $sel) { id in
+                    if id == ModelChoice.other { typing = true } else { Task { await change(confirm: false) } }
+                }
+                .frame(height: 300)
             }
             ErrorLine(text: error)
             HStack {
                 if busy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 if needsConfirm {
-                    Button("Back") { needsConfirm = false }.disabled(busy)
+                    Button("Back") { needsConfirm = false }.disabled(busy).keyboardShortcut(.cancelAction)
                     Button("Confirm") { Task { await change(confirm: true) } }
                         .keyboardShortcut(.defaultAction).disabled(busy)
-                } else {
+                } else if typing {
+                    Button("Back") { typing = false; error = "" }.keyboardShortcut(.cancelAction)
                     Button("Change") { Task { await change(confirm: false) } }
+                        .buttonStyle(KeyButtonStyle(key: "⏎", prominent: true))
                         .keyboardShortcut(.defaultAction).disabled(busy || choice.isEmpty)
+                } else {
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button("Change") {
+                        if sel == ModelChoice.other { typing = true } else { Task { await change(confirm: false) } }
+                    }
+                    .buttonStyle(KeyButtonStyle(key: "⏎", prominent: true))
+                    .keyboardShortcut(.defaultAction).disabled(busy || sel == nil)
                 }
             }
         }
@@ -368,14 +186,15 @@ struct ChangeModelSheet: View {
         .task {
             do { models = try await model.getJSON("/v1/models").list("models") }
             catch { self.error = "Could not load models: \(errorText(error))" }
-            if let s = session, models.contains(where: { $0.str("id") == s.model }) { choice = s.model }
+            sel = ModelChoice.start(ModelChoice.ordered(models), prefer: session?.model ?? "", configured: "")
         }
     }
 
     private func change(confirm: Bool) async {
+        guard !choice.isEmpty, !busy else { return }
         busy = true; error = ""
         defer { busy = false }
-        var body: JSON = ["model": choice, "tool": chosen?.str("tool") ?? Compare.modelTool(choice)]
+        var body: JSON = ["model": choice, "tool": chosenTool]
         if confirm { body["confirm"] = true; body["summary"] = summary }
         do {
             _ = try await model.postJSON("/v1/sessions/\(sessionID)/model", body)

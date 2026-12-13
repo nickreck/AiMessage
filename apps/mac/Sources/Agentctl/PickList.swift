@@ -1,0 +1,184 @@
+import AppKit
+import SwiftUI
+
+/// A list you pick one row from, with the terminal's keys: j and k (or the arrows) move,
+/// gg and G jump to the ends, Ctrl-d and Ctrl-u move half a page, and / (or i) searches:
+/// type to narrow the list, Down or Enter go back to it, Esc clears the search. It draws its own
+/// highlight, scrolls to keep the highlighted row in view, and catches the keys itself so they
+/// work as soon as it appears. A text field that has the keyboard keeps its typing.
+struct PickList<ID: Hashable, Row: View>: View {
+    let ids: [ID]
+    @Binding var selection: ID?
+    var activate: ((ID) -> Void)?
+    /// The text a row is found by. Without it the list has no search.
+    var search: ((ID) -> String)?
+    @ViewBuilder var row: (ID) -> Row
+
+    @Environment(\.appTheme) private var theme
+    @State private var query = ""
+    @FocusState private var searching: Bool
+
+    private var shown: [ID] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard let search, !q.isEmpty else { return ids }
+        return ids.filter { search($0).lowercased().contains(q) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if search != nil {
+                // Always there, so pressing / has a box to put the cursor in.
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Press / to search", text: $query).textFieldStyle(.plain).focused($searching)
+                    if !query.isEmpty {
+                        Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.plain).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+                .onChange(of: query) { _, _ in
+                    if let first = shown.first, !shown.contains(where: { $0 == selection }) { selection = first }
+                }
+            }
+            list
+        }
+        .background(ListKeys(onKey: handle))
+    }
+
+    private var list: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    if shown.isEmpty { Text("Nothing matches").foregroundStyle(.secondary).padding(10) }
+                    ForEach(shown, id: \.self) { id in
+                        row(id)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(selection == id ? theme.accent.opacity(0.30) : Color.clear)
+                            .contentShape(Rectangle())
+                            .onTapGesture(count: 2) { selection = id; activate?(id) }
+                            .onTapGesture { selection = id }
+                            .id(id)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .id(query)  // a new search starts at the top; the old scroll position could be past the end
+            .onChange(of: selection) { _, s in if let s { proxy.scrollTo(s) } }
+            .onAppear { if let s = selection { proxy.scrollTo(s, anchor: .center) } }
+        }
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.35)))
+    }
+
+    private func move(_ by: Int) {
+        let ids = shown
+        guard !ids.isEmpty else { return }
+        let i = ids.firstIndex { $0 == selection } ?? (by > 0 ? -1 : ids.count)
+        selection = ids[min(max(i + by, 0), ids.count - 1)]
+    }
+
+    /// `typing` is true while a text field has the keyboard (the search box, or another field in
+    /// the window): then only the keys that leave it are ours. `pending` is the first g of gg.
+    private func handle(_ key: String, _ typing: Bool, _ pending: inout String, _ window: NSWindow?) -> Bool {
+        if typing {
+            guard searching else { return false }  // some other field: leave it alone
+            switch key {
+            case "esc": query = ""; searching = false; window?.makeFirstResponder(nil)
+            case "enter", "tab":
+                searching = false
+                window?.makeFirstResponder(nil)
+                if key == "enter", let s = selection { activate?(s) }
+            case "down", "ctrl+n": move(1)
+            case "up", "ctrl+p": move(-1)
+            default: return false
+            }
+            return true
+        }
+        let first = pending
+        pending = ""
+        switch key {
+        case "/", "i": guard search != nil else { return false }; searching = true
+        case "esc": guard !query.isEmpty else { return false }; query = ""
+        case "j", "down": move(1)
+        case "k", "up": move(-1)
+        case "g" where first == "g": selection = shown.first
+        case "g": pending = "g"
+        case "G", "end": selection = shown.last
+        case "home": selection = shown.first
+        case "ctrl+d", "ctrl+f", "pgdown": move(6)
+        case "ctrl+u", "ctrl+b", "pgup": move(-6)
+        case "enter", "l", " ": if let s = selection, let activate { activate(s) } else { return false }
+        default: return false
+        }
+        return true
+    }
+}
+
+/// Installs a key monitor for as long as it is on screen, in its own window only. The global list
+/// monitor stands down while a sheet is up, so the two never both see a key.
+struct ListKeys: NSViewRepresentable {
+    let onKey: (String, Bool, inout String, NSWindow?) -> Bool
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeNSView(context: Context) -> NSView {
+        let v = NSView()
+        context.coordinator.view = v
+        context.coordinator.onKey = onKey
+        context.coordinator.install()
+        context.coordinator.releaseSearchFocus()
+        return v
+    }
+    func updateNSView(_ v: NSView, context: Context) { context.coordinator.onKey = onKey }
+    static func dismantleNSView(_ v: NSView, coordinator: Coordinator) { coordinator.remove() }
+
+    /// Key names in keymap notation, plus the navigation keys a list uses.
+    static func name(_ event: NSEvent) -> String? {
+        switch event.keyCode {
+        case 48: return event.modifierFlags.intersection([.command, .option, .control]).isEmpty ? "tab" : nil
+        case 115: return "home"
+        case 119: return "end"
+        case 116: return "pgup"
+        case 121: return "pgdown"
+        default: return ListKeyMonitor.name(event)
+        }
+    }
+
+    @MainActor
+    final class Coordinator {
+        weak var view: NSView?
+        var onKey: ((String, Bool, inout String, NSWindow?) -> Bool)?
+        private var token: Any?
+        private var pending = ""
+        private var typedYet = false
+
+        func install() {
+            token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                let consumed: Bool = MainActor.assumeIsolated {
+                    guard let self, let w = self.view?.window, event.window === w, w.isKeyWindow,
+                          let key = ListKeys.name(event) else { return false }
+                    let typing = w.firstResponder.map { $0 is NSText || $0 is NSTextField } ?? false
+                    if typing { self.typedYet = true }
+                    return self.onKey?(key, typing, &self.pending, w) ?? false
+                }
+                return consumed ? nil : event
+            }
+        }
+
+        /// SwiftUI gives the first text box the keyboard when a sheet opens. A list should open
+        /// with its own keys live (j and k move), and take / to search, as in the terminal.
+        func releaseSearchFocus() {
+            for delay in [0.0, 0.15, 0.4] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    guard let self, let w = self.view?.window, let text = w.firstResponder as? NSText,
+                          !self.typedYet, text.string.isEmpty else { return }
+                    w.makeFirstResponder(nil)
+                }
+            }
+        }
+
+        func remove() { if let t = token { NSEvent.removeMonitor(t); token = nil } }
+    }
+}
