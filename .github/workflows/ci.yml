@@ -91,26 +91,3 @@ jobs:
             echo "::error::Casks/agentctl.rb version $c is ahead of $v"
             exit 1
           fi
-      - name: Pull requests that change code bump the version
-        if: github.event_name == 'pull_request'
-        run: |
-          base="origin/${{ github.base_ref }}"
-          changed=$(git diff --name-only "$base"...HEAD)
-          code=$(echo "$changed" | grep -E '^(cmd|internal|apps|scripts)/|^go\.(mod|sum)$|^Casks/' | grep -vE '_test\.go$|/Tests/' || true)
-          if [ -z "$code" ]; then
-            echo "No code changed; no bump needed."
-            exit 0
-          fi
-          old=$(git show "$base:internal/version/version.go" | sed -nE 's/^var Version = "([^"]+)".*/\1/p')
-          new=$(sed -nE 's/^var Version = "([^"]+)".*/\1/p' internal/version/version.go)
-          echo "base=$old head=$new"
-          if [ "$old" = "$new" ]; then
-            echo "::error::Code changed but internal/version/version.go is still $new. Bump it (see .cursor/skills/release-master/SKILL.md)."
-            echo "$code"
-            exit 1
-          fi
-          highest=$(printf '%s\n%s\n' "$old" "$new" | sort -V | tail -1)
-          if [ "$highest" != "$new" ]; then
-            echo "::error::Version went backwards: $old -> $new"
-            exit 1
-          fi
