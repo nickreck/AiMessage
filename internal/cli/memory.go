@@ -25,10 +25,15 @@ func memoryCmd(args []string) error {
 		if err != nil {
 			return err
 		}
-		if err := memory.Wire(exe); err != nil {
+		wired, err := wireGlobal(exe)
+		if err != nil {
 			return err
 		}
-		fmt.Println("Memory hooks and the MCP server are installed for Claude and Grok.")
+		if wired {
+			fmt.Println("Memory hooks and the MCP server are installed for Claude and Grok.")
+		} else {
+			fmt.Println(previewWireNote)
+		}
 		return nil
 	case "unwire", "uninstall":
 		if err := memory.Unwire(); err != nil {

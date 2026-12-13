@@ -126,8 +126,10 @@ func updateCmd(args []string) int {
 	} else if p, err := os.Executable(); err == nil {
 		exe = p
 	}
-	if err := memory.Wire(exe); err != nil {
+	if wired, err := wireGlobal(exe); err != nil {
 		fmt.Fprintln(os.Stderr, "memory wire:", err)
+	} else if !wired {
+		fmt.Println(previewWireNote)
 	}
 	if client.Healthy() {
 		_ = client.Do(http.MethodPost, "/v1/quit", map[string]any{}, nil)
@@ -231,6 +233,24 @@ func openApp() int {
 	}
 	fmt.Fprintln(os.Stderr, "Agentctl.app is not installed. Use agentctl setup, or brew install --cask nickreck/agentctl/agentctl.")
 	return 1
+}
+
+const previewWireNote = "This is a preview build: it leaves the hooks and MCP entries in ~/.claude and ~/.grok to the installed agentctl, so nothing is left behind when the preview is removed."
+
+// isPreview reports whether exe is inside an "Agentctl Preview.app" bundle.
+func isPreview(exe string) bool {
+	return strings.Contains(exe, "Agentctl Preview.app/")
+}
+
+// wireGlobal installs the global hooks and MCP entries for exe. A preview
+// build installs nothing: its sessions get per-session hook settings, and the
+// installed app's global hooks already reach the preview's daemon through the
+// AGENTCTL_HOME its sessions inherit. wired is false when it skipped.
+func wireGlobal(exe string) (wired bool, err error) {
+	if isPreview(exe) {
+		return false, nil
+	}
+	return true, memory.Wire(exe)
 }
 
 func bundleContaining(exe string) string {
@@ -489,11 +509,16 @@ func setupCmd(args []string) int {
 	}
 	if !opt.NoMemory && !opt.DryRun {
 		exe, _ := os.Executable()
-		if err := memory.Wire(exe); err != nil {
+		wired, err := wireGlobal(exe)
+		if err != nil {
 			fmt.Fprintln(os.Stderr, "memory wire:", err)
 			return 1
 		}
-		fmt.Println("Memory hooks and the MCP server are installed.")
+		if wired {
+			fmt.Println("Memory hooks and the MCP server are installed.")
+		} else {
+			fmt.Println(previewWireNote)
+		}
 	}
 	return 0
 }

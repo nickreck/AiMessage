@@ -54,7 +54,7 @@ scripts/install-preview.sh 123              # latest preview of PR 123 -> /Appli
 scripts/install-preview.sh --uninstall      # quit and remove it (--purge also deletes ~/.agentctl-preview)
 ```
 
-It needs `gh` signed in. Not isolated: running `setup`, `memory wire` or `update` from the preview's CLI rewrites the hooks in `~/.claude` and `~/.grok` like any install (the daemon and app never do this on their own).
+It needs `gh` signed in. The preview never installs global hooks: `setup`, `memory wire` and `update` from its CLI skip `~/.claude` and `~/.grok`. Its sessions get per-session hook settings, and the installed app's global hooks reach the preview's daemon through the `AGENTCTL_HOME` its sessions inherit. If an older preview left its own hooks there, installing or uninstalling a preview points them back at the installed app (or removes them when there is none).
 
 ## Verify
 

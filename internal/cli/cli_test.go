@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -127,5 +129,24 @@ func TestDetachKeyFromKeymap(t *testing.T) {
 		if got, label := detachKeyFor(c.keymap); got != c.want || label != c.label {
 			t.Errorf("%v: got %#x %q, want %#x %q", c.keymap, got, label, c.want, c.label)
 		}
+	}
+}
+
+func TestWireGlobalSkipsPreview(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	wired, err := wireGlobal("/Applications/Agentctl Preview.app/Contents/MacOS/agentctl-cli")
+	if err != nil || wired {
+		t.Fatalf("preview: wired=%v err=%v", wired, err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".grok")); !os.IsNotExist(err) {
+		t.Fatalf("preview wrote hooks: %v", err)
+	}
+	wired, err = wireGlobal("/Applications/Agentctl.app/Contents/MacOS/agentctl-cli")
+	if err != nil || !wired {
+		t.Fatalf("main: wired=%v err=%v", wired, err)
+	}
+	if _, err := os.Stat(filepath.Join(home, ".grok", "hooks", "agentctl.json")); err != nil {
+		t.Fatal(err)
 	}
 }
