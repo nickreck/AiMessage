@@ -66,11 +66,6 @@ private struct ThemedModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         styled(content)
-            // Alerts, confirmation dialogs, menus and file panels are AppKit and follow the
-            // app appearance, not SwiftUI's color scheme, so keep it in step with the theme.
-            .task(id: "\(theme.isSystem)-\(theme.isDark)") {
-                NSApp.appearance = theme.isSystem ? nil : NSAppearance(named: theme.isDark ? .darkAqua : .aqua)
-            }
     }
 
     @ViewBuilder
@@ -88,6 +83,11 @@ private struct ThemedModifier: ViewModifier {
                 .preferredColorScheme(theme.isDark ? .dark : .light)
         }
     }
+}
+
+extension AppTheme {
+    /// The app-wide AppKit appearance for this theme: nil follows the system.
+    var appAppearanceName: NSAppearance.Name? { isSystem ? nil : (isDark ? .darkAqua : .aqua) }
 }
 
 extension View {
