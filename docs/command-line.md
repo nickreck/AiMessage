@@ -30,8 +30,8 @@ Setup
   agentctl repo use NAME           set the current repo (checked against repo ls)
   agentctl repo use --none         clear it; "repo use" alone prints it
   agentctl worktrees ls|prune|rm PATH [--force]
-  agentctl models [--refresh] [filter]   agentctl model ID [tool]
-  agentctl tool claude|grok|auto         agentctl tools [check|add|remove claude|grok]
+  agentctl models [--refresh] [filter]   agentctl model ID
+  agentctl tools [check|add|remove claude|grok]
   agentctl config show|get KEY|set KEY VALUE|edit|path
   agentctl status
 

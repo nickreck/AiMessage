@@ -238,15 +238,6 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	if model := strings.TrimSpace(req.Model); model != "" {
 		cfg.Model = model
-		tool := agents.ModelTool(model)
-		for _, m := range s.allModels(cfg) {
-			if m.ID == model {
-				tool = m.Tool
-			}
-		}
-		if tool != "" {
-			cfg.Tool = tool
-		}
 	}
 	cfg.MemoryEnabled = req.Memory
 	cfg.SetupComplete = true

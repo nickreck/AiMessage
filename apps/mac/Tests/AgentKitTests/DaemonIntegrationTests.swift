@@ -113,7 +113,7 @@ final class DaemonIntegrationTests: XCTestCase {
         let r = try await d.json("POST", "/v1/models/refresh", [:])
         XCTAssertNotNil(r["models"] as? [Any])
         if let first = m.list("models").first {
-            let s = try await d.json("POST", "/v1/models/default", ["model": first.str("id"), "tool": first.str("tool")])
+            let s = try await d.json("POST", "/v1/models/default", ["model": first.str("id")])
             XCTAssertEqual(s.str("model"), first.str("id"))
         }
     }

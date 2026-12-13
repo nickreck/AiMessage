@@ -214,14 +214,13 @@ func TestDefaultModel(t *testing.T) {
 	h := newHarness(t)
 	h.want(400, "POST", "/v1/models/default", DefaultModelRequest{}, nil)
 	var cfg map[string]any
-	h.want(200, "POST", "/v1/models/default", DefaultModelRequest{Model: "sonnet", Tool: "claude"}, &cfg)
-	if cfg["model"] != "sonnet" || cfg["tool"] != "claude" {
+	h.want(200, "POST", "/v1/models/default", DefaultModelRequest{Model: "sonnet"}, &cfg)
+	if cfg["model"] != "sonnet" {
 		t.Fatalf("%v", cfg)
 	}
 	if got := h.config(); got["model"] != "sonnet" {
 		t.Fatalf("not persisted: %v", got["model"])
 	}
-	h.want(400, "POST", "/v1/models/default", DefaultModelRequest{Model: "x", Tool: "bogus"}, nil)
 }
 
 func TestActiveRepo(t *testing.T) {

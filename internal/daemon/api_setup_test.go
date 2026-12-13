@@ -60,8 +60,8 @@ func TestSetupWizardAPI(t *testing.T) {
 		t.Fatalf("finish saved %+v", cfg)
 	}
 	h.want(200, "POST", "/v1/setup/finish", SetupFinish{Tools: []string{"claude"}, Model: "sonnet"}, &cfg)
-	if cfg.Model != "sonnet" || cfg.Tool != "claude" {
-		t.Fatalf("finish model: %q on %q", cfg.Model, cfg.Tool)
+	if cfg.Model != "sonnet" {
+		t.Fatalf("finish model: %q", cfg.Model)
 	}
 	h.want(200, "GET", "/v1/setup", nil, &st)
 	if !st.Complete || !st.MemoryWired {

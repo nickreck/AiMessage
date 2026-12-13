@@ -67,12 +67,6 @@ func TestFindIdentifies(t *testing.T) {
 	}
 }
 
-func TestRoute(t *testing.T) {
-	if Route("auto", "opus") != Claude || Route("", "grok-4") != Grok || Route("grok", "opus") != Grok {
-		t.Fatal(Route("auto", "opus"), Route("", "grok-4"), Route("grok", "opus"))
-	}
-}
-
 func join(args []string) string {
 	out := ""
 	for i, a := range args {
@@ -162,7 +156,7 @@ func TestOpusplanLaunch(t *testing.T) {
 	if ModelTool("opusplan") != Claude || ModelTool("fable") != Claude {
 		t.Fatal("aliases should route to claude")
 	}
-	if err := ValidEffort(Route("", "opusplan"), "high"); err != nil {
+	if err := ValidEffort(Claude, "high"); err != nil {
 		t.Fatal(err)
 	}
 	args, _ := Command(Claude, Launch{Bin: "claude", Model: "opusplan", Effort: "high"})
@@ -210,13 +204,31 @@ func TestGrokBackendsPickByModel(t *testing.T) {
 	}
 }
 
-func TestModelToolCursorModels(t *testing.T) {
-	for _, m := range []string{"composer-2.5", "gpt-6.3-astra", "gemini-4-neon", "muse-spark-1.3", "grok-4.7"} {
-		if ModelTool(m) != Grok {
-			t.Errorf("ModelTool(%q) != grok", m)
-		}
+func TestPickFollowsLiveModelLists(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("AGENTCTL_CLAUDE_BIN", "")
+	t.Setenv("AGENTCTL_GROK_BIN", "")
+	t.Setenv("AGENTCTL_CURSOR_BIN", "")
+	ForgetCached()
+	claude := filepath.Join(dir, "claude")
+	if err := os.WriteFile(claude, []byte("#!/bin/sh\necho 'claude 9.9'\n"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if ModelTool("claude-opus-5-5") != Claude {
-		t.Error("claude ids stay with claude")
+	grok := fakeGrokCLI(t, dir, "grok", "  * grok-4.7 (default)\\n")
+	cursor := fakeGrokCLI(t, dir, "cursor-agent", "  - grok-4.7\\n  - composer-2.5\\n  - brand-new-model-9\\n")
+	p := Paths{Claude: claude, Grok: grok, Cursor: cursor}
+	for _, c := range []struct{ model, def, want string }{
+		{"composer-2.5", Claude, Grok},      // only Cursor Agent lists it
+		{"brand-new-model-9", Claude, Grok}, // any id a CLI reports works, no name rules
+		{"grok-4.7", Claude, Grok},
+		{"opus", Grok, Claude}, // a Claude alias
+		{"", Grok, Grok},       // no model: the default agent
+		{"", "", Claude},
+		{"unlisted-model", Grok, Grok}, // nothing lists it: the default agent
+	} {
+		if got := Pick(p, c.model, c.def); got != c.want {
+			t.Errorf("Pick(%q, default %q) = %q, want %q", c.model, c.def, got, c.want)
+		}
 	}
 }

@@ -55,7 +55,7 @@ func (m *Manager) ChangeModel(id, model, tool string, confirm bool, summary stri
 		return Row{}, err
 	}
 	if tool == "" || tool == "auto" {
-		tool = agents.Auto(row.Tool, model)
+		tool = agents.Pick(cfg.AgentPaths(), model, row.Tool)
 	}
 	if tool == row.Tool {
 		row.Model = model

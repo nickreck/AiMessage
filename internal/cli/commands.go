@@ -49,18 +49,9 @@ func dispatch(cmd string, args []string) int {
 		err = withDaemonErr(func() error { return modelsCmd(args) })
 	case "model":
 		if len(args) == 0 {
-			return exitFor(usageErr("model ID [claude|grok]"))
+			return exitFor(usageErr("model ID"))
 		}
-		tool := agents.Auto("", args[0])
-		if len(args) > 1 {
-			tool = args[1]
-		}
-		err = setConfig("model", args[0], "tool", tool)
-	case "tool":
-		if len(args) == 0 {
-			return exitFor(usageErr("tool claude|grok|auto"))
-		}
-		err = setConfig("tool", args[0])
+		err = setConfig("model", args[0])
 	case "status":
 		err = withDaemonErr(statusCmd)
 	case "repo":
@@ -398,7 +389,7 @@ func statusCmd() error {
 	if model == "" {
 		model = "(tool default)"
 	}
-	fmt.Printf("tool   %s\nmodel  %s\nrepo   %s\n", cfg.Tool, model, repo)
+	fmt.Printf("model  %s\nrepo   %s\n", model, repo)
 	return nil
 }
 

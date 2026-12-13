@@ -54,7 +54,6 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	if req.SetDefault {
 		cfg, _ = s.store.LoadConfig()
 		cfg.Model = row.Model
-		cfg.Tool = row.Tool
 		_ = s.store.SaveConfig(cfg)
 	}
 	writeJSON(w, http.StatusOK, row)

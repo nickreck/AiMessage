@@ -7,6 +7,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/nickreck/agentctl/internal/agents"
 )
 
 // Repo is a named checkout the user can start sessions from.
@@ -35,7 +37,6 @@ type Config struct {
 	Repos              []Repo             `json:"repos"`
 	Tools              []string           `json:"tools"`
 	Model              string             `json:"model"`
-	Tool               string             `json:"tool"`
 	MonthlyBudget      map[string]float64 `json:"monthly_budget"`
 	MonthlyTokenBudget map[string]int64   `json:"monthly_token_budget"`
 	// WindowBudget and WindowTokenBudget cap Claude's rolling windows, keyed
@@ -71,11 +72,26 @@ type Config struct {
 	ActiveRepo          string            `json:"active_repo"`
 }
 
+// AgentPaths are the configured CLI locations.
+func (c Config) AgentPaths() agents.Paths {
+	return agents.Paths{Claude: c.ClaudePath, Grok: c.GrokPath, Cursor: c.CursorPath}
+}
+
+// DefaultTool is the agent for a session with no model: the first enabled one,
+// else Claude.
+func (c Config) DefaultTool() string {
+	for _, t := range c.Tools {
+		if t == agents.Claude || t == agents.Grok {
+			return t
+		}
+	}
+	return agents.Claude
+}
+
 // Default is a new install's settings.
 func Default() Config {
 	return Config{
 		Version:             1,
-		Tool:                "auto",
 		Model:               "opusplan",
 		Tools:               []string{},
 		MonthlyBudget:       map[string]float64{},
@@ -282,11 +298,6 @@ func expandHome(p string) string {
 
 // Validate checks fields that have a closed set of values.
 func Validate(c *Config) error {
-	switch c.Tool {
-	case "", "auto", "claude", "grok":
-	default:
-		return fmt.Errorf("tool must be auto, claude, or grok")
-	}
 	switch c.UsageMode {
 	case "", "cost", "tokens":
 	default:

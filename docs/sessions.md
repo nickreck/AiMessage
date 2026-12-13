@@ -16,7 +16,7 @@ agentctl new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto]
 | `--new-branch NAME` | Create this branch (the default behavior, with a name you choose) |
 | `--base REF` | Branch the new branch from this ref. Default: the repo's default branch |
 | `-m`, `--model` | Model for the session |
-| `-t`, `--tool` | `claude`, `grok` or `auto` (pick from the model, else the default tool) |
+| `-t`, `--tool` | `claude`, `grok` or `auto` (pick from the model, else the first enabled agent) |
 | `-n`, `--name` | Display name. Default: the first six words of the prompt |
 | `--no-repo` | Run in `~/.agentctl/chat`, with no repo, branch or worktree |
 | `--no-worktree` | Run in the repo checkout itself |

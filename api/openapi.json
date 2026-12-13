@@ -313,9 +313,6 @@
           "timesheet_idle_min": {
             "type": "integer"
           },
-          "tool": {
-            "type": "string"
-          },
           "tools": {
             "items": {
               "type": "string"
@@ -376,7 +373,6 @@
           "switch_summary",
           "timesheet_categories",
           "timesheet_idle_min",
-          "tool",
           "tools",
           "usage_mode",
           "version",
@@ -495,9 +491,6 @@
       "DefaultModelRequest": {
         "properties": {
           "model": {
-            "type": "string"
-          },
-          "tool": {
             "type": "string"
           }
         },

@@ -98,7 +98,7 @@ func Run(args []string) int {
 
 func isCommand(name string) bool {
 	switch name {
-	case "usage", "budget", "analytics", "timesheet", "config", "models", "model", "tool", "status",
+	case "usage", "budget", "analytics", "timesheet", "config", "models", "model", "status",
 		"repo", "worktrees", "tools", "meetings", "memory", "issue", "feedback", "bug", "prompts",
 		"todos", "todo", "attach", "open", "kill", "close", "rm", "retry", "reopen", "rename",
 		"switch", "diff", "ship", "history":
@@ -382,10 +382,11 @@ func newSession(args []string) int {
 	}
 	return withDaemon(func() error {
 		if compare {
+			cfg, _ := loadConfig()
 			for _, tool := range []string{agents.Claude, agents.Grok} {
 				r := req
 				r.Tool = tool
-				if mt := agents.ModelTool(r.Model); mt != "" && mt != tool {
+				if mt := agents.OwnerOf(cfg.AgentPaths(), r.Model); mt != "" && mt != tool {
 					r.Model = ""
 				}
 				if r.Name != "" {

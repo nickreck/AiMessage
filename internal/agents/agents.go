@@ -438,35 +438,69 @@ func Authenticated(tool, bin string) (bool, error) {
 	}
 }
 
-// Route picks claude or grok from the override, an explicit tool, or the model name.
-func Route(override, model string) string {
-	switch override {
-	case Claude, Grok:
-		return override
+// Paths are the configured CLI locations, used to look up which agent lists a model.
+type Paths struct{ Claude, Grok, Cursor string }
+
+// OwnerOf is the agent whose live model list contains model: Claude's list first,
+// then the Grok and Cursor Agent lists. When no installed CLI lists it (offline, a
+// new alias), the name is the only hint left, then "". Nothing is hard-coded to a
+// fixed set of ids, so any model an installed CLI reports works.
+func OwnerOf(p Paths, model string) string {
+	if model == "" {
+		return ""
 	}
-	if tool := ModelTool(model); tool != "" {
+	if info, err := FindCached(Claude, p.Claude); err == nil && hasModel(claudeModelsCached(info.Path), model) {
+		return Claude
+	}
+	if hasModel(GrokModelList(p.Grok, p.Cursor), model) {
+		return Grok
+	}
+	return ModelTool(model)
+}
+
+// Pick is the agent that runs model: the one that lists it, else def (Claude when
+// def is empty).
+func Pick(p Paths, model, def string) string {
+	if tool := OwnerOf(p, model); tool != "" {
 		return tool
+	}
+	if def == Grok {
+		return Grok
 	}
 	return Claude
 }
 
-// Auto picks the tool for "auto": a model that names its tool wins, otherwise
-// the configured default tool.
-func Auto(defaultTool, model string) string {
-	if tool := ModelTool(model); tool != "" {
-		return tool
+var (
+	claudeModelsMu    sync.Mutex
+	claudeModelsCache = map[string]modelsCached{}
+)
+
+// claudeModelsCached is ClaudeModels kept for five minutes per binary.
+func claudeModelsCached(bin string) []Model {
+	claudeModelsMu.Lock()
+	c, ok := claudeModelsCache[bin]
+	claudeModelsMu.Unlock()
+	if ok && time.Since(c.at) < 5*time.Minute {
+		return c.models
 	}
-	return Route(defaultTool, model)
+	list, err := ClaudeModels(bin)
+	if err != nil {
+		list = nil
+	}
+	claudeModelsMu.Lock()
+	claudeModelsCache[bin] = modelsCached{models: list, at: time.Now()}
+	claudeModelsMu.Unlock()
+	return list
 }
 
-// ModelTool is the tool a model name belongs to, or "" when it doesn't say.
+// ModelTool guesses the tool from a model name, or "" when the name doesn't say.
+// It is only the fallback behind OwnerOf, which asks the installed CLIs.
 func ModelTool(model string) string {
 	m := strings.ToLower(model)
 	switch {
 	case strings.Contains(m, "claude") || strings.HasPrefix(m, "opus") || strings.HasPrefix(m, "sonnet") || strings.HasPrefix(m, "haiku") || strings.HasPrefix(m, "fable"):
 		return Claude
-	case strings.Contains(m, "grok"), strings.HasPrefix(m, "composer"), strings.HasPrefix(m, "gpt-"),
-		strings.HasPrefix(m, "gemini"), strings.HasPrefix(m, "muse-"):
+	case strings.Contains(m, "grok"):
 		return Grok
 	}
 	return ""
@@ -612,6 +646,9 @@ func ForgetCached() {
 	modelsMu.Lock()
 	modelsCache = map[string]modelsCached{}
 	modelsMu.Unlock()
+	claudeModelsMu.Lock()
+	claudeModelsCache = map[string]modelsCached{}
+	claudeModelsMu.Unlock()
 }
 
 // FindAny locates the CLI for a tool. For grok it is the Grok CLI, or Cursor Agent

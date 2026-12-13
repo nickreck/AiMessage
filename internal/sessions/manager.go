@@ -166,12 +166,14 @@ func (m *Manager) resolveTool(cfg config.Config, req CreateRequest) (string, str
 	if model == "" {
 		model = cfg.Model
 	}
+	paths := cfg.AgentPaths()
 	tool := req.Tool
 	if tool == "" || tool == "auto" {
-		tool = agents.Auto(cfg.Tool, model)
+		tool = agents.Pick(paths, model, cfg.DefaultTool())
 	}
 	if req.Model == "" {
-		if owner := agents.ModelTool(model); owner != "" && owner != tool {
+		// The configured default model belongs to one agent; another agent gets its own.
+		if owner := agents.OwnerOf(paths, model); owner != "" && owner != tool {
 			model = ""
 		}
 	}
