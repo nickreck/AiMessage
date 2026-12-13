@@ -43,8 +43,8 @@ cat > "$app/Contents/Info.plist" <<'EOF'
   <key>CFBundleName</key><string>Agentctl</string>
   <key>CFBundleDisplayName</key><string>Agentctl</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>1.1.2</string>
-  <key>CFBundleVersion</key><string>1.1.2</string>
+  <key>CFBundleShortVersionString</key><string>1.1.3</string>
+  <key>CFBundleVersion</key><string>1.1.3</string>
   <key>LSMinimumSystemVersion</key><string>26.0</string>
   <key>NSPrincipalClass</key><string>NSApplication</string>
   <key>NSHighResolutionCapable</key><true/>
