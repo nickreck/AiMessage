@@ -19,7 +19,7 @@
 | `internal/ipc`, `internal/frames`, `internal/client`, `internal/events` | Socket, attach frames, daemon client, event bus |
 | `apps/mac` | SwiftUI app: `Agentctl` (UI) and `AgentKit` (client, JSON, logic), with tests |
 | `api/openapi.json` | Checked-in API contract |
-| `scripts` | `build-mac-app.sh`, `fetch-onnxruntime.sh` |
+| `scripts` | `build-mac-app.sh`, `smoke-test.sh`, `install-preview.sh`, `check-versions.sh`, `bump-version.sh`, `release-decide.sh`, `fetch-onnxruntime.sh` |
 | `Casks/agentctl.rb` | The Homebrew cask |
 
 ## Build and test
@@ -71,10 +71,27 @@ The script builds the Swift app in release mode, builds the Go binary, and assem
 
 | Variable | Effect |
 | --- | --- |
+| `VERSION` | Version stamped into the CLI (`-ldflags -X main.version`) and the plist; default: `internal/version/version.go`. A suffix (`1.2.3-pr7.45`) stays in the CLI; the plist short version drops it |
+| `BUNDLE_VERSION`, `BUILD_NUMBER` | Override `CFBundleShortVersionString` and `CFBundleVersion` |
+| `AGENTCTL_PREVIEW=1` | Build `dist/Agentctl Preview.app`: bundle id `.preview`, data in `~/.agentctl-preview` |
 | `AGENTCTL_CLI_BIN` | Use this prebuilt CLI binary instead of running `go build` |
 | `AGENTCTL_NO_ONNX=1` | Skip bundling ONNX Runtime; memory uses hash embeddings unless a runtime is installed |
 | `AGENTCTL_REQUIRE_ONNX=1` | Make a failed ONNX fetch fatal (use for releases) |
 | `AGENTCTL_CACHE` | Cache folder for the downloaded runtime, default `~/.cache/agentctl` |
+
+## Smoke test
+
+```bash
+scripts/smoke-test.sh                          # dist/Agentctl.app
+scripts/smoke-test.sh "dist/Agentctl Preview.app"
+EXPECT_VERSION=1.2.3 SMOKE_GUI=0 scripts/smoke-test.sh dist/Agentctl.app
+```
+
+It runs the bundle's own `agentctl-cli daemon` against a throwaway short-path `AGENTCTL_HOME` (a stub `claude`, hash embeddings, as in `DaemonFixture`), waits for health, calls `/v1/health`, `/v1/models`, `/v1/repos`, `/v1/sessions`, `/v1/settings` and `/v1/sessions/preflight` (no repo), runs `agentctl-cli doctor`, stops the daemon, then launches the GUI binary for 10 seconds (`SMOKE_GUI_SECONDS`), checks it is still running and started its daemon, and kills it. `SMOKE_GUI=0` skips the GUI (no window server). Your real `~/.agentctl` is never used.
+
+## Previews
+
+`AGENTCTL_PREVIEW=1 VERSION=1.2.3-prN.1 scripts/build-mac-app.sh` builds the same preview CI makes for a pull request. Install a PR's CI build with `scripts/install-preview.sh <PR>`, or a local zip with `--zip <path>` (`--dest <dir>` to avoid `/Applications`); see [Releasing](releasing.md#pr-previews).
 
 ## Help text and docs
 
@@ -84,11 +101,12 @@ The command list lives in the `helpText` constant in `internal/cli/cli.go`; [Com
 
 `.github/workflows/ci.yml` runs on pull requests and on pushes to `master`:
 
-| Job | Checks |
-| --- | --- |
-| `go` | `gofmt`, `go vet`, `go test ./...`, build with `CGO_ENABLED=0`, OpenAPI drift |
-| `vuln` | `govulncheck` |
-| `mac` | `swift build`, `swift test` (includes the contract test), then builds the bundle, verifies the signature and runs `agentctl-cli version` |
-| `version` | The version in `internal/version/version.go`, `cmd/agentctl/main.go` and the plist in `scripts/build-mac-app.sh` must agree, and `Casks/agentctl.rb` must not be ahead of them (the release workflow writes the cask). |
+| Job | Runs on | What |
+| --- | --- | --- |
+| `version` | ubuntu | `scripts/check-versions.sh --cask`: `version.go` and `main.go` agree, and the cask is not ahead |
+| `vuln` | ubuntu | `govulncheck` |
+| `plan` | ubuntu, push only | `release-decide.sh` in dry-run mode: whether this push releases, and the version |
+| `mac` | macos-26 | One job: `gofmt`, `go vet`, `go test`, build with `CGO_ENABLED=0`, OpenAPI drift, `swift test` (includes the contract test), then builds the bundle once (with ONNX), verifies it and runs `scripts/smoke-test.sh`. On `master` it uploads `release-bundle`; on a PR it builds the preview and uploads `Agentctl-Preview-pr<N>` |
+| `preview-comment` | ubuntu, same-repo PRs | Posts or updates the sticky preview comment (`pull-requests: write`) |
 
-Pull requests do not bump the version. The `release.yml` workflow bumps it, then publishes the release, after CI passes on `master`; see [Releasing](releasing.md).
+Go modules (setup-go), SwiftPM's `.build` (keyed on `Package.resolved`) and the ONNX download are cached. Pull requests do not bump the version. The `release.yml` workflow bumps it, then publishes the release using the bundle CI built, after CI passes on `master`; see [Releasing](releasing.md).
