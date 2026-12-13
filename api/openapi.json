@@ -319,8 +319,23 @@
             },
             "type": "array"
           },
+          "usage_mode": {
+            "type": "string"
+          },
           "version": {
             "type": "integer"
+          },
+          "window_budget": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "window_token_budget": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
           },
           "worktree_copy": {
             "items": {
@@ -359,7 +374,10 @@
           "timesheet_idle_min",
           "tool",
           "tools",
+          "usage_mode",
           "version",
+          "window_budget",
+          "window_token_budget",
           "worktree_copy"
         ],
         "type": "object"
@@ -767,6 +785,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "mode": {
+            "type": "string"
+          },
           "note": {
             "type": "string"
           },
@@ -786,6 +807,7 @@
         },
         "required": [
           "from",
+          "mode",
           "note",
           "to",
           "tools",
@@ -1604,6 +1626,12 @@
           },
           "total_tokens": {
             "type": "integer"
+          },
+          "windows": {
+            "items": {
+              "$ref": "#/components/schemas/Window"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1613,7 +1641,8 @@
           "output_tokens",
           "spend",
           "tool",
-          "total_tokens"
+          "total_tokens",
+          "windows"
         ],
         "type": "object"
       },
@@ -1656,6 +1685,48 @@
           "typed_sec",
           "viewed_sec",
           "weekday"
+        ],
+        "type": "object"
+      },
+      "Window": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "resets_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "spend": {
+            "type": "string"
+          },
+          "spend_budget": {
+            "type": "number"
+          },
+          "spend_micros": {
+            "type": "integer"
+          },
+          "spend_ratio": {
+            "type": "number"
+          },
+          "token_budget": {
+            "type": "integer"
+          },
+          "token_ratio": {
+            "type": "number"
+          },
+          "total_tokens": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "spend",
+          "total_tokens"
         ],
         "type": "object"
       },
