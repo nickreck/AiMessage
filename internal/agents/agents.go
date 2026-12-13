@@ -56,6 +56,18 @@ type Info struct {
 var claudeCandidates = []string{"claude", "claude-code"}
 var grokCandidates = []string{"grok", "grok-build"}
 
+// InstallCommand is the shell command that installs a tool's CLI, or "" when
+// there is none. The daemon's Tools pane and agentctl setup both use it.
+func InstallCommand(tool string) string {
+	switch tool {
+	case Claude:
+		return "curl -fsSL https://claude.ai/install.sh | bash"
+	case Grok:
+		return "brew install --cask grok-build"
+	}
+	return ""
+}
+
 // Find locates a tool binary and checks that it identifies as that product.
 // Order: configured path, AGENTCTL_CLAUDE_BIN / AGENTCTL_GROK_BIN, then candidates.
 // A bare "agent" binary is never accepted.

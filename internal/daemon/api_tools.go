@@ -10,6 +10,7 @@ import (
 	"net/http"
 
 	"github.com/nickreck/agentctl/internal/agents"
+	"github.com/nickreck/agentctl/internal/config"
 	"github.com/nickreck/agentctl/internal/paths"
 )
 
@@ -47,12 +48,12 @@ type installSpec struct{ hint, command, login string }
 var toolInstall = map[string]installSpec{
 	agents.Claude: {
 		hint:    "Install Claude Code: curl -fsSL https://claude.ai/install.sh | bash",
-		command: "curl -fsSL https://claude.ai/install.sh | bash",
+		command: agents.InstallCommand(agents.Claude),
 		login:   "claude auth login",
 	},
 	agents.Grok: {
 		hint:    "Install Grok Build with Homebrew: brew install --cask grok-build",
-		command: "brew install --cask grok-build",
+		command: agents.InstallCommand(agents.Grok),
 		login:   "grok login",
 	},
 }
@@ -71,6 +72,11 @@ func toolVersion(path string) string {
 // toolsList is GET /v1/tools.
 func (s *Server) toolsList(w http.ResponseWriter, r *http.Request) {
 	cfg, _ := s.store.LoadConfig()
+	writeJSON(w, http.StatusOK, toolList(cfg))
+}
+
+// toolList probes both agents: where each is, its version and sign-in state.
+func toolList(cfg config.Config) ToolList {
 	names := []string{agents.Claude, agents.Grok}
 	out := make([]ToolInfo, len(names))
 	var wg sync.WaitGroup
@@ -106,7 +112,7 @@ func (s *Server) toolsList(w http.ResponseWriter, r *http.Request) {
 	if enabled == nil {
 		enabled = []string{}
 	}
-	writeJSON(w, http.StatusOK, ToolList{Tools: out, Enabled: enabled})
+	return ToolList{Tools: out, Enabled: enabled}
 }
 
 // installTool is POST /v1/tools/{tool}/install. It runs the installer in a

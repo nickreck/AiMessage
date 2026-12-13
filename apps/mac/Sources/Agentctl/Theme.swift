@@ -65,6 +65,11 @@ private struct ThemedModifier: ViewModifier {
     var clear = false
 
     func body(content: Content) -> some View {
+        styled(content)
+    }
+
+    @ViewBuilder
+    private func styled(_ content: Content) -> some View {
         if theme.isSystem {
             content.environment(\.appTheme, theme)
         } else {
@@ -78,6 +83,11 @@ private struct ThemedModifier: ViewModifier {
                 .preferredColorScheme(theme.isDark ? .dark : .light)
         }
     }
+}
+
+extension AppTheme {
+    /// The app-wide AppKit appearance for this theme: nil follows the system.
+    var appAppearanceName: NSAppearance.Name? { isSystem ? nil : (isDark ? .darkAqua : .aqua) }
 }
 
 extension View {
