@@ -170,3 +170,53 @@ func TestOpusplanLaunch(t *testing.T) {
 		t.Fatal(join(args))
 	}
 }
+
+func fakeGrokCLI(t *testing.T, dir, name, models string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	script := "#!/bin/sh\ncase \"$1\" in\n--version) echo 'grok 9.9';;\nmodels) printf 'Available models:\\n" + models + "';;\nesac\n"
+	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestGrokBackendsPickByModel(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", t.TempDir()) // no real grok or cursor-agent found by name
+	t.Setenv("AGENTCTL_GROK_BIN", "")
+	t.Setenv("AGENTCTL_CURSOR_BIN", "")
+	grok := fakeGrokCLI(t, dir, "grok", "  * grok-4.7 (default)\\n")
+	cursor := fakeGrokCLI(t, dir, "cursor-agent", "  - grok-4.7\\n  - composer-2.5\\n")
+
+	list := GrokModelList(grok, cursor)
+	got := map[string]string{}
+	for _, m := range list {
+		got[m.ID] = m.Source
+	}
+	if len(got) != 2 || got["grok-4.7"] != SourceGrok || got["composer-2.5"] != SourceCursor {
+		t.Fatalf("model sources = %v", got)
+	}
+	for model, want := range map[string]string{"": grok, "grok-4.7": grok, "composer-2.5": cursor, "unknown": grok} {
+		info, err := GrokBin(grok, cursor, model)
+		if err != nil || info.Path != want {
+			t.Errorf("GrokBin(%q) = %q, %v; want %q", model, info.Path, err, want)
+		}
+	}
+	// Only Cursor Agent installed: it runs everything.
+	info, err := GrokBin(filepath.Join(dir, "missing"), cursor, "grok-4.7")
+	if err != nil || info.Path != cursor {
+		t.Errorf("cursor only: %q, %v", info.Path, err)
+	}
+}
+
+func TestModelToolCursorModels(t *testing.T) {
+	for _, m := range []string{"composer-2.5", "gpt-6.3-astra", "gemini-4-neon", "muse-spark-1.3", "grok-4.7"} {
+		if ModelTool(m) != Grok {
+			t.Errorf("ModelTool(%q) != grok", m)
+		}
+	}
+	if ModelTool("claude-opus-5-5") != Claude {
+		t.Error("claude ids stay with claude")
+	}
+}

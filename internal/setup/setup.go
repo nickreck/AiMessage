@@ -80,13 +80,16 @@ func Run(st *store.Store, opt Options) error {
 		line, _ := in.ReadString('\n')
 		cfg.ReposDir = strings.TrimSpace(line)
 	}
-	model := strings.TrimSpace(opt.Model)
+	model, tool := strings.TrimSpace(opt.Model), ""
 	if model == "" && !opt.Yes {
-		model = askModel(in, opt.Out, cfg, tools)
+		model, tool = askModel(in, opt.Out, cfg, tools)
 	}
 	if model != "" {
 		cfg.Model = model
-		if tool := agents.ModelTool(model); tool != "" {
+		if tool == "" {
+			tool = agents.ModelTool(model)
+		}
+		if tool != "" {
 			cfg.Tool = tool
 		}
 	}
@@ -116,7 +119,7 @@ func splitTools(s string) []string {
 
 // askModel lists the models the chosen agents offer and returns the pick: a
 // number from the list or a typed model id. Blank keeps the current default.
-func askModel(in *bufio.Reader, out io.Writer, cfg config.Config, tools []string) string {
+func askModel(in *bufio.Reader, out io.Writer, cfg config.Config, tools []string) (string, string) {
 	var list []agents.Model
 	for _, tool := range tools {
 		switch tool {
@@ -127,11 +130,7 @@ func askModel(in *bufio.Reader, out io.Writer, cfg config.Config, tools []string
 				}
 			}
 		case agents.Grok:
-			if info, err := agents.Find(tool, cfg.GrokPath); err == nil {
-				if m, _, err := agents.GrokModels(info.Path); err == nil {
-					list = append(list, m...)
-				}
-			}
+			list = append(list, agents.GrokModelList(cfg.GrokPath, cfg.CursorPath)...)
 		}
 	}
 	current := cfg.Model
@@ -144,7 +143,13 @@ func askModel(in *bufio.Reader, out io.Writer, cfg config.Config, tools []string
 	}
 	fmt.Fprint(out, "Number or model id (blank to keep): ")
 	line, _ := in.ReadString('\n')
-	return pickModel(strings.TrimSpace(line), list)
+	model := pickModel(strings.TrimSpace(line), list)
+	for _, m := range list {
+		if m.ID == model {
+			return model, m.Tool
+		}
+	}
+	return model, ""
 }
 
 // pickModel resolves a number from list, or returns the text as a model id.

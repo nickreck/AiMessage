@@ -462,11 +462,7 @@ func (s *Server) models(w http.ResponseWriter, r *http.Request) {
 			models = append(models, list...)
 		}
 	}
-	if info, err := agents.Find(agents.Grok, cfg.GrokPath); err == nil {
-		if list, _, err := agents.GrokModels(info.Path); err == nil {
-			models = append(models, list...)
-		}
-	}
+	models = append(models, agents.GrokModelList(cfg.GrokPath, cfg.CursorPath)...)
 	if models == nil {
 		models = []agents.Model{}
 	}

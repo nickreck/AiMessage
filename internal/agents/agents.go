@@ -29,6 +29,9 @@ type Model struct {
 	Name    string `json:"name"`
 	Tool    string `json:"tool"`
 	Default bool   `json:"default,omitempty"`
+	// Source is the CLI that lists the model: "grok" or "cursor" (Cursor Agent).
+	// Only Grok models carry it.
+	Source string `json:"source,omitempty"`
 }
 
 // Launch is the input to a command line shared by one-shot runs and the daemon.
@@ -54,7 +57,11 @@ type Info struct {
 
 // Candidates, in order, after an explicit path and the environment override.
 var claudeCandidates = []string{"claude", "claude-code"}
-var grokCandidates = []string{"grok", "grok-build"}
+var grokCandidates = []string{"grok", "grok-build", CursorBin}
+
+// CursorBin is the Cursor Agent CLI, the unified Grok CLI signed in with a Cursor
+// account. It takes the same arguments as grok but lists a different set of models.
+const CursorBin = "cursor-agent"
 
 // Find locates a tool binary and checks that it identifies as that product.
 // Order: configured path, AGENTCTL_CLAUDE_BIN / AGENTCTL_GROK_BIN, then candidates.
@@ -446,7 +453,8 @@ func ModelTool(model string) string {
 	switch {
 	case strings.Contains(m, "claude") || strings.HasPrefix(m, "opus") || strings.HasPrefix(m, "sonnet") || strings.HasPrefix(m, "haiku") || strings.HasPrefix(m, "fable"):
 		return Claude
-	case strings.Contains(m, "grok"):
+	case strings.Contains(m, "grok"), strings.HasPrefix(m, "composer"), strings.HasPrefix(m, "gpt-"),
+		strings.HasPrefix(m, "gemini"), strings.HasPrefix(m, "muse-"):
 		return Grok
 	}
 	return ""
@@ -522,4 +530,121 @@ func probe(ctx context.Context, bin string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, bin, args...)
 	cmd.WaitDelay = time.Second
 	return cmd.CombinedOutput()
+}
+
+// Backend names for Model.Source.
+const (
+	SourceGrok   = "grok"
+	SourceCursor = "cursor"
+)
+
+type modelsCached struct {
+	models []Model
+	at     time.Time
+}
+
+var (
+	modelsMu    sync.Mutex
+	modelsCache = map[string]modelsCached{}
+)
+
+// grokModelsCached is GrokModels kept for five minutes per binary, so launches
+// don't run `models` every time.
+func grokModelsCached(bin string) []Model {
+	modelsMu.Lock()
+	c, ok := modelsCache[bin]
+	modelsMu.Unlock()
+	if ok && time.Since(c.at) < 5*time.Minute {
+		return c.models
+	}
+	list, _, err := GrokModels(bin)
+	if err != nil {
+		list = nil
+	}
+	modelsMu.Lock()
+	modelsCache[bin] = modelsCached{models: list, at: time.Now()}
+	modelsMu.Unlock()
+	return list
+}
+
+// grokBackends is the Grok CLI and the Cursor Agent CLI that are installed, in
+// that order, without listing the same binary twice.
+func grokBackends(grokPath, cursorPath string) (grok, cursor *Info) {
+	if info, err := Find(Grok, grokPath); err == nil && baseOf(info.Path) != CursorBin {
+		grok = &info
+	}
+	cpath := cursorPath
+	if cpath == "" {
+		cpath = os.Getenv("AGENTCTL_CURSOR_BIN")
+	}
+	if cpath == "" {
+		cpath = CursorBin
+	}
+	if info, err := Find(Grok, cpath); err == nil && (grok == nil || !sameFile(grok.Path, info.Path)) {
+		cursor = &info
+	}
+	if grok == nil && cursor == nil {
+		// A grok binary renamed to cursor-agent, or nothing at all.
+		if info, err := Find(Grok, grokPath); err == nil {
+			grok = &info
+		}
+	}
+	return grok, cursor
+}
+
+func sameFile(a, b string) bool {
+	ra, err1 := filepath.EvalSymlinks(a)
+	rb, err2 := filepath.EvalSymlinks(b)
+	return err1 == nil && err2 == nil && ra == rb
+}
+
+// GrokModelList is the models of the Grok CLI and of Cursor Agent, each tagged
+// with the CLI that lists it. A model both list is attributed to grok.
+func GrokModelList(grokPath, cursorPath string) []Model {
+	grok, cursor := grokBackends(grokPath, cursorPath)
+	var out []Model
+	seen := map[string]bool{}
+	add := func(info *Info, source string) {
+		if info == nil {
+			return
+		}
+		for _, m := range grokModelsCached(info.Path) {
+			if seen[m.ID] || m.ID == "default" {
+				continue
+			}
+			seen[m.ID] = true
+			m.Source = source
+			out = append(out, m)
+		}
+	}
+	add(grok, SourceGrok)
+	add(cursor, SourceCursor)
+	return out
+}
+
+// GrokBin is the binary that should run model: Cursor Agent when only it lists
+// the model, otherwise the Grok CLI (or whichever of the two is installed).
+func GrokBin(grokPath, cursorPath, model string) (Info, error) {
+	grok, cursor := grokBackends(grokPath, cursorPath)
+	switch {
+	case grok == nil && cursor == nil:
+		return Find(Grok, grokPath)
+	case cursor == nil:
+		return *grok, nil
+	case grok == nil:
+		return *cursor, nil
+	}
+	if model != "" && !hasModel(grokModelsCached(grok.Path), model) && hasModel(grokModelsCached(cursor.Path), model) {
+		return *cursor, nil
+	}
+	return *grok, nil
+}
+
+func hasModel(list []Model, id string) bool {
+	for _, m := range list {
+		if m.ID == id {
+			return true
+		}
+	}
+	return false
 }

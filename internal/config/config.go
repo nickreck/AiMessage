@@ -45,15 +45,17 @@ type Config struct {
 	ActiveScheme       string              `json:"active_scheme"`
 	ClaudePath         string              `json:"claude_path"`
 	GrokPath           string              `json:"grok_path"`
-	ClaudeArgs         []string            `json:"claude_args"`
-	GrokArgs           []string            `json:"grok_args"`
-	ClaudeFallback     string              `json:"claude_fallback"`
-	GrokFallback       string              `json:"grok_fallback"`
-	AutoFallback       bool                `json:"auto_fallback"`
-	WorktreeCopy       []string            `json:"worktree_copy"`
-	PrSummary          bool                `json:"pr_summary"`
-	SwitchSummary      bool                `json:"switch_summary"`
-	TimesheetIdleMin   int                 `json:"timesheet_idle_min"`
+	// CursorPath is the Cursor Agent CLI, a second way to run Grok models.
+	CursorPath       string   `json:"cursor_path"`
+	ClaudeArgs       []string `json:"claude_args"`
+	GrokArgs         []string `json:"grok_args"`
+	ClaudeFallback   string   `json:"claude_fallback"`
+	GrokFallback     string   `json:"grok_fallback"`
+	AutoFallback     bool     `json:"auto_fallback"`
+	WorktreeCopy     []string `json:"worktree_copy"`
+	PrSummary        bool     `json:"pr_summary"`
+	SwitchSummary    bool     `json:"switch_summary"`
+	TimesheetIdleMin int      `json:"timesheet_idle_min"`
 	// TimesheetCategories maps a repo name to its timesheet category.
 	TimesheetCategories map[string]string `json:"timesheet_categories"`
 	IssueRepo           string            `json:"issue_repo"`
@@ -214,7 +216,7 @@ func SetKey(c *Config, key, value string) error {
 				parsed = value
 			}
 		}
-		if s, isString := parsed.(string); isString && (field == "repos_dir" || field == "claude_path" || field == "grok_path") {
+		if s, isString := parsed.(string); isString && (field == "repos_dir" || field == "claude_path" || field == "grok_path" || field == "cursor_path") {
 			parsed = expandHome(s)
 		}
 		m[field] = parsed
