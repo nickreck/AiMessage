@@ -494,6 +494,7 @@ final class AppModel: ObservableObject {
     @discardableResult
     func create(repo: String, model: String, tool: String, name: String, prompt: String,
                 background: Bool, compare: Bool, compareModels: [String: String]? = nil,
+                effort: String = "", compareEfforts: [String: String]? = nil,
                 confirmBudget: Bool = false) async -> CreateOutcome {
         let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if compare && trimmedPrompt.isEmpty {
@@ -506,6 +507,7 @@ final class AppModel: ObservableObject {
                 "repo": repo,
                 "model": compare ? (compareModels?[t] ?? Compare.model(model, for: t)) : model,
                 "tool": t,
+                "effort": compare ? (compareEfforts?[t] ?? "") : effort,
                 "name": compare ? Compare.name(name, tool: t) : name,
                 "prompt": trimmedPrompt,
                 "new_branch": true,

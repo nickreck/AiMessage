@@ -28,6 +28,22 @@ Without `-b`, the branch is `agent/<slug of the name or prompt>` and the worktre
 
 Before anything is created, a preflight runs. If the branch you asked for is already checked out in another worktree, the start is refused and the message names where. The daemon also checks the monthly budget: at 80 percent or more of any limit it answers with a warning, and the command line asks `Start anyway?`. See [Models and budget](models-and-budget.md).
 
+### The new-session wizard (Mac app)
+
+`n` (new), `N` (background) and `v` (compare) open a wizard that asks one question at a time, with a breadcrumb on top showing the steps and what you chose:
+
+1. **Repo**: pick a repo or "No repo". You can add a repo from this Mac or clone one from a URL here.
+2. **Model**: pick a model (Claude models first, then Grok; "Other..." takes a typed id), then **Effort** for that model: Default, low, medium, high, and for Claude also xhigh and max. In compare mode this is asked twice, **Claude** and then **Grok**, each limited to its own tool.
+3. **Run** (not in compare mode): "Open it now" opens the session's terminal; "Run in the background" works on a prompt without a terminal. `N` preselects the background row. Choosing "Open it now" drops any prompt typed earlier.
+4. **Prompt**: only asked when running in the background (and in compare mode). Required in both cases.
+5. **Name**: optional. Enter on this step starts the session.
+
+Lists use the keyboard: `j`/`k` or the arrows move, `gg`/`G` jump to the ends, Ctrl-d/Ctrl-u move half a page, `/` searches, Enter picks. Enter goes on, Esc goes back one question and closes the wizard from the first one. If the budget check warns, a "Budget" dialog asks before it starts.
+
+Change model (`c`) uses the same searchable model list.
+
+The effort is sent as `effort` on `POST /v1/sessions`. It is empty (the tool's default) or one of `low`, `medium`, `high`, `xhigh`, `max` for Claude (`--effort`), and `low`, `medium`, `high` for Grok (`--reasoning-effort`). Anything else is refused with a 400. The session stores it, so a resume keeps it. The command line has no effort flag yet.
+
 ### Compare
 
 `--compare` (or `v` in the app) starts two sessions with the same prompt, one on Claude and one on Grok, each with its own branch and worktree. Names get a ` (claude)` or ` (grok)` suffix. A model that belongs to the other tool is dropped for that side, so the tool's default model is used.
