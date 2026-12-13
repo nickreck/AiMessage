@@ -61,6 +61,7 @@ struct StatusRow: View {
 private struct GeneralValues: Equatable {
     var reposDir = ""
     var tool = "auto"
+    var model = ""
     var issueRepo = ""
     var idle = ""
 }
@@ -74,6 +75,7 @@ private struct GeneralPane: View {
     @State private var values = GeneralValues()
     @State private var initial = GeneralValues()
     @State private var editor = UserDefaults.standard.string(forKey: Editors.defaultsKey) ?? "auto"
+    @State private var models: [JSON] = []
     @State private var error = ""
     @State private var saved = false
     @AppStorage("closeWindowQuits") private var closeQuits = true
@@ -97,11 +99,22 @@ private struct GeneralPane: View {
                 Section {
                     PathField(label: "Repositories folder", text: $values.reposDir, kind: .folder,
                               panelMessage: "Choose the folder agentctl keeps repositories in")
+                    Picker("Default model", selection: $values.model) {
+                        Text("Agent's own default").tag("")
+                        if !values.model.isEmpty && !models.contains(where: { $0.str("id") == values.model }) {
+                            Text(values.model).tag(values.model)
+                        }
+                        ForEach(Array(ModelChoice.ordered(models).enumerated()), id: \.offset) { _, m in
+                            Text("\(ModelChoice.toolName(m.str("tool"))) · \(ModelChoice.label(m))").tag(m.str("id"))
+                        }
+                    }
                     Picker("Default agent", selection: $values.tool) {
                         Text("Auto").tag("auto")
                         Text("Claude").tag("claude")
                         Text("Grok").tag("grok")
                     }
+                    Text("New sessions use the default model. The default agent only applies when that model doesn't belong to one (or none is set).")
+                        .font(.caption).foregroundStyle(.secondary)
                     Picker("Editor", selection: $editor) {
                         Text("Automatic").tag("auto")
                         ForEach(Editors.gui, id: \.kind) { e in
@@ -147,7 +160,8 @@ private struct GeneralPane: View {
                 .padding([.horizontal, .bottom])
         }
         .onAppear(perform: load)
-        .onChange(of: ["repos_dir", "tool", "issue_repo", "timesheet_idle_min"].map { model.settings.str($0) }) { _, _ in if !dirty { load() } }
+        .task { models = (try? await model.getJSON("/v1/models").list("models")) ?? [] }
+        .onChange(of: ["repos_dir", "tool", "model", "issue_repo", "timesheet_idle_min"].map { model.settings.str($0) }) { _, _ in if !dirty { load() } }
     }
 
     private func flag(_ key: String, default def: Bool) -> Binding<Bool> {
@@ -161,6 +175,7 @@ private struct GeneralPane: View {
         let t = model.settings.str("tool")
         let v = GeneralValues(
             reposDir: model.settings.str("repos_dir"), tool: t.isEmpty ? "auto" : t,
+            model: model.settings.str("model"),
             issueRepo: model.settings.str("issue_repo"), idle: model.settings.str("timesheet_idle_min"))
         values = v
         initial = v
@@ -171,7 +186,7 @@ private struct GeneralPane: View {
         guard valid, let minutes = Int(values.idle.trimmingCharacters(in: .whitespaces)) else { return }
         let snapshot = values
         error = await saveSettings(model, [
-            ("repos_dir", snapshot.reposDir), ("tool", snapshot.tool), ("timesheet_idle_min", minutes),
+            ("repos_dir", snapshot.reposDir), ("tool", snapshot.tool), ("model", snapshot.model), ("timesheet_idle_min", minutes),
             ("issue_repo", snapshot.issueRepo.trimmingCharacters(in: .whitespaces)),
         ])
         if error.isEmpty { initial = snapshot }

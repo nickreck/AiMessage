@@ -1,4 +1,4 @@
-// Package setup walks through signing in and wiring memory.
+// Package setup walks through signing in, choosing a default model and wiring memory.
 package setup
 
 import (
@@ -7,9 +7,11 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strconv"
 	"strings"
 
 	"github.com/nickreck/agentctl/internal/agents"
+	"github.com/nickreck/agentctl/internal/config"
 	"github.com/nickreck/agentctl/internal/store"
 )
 
@@ -19,8 +21,10 @@ type Options struct {
 	DryRun   bool
 	Tools    []string
 	NoMemory bool
-	In       io.Reader
-	Out      io.Writer
+	// Model is the default model to save; empty asks (unless Yes) or keeps the current one.
+	Model string
+	In    io.Reader
+	Out   io.Writer
 }
 
 // Run asks which agents to enable, offers login, and wires memory hooks.
@@ -35,10 +39,11 @@ func Run(st *store.Store, opt Options) error {
 	if err != nil {
 		return err
 	}
+	in := bufio.NewReader(opt.In)
 	tools := opt.Tools
 	if len(tools) == 0 && !opt.Yes {
 		fmt.Fprint(opt.Out, "Which agents? claude, grok, or both: ")
-		line, _ := bufio.NewReader(opt.In).ReadString('\n')
+		line, _ := in.ReadString('\n')
 		tools = splitTools(line)
 	}
 	if len(tools) == 0 {
@@ -59,7 +64,7 @@ func Run(st *store.Store, opt Options) error {
 			ok, _ := agents.Authenticated(tool, info.Path)
 			if !ok {
 				fmt.Fprintf(opt.Out, "Sign in to %s? [y/N] ", tool)
-				if opt.Yes || answerYes(opt.In) {
+				if opt.Yes || answerYes(in) {
 					login := exec.Command(info.Path, "login")
 					if tool == agents.Claude {
 						login = exec.Command(info.Path, "auth", "login")
@@ -72,8 +77,18 @@ func Run(st *store.Store, opt Options) error {
 	}
 	if cfg.ReposDir == "" && !opt.Yes {
 		fmt.Fprint(opt.Out, "Folder of git repositories (blank to skip): ")
-		line, _ := bufio.NewReader(opt.In).ReadString('\n')
+		line, _ := in.ReadString('\n')
 		cfg.ReposDir = strings.TrimSpace(line)
+	}
+	model := strings.TrimSpace(opt.Model)
+	if model == "" && !opt.Yes {
+		model = askModel(in, opt.Out, cfg, tools)
+	}
+	if model != "" {
+		cfg.Model = model
+		if tool := agents.ModelTool(model); tool != "" {
+			cfg.Tool = tool
+		}
 	}
 	cfg.SetupComplete = true
 	cfg.MemoryEnabled = !opt.NoMemory
@@ -99,8 +114,52 @@ func splitTools(s string) []string {
 	return out
 }
 
-func answerYes(r io.Reader) bool {
-	line, _ := bufio.NewReader(r).ReadString('\n')
+// askModel lists the models the chosen agents offer and returns the pick: a
+// number from the list or a typed model id. Blank keeps the current default.
+func askModel(in *bufio.Reader, out io.Writer, cfg config.Config, tools []string) string {
+	var list []agents.Model
+	for _, tool := range tools {
+		switch tool {
+		case agents.Claude:
+			if info, err := agents.Find(tool, cfg.ClaudePath); err == nil {
+				if m, err := agents.ClaudeModels(info.Path); err == nil {
+					list = append(list, m...)
+				}
+			}
+		case agents.Grok:
+			if info, err := agents.Find(tool, cfg.GrokPath); err == nil {
+				if m, _, err := agents.GrokModels(info.Path); err == nil {
+					list = append(list, m...)
+				}
+			}
+		}
+	}
+	current := cfg.Model
+	if current == "" {
+		current = "the agent's own default"
+	}
+	fmt.Fprintf(out, "Default model for new sessions (now %s):\n", current)
+	for i, m := range list {
+		fmt.Fprintf(out, "  %2d. %s (%s)\n", i+1, m.ID, m.Tool)
+	}
+	fmt.Fprint(out, "Number or model id (blank to keep): ")
+	line, _ := in.ReadString('\n')
+	return pickModel(strings.TrimSpace(line), list)
+}
+
+// pickModel resolves a number from list, or returns the text as a model id.
+func pickModel(text string, list []agents.Model) string {
+	if n, err := strconv.Atoi(text); err == nil {
+		if n >= 1 && n <= len(list) {
+			return list[n-1].ID
+		}
+		return ""
+	}
+	return text
+}
+
+func answerYes(in *bufio.Reader) bool {
+	line, _ := in.ReadString('\n')
 	line = strings.TrimSpace(strings.ToLower(line))
 	return line == "y" || line == "yes"
 }

@@ -466,6 +466,11 @@ func setupCmd(args []string) int {
 			opt.DryRun = true
 		case "--no-memory":
 			opt.NoMemory = true
+		case "--model":
+			i++
+			if i < len(args) {
+				opt.Model = args[i]
+			}
 		case "--tools":
 			i++
 			if i < len(args) {
@@ -580,7 +585,7 @@ const helpText = `agentctl runs Claude Code and Grok sessions from one Mac app.
                                    (-t tool  -m model  -r repo  -c continue latest  -n new conversation)
   agentctl shell                   keep asking, with conversation continuity per repo
                                    (/repo /model /models /tool /new /resume /open /status /doctor /exit)
-  agentctl setup                   sign in and wire memory (-y --tools --no-memory --dry-run)
+  agentctl setup                   sign in, pick a default model, wire memory (-y --tools --model --no-memory --dry-run)
 
 Sessions
   agentctl new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
