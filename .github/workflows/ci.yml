@@ -12,15 +12,74 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  GO_VERSION: "1.26"
+
 jobs:
-  go:
-    runs-on: macos-latest
+  version:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Version files agree
+        run: scripts/check-versions.sh --cask
+
+  vuln:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
         with:
-          go-version: "1.26"
+          go-version: ${{ env.GO_VERSION }}
           check-latest: true
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+
+  # On a push to master, works out the version the release will have (without
+  # committing anything) so the build job can stamp it into the bundle.
+  plan:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    outputs:
+      action: ${{ steps.decide.outputs.action }}
+      version: ${{ steps.decide.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Dry-run the release decision
+        id: decide
+        env:
+          TRIGGER_SHA: ${{ github.sha }}
+          DRY_RUN: "1"
+        run: scripts/release-decide.sh
+
+  # The one build. Validates the code, builds the app bundle once and tests it.
+  #   push to master: the bundle is the release (version from `plan`); release.yml reuses it
+  #   pull request:   the bundle is an installable preview, "Agentctl Preview"
+  mac:
+    needs: plan
+    # `plan` only runs on pushes; a skipped plan must not skip the build.
+    if: ${{ !cancelled() && (needs.plan.result == 'success' || needs.plan.result == 'skipped') }}
+    runs-on: macos-26
+    outputs:
+      version: ${{ steps.params.outputs.version }}
+      preview_artifact: ${{ steps.params.outputs.preview_artifact }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+      - uses: actions/cache@v4
+        with:
+          path: apps/mac/.build
+          key: swiftpm-${{ runner.os }}-${{ hashFiles('apps/mac/Package.resolved') }}-${{ hashFiles('apps/mac/Package.swift') }}
+          restore-keys: swiftpm-${{ runner.os }}-
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/agentctl
+          key: onnxruntime-${{ hashFiles('scripts/fetch-onnxruntime.sh') }}
+
       - name: Format
         run: test -z "$(gofmt -l .)"
       - name: Vet
@@ -33,61 +92,142 @@ jobs:
         run: |
           go run ./cmd/agentctl api-schema > "$RUNNER_TEMP/openapi.json"
           diff -u api/openapi.json "$RUNNER_TEMP/openapi.json"
-
-  vuln:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.26"
-          check-latest: true
-      - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
-
-  mac:
-    runs-on: macos-26
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v6
-        with:
-          go-version: "1.26"
-          check-latest: true
-      - name: Build app
-        run: swift build --package-path apps/mac
-      # Includes the API contract drift test against api/openapi.json.
+      # Builds the app in debug and includes the API contract drift test against api/openapi.json.
       - name: Swift tests
         run: swift test --package-path apps/mac
-      - name: Bundle smoke test
-        run: |
-          scripts/build-mac-app.sh
-          test -x dist/Agentctl.app/Contents/MacOS/Agentctl
-          test -x dist/Agentctl.app/Contents/MacOS/agentctl-cli
-          codesign --verify --deep dist/Agentctl.app
-          dist/Agentctl.app/Contents/MacOS/agentctl-cli version
 
-  version:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Version files agree
+      - name: Build parameters
+        id: params
+        env:
+          EVENT: ${{ github.event_name }}
+          PR: ${{ github.event.pull_request.number }}
+          PLAN_ACTION: ${{ needs.plan.outputs.action }}
+          PLAN_VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          v=$(sed -nE 's/^var Version = "([^"]+)".*/\1/p' internal/version/version.go)
-          m=$(sed -nE 's/^var version = "([^"]+)".*/\1/p' cmd/agentctl/main.go)
-          c=$(sed -nE 's/^ *version "([^"]+)".*/\1/p' Casks/agentctl.rb | head -1)
-          p=$(sed -nE 's|.*<key>CFBundleShortVersionString</key><string>([^<]+)</string>.*|\1|p' scripts/build-mac-app.sh)
-          b=$(sed -nE 's|.*<key>CFBundleVersion</key><string>([^<]+)</string>.*|\1|p' scripts/build-mac-app.sh)
-          echo "version.go=$v main.go=$m plist=$p bundle=$b cask=$c"
-          test -n "$v"
-          if [ "$v" != "$m" ] || [ "$v" != "$p" ] || [ "$v" != "$b" ]; then
-            echo "::error::version.go, main.go and the plist (short and bundle version) must agree"
-            exit 1
+          base=$(scripts/check-versions.sh)
+          if [ "$EVENT" = pull_request ]; then
+            # CFBundleShortVersionString stays x.y.z; the pr suffix lives in the CLI version and the build number.
+            version="$base-pr$PR.$GITHUB_RUN_NUMBER"
+            {
+              echo "AGENTCTL_PREVIEW=1"
+              echo "BUILD_NUMBER=$GITHUB_RUN_NUMBER"
+            } >> "$GITHUB_ENV"
+            echo "preview_artifact=Agentctl-Preview-pr$PR" >> "$GITHUB_OUTPUT"
+            echo "app=dist/Agentctl Preview.app" >> "$GITHUB_OUTPUT"
+            echo "zip=Agentctl-Preview-$version.zip" >> "$GITHUB_OUTPUT"
+          else
+            version=$base
+            if [ "$PLAN_ACTION" = release ]; then
+              version=$PLAN_VERSION
+              echo "release=true" >> "$GITHUB_OUTPUT"
+            fi
+            echo "app=dist/Agentctl.app" >> "$GITHUB_OUTPUT"
+            echo "zip=Agentctl-$version.zip" >> "$GITHUB_OUTPUT"
           fi
-          # The release workflow writes the cask after publishing, so it may trail but never lead.
-          highest=$(printf '%s\n%s\n' "$c" "$v" | sort -V | tail -1)
-          if [ "$highest" != "$v" ]; then
-            echo "::error::Casks/agentctl.rb version $c is ahead of $v"
-            exit 1
+          echo "Building $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "AGENTCTL_REQUIRE_ONNX=1" >> "$GITHUB_ENV"
+
+      - name: Build app bundle
+        run: scripts/build-mac-app.sh
+
+      - name: Verify bundle
+        env:
+          APP: ${{ steps.params.outputs.app }}
+        run: |
+          test -x "$APP/Contents/MacOS/Agentctl"
+          test -x "$APP/Contents/MacOS/agentctl-cli"
+          test -f "$APP/Contents/Frameworks/libonnxruntime.dylib"
+          codesign --verify --deep --strict "$APP"
+          test "$("$APP/Contents/MacOS/agentctl-cli" version)" = "agentctl $VERSION"
+
+      - name: Smoke test
+        env:
+          APP: ${{ steps.params.outputs.app }}
+          EXPECT_VERSION: ${{ steps.params.outputs.version }}
+        run: scripts/smoke-test.sh "$APP"
+
+      - name: Package
+        if: github.event_name == 'pull_request' || steps.params.outputs.release == 'true'
+        env:
+          APP: ${{ steps.params.outputs.app }}
+          ZIP: ${{ steps.params.outputs.zip }}
+        run: |
+          mkdir -p out
+          ditto -c -k --sequesterRsrc --keepParent "$APP" "out/$ZIP"
+          # The cask and the preview installer both unzip it, so verify that copy.
+          rm -rf "$RUNNER_TEMP/unzip" && mkdir -p "$RUNNER_TEMP/unzip"
+          ditto -x -k "out/$ZIP" "$RUNNER_TEMP/unzip"
+          codesign --verify --deep --strict "$RUNNER_TEMP/unzip/$(basename "$APP")"
+          (cd out && shasum -a 256 "$ZIP" > "$ZIP.sha256")
+          # The commit and version the bundle was built from; release.yml checks them.
+          printf '%s\n' "$GITHUB_SHA" > out/commit.txt
+          printf '%s\n' "$VERSION" > out/version.txt
+          cat "out/$ZIP.sha256"
+
+      - name: Upload release bundle
+        if: github.event_name == 'push' && steps.params.outputs.release == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-bundle
+          path: out/*
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Upload preview
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.params.outputs.preview_artifact }}
+          path: out/*
+          retention-days: 14
+          if-no-files-found: error
+
+  # One sticky comment per PR with the install command. Fork PRs get a read-only
+  # token, so they skip it; the artifact is still on the run page.
+  preview-comment:
+    needs: mac
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Post or update the comment
+        # A read-only token (for example on Dependabot PRs) must not fail the PR.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          VERSION: ${{ needs.mac.outputs.version }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          marker='<!-- agentctl-preview -->'
+          cat > body.md <<BODY
+          $marker
+          ### Preview build ready
+
+          | | |
+          | --- | --- |
+          | Version | \`$VERSION\` |
+          | Commit | \`${SHA:0:7}\` |
+          | Run | [$GITHUB_RUN_NUMBER]($RUN_URL) |
+
+          Install it on a Mac with \`gh\` signed in to this repository:
+
+          \`\`\`
+          scripts/install-preview.sh $PR
+          \`\`\`
+
+          It installs **Agentctl Preview.app** next to the real app, with its own data in \`~/.agentctl-preview\`. Remove it with \`scripts/install-preview.sh --uninstall\`.
+          BODY
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq ".[] | select(.body | contains(\"$marker\")) | .id" | head -1)
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F body=@body.md >/dev/null
+          else
+            gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F body=@body.md >/dev/null
           fi
