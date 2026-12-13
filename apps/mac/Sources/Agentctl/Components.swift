@@ -149,3 +149,73 @@ struct StatusDot: View {
             .accessibilityLabel(StatusGlyph.words(status))
     }
 }
+
+/// A labeled path text field with a Finder picker and a reveal-in-Finder button.
+struct PathField: View {
+    enum Kind { case folder, file }
+
+    let label: String
+    @Binding var text: String
+    var prompt: String? = nil
+    let kind: Kind
+    let panelMessage: String
+
+    private var expanded: String { (text.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath }
+    private var exists: Bool { !expanded.isEmpty && FileManager.default.fileExists(atPath: expanded) }
+
+    var body: some View {
+        LabeledContent(label) {
+            HStack {
+                TextField("", text: $text, prompt: prompt.map { Text($0) })
+                    .labelsHidden()
+                Button { choose() } label: { Label("Choose…", systemImage: "folder") }
+                    .buttonStyle(.bordered)
+                    .help(kind == .folder ? "Choose a folder in Finder" : "Choose a file in Finder")
+                if exists {
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: expanded)])
+                    } label: { Image(systemName: "folder") }
+                        .buttonStyle(.borderless)
+                        .help("Show in Finder")
+                }
+            }
+        }
+    }
+
+    private func startDirectory() -> URL {
+        var url = URL(fileURLWithPath: expanded)
+        var isDir: ObjCBool = false
+        if exists, FileManager.default.fileExists(atPath: expanded, isDirectory: &isDir) {
+            if kind == .file || !isDir.boolValue { url = url.deletingLastPathComponent() }
+            if FileManager.default.fileExists(atPath: url.path) { return url }
+        }
+        return FileManager.default.homeDirectoryForCurrentUser
+    }
+
+    private func choose() {
+        let panel = NSOpenPanel()
+        switch kind {
+        case .folder:
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.canCreateDirectories = true
+        case .file:
+            panel.canChooseFiles = true
+            panel.canChooseDirectories = false
+            panel.treatsFilePackagesAsDirectories = false
+            panel.showsHiddenFiles = true
+        }
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = panelMessage
+        panel.directoryURL = startDirectory()
+        let done: (NSApplication.ModalResponse) -> Void = { r in
+            if r == .OK, let url = panel.url { text = url.path }
+        }
+        if let window = NSApp.keyWindow {
+            panel.beginSheetModal(for: window, completionHandler: done)
+        } else {
+            done(panel.runModal())
+        }
+    }
+}

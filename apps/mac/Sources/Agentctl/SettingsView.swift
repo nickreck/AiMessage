@@ -95,10 +95,8 @@ private struct GeneralPane: View {
         VStack(spacing: 0) {
             Form {
                 Section {
-                    HStack {
-                        TextField("Repositories folder", text: $values.reposDir)
-                        Button("Choose…") { chooseFolder() }
-                    }
+                    PathField(label: "Repositories folder", text: $values.reposDir, kind: .folder,
+                              panelMessage: "Choose the folder agentctl keeps repositories in")
                     Picker("Default agent", selection: $values.tool) {
                         Text("Auto").tag("auto")
                         Text("Claude").tag("claude")
@@ -157,15 +155,6 @@ private struct GeneralPane: View {
             get: { model.settings[key] == nil ? def : model.settings.bool(key) },
             set: { v in Task { error = await saveSettings(model, [(key, v)]) } }
         )
-    }
-
-    private func chooseFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Choose"
-        if panel.runModal() == .OK, let url = panel.url { values.reposDir = url.path }
     }
 
     private func load() {
@@ -324,7 +313,8 @@ private struct ToolsPane: View {
     @ViewBuilder
     private func toolSection(_ title: String, id: String, path: Binding<String>, args: Binding<String>) -> some View {
         Section {
-            TextField("Path", text: path, prompt: Text("found automatically"))
+            PathField(label: "Path", text: path, prompt: "found automatically", kind: .file,
+                      panelMessage: "Choose the \(title) executable")
             TextField("Extra arguments (comma separated)", text: args)
             HStack {
                 Button("Check") { Task { await check(id) } }.disabled(checking.contains(id))
