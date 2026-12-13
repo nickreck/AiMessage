@@ -195,6 +195,8 @@ struct SessionControls: View {
             }
             .disabled(!canSplit)
         }
+        .padding(.horizontal, 4)
+        .modifier(ToolbarBubble())
         .padding(.horizontal, 6)
         .frame(maxHeight: .infinity)
     }
@@ -205,6 +207,19 @@ struct SessionControls: View {
         }
         .buttonStyle(TitlebarIconStyle())
         .help(tip)
+    }
+}
+
+/// The rounded "bubble" the system draws around grouped toolbar items.
+private struct ToolbarBubble: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26.0, *) {
+            content.glassEffect(.regular, in: Capsule())
+        } else {
+            content
+                .background(.regularMaterial, in: Capsule())
+                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12)))
+        }
     }
 }
 
