@@ -13,11 +13,10 @@ struct TitleBudgetBar: View {
         let resets = resetsText(to: model.budget.str("to"))
         Button { model.present(.analytics) } label: {
             ViewThatFits(in: .horizontal) {
-                content(lines, resets: resets, showResets: true)
-                content(lines, resets: resets, showResets: false)
-                title
+                content(lines, resets: resets, showResets: true).fixedSize()
+                content(lines, resets: resets, showResets: false).fixedSize()
+                title.fixedSize()
             }
-            .fixedSize()
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
             .contentShape(Rectangle())
@@ -27,10 +26,10 @@ struct TitleBudgetBar: View {
     }
 
     private var title: some View {
-        HStack(spacing: 6) {
-            Text("agentctl").font(.title3.weight(.semibold))
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("agentctl").font(.system(size: 20, weight: .bold))
             if !model.version.isEmpty {
-                Text(model.version).font(.body.monospacedDigit()).foregroundStyle(.secondary)
+                Text(model.version).font(.system(size: 13).monospacedDigit()).foregroundStyle(.secondary)
             }
         }
     }
@@ -40,10 +39,9 @@ struct TitleBudgetBar: View {
         if lines.isEmpty {
             title
         } else {
-            HStack(spacing: 12) {
+            VStack(spacing: 2) {
                 title
-                Divider().frame(height: 16)
-                VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 14) {
                     ForEach(lines.indices, id: \.self) { i in line(lines[i], resets: resets, showResets: showResets) }
                 }
             }
@@ -53,11 +51,11 @@ struct TitleBudgetBar: View {
     private func line(_ l: BudgetLine, resets: String, showResets: Bool) -> some View {
         let tokenMode = model.budget.str("mode") == "tokens"
         let windows = l.windows
-        return HStack(spacing: 8) {
-            Text(l.name).font(.body.weight(.medium))
+        return HStack(spacing: 6) {
+            Text(l.name).font(.system(size: 12, weight: .medium))
             if windows.isEmpty {
                 Text("\(l.spendDisplay) · \(Fmt.tokens(l.tokens)) tok")
-                    .font(.body.monospacedDigit()).foregroundStyle(.secondary)
+                    .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
             }
             ForEach(windows.indices, id: \.self) { i in
                 window(windows[i], tokenMode: tokenMode, showResets: showResets, monthly: windows.count == 1, resets: resets)
@@ -72,17 +70,17 @@ struct TitleBudgetBar: View {
         let used = tokenMode ? "\(Fmt.tokens(w.tokens))" : (w.spendLabel == "unavailable" ? "spend unavailable" : w.spendLabel)
         let cap = tokenMode ? w.tokenBudget.map { Fmt.tokens($0) } : w.spendBudget.map { Fmt.dollars($0) }
         return HStack(spacing: 6) {
-            if !monthly { Text(w.label).font(.body).foregroundStyle(.secondary) }
+            if !monthly { Text(w.label).font(.system(size: 12)).foregroundStyle(.secondary) }
             if let ratio = w.ratio(tokenMode: tokenMode), let cap {
                 ProgressView(value: min(max(ratio, 0), 1))
-                    .progressViewStyle(.linear).tint(tint).frame(width: 80)
-                Text("\(used) of \(cap)").font(.body.monospacedDigit()).foregroundStyle(tint)
+                    .progressViewStyle(.linear).tint(tint).frame(width: 64)
+                Text("\(used) of \(cap)").font(.system(size: 12).monospacedDigit()).foregroundStyle(tint)
             } else {
                 Text(cap == nil ? "\(used) · no limit" : used)
-                    .font(.body.monospacedDigit()).foregroundStyle(.secondary)
+                    .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
             }
             if showResets, monthly ? !resets.isEmpty : !w.resetsAt.isEmpty {
-                Text(monthly ? resets : windowReset(w)).font(.body).foregroundStyle(.tertiary)
+                Text(monthly ? resets : windowReset(w)).font(.system(size: 12)).foregroundStyle(.tertiary)
             }
         }
     }
@@ -172,10 +170,13 @@ private struct PinnedTitle: View {
 private final class PinnedTitleHost: NSHostingView<PinnedTitle> {
     /// Space reserved on each side for the sidebar button / traffic lights and toolbar buttons.
     static let sideReserve: CGFloat = 330
+    static let minTitleWidth: CGFloat = 130
     override func layout() {
         super.layout()
         guard let bar = superview else { return }
-        let fits = fittingSize.width + 2 * Self.sideReserve <= bar.bounds.width
+        // The host is width-capped to the space between the sides, so ViewThatFits drops
+        // the budget lines first; only hide when even the bare name and version won't fit.
+        let fits = bar.bounds.width - 2 * Self.sideReserve >= Self.minTitleWidth
         if isHidden == fits { isHidden = !fits }
     }
 }
@@ -197,6 +198,7 @@ enum PinnedTitleBar {
         NSLayoutConstraint.activate([
             host.centerXAnchor.constraint(equalTo: bar.centerXAnchor),
             host.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
+            host.widthAnchor.constraint(lessThanOrEqualTo: bar.widthAnchor, constant: -2 * PinnedTitleHost.sideReserve),
         ])
     }
 }
