@@ -40,8 +40,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `repos` | list of `{name, path}` | empty | Repos you added. Use `repo add`, `repo clone` and `repo rm` |
 | `active_repo` | text | empty | Current repo for one shots, `new` and to-dos. Use `repo use` |
 | `tools` | list of `claude`, `grok` | empty | Enabled agents. Use `tools add` and `tools remove`, or setup |
-| `tool` | `auto`, `claude`, `grok` | `auto` | Default agent. `auto` follows the model's name, else Claude |
-| `model` | text | `opusplan` | Default model: Opus plans, Sonnet executes. Empty means the agent's own default |
+| `model` | text | `opusplan` | Default model for new sessions; the agent that lists it runs them. Empty means the first enabled agent's own default |
 | `monthly_budget` | map tool to dollars | empty | Monthly spend limit. Keys `claude`, `grok`, `all` |
 | `monthly_token_budget` | map tool to tokens | empty | Monthly token limit. Keys `claude`, `grok`, `all` |
 | `window_budget` | map window to dollars | empty | Claude's spend limits. Keys `claude_5h` (rolling 5 hours), `claude_week` (rolling 7 days) |

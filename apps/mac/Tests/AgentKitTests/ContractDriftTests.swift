@@ -108,7 +108,7 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/settings", ["keymap", "schemes", "active_scheme", "notify", "memory_enabled", "monthly_budget",
                                  "monthly_token_budget", "claude_path", "grok_path", "claude_args", "grok_args",
                                  "claude_fallback", "grok_fallback", "worktree_copy", "issue_repo", "tools",
-                                 "active_repo", "repos_dir", "model", "tool", "timesheet_idle_min"]),
+                                 "active_repo", "repos_dir", "model", "timesheet_idle_min"]),
         ("POST", "/v1/settings", ["keymap", "monthly_budget"]),
         ("GET", "/v1/budget", ["tools[].tool", "tools[].spend", "tools[].level", "tools[].spend_budget",
                                "tools[].token_budget", "tools[].total_tokens", "total.spend", "total.total_tokens",

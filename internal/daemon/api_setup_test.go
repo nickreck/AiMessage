@@ -59,6 +59,10 @@ func TestSetupWizardAPI(t *testing.T) {
 	if !cfg.SetupComplete || cfg.ReposDir != "/tmp/repos" || len(cfg.Tools) != 1 || !cfg.MemoryEnabled {
 		t.Fatalf("finish saved %+v", cfg)
 	}
+	h.want(200, "POST", "/v1/setup/finish", SetupFinish{Tools: []string{"claude"}, Model: "sonnet"}, &cfg)
+	if cfg.Model != "sonnet" {
+		t.Fatalf("finish model: %q", cfg.Model)
+	}
 	h.want(200, "GET", "/v1/setup", nil, &st)
 	if !st.Complete || !st.MemoryWired {
 		t.Fatalf("status after finish: %+v", st)

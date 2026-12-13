@@ -69,7 +69,6 @@ type MemorySearchRequest struct {
 // DefaultModelRequest is POST /v1/models/default.
 type DefaultModelRequest struct {
 	Model string `json:"model"`
-	Tool  string `json:"tool,omitempty"`
 }
 
 // ActiveRepoRequest is POST /v1/repos/active; an empty name clears it.

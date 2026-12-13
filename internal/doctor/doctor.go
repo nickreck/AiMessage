@@ -30,18 +30,33 @@ func Report(cfg config.Config, mem *memory.Service) string {
 	line(err == nil, "git", errString(err))
 	_, err = exec.LookPath("gh")
 	line(err == nil, "gh", errString(err))
-	for _, tool := range []string{agents.Claude, agents.Grok} {
-		path := cfg.ClaudePath
-		if tool == agents.Grok {
-			path = cfg.GrokPath
+	type cli struct {
+		name, tool string
+		info       agents.Info
+		err        error
+	}
+	var clis []cli
+	ci, cerr := agents.FindAny(agents.Claude, cfg.ClaudePath, "", "")
+	clis = append(clis, cli{agents.Claude, agents.Claude, ci, cerr})
+	grok, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
+	switch {
+	case grok == nil && cursor == nil:
+		clis = append(clis, cli{agents.Grok, agents.Grok, agents.Info{}, fmt.Errorf("neither grok nor cursor-agent found (%s)", agents.InstallCommand(agents.Grok))})
+	default:
+		if grok != nil {
+			clis = append(clis, cli{agents.Grok, agents.Grok, *grok, nil})
 		}
-		info, ferr := agents.Find(tool, path)
-		if ferr != nil {
-			line(false, tool, ferr.Error())
+		if cursor != nil {
+			clis = append(clis, cli{agents.CursorBin, agents.Grok, *cursor, nil})
+		}
+	}
+	for _, c := range clis {
+		if c.err != nil {
+			line(false, c.name, c.err.Error())
 			continue
 		}
-		ok, aerr := agents.Authenticated(tool, info.Path)
-		detail := info.Path
+		ok, aerr := agents.Authenticated(c.tool, c.info.Path)
+		detail := c.info.Path
 		if aerr != nil {
 			detail = aerr.Error()
 		} else if !ok {
@@ -49,7 +64,7 @@ func Report(cfg config.Config, mem *memory.Service) string {
 		} else {
 			detail += " (signed in)"
 		}
-		line(ferr == nil && ok, tool, detail)
+		line(ok, c.name, detail)
 	}
 	if mem != nil {
 		st, err := mem.Status()

@@ -122,9 +122,9 @@ func runShot(args []string, conv *conversation) int {
 	}
 	tool := o.tool
 	if tool == "" || tool == "auto" {
-		tool = agents.Auto(cfg.Tool, model)
+		tool = agents.Pick(cfg.AgentPaths(), model, cfg.DefaultTool())
 	}
-	if o.model == "" && agents.ModelTool(model) != "" && agents.ModelTool(model) != tool {
+	if owner := agents.OwnerOf(cfg.AgentPaths(), model); o.model == "" && owner != "" && owner != tool {
 		model = ""
 	}
 	code, _ := runAgent(cfg, tool, model, dir, o.prompt, conv, o.cont)
@@ -156,6 +156,9 @@ func runAgent(cfg config.Config, tool, model, dir, prompt string, conv *conversa
 		configured = cfg.GrokPath
 	}
 	info, err := agents.FindCached(tool, configured)
+	if tool == agents.Grok {
+		info, err = agents.GrokBin(cfg.GrokPath, cfg.CursorPath, model)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1, true

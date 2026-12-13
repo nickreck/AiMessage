@@ -54,7 +54,6 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	if req.SetDefault {
 		cfg, _ = s.store.LoadConfig()
 		cfg.Model = row.Model
-		cfg.Tool = row.Tool
 		_ = s.store.SaveConfig(cfg)
 	}
 	writeJSON(w, http.StatusOK, row)
@@ -318,11 +317,7 @@ func (s *Server) bin(tool string) string {
 	if err != nil {
 		return ""
 	}
-	path := cfg.ClaudePath
-	if tool == agents.Grok {
-		path = cfg.GrokPath
-	}
-	info, err := agents.FindCached(tool, path)
+	info, err := agents.FindAny(tool, cfg.ClaudePath, cfg.GrokPath, cfg.CursorPath)
 	if err != nil {
 		return ""
 	}
@@ -454,23 +449,24 @@ func (s *Server) branches(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"branches": list, "default": gitx.DefaultBranch(path)})
 }
 
-func (s *Server) models(w http.ResponseWriter, r *http.Request) {
-	cfg, _ := s.store.LoadConfig()
+// allModels is the models of every installed agent CLI.
+func (s *Server) allModels(cfg config.Config) []agents.Model {
 	var models []agents.Model
 	if info, err := agents.Find(agents.Claude, cfg.ClaudePath); err == nil {
 		if list, err := agents.ClaudeModels(info.Path); err == nil {
 			models = append(models, list...)
 		}
 	}
-	if info, err := agents.Find(agents.Grok, cfg.GrokPath); err == nil {
-		if list, _, err := agents.GrokModels(info.Path); err == nil {
-			models = append(models, list...)
-		}
-	}
+	models = append(models, agents.GrokModelList(cfg.GrokPath, cfg.CursorPath)...)
 	if models == nil {
 		models = []agents.Model{}
 	}
-	writeJSON(w, http.StatusOK, ModelList{Models: models})
+	return models
+}
+
+func (s *Server) models(w http.ResponseWriter, r *http.Request) {
+	cfg, _ := s.store.LoadConfig()
+	writeJSON(w, http.StatusOK, ModelList{Models: s.allModels(cfg)})
 }
 
 func (s *Server) prompts(w http.ResponseWriter, r *http.Request) {
