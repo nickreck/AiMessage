@@ -16,6 +16,7 @@ struct RootView: View {
             if let window {
                 CloseGuard.install(on: window)
                 SidebarAccessory.install(in: window)
+                PinnedTitleBar.install(in: window)
                 SidebarAccessory.hideSystemToggle(in: window)
             }
         })
@@ -45,8 +46,6 @@ struct RootView: View {
         .toolbarBackground(theme.isSystem ? AnyShapeStyle(.bar) : AnyShapeStyle(theme.surface), for: .windowToolbar)
         .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         .toolbar {
-            ToolbarItem(placement: .principal) { TitleBudgetBar() }
-                .sharedBackgroundVisibility(.hidden)
             MainToolbar(model: model)
         }
         .sheet(item: $model.sheet) { kind in
