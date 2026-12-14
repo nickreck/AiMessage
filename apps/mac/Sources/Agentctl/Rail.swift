@@ -67,6 +67,9 @@ struct SessionRow: View {
                         .fontWeight(isOpen ? .semibold : .medium)
                         .foregroundStyle(selected ? theme.onAccent : Color.primary)
                         .lineLimit(1)
+                    if session.pinned {
+                        Image(systemName: "pin.fill").font(.caption2).foregroundStyle(secondary).help("Pinned")
+                    }
                     if model.isCompare(session.id) {
                         HStack(spacing: 2) {
                             Image(systemName: "square.split.2x1")
@@ -119,6 +122,7 @@ struct SessionMenu: View {
         if model.isCompare(session.id) {
             Button("Open Side by Side", action: act { model.openSideBySide(session.id) })
         }
+        Button(session.pinned ? "Unpin" : "Pin to Top", action: act { model.setPinned(session.id, !session.pinned) })
         Button("Rename…", action: act { model.present(.rename(session.id)) })
         Button("Change Model…", action: act { model.present(.changeModel(session.id)) })
         if session.can("retry") || session.exited {

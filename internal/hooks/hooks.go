@@ -60,7 +60,7 @@ func Run(args []string, stdin io.Reader) error {
 	case Working, Waiting, Approval:
 		postState(session, event)
 	case "prompt":
-		postState(session, Working)
+		postState(session, Working, true)
 		printMemory(event, session, payload.SessionID, payload.Cwd, body)
 	case "stop":
 		// A block means the agent keeps going, so it is not waiting yet.
@@ -73,11 +73,16 @@ func Run(args []string, stdin io.Reader) error {
 	return nil
 }
 
-func postState(session, state string) {
+// postState reports a state change. prompted marks the user having just sent a prompt.
+func postState(session, state string, prompted ...bool) {
 	if session == "" {
 		return
 	}
-	_ = client.DoWithin(3*time.Second, http.MethodPost, "/v1/sessions/"+session+"/state", map[string]string{"state": state}, nil)
+	body := map[string]any{"state": state}
+	if len(prompted) > 0 && prompted[0] {
+		body["prompted"] = true
+	}
+	_ = client.DoWithin(3*time.Second, http.MethodPost, "/v1/sessions/"+session+"/state", body, nil)
 }
 
 // printMemory runs a memory hook through the daemon, or directly against the

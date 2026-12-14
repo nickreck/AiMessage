@@ -131,4 +131,40 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(resetsText(to: "2026-03-15"), "resets Apr 1")
         XCTAssertEqual(resetsText(to: "garbage"), "")
     }
+
+    func testSessionOrder() {
+        struct S { let id: String; let status: String; let pinned: Bool; let at: Int }
+        let now = Date()
+        func s(_ id: String, _ status: String, _ minutesAgo: Int, pinned: Bool = false) -> S {
+            S(id: id, status: status, pinned: pinned, at: minutesAgo)
+        }
+        let list = [
+            s("done-new", "finished", 1), s("working", "working", 2), s("waiting-old", "waiting", 30),
+            s("waiting-new", "waiting", 5), s("approval-old", "approval", 60), s("pinned-done", "finished", 90, pinned: true),
+        ]
+        let got = SessionOrder.sorted(list, pinned: \.pinned, status: \.status,
+                                      prompted: { now.addingTimeInterval(-Double($0.at) * 60) }).map(\.id)
+        XCTAssertEqual(got, ["pinned-done", "approval-old", "waiting-new", "waiting-old", "working", "done-new"])
+    }
+
+    func testSessionOrderIsStableWithoutPromptTimes() {
+        let list = ["a", "b", "c"]
+        XCTAssertEqual(SessionOrder.sorted(list, pinned: { _ in false }, status: { _ in "waiting" }, prompted: { _ in nil }), list)
+    }
+
+    func testSessionOrderDates() {
+        XCTAssertNotNil(SessionOrder.date("2026-12-13T20:42:42.659662-05:00"))
+        XCTAssertNotNil(SessionOrder.date("2026-12-13T20:42:42Z"))
+        XCTAssertNil(SessionOrder.date(""))
+        XCTAssertNil(SessionOrder.date("nope"))
+    }
+
+    func testTodoStyle() {
+        XCTAssertEqual(TodoStyle.marks(0), "")
+        XCTAssertEqual(TodoStyle.marks(2), "!!")
+        XCTAssertEqual(TodoStyle.marks(9), "!!!")
+        XCTAssertEqual(TodoStyle.linkSummary(name: "fix", status: "working", prNumber: 4, prState: "OPEN", commit: "abc", commitSubject: "x"), "fix · PR #4 open")
+        XCTAssertEqual(TodoStyle.linkSummary(name: "fix", status: "working", prNumber: 0, prState: "", commit: "abc", commitSubject: "wip"), "fix · abc wip")
+        XCTAssertEqual(TodoStyle.linkSummary(name: "fix", status: "waiting", prNumber: 0, prState: "", commit: "", commitSubject: ""), "fix · waiting for you")
+    }
 }

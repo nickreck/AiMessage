@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -251,6 +252,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		ID: id.New(), Name: req.Name, Tool: pre.Tool, Model: pre.Model, Effort: req.Effort, Prompt: req.Prompt,
 		Status: StatusWorking, StartedAt: now, StateAt: now, StatusSource: "launch",
 		Branch: pre.Branch, BaseBranch: req.Base, ProviderSession: req.ProviderSession,
+		LastPromptAt: now,
 	}
 	if sess.Name == "" {
 		sess.Name = firstWords(req.Prompt, 6)
@@ -437,7 +439,47 @@ func (m *Manager) List() ([]Row, error) {
 		}
 		out = append(out, row)
 	}
+	SortRows(out)
 	return out, nil
+}
+
+// attentionRank orders statuses by how much they need the user: approval
+// (the "!" sessions) first, then waiting, then working, then everything else.
+func attentionRank(status string) int {
+	switch status {
+	case StatusApproval:
+		return 0
+	case StatusWaiting:
+		return 1
+	case StatusWorking:
+		return 2
+	}
+	return 3
+}
+
+// SortRows puts pinned sessions first, then sessions waiting on the user
+// (approval, waiting, working), then the rest, each group newest prompt first.
+func SortRows(rows []Row) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if a.Pinned != b.Pinned {
+			return a.Pinned
+		}
+		if ra, rb := attentionRank(a.Status), attentionRank(b.Status); ra != rb {
+			return ra < rb
+		}
+		return a.LastPromptAt.After(b.LastPromptAt)
+	})
+}
+
+// SetPinned pins or unpins a session.
+func (m *Manager) SetPinned(id string, pinned bool) error {
+	return m.update(id, func(r *store.Session) { r.Pinned = pinned })
+}
+
+// NotePrompt records that a prompt was just sent to a session.
+func (m *Manager) NotePrompt(id string) error {
+	return m.update(id, func(r *store.Session) { r.LastPromptAt = time.Now() })
 }
 
 // Busy counts live sessions whose agent is mid-turn (working) or waiting on a

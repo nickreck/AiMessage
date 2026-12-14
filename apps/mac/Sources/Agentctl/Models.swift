@@ -25,6 +25,8 @@ struct Session: Identifiable, Hashable {
     let exitCode: Int64?
     let actions: [String]
     let startedAt: String
+    let pinned: Bool
+    let lastPromptAt: Date?
 
     init?(_ row: JSON) {
         let id = row.str("id")
@@ -51,6 +53,8 @@ struct Session: Identifiable, Hashable {
         exitCode = row.int("exit_code")
         actions = row.strings("actions")
         startedAt = row.str("started_at")
+        pinned = row.bool("pinned")
+        lastPromptAt = SessionOrder.date(row.str("last_prompt_at"))
     }
 
     var workdir: String { worktree.isEmpty ? repoPath : worktree }

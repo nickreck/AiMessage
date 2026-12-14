@@ -4,7 +4,9 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 )
@@ -58,14 +60,22 @@ func (m Meeting) StableID() string {
 	return "mtg-" + hex.EncodeToString(h[:8])
 }
 
-// Todo is a note scoped to a repository.
+// Todo is a note scoped to a repository. Prompt is what gets sent to an agent
+// when the todo is run (empty means the title and notes). SessionID links the
+// session that is working on it.
 type Todo struct {
-	ID        string    `json:"id"`
-	Repo      string    `json:"repo,omitempty"`
-	Title     string    `json:"title"`
-	Notes     string    `json:"notes,omitempty"`
+	ID        string `json:"id"`
+	Repo      string `json:"repo,omitempty"`
+	Title     string `json:"title"`
+	Notes     string `json:"notes,omitempty"`
+	Prompt    string `json:"prompt,omitempty"`
+	Priority  int    `json:"priority,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+	// Tags are user-defined categories, like PR labels.
+	Tags      []string  `json:"tags,omitempty"`
 	Done      bool      `json:"done"`
 	CreatedAt time.Time `json:"created_at"`
+	DoneAt    time.Time `json:"done_at,omitzero"`
 }
 
 // Prompt is a saved session prompt.
@@ -227,27 +237,91 @@ func (s *Store) ClearMeetings() error {
 	return err
 }
 
-// SaveTodo upserts a todo.
+// NormalizeTags trims tags, drops empties and case-insensitive duplicates, and keeps the first spelling.
+func NormalizeTags(tags []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, t := range tags {
+		t = strings.Join(strings.Fields(t), " ")
+		k := strings.ToLower(t)
+		if t == "" || seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, t)
+	}
+	return out
+}
+
+// TagCount is a tag and how many open to-dos carry it.
+type TagCount struct {
+	Name  string `json:"name"`
+	Count int    `json:"count"`
+}
+
+// TodoTags lists every tag in use, most used first then alphabetical. Count is every to-do carrying it.
+func (s *Store) TodoTags() ([]TagCount, error) {
+	list, err := s.ListTodos("")
+	if err != nil {
+		return nil, err
+	}
+	counts := map[string]*TagCount{}
+	for _, td := range list {
+		for _, t := range td.Tags {
+			k := strings.ToLower(t)
+			if counts[k] == nil {
+				counts[k] = &TagCount{Name: t}
+			}
+			counts[k].Count++
+		}
+	}
+	out := []TagCount{}
+	for _, c := range counts {
+		out = append(out, *c)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out, nil
+}
+
+// SaveTodo upserts a todo. Finishing one stamps done_at; reopening clears it.
 func (s *Store) SaveTodo(td Todo) error {
 	done := 0
+	var doneAt int64
 	if td.Done {
 		done = 1
+		if td.DoneAt.IsZero() {
+			td.DoneAt = time.Now()
+		}
+		doneAt = td.DoneAt.Unix()
 	}
-	_, err := s.DB.Exec(`INSERT INTO todos(id, repo, title, notes, done, created_at) VALUES(?,?,?,?,?,?)
-		ON CONFLICT(id) DO UPDATE SET repo=excluded.repo, title=excluded.title, notes=excluded.notes, done=excluded.done`,
-		td.ID, td.Repo, td.Title, td.Notes, done, td.CreatedAt.Unix())
+	tagsJSON := ""
+	if tags := NormalizeTags(td.Tags); len(tags) > 0 {
+		raw, _ := json.Marshal(tags)
+		tagsJSON = string(raw)
+	}
+	_, err := s.DB.Exec(`INSERT INTO todos(id, repo, title, notes, prompt, priority, session_id, done, done_at, created_at, tags) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(id) DO UPDATE SET repo=excluded.repo, title=excluded.title, notes=excluded.notes, prompt=excluded.prompt,
+		 priority=excluded.priority, session_id=excluded.session_id, done=excluded.done, done_at=excluded.done_at, tags=excluded.tags`,
+		td.ID, td.Repo, td.Title, td.Notes, td.Prompt, td.Priority, td.SessionID, done, doneAt, td.CreatedAt.Unix(), tagsJSON)
 	return err
 }
 
-// ListTodos returns todos. An empty repo returns every todo.
+// ListTodos returns todos in the order to work on them: open ones first (highest
+// priority, then oldest), finished ones last (most recently finished first).
+// An empty repo returns every todo.
 func (s *Store) ListTodos(repo string) ([]Todo, error) {
-	q := `SELECT id, repo, title, notes, done, created_at FROM todos`
+	q := `SELECT id, repo, title, notes, prompt, priority, session_id, done, done_at, created_at, tags FROM todos`
 	var args []any
 	if repo != "" {
 		q += ` WHERE repo = ?`
 		args = append(args, repo)
 	}
-	q += ` ORDER BY created_at`
+	q += ` ORDER BY done, CASE WHEN done = 1 THEN -done_at ELSE -priority END, created_at`
 	rows, err := s.DB.Query(q, args...)
 	if err != nil {
 		return nil, err
@@ -257,12 +331,19 @@ func (s *Store) ListTodos(repo string) ([]Todo, error) {
 	for rows.Next() {
 		var td Todo
 		var done int
-		var at int64
-		if err := rows.Scan(&td.ID, &td.Repo, &td.Title, &td.Notes, &done, &at); err != nil {
+		var at, doneAt int64
+		var tags string
+		if err := rows.Scan(&td.ID, &td.Repo, &td.Title, &td.Notes, &td.Prompt, &td.Priority, &td.SessionID, &done, &doneAt, &at, &tags); err != nil {
 			return nil, err
+		}
+		if tags != "" {
+			_ = json.Unmarshal([]byte(tags), &td.Tags)
 		}
 		td.Done = done != 0
 		td.CreatedAt = time.Unix(at, 0)
+		if doneAt > 0 {
+			td.DoneAt = time.Unix(doneAt, 0)
+		}
 		out = append(out, td)
 	}
 	if out == nil {
