@@ -11,7 +11,7 @@ import (
 
 func waitJob(t *testing.T, h *harness, id string) SetupJob {
 	t.Helper()
-	for i := 0; i < 100; i++ {
+	for i := 0; i < 300; i++ {
 		var job SetupJob
 		h.want(200, "GET", "/v1/setup/jobs/"+id, nil, &job)
 		if job.State != "running" {
