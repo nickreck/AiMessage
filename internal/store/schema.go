@@ -139,4 +139,83 @@ var migrations = []string{
 	   number INTEGER NOT NULL,
 	   PRIMARY KEY (repo, number)
 	 )`,
+	// Claude Code writes one transcript line per content block and repeats the
+	// message's usage on each, so earlier ingests counted a message once per
+	// block. Keep the first row of each identical usage record.
+	`DELETE FROM usage_events WHERE source = 'claude-jsonl' AND id NOT IN (
+	   SELECT MIN(id) FROM usage_events WHERE source = 'claude-jsonl'
+	   GROUP BY session_id, model, input_tokens, output_tokens, cached_tokens);
+	 CREATE TABLE facts (
+	   file TEXT NOT NULL,
+	   bucket INTEGER NOT NULL,
+	   session_id TEXT NOT NULL,
+	   model TEXT NOT NULL DEFAULT '',
+	   kind TEXT NOT NULL DEFAULT '',
+	   sub INTEGER NOT NULL DEFAULT 0,
+	   effort TEXT NOT NULL DEFAULT '',
+	   source TEXT NOT NULL DEFAULT '',
+	   repo TEXT NOT NULL DEFAULT '',
+	   branch TEXT NOT NULL DEFAULT '',
+	   tool TEXT NOT NULL DEFAULT '',
+	   tier TEXT NOT NULL DEFAULT '',
+	   entrypoint TEXT NOT NULL DEFAULT '',
+	   perm_mode TEXT NOT NULL DEFAULT '',
+	   messages INTEGER NOT NULL DEFAULT 0,
+	   input_tokens INTEGER NOT NULL DEFAULT 0,
+	   output_tokens INTEGER NOT NULL DEFAULT 0,
+	   cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+	   cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+	   cache_write_1h_tokens INTEGER NOT NULL DEFAULT 0,
+	   thinking_tokens INTEGER NOT NULL DEFAULT 0,
+	   thinking_ms INTEGER NOT NULL DEFAULT 0,
+	   web_searches INTEGER NOT NULL DEFAULT 0,
+	   web_fetches INTEGER NOT NULL DEFAULT 0,
+	   prompts INTEGER NOT NULL DEFAULT 0,
+	   prompt_chars INTEGER NOT NULL DEFAULT 0,
+	   tool_calls INTEGER NOT NULL DEFAULT 0,
+	   tool_errors INTEGER NOT NULL DEFAULT 0,
+	   tool_denied INTEGER NOT NULL DEFAULT 0,
+	   api_errors INTEGER NOT NULL DEFAULT 0,
+	   turns INTEGER NOT NULL DEFAULT 0,
+	   turn_ms INTEGER NOT NULL DEFAULT 0,
+	   compactions INTEGER NOT NULL DEFAULT 0,
+	   lines_added INTEGER NOT NULL DEFAULT 0,
+	   lines_removed INTEGER NOT NULL DEFAULT 0,
+	   PRIMARY KEY (file, bucket, session_id, model, kind, sub, effort)
+	 );
+	 CREATE INDEX facts_bucket ON facts(bucket);
+	 CREATE TABLE cost_snapshots (
+	   session_id TEXT NOT NULL,
+	   start_time INTEGER NOT NULL,
+	   model TEXT NOT NULL,
+	   input_tokens INTEGER NOT NULL DEFAULT 0,
+	   output_tokens INTEGER NOT NULL DEFAULT 0,
+	   cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+	   cache_5m_tokens INTEGER NOT NULL DEFAULT 0,
+	   cache_1h_tokens INTEGER NOT NULL DEFAULT 0,
+	   cost_usd REAL NOT NULL DEFAULT 0,
+	   PRIMARY KEY (session_id, start_time, model)
+	 );
+	 CREATE TABLE session_events (
+	   id INTEGER PRIMARY KEY,
+	   session_id TEXT NOT NULL,
+	   at INTEGER NOT NULL,
+	   kind TEXT NOT NULL,
+	   from_value TEXT NOT NULL DEFAULT '',
+	   to_value TEXT NOT NULL DEFAULT '',
+	   detail TEXT NOT NULL DEFAULT ''
+	 );
+	 CREATE INDEX session_events_session ON session_events(session_id, at);
+	 ALTER TABLE session_commits ADD COLUMN additions INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE session_commits ADD COLUMN deletions INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE session_commits ADD COLUMN files INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE session_prs ADD COLUMN created_at INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE session_prs ADD COLUMN merged_at INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE session_prs ADD COLUMN closed_at INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE session_prs ADD COLUMN additions INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE session_prs ADD COLUMN deletions INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE session_prs ADD COLUMN changed_files INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE session_prs ADD COLUMN commit_count INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE session_prs ADD COLUMN author TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE session_prs ADD COLUMN labels TEXT NOT NULL DEFAULT '';`,
 }
