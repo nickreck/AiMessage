@@ -122,8 +122,9 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # The release decision reads tags and history.
-          fetch-depth: ${{ github.event_name == 'push' && 0 || 1 }}
+          # The release decision reads tags and history. Quote the numbers: in `a && 0 || 1`
+          # the 0 is falsy, so the expression always gave 1 and pushes got a shallow clone.
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
       - uses: actions/setup-go@v6
         with:
           go-version: ${{ env.GO_VERSION }}
@@ -256,7 +257,7 @@ jobs:
         continue-on-error: true
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
+          client-id: Iv23liRJvDpNLEYhmX3p
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}

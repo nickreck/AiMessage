@@ -76,6 +76,10 @@ If hooks are not firing, agentctl falls back to watching output: a session that 
 
 `agentctl ls` shows a marker, the id prefix, name, repo, tool and model, the status and a short git summary. `ls --watch` redraws on every change; `ls --json` prints the raw rows; `ls --history` lists closed sessions.
 
+### GitHub sync
+
+The daemon syncs a session's commits, pull requests, checks and comments with GitHub every time its status moves to `waiting` (once per move, not on every update), and every 2 minutes for sessions with an open pull request. A pull request opened with plain `gh pr create` inside a session is picked up at the next sync, and a session whose pull request was closed or merged is closed.
+
 ## Notifications
 
 When a session you are not looking at changes to `waiting`, `approval` or `finished`, the daemon publishes a `notify` event and the Mac app posts a macOS notification. The app reports which sessions are on screen, so the session you are watching does not notify. Turn this off with `notify` in [Settings](settings.md). When no Mac app is connected to the events stream, the daemon posts the same notification itself with `osascript` (title and text are passed as arguments, never spliced into a script), under the same rules: `notify` on, and sessions you are viewing left out.
@@ -136,7 +140,7 @@ Closing the Mac app window, pressing Cmd-W on the last window, and Cmd-Q (or `q`
 
 Only live sessions that are working or need approval count as busy; sessions waiting for you, finished or stopped do not. A session waiting for approval keeps agentctl running until you answer it. A scheduled quit is cancelled by opening the app again, starting or reopening a session, or `agentctl quit --cancel`. `agentctl quit --when-idle` schedules the same quit from the command line.
 
-To keep sessions running in the background after the window closes, turn off "Closing the window quits agentctl" in Settings.
+agentctl only keeps running in the background after the window closes if you chose Quit When Finished.
 
 ## Helper terminals
 

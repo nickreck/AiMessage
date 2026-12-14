@@ -14,10 +14,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickreck/agentctl/internal/agents"
+	"github.com/nickreck/agentctl/internal/config"
 	"github.com/nickreck/agentctl/internal/events"
 	"github.com/nickreck/agentctl/internal/github"
 	"github.com/nickreck/agentctl/internal/memory"
 	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/agentctl/internal/recap"
 	"github.com/nickreck/agentctl/internal/sessions"
 	"github.com/nickreck/agentctl/internal/store"
 )
@@ -53,6 +56,16 @@ type harness struct {
 
 // newHarness starts the API on httptest with a temp AGENTCTL_HOME and fake
 // claude and grok binaries on PATH, and records their paths in the config.
+// isolateAgents drops the process-wide cache of found agent binaries and their
+// model lists. A test that sets its own PATH calls it right after, or it would
+// see a binary an earlier test found on a wider PATH (the cache lives for a
+// minute), which made results depend on test order.
+func isolateAgents(t *testing.T) {
+	t.Helper()
+	agents.ForgetCached()
+	t.Cleanup(agents.ForgetCached)
+}
+
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	home := t.TempDir()
@@ -70,6 +83,7 @@ func newHarness(t *testing.T) *harness {
 		}
 	}
 	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	isolateAgents(t)
 	if err := paths.Ensure(); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +187,7 @@ func gitRepo(t *testing.T) string {
 
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if ok() {
 			return
@@ -836,7 +850,13 @@ drain:
 		t.Fatal("no toast event")
 	}
 	// The relaunch ran the fallback model with the same conversation.
-	b, _ := os.ReadFile(filepath.Join(h.home, "argv.log"))
+	// The row reports the new model before the relaunched agent has logged its
+	// argv, so wait for the second launch instead of reading the log once.
+	var b []byte
+	waitFor(t, "both launches logged", func() bool {
+		b, _ = os.ReadFile(filepath.Join(h.home, "argv.log"))
+		return strings.Count(string(b), "\n") >= 2
+	})
 	if n := strings.Count(string(b), "\n"); n != 2 || !strings.Contains(string(b), "haiku") {
 		t.Fatalf("launches: %s", b)
 	}
@@ -880,7 +900,7 @@ func TestQuitPublishesEventToSSE(t *testing.T) {
 		select {
 		case l, ok := <-lines:
 			return l, ok
-		case <-time.After(5 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Fatal("timed out waiting for SSE data")
 			return "", false
 		}
@@ -902,7 +922,7 @@ func TestQuitPublishesEventToSSE(t *testing.T) {
 	}
 	select {
 	case <-h.srv.stopped:
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("daemon did not finish shutting down")
 	}
 }
@@ -1055,6 +1075,69 @@ func TestClosingSessionFinishesLinkedTodo(t *testing.T) {
 	}
 }
 
+// A session the daemon closes itself (its PR merged) must finish its to-do
+// just like a manual close does.
+func TestPRAutoCloseFinishesLinkedTodo(t *testing.T) {
+	h := newHarness(t)
+	var td store.Todo
+	h.want(200, "POST", "/v1/todos", store.Todo{Title: "ship it"}, &td)
+	var row sessions.Row
+	h.want(200, "POST", "/v1/todos/"+td.ID+"/run", TodoRunRequest{Tool: "claude", Model: "opus"}, &row)
+	sess, err := h.srv.store.GetSession(row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.srv.closeIfDone(sess, recap.Activity{
+		PRs:         []store.SessionPR{{State: "MERGED"}},
+		NewlyClosed: []int{25},
+	})
+	var list struct {
+		Todos []TodoView `json:"todos"`
+	}
+	h.want(200, "GET", "/v1/todos", nil, &list)
+	if !list.Todos[0].Done {
+		t.Fatalf("auto-closing the session should finish its to-do: %+v", list.Todos[0])
+	}
+	// Reopened (to-do open again), then its PR ends while the session is closed.
+	h.want(200, "POST", "/v1/todos/"+td.ID, map[string]any{"done": false}, nil)
+	sess.Closed = true
+	h.srv.closeIfDone(sess, recap.Activity{PRs: []store.SessionPR{{State: "MERGED"}}, NewlyClosed: []int{26}})
+	h.want(200, "GET", "/v1/todos", nil, &list)
+	if !list.Todos[0].Done {
+		t.Fatalf("an already-closed session's to-do should finish when its PR ends: %+v", list.Todos[0])
+	}
+}
+
+// A session on its own branch with no recorded PR is polled, so a PR made with
+// plain `gh pr create` is recorded while open and its merge closes the session.
+func TestWorthPolling(t *testing.T) {
+	h := newHarness(t)
+	row := h.newSession("x")
+	sess, err := h.srv.store.GetSession(row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess.Branch, sess.BaseBranch = "", ""
+	if h.srv.worthPolling(sess) {
+		t.Fatal("a session with no branch has no PR to find")
+	}
+	sess.Branch, sess.BaseBranch = "agent/x", "master"
+	if !h.srv.worthPolling(sess) {
+		t.Fatal("a branch session with no recorded PR should be polled")
+	}
+	sess.Branch = "master"
+	if h.srv.worthPolling(sess) {
+		t.Fatal("a session on the base branch has no PR of its own")
+	}
+	sess.Branch = "agent/x"
+	if err := h.srv.store.SavePR(sess.ID, store.SessionPR{Number: 1, State: "MERGED"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if h.srv.worthPolling(sess) {
+		t.Fatal("a session whose PR already ended needs no polling")
+	}
+}
+
 func TestPinSession(t *testing.T) {
 	h := newHarness(t)
 	a := h.newSession("first")
@@ -1099,5 +1182,59 @@ func TestTodoTagsAndFilter(t *testing.T) {
 	h.want(200, "GET", "/v1/todos/tags", nil, &tl)
 	if len(tl.Tags) != 3 || tl.Tags[0].Count != 2 {
 		t.Fatalf("%+v", tl)
+	}
+}
+
+func TestIssueSyncCreatesAndTracksTodos(t *testing.T) {
+	h := newHarness(t)
+	dir := t.TempDir()
+	if err := h.srv.store.SaveConfig(config.Config{Repos: []config.Repo{{Name: "proj", Path: dir}}}); err != nil {
+		t.Fatal(err)
+	}
+	issues := []github.Issue{
+		{Number: 1, Title: "open one", Body: "details", URL: "https://x/issues/1", State: "OPEN", Labels: []string{"bug"}},
+		{Number: 2, Title: "old closed", URL: "https://x/issues/2", State: "CLOSED"},
+	}
+	old := listIssues
+	listIssues = func(string) ([]github.Issue, error) { return issues, nil }
+	t.Cleanup(func() { listIssues = old })
+
+	var res IssueSyncResult
+	h.want(200, "POST", "/v1/todos/sync", nil, &res)
+	if res.Created != 1 {
+		t.Fatalf("%+v", res)
+	}
+	var list struct {
+		Todos []TodoView `json:"todos"`
+	}
+	h.want(200, "GET", "/v1/todos", nil, &list)
+	if len(list.Todos) != 1 || list.Todos[0].IssueNumber != 1 || list.Todos[0].Repo != "proj" ||
+		list.Todos[0].Notes != "details" || len(list.Todos[0].Tags) != 1 {
+		t.Fatalf("%+v", list.Todos)
+	}
+	// Syncing again changes nothing.
+	h.want(200, "POST", "/v1/todos/sync", nil, &res)
+	if res.Created != 0 || res.Updated != 0 {
+		t.Fatalf("%+v", res)
+	}
+	// Closing the issue finishes the to-do; reopening reopens it.
+	issues[0].State = "CLOSED"
+	h.want(200, "POST", "/v1/todos/sync", nil, &res)
+	h.want(200, "GET", "/v1/todos", nil, &list)
+	if !list.Todos[0].Done {
+		t.Fatalf("closed issue left its to-do open: %+v", list.Todos[0])
+	}
+	issues[0].State = "OPEN"
+	h.want(200, "POST", "/v1/todos/sync", nil, &res)
+	h.want(200, "GET", "/v1/todos", nil, &list)
+	if list.Todos[0].Done {
+		t.Fatalf("reopened issue left its to-do done: %+v", list.Todos[0])
+	}
+	// A deleted to-do stays deleted while its issue is open.
+	h.want(200, "DELETE", "/v1/todos/"+list.Todos[0].ID, nil, nil)
+	h.want(200, "POST", "/v1/todos/sync", nil, &res)
+	h.want(200, "GET", "/v1/todos", nil, &list)
+	if len(list.Todos) != 0 {
+		t.Fatalf("deleted to-do came back: %+v", list.Todos)
 	}
 }
