@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickreck/agentctl/internal/config"
 	"github.com/nickreck/agentctl/internal/events"
 	"github.com/nickreck/agentctl/internal/github"
 	"github.com/nickreck/agentctl/internal/memory"
@@ -1094,5 +1095,59 @@ func TestTodoTagsAndFilter(t *testing.T) {
 	h.want(200, "GET", "/v1/todos/tags", nil, &tl)
 	if len(tl.Tags) != 3 || tl.Tags[0].Count != 2 {
 		t.Fatalf("%+v", tl)
+	}
+}
+
+func TestIssueSyncCreatesAndTracksTodos(t *testing.T) {
+	h := newHarness(t)
+	dir := t.TempDir()
+	if err := h.srv.store.SaveConfig(config.Config{Repos: []config.Repo{{Name: "proj", Path: dir}}}); err != nil {
+		t.Fatal(err)
+	}
+	issues := []github.Issue{
+		{Number: 1, Title: "open one", Body: "details", URL: "https://x/issues/1", State: "OPEN", Labels: []string{"bug"}},
+		{Number: 2, Title: "old closed", URL: "https://x/issues/2", State: "CLOSED"},
+	}
+	old := listIssues
+	listIssues = func(string) ([]github.Issue, error) { return issues, nil }
+	t.Cleanup(func() { listIssues = old })
+
+	var res IssueSyncResult
+	h.want(200, "POST", "/v1/todos/sync", nil, &res)
+	if res.Created != 1 {
+		t.Fatalf("%+v", res)
+	}
+	var list struct {
+		Todos []TodoView `json:"todos"`
+	}
+	h.want(200, "GET", "/v1/todos", nil, &list)
+	if len(list.Todos) != 1 || list.Todos[0].IssueNumber != 1 || list.Todos[0].Repo != "proj" ||
+		list.Todos[0].Notes != "details" || len(list.Todos[0].Tags) != 1 {
+		t.Fatalf("%+v", list.Todos)
+	}
+	// Syncing again changes nothing.
+	h.want(200, "POST", "/v1/todos/sync", nil, &res)
+	if res.Created != 0 || res.Updated != 0 {
+		t.Fatalf("%+v", res)
+	}
+	// Closing the issue finishes the to-do; reopening reopens it.
+	issues[0].State = "CLOSED"
+	h.want(200, "POST", "/v1/todos/sync", nil, &res)
+	h.want(200, "GET", "/v1/todos", nil, &list)
+	if !list.Todos[0].Done {
+		t.Fatalf("closed issue left its to-do open: %+v", list.Todos[0])
+	}
+	issues[0].State = "OPEN"
+	h.want(200, "POST", "/v1/todos/sync", nil, &res)
+	h.want(200, "GET", "/v1/todos", nil, &list)
+	if list.Todos[0].Done {
+		t.Fatalf("reopened issue left its to-do done: %+v", list.Todos[0])
+	}
+	// A deleted to-do stays deleted while its issue is open.
+	h.want(200, "DELETE", "/v1/todos/"+list.Todos[0].ID, nil, nil)
+	h.want(200, "POST", "/v1/todos/sync", nil, &res)
+	h.want(200, "GET", "/v1/todos", nil, &list)
+	if len(list.Todos) != 0 {
+		t.Fatalf("deleted to-do came back: %+v", list.Todos)
 	}
 }

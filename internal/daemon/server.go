@@ -50,6 +50,9 @@ type Server struct {
 
 	// idleQuit is set when the app asked to quit once every session is idle.
 	idleQuit atomic.Bool
+
+	// issueMu serializes GitHub issue syncs (the background loop and the API).
+	issueMu sync.Mutex
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -95,6 +98,7 @@ func Run() error {
 	go srv.notifyLoop(osascriptNotify)
 	go srv.historyLoop()
 	go srv.prLoop(prPollEvery)
+	go srv.issueLoop(issuePollEvery)
 	mux := http.NewServeMux()
 	srv.routes(mux)
 	srv.http = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
@@ -219,6 +223,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/repos/active", s.setActiveRepo},
 		{"POST /v1/todos/{id}", s.updateTodo},
 		{"POST /v1/todos/{id}/run", s.runTodo},
+		{"POST /v1/todos/sync", s.syncTodos},
 		{"POST /v1/tools/{tool}/set", s.setTool},
 		{"POST /v1/tools/{tool}/remove", s.removeTool},
 		{"POST /v1/tools/{tool}/check", s.checkToolByPath},

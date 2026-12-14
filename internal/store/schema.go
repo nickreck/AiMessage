@@ -90,6 +90,9 @@ var migrations = []string{
 	`ALTER TABLE todos ADD COLUMN session_id TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE todos ADD COLUMN done_at INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE todos ADD COLUMN tags TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE todos ADD COLUMN issue_number INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE todos ADD COLUMN issue_url TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE todos ADD COLUMN issue_state TEXT NOT NULL DEFAULT ''`,
 	`CREATE TABLE session_prs (
 	   session_id TEXT NOT NULL,
 	   number INTEGER NOT NULL,
@@ -125,4 +128,9 @@ var migrations = []string{
 	   at INTEGER NOT NULL DEFAULT 0,
 	   PRIMARY KEY (session_id, sha)
 	 );`,
+	`CREATE TABLE dismissed_issues (
+	   repo TEXT NOT NULL,
+	   number INTEGER NOT NULL,
+	   PRIMARY KEY (repo, number)
+	 )`,
 }
