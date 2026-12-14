@@ -134,6 +134,12 @@ func (s *Server) updateTodo(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.SessionID != nil {
 		td.SessionID = *body.SessionID
+		// Linking a session to a to-do with no repo adopts the session's repo.
+		if td.Repo == "" && td.SessionID != "" && (body.Repo == nil || *body.Repo == "") {
+			if row, err := s.sess.Get(td.SessionID); err == nil {
+				td.Repo = row.Repo
+			}
+		}
 	}
 	if body.Done != nil {
 		if !*body.Done {

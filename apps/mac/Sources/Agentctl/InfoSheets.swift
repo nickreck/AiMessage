@@ -380,6 +380,7 @@ struct TodoSheet: View {
     @State private var scope = ""
     @State private var title = ""
     @State private var priority = 0
+    @State private var newRepo = ""
     @State private var error = ""
     @State private var editing: JSON?
     @State private var budgetPrompt: (todo: JSON, warning: String)?
@@ -407,6 +408,11 @@ struct TodoSheet: View {
             .frame(minHeight: 240)
             HStack {
                 TextField("New to-do", text: $title).onSubmit { Task { await add() } }
+                Picker("Repository", selection: $newRepo) {
+                    Text("No repo").tag("")
+                    ForEach(repos, id: \.self) { Text($0).tag($0) }
+                }
+                .labelsHidden().frame(width: 120)
                 Picker("Priority", selection: $priority) {
                     ForEach(TodoStyle.priorities.indices, id: \.self) { Text(TodoStyle.priorities[$0]).tag($0) }
                 }
@@ -419,10 +425,15 @@ struct TodoSheet: View {
         .frame(width: 640, height: 580)
         .task {
             if let r = try? await model.getJSON("/v1/repos") { repos = r.list("repos").map { $0.str("name") } }
+            // New to-dos start in the filtered repo, else the active one.
+            if newRepo.isEmpty { newRepo = scope.isEmpty ? model.settings.str("active_repo") : scope }
         }
-        .task(id: scope) { await load() }
+        .task(id: scope) {
+            if !scope.isEmpty { newRepo = scope }
+            await load()
+        }
         .sheet(item: Binding(get: { editing.map { EditTarget(todo: $0) } }, set: { editing = $0?.todo })) { target in
-            TodoEditor(todo: target.todo) { await load() }.environmentObject(model).themedSheet(theme)
+            TodoEditor(todo: target.todo, repos: repos) { await load() }.environmentObject(model).themedSheet(theme)
         }
         .alert("Over budget", isPresented: Binding(get: { budgetPrompt != nil }, set: { if !$0 { budgetPrompt = nil } })) {
             Button("Run Anyway") { if let t = budgetPrompt?.todo { Task { await run(t, confirm: true) } } }
@@ -454,7 +465,11 @@ struct TodoSheet: View {
                     Text(t.str("title")).strikethrough(done)
                         .foregroundStyle(done ? .secondary : .primary)
                 }
-                if !t.str("repo").isEmpty { Text(t.str("repo")).font(.caption).foregroundStyle(.secondary) }
+                if !t.str("repo").isEmpty {
+                    Button { scope = t.str("repo") } label: { Text(t.str("repo")) }
+                        .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                        .help("Show only \(t.str("repo")) to-dos")
+                }
                 if !link.isEmpty { linkLine(link) }
             }
             Spacer()
@@ -501,7 +516,7 @@ struct TodoSheet: View {
         let text = title.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return }
         do {
-            _ = try await model.postJSON("/v1/todos", ["title": text, "repo": scope, "priority": priority])
+            _ = try await model.postJSON("/v1/todos", ["title": text, "repo": newRepo, "priority": priority])
             title = ""
             priority = 0
             await load()
@@ -539,7 +554,9 @@ struct TodoEditor: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     let todo: JSON
+    let repos: [String]
     let saved: () async -> Void
+    @State private var repo = ""
     @State private var title = ""
     @State private var prompt = ""
     @State private var notes = ""
@@ -562,6 +579,10 @@ struct TodoEditor: View {
             Picker("Priority", selection: $priority) {
                 ForEach(TodoStyle.priorities.indices, id: \.self) { Text(TodoStyle.priorities[$0]).tag($0) }
             }
+            Picker("Repository", selection: $repo) {
+                Text("None").tag("")
+                ForEach(repos, id: \.self) { Text($0).tag($0) }
+            }
             Picker("Session", selection: $sessionID) {
                 Text("None").tag("")
                 ForEach(model.sessions) { Text($0.name).tag($0.id) }
@@ -579,6 +600,7 @@ struct TodoEditor: View {
         .frame(width: 520, height: 520)
         .onAppear {
             title = todo.str("title")
+            repo = todo.str("repo")
             prompt = todo.str("prompt")
             notes = todo.str("notes")
             priority = Int(todo.int("priority") ?? 0)
@@ -590,7 +612,7 @@ struct TodoEditor: View {
         do {
             _ = try await model.postJSON("/v1/todos/\(todo.str("id"))", [
                 "title": title.trimmingCharacters(in: .whitespaces), "prompt": prompt, "notes": notes,
-                "priority": priority, "session_id": sessionID,
+                "priority": priority, "session_id": sessionID, "repo": repo,
             ])
             await saved()
             dismiss()

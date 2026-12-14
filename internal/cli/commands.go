@@ -1070,6 +1070,20 @@ func todosCmd(args []string) error {
 	if cfg, err := loadConfig(); err == nil {
 		repo = cfg.ActiveRepo
 	}
+	// --repo NAME picks a repo for this command; --all lists every repo's to-dos.
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "--all":
+			repo = ""
+		case args[i] == "--repo" && i+1 < len(args):
+			repo = args[i+1]
+			i++
+		default:
+			rest = append(rest, args[i])
+		}
+	}
+	args = rest
 	listPath := "/v1/todos?repo=" + url.QueryEscape(repo)
 	if len(args) == 0 || args[0] == "ls" {
 		var body struct {
@@ -1090,7 +1104,11 @@ func todosCmd(args []string) error {
 			if t.Priority > 0 && !t.Done {
 				pri = " " + strings.Repeat("!", t.Priority)
 			}
-			fmt.Printf("%s %s%s %s\n", t.ID[:8], box, pri, t.Title)
+			where := ""
+			if repo == "" && t.Repo != "" {
+				where = " [" + t.Repo + "]"
+			}
+			fmt.Printf("%s %s%s %s%s\n", t.ID[:8], box, pri, t.Title, where)
 			if l := t.Link; l != nil {
 				line := "      " + l.Name + " (" + l.Status + ")"
 				if l.PRNumber > 0 {
@@ -1167,7 +1185,7 @@ func todosCmd(args []string) error {
 		}
 		return client.Do(http.MethodDelete, "/v1/todos/"+id, nil, nil)
 	default:
-		return usageErr("todos ls|add TEXT|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT")
+		return usageErr("todos [--repo NAME|--all] ls|add TEXT|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT")
 	}
 }
 

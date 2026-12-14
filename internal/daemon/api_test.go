@@ -1008,6 +1008,13 @@ func TestTodoRunLinksSessionAndAutoCompletes(t *testing.T) {
 	if list.Todos[0].Done {
 		t.Fatal("not finished before its PR merges")
 	}
+	// Linking a session to a repo-less to-do adopts the session's repo.
+	var bare store.Todo
+	h.want(200, "POST", "/v1/todos", store.Todo{Title: "adopt"}, &bare)
+	h.want(200, "POST", "/v1/todos/"+bare.ID, TodoChange{SessionID: &row.ID}, &bare)
+	if bare.Repo != row.Repo {
+		t.Fatalf("repo %q, want %q", bare.Repo, row.Repo)
+	}
 	// Merging the session's pull request finishes the todo.
 	if err := h.srv.sess.SetPR(row.ID, github.PR{Number: 7, URL: "https://example/pull/7", State: "MERGED"}); err != nil {
 		t.Fatal(err)
