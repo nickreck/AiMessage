@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -576,7 +577,7 @@ func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
 	}
 	var a recap.Activity
 	if r.URL.Query().Get("refresh") == "1" {
-		a, err = recap.Refresh(s.store, row.Session, sessions.Workdir(row.Session))
+		a, err = s.syncPRs(row.Session)
 	} else {
 		a, err = recap.Load(s.store, row.ID)
 	}
@@ -597,7 +598,7 @@ func (s *Server) sessionSummary(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "session not found")
 		return
 	}
-	a, err := recap.Refresh(s.store, row.Session, sessions.Workdir(row.Session))
+	a, err := s.syncPRs(row.Session)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -608,4 +609,50 @@ func (s *Server) sessionSummary(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, sum)
+}
+
+// syncPRs refreshes a session's recorded commits and PRs, and closes the
+// session when its PR was closed without merging.
+func (s *Server) syncPRs(sess store.Session) (recap.Activity, error) {
+	a, err := recap.Refresh(s.store, sess, sessions.Workdir(sess))
+	if err != nil {
+		return a, err
+	}
+	if recap.ShouldClose(a) && !sess.Closed {
+		if err := s.sess.Close(sess.ID); err != nil {
+			slog.Warn("closing session after its PR was closed", "session", sess.ID, "err", err)
+		} else {
+			slog.Info("closed session: its pull request was closed", "session", sess.ID, "pr", a.NewlyClosed)
+		}
+	}
+	return a, nil
+}
+
+// prLoop polls GitHub for sessions that have an open PR, so a PR closed on
+// github.com closes its session even when nobody has the session open.
+func (s *Server) prLoop(every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.quit:
+			return
+		case <-t.C:
+		}
+		rows, err := s.sess.List()
+		if err != nil {
+			continue
+		}
+		for _, row := range rows {
+			select {
+			case <-s.quit:
+				return
+			default:
+			}
+			if row.Closed || !(recap.HasOpenPR(s.store, row.ID) || (row.PRNumber > 0 && row.PRState == "OPEN")) {
+				continue
+			}
+			_, _ = s.syncPRs(row.Session)
+		}
+	}
 }

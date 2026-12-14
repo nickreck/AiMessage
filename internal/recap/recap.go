@@ -28,6 +28,8 @@ type Activity struct {
 	Commits []store.SessionCommit `json:"commits"`
 	// Line is the free one-line roll-up, always present.
 	Line string `json:"line"`
+	// NewlyClosed lists PRs this refresh saw go from open to closed without merging.
+	NewlyClosed []int `json:"-"`
 	// Error is why the last refresh could not reach GitHub or git; recorded data is still returned.
 	Error string `json:"error,omitempty"`
 }
@@ -86,6 +88,7 @@ func Refresh(st *store.Store, sess store.Session, dir string) (Activity, error) 
 			}
 		}
 	}
+	var newlyClosed []int
 	for n := range want {
 		if p, ok := have[n]; ok && (p.State == "MERGED" || p.State == "CLOSED") {
 			continue
@@ -98,15 +101,52 @@ func Refresh(st *store.Store, sess store.Session, dir string) (Activity, error) 
 		if err := st.SavePR(sess.ID, toStore(d), toComments(d.Comments)); err != nil {
 			return Activity{}, err
 		}
+		// Only a change seen here counts: a closed PR found for the first time
+		// is history, not a reason to close the session.
+		p, ok := have[n]
+		wasOpen := (ok && p.State == "OPEN") || (!ok && n == sess.PRNumber && sess.PRState == "OPEN")
+		if wasOpen && d.State == "CLOSED" {
+			newlyClosed = append(newlyClosed, n)
+		}
 	}
 	a, err := Load(st, sess.ID)
 	if err != nil {
 		return Activity{}, err
 	}
+	a.NewlyClosed = newlyClosed
 	if len(problems) > 0 {
 		a.Error = problems[0]
 	}
 	return a, nil
+}
+
+// ShouldClose reports whether the session is finished because a PR was closed
+// unmerged: one just closed and none of its PRs is still open.
+func ShouldClose(a Activity) bool {
+	if len(a.NewlyClosed) == 0 {
+		return false
+	}
+	for _, p := range a.PRs {
+		if p.State == "OPEN" {
+			return false
+		}
+	}
+	return true
+}
+
+// HasOpenPR reports whether the session has a recorded PR that is still open,
+// which is when polling GitHub for it is worth a call.
+func HasOpenPR(st *store.Store, id string) bool {
+	prs, err := st.ListPRs(id)
+	if err != nil {
+		return false
+	}
+	for _, p := range prs {
+		if p.State == "OPEN" {
+			return true
+		}
+	}
+	return false
 }
 
 // RecordPR stores a pull request that was just opened, attached or merged,

@@ -94,6 +94,7 @@ func Run() error {
 	go srv.captureLoop()
 	go srv.notifyLoop(osascriptNotify)
 	go srv.historyLoop()
+	go srv.prLoop(prPollEvery)
 	mux := http.NewServeMux()
 	srv.routes(mux)
 	srv.http = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}

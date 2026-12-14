@@ -209,3 +209,82 @@ func mustRead(t *testing.T, p string) []byte {
 	}
 	return b
 }
+
+// stubPR makes gh report one PR on the branch whose state is read from a file,
+// so a test can close it between refreshes.
+func stubPR(t *testing.T, state string) (setState func(string)) {
+	t.Helper()
+	file := filepath.Join(t.TempDir(), "state")
+	setState = func(s string) {
+		if err := os.WriteFile(file, []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setState(state)
+	stubBin(t, "gh", `S=$(cat '`+file+`')
+case "$1 $2" in
+"pr list") echo '[{"number":5,"url":"u","state":"'$S'","title":"T","baseRefName":"main","headRefName":"feature"}]';;
+"pr view") echo '{"number":5,"url":"u","state":"'$S'","title":"T","baseRefName":"main","headRefName":"feature","statusCheckRollup":[],"comments":[],"reviews":[]}';;
+*) echo '[]';;
+esac`)
+	return setState
+}
+
+func TestClosingAnOpenPRMarksSessionFinished(t *testing.T) {
+	set := stubPR(t, "OPEN")
+	dir := repo(t)
+	st := openStore(t)
+	a, err := Refresh(st, session(), dir)
+	if err != nil || ShouldClose(a) {
+		t.Fatalf("an open PR must not close the session: %v %+v", err, a.NewlyClosed)
+	}
+	if !HasOpenPR(st, "s1") {
+		t.Fatal("the open PR must be recorded so it gets polled")
+	}
+	set("CLOSED")
+	a, _ = Refresh(st, session(), dir)
+	if !ShouldClose(a) || len(a.NewlyClosed) != 1 || a.NewlyClosed[0] != 5 {
+		t.Fatalf("an open PR that closed must close the session: %+v", a.NewlyClosed)
+	}
+	again, _ := Refresh(st, session(), dir)
+	if ShouldClose(again) {
+		t.Fatal("the close must be seen once, so reopening the session is not undone")
+	}
+	if HasOpenPR(st, "s1") {
+		t.Fatal("a closed PR must stop being polled")
+	}
+}
+
+func TestPRFirstSeenClosedOrMergedDoesNotClose(t *testing.T) {
+	set := stubPR(t, "CLOSED")
+	dir := repo(t)
+	st := openStore(t)
+	if a, _ := Refresh(st, session(), dir); ShouldClose(a) {
+		t.Fatal("an old closed PR found for the first time is history")
+	}
+	st2 := openStore(t)
+	set("OPEN")
+	_, _ = Refresh(st2, session(), dir)
+	set("MERGED")
+	if a, _ := Refresh(st2, session(), dir); ShouldClose(a) {
+		t.Fatal("a merged PR is not a closed one")
+	}
+}
+
+func TestSessionRowPRCountsAsPreviouslyOpen(t *testing.T) {
+	stubPR(t, "CLOSED")
+	dir := repo(t)
+	st := openStore(t)
+	sess := session()
+	sess.PRNumber, sess.PRState = 5, "OPEN" // shipped before PRs were recorded separately
+	if a, _ := Refresh(st, sess, dir); !ShouldClose(a) {
+		t.Fatal("the session's own open PR going closed must close it")
+	}
+}
+
+func TestOtherOpenPRKeepsSessionOpen(t *testing.T) {
+	a := Activity{NewlyClosed: []int{5}, PRs: []store.SessionPR{{Number: 5, State: "CLOSED"}, {Number: 6, State: "OPEN"}}}
+	if ShouldClose(a) {
+		t.Fatal("a session with another open PR is not finished")
+	}
+}
