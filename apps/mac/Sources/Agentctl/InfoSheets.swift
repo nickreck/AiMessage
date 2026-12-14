@@ -67,11 +67,35 @@ struct AnalyticsSheet: View {
             }
             ErrorLine(text: error)
             ScrollView { content.frame(maxWidth: .infinity, alignment: .leading) }
-            HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
+            HStack(spacing: 6) {
+                Text("h l or [ ] tabs · d w m period · e earlier · n later · c copy hours CSV")
+                    .font(.caption).foregroundStyle(.tertiary)
+                Spacer()
+                Button("Close") { dismiss() }.keyboardShortcut(.defaultAction)
+            }
         }
         .padding(20)
         .frame(minWidth: 760, idealWidth: 820, minHeight: 540, idealHeight: 600)
         .task(id: "\(period)-\(page)") { await load() }
+        .background(ListKeys { key, typing, _, _ in
+            guard !typing else { return false }
+            let list = tabs
+            let i = list.firstIndex(of: tab) ?? 0
+            switch key {
+            case "l", "]", "tab": tab = list[(i + 1) % list.count]
+            case "h", "[": tab = list[(i + list.count - 1) % list.count]
+            case "d": period = "day"; page = 0
+            case "w": period = "week"; page = 0
+            case "m": period = "month"; page = 0
+            case "e": page += 1
+            case "n": page = max(0, page - 1)
+            case "c":
+                guard !report.str("hours_csv").isEmpty else { return false }
+                copyToPasteboard(report.str("hours_csv")); copied = true
+            default: return false
+            }
+            return true
+        })
     }
 
     private var rangeText: String {
@@ -305,13 +329,14 @@ struct MemorySheet: View {
     @State private var error = ""
     @State private var targeted = false
     @State private var busy = false
+    @FocusState private var searching: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SheetHeader(title: "Memory")
             statusView
             HStack {
-                TextField("Search memory", text: $query).onSubmit { Task { await search() } }
+                TextField("Search memory (press / to focus)", text: $query).focused($searching).onSubmit { Task { await search() } }
                 Button("Search") { Task { await search() } }.disabled(query.trimmingCharacters(in: .whitespaces).isEmpty || busy)
             }
             ErrorLine(text: error)
@@ -356,6 +381,16 @@ struct MemorySheet: View {
             return true
         }
         .task { await refresh() }
+        .background(ListKeys { key, typing, _, window in
+            if typing {
+                guard searching, key == "esc", !query.isEmpty || searching else { return false }
+                searching = false; window?.makeFirstResponder(nil)
+                return true
+            }
+            guard key == "/" || key == "i" else { return false }
+            searching = true
+            return true
+        })
     }
 
     private var statusView: some View {
@@ -445,6 +480,7 @@ struct TodoSheet: View {
     @State private var editing: JSON?
     @State private var budgetPrompt: (todo: JSON, warning: String)?
     @State private var showAllFinished = false
+    @State private var sel: String?
 
     /// Completed to-dos shown before "Show all"; keeps a long history from swamping the list.
     private static let finishedLimit = 10
@@ -453,6 +489,56 @@ struct TodoSheet: View {
 
     private var open: [JSON] { todos.filter { !$0.bool("done") } }
     private var finished: [JSON] { todos.filter { $0.bool("done") } }
+    private var shownFinished: [JSON] { showAllFinished ? finished : Array(finished.prefix(Self.finishedLimit)) }
+    private static let moreID = "\u{0}more"
+    private var rowIDs: [String] {
+        open.map(\.todoID) + shownFinished.map(\.todoID) + (finished.count > Self.finishedLimit ? [Self.moreID] : [])
+    }
+
+    private func searchText(_ id: String) -> String {
+        guard let t = todos.first(where: { $0.todoID == id }) else { return "" }
+        return ([t.str("title"), t.str("repo")] + t.strings("tags")).joined(separator: " ")
+    }
+
+    private func canRun(_ t: JSON) -> Bool {
+        let link = t.obj("link")
+        return !t.bool("done") && (link.isEmpty || model.session(link.str("session_id")) == nil)
+    }
+
+    /// Enter: run it, or open the session already on it, or edit it.
+    private func activate(_ id: String) {
+        if id == Self.moreID { showAllFinished.toggle(); return }
+        guard let t = todos.first(where: { $0.todoID == id }) else { return }
+        let session = t.obj("link").str("session_id")
+        if canRun(t) { Task { await run(t, confirm: false) } }
+        else if model.session(session) != nil { model.openSession(session); dismiss() }
+        else { editing = t }
+    }
+
+    private func cycle(_ options: [String], from current: String, by step: Int) -> String {
+        let i = options.firstIndex { $0.lowercased() == current.lowercased() } ?? 0
+        return options[(i + step + options.count) % options.count]
+    }
+
+    /// The sheet's own keys. Everything the row buttons do is here too.
+    private func handleKey(_ key: String, _ id: String?) -> Bool {
+        switch key {
+        case "n": wizard = true
+        case "t", "T": tagFilter = cycle([""] + knownTags, from: tagFilter, by: key == "t" ? 1 : -1)
+        case "o", "O": scope = cycle([""] + repos, from: scope, by: key == "o" ? 1 : -1)
+        default:
+            guard let id, id != Self.moreID, let t = todos.first(where: { $0.todoID == id }) else { return false }
+            switch key {
+            case " ", "x": Task { await change(t, ["done": !t.bool("done")]) }
+            case "e": editing = t
+            case "d": Task { await remove(t) }
+            case "r": guard canRun(t) else { return false }; Task { await run(t, confirm: false) }
+            case "p": Task { await change(t, ["priority": (Int(t.int("priority") ?? 0) + 1) % TodoStyle.priorities.count]) }
+            default: return false
+            }
+        }
+        return true
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -478,25 +564,31 @@ struct TodoSheet: View {
             }
             ErrorLine(text: error)
             if todos.isEmpty { Text("Nothing to do.").foregroundStyle(.secondary) }
-            List {
-                // Keyed by to-do id: index keys repeat across sections, so a row moved between the lists kept its old view.
-                ForEach(open, id: \.todoID) { row($0) }
-                if !finished.isEmpty {
-                    let shown = showAllFinished ? finished : Array(finished.prefix(Self.finishedLimit))
-                    Section("Completed (\(finished.count))") {
-                        ForEach(shown, id: \.todoID) { row($0) }
-                        if finished.count > Self.finishedLimit {
-                            Button(showAllFinished ? "Show fewer" : "Show all \(finished.count)") { showAllFinished.toggle() }
-                                .buttonStyle(.plain).foregroundStyle(theme.accent)
+            // Keyed by to-do id: index keys repeat across sections, so a row moved between the lists kept its old view.
+            PickList(ids: rowIDs, selection: $sel, activate: activate, search: searchText, keys: handleKey) { id in
+                if id == Self.moreID {
+                    Text(showAllFinished ? "Show fewer" : "Show all \(finished.count)").foregroundStyle(theme.accent)
+                } else if let t = todos.first(where: { $0.todoID == id }) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if id == shownFinished.first?.todoID {
+                            Text("Completed (\(finished.count))").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                .padding(.top, 4)
                         }
+                        row(t)
                     }
                 }
             }
             .frame(minHeight: 240)
-            HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.cancelAction) }
+            HStack(spacing: 6) {
+                Text("j k move · / search · ⏎ run or open · space done · e edit · d delete · n new · t tag · o repo · p priority")
+                    .font(.caption).foregroundStyle(.tertiary).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer()
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
         }
         .padding(20)
         .frame(width: 640, height: 580)
+        .onChange(of: rowIDs) { _, ids in if sel == nil || !ids.contains(sel!) { sel = ids.first } }
         .task {
             if let r = try? await model.getJSON("/v1/repos") { repos = r.list("repos").map { $0.str("name") } }
         }
@@ -1079,44 +1171,32 @@ struct HistorySheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var rows: [Session] = []
-    @State private var query = ""
     @State private var forgetTarget: Session?
     @State private var loading = true
     @State private var error = ""
-
-    private var shown: [Session] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? rows : rows.filter { $0.searchText.contains(q) }
-    }
+    @State private var sel: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SheetHeader(title: "History")
-            TextField("Filter", text: $query)
             ErrorLine(text: error)
             if loading { ProgressView() }
-            else if shown.isEmpty { Text("No past sessions.").foregroundStyle(.secondary) }
-            List(shown) { s in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(s.name).font(.callout.weight(.medium))
-                        Text(s.subtitle + (s.startedAt.isEmpty ? "" : " · " + String(s.startedAt.prefix(10))))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if let path = Optional(s.workdir), !path.isEmpty {
-                        Button { model.revealInFinder(path: path) } label: { Image(systemName: "folder") }
-                            .buttonStyle(.borderless).help("Show in Finder")
-                    }
-                    Button("Reopen") { Task { await reopen(s) } }
-                    Button("Forget", role: .destructive) { forgetTarget = s }
-                        .help("Remove from history")
-                }
+            else if rows.isEmpty { Text("No past sessions.").foregroundStyle(.secondary) }
+            PickList(ids: rows.map(\.id), selection: $sel, activate: { id in
+                if let s = session(id) { Task { await reopen(s) } }
+            }, search: { id in session(id)?.searchText ?? "" }, keys: handleKey) { id in
+                if let s = session(id) { historyRow(s) }
             }
-            HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
+            HStack(spacing: 6) {
+                Text("j k move · / search · ⏎ reopen · f show in Finder · x forget")
+                    .font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                Spacer()
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
         }
         .padding(20)
         .frame(width: 560, height: 460)
+        .onChange(of: rows.count) { _, _ in if sel == nil || session(sel!) == nil { sel = rows.first?.id } }
         .confirmationDialog("Forget \"\(forgetTarget?.name ?? "")\"?", isPresented: Binding(
             get: { forgetTarget != nil }, set: { if !$0 { forgetTarget = nil } }), titleVisibility: .visible) {
             Button("Forget", role: .destructive) {
@@ -1132,6 +1212,36 @@ struct HistorySheet: View {
             catch { self.error = errorText(error) }
             loading = false
         }
+    }
+
+    private func session(_ id: String) -> Session? { rows.first { $0.id == id } }
+
+    private func historyRow(_ s: Session) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(s.name).font(.callout.weight(.medium))
+                Text(s.subtitle + (s.startedAt.isEmpty ? "" : " · " + String(s.startedAt.prefix(10))))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if !s.workdir.isEmpty {
+                Button { model.revealInFinder(path: s.workdir) } label: { Image(systemName: "folder") }
+                    .buttonStyle(.borderless).help("Show in Finder (f)")
+            }
+            Button("Reopen") { Task { await reopen(s) } }
+            Button("Forget", role: .destructive) { forgetTarget = s }.help("Remove from history (x)")
+        }
+    }
+
+    private func handleKey(_ key: String, _ id: String?) -> Bool {
+        guard let id, let s = session(id) else { return false }
+        switch key {
+        case "r": Task { await reopen(s) }
+        case "f": if s.workdir.isEmpty { return false }; model.revealInFinder(path: s.workdir)
+        case "x", "d": forgetTarget = s
+        default: return false
+        }
+        return true
     }
 
     private func forget(_ s: Session) async {
