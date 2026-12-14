@@ -504,8 +504,8 @@ func (s *Server) branches(w http.ResponseWriter, r *http.Request) {
 // allModels is the models of every installed agent CLI.
 func (s *Server) allModels(cfg config.Config) []agents.Model {
 	var models []agents.Model
-	if info, err := agents.Find(agents.Claude, cfg.ClaudePath); err == nil {
-		if list, err := agents.ClaudeModels(info.Path); err == nil {
+	if info, err := agents.FindCached(agents.Claude, cfg.ClaudePath); err == nil {
+		if list, err := agents.ClaudeModelsCached(info.Path); err == nil {
 			models = append(models, list...)
 		}
 	}
@@ -517,6 +517,9 @@ func (s *Server) allModels(cfg config.Config) []agents.Model {
 }
 
 func (s *Server) models(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodPost {
+		agents.ForgetModels()
+	}
 	cfg, _ := s.store.LoadConfig()
 	writeJSON(w, http.StatusOK, ModelList{Models: s.allModels(cfg)})
 }

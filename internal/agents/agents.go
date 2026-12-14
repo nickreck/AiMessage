@@ -613,6 +613,33 @@ func grokModelsCached(bin string) []Model {
 	return list
 }
 
+// ClaudeModelsCached is ClaudeModels kept for five minutes per binary: it runs
+// `claude --help`, which takes seconds, and the wizard asks on every open.
+func ClaudeModelsCached(bin string) ([]Model, error) {
+	key := "claude:" + bin
+	modelsMu.Lock()
+	c, ok := modelsCache[key]
+	modelsMu.Unlock()
+	if ok && time.Since(c.at) < 5*time.Minute {
+		return c.models, nil
+	}
+	list, err := ClaudeModels(bin)
+	if err != nil {
+		return nil, err
+	}
+	modelsMu.Lock()
+	modelsCache[key] = modelsCached{models: list, at: time.Now()}
+	modelsMu.Unlock()
+	return list, nil
+}
+
+// ForgetModels drops the cached model lists so the next ask re-probes the CLIs.
+func ForgetModels() {
+	modelsMu.Lock()
+	modelsCache = map[string]modelsCached{}
+	modelsMu.Unlock()
+}
+
 // grokBackends is the Grok CLI and the Cursor Agent CLI that are installed, in
 // that order, without listing the same binary twice.
 func grokBackends(grokPath, cursorPath string) (grok, cursor *Info) {
