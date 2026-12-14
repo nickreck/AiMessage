@@ -640,6 +640,7 @@ func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
 		slog.Warn("closing session after its PR ended", "session", sess.ID, "err", err)
 		return
 	}
+	s.setTodosDone(sess.ID, true)
 	slog.Info("closed session: its pull request was closed or merged", "session", sess.ID, "pr", a.NewlyClosed)
 }
 

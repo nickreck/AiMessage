@@ -17,6 +17,7 @@ import (
 	"github.com/nickreck/agentctl/internal/github"
 	"github.com/nickreck/agentctl/internal/memory"
 	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/agentctl/internal/recap"
 	"github.com/nickreck/agentctl/internal/sessions"
 	"github.com/nickreck/agentctl/internal/store"
 )
@@ -1047,6 +1048,31 @@ func TestClosingSessionFinishesLinkedTodo(t *testing.T) {
 	h.want(200, "POST", "/v1/history/"+row.ID+"/reopen", nil, nil)
 	if done() {
 		t.Fatal("reopening the session should reopen its to-do")
+	}
+}
+
+// A session the daemon closes itself (its PR merged) must finish its to-do
+// just like a manual close does.
+func TestPRAutoCloseFinishesLinkedTodo(t *testing.T) {
+	h := newHarness(t)
+	var td store.Todo
+	h.want(200, "POST", "/v1/todos", store.Todo{Title: "ship it"}, &td)
+	var row sessions.Row
+	h.want(200, "POST", "/v1/todos/"+td.ID+"/run", TodoRunRequest{Tool: "claude", Model: "opus"}, &row)
+	sess, err := h.srv.store.GetSession(row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.srv.closeIfDone(sess, recap.Activity{
+		PRs:         []store.SessionPR{{State: "MERGED"}},
+		NewlyClosed: []int{25},
+	})
+	var list struct {
+		Todos []TodoView `json:"todos"`
+	}
+	h.want(200, "GET", "/v1/todos", nil, &list)
+	if !list.Todos[0].Done {
+		t.Fatalf("auto-closing the session should finish its to-do: %+v", list.Todos[0])
 	}
 }
 
