@@ -155,6 +155,14 @@ func (s *Service) Call(name string, args map[string]any, enqueueWrites bool) (an
 	if args == nil {
 		args = map[string]any{}
 	}
+	out, err := s.call(name, args, enqueueWrites)
+	if err == nil {
+		s.noteCall(name, args, out)
+	}
+	return out, err
+}
+
+func (s *Service) call(name string, args map[string]any, enqueueWrites bool) (any, error) {
 	switch name {
 	case "memory_search":
 		q := first(args, "query")

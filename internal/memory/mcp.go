@@ -17,6 +17,7 @@ func (s *Service) Hook(event string, body map[string]any) (text string, block bo
 	switch event {
 	case "context", "memory-context", "session-start":
 		text, err = s.Context(cwd, "")
+		s.noteRecall(event, str(body, "session_id"), cwd, "", text)
 		return text, false, err
 	case "prompt", "memory-prompt":
 		task := str(payload, "prompt")
@@ -24,6 +25,7 @@ func (s *Service) Hook(event string, body map[string]any) (text string, block bo
 			return "", false, nil
 		}
 		text, err = s.Context(cwd, task)
+		s.noteRecall(event, str(body, "session_id"), cwd, task, text)
 		return text, false, err
 	case "stop", "memory-stop":
 		// stop_hook_active means this turn already continued because of a
@@ -114,6 +116,11 @@ func ServeMCP(forward func(name string, args map[string]any) (any, error)) error
 			args, _ := req.Params["arguments"].(map[string]any)
 			if args == nil {
 				args = map[string]any{}
+			}
+			if _, ok := args["session"]; !ok {
+				if id := os.Getenv("AGENTCTL_SESSION"); id != "" {
+					args["session"] = id
+				}
 			}
 			if _, ok := args["cwd"]; !ok {
 				if wd, err := os.Getwd(); err == nil {
