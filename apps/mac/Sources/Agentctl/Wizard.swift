@@ -31,6 +31,8 @@ struct NewSessionSheet: View {
     @State private var models: [JSON] = []
     @State private var activeRepo = ""
     @State private var loaded = false
+    /// The model list is slow to get, so the wizard opens on the repos without it.
+    @State private var modelsLoaded = false
 
     @State private var step: Step = .repo
     @State private var stage: Stage = .pick
@@ -231,8 +233,15 @@ struct NewSessionSheet: View {
         case (.model, .other), (.second, .other):
             ModelOtherField(text: $text) { Task { await submit() } }
         case (.model, _), (.second, _):
+            if !modelsLoaded {
+                VStack(spacing: 8) {
+                    ProgressView()
+                    Text("Loading models…").font(.callout).foregroundStyle(.secondary)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
             ModelPickList(models: ModelChoice.ordered(models, tool: laneTool), current: lane.model,
                           configured: model.settings.str("model"), selection: $sel) { _ in Task { await submit() } }
+            }
         case (.run, _):
             PickList(ids: ["open", "background"], selection: $sel, activate: { _ in Task { await submit() } },
                      search: { $0 == "open" ? "open it now" : "run in the background" }) { id in
@@ -272,6 +281,7 @@ struct NewSessionSheet: View {
 
     private var canSubmit: Bool {
         guard loaded else { return false }
+        if !modelsLoaded, step == .model || step == .second, stage == .pick { return false }
         switch (step, stage) {
         case (.repo, .clone): return !text.trimmingCharacters(in: .whitespaces).isEmpty
         case (.repo, _), (.model, .pick), (.second, .pick), (.model, .effort), (.second, .effort): return sel != nil
@@ -410,6 +420,15 @@ struct NewSessionSheet: View {
             repos = r.list("repos")
             activeRepo = r.str("active")
         } catch { self.error = "Could not load repositories: \(errorText(error))" }
+        loaded = true
+        let keep = error
+        enter(.repo, .pick)
+        error = keep
+        await loadModels()
+    }
+
+    /// Runs after the repos are showing; a model question waits for it only if reached first.
+    private func loadModels() async {
         do {
             models = try await model.getJSON("/v1/models").list("models")
         } catch { self.error = "Could not load models: \(errorText(error))" }
@@ -418,10 +437,9 @@ struct NewSessionSheet: View {
             if !compare || Compare.modelTool(configured) != "grok" { first.model = configured }
             if compare, Compare.modelTool(configured) == "grok" { second.model = configured }
         }
-        loaded = true
-        let keep = error
-        enter(.repo, .pick)
-        error = keep
+        modelsLoaded = true
+        // A model question that was already open now has its list: pick its starting value.
+        if (step == .model || step == .second), stage == .pick { enter(step, .pick) }
     }
 
     private func chooseRepoFolder() {
