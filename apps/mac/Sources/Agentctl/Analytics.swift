@@ -117,7 +117,7 @@ struct AnalyticsSheet: View {
     @State private var error = ""
     @State private var copied = false
 
-    private static let tabs = ["Overview", "Explore", "Tokens", "Tools", "Models", "Workflow", "Time", "Repos", "Branches",
+    private static let tabs = ["Overview", "Explore", "Tokens", "Tools", "Models", "Workflow", "Memory", "Time", "Repos", "Branches",
                                "Pull requests", "Agents", "Sessions", "Trends", "Categories", "Spend"]
 
     /// Older daemons lack some keys; tabs that need them are left out.
@@ -198,6 +198,7 @@ struct AnalyticsSheet: View {
         case "Tools": ToolsPanel(period: period, page: page)
         case "Models": ModelsPanel(period: period, page: page)
         case "Workflow": WorkflowPanel(period: period, page: page)
+        case "Memory": MemoryPanel(period: period, page: page)
         case "Time":
             table(["Day", "Typed", "Viewed", "Agents", "Meetings"],
                   report.list("time").map { [$0.str("day"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec"), dur($0, "meeting_sec")] })
@@ -767,6 +768,49 @@ struct WorkflowPanel: View {
                 Card(title: "Pull requests by state") { AnswerTable(answer: a[4], dimLabels: ["state": "State"]) }
                 Card(title: "To-dos") { AnswerTable(answer: a[6], dimLabels: ["state": "State"]) }
             }
+            noteLines(a)
+        }
+        .padding(.top, 8)
+    }
+}
+
+// MARK: Memory
+
+/// How much memory is used: what hooks recall for the agent, what the agent
+/// looks up itself, and what it saves.
+struct MemoryPanel: View {
+    let period: String
+    let page: Int
+
+    private static let queries = [
+        ExploreQuery(dataset: "memory", measures: ["events", "recalls", "searches", "explores", "records", "hits", "empty", "hit_rate", "avg_hits", "injected_tokens", "saves_per_lookup"]),
+        ExploreQuery(dataset: "memory", by: ["day", "source"], measures: ["events"]),
+        ExploreQuery(dataset: "memory", by: ["repo"], measures: ["recalls", "searches", "records", "hit_rate", "empty"], sort: "-recalls", limit: 15),
+        ExploreQuery(dataset: "memory", by: ["session"], measures: ["recalls", "searches", "records", "hit_rate"], sort: "-recalls", limit: 15),
+        ExploreQuery(dataset: "memory", by: ["query"], measures: ["searches", "hits", "empty"], wheres: [.init(dim: "kind", values: ["search", "context"])], sort: "-searches", limit: 15),
+        ExploreQuery(dataset: "memory", by: ["query"], measures: ["recalls", "hits"], wheres: [.init(dim: "result", values: ["no"]), .init(dim: "kind", values: ["recall"])], sort: "-recalls", limit: 15),
+    ]
+
+    var body: some View {
+        Loader(queries: Self.queries, period: period, page: page) { a in
+            let t = a[0]
+            TileGrid {
+                Tile(label: "Recalled by hook", value: formatMeasure("count", t.total("recalls")), note: "\(formatMeasure("tokens", t.total("injected_tokens"))) handed to agents")
+                Tile(label: "Agent searches", value: formatMeasure("count", t.total("searches")), note: t.total("searches") == 0 ? "agents relied on hook recall only" : "agents looked things up themselves")
+                Tile(label: "Saved", value: formatMeasure("count", t.total("records")), note: "\(formatMeasure("count", t.total("saves_per_lookup"))) per agent search")
+                Tile(label: "Found something", value: formatMeasure("pct", t.total("hit_rate")), note: "\(formatMeasure("count", t.total("empty"))) found nothing")
+                Tile(label: "Items per lookup", value: formatMeasure("count", t.total("avg_hits")), note: "average")
+                Tile(label: "Graph explored", value: formatMeasure("count", t.total("explores")))
+            }
+            Card(title: "Memory use per day", subtitle: "Hook recall against lookups the agent made itself") {
+                AnswerChart(answer: a[1], measure: "events", height: 170)
+            }
+            HStack(alignment: .top, spacing: 12) {
+                Card(title: "By repo") { AnswerTable(answer: a[2], dimLabels: ["repo": "Repo"]) }
+                Card(title: "By session") { AnswerTable(answer: a[3], dimLabels: ["session": "Session"]) }
+            }
+            Card(title: "What agents searched for") { AnswerTable(answer: a[4], dimLabels: ["query": "Query"]) }
+            Card(title: "Prompts that recalled nothing", subtitle: "Gaps worth recording") { AnswerTable(answer: a[5], dimLabels: ["query": "Prompt"]) }
             noteLines(a)
         }
         .padding(.top, 8)

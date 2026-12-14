@@ -95,6 +95,7 @@ func newHarness(t *testing.T) *harness {
 	if err != nil {
 		t.Fatal(err)
 	}
+	trackMemory(mem, st)
 	bus := events.New()
 	srv := &Server{store: st, bus: bus, mem: mem, quit: make(chan struct{}), loopDone: make(chan struct{}), stopped: make(chan struct{}), sess: sessions.New(st, bus, "agentctl")}
 	cfg, _ := st.LoadConfig()

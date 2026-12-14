@@ -103,6 +103,8 @@ func buildRows(st *store.Store, cfg config.Config, prices usage.Table, dataset s
 		return todoRows(st, q)
 	case "meetings":
 		return meetingRows(st, cfg, q)
+	case "memory":
+		return memoryRows(st, q)
 	}
 	return nil, nil, fmt.Errorf("unknown dataset %q", dataset)
 }
@@ -613,6 +615,55 @@ func meetingRows(st *store.Store, cfg config.Config, q Query) ([]frow, []string,
 		r.d["category"] = meetingCategory(m, cfg.TimesheetCategories)
 		r.add("meetings", 1)
 		r.add("meeting_sec", end.Sub(start).Seconds())
+		rows = append(rows, *r)
+	}
+	return rows, nil, nil
+}
+
+// memoryRows turns each memory lookup into a row. A recall by a hook and a
+// search by the agent both count as a lookup; saves are counted apart.
+func memoryRows(st *store.Store, q Query) ([]frow, []string, error) {
+	list, err := st.ListMemoryEvents(q.From, q.To)
+	if err != nil {
+		return nil, nil, err
+	}
+	x, err := newSessionIndex(st)
+	if err != nil {
+		return nil, nil, err
+	}
+	loc := q.From.Location()
+	rows := make([]frow, 0, len(list))
+	for _, e := range list {
+		r := newRow()
+		r.stamp(e.At.In(loc))
+		r.d["repo"], r.d["kind"], r.d["event"], r.d["query"] = e.Repo, e.Kind, e.Event, e.Query
+		r.d["source"] = map[string]string{"hook": "hook", "mcp": "agent"}[e.Source]
+		r.d["session"] = x.label(e.SessionID)
+		if _, ok := x.find(e.SessionID); !ok {
+			if s, ok := x.byProvider[e.SessionID]; ok {
+				r.d["session"] = x.label(s.ID)
+			}
+		}
+		r.add("events", 1)
+		switch e.Kind {
+		case "recall":
+			r.add("recalls", 1)
+			r.add("injected_tokens", float64(e.Chars)/4)
+		case "search", "context":
+			r.add("searches", 1)
+			r.add("injected_tokens", float64(e.Chars)/4)
+		case "explore":
+			r.add("explores", 1)
+		case "record":
+			r.add("records", 1)
+		}
+		if e.Kind == "recall" || e.Kind == "search" || e.Kind == "context" {
+			r.d["result"] = yesNo(e.Hits > 0)
+			if e.Hits == 0 {
+				r.add("empty", 1)
+			}
+			r.add("hits", float64(e.Hits))
+		}
 		rows = append(rows, *r)
 	}
 	return rows, nil, nil
