@@ -67,14 +67,23 @@ final class TerminalController: ObservableObject, TerminalViewDelegate {
         })
         // Report the size only once the view has been laid out: the daemon makes the
         // app repaint on the first size it hears, and a pre-layout size would be wrong.
+        reportSize(to: s, tries: 0)
+        attempts = 0
+        phase = .live
+    }
+
+    private func reportSize(to s: TerminalSession, tries: Int) {
         DispatchQueue.main.async { [weak self, weak s] in
             guard let self, let s, !self.closed, s === self.session else { return }
             self.view.layoutSubtreeIfNeeded()
             let size = self.view.terminalDimensions
+            // Not in a window yet (or not laid out): try again shortly, then report anyway.
+            if (self.view.window == nil || self.view.bounds.width < 50) && tries < 20 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.reportSize(to: s, tries: tries + 1) }
+                return
+            }
             s.resize(cols: size.cols, rows: size.rows)
         }
-        attempts = 0
-        phase = .live
     }
 
     private func ended(_ s: TerminalSession, code: Int32?) {
