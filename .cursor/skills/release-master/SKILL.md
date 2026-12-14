@@ -34,18 +34,18 @@ The app is ad-hoc signed and not notarized (no Developer ID). Brew-installed app
 | `internal/version/version.go` | `var Version = "x.y.z"` |
 | `cmd/agentctl/main.go` | `var version = "x.y.z"` (overrides the above at start-up) |
 
-The Info.plist is not a spot: `scripts/build-mac-app.sh` stamps it (and the CLI via `-ldflags`) from `VERSION`, so CI can build the bundle before the bump commit exists.
+The Info.plist is not a spot: `scripts/build-mac-app.sh` stamps it (and the CLI via `-ldflags`) from `VERSION`, so CI can build the bundle before the release commit exists.
 
 `scripts/bump-version.sh <x.y.z|patch|minor|major>` rewrites both spots. `scripts/check-versions.sh` (used by CI and the release workflow) fails when they disagree.
 
 **Do not bump by hand by default.** On a push to `master` the release workflow (`scripts/release-decide.sh`) reads the current version:
 
 - Tag `v<current>` does not exist: releases it as is (a manual bump still works).
-- Tag exists: bumps the patch version, commits `Release X.Y.Z [skip ci]` as `github-actions[bot]`, pushes it, and tags/builds that commit.
+- Tag exists: bumps the patch version. The release workflow commits the bump and the cask together as one `Release X.Y.Z [skip ci]` commit by `github-actions[bot]`, and tags that commit.
 - Put `[minor]` or `[major]` in any commit message since the last tag to bump minor or major instead (major wins).
 - Put `[no release]` in a commit message to avoid a release. A push is skipped when every commit since the last tag has it, or only touches `docs/**`, `*.md`, `.cursor/**` or `Casks/**`.
 
-**Never edit `version` or `sha256` in `Casks/agentctl.rb`.** The release workflow writes them after it publishes the release and validates a `brew install`. The cask may trail the code; CI fails if it is ahead of `internal/version/version.go`.
+**Never edit `version` or `sha256` in `Casks/agentctl.rb`.** The release workflow writes them in the release commit, after validating a `brew install`. The cask may trail the code; CI fails if it is ahead of `internal/version/version.go`.
 
 ## Choose the version
 
@@ -95,12 +95,12 @@ Follow repository git safety rules:
 git push origin master
 ```
 
-Do not tag or create releases by hand. When CI passes on `master`, `.github/workflows/release.yml` bumps the version if needed (or skips), takes the bundle CI already built for that version (the `release-bundle` artifact; it builds one itself only when the artifact does not match), tags `vX.Y.Z`, publishes the release, validates the cask with a brew install and pushes a `Casks: agentctl X.Y.Z [skip ci]` commit as `github-actions[bot]`.
+Do not tag or create releases by hand. When CI passes on `master`, `.github/workflows/release.yml` bumps the version if needed (or skips), takes the bundle CI already built for that version (the `release-bundle` artifact; it builds one itself only when the artifact does not match), validates the cask with a brew install, pushes one `Release X.Y.Z [skip ci]` commit (version files and cask) as `github-actions[bot]`, tags it and publishes the release.
 
 ```bash
 gh run list --workflow release.yml -L 3
 gh run watch            # pick the release run
-git pull --ff-only      # afterwards, to pick up the bot's release and cask commits
+git pull --ff-only      # afterwards, to pick up the bot's release commit
 ```
 
 Re-running is safe: `gh run rerun <id>` or `gh workflow run release.yml --ref master`. Never `--force` push. Protected `master` may block the first push: retry the **same** command with smart-mode approval.
@@ -143,5 +143,5 @@ Tell the user:
 - New version number (the bot's `Release X.Y.Z` commit, or "skipped" and why)
 - Commit hash and one-line subject
 - The release workflow run URL and the release URL
-- The sha from the bot's cask commit (`git pull --ff-only`, then `git log -1 -- Casks/agentctl.rb`)
+- The sha from the bot's release commit (`git pull --ff-only`, then `git log -1 -- Casks/agentctl.rb`)
 - Confirm push reached `origin/master`
