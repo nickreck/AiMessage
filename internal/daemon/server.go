@@ -98,11 +98,8 @@ func Run() error {
 	go srv.notifyLoop(osascriptNotify)
 	go srv.historyLoop()
 	go srv.prLoop(prPollEvery)
-<<<<<<< HEAD
 	go srv.issueLoop(issuePollEvery)
-=======
 	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
->>>>>>> origin/master
 	mux := http.NewServeMux()
 	srv.routes(mux)
 	srv.http = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
