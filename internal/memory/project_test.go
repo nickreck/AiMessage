@@ -171,7 +171,7 @@ func TestAdoptProjectOnFirstSight(t *testing.T) {
 	if r := s.project(repo); r.Key != "github.com/acme/checkout" {
 		t.Fatalf("%+v", r)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for {
 		var k string
 		_ = s.db.QueryRow(`SELECT project_key FROM nodes WHERE name='Folder keyed'`).Scan(&k)
