@@ -460,6 +460,12 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 		_ = frames.Write(bufrw, typ, p)
 		_ = bufrw.Flush()
 	}
+	// Tell the client the size the snapshot was drawn at, so it can replay the
+	// raw bytes faithfully before resizing to its own view.
+	if sz, ok := proc.(interface{ Size() (int, int) }); ok {
+		cols, rows := sz.Size()
+		send('Z', frames.ResizePayload(cols, rows))
+	}
 	send('S', proc.Snapshot())
 	chunks, unsub := proc.Subscribe()
 	defer unsub()
@@ -499,13 +505,6 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 				if !sized {
 					sized = true
 					if rd, ok := proc.(interface{ Redraw() }); ok {
-						// Agent sessions repaint their whole screen on SIGWINCH, so
-						// wipe the replay first; stray fragments of it would
-						// otherwise survive around the repaint. The clear goes out
-						// before the signal so it precedes the app's output.
-						if countInput {
-							send('O', []byte("\x1b[2J\x1b[3J\x1b[H"))
-						}
 						rd.Redraw()
 					}
 				}

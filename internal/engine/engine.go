@@ -140,6 +140,13 @@ func (p *Proc) Resize(cols, rows int) error {
 	return pty.Setsize(p.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 }
 
+// Size returns the PTY size.
+func (p *Proc) Size() (cols, rows int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.cols, p.rows
+}
+
 // Redraw asks the child to repaint by sending SIGWINCH to its process group.
 // A resize to the current size is a no-op for the kernel, so a client that
 // attaches at the size the PTY already has would otherwise keep a replay that
