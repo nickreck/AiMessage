@@ -104,6 +104,16 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(BudgetLine(["tool": "x", "level": "ok"]).tone, .good)
     }
 
+    func testReportedPercentLeftStandsInForTokenBudget() {
+        let w = BudgetWindow(["id": "5h", "label": "5 hour", "spend": "unavailable", "total_tokens": 10, "used_percent": 42.4])
+        XCTAssertEqual(w.percentLeft, 58)
+        XCTAssertEqual(w.ratio(tokenMode: true) ?? 0, 0.424, accuracy: 0.0001)
+        XCTAssertNil(w.ratio(tokenMode: false))
+        let budgeted = BudgetWindow(["id": "5h", "total_tokens": 50, "token_budget": 100, "token_ratio": 0.5, "used_percent": 90])
+        XCTAssertEqual(budgeted.ratio(tokenMode: true), 0.5)
+        XCTAssertNil(BudgetWindow(["id": "5h"]).percentLeft)
+    }
+
     func testUnavailableSpendNeverZero() {
         let line = BudgetLine(["tool": "claude", "spend": "unavailable", "level": "ok"])
         XCTAssertNotEqual(line.spendLabel, "$0.00")

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// Action names and default bindings mirror config.DefaultKeymap so the CLI and app share one keymap.
@@ -29,7 +30,16 @@ enum Keymap {
         "back": ["ctrl+\\"],
         "next": ["cmd+]"],
         "prev": ["cmd+["],
-        "search": ["/"],
+        "search": ["/", "i"],
+        "down": ["j", "down"],
+        "up": ["k", "up"],
+        "top": ["gg", "home"],
+        "bottom": ["G", "end"],
+        "half_down": ["ctrl+d", "pgdown"],
+        "half_up": ["ctrl+u", "pgup"],
+        "hints": [";"],
+        "command": [":"],
+        "text_normal": ["esc", "ctrl+["],
     ]
 
     static let titles: [String: String] = [
@@ -40,7 +50,85 @@ enum Keymap {
         "memory": "Memory", "todos": "To-dos", "doctor": "Doctor", "palette": "Command palette",
         "sidebar": "Toggle sidebar", "back": "Back to list", "next": "Next session", "prev": "Previous session",
         "search": "Search",
+        "down": "Move down", "up": "Move up", "top": "Jump to top", "bottom": "Jump to bottom",
+        "half_down": "Half page down", "half_up": "Half page up", "hints": "Show key hints",
+        "command": "Command palette (Vim style)", "text_normal": "Leave typing mode",
     ]
+
+    /// One line under each action in Settings.
+    static let details: [String: String] = [
+        "new": "Start a session in a repo.", "new_background": "Start one without opening it.",
+        "compare": "Run Claude and Grok on the same prompt.", "open": "Open the highlighted session's terminal.",
+        "ship": "Commit, push and open a pull request.", "model": "Switch the model of the highlighted session.",
+        "rename": "Rename the highlighted session.", "close": "Close the highlighted session.",
+        "history": "Past and closed sessions.", "retry": "Restart a stopped session.",
+        "budget": "Open spend and limits.", "usage": "Open usage.", "analytics": "Spend, usage and hours.",
+        "settings": "Open Settings.", "refresh": "Reload everything from the daemon.", "help": "List the keys.",
+        "quit": "Quit agentctl.", "feedback": "Report an issue.", "memory": "Search shared memory.",
+        "todos": "Open the to-do list.", "doctor": "Check the setup.", "palette": "Go to or do anything.",
+        "sidebar": "Show or hide the session list.", "back": "Leave a terminal for the list. Also detaches the CLI.",
+        "next": "Switch to the next open session.", "prev": "Switch to the previous open session.",
+        "search": "Search the list you are in.", "down": "Next row, or scroll down.",
+        "up": "Previous row, or scroll up.", "top": "First row, or scroll to the top. Two keys in a row.",
+        "bottom": "Last row, or scroll to the bottom.", "half_down": "Half a page down.",
+        "half_up": "Half a page up.", "hints": "Label every control in the window; type a label to click it.",
+        "command": "Opens the command palette, like : in Vim.",
+        "text_normal": "In a text box, go from typing to Vim's normal mode.",
+    ]
+
+    /// The sections of the Keys pane, in order.
+    static let groups: [(title: String, icon: String, actions: [String])] = [
+        ("Sessions", "terminal", ["open", "new", "new_background", "compare", "ship", "model", "rename", "close", "retry"]),
+        ("Panels", "rectangle.stack", ["history", "todos", "memory", "analytics", "budget", "usage", "doctor", "feedback", "help", "settings", "palette", "command"]),
+        ("Move", "arrow.up.and.down", ["down", "up", "top", "bottom", "half_down", "half_up", "search", "hints"]),
+        ("Window", "macwindow", ["sidebar", "back", "next", "prev", "refresh", "quit"]),
+        ("Typing", "keyboard", ["text_normal"]),
+    ]
+
+    /// The actions a sequence like "gg" or a single key can trigger; used by lists and scrolling.
+    /// `pending` is the keys typed so far toward a sequence; returns whether `key` finishes a binding
+    /// of `action`, and the new pending text (empty unless `key` starts one).
+    static func step(_ action: String, key: String, pending: String, in map: [String: [String]]) -> (hit: Bool, pending: String) {
+        let typed = pending + key
+        var partial = false
+        for b in map[action] ?? [] {
+            if b == typed { return (true, "") }
+            if b.count > typed.count, b.hasPrefix(typed), isListKey(b) { partial = true }
+        }
+        return (false, partial ? typed : "")
+    }
+
+    /// True when `key` could begin a multi-key binding of any action.
+    static func startsSequence(_ key: String, in map: [String: [String]]) -> Bool {
+        map.values.contains { $0.contains { $0.count > 1 && $0.hasPrefix(key) && !$0.contains("+") && !names.contains($0) } }
+    }
+
+    /// A plain one-character key, like j, as opposed to an arrow or a modifier combination.
+    static func isPlainLetter(_ key: String) -> Bool { key.count == 1 }
+
+    static let names: Set<String> = ["enter", "esc", "tab", "up", "down", "left", "right", "home", "end", "pgup", "pgdown", "space", "backspace"]
+
+    /// The binding a key press makes, in keymap notation ("n", "N", "shift+cmd+n", "ctrl+\\", "pgdown").
+    static func binding(from event: NSEvent) -> String? {
+        let named: [UInt16: String] = [36: "enter", 76: "enter", 53: "esc", 48: "tab", 126: "up", 125: "down", 123: "left",
+                                       124: "right", 115: "home", 119: "end", 116: "pgup", 121: "pgdown", 49: "space", 51: "backspace"]
+        let mods = event.modifierFlags.intersection([.command, .shift, .control, .option])
+        var key: String
+        if let n = named[event.keyCode] { key = n } else {
+            guard let c = event.charactersIgnoringModifiers, c.count == 1, let ch = c.first, !ch.isNewline else { return nil }
+            key = String(ch).lowercased()
+            // A shifted plain letter or symbol is its own key ("N", "?"): no modifier shown.
+            if mods == [.shift] || mods.isEmpty, let typed = event.characters, typed.count == 1 { key = typed }
+        }
+        var out: [String] = []
+        let plainShift = mods == [.shift] && key.count == 1 && named[event.keyCode] == nil
+        if mods.contains(.control) { out.append("ctrl") }
+        if mods.contains(.option) { out.append("alt") }
+        if mods.contains(.shift) && !plainShift { out.append("shift") }
+        if mods.contains(.command) { out.append("cmd") }
+        if mods.contains(.control) || mods.contains(.command) || mods.contains(.option) { key = key.lowercased() }
+        return (out + [key]).joined(separator: "+")
+    }
 
     /// Single keys pressed in the list, without command/option.
     static func isListKey(_ binding: String) -> Bool {
