@@ -207,6 +207,8 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/sessions/{id}/ship", s.ship},
 		{"POST /v1/sessions/{id}/merge", s.merge},
 		{"POST /v1/sessions/{id}/pr", s.pr},
+		{"GET /v1/sessions/{id}/activity", s.activity},
+		{"POST /v1/sessions/{id}/summary", s.sessionSummary},
 		{"POST /v1/sessions/{id}/model", s.changeModel},
 		{"POST /v1/sessions/{id}/retry", s.retry},
 		{"POST /v1/sessions/{id}/resize", s.resize},

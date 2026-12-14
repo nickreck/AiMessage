@@ -12,6 +12,40 @@
         ],
         "type": "object"
       },
+      "ActivityReply": {
+        "properties": {
+          "commits": {
+            "items": {
+              "$ref": "#/components/schemas/SessionCommit"
+            },
+            "type": "array"
+          },
+          "error": {
+            "type": "string"
+          },
+          "line": {
+            "type": "string"
+          },
+          "prs": {
+            "items": {
+              "$ref": "#/components/schemas/SessionPR"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/RecapSummary"
+          },
+          "summary_stale": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "commits",
+          "line",
+          "prs"
+        ],
+        "type": "object"
+      },
       "AgentStat": {
         "properties": {
           "agent_sec": {
@@ -197,6 +231,24 @@
           "ooo_sec",
           "total_sec",
           "work_sec"
+        ],
+        "type": "object"
+      },
+      "Check": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "state"
         ],
         "type": "object"
       },
@@ -893,6 +945,40 @@
         ],
         "type": "object"
       },
+      "PRComment": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "author",
+          "body",
+          "id",
+          "kind"
+        ],
+        "type": "object"
+      },
       "PRStat": {
         "properties": {
           "agent_sec": {
@@ -1007,6 +1093,29 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "RecapSummary": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "source",
+          "text"
+        ],
         "type": "object"
       },
       "Repo": {
@@ -1156,6 +1265,29 @@
         ],
         "type": "object"
       },
+      "SessionCommit": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "author": {
+            "type": "string"
+          },
+          "sha": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "sha",
+          "subject"
+        ],
+        "type": "object"
+      },
       "SessionList": {
         "properties": {
           "sessions": {
@@ -1167,6 +1299,64 @@
         },
         "required": [
           "sessions"
+        ],
+        "type": "object"
+      },
+      "SessionPR": {
+        "properties": {
+          "base": {
+            "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "type": "array"
+          },
+          "ci": {
+            "type": "string"
+          },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/PRComment"
+            },
+            "type": "array"
+          },
+          "draft": {
+            "type": "boolean"
+          },
+          "head": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "review": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "checks",
+          "ci",
+          "comments",
+          "number",
+          "state",
+          "title",
+          "updated_at",
+          "url"
         ],
         "type": "object"
       },
@@ -2724,6 +2914,51 @@
         "summary": "One session."
       }
     },
+    "/v1/sessions/{id}/activity": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The commits and pull requests recorded for the session, each PR with its CI checks and comments, a one-line roll-up, and the last summary. With refresh=1 it first re-reads git and GitHub (gh); a failure to reach them is reported in error and recorded data is still returned."
+      }
+    },
     "/v1/sessions/{id}/attach": {
       "get": {
         "parameters": [
@@ -3045,6 +3280,43 @@
           }
         ],
         "summary": "POST /v1/sessions/{id}/state"
+      }
+    },
+    "/v1/sessions/{id}/summary": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecapSummary"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Sum the session up as cheaply as possible: refresh the record, then reuse the last summary when nothing changed (source cache), else ask the cheapest Claude model about a short digest (source model), else fall back to the free roll-up (source local)."
       }
     },
     "/v1/settings": {

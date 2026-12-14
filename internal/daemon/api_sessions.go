@@ -14,6 +14,7 @@ import (
 	"github.com/nickreck/agentctl/internal/github"
 	"github.com/nickreck/agentctl/internal/gitx"
 	"github.com/nickreck/agentctl/internal/id"
+	"github.com/nickreck/agentctl/internal/recap"
 	"github.com/nickreck/agentctl/internal/sessions"
 	"github.com/nickreck/agentctl/internal/ship"
 	"github.com/nickreck/agentctl/internal/store"
@@ -230,6 +231,7 @@ func (s *Server) ship(w http.ResponseWriter, r *http.Request) {
 	}
 	if res.PR.Number != 0 {
 		_ = s.sess.SetPR(row.ID, res.PR)
+		_ = recap.RecordPR(s.store, row.ID, res.PR)
 	}
 	writeJSON(w, http.StatusOK, res)
 }
@@ -258,6 +260,7 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request) {
 	}
 	if pr, err := github.View(sessions.Workdir(row.Session), n); err == nil {
 		_ = s.sess.SetPR(row.ID, pr)
+		_ = recap.RecordPR(s.store, row.ID, pr)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -287,6 +290,7 @@ func (s *Server) pr(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.sess.SetPR(row.ID, pr)
+	_ = recap.RecordPR(s.store, row.ID, pr)
 	writeJSON(w, http.StatusOK, pr)
 }
 
@@ -554,4 +558,54 @@ func (s *Server) addShellHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.act(w, s.store.AddHistory(strings.TrimSpace(body.Line)))
+}
+
+// ActivityReply is GET /v1/sessions/{id}/activity: the commits and pull
+// requests recorded for the session, and the last summary if there is one.
+type ActivityReply struct {
+	recap.Activity
+	Summary      *recap.Summary `json:"summary,omitempty"`
+	SummaryStale bool           `json:"summary_stale,omitempty"`
+}
+
+func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
+	row, err := s.sess.Get(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "session not found")
+		return
+	}
+	var a recap.Activity
+	if r.URL.Query().Get("refresh") == "1" {
+		a, err = recap.Refresh(s.store, row.Session, sessions.Workdir(row.Session))
+	} else {
+		a, err = recap.Load(s.store, row.ID)
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	reply := ActivityReply{Activity: a}
+	if sum, ok, stale := recap.Cached(s.store, row.Session, a); ok {
+		reply.Summary, reply.SummaryStale = &sum, stale
+	}
+	writeJSON(w, http.StatusOK, reply)
+}
+
+func (s *Server) sessionSummary(w http.ResponseWriter, r *http.Request) {
+	row, err := s.sess.Get(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "session not found")
+		return
+	}
+	a, err := recap.Refresh(s.store, row.Session, sessions.Workdir(row.Session))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	sum, err := recap.Summarize(s.store, row.Session, a, s.bin("claude"), 45*time.Second)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, sum)
 }

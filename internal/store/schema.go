@@ -90,4 +90,39 @@ var migrations = []string{
 	`ALTER TABLE todos ADD COLUMN session_id TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE todos ADD COLUMN done_at INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE todos ADD COLUMN tags TEXT NOT NULL DEFAULT ''`,
+	`CREATE TABLE session_prs (
+	   session_id TEXT NOT NULL,
+	   number INTEGER NOT NULL,
+	   url TEXT NOT NULL DEFAULT '',
+	   title TEXT NOT NULL DEFAULT '',
+	   state TEXT NOT NULL DEFAULT '',
+	   base TEXT NOT NULL DEFAULT '',
+	   head TEXT NOT NULL DEFAULT '',
+	   draft INTEGER NOT NULL DEFAULT 0,
+	   review TEXT NOT NULL DEFAULT '',
+	   ci_state TEXT NOT NULL DEFAULT '',
+	   checks TEXT NOT NULL DEFAULT '[]',
+	   updated_at INTEGER NOT NULL DEFAULT 0,
+	   PRIMARY KEY (session_id, number)
+	 );
+	 CREATE TABLE pr_comments (
+	   session_id TEXT NOT NULL,
+	   pr_number INTEGER NOT NULL,
+	   id TEXT NOT NULL,
+	   author TEXT NOT NULL DEFAULT '',
+	   kind TEXT NOT NULL DEFAULT '',
+	   body TEXT NOT NULL DEFAULT '',
+	   path TEXT NOT NULL DEFAULT '',
+	   url TEXT NOT NULL DEFAULT '',
+	   at INTEGER NOT NULL DEFAULT 0,
+	   PRIMARY KEY (session_id, pr_number, id)
+	 );
+	 CREATE TABLE session_commits (
+	   session_id TEXT NOT NULL,
+	   sha TEXT NOT NULL,
+	   subject TEXT NOT NULL DEFAULT '',
+	   author TEXT NOT NULL DEFAULT '',
+	   at INTEGER NOT NULL DEFAULT 0,
+	   PRIMARY KEY (session_id, sha)
+	 );`,
 }

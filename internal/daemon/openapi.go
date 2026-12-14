@@ -11,6 +11,7 @@ import (
 	"github.com/nickreck/agentctl/internal/config"
 	"github.com/nickreck/agentctl/internal/issues"
 	"github.com/nickreck/agentctl/internal/memory"
+	"github.com/nickreck/agentctl/internal/recap"
 	"github.com/nickreck/agentctl/internal/sessions"
 	"github.com/nickreck/agentctl/internal/ship"
 )
@@ -64,6 +65,10 @@ func shapes() map[string]shape {
 		"GET /v1/setup/jobs/{id}":       {summary: "One setup job: running, done or failed, with the tail of its output.", res: SetupJob{}},
 		"POST /v1/setup/finish":         {summary: "Save the wizard's choices (agents, repos folder, memory), wire memory and mark setup complete.", req: SetupFinish{}, res: config.Config{}},
 		"POST /v1/tools/{tool}/set":     {summary: "Change a tool's path, args or fallback model.", req: ToolSetRequest{}, res: config.Config{}},
+		"GET /v1/sessions/{id}/activity": {summary: "The commits and pull requests recorded for the session, each PR with its CI checks and comments, a one-line roll-up, and the last summary. With refresh=1 it first re-reads git and GitHub (gh); a failure to reach them is reported in error and recorded data is still returned.",
+			query: []string{"refresh"}, res: ActivityReply{}},
+		"POST /v1/sessions/{id}/summary": {summary: "Sum the session up as cheaply as possible: refresh the record, then reuse the last summary when nothing changed (source cache), else ask the cheapest Claude model about a short digest (source model), else fall back to the free roll-up (source local).",
+			res: recap.Summary{}},
 		"POST /v1/sessions/{id}/ship": {summary: "Commit, push and open a pull request for the session.",
 			req: ship.Request{}, res: ship.Result{},
 			reqDoc: "base is the pull request's base branch. When empty it is the session's base branch, then the repository's default branch (origin/HEAD or GitHub's default). title falls back to message, then the branch name."},
