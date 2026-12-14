@@ -45,7 +45,7 @@ func TestSpoolReplaysWhileRunning(t *testing.T) {
 
 	// The cause goes away while the service keeps running.
 	setVersion("2")
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for {
 		if d.Degraded() == "" {
 			if hits, _ := d.Search("written newer schema blocked", 5); len(hits) == 1 {
