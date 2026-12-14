@@ -10,6 +10,11 @@
 - Don't commit secrets or local settings (.env, .claude/settings.local.json).
 - Subagents follow this too: when an agent finishes a change, it commits and pushes it.
 
+## Memory
+
+- Before any non-trivial work, call `memory_search` yourself with the task (the hook-injected recall is picked from the prompt text alone and can miss things). Say which entry ids you relied on. Search again when the work moves to a new area, before deciding something a past decision may cover.
+- Save decisions, lessons and preferences with the `record_*` tools when they come up. The Analytics > Memory tab shows how often agents search against how often they save, so a session that only saves is visible.
+
 ## Tests
 
 Every test must be isolated: no shared state, no dependence on order, no race conditions, and nothing left behind.
