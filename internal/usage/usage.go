@@ -348,6 +348,7 @@ func ClaudeFile(sessionID, path string, prices Table) ([]store.Usage, error) {
 			UUID    string `json:"uuid"`
 			Type    string `json:"type"`
 			Message struct {
+				ID    string `json:"id"`
 				Model string `json:"model"`
 				Usage struct {
 					Input       int64 `json:"input_tokens"`
@@ -359,6 +360,15 @@ func ClaudeFile(sessionID, path string, prices Table) ([]store.Usage, error) {
 		}
 		if json.Unmarshal(line, &row) != nil || row.UUID == "" || seen[row.UUID] || row.Message.Usage.Input+row.Message.Usage.Output+row.Message.Usage.CacheRead+row.Message.Usage.CacheCreate == 0 {
 			continue
+		}
+		// Claude Code writes one line per content block, each repeating the
+		// whole message's usage. Count a message once, on its first line (its
+		// uuid is the dedupe key, so earlier ingests of that line still match).
+		if id := row.Message.ID; id != "" {
+			if seen["msg:"+id] {
+				continue
+			}
+			seen["msg:"+id] = true
 		}
 		seen[row.UUID] = true
 		in := row.Message.Usage.Input
