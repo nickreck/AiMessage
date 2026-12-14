@@ -1,8 +1,8 @@
 import AgentKit
 import AppKit
 
-/// Window delegate proxy: when the last main window's close button (or Cmd-W) is used and
-/// "Closing the window quits agentctl" is on, quit instead of hiding. Everything else is
+/// Window delegate proxy: when the last main window's close button (or Cmd-W) is used,
+/// quit instead of hiding. Everything else is
 /// forwarded to SwiftUI's own delegate.
 @MainActor
 final class CloseGuard: NSObject, NSWindowDelegate {
@@ -43,7 +43,7 @@ final class CloseGuard: NSObject, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        if AppDelegate.closeQuits, isLastMainWindow(sender) {
+        if isLastMainWindow(sender) {
             NSApp.terminate(nil)
             return false
         }

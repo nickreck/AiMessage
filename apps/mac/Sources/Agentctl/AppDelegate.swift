@@ -24,14 +24,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Task { await model.boot() }
     }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    /// Closing the last window always quits (asking first if sessions are running); agentctl
+    /// only stays in the background when the user picks "Quit When Finished".
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { showMainWindow() }
         return true
     }
-
-    static var closeQuits: Bool { UserDefaults.standard.object(forKey: "closeWindowQuits") as? Bool ?? true }
 
     private var prompting = false
 
