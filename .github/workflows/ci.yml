@@ -34,40 +34,10 @@ jobs:
       - name: govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
 
-  # On a push to master, works out the version the release will have (without
-  # committing anything) so the build job can stamp it into the bundle.
-  plan:
-    if: github.event_name == 'push'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read   # reads the release label of the merged PR
-    outputs:
-      action: ${{ steps.decide.outputs.action }}
-      version: ${{ steps.decide.outputs.version }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Dry-run the release decision
-        id: decide
-        env:
-          TRIGGER_SHA: ${{ github.sha }}
-          GH_TOKEN: ${{ github.token }}
-          DRY_RUN: "1"
-        run: scripts/release-decide.sh
-
-  # The one build. Validates the code, builds the app bundle once and tests it.
-  #   push to master: the bundle is the release (version from `plan`); release.yml reuses it
-  #   pull request:   the bundle is an installable preview, "Agentctl Preview"
-  mac:
-    needs: plan
-    # `plan` only runs on pushes; a skipped plan must not skip the build.
-    if: ${{ !cancelled() && (needs.plan.result == 'success' || needs.plan.result == 'skipped') }}
+  # Checks only; builds nothing that ships. Runs in parallel with `bundle`, so a
+  # run takes as long as the slower of the two, not the sum.
+  test:
     runs-on: macos-26
-    outputs:
-      version: ${{ steps.params.outputs.version }}
-      preview_artifact: ${{ steps.params.outputs.preview_artifact }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
@@ -77,36 +47,80 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: apps/mac/.build
-          key: swiftpm-${{ runner.os }}-${{ hashFiles('apps/mac/Package.resolved') }}-${{ hashFiles('apps/mac/Package.swift') }}
-          restore-keys: swiftpm-${{ runner.os }}-
+          key: swiftpm-test-${{ runner.os }}-${{ hashFiles('apps/mac/Package.resolved') }}-${{ hashFiles('apps/mac/Package.swift') }}
+          restore-keys: swiftpm-test-${{ runner.os }}-
+
+      - name: Format
+        run: test -z "$(gofmt -l .)"
+      - name: OpenAPI drift
+        run: |
+          go run ./cmd/agentctl api-schema > "$RUNNER_TEMP/openapi.json"
+          diff -u api/openapi.json "$RUNNER_TEMP/openapi.json"
+      - name: Vet
+        run: go vet ./...
+      - name: Build without cgo
+        run: CGO_ENABLED=0 go build ./...
+      # The Go tests and the Swift build are independent; overlap them.
+      - name: Go and Swift tests
+        run: |
+          go test ./... > "$RUNNER_TEMP/go-test.log" 2>&1 &
+          go_pid=$!
+          swift_status=0
+          # Builds the app in debug and includes the API contract drift test against api/openapi.json.
+          swift test --package-path apps/mac || swift_status=$?
+          go_status=0
+          wait "$go_pid" || go_status=$?
+          cat "$RUNNER_TEMP/go-test.log"
+          exit $((swift_status || go_status))
+
+  # The one build. Builds the app bundle once and smoke tests it.
+  #   push to master: the bundle is the release (version from the dry-run decision); release.yml reuses it
+  #   pull request:   the bundle is an installable preview, "Agentctl Preview"
+  bundle:
+    runs-on: macos-26
+    permissions:
+      contents: read
+      pull-requests: read   # reads the release label of the merged PR
+    outputs:
+      version: ${{ steps.params.outputs.version }}
+      preview_artifact: ${{ steps.params.outputs.preview_artifact }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The release decision reads tags and history.
+          fetch-depth: ${{ github.event_name == 'push' && 0 || 1 }}
+      - uses: actions/setup-go@v6
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          check-latest: true
+      - uses: actions/cache@v6
+        with:
+          path: apps/mac/.build
+          key: swiftpm-bundle-${{ runner.os }}-${{ hashFiles('apps/mac/Package.resolved') }}-${{ hashFiles('apps/mac/Package.swift') }}
+          restore-keys: swiftpm-bundle-${{ runner.os }}-
       - uses: actions/cache@v6
         with:
           path: ~/.cache/agentctl
           key: onnxruntime-${{ hashFiles('scripts/fetch-onnxruntime.sh') }}
 
-      - name: Format
-        run: test -z "$(gofmt -l .)"
-      - name: Vet
-        run: go vet ./...
-      - name: Test
-        run: go test ./...
-      - name: Build without cgo
-        run: CGO_ENABLED=0 go build ./...
-      - name: OpenAPI drift
-        run: |
-          go run ./cmd/agentctl api-schema > "$RUNNER_TEMP/openapi.json"
-          diff -u api/openapi.json "$RUNNER_TEMP/openapi.json"
-      # Builds the app in debug and includes the API contract drift test against api/openapi.json.
-      - name: Swift tests
-        run: swift test --package-path apps/mac
+      # On a push to master, work out the version the release will have (without
+      # committing anything) so it is stamped into the bundle.
+      - name: Plan the release
+        if: github.event_name == 'push'
+        id: plan
+        env:
+          TRIGGER_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: "1"
+        run: scripts/release-decide.sh
 
       - name: Build parameters
         id: params
         env:
           EVENT: ${{ github.event_name }}
           PR: ${{ github.event.pull_request.number }}
-          PLAN_ACTION: ${{ needs.plan.outputs.action }}
-          PLAN_VERSION: ${{ needs.plan.outputs.version }}
+          PLAN_ACTION: ${{ steps.plan.outputs.action }}
+          PLAN_VERSION: ${{ steps.plan.outputs.version }}
         run: |
           base=$(scripts/check-versions.sh)
           if [ "$EVENT" = pull_request ]; then
@@ -191,10 +205,8 @@ jobs:
   # One sticky comment per PR with the install command. Fork PRs get a read-only
   # token, so they skip it; the artifact is still on the run page.
   preview-comment:
-    needs: mac
-    # mac needs plan, which is skipped on PRs; without !cancelled() this job would be skipped too.
+    needs: bundle
     if: >-
-      !cancelled() && needs.mac.result == 'success' &&
       github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
@@ -219,7 +231,7 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           PR: ${{ github.event.pull_request.number }}
-          VERSION: ${{ needs.mac.outputs.version }}
+          VERSION: ${{ needs.bundle.outputs.version }}
           SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |

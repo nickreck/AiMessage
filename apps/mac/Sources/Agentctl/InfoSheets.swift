@@ -434,9 +434,6 @@ struct TodoSheet: View {
     @State private var todos: [JSON] = []
     @State private var repos: [String] = []
     @State private var scope = ""
-    @State private var title = ""
-    @State private var priority = 0
-    @State private var newRepo = ""
     @State private var knownTags: [String] = []
     @State private var tagFilter = ""
     @State private var wizard = false
@@ -477,30 +474,14 @@ struct TodoSheet: View {
                 }
             }
             .frame(minHeight: 240)
-            HStack {
-                TextField("New to-do", text: $title).onSubmit { Task { await add() } }
-                Picker("Repository", selection: $newRepo) {
-                    Text("No repo").tag("")
-                    ForEach(repos, id: \.self) { Text($0).tag($0) }
-                }
-                .labelsHidden().frame(width: 120)
-                Picker("Priority", selection: $priority) {
-                    ForEach(TodoStyle.priorities.indices, id: \.self) { Text(TodoStyle.priorities[$0]).tag($0) }
-                }
-                .labelsHidden().frame(width: 100)
-                Button("Add") { Task { await add() } }.disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
             HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.cancelAction) }
         }
         .padding(20)
         .frame(width: 640, height: 580)
         .task {
             if let r = try? await model.getJSON("/v1/repos") { repos = r.list("repos").map { $0.str("name") } }
-            // New to-dos start in the filtered repo, else the active one.
-            if newRepo.isEmpty { newRepo = scope.isEmpty ? model.settings.str("active_repo") : scope }
         }
         .task(id: scope) {
-            if !scope.isEmpty { newRepo = scope }
             await load()
         }
         .task(id: tagFilter) { await load() }
@@ -601,17 +582,6 @@ struct TodoSheet: View {
             knownTags = try await model.getJSON("/v1/todos/tags").list("tags").map { $0.str("name") }
             // A filter on a tag nothing carries any more would show an empty list forever.
             if !tagFilter.isEmpty && !knownTags.contains(where: { $0.lowercased() == tagFilter.lowercased() }) { tagFilter = "" }
-        } catch { self.error = errorText(error) }
-    }
-
-    private func add() async {
-        let text = title.trimmingCharacters(in: .whitespaces)
-        guard !text.isEmpty else { return }
-        do {
-            _ = try await model.postJSON("/v1/todos", ["title": text, "repo": newRepo, "priority": priority, "tags": tagFilter.isEmpty ? [] : [tagFilter]])
-            title = ""
-            priority = 0
-            await load()
         } catch { self.error = errorText(error) }
     }
 
