@@ -184,3 +184,36 @@ func TestLearnRatesFromClaudeCostRecords(t *testing.T) {
 		t.Fatalf("%+v %v", r, ok)
 	}
 }
+
+func TestExploreMemoryDataset(t *testing.T) {
+	e := newEnv(t)
+	at := time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC)
+	for _, ev := range []store.MemoryEvent{
+		{At: at, Kind: "recall", Source: "hook", Event: "prompt", Repo: "api", Hits: 4, Chars: 400},
+		{At: at, Kind: "recall", Source: "hook", Event: "prompt", Repo: "api", Hits: 0, Chars: 40},
+		{At: at, Kind: "search", Source: "mcp", Event: "memory_search", Repo: "api", Hits: 3},
+		{At: at, Kind: "record", Source: "mcp", Event: "record_fact", Repo: "api"},
+	} {
+		if err := e.st.AddMemoryEvent(ev); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all := e.explore(t, Query{Dataset: "memory", Measures: []string{"events", "recalls", "searches", "records", "hits", "empty", "injected_tokens", "hit_rate", "saves_per_lookup"}})
+	want := map[string]float64{"events": 4, "recalls": 2, "searches": 1, "records": 1, "hits": 7, "empty": 1, "injected_tokens": 110, "saves_per_lookup": 1}
+	for k, v := range want {
+		if all.Totals[k] != v {
+			t.Errorf("%s = %v, want %v (%v)", k, all.Totals[k], v, all.Totals)
+		}
+	}
+	if hr := all.Totals["hit_rate"]; hr < 66 || hr > 67 {
+		t.Errorf("hit_rate = %v", hr)
+	}
+	by := e.explore(t, Query{Dataset: "memory", By: []string{"source"}, Measures: []string{"events"}})
+	got := map[string]float64{}
+	for _, g := range by.Groups {
+		got[g.Keys["source"]] = g.Values["events"]
+	}
+	if got["hook"] != 2 || got["agent"] != 2 {
+		t.Fatalf("by source %v", got)
+	}
+}

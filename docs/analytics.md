@@ -72,6 +72,7 @@ agentctl analytics explore prs --by labels --measure prs,avg_time_to_merge_sec,m
 | `prs` | A pull request recorded against a session | repo, session, agent, state, draft, review, ci, author, base, labels | size, commits, comments, failing checks, time to merge, merge rate |
 | `todos` | A to-do created in the window | repo, priority, state, tag, has_session | to-dos, done, time to finish |
 | `meetings` | An imported meeting | repo, category, kind, title | meetings, time, average length |
+| `memory` | One time memory was consulted: a hook's recall, or a search, graph lookup or save by an agent | repo, session, kind, source (hook or agent), event, result, query | lookups, recalls, agent searches, saves, items returned, lookups that found nothing, tokens handed to the agent, hit rate, saves per search |
 
 Notes on the numbers:
 
@@ -97,6 +98,7 @@ Everything is stored on your machine in the daemon's database.
 | Pull requests | GitHub | State, draft, review decision, CI and failing checks, comments, size, author, labels, created, merged and closed times |
 | To-dos | agentctl | Created, finished, priority, tags, linked session |
 | Meetings | Your import | Time, repo, category, out of office |
+| Memory use | agentctl | Every recall a hook injected and every memory tool call: kind, session, repo, the prompt or query (first 200 characters), how many items came back and which ids |
 
 Message text, code and file paths are never stored: transcripts are read for counts, names and lengths only.
 

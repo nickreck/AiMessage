@@ -112,9 +112,30 @@ func printMemory(event, session, payloadSession, payloadCwd string, body []byte)
 		return true
 	}
 	if resp.Text != "" {
-		fmt.Fprintln(os.Stdout, resp.Text)
+		fmt.Fprintln(os.Stdout, recallOutput(resp.Text, body))
 	}
 	return false
+}
+
+// recallOutput is what a recall hook prints. Claude Code accepts JSON with a
+// systemMessage, which it shows the user, so there the recall is announced on
+// screen as well as given to the agent. Other agents get the plain text.
+func recallOutput(text string, body []byte) string {
+	var p struct {
+		Name string `json:"hook_event_name"`
+	}
+	_ = json.Unmarshal(body, &p)
+	if (p.Name != "UserPromptSubmit" && p.Name != "SessionStart") || strings.HasPrefix(text, "{") {
+		return text
+	}
+	out, err := json.Marshal(map[string]any{
+		"systemMessage":      memory.Summary(text),
+		"hookSpecificOutput": map[string]any{"hookEventName": p.Name, "additionalContext": text},
+	})
+	if err != nil {
+		return text
+	}
+	return string(out)
 }
 
 // directMemory opens the memory database in-process. Writes are queued for

@@ -66,6 +66,9 @@ type Service struct {
 	remindMu sync.Mutex
 	reminded map[string]time.Time
 
+	evMu   sync.RWMutex
+	evSink func(Event) // where memory events are reported; nil when nobody listens
+
 	captureReset sync.Once // requeues jobs a crashed daemon left running
 
 	writerOnce sync.Once

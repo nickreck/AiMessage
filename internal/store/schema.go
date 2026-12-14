@@ -218,4 +218,18 @@ var migrations = []string{
 	 ALTER TABLE session_prs ADD COLUMN commit_count INTEGER NOT NULL DEFAULT 0;
 	 ALTER TABLE session_prs ADD COLUMN author TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE session_prs ADD COLUMN labels TEXT NOT NULL DEFAULT '';`,
+	`CREATE TABLE memory_events (
+	   id INTEGER PRIMARY KEY,
+	   at INTEGER NOT NULL,
+	   kind TEXT NOT NULL,
+	   source TEXT NOT NULL,
+	   event TEXT NOT NULL DEFAULT '',
+	   session_id TEXT NOT NULL DEFAULT '',
+	   repo TEXT NOT NULL DEFAULT '',
+	   query TEXT NOT NULL DEFAULT '',
+	   hits INTEGER NOT NULL DEFAULT 0,
+	   ids TEXT NOT NULL DEFAULT '',
+	   chars INTEGER NOT NULL DEFAULT 0
+	 );
+	 CREATE INDEX memory_events_at ON memory_events(at);`,
 }

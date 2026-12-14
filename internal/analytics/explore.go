@@ -239,6 +239,20 @@ var meetingMeasures = []Measure{
 	{"avg_meeting_sec", "Average length", "sec", true},
 }
 
+var memoryMeasures = []Measure{
+	{"events", "Memory lookups", "count", false},
+	{"recalls", "Recalled by hook", "count", false},
+	{"searches", "Searched by the agent", "count", false},
+	{"explores", "Graph explored by the agent", "count", false},
+	{"records", "Saved", "count", false},
+	{"hits", "Items returned", "count", false},
+	{"empty", "Lookups that found nothing", "count", false},
+	{"injected_tokens", "Tokens handed to the agent", "tokens", false},
+	{"hit_rate", "Lookups that found something", "pct", true},
+	{"avg_hits", "Items per lookup", "count", true},
+	{"saves_per_lookup", "Saves per agent search", "count", true},
+}
+
 // DatasetSchema is what Explore accepts.
 func DatasetSchema() Schema {
 	return Schema{Datasets: []Dataset{
@@ -266,6 +280,10 @@ func DatasetSchema() Schema {
 		{Key: "meetings", Label: "Meetings", About: "Imported meetings and out-of-office blocks.",
 			Dims:     dims(Dim{"repo", "Repo", false}, Dim{"category", "Category", false}, Dim{"kind", "Kind", false}, Dim{"title", "Title", false}),
 			Measures: meetingMeasures},
+		{Key: "memory", Label: "Memory", About: "Every time memory was consulted: the recall a hook injected, and the searches and saves an agent made itself.",
+			Dims: dims(Dim{"repo", "Repo", false}, Dim{"session", "Session", false}, Dim{"kind", "Kind", false}, Dim{"source", "Hook or agent", false},
+				Dim{"event", "Hook event or tool", false}, Dim{"result", "Found something", false}, Dim{"query", "Query", false}),
+			Measures: memoryMeasures},
 	}}
 }
 
@@ -323,6 +341,11 @@ func derive(dataset string, m map[string]float64) {
 		m["done_rate"] = 100 * ratio(m["done"], m["todos"])
 	case "meetings":
 		m["avg_meeting_sec"] = ratio(m["meeting_sec"], m["meetings"])
+	case "memory":
+		looked := m["recalls"] + m["searches"]
+		m["hit_rate"] = 100 * ratio(looked-m["empty"], looked)
+		m["avg_hits"] = ratio(m["hits"], looked)
+		m["saves_per_lookup"] = ratio(m["records"], m["searches"])
 	}
 }
 

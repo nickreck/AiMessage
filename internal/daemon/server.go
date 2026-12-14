@@ -81,6 +81,7 @@ func Run() error {
 		loopDone: make(chan struct{}), stopped: make(chan struct{}),
 		sess: sessions.New(st, bus, exe),
 	}
+	trackMemory(mem, st)
 	ln, err := ipc.Listen(paths.Socket())
 	if err != nil {
 		_ = mem.Close()
