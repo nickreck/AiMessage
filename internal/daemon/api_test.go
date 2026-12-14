@@ -1084,6 +1084,36 @@ func TestPRAutoCloseFinishesLinkedTodo(t *testing.T) {
 	}
 }
 
+// A session on its own branch with no recorded PR is polled, so a PR made with
+// plain `gh pr create` is recorded while open and its merge closes the session.
+func TestWorthPolling(t *testing.T) {
+	h := newHarness(t)
+	row := h.newSession("x")
+	sess, err := h.srv.store.GetSession(row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sess.Branch, sess.BaseBranch = "", ""
+	if h.srv.worthPolling(sess) {
+		t.Fatal("a session with no branch has no PR to find")
+	}
+	sess.Branch, sess.BaseBranch = "agent/x", "master"
+	if !h.srv.worthPolling(sess) {
+		t.Fatal("a branch session with no recorded PR should be polled")
+	}
+	sess.Branch = "master"
+	if h.srv.worthPolling(sess) {
+		t.Fatal("a session on the base branch has no PR of its own")
+	}
+	sess.Branch = "agent/x"
+	if err := h.srv.store.SavePR(sess.ID, store.SessionPR{Number: 1, State: "MERGED"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if h.srv.worthPolling(sess) {
+		t.Fatal("a session whose PR already ended needs no polling")
+	}
+}
+
 func TestPinSession(t *testing.T) {
 	h := newHarness(t)
 	a := h.newSession("first")
