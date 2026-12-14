@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -46,6 +47,8 @@ type harness struct {
 	srv  *Server
 	http *httptest.Server
 	home string
+
+	lastBody string // body of the last call, for failure messages
 }
 
 // newHarness starts the API on httptest with a temp AGENTCTL_HOME and fake
@@ -115,8 +118,10 @@ func (h *harness) call(method, path string, body any, out any) int {
 		h.t.Fatal(err)
 	}
 	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	h.lastBody = string(raw)
 	if out != nil {
-		_ = json.NewDecoder(resp.Body).Decode(out)
+		_ = json.Unmarshal(raw, out)
 	}
 	return resp.StatusCode
 }
@@ -124,7 +129,7 @@ func (h *harness) call(method, path string, body any, out any) int {
 func (h *harness) want(code int, method, path string, body any, out any) {
 	h.t.Helper()
 	if got := h.call(method, path, body, out); got != code {
-		h.t.Fatalf("%s %s: status %d, want %d", method, path, got, code)
+		h.t.Fatalf("%s %s: status %d, want %d: %s", method, path, got, code, h.lastBody)
 	}
 }
 
