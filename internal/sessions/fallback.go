@@ -54,6 +54,7 @@ func (m *Manager) tryFallback(rec store.Session, code int, tail string) bool {
 		return false
 	}
 	from := rec.Model
+	m.event(rec.ID, "fallback", from, model, fmt.Sprintf("exit %d", code))
 	rec.FallbackModel = from
 	rec.Model = model
 	rec.Activity = fmt.Sprintf("Hit a usage limit; retried on %s (was %s)", model, from)

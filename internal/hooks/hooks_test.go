@@ -158,3 +158,13 @@ func TestFallsBackToDatabaseWithoutDaemon(t *testing.T) {
 		t.Fatalf("direct stop reminder missing: %q", out)
 	}
 }
+
+func TestStatuslineText(t *testing.T) {
+	got := StatuslineText([]byte(`{"rate_limits":{"five_hour":{"used_percentage":42},"seven_day":{"used_percentage":100.4}}}`))
+	if got != "5h 58% left · week 0% left" {
+		t.Fatalf("got %q", got)
+	}
+	if StatuslineText([]byte(`{}`)) != "" {
+		t.Fatal("no limits should print nothing")
+	}
+}

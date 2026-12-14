@@ -48,7 +48,7 @@ Detach from an attached session with Ctrl-\ (or your keymap's `back` key). The s
 | [Settings](docs/settings.md) | Every setting, color schemes, keymap, tools |
 | [Models and budget](docs/models-and-budget.md) | Choosing models, monthly spend and token budgets, pricing |
 | [Shipping](docs/shipping.md) | Commit, push, pull requests, merge, issue reports |
-| [Analytics](docs/analytics.md) | Time reports, history import, meetings, branches and pull requests |
+| [Analytics](docs/analytics.md) | Time reports, tokens and spend, tool use, an explorer for any split, history import, meetings |
 | [Memory](docs/memory.md) | What is stored, MCP tools, search, projects, embeddings |
 | [Troubleshooting](docs/troubleshooting.md) | Doctor, sockets, hooks, embeddings, budgets |
 | [Command line](docs/command-line.md) | Every command and flag |

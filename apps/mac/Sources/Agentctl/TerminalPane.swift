@@ -65,8 +65,14 @@ final class TerminalController: ObservableObject, TerminalViewDelegate {
         }, onEnd: { [weak self] code in
             Task { @MainActor in self?.ended(s, code: code) }
         })
-        let size = view.terminalDimensions
-        s.resize(cols: size.cols, rows: size.rows)
+        // Report the size only once the view has been laid out: the daemon makes the
+        // app repaint on the first size it hears, and a pre-layout size would be wrong.
+        DispatchQueue.main.async { [weak self, weak s] in
+            guard let self, let s, !self.closed, s === self.session else { return }
+            self.view.layoutSubtreeIfNeeded()
+            let size = self.view.terminalDimensions
+            s.resize(cols: size.cols, rows: size.rows)
+        }
         attempts = 0
         phase = .live
     }

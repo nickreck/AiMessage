@@ -140,6 +140,22 @@ func (p *Proc) Resize(cols, rows int) error {
 	return pty.Setsize(p.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 }
 
+// Redraw asks the child to repaint by sending SIGWINCH to its process group.
+// A resize to the current size is a no-op for the kernel, so a client that
+// attaches at the size the PTY already has would otherwise keep a replay that
+// was drawn at the wrong size.
+func (p *Proc) Redraw() {
+	if p.cmd.Process == nil {
+		return
+	}
+	if ex, _ := p.Exited(); ex {
+		return
+	}
+	if err := syscall.Kill(-p.cmd.Process.Pid, syscall.SIGWINCH); err != nil {
+		_ = p.cmd.Process.Signal(syscall.SIGWINCH)
+	}
+}
+
 // Snapshot returns the retained scrollback.
 func (p *Proc) Snapshot() []byte {
 	p.mu.Lock()
