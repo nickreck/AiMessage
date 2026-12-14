@@ -8,6 +8,17 @@
 - Don't commit secrets or local settings (.env, .claude/settings.local.json).
 - Subagents follow this too: when an agent finishes a change, it commits and pushes it.
 
+## Tests
+
+Every test must be isolated: no shared state, no dependence on order, no race conditions, and nothing left behind.
+
+- A test builds everything it needs and removes it afterwards. Use `t.TempDir()` for files, `t.Setenv()` for environment (including `HOME`, `PATH` and `AGENTCTL_HOME`), and `t.Cleanup()` for anything else it starts: stop daemons, servers and child processes, close databases and subscriptions.
+- Never touch the real `~/.agentctl`, `~/.claude`, `~/.grok` or the network, and don't share a file, port or socket between tests.
+- Process-wide state is shared state. A package-level cache or variable a test can fill must be reset at the start of every test that depends on it, and again in cleanup. After changing `PATH` or the binary paths, call `agents.ForgetCached()`, as the daemon tests do through `isolateAgents`. Don't add new package-level mutable state without a reset function tests can call.
+- Don't assume timing. Never read a log or state once right after an async change, and never use a fixed `time.Sleep` to wait for something to happen: poll for the condition with a generous deadline (15s or more, since it costs nothing when the test passes). A short window is fine only for asserting that something does not happen.
+- Don't use `t.Parallel()` in a test that sets environment variables or touches a process-wide resource.
+- Before committing a change that adds or touches tests, run `go test -race -shuffle=on -count=2 ./...` from the repo root. A test that fails under `-race` or `-shuffle` is a bug in the test or the code and gets fixed, not retried or skipped.
+
 ## Building
 
 - Go: `go build ./... && go test ./...` from the repo root; keep `gofmt -l .` clean.
