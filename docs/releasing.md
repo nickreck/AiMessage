@@ -24,8 +24,8 @@ You normally do not edit them: the release workflow bumps the version itself (be
 Push to `master`. When CI succeeds, `.github/workflows/release.yml` runs `scripts/release-decide.sh` against the latest `origin/master`:
 
 - Tag `vX.Y.Z` for the current version does not exist yet (you bumped by hand): release that version as is. Manual bumps still work.
-- The tag exists: bump the **patch** version, or the minor or major version when a commit since that tag has the marker `[minor]` or `[major]` in its message (lower parts reset to 0; major wins).
-- Skip the release (no bump, no tag) when every commit since the tag says `[no release]`, or only touches `docs/**`, `*.md`, `.cursor/**` or `Casks/**`. The run's summary says why.
+- The tag exists: bump by the **release label** of the PRs merged since that tag: `major`, `minor` or `patch` (biggest wins; lower parts reset to 0). **Every PR must carry exactly one of `major`, `minor`, `patch` or `no-release`**; the `Release label` check (`.github/workflows/pr-label.yml`) fails a PR without one.
+- Skip the release (no bump, no tag) when every PR since the tag is labelled `no-release`, or only touches `docs/**`, `*.md`, `.cursor/**` or `Casks/**`. The run's summary says why.
 - The decision only picks the version; nothing is committed yet. The release job applies the bump, builds (or reuses) the bundle, validates the cask, then makes **one** commit, `Release X.Y.Z [skip ci]`, by `github-actions[bot]`, holding the version files and the cask `version` and `sha256`. The tag points at that commit. If `master` moved past the base commit in the meantime, the release is abandoned and the newer push releases both.
 - Runs share the `release` concurrency group, and the script re-fetches `master` and re-reads the version each time, so two quick pushes cannot bump from the same base. If a newer non-bot commit is already on `master`, the older run skips and the newer push releases both.
 
