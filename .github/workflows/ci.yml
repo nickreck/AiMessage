@@ -96,7 +96,7 @@ jobs:
   swift-test:
     needs: changes
     if: needs.changes.outputs.swift == 'true'
-    runs-on: macos-26
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/cache@v6
@@ -112,7 +112,7 @@ jobs:
   #   push to master: the bundle is the release (version from the dry-run decision); release.yml reuses it
   #   pull request:   the bundle is an installable preview, "Agentctl Preview"
   bundle:
-    runs-on: macos-26
+    runs-on: macos-latest
     permissions:
       contents: read
       pull-requests: read   # reads the release label of the merged PR
