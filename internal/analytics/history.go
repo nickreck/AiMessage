@@ -68,6 +68,9 @@ func ImportHistory(st *store.Store, cfg config.Config, opt ImportOptions) (Impor
 	if err != nil {
 		return res, err
 	}
+	if err := st.PruneFacts(names); err != nil {
+		return res, err
+	}
 	res.Pruned = int(n)
 	if opt.ClaudeDir == "" || opt.GrokDir == "" {
 		if home, err := os.UserHomeDir(); err == nil {
@@ -107,6 +110,8 @@ type importer struct {
 	repos *repoIndex
 	sig   string
 	res   *ImportResult
+	// facts is what the last parse found beyond time; file stores it.
+	facts []store.Fact
 }
 
 // parser reads one file's unread bytes into history rows.
@@ -138,6 +143,11 @@ func (i *importer) file(path string, parse parser) error {
 	if _, err := f.Seek(off, io.SeekStart); err != nil {
 		return err
 	}
+	i.facts = nil
+	if off == 0 {
+		// A read from the start has no message carried over from a previous one.
+		_ = i.st.KVSet("facts:lastmsg:"+path, "")
+	}
 	rows, used, err := parse(path, f)
 	if err != nil {
 		return err
@@ -145,6 +155,12 @@ func (i *importer) file(path string, parse parser) error {
 	if err := i.st.PutHistory(rows); err != nil {
 		return err
 	}
+	if off == 0 || len(i.facts) > 0 {
+		if err := i.st.AddFacts(path, off == 0, i.facts); err != nil {
+			return err
+		}
+	}
+	i.facts = nil
 	i.res.FilesImported++
 	i.res.Minutes += len(rows)
 	return i.st.SetHistoryFileState(store.HistoryFile{
@@ -298,7 +314,18 @@ func (l *transcriptLine) humanPrompt() bool {
 
 func (i *importer) claudeLines(path string, r io.Reader) ([]store.HistoryRow, int64, error) {
 	t := newTurns("claude", "claude")
+	lastKey := "facts:lastmsg:" + path
+	last, _, _ := i.st.KVGet(lastKey)
+	acc := newFactAcc(last)
 	used, err := eachLine(r, func(b []byte) {
+		var rl richLine
+		if json.Unmarshal(b, &rl) == nil && rl.SessionID != "" && rl.CWD != "" {
+			if repo, ok := i.repos.resolve(rl.CWD); ok {
+				var tl transcriptLine
+				_ = json.Unmarshal(b, &tl)
+				acc.add(&rl, repo, tl.humanPrompt())
+			}
+		}
 		var l transcriptLine
 		if json.Unmarshal(b, &l) != nil || (l.Type != "user" && l.Type != "assistant") || l.SessionID == "" {
 			return
@@ -318,6 +345,10 @@ func (i *importer) claudeLines(path string, r io.Reader) ([]store.HistoryRow, in
 			t.agent(min, session, repo, l.GitBranch, bytes.Count(l.Message.Content, []byte(`"type":"tool_use"`)))
 		}
 	})
+	i.facts = acc.out()
+	if acc.lastMsg != "" {
+		_ = i.st.KVSet(lastKey, acc.lastMsg)
+	}
 	return t.finish(), used, err
 }
 
@@ -429,7 +460,7 @@ func repoSig(cfg config.Config) string {
 	for _, r := range cfg.Repos {
 		fmt.Fprintf(h, "%s\x00%s\x00", r.Name, r.Path)
 	}
-	return "v2:" + strconv.FormatUint(h.Sum64(), 16) // v2 added prompt and tool-call counts
+	return "v3:" + strconv.FormatUint(h.Sum64(), 16) // v3 added the fact table
 }
 
 // repoIndex maps a working directory to a known repo, counting each repo's
