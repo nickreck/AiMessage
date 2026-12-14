@@ -217,9 +217,9 @@ private struct BudgetPane: View {
         VStack(spacing: 0) {
             Form {
                 Section {
-                    Picker("Toolbar shows", selection: $mode) {
-                        Text("Cost").tag("cost")
-                        Text("Token spend").tag("tokens")
+                    Picker("Track spend as", selection: $mode) {
+                        Text("Money (dollars)").tag("cost")
+                        Text("Tokens").tag("tokens")
                     }
                     .pickerStyle(.segmented)
                 } header: { Text("Usage meter") } footer: {

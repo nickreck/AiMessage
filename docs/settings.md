@@ -45,7 +45,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `monthly_token_budget` | map tool to tokens | empty | Monthly token limit. Keys `claude`, `grok`, `all` |
 | `window_budget` | map window to dollars | empty | Claude's spend limits. Keys `claude_5h` (rolling 5 hours), `claude_week` (rolling 7 days) |
 | `window_token_budget` | map window to tokens | empty | Claude's token limits, same keys |
-| `usage_mode` | `cost`, `tokens` | `cost` | What the toolbar meter shows: dollars spent against the budget, or tokens used against the allotment |
+| `usage_mode` | `cost`, `tokens` | `cost` | How spend is tracked, set in the setup wizard and under Budgets in Settings; what the toolbar meter shows: dollars spent against the budget, or tokens used against the allotment |
 | `notify` | bool | `true` | Notify when a session you are not watching needs you. The Mac app posts it; with no app connected the daemon does |
 | `activity_log` | bool | `true` | Record typing, watching and agent time for analytics |
 | `timesheet_categories` | map of repo name to category | `{}` | Timesheet category for each repo, set one with `config set timesheet_categories.REPO "Category"` and clear it with an empty value. A repo with no entry is its own category. See [Analytics](analytics.md) |
