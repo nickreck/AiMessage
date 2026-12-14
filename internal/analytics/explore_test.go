@@ -1,0 +1,153 @@
+package analytics
+
+import (
+	"testing"
+	"time"
+
+	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/agentctl/internal/usage"
+)
+
+func exploreEnv(t *testing.T) *env {
+	t.Helper()
+	e := newEnv(t)
+	cwd := e.repo
+	e.writeTranscript(t, "s1.jsonl",
+		tline("user", "2026-12-09T10:00:00Z", cwd, "main", `"fix it"`),
+		aline("2026-12-09T10:00:05Z", cwd, "m1", "1", `[{"type":"tool_use","id":"t1","name":"Edit","input":{"new_string":"a\nb"}}]`, ""),
+		aline("2026-12-09T10:00:06Z", cwd, "m1", "2", `[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"ls"}}]`, ""),
+		aline("2026-12-10T09:00:05Z", cwd, "m2", "3", `[{"type":"text","text":"x"}]`, ""),
+	)
+	if _, err := ImportHistory(e.st, e.cfg, ImportOptions{ClaudeDir: e.claude, GrokDir: e.grok, NoGit: true}); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+func (e *env) explore(t *testing.T, q Query) Result {
+	t.Helper()
+	q.From, q.To = wide[0], wide[1]
+	prices := usage.Table{Version: "v", Models: []usage.Rate{{Tool: "claude", Model: "*", InputPerMillion: 10, OutputPerMillion: 100, CachedInputPerMillion: 1}}}
+	res, err := Explore(e.st, e.cfg, prices, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
+}
+
+func TestExploreGroupsAnyDimensionAndMeasure(t *testing.T) {
+	e := exploreEnv(t)
+	byTool := e.explore(t, Query{Dataset: "activity", By: []string{"tool_name"}, Measures: []string{"tool_calls", "lines_added"}})
+	got := map[string]float64{}
+	for _, g := range byTool.Groups {
+		got[g.Keys["tool_name"]] = g.Values["tool_calls"]
+	}
+	if got["Edit"] != 1 || got["Bash"] != 1 {
+		t.Fatalf("tool calls by tool: %v", got)
+	}
+	if byTool.Totals["tool_calls"] != 2 || byTool.Totals["lines_added"] != 2 {
+		t.Fatalf("totals %v", byTool.Totals)
+	}
+
+	// Two dimensions at once, calendar dims in date order.
+	byDay := e.explore(t, Query{Dataset: "activity", By: []string{"day", "model"}, Measures: []string{"output_tokens", "cost"}, Where: []Where{{Dim: "model", Values: []string{"claude-opus-5-5"}}}})
+	if len(byDay.Groups) != 2 || byDay.Groups[0].Keys["day"] != "2026-12-09" || byDay.Groups[1].Keys["day"] != "2026-12-10" {
+		t.Fatalf("%+v", byDay.Groups)
+	}
+	if byDay.Groups[0].Values["output_tokens"] != 100 || byDay.Groups[0].Values["cost"] <= 0 {
+		t.Fatalf("%+v", byDay.Groups[0])
+	}
+
+	// Filters can exclude, and derived measures come from the group's sums.
+	not := e.explore(t, Query{Dataset: "activity", By: []string{"repo"}, Measures: []string{"cache_hit_rate", "output_per_reply"}, Where: []Where{{Dim: "tool_name", Values: []string{"Edit"}, Not: true}}})
+	if len(not.Groups) != 1 || not.Groups[0].Values["output_per_reply"] != 100 {
+		t.Fatalf("%+v", not.Groups)
+	}
+	if r := not.Groups[0].Values["cache_hit_rate"]; r < 95 || r > 100 {
+		t.Fatalf("cache hit rate %v", r)
+	}
+	// Prompts are counted once even though history and the facts both saw them.
+	p := e.explore(t, Query{Dataset: "activity", Measures: []string{"prompts", "typed_sec"}})
+	if p.Totals["prompts"] != 1 || p.Totals["typed_sec"] != 60 {
+		t.Fatalf("prompts %v", p.Totals)
+	}
+}
+
+func TestExploreFacetsSortAndErrors(t *testing.T) {
+	e := exploreEnv(t)
+	res := e.explore(t, Query{Dataset: "activity", By: []string{"weekday"}, Measures: []string{"active_sec"}, Facets: []string{"model", "repo"}})
+	if len(res.Facets["repo"]) == 0 || res.Facets["repo"][0].Value != "api" {
+		t.Fatalf("%+v", res.Facets)
+	}
+	if res.Groups[0].Keys["weekday"] != "Wed" || res.Groups[1].Keys["weekday"] != "Thu" {
+		t.Fatalf("weekdays in order: %+v", res.Groups)
+	}
+	for _, bad := range []Query{
+		{Dataset: "nope"},
+		{Dataset: "activity", By: []string{"nope"}},
+		{Dataset: "activity", Measures: []string{"nope"}},
+		{Dataset: "activity", Measures: []string{"prompts"}, Sort: "-cost"},
+	} {
+		bad.From, bad.To = wide[0], wide[1]
+		if _, err := Explore(e.st, e.cfg, usage.Table{}, bad); err == nil {
+			t.Fatalf("expected an error for %+v", bad)
+		}
+	}
+	// Sorting by a dimension orders by its name.
+	ranked := e.explore(t, Query{Dataset: "activity", By: []string{"tool_name"}, Measures: []string{"tool_calls"}, Sort: "tool_name"})
+	if len(ranked.Groups) != 3 || ranked.Groups[1].Keys["tool_name"] != "Bash" || ranked.Groups[2].Keys["tool_name"] != "Edit" {
+		t.Fatalf("%+v", ranked.Groups)
+	}
+}
+
+func TestExploreSessionsCommitsPRsAndTodos(t *testing.T) {
+	e := newEnv(t)
+	start := day.Add(10 * time.Hour)
+	if err := e.st.SaveSession(store.Session{ID: "sess1234", Name: "fix", Repo: "api", Tool: "claude", Model: "opus", Status: "working",
+		StartedAt: start, StateAt: start, ProviderSession: "p1", Branch: "b", PRNumber: 7}); err != nil {
+		t.Fatal(err)
+	}
+	for i, ev := range []store.SessionEvent{
+		{SessionID: "sess1234", At: start, Kind: "created", To: "working"},
+		{SessionID: "sess1234", At: start.Add(10 * time.Minute), Kind: "status", From: "working", To: "waiting"},
+		{SessionID: "sess1234", At: start.Add(40 * time.Minute), Kind: "status", From: "waiting", To: "working"},
+		{SessionID: "sess1234", At: start.Add(50 * time.Minute), Kind: "prompt"},
+		{SessionID: "sess1234", At: start.Add(60 * time.Minute), Kind: "closed"},
+	} {
+		if err := e.st.AddSessionEvent(ev); err != nil {
+			t.Fatal(i, err)
+		}
+	}
+	if err := e.st.SaveSession(store.Session{ID: "sess1234", Name: "fix", Repo: "api", Tool: "claude", Model: "opus", Status: "working", Closed: true,
+		StartedAt: start, StateAt: start, ProviderSession: "p1", Branch: "b", PRNumber: 7}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.SaveCommits("sess1234", []store.SessionCommit{{SHA: "a", Subject: "x", At: start.Add(time.Hour), Additions: 10, Deletions: 4, Files: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.SavePR("sess1234", store.SessionPR{Number: 7, State: "MERGED", CI: "failing", Additions: 10, Deletions: 4,
+		CreatedAt: start, MergedAt: start.Add(2 * time.Hour), Checks: []store.Check{{Name: "t", State: "failing"}}}, []store.PRComment{{ID: "c", Kind: "inline"}}); err != nil {
+		t.Fatal(err)
+	}
+	s := e.explore(t, Query{Dataset: "sessions", By: []string{"repo"}, Measures: []string{"sessions", "working_sec", "waiting_sec", "lifetime_sec", "waiting_share", "commits", "prs_merged", "prompts_sent"}})
+	v := s.Groups[0].Values
+	if v["sessions"] != 1 || v["waiting_sec"] != 1800 || v["working_sec"] != 1800 || v["lifetime_sec"] != 3600 || v["waiting_share"] != 50 || v["commits"] != 1 || v["prs_merged"] != 1 || v["prompts_sent"] != 1 {
+		t.Fatalf("%v", v)
+	}
+	c := e.explore(t, Query{Dataset: "commits", By: []string{"repo"}, Measures: []string{"commits", "net_lines", "avg_commit_size"}})
+	if c.Groups[0].Values["net_lines"] != 6 || c.Groups[0].Values["avg_commit_size"] != 14 {
+		t.Fatalf("%v", c.Groups)
+	}
+	p := e.explore(t, Query{Dataset: "prs", By: []string{"state"}, Measures: []string{"prs", "avg_time_to_merge_sec", "merge_rate", "inline_comments", "failing_checks"}})
+	pv := p.Groups[0].Values
+	if pv["avg_time_to_merge_sec"] != 7200 || pv["merge_rate"] != 100 || pv["inline_comments"] != 1 || pv["failing_checks"] != 1 {
+		t.Fatalf("%v", pv)
+	}
+	if err := e.st.SaveTodo(store.Todo{ID: "t1", Repo: "api", Title: "x", Done: true, CreatedAt: start, DoneAt: start.Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	td := e.explore(t, Query{Dataset: "todos", By: []string{"state"}, Measures: []string{"todos", "avg_cycle_sec", "done_rate"}})
+	if td.Groups[0].Values["avg_cycle_sec"] != 3600 || td.Groups[0].Values["done_rate"] != 100 {
+		t.Fatalf("%v", td.Groups)
+	}
+}

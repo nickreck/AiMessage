@@ -1,12 +1,14 @@
 # Analytics
 
-Analytics answers "where did my time go?" from three sources: activity agentctl recorded live, history it imports from before agentctl, and meetings you import. It also reports spend per agent.
+Analytics answers "where did my time go, what did it cost, and what did it produce?" from four sources: activity agentctl recorded live, history it imports from before agentctl (including the tokens, tools and edits in Claude Code transcripts), the commits, pull requests and to-dos agentctl tracks, and meetings you import. Anything it collects can be sliced by anything else with [Explore](#explore).
 
 ```bash
 agentctl analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
                    [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
                    [--no-history] [--refresh] [--detail] [--csv|--json]
 agentctl analytics import
+agentctl analytics explore [DATASET] --by DIM[,DIM] --measure M[,M] [--where DIM=A,B] ...
+agentctl analytics schema [DATASET]
 agentctl timesheet            # same as analytics --view time
 ```
 
@@ -47,19 +49,69 @@ Live recording needs `activity_log` on (the default). Pauses of up to `idle` min
 
 In the Mac app (`t`) the same data is in tabs: Overview, Time, Repos, Branches, Pull requests, Agents, Sessions, Trends and Spend, for a day, week or month.
 
+## Explore
+
+`analytics explore` answers any question the other views do not. Pick a dataset (the rows), group by any dimensions, and choose the measures to add up. The Mac app's Explore tab does the same with pickers and charts.
+
+```bash
+agentctl analytics schema                       # every dataset, dimension and measure
+agentctl analytics explore activity --by model --measure cost,output_tokens --month
+agentctl analytics explore activity --by tool_name --measure tool_calls,tool_error_rate --sort -tool_calls
+agentctl analytics explore activity --by day,agent --measure cost --where repo=api --csv
+agentctl analytics explore sessions --by repo --measure sessions,waiting_sec,cost_per_session
+agentctl analytics explore prs --by labels --measure prs,avg_time_to_merge_sec,merge_rate
+```
+
+`--by` takes any number of dimensions, `--where DIM=A,B` keeps only those values and `--where DIM!=A` drops them (repeat it to combine), `--sort KEY` or `--sort -KEY` orders by a measure or dimension in the table, and `--limit N` caps the groups. An empty dimension value is `(none)`. The window flags are the same as above. `--csv` and `--json` print the table for other tools.
+
+| Dataset | One row is | Dimensions beyond day, week, month, hour and weekday | Measures include |
+| --- | --- | --- | --- |
+| `activity` | A minute of one session, split by model, tool and effort | repo, category, branch, pr, session, agent, model, tool_name, effort, entrypoint, subagent, source, permission_mode, tier | typed, watched and agent time; prompts and their length; replies, turns; tool calls, errors and refusals; input, output, cache read, cache write and thinking tokens; spend; web searches; lines written and replaced; your commits; and ratios such as cache hit rate, tool error rate and spend per prompt |
+| `sessions` | A session started in the window | repo, branch, session, agent, model, effort, status, state, pr_state, has_pr | lifetime and time spent working, waiting on you and waiting for approval; prompts; tokens, spend, tool calls; commits and lines; pull requests, merged, comments and failing CI; model fallbacks |
+| `commits` | A commit on a session branch | repo, branch, session, agent, author | commits, lines added and removed, files, average size |
+| `prs` | A pull request recorded against a session | repo, session, agent, state, draft, review, ci, author, base, labels | size, commits, comments, failing checks, time to merge, merge rate |
+| `todos` | A to-do created in the window | repo, priority, state, tag, has_session | to-dos, done, time to finish |
+| `meetings` | An imported meeting | repo, category, kind, title | meetings, time, average length |
+
+Notes on the numbers:
+
+- Tokens, tool calls, prompts, thinking and edits come from Claude Code transcripts, so they cover every conversation in your known repos, not only ones agentctl started, and need history on. A message is counted once, although Claude Code writes one transcript line per content block.
+- Spend uses the same price table as budgets (cache reads and writes at the cached rate), so it is an estimate. A model with no price is counted in tokens and listed in a note instead of costing nothing.
+- Lines written and replaced are estimated from the Edit, MultiEdit and Write tool calls (the new text's lines and the old text's lines). They are not a diff.
+- Time per model is the model that produced the most output in that minute; minutes with no transcript show `(none)`.
+- Session time spent working, waiting and waiting for approval comes from the status changes agentctl logs from now on, so older sessions show zero for it. Commit size and a pull request's time to merge, size and labels fill in the next time a session's activity refreshes.
+
+## What is collected
+
+Everything is stored on your machine in the daemon's database.
+
+| Data | From | Detail |
+| --- | --- | --- |
+| Time | Live use, transcripts, git | Per minute: typing, watching, agent working |
+| Tokens and spend | Transcripts, Grok snapshots | Per minute, model and effort: input, output, cache read and write, thinking, service tier, web searches |
+| Tool use | Transcripts | Per tool name: calls, errors, refusals, lines written and replaced |
+| Conversation shape | Transcripts | Prompts and their length, replies, turns and their duration, thinking time, compactions, API errors, entry point, permission mode, sub-agent work |
+| Session lifecycle | agentctl | Created, every status change, prompts sent, close, reopen, exit, model fallback |
+| Commits | git | Author, time, lines and files changed |
+| Pull requests | GitHub | State, draft, review decision, CI and failing checks, comments, size, author, labels, created, merged and closed times |
+| To-dos | agentctl | Created, finished, priority, tags, linked session |
+| Meetings | Your import | Time, repo, category, out of office |
+
+Message text, code and file paths are never stored: transcripts are read for counts, names and lengths only.
+
 ## History import
 
 Before agentctl existed you still used the agents. The daemon reads that history at start and every 30 minutes, and `analytics import` or `--refresh` does it on demand. It is incremental and idempotent: a file is read only from where the last run stopped, and a minute is never counted twice.
 
 | Source | Where | Counted as |
 | --- | --- | --- |
-| Claude Code | `~/.claude/projects/*/*.jsonl` | Your typed prompts, reading time and agent activity |
+| Claude Code | `~/.claude/projects/*/*.jsonl` | Your typed prompts, reading time and agent activity, plus tokens, tool calls, edits and errors |
 | Grok | `~/.grok/sessions/*/prompt_history.jsonl` | Your prompts and the reading time after them |
 | Git | `git log --all` of each repo you added, for commits by the repo's `user.email` | One minute of typing per commit |
 
 Rules:
 
-- Only the time, folder, branch and session id of each line is read. Message text is never read or stored.
+- Each line is read for its time, folder, branch, session id, model, token usage, tool names, error flags and the length of what you typed or an edit wrote. What a message or file says is never stored.
 - Only repos in your saved list count (added with `repo add` or `repo clone`), including their linked worktrees and agentctl's own worktrees. Folders found through `repos_dir` alone are not imported until added.
 - A prompt counts as one minute typing, the next 10 minutes as reading, and agent lines as agent minutes with gaps of up to 3 minutes bridged. Each counted minute is a flat 60 seconds because the sources have no finer clock.
 - A minute the live log already saw in a repo is never replaced by history; the history still contributes its prompt and tool-call counts.
