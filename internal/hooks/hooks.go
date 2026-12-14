@@ -209,7 +209,7 @@ func Statusline(stdin io.Reader, out io.Writer) {
 func StatuslineText(body []byte) string {
 	lim := usage.ParseClaudeLimits(body, time.Now())
 	var parts []string
-	for _, w := range []struct{ id, label string }{{"5h", "5h"}, {"week", "week"}} {
+	for _, w := range []struct{ id, label string }{{"claude/5h", "5h"}, {"claude/week", "week"}} {
 		if l, ok := lim[w.id]; ok {
 			parts = append(parts, fmt.Sprintf("%s %.0f%% left", w.label, max(0, 100-l.UsedPercent)))
 		}

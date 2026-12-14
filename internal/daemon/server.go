@@ -152,6 +152,7 @@ func (s *Server) loop() {
 			s.sess.Tick()
 			s.checkIdleQuit()
 			s.collectUsage(false)
+			s.collectPlanLimits()
 		}
 	}
 }

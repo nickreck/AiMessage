@@ -2,6 +2,7 @@ package usage
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
 
@@ -12,7 +13,8 @@ type Limit struct {
 	At          time.Time `json:"at"`
 }
 
-// Limits are reported limits by window id ("5h", "week"), for Claude.
+// Limits are reported limits keyed "<tool>/<window id>", such as "claude/5h",
+// "claude/week" or "grok/month".
 type Limits map[string]Limit
 
 // staleAfter is how long a report with no reset time is trusted.
@@ -31,7 +33,7 @@ func ParseClaudeLimits(raw []byte, now time.Time) Limits {
 		return nil
 	}
 	out := Limits{}
-	for key, id := range map[string]string{"five_hour": "5h", "seven_day": "week"} {
+	for key, id := range map[string]string{"five_hour": "claude/5h", "seven_day": "claude/week"} {
 		w, ok := in.RateLimits[key]
 		if !ok || w.UsedPercentage == nil {
 			continue
@@ -64,17 +66,48 @@ func (l Limit) usable(now time.Time) bool {
 	return now.Sub(l.At) < staleAfter
 }
 
-// ApplyLimits fills Claude's windows with the provider's own usage figures,
-// so the bar can show the same "left" figure the Claude CLI does without any
+// ParsePlanUsage reads `grok usage --json` or `cursor-agent usage --json`,
+// which print the plan's usage limit. It returns the monthly limit for the
+// grok tool, or false when the plan's usage is not shown (not signed in, the
+// background service is not running, or no limit applies).
+func ParsePlanUsage(raw []byte, now time.Time) (Limits, bool) {
+	var in struct {
+		Status      string   `json:"status"`
+		UsedPercent *float64 `json:"usedPercent"`
+		ResetsAt    string   `json:"resetsAt"`
+	}
+	if json.Unmarshal(raw, &in) != nil || in.Status != "ok" || in.UsedPercent == nil {
+		return nil, false
+	}
+	l := Limit{UsedPercent: *in.UsedPercent, At: now}
+	if t, err := time.Parse(time.RFC3339, in.ResetsAt); err == nil {
+		l.ResetsAt = t
+	}
+	return Limits{"grok/month": l}, true
+}
+
+// Replace returns old with every entry of the given tool swapped for fresh.
+func (old Limits) Replace(tool string, fresh Limits) Limits {
+	out := Limits{}
+	for k, v := range old {
+		if !strings.HasPrefix(k, tool+"/") {
+			out[k] = v
+		}
+	}
+	for k, v := range fresh {
+		out[k] = v
+	}
+	return out
+}
+
+// ApplyLimits fills tools' windows with the provider's own usage figures, so
+// the bar can show the same "left" figure the provider's CLI does without any
 // budget being configured.
 func ApplyLimits(rep *MonthReport, lim Limits, now time.Time) {
 	for i := range rep.Tools {
-		if rep.Tools[i].Tool != "claude" {
-			continue
-		}
 		for j := range rep.Tools[i].Windows {
 			w := &rep.Tools[i].Windows[j]
-			l, ok := lim[w.ID]
+			l, ok := lim[rep.Tools[i].Tool+"/"+w.ID]
 			if !ok || !l.usable(now) {
 				continue
 			}

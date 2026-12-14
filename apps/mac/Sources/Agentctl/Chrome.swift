@@ -83,8 +83,10 @@ struct TitleBudgetBar: View {
                 Text(cap == nil ? (tokenMode ? "\(used) tokens · limit unknown" : "\(used) · no limit") : used)
                     .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
             }
-            if showResets, monthly ? !resets.isEmpty : !w.resetsAt.isEmpty {
-                Text(monthly ? resets : windowReset(w)).font(.system(size: 12)).foregroundStyle(.tertiary)
+            // A reset time the provider reported beats the calendar-month guess.
+            let reported = !w.resetsAt.isEmpty && w.usedPercent != nil
+            if showResets, (monthly && !reported) ? !resets.isEmpty : !w.resetsAt.isEmpty {
+                Text((monthly && !reported) ? resets : windowReset(w)).font(.system(size: 12)).foregroundStyle(.tertiary)
             }
         }
     }
@@ -92,7 +94,7 @@ struct TitleBudgetBar: View {
     private func windowReset(_ w: BudgetWindow) -> String {
         guard let d = ISO8601DateFormatter().date(from: w.resetsAt) ?? fractionalISO.date(from: w.resetsAt) else { return "" }
         let f = DateFormatter()
-        f.dateFormat = w.id == "5h" ? "h:mm a" : "EEE h:mm a"
+        f.dateFormat = w.id == "5h" ? "h:mm a" : w.id == "month" ? "MMM d" : "EEE h:mm a"
         return "resets \(f.string(from: d))"
     }
 
