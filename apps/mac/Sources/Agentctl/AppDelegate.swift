@@ -21,6 +21,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
                 MainActor.assumeIsolated { AppModel.shared.appActivityChanged() }
             }
         }
+        KeyGate.install()
         Task { await model.boot() }
     }
 

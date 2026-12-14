@@ -79,7 +79,7 @@ In Settings, Appearance you pick a scheme from swatch cards, then edit it with c
 
 ## Keymap
 
-The keymap maps an action to a list of bindings. A binding is a single key (`n`, `?`, `enter`, `\`), or modifiers joined with `+` and one key (`cmd+n`, `shift+cmd+g`, `ctrl+\`). Modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). Single keys work in the session list; bindings with a modifier work everywhere in the app. Edit them in Settings, Keys, or with `agentctl config set keymap.ACTION '["key","key"]'`. Any action you have not changed keeps its default.
+The keymap maps an action to a list of bindings. A binding is a single key (`n`, `?`, `enter`, `\`), or modifiers joined with `+` and one key (`cmd+n`, `shift+cmd+g`, `ctrl+\`). Modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). Single keys work in the session list; bindings with a modifier work everywhere in the app. A binding of two plain keys (`gg`) is a sequence: press them one after the other. Edit them in Settings, Keys (click a binding to record a new one), or with `agentctl config set keymap.ACTION '["key","key"]'`. Any action you have not changed keeps its default.
 
 | Action | Default keys |
 | --- | --- |
@@ -109,7 +109,13 @@ The keymap maps an action to a list of bindings. A binding is a single key (`n`,
 | `back` | `ctrl+\` |
 | `next` | `cmd+]` |
 | `prev` | `cmd+[` |
-| `search` | `/` |
+| `search` | `/`, `i` |
+| `down`, `up` | `j`, `down` and `k`, `up` |
+| `top`, `bottom` | `gg`, `home` and `G`, `end` |
+| `half_down`, `half_up` | `ctrl+d`, `pgdown` and `ctrl+u`, `pgup` |
+| `hints` | `;` |
+| `command` | `:` |
+| `text_normal` | `esc`, `ctrl+[` |
 
 The command line reads one binding: `agentctl attach` detaches with the first `ctrl+KEY` binding of `back` (Ctrl-\ by default). The rest of the keymap is for the Mac app.
 
