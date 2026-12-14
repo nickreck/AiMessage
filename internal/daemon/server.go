@@ -43,6 +43,7 @@ type Server struct {
 	loopDone chan struct{}
 	stopped  chan struct{}
 	usage    usagePoller
+	limits   limitStore
 
 	// apps counts clients on the events stream (the Mac app); while there are
 	// none the daemon posts desktop notifications itself.
@@ -238,6 +239,7 @@ func (s *Server) routeTable() []route {
 		{"DELETE /v1/prompts/{id}", s.deletePrompt},
 		{"GET /v1/shell/history", s.shellHistory},
 		{"POST /v1/shell/history", s.addShellHistory},
+		{"POST /v1/limits", s.reportLimits},
 		{"GET /v1/budget", s.budget},
 		{"POST /v1/budget/check", s.budget},
 		{"GET /v1/usage", s.budget},

@@ -71,12 +71,16 @@ struct TitleBudgetBar: View {
         let cap = tokenMode ? w.tokenBudget.map { Fmt.tokens($0) } : w.spendBudget.map { Fmt.dollars($0) }
         return HStack(spacing: 6) {
             if !monthly { Text(w.label).font(.system(size: 12)).foregroundStyle(.secondary) }
-            if let ratio = w.ratio(tokenMode: tokenMode), let cap {
+            if tokenMode, w.tokenBudget == nil, let left = w.percentLeft, let ratio = w.ratio(tokenMode: true) {
+                ProgressView(value: min(max(ratio, 0), 1))
+                    .progressViewStyle(.linear).tint(tint).frame(width: 64)
+                Text("\(left)% left").font(.system(size: 12).monospacedDigit()).foregroundStyle(tint)
+            } else if let ratio = w.ratio(tokenMode: tokenMode), let cap {
                 ProgressView(value: min(max(ratio, 0), 1))
                     .progressViewStyle(.linear).tint(tint).frame(width: 64)
                 Text("\(used) of \(cap)").font(.system(size: 12).monospacedDigit()).foregroundStyle(tint)
             } else {
-                Text(cap == nil ? "\(used) · no limit" : used)
+                Text(cap == nil ? (tokenMode ? "\(used) tokens · limit unknown" : "\(used) · no limit") : used)
                     .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
             }
             if showResets, monthly ? !resets.isEmpty : !w.resetsAt.isEmpty {
@@ -103,6 +107,10 @@ struct TitleBudgetBar: View {
         for w in l.windows {
             let used = tokenMode ? "\(Fmt.tokens(w.tokens)) tokens" : w.spendLabel
             let cap = tokenMode ? w.tokenBudget.map { "\(Fmt.tokens($0)) tokens" } : w.spendBudget.map { Fmt.dollars($0) }
+            if tokenMode, w.tokenBudget == nil, let left = w.percentLeft {
+                parts.append("\(w.label.lowercased()): \(left)% left")
+                continue
+            }
             parts.append("\(w.label.lowercased()): \(used)" + (cap.map { " of \($0)" } ?? ", no limit set"))
         }
         return "\(l.name) \(parts.isEmpty ? l.spendDisplay : parts.joined(separator: "; "))"
