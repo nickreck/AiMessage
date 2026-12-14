@@ -1197,11 +1197,13 @@ struct HelpSheet: View {
             Row(key: "Side by side", text: "Toolbar or View menu toggles both lanes at once"),
             Row(key: "Lanes", text: "Click a lane's strip to focus that agent"),
         ]
+        let move = rows(["down", "up", "top", "bottom", "half_down", "half_up", "hints", "command"])
+            + [Row(key: "Text boxes", text: "Vim: Esc for normal mode, then h j k l w b e 0 $ gg G x dd cw yy p u v and more; i or a to type again")]
         let sections: [(String, [Row])] = model.open != nil
-            ? [("Inside a session", inside), ("In the session list", list), ("Anywhere", anywhere), ("Compare", cmp)]
-            : [("In the session list", list), ("Inside a session", inside), ("Anywhere", anywhere), ("Compare", cmp)]
+            ? [("Inside a session", inside), ("In the session list", list), ("Move and click", move), ("Anywhere", anywhere), ("Compare", cmp)]
+            : [("In the session list", list), ("Move and click", move), ("Inside a session", inside), ("Anywhere", anywhere), ("Compare", cmp)]
         VStack(alignment: .leading, spacing: 10) {
-            SheetHeader(title: "Keyboard help", subtitle: "Change them in Settings.")
+            SheetHeader(title: "Keyboard help", subtitle: "Change any of them in Settings, Keys.")
             Text(whereLine).foregroundStyle(.secondary)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {

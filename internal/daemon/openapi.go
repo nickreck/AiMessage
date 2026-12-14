@@ -64,7 +64,7 @@ func shapes() map[string]shape {
 		"GET /v1/setup":                 {summary: "What the welcome wizard shows: agents (found, signed in), repos folder, memory wiring, whether Homebrew exists.", res: SetupStatus{}},
 		"POST /v1/setup/jobs":           {summary: "Start an installer or sign-in (kind install or login, tool claude or grok) in the background with no terminal; poll the job.", req: SetupJobRequest{}, res: SetupJob{}},
 		"GET /v1/setup/jobs/{id}":       {summary: "One setup job: running, done or failed, with the tail of its output.", res: SetupJob{}},
-		"POST /v1/setup/finish":         {summary: "Save the wizard's choices (agents, repos folder, memory), wire memory and mark setup complete.", req: SetupFinish{}, res: config.Config{}},
+		"POST /v1/setup/finish":         {summary: "Save the wizard's choices (agents, repos folder, default model, spend mode, memory), wire memory and mark setup complete.", req: SetupFinish{}, res: config.Config{}},
 		"POST /v1/tools/{tool}/set":     {summary: "Change a tool's path, args or fallback model.", req: ToolSetRequest{}, res: config.Config{}},
 		"GET /v1/sessions/{id}/activity": {summary: "The commits and pull requests recorded for the session, each PR with its CI checks and comments, a one-line roll-up, and the last summary. With refresh=1 it first re-reads git and GitHub (gh); a failure to reach them is reported in error and recorded data is still returned.",
 			query: []string{"refresh"}, res: ActivityReply{}},

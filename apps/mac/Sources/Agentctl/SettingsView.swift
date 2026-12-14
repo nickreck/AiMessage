@@ -217,9 +217,9 @@ private struct BudgetPane: View {
         VStack(spacing: 0) {
             Form {
                 Section {
-                    Picker("Toolbar shows", selection: $mode) {
-                        Text("Cost").tag("cost")
-                        Text("Token spend").tag("tokens")
+                    Picker("Track spend as", selection: $mode) {
+                        Text("Money (dollars)").tag("cost")
+                        Text("Tokens").tag("tokens")
                     }
                     .pickerStyle(.segmented)
                 } header: { Text("Usage meter") } footer: {
@@ -436,64 +436,5 @@ private struct MemoryPane: View {
             get: { model.settings[key] == nil ? def : model.settings.bool(key) },
             set: { v in Task { error = await saveSettings(model, [(key, v)]) } }
         )
-    }
-}
-
-// MARK: Keys
-
-private struct KeysPane: View {
-    @EnvironmentObject var model: AppModel
-    @State private var text: [String: String] = [:]
-    @State private var error = ""
-    @State private var saved = false
-
-    private var actions: [String] { Keymap.defaults.keys.sorted { (Keymap.titles[$0] ?? $0) < (Keymap.titles[$1] ?? $1) } }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Form {
-                Section {
-                    ForEach(actions, id: \.self) { action in
-                        TextField(Keymap.titles[action] ?? action, text: Binding(get: { text[action] ?? "" }, set: { text[action] = $0 }))
-                            .font(.body.monospaced())
-                    }
-                } header: {
-                    Text("Comma separate alternatives, for example n, cmd+n. Modifiers are cmd, shift, ctrl, alt. Single keys work in the session list; shortcuts with a modifier work everywhere.")
-                        .textCase(nil).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .formStyle(.grouped)
-            HStack {
-                Button("Reset to defaults") { Task { await reset() } }
-                StatusRow(error: error, saved: $saved) { Task { await save() } }
-            }
-            .padding([.horizontal, .bottom])
-        }
-        .onAppear(perform: load)
-    }
-
-    private func load() {
-        let keys = model.keymap
-        for a in actions { text[a] = (keys[a] ?? []).joined(separator: ", ") }
-    }
-
-    private func save() async {
-        saved = false
-        var pairs: [(String, Any?)] = []
-        for a in actions {
-            let list = splitBindings(text[a] ?? "")
-            if list == Keymap.defaults[a] && parseKeymap(model.settings["keymap"])[a] == nil { continue }
-            guard !list.isEmpty else { error = "\(Keymap.titles[a] ?? a) needs at least one key. Use Reset to restore it."; return }
-            pairs.append(("keymap.\(a)", list))
-        }
-        error = await saveSettings(model, pairs)
-        saved = error.isEmpty
-        load()
-    }
-
-    private func reset() async {
-        error = await saveSettings(model, Keymap.defaults.keys.map { ("keymap.\($0)", Keymap.defaults[$0]) })
-        saved = error.isEmpty
-        load()
     }
 }
