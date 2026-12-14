@@ -633,7 +633,12 @@ func (s *Server) syncPRs(sess store.Session) (recap.Activity, error) {
 
 // closeIfDone closes the session when its PR was closed or merged and it has no other open PR.
 func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
-	if sess.Closed || !recap.ShouldClose(a) {
+	if !recap.ShouldClose(a) {
+		return
+	}
+	if sess.Closed {
+		// Already closed by hand: its to-do should still finish when the PR ends.
+		s.setTodosDone(sess.ID, true)
 		return
 	}
 	if err := s.sess.Close(sess.ID); err != nil {

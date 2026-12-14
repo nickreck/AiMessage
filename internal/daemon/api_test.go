@@ -1074,6 +1074,14 @@ func TestPRAutoCloseFinishesLinkedTodo(t *testing.T) {
 	if !list.Todos[0].Done {
 		t.Fatalf("auto-closing the session should finish its to-do: %+v", list.Todos[0])
 	}
+	// Reopened (to-do open again), then its PR ends while the session is closed.
+	h.want(200, "POST", "/v1/todos/"+td.ID, map[string]any{"done": false}, nil)
+	sess.Closed = true
+	h.srv.closeIfDone(sess, recap.Activity{PRs: []store.SessionPR{{State: "MERGED"}}, NewlyClosed: []int{26}})
+	h.want(200, "GET", "/v1/todos", nil, &list)
+	if !list.Todos[0].Done {
+		t.Fatalf("an already-closed session's to-do should finish when its PR ends: %+v", list.Todos[0])
+	}
 }
 
 func TestPinSession(t *testing.T) {
