@@ -12,6 +12,7 @@ struct DetailView: View {
                 header
                 actions
                 gitSection
+                ActivitySection(session: session)
                 if model.isCompare(session.id), let other = model.comparePartner(of: session.id) {
                     compareSection(other)
                 }

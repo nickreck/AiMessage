@@ -38,6 +38,7 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/health"), ("GET", "/v1/events"), ("POST", "/v1/quit"), ("POST", "/v1/viewing"),
         ("GET", "/v1/sessions"), ("POST", "/v1/sessions"), ("POST", "/v1/sessions/preflight"),
         ("GET", "/v1/sessions/{id}/attach"), ("GET", "/v1/sessions/{id}/diff"),
+        ("GET", "/v1/sessions/{id}/activity"), ("POST", "/v1/sessions/{id}/summary"),
         ("POST", "/v1/sessions/{id}/close"), ("POST", "/v1/sessions/{id}/remove"), ("POST", "/v1/sessions/{id}/retry"),
         ("POST", "/v1/sessions/{id}/rename"), ("POST", "/v1/sessions/{id}/model"),
         ("POST", "/v1/sessions/{id}/ship/text"), ("POST", "/v1/sessions/{id}/ship"), ("POST", "/v1/sessions/{id}/merge"),
