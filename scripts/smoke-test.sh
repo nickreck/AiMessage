@@ -69,7 +69,17 @@ stop_daemon() {
 cleanup() {
   [ -z "$gui_pid" ] || kill "$gui_pid" 2>/dev/null || true
   stop_daemon
-  [ "${KEEP_SMOKE_DIR:-0}" = 1 ] || rm -rf "$dir"
+  [ "${KEEP_SMOKE_DIR:-0}" = 1 ] && return 0
+  # A process the app or daemon started (brew writes its cache under the temp
+  # HOME) can still be writing as the daemon quits, which makes rm fail with
+  # "Directory not empty". Retry, and never let tidying up fail a test that
+  # passed: under `set -e` a failing rm here would turn the exit status to 1.
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    rm -rf "$dir" 2>/dev/null && return 0
+    sleep 0.5
+  done
+  echo "warning: could not remove $dir" >&2
+  return 0
 }
 trap cleanup EXIT
 

@@ -26,6 +26,7 @@ struct Rail: View {
         }
         .scrollContentBackground(theme.isSystem ? .automatic : .hidden)
         .background(theme.isSystem ? Color.clear : theme.surface)
+        .overlay(alignment: .top) { Rectangle().fill(theme.border).frame(height: 1) }
         .searchable(text: $model.query, placement: .sidebar, prompt: "Search")
         .searchFocused($searchFocused)
         .onSubmit(of: .search) {

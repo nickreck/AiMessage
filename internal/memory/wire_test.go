@@ -325,3 +325,42 @@ func TestStableExeRefusesTestBinary(t *testing.T) {
 		t.Fatalf("StableExe() = %q from a test binary, want error", exe)
 	}
 }
+
+func TestWireStatusLine(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	fakeExe(t)
+	settings := filepath.Join(home, ".claude", "settings.json")
+	status := func() any {
+		var m map[string]any
+		b, err := os.ReadFile(settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = json.Unmarshal(b, &m)
+		return m["statusLine"]
+	}
+	if err := Wire("/bin/agentctl"); err != nil {
+		t.Fatal(err)
+	}
+	if got := status().(map[string]any)["command"]; got != `"/bin/agentctl" statusline` {
+		t.Fatalf("statusLine = %v", got)
+	}
+	if err := Unwire(); err != nil {
+		t.Fatal(err)
+	}
+	if status() != nil {
+		t.Fatalf("statusLine kept after unwire: %v", status())
+	}
+	// A status line the user set up is left alone, wired or unwired.
+	_ = os.WriteFile(settings, []byte(`{"statusLine":{"type":"command","command":"~/bar.sh"}}`), 0o600)
+	if err := Wire("/bin/agentctl"); err != nil {
+		t.Fatal(err)
+	}
+	if err := Unwire(); err != nil {
+		t.Fatal(err)
+	}
+	if got := status().(map[string]any)["command"]; got != "~/bar.sh" {
+		t.Fatalf("user statusLine changed: %v", got)
+	}
+}

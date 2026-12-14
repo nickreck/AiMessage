@@ -456,7 +456,7 @@ struct TodoSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SheetHeader(title: "To-dos", subtitle: "Run one to start a session on it. Merging its pull request finishes it.")
+            SheetHeader(title: "To-dos", subtitle: "Run one to start a session on it. Merging its pull request finishes it. GitHub issues in your repos appear here too.")
             HStack {
                 Picker("Repository", selection: $scope) {
                     Text("All").tag("")
@@ -504,6 +504,11 @@ struct TodoSheet: View {
             await load()
         }
         .task(id: tagFilter) { await load() }
+        .task {
+            // Pull GitHub issues in as to-dos each time the sheet opens, then show them.
+            if let r = try? await model.postJSON("/v1/todos/sync", [:]),
+               r.int("created") ?? 0 > 0 || r.int("updated") ?? 0 > 0 { await load() }
+        }
         .sheet(isPresented: $wizard) {
             TodoWizard(repos: repos, knownTags: knownTags, repo: scope.isEmpty ? model.settings.str("active_repo") : scope,
                        tag: tagFilter) { id, run in
@@ -545,10 +550,17 @@ struct TodoSheet: View {
                     Text(t.str("title")).strikethrough(done).lineLimit(2)
                         .foregroundStyle(done ? .secondary : .primary)
                 }
-                if !t.str("repo").isEmpty {
-                    Button { scope = t.str("repo") } label: { Text(t.str("repo")) }
-                        .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
-                        .help("Show only \(t.str("repo")) to-dos")
+                HStack(spacing: 8) {
+                    if !t.str("repo").isEmpty {
+                        Button { scope = t.str("repo") } label: { Text(t.str("repo")) }
+                            .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                            .help("Show only \(t.str("repo")) to-dos")
+                    }
+                    if let n = t.int("issue_number"), n > 0, let url = URL(string: t.str("issue_url")) {
+                        Button { NSWorkspace.shared.open(url) } label: { Label("#\(n)", systemImage: "smallcircle.filled.circle") }
+                            .buttonStyle(.plain).font(.caption).foregroundStyle(theme.accent)
+                            .help("Open GitHub issue #\(n)")
+                    }
                 }
                 let tags = t.strings("tags")
                 if !tags.isEmpty {
@@ -656,13 +668,11 @@ struct TodoEditor: View {
             SheetHeader(title: "Edit to-do")
             TextField("Title", text: $title)
             Text("Prompt").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $prompt).font(.body).frame(minHeight: 90)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            NoteEditor(text: $prompt, minHeight: 90)
             Text("What Run sends to the agent. Leave empty to send the title and notes.")
                 .font(.caption).foregroundStyle(.secondary)
             Text("Notes").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $notes).font(.body).frame(minHeight: 60)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            NoteEditor(text: $notes, minHeight: 60)
             Picker("Priority", selection: $priority) {
                 ForEach(TodoStyle.priorities.indices, id: \.self) { Text(TodoStyle.priorities[$0]).tag($0) }
             }
@@ -876,11 +886,9 @@ struct TodoWizard: View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("What needs doing?", text: $title)
             Text("Notes").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $notes).frame(minHeight: 90)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            NoteEditor(text: $notes, minHeight: 90)
             Text("Prompt (optional)").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $prompt).frame(minHeight: 90)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            NoteEditor(text: $prompt, minHeight: 90)
             Text("Run sends the prompt to an agent. Without one it sends the title and notes.")
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -1185,11 +1193,13 @@ struct HelpSheet: View {
             Row(key: "Side by side", text: "Toolbar or View menu toggles both lanes at once"),
             Row(key: "Lanes", text: "Click a lane's strip to focus that agent"),
         ]
+        let move = rows(["down", "up", "top", "bottom", "half_down", "half_up", "hints", "command"])
+            + [Row(key: "Text boxes", text: "Vim: Esc for normal mode, then h j k l w b e 0 $ gg G x dd cw yy p u v and more; i or a to type again")]
         let sections: [(String, [Row])] = model.open != nil
-            ? [("Inside a session", inside), ("In the session list", list), ("Anywhere", anywhere), ("Compare", cmp)]
-            : [("In the session list", list), ("Inside a session", inside), ("Anywhere", anywhere), ("Compare", cmp)]
+            ? [("Inside a session", inside), ("In the session list", list), ("Move and click", move), ("Anywhere", anywhere), ("Compare", cmp)]
+            : [("In the session list", list), ("Move and click", move), ("Inside a session", inside), ("Anywhere", anywhere), ("Compare", cmp)]
         VStack(alignment: .leading, spacing: 10) {
-            SheetHeader(title: "Keyboard help", subtitle: "Change them in Settings.")
+            SheetHeader(title: "Keyboard help", subtitle: "Change any of them in Settings, Keys.")
             Text(whereLine).foregroundStyle(.secondary)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {

@@ -14,6 +14,8 @@ func run(t *testing.T, input string, opt Options) (string, []string) {
 	t.Helper()
 	t.Setenv("AGENTCTL_HOME", t.TempDir())
 	t.Setenv("PATH", t.TempDir()) // no claude or grok anywhere
+	agents.ForgetCached()         // a cached lookup from an earlier test would still find them
+	t.Cleanup(agents.ForgetCached)
 	t.Setenv("AGENTCTL_CLAUDE_BIN", "")
 	t.Setenv("AGENTCTL_GROK_BIN", "")
 	if err := paths.Ensure(); err != nil {
