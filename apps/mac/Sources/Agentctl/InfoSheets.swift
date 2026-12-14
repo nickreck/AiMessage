@@ -456,7 +456,7 @@ struct TodoSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SheetHeader(title: "To-dos", subtitle: "Run one to start a session on it. Merging its pull request finishes it.")
+            SheetHeader(title: "To-dos", subtitle: "Run one to start a session on it. Merging its pull request finishes it. GitHub issues in your repos appear here too.")
             HStack {
                 Picker("Repository", selection: $scope) {
                     Text("All").tag("")
@@ -504,6 +504,11 @@ struct TodoSheet: View {
             await load()
         }
         .task(id: tagFilter) { await load() }
+        .task {
+            // Pull GitHub issues in as to-dos each time the sheet opens, then show them.
+            if let r = try? await model.postJSON("/v1/todos/sync", [:]),
+               r.int("created") ?? 0 > 0 || r.int("updated") ?? 0 > 0 { await load() }
+        }
         .sheet(isPresented: $wizard) {
             TodoWizard(repos: repos, knownTags: knownTags, repo: scope.isEmpty ? model.settings.str("active_repo") : scope,
                        tag: tagFilter) { id, run in
@@ -545,10 +550,17 @@ struct TodoSheet: View {
                     Text(t.str("title")).strikethrough(done).lineLimit(2)
                         .foregroundStyle(done ? .secondary : .primary)
                 }
-                if !t.str("repo").isEmpty {
-                    Button { scope = t.str("repo") } label: { Text(t.str("repo")) }
-                        .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
-                        .help("Show only \(t.str("repo")) to-dos")
+                HStack(spacing: 8) {
+                    if !t.str("repo").isEmpty {
+                        Button { scope = t.str("repo") } label: { Text(t.str("repo")) }
+                            .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                            .help("Show only \(t.str("repo")) to-dos")
+                    }
+                    if let n = t.int("issue_number"), n > 0, let url = URL(string: t.str("issue_url")) {
+                        Button { NSWorkspace.shared.open(url) } label: { Label("#\(n)", systemImage: "smallcircle.filled.circle") }
+                            .buttonStyle(.plain).font(.caption).foregroundStyle(theme.accent)
+                            .help("Open GitHub issue #\(n)")
+                    }
                 }
                 let tags = t.strings("tags")
                 if !tags.isEmpty {

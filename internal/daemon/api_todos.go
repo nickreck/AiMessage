@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -215,6 +216,9 @@ func (s *Server) runTodo(w http.ResponseWriter, r *http.Request) {
 	prompt := strings.TrimSpace(td.Prompt)
 	if prompt == "" {
 		prompt = strings.TrimSpace(td.Title + "\n\n" + td.Notes)
+	}
+	if td.IssueNumber > 0 && td.Prompt == "" {
+		prompt += fmt.Sprintf("\n\nThis is GitHub issue #%d (%s). Reference it in the pull request, e.g. \"Closes #%d\".", td.IssueNumber, td.IssueURL, td.IssueNumber)
 	}
 	req := sessions.CreateRequest{
 		Name: td.Title, Repo: td.Repo, NoRepo: td.Repo == "", NewBranch: true, Prompt: prompt,

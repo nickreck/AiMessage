@@ -339,3 +339,46 @@ func Rollup(checks []Check) string {
 	}
 	return state
 }
+
+// Issue is a GitHub issue.
+type Issue struct {
+	Number int
+	Title  string
+	Body   string
+	URL    string
+	State  string // OPEN or CLOSED
+	Labels []string
+}
+
+// Issues lists the repository's issues, open and closed, newest first. Pull
+// requests are not issues here. It needs gh signed in; a repo without a GitHub
+// remote returns an error.
+func Issues(dir string) ([]Issue, error) {
+	out, err := gh(dir, "issue", "list", "--state", "all", "--limit", "200",
+		"--json", "number,title,body,url,state,labels")
+	if err != nil {
+		return nil, err
+	}
+	var raw []struct {
+		Number int    `json:"number"`
+		Title  string `json:"title"`
+		Body   string `json:"body"`
+		URL    string `json:"url"`
+		State  string `json:"state"`
+		Labels []struct {
+			Name string `json:"name"`
+		} `json:"labels"`
+	}
+	if err := json.Unmarshal([]byte(out), &raw); err != nil {
+		return nil, err
+	}
+	list := make([]Issue, 0, len(raw))
+	for _, it := range raw {
+		is := Issue{Number: it.Number, Title: it.Title, Body: it.Body, URL: it.URL, State: strings.ToUpper(it.State)}
+		for _, l := range it.Labels {
+			is.Labels = append(is.Labels, l.Name)
+		}
+		list = append(list, is)
+	}
+	return list, nil
+}

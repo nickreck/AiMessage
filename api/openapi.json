@@ -713,6 +713,27 @@
         ],
         "type": "object"
       },
+      "IssueSyncResult": {
+        "properties": {
+          "created": {
+            "type": "integer"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updated": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "created",
+          "updated"
+        ],
+        "type": "object"
+      },
       "IssuesRequest": {
         "properties": {
           "body": {
@@ -3556,6 +3577,33 @@
       },
       "post": {
         "summary": "POST /v1/todos"
+      }
+    },
+    "/v1/todos/sync": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueSyncResult"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Pull GitHub issues of every known repo into to-dos now (the daemon also does this every few minutes): open issues become to-dos, closing an issue finishes its to-do, reopening reopens it. Repos whose issues could not be read are listed in errors."
       }
     },
     "/v1/todos/tags": {
