@@ -374,15 +374,22 @@ struct MemorySheet: View {
 struct TodoSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
     @State private var todos: [JSON] = []
     @State private var repos: [String] = []
     @State private var scope = ""
     @State private var title = ""
+    @State private var priority = 0
     @State private var error = ""
+    @State private var editing: JSON?
+    @State private var budgetPrompt: (todo: JSON, warning: String)?
+
+    private var open: [JSON] { todos.filter { !$0.bool("done") } }
+    private var finished: [JSON] { todos.filter { $0.bool("done") } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SheetHeader(title: "To-dos")
+            SheetHeader(title: "To-dos", subtitle: "Run one to start a session on it. Merging its pull request finishes it.")
             Picker("Repository", selection: $scope) {
                 Text("All").tag("")
                 ForEach(repos, id: \.self) { Text($0).tag($0) }
@@ -390,36 +397,97 @@ struct TodoSheet: View {
             ErrorLine(text: error)
             if todos.isEmpty { Text("Nothing to do.").foregroundStyle(.secondary) }
             List {
-                ForEach(todos.indices, id: \.self) { i in
-                    let t = todos[i]
-                    HStack {
-                        Button { Task { await toggle(t) } } label: {
-                            Image(systemName: t.bool("done") ? "checkmark.circle.fill" : "circle")
-                        }
-                        .buttonStyle(.plain)
-                        VStack(alignment: .leading) {
-                            Text(t.str("title")).strikethrough(t.bool("done"))
-                                .foregroundStyle(t.bool("done") ? .secondary : .primary)
-                            if !t.str("repo").isEmpty { Text(t.str("repo")).font(.caption).foregroundStyle(.secondary) }
-                        }
-                        Spacer()
-                        Button { Task { await remove(t) } } label: { Image(systemName: "trash") }.buttonStyle(.plain)
+                ForEach(open.indices, id: \.self) { row($0, open[$0]) }
+                if !finished.isEmpty {
+                    Section("Completed") {
+                        ForEach(finished.indices, id: \.self) { row($0, finished[$0]) }
                     }
                 }
             }
-            .frame(minHeight: 200)
+            .frame(minHeight: 240)
             HStack {
                 TextField("New to-do", text: $title).onSubmit { Task { await add() } }
+                Picker("Priority", selection: $priority) {
+                    ForEach(TodoStyle.priorities.indices, id: \.self) { Text(TodoStyle.priorities[$0]).tag($0) }
+                }
+                .labelsHidden().frame(width: 100)
                 Button("Add") { Task { await add() } }.disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.cancelAction) }
         }
         .padding(20)
-        .frame(width: 520, height: 460)
+        .frame(width: 640, height: 580)
         .task {
             if let r = try? await model.getJSON("/v1/repos") { repos = r.list("repos").map { $0.str("name") } }
         }
         .task(id: scope) { await load() }
+        .sheet(item: Binding(get: { editing.map { EditTarget(todo: $0) } }, set: { editing = $0?.todo })) { target in
+            TodoEditor(todo: target.todo) { await load() }.environmentObject(model).themedSheet(theme)
+        }
+        .alert("Over budget", isPresented: Binding(get: { budgetPrompt != nil }, set: { if !$0 { budgetPrompt = nil } })) {
+            Button("Run Anyway") { if let t = budgetPrompt?.todo { Task { await run(t, confirm: true) } } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(budgetPrompt?.warning ?? "") }
+    }
+
+    private struct EditTarget: Identifiable {
+        let todo: JSON
+        var id: String { todo.str("id") }
+    }
+
+    private func row(_ i: Int, _ t: JSON) -> some View {
+        let done = t.bool("done")
+        let link = t.obj("link")
+        let pri = Int(t.int("priority") ?? 0)
+        return HStack(alignment: .top) {
+            Button { Task { await change(t, ["done": !done]) } } label: {
+                Image(systemName: done ? "checkmark.circle.fill" : "circle")
+            }
+            .buttonStyle(.plain)
+            .help(done ? "Reopen" : "Mark done")
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    if pri > 0 && !done {
+                        Text(TodoStyle.marks(pri)).fontWeight(.bold).foregroundStyle(pri == 3 ? theme.bad : theme.wait)
+                            .help("\(TodoStyle.priorities[pri]) priority")
+                    }
+                    Text(t.str("title")).strikethrough(done)
+                        .foregroundStyle(done ? .secondary : .primary)
+                }
+                if !t.str("repo").isEmpty { Text(t.str("repo")).font(.caption).foregroundStyle(.secondary) }
+                if !link.isEmpty { linkLine(link) }
+            }
+            Spacer()
+            if !done && (link.isEmpty || model.session(link.str("session_id")) == nil) {
+                Button { Task { await run(t, confirm: false) } } label: { Image(systemName: "play.fill") }
+                    .buttonStyle(.plain).help("Run: start a session on this to-do")
+            }
+            Button { editing = t } label: { Image(systemName: "pencil") }.buttonStyle(.plain).help("Edit")
+            Button { Task { await remove(t) } } label: { Image(systemName: "trash") }.buttonStyle(.plain).help("Delete")
+        }
+        .contextMenu {
+            ForEach(TodoStyle.priorities.indices, id: \.self) { p in
+                Button("Priority: \(TodoStyle.priorities[p])") { Task { await change(t, ["priority": p]) } }
+            }
+        }
+    }
+
+    @ViewBuilder private func linkLine(_ link: JSON) -> some View {
+        let text = TodoStyle.linkSummary(
+            name: link.str("name"), status: link.str("status"), prNumber: link.int("pr_number") ?? 0,
+            prState: link.str("pr_state"), commit: link.str("commit"), commitSubject: link.str("commit_subject"))
+        HStack(spacing: 8) {
+            Button {
+                let id = link.str("session_id")
+                if model.session(id) != nil { model.openSession(id); dismiss() }
+            } label: { Label(text, systemImage: "link").lineLimit(1) }
+            .buttonStyle(.plain).font(.caption).foregroundStyle(theme.accent)
+            .help("Open the linked session")
+            if let url = URL(string: link.str("pr_url")), !link.str("pr_url").isEmpty {
+                Button { NSWorkspace.shared.open(url) } label: { Image(systemName: "arrow.up.right.square") }
+                    .buttonStyle(.plain).font(.caption).foregroundStyle(theme.accent).help("Open the pull request")
+            }
+        }
     }
 
     private func load() async {
@@ -433,20 +501,100 @@ struct TodoSheet: View {
         let text = title.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return }
         do {
-            _ = try await model.postJSON("/v1/todos", ["title": text, "repo": scope])
+            _ = try await model.postJSON("/v1/todos", ["title": text, "repo": scope, "priority": priority])
             title = ""
+            priority = 0
             await load()
         } catch { self.error = errorText(error) }
     }
 
-    private func toggle(_ t: JSON) async {
-        var next = t
-        next["done"] = !t.bool("done")
-        do { _ = try await model.postJSON("/v1/todos", next); await load() } catch { self.error = errorText(error) }
+    private func change(_ t: JSON, _ fields: JSON) async {
+        do { _ = try await model.postJSON("/v1/todos/\(t.str("id"))", fields); await load() } catch { self.error = errorText(error) }
     }
 
     private func remove(_ t: JSON) async {
         do { _ = try await model.client.delete("/v1/todos/\(t.str("id"))"); await load() } catch { self.error = errorText(error) }
+    }
+
+    /// Starts a session on the to-do, links it, and shows it.
+    private func run(_ t: JSON, confirm: Bool) async {
+        do {
+            let row = try await model.postJSON("/v1/todos/\(t.str("id"))/run", confirm ? ["confirm_budget": true] : [:])
+            await model.reloadSessions()
+            if !row.str("id").isEmpty { model.openSession(row.str("id")) }
+            dismiss()
+        } catch {
+            let e = error as? DaemonError
+            if e?.status == 409, let warning = e?.payload.str("budget_warning"), !warning.isEmpty, !confirm {
+                budgetPrompt = (t, warning)
+            } else {
+                self.error = errorText(error)
+            }
+        }
+    }
+}
+
+/// Edits a to-do's title, prompt, notes, priority and linked session.
+struct TodoEditor: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let todo: JSON
+    let saved: () async -> Void
+    @State private var title = ""
+    @State private var prompt = ""
+    @State private var notes = ""
+    @State private var priority = 0
+    @State private var sessionID = ""
+    @State private var error = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SheetHeader(title: "Edit to-do")
+            TextField("Title", text: $title)
+            Text("Prompt").font(.caption).foregroundStyle(.secondary)
+            TextEditor(text: $prompt).font(.body).frame(minHeight: 90)
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            Text("What Run sends to the agent. Leave empty to send the title and notes.")
+                .font(.caption).foregroundStyle(.secondary)
+            Text("Notes").font(.caption).foregroundStyle(.secondary)
+            TextEditor(text: $notes).font(.body).frame(minHeight: 60)
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            Picker("Priority", selection: $priority) {
+                ForEach(TodoStyle.priorities.indices, id: \.self) { Text(TodoStyle.priorities[$0]).tag($0) }
+            }
+            Picker("Session", selection: $sessionID) {
+                Text("None").tag("")
+                ForEach(model.sessions) { Text($0.name).tag($0.id) }
+            }
+            ErrorLine(text: error)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") { Task { await save() } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 520, height: 520)
+        .onAppear {
+            title = todo.str("title")
+            prompt = todo.str("prompt")
+            notes = todo.str("notes")
+            priority = Int(todo.int("priority") ?? 0)
+            sessionID = todo.str("session_id")
+        }
+    }
+
+    private func save() async {
+        do {
+            _ = try await model.postJSON("/v1/todos/\(todo.str("id"))", [
+                "title": title.trimmingCharacters(in: .whitespaces), "prompt": prompt, "notes": notes,
+                "priority": priority, "session_id": sessionID,
+            ])
+            await saved()
+            dismiss()
+        } catch { self.error = errorText(error) }
     }
 }
 

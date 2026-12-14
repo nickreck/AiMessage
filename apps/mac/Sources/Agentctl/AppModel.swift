@@ -136,7 +136,8 @@ final class AppModel: ObservableObject {
     func reloadSessions() async {
         do {
             let obj = try await client.json("GET", "/v1/sessions") as? JSON ?? [:]
-            sessions = obj.list("sessions").compactMap(Session.init)
+            sessions = SessionOrder.sorted(obj.list("sessions").compactMap(Session.init),
+                                           pinned: \.pinned, status: \.status, prompted: \.lastPromptAt)
             status = "Ready"
         } catch {
             status = "\(error)"
@@ -357,6 +358,10 @@ final class AppModel: ObservableObject {
     func remove(_ id: String) {
         if open?.sessionID == id { open = nil }
         run { _ = try await self.client.post("/v1/sessions/\(id)/remove", [:]) }
+    }
+
+    func setPinned(_ id: String, _ pinned: Bool) {
+        run { _ = try await self.client.post("/v1/sessions/\(id)/pin", ["pinned": pinned]) }
     }
 
     func retry(_ id: String) {
