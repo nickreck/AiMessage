@@ -430,58 +430,177 @@ struct MemorySheet: View {
 struct TodoSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
     @State private var todos: [JSON] = []
     @State private var repos: [String] = []
     @State private var scope = ""
     @State private var title = ""
+    @State private var priority = 0
+    @State private var newRepo = ""
+    @State private var knownTags: [String] = []
+    @State private var tagFilter = ""
+    @State private var wizard = false
     @State private var error = ""
+    @State private var editing: JSON?
+    @State private var budgetPrompt: (todo: JSON, warning: String)?
+
+    private var open: [JSON] { todos.filter { !$0.bool("done") } }
+    private var finished: [JSON] { todos.filter { $0.bool("done") } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SheetHeader(title: "To-dos")
-            Picker("Repository", selection: $scope) {
-                Text("All").tag("")
-                ForEach(repos, id: \.self) { Text($0).tag($0) }
+            SheetHeader(title: "To-dos", subtitle: "Run one to start a session on it. Merging its pull request finishes it.")
+            HStack {
+                Picker("Repository", selection: $scope) {
+                    Text("All").tag("")
+                    ForEach(repos, id: \.self) { Text($0).tag($0) }
+                }
+                Button { wizard = true } label: { Label("New To-do…", systemImage: "plus") }
+                    .keyboardShortcut("n", modifiers: .command)
+            }
+            if !knownTags.isEmpty {
+                FlowLayout(spacing: 6) {
+                    TagChip(name: "All", selected: tagFilter.isEmpty) { tagFilter = "" }
+                    ForEach(knownTags, id: \.self) { tag in
+                        TagChip(name: tag, selected: tagFilter.lowercased() == tag.lowercased()) { tagFilter = tag }
+                    }
+                }
             }
             ErrorLine(text: error)
             if todos.isEmpty { Text("Nothing to do.").foregroundStyle(.secondary) }
             List {
-                ForEach(todos.indices, id: \.self) { i in
-                    let t = todos[i]
-                    HStack {
-                        Button { Task { await toggle(t) } } label: {
-                            Image(systemName: t.bool("done") ? "checkmark.circle.fill" : "circle")
-                        }
-                        .buttonStyle(.plain)
-                        VStack(alignment: .leading) {
-                            Text(t.str("title")).strikethrough(t.bool("done"))
-                                .foregroundStyle(t.bool("done") ? .secondary : .primary)
-                            if !t.str("repo").isEmpty { Text(t.str("repo")).font(.caption).foregroundStyle(.secondary) }
-                        }
-                        Spacer()
-                        Button { Task { await remove(t) } } label: { Image(systemName: "trash") }.buttonStyle(.plain)
+                ForEach(open.indices, id: \.self) { row($0, open[$0]) }
+                if !finished.isEmpty {
+                    Section("Completed") {
+                        ForEach(finished.indices, id: \.self) { row($0, finished[$0]) }
                     }
                 }
             }
-            .frame(minHeight: 200)
+            .frame(minHeight: 240)
             HStack {
                 TextField("New to-do", text: $title).onSubmit { Task { await add() } }
+                Picker("Repository", selection: $newRepo) {
+                    Text("No repo").tag("")
+                    ForEach(repos, id: \.self) { Text($0).tag($0) }
+                }
+                .labelsHidden().frame(width: 120)
+                Picker("Priority", selection: $priority) {
+                    ForEach(TodoStyle.priorities.indices, id: \.self) { Text(TodoStyle.priorities[$0]).tag($0) }
+                }
+                .labelsHidden().frame(width: 100)
                 Button("Add") { Task { await add() } }.disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
             }
             HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.cancelAction) }
         }
         .padding(20)
-        .frame(width: 520, height: 460)
+        .frame(width: 640, height: 580)
         .task {
             if let r = try? await model.getJSON("/v1/repos") { repos = r.list("repos").map { $0.str("name") } }
+            // New to-dos start in the filtered repo, else the active one.
+            if newRepo.isEmpty { newRepo = scope.isEmpty ? model.settings.str("active_repo") : scope }
         }
-        .task(id: scope) { await load() }
+        .task(id: scope) {
+            if !scope.isEmpty { newRepo = scope }
+            await load()
+        }
+        .task(id: tagFilter) { await load() }
+        .sheet(isPresented: $wizard) {
+            TodoWizard(repos: repos, knownTags: knownTags, repo: scope.isEmpty ? model.settings.str("active_repo") : scope,
+                       tag: tagFilter) { id, run in
+                await load()
+                if run { await self.run(["id": id], confirm: false) }
+            }
+            .environmentObject(model).themedSheet(theme)
+        }
+        .sheet(item: Binding(get: { editing.map { EditTarget(todo: $0) } }, set: { editing = $0?.todo })) { target in
+            TodoEditor(todo: target.todo, repos: repos, knownTags: knownTags) { await load() }.environmentObject(model).themedSheet(theme)
+        }
+        .alert("Over budget", isPresented: Binding(get: { budgetPrompt != nil }, set: { if !$0 { budgetPrompt = nil } })) {
+            Button("Run Anyway") { if let t = budgetPrompt?.todo { Task { await run(t, confirm: true) } } }
+            Button("Cancel", role: .cancel) {}
+        } message: { Text(budgetPrompt?.warning ?? "") }
+    }
+
+    private struct EditTarget: Identifiable {
+        let todo: JSON
+        var id: String { todo.str("id") }
+    }
+
+    private func row(_ i: Int, _ t: JSON) -> some View {
+        let done = t.bool("done")
+        let link = t.obj("link")
+        let pri = Int(t.int("priority") ?? 0)
+        return HStack(alignment: .top) {
+            Button { Task { await change(t, ["done": !done]) } } label: {
+                Image(systemName: done ? "checkmark.circle.fill" : "circle")
+            }
+            .buttonStyle(.plain)
+            .help(done ? "Reopen" : "Mark done")
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    if pri > 0 && !done {
+                        Text(TodoStyle.marks(pri)).fontWeight(.bold).foregroundStyle(pri == 3 ? theme.bad : theme.wait)
+                            .help("\(TodoStyle.priorities[pri]) priority")
+                    }
+                    Text(t.str("title")).strikethrough(done)
+                        .foregroundStyle(done ? .secondary : .primary)
+                }
+                if !t.str("repo").isEmpty {
+                    Button { scope = t.str("repo") } label: { Text(t.str("repo")) }
+                        .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                        .help("Show only \(t.str("repo")) to-dos")
+                }
+                let tags = t.strings("tags")
+                if !tags.isEmpty {
+                    FlowLayout(spacing: 4) {
+                        ForEach(tags, id: \.self) { tag in TagChip(name: tag, small: true) { tagFilter = tag } }
+                    }
+                }
+                if !link.isEmpty { linkLine(link) }
+            }
+            Spacer()
+            if !done && (link.isEmpty || model.session(link.str("session_id")) == nil) {
+                Button { Task { await run(t, confirm: false) } } label: { Image(systemName: "play.fill") }
+                    .buttonStyle(.plain).help("Run: start a session on this to-do")
+            }
+            Button { editing = t } label: { Image(systemName: "pencil") }.buttonStyle(.plain).help("Edit")
+            Button { Task { await remove(t) } } label: { Image(systemName: "trash") }.buttonStyle(.plain).help("Delete")
+        }
+        .contextMenu {
+            ForEach(TodoStyle.priorities.indices, id: \.self) { p in
+                Button("Priority: \(TodoStyle.priorities[p])") { Task { await change(t, ["priority": p]) } }
+            }
+        }
+    }
+
+    @ViewBuilder private func linkLine(_ link: JSON) -> some View {
+        let text = TodoStyle.linkSummary(
+            name: link.str("name"), status: link.str("status"), prNumber: link.int("pr_number") ?? 0,
+            prState: link.str("pr_state"), commit: link.str("commit"), commitSubject: link.str("commit_subject"))
+        HStack(spacing: 8) {
+            Button {
+                let id = link.str("session_id")
+                if model.session(id) != nil { model.openSession(id); dismiss() }
+            } label: { Label(text, systemImage: "link").lineLimit(1) }
+            .buttonStyle(.plain).font(.caption).foregroundStyle(theme.accent)
+            .help("Open the linked session")
+            if let url = URL(string: link.str("pr_url")), !link.str("pr_url").isEmpty {
+                Button { NSWorkspace.shared.open(url) } label: { Image(systemName: "arrow.up.right.square") }
+                    .buttonStyle(.plain).font(.caption).foregroundStyle(theme.accent).help("Open the pull request")
+            }
+        }
     }
 
     private func load() async {
         do {
-            let path = scope.isEmpty ? "/v1/todos" : "/v1/todos?repo=" + (scope.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? scope)
-            todos = try await model.getJSON(path).list("todos")
+            var comps = URLComponents()
+            comps.queryItems = [URLQueryItem(name: "repo", value: scope), URLQueryItem(name: "tag", value: tagFilter)]
+                .filter { !($0.value ?? "").isEmpty }
+            let query = comps.percentEncodedQuery ?? ""
+            todos = try await model.getJSON(query.isEmpty ? "/v1/todos" : "/v1/todos?" + query).list("todos")
+            knownTags = try await model.getJSON("/v1/todos/tags").list("tags").map { $0.str("name") }
+            // A filter on a tag nothing carries any more would show an empty list forever.
+            if !tagFilter.isEmpty && !knownTags.contains(where: { $0.lowercased() == tagFilter.lowercased() }) { tagFilter = "" }
         } catch { self.error = errorText(error) }
     }
 
@@ -489,20 +608,333 @@ struct TodoSheet: View {
         let text = title.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { return }
         do {
-            _ = try await model.postJSON("/v1/todos", ["title": text, "repo": scope])
+            _ = try await model.postJSON("/v1/todos", ["title": text, "repo": newRepo, "priority": priority, "tags": tagFilter.isEmpty ? [] : [tagFilter]])
             title = ""
+            priority = 0
             await load()
         } catch { self.error = errorText(error) }
     }
 
-    private func toggle(_ t: JSON) async {
-        var next = t
-        next["done"] = !t.bool("done")
-        do { _ = try await model.postJSON("/v1/todos", next); await load() } catch { self.error = errorText(error) }
+    private func change(_ t: JSON, _ fields: JSON) async {
+        do { _ = try await model.postJSON("/v1/todos/\(t.str("id"))", fields); await load() } catch { self.error = errorText(error) }
     }
 
     private func remove(_ t: JSON) async {
         do { _ = try await model.client.delete("/v1/todos/\(t.str("id"))"); await load() } catch { self.error = errorText(error) }
+    }
+
+    /// Starts a session on the to-do, links it, and shows it.
+    private func run(_ t: JSON, confirm: Bool) async {
+        do {
+            let row = try await model.postJSON("/v1/todos/\(t.str("id"))/run", confirm ? ["confirm_budget": true] : [:])
+            await model.reloadSessions()
+            if !row.str("id").isEmpty { model.openSession(row.str("id")) }
+            dismiss()
+        } catch {
+            let e = error as? DaemonError
+            if e?.status == 409, let warning = e?.payload.str("budget_warning"), !warning.isEmpty, !confirm {
+                budgetPrompt = (t, warning)
+            } else {
+                self.error = errorText(error)
+            }
+        }
+    }
+}
+
+/// Edits a to-do's title, prompt, notes, priority and linked session.
+struct TodoEditor: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let todo: JSON
+    let repos: [String]
+    let knownTags: [String]
+    let saved: () async -> Void
+    @State private var tags: [String] = []
+    @State private var repo = ""
+    @State private var title = ""
+    @State private var prompt = ""
+    @State private var notes = ""
+    @State private var priority = 0
+    @State private var sessionID = ""
+    @State private var error = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SheetHeader(title: "Edit to-do")
+            TextField("Title", text: $title)
+            Text("Prompt").font(.caption).foregroundStyle(.secondary)
+            TextEditor(text: $prompt).font(.body).frame(minHeight: 90)
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            Text("What Run sends to the agent. Leave empty to send the title and notes.")
+                .font(.caption).foregroundStyle(.secondary)
+            Text("Notes").font(.caption).foregroundStyle(.secondary)
+            TextEditor(text: $notes).font(.body).frame(minHeight: 60)
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            Picker("Priority", selection: $priority) {
+                ForEach(TodoStyle.priorities.indices, id: \.self) { Text(TodoStyle.priorities[$0]).tag($0) }
+            }
+            Picker("Repository", selection: $repo) {
+                Text("None").tag("")
+                ForEach(repos, id: \.self) { Text($0).tag($0) }
+            }
+            Text("Tags").font(.caption).foregroundStyle(.secondary)
+            TagPicker(selected: $tags, known: knownTags)
+            Picker("Session", selection: $sessionID) {
+                Text("None").tag("")
+                ForEach(model.sessions) { Text($0.name).tag($0.id) }
+            }
+            ErrorLine(text: error)
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") { Task { await save() } }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 520, height: 600)
+        .onAppear {
+            title = todo.str("title")
+            repo = todo.str("repo")
+            tags = todo.strings("tags")
+            prompt = todo.str("prompt")
+            notes = todo.str("notes")
+            priority = Int(todo.int("priority") ?? 0)
+            sessionID = todo.str("session_id")
+        }
+    }
+
+    private func save() async {
+        do {
+            _ = try await model.postJSON("/v1/todos/\(todo.str("id"))", [
+                "title": title.trimmingCharacters(in: .whitespaces), "prompt": prompt, "notes": notes,
+                "priority": priority, "session_id": sessionID, "repo": repo, "tags": tags,
+            ])
+            await saved()
+            dismiss()
+        } catch { self.error = errorText(error) }
+    }
+}
+
+
+// MARK: Tags and the new to-do wizard
+
+/// One tag, like a PR label. Tapping it runs `action` (filter, toggle).
+struct TagChip: View {
+    @Environment(\.appTheme) private var theme
+    let name: String
+    var selected = false
+    var small = false
+    var removable = false
+    var action: () -> Void = {}
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 4) {
+                Text(name)
+                if removable { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
+            }
+            .font(small ? .caption2 : .caption)
+            .padding(.horizontal, small ? 6 : 8).padding(.vertical, small ? 1 : 3)
+            .foregroundStyle(selected ? theme.onAccent : theme.accent)
+            .background(Capsule().fill(selected ? theme.accent : theme.accent.opacity(0.14)))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Wraps its children onto new lines.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(width: proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let laid = arrange(width: bounds.width, subviews)
+        for (view, point) in zip(subviews, laid.points) {
+            view.place(at: CGPoint(x: bounds.minX + point.x, y: bounds.minY + point.y), proposal: .unspecified)
+        }
+    }
+
+    private func arrange(width: CGFloat, _ subviews: Subviews) -> (size: CGSize, points: [CGPoint]) {
+        var points: [CGPoint] = []
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, maxX: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > width { x = 0; y += rowHeight + spacing; rowHeight = 0 }
+            points.append(CGPoint(x: x, y: y))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            maxX = max(maxX, x - spacing)
+        }
+        return (CGSize(width: maxX, height: y + rowHeight), points)
+    }
+}
+
+/// Pick from existing tags or type a new one, like a PR's label menu.
+struct TagPicker: View {
+    @Binding var selected: [String]
+    let known: [String]
+    @State private var text = ""
+
+    private var query: String { text.trimmingCharacters(in: .whitespaces) }
+    private func has(_ tag: String) -> Bool { selected.contains { $0.lowercased() == tag.lowercased() } }
+    private var suggestions: [String] {
+        known.filter { !has($0) && (query.isEmpty || $0.lowercased().contains(query.lowercased())) }
+    }
+    private var canCreate: Bool { !query.isEmpty && !known.contains { $0.lowercased() == query.lowercased() } && !has(query) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if !selected.isEmpty {
+                FlowLayout {
+                    ForEach(selected, id: \.self) { tag in
+                        TagChip(name: tag, selected: true, removable: true) { selected.removeAll { $0 == tag } }
+                    }
+                }
+            }
+            TextField("Find or create a tag", text: $text).onSubmit(commit)
+            FlowLayout {
+                ForEach(suggestions, id: \.self) { tag in
+                    TagChip(name: tag) { selected.append(tag); text = "" }
+                }
+                if canCreate {
+                    TagChip(name: "Create \u{201C}\(query)\u{201D}") { commit() }
+                }
+            }
+        }
+    }
+
+    /// Return picks the single match, else creates the typed tag.
+    private func commit() {
+        guard !query.isEmpty else { return }
+        let exact = known.first { $0.lowercased() == query.lowercased() }
+        if let tag = exact ?? (suggestions.count == 1 ? suggestions[0] : nil) {
+            if !has(tag) { selected.append(tag) }
+        } else if !has(query) {
+            selected.append(query)
+        }
+        text = ""
+    }
+}
+
+/// Create a to-do in three steps: what it is, how to organize it, then review.
+struct TodoWizard: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let repos: [String]
+    let knownTags: [String]
+    let created: (String, Bool) async -> Void
+    @State private var step = 0
+    @State private var title = ""
+    @State private var notes = ""
+    @State private var prompt = ""
+    @State private var repo: String
+    @State private var priority = 0
+    @State private var tags: [String]
+    @State private var error = ""
+    @State private var busy = false
+
+    init(repos: [String], knownTags: [String], repo: String, tag: String, created: @escaping (String, Bool) async -> Void) {
+        self.repos = repos
+        self.knownTags = knownTags
+        self.created = created
+        _repo = State(initialValue: repo)
+        _tags = State(initialValue: tag.isEmpty ? [] : [tag])
+    }
+
+    private static let steps = ["What", "Organize", "Review"]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SheetHeader(title: "New to-do", subtitle: "Step \(step + 1) of 3 \u{00B7} \(Self.steps[step])")
+            ProgressView(value: Double(step + 1), total: 3)
+            Group {
+                switch step {
+                case 0: what
+                case 1: organize
+                default: review
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            ErrorLine(text: error)
+            HStack {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Spacer()
+                if step > 0 { Button("Back") { step -= 1 } }
+                if step < 2 {
+                    Button("Next") { step += 1 }.keyboardShortcut(.defaultAction).disabled(!canAdvance)
+                } else {
+                    Button("Create") { Task { await create(run: false) } }.disabled(busy)
+                    Button("Create & Run") { Task { await create(run: true) } }.keyboardShortcut(.defaultAction).disabled(busy)
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 520, height: 520)
+    }
+
+    private var canAdvance: Bool { step > 0 || !title.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    private var what: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            TextField("What needs doing?", text: $title)
+            Text("Notes").font(.caption).foregroundStyle(.secondary)
+            TextEditor(text: $notes).frame(minHeight: 90)
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            Text("Prompt (optional)").font(.caption).foregroundStyle(.secondary)
+            TextEditor(text: $prompt).frame(minHeight: 90)
+                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            Text("Run sends the prompt to an agent. Without one it sends the title and notes.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var organize: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("Repository", selection: $repo) {
+                Text("None").tag("")
+                ForEach(repos, id: \.self) { Text($0).tag($0) }
+            }
+            Picker("Priority", selection: $priority) {
+                ForEach(TodoStyle.priorities.indices, id: \.self) { Text(TodoStyle.priorities[$0]).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            Text("Tags").font(.caption).foregroundStyle(.secondary)
+            TagPicker(selected: $tags, known: knownTags)
+        }
+    }
+
+    private var review: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline)
+            if !notes.isEmpty { Text(notes).foregroundStyle(.secondary).lineLimit(4) }
+            if !prompt.isEmpty { Label(prompt, systemImage: "text.bubble").lineLimit(3).font(.callout) }
+            Label(repo.isEmpty ? "No repository" : repo, systemImage: "folder").font(.callout)
+            Label(TodoStyle.priorities[priority] + " priority", systemImage: "exclamationmark.circle").font(.callout)
+            if tags.isEmpty {
+                Label("No tags", systemImage: "tag").font(.callout).foregroundStyle(.secondary)
+            } else {
+                FlowLayout { ForEach(tags, id: \.self) { TagChip(name: $0, small: true) } }
+            }
+        }
+    }
+
+    private func create(run: Bool) async {
+        busy = true
+        defer { busy = false }
+        do {
+            let body: JSON = [
+                "title": title.trimmingCharacters(in: .whitespaces), "notes": notes, "prompt": prompt,
+                "repo": repo, "priority": priority, "tags": tags,
+            ]
+            let todo = try await model.postJSON("/v1/todos", body)
+            dismiss()
+            await created(todo.str("id"), run)
+        } catch { self.error = errorText(error) }
     }
 }
 

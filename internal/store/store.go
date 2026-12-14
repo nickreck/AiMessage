@@ -45,6 +45,10 @@ type Session struct {
 	FallbackModel   string    `json:"fallback_model,omitempty"`
 	HookState       string    `json:"hook_state,omitempty"`
 	StatusSource    string    `json:"status_source,omitempty"`
+	// Pinned sessions list above all others.
+	Pinned bool `json:"pinned,omitempty"`
+	// LastPromptAt is when a prompt was last sent to the session (its start counts).
+	LastPromptAt time.Time `json:"last_prompt_at"`
 }
 
 // Open opens or creates the database and applies migrations.
@@ -149,11 +153,15 @@ func (s *Store) SaveSession(sess Session) error {
 	if sess.Closed {
 		closed = 1
 	}
+	pinned := 0
+	if sess.Pinned {
+		pinned = 1
+	}
 	_, err := s.DB.Exec(`INSERT INTO sessions(
 		id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		 name=excluded.name, repo=excluded.repo, repo_path=excluded.repo_path, branch=excluded.branch,
 		 base_branch=excluded.base_branch, tool=excluded.tool, model=excluded.model,
@@ -161,17 +169,19 @@ func (s *Store) SaveSession(sess Session) error {
 		 status=excluded.status, activity=excluded.activity, started_at=excluded.started_at, state_at=excluded.state_at,
 		 exit_code=excluded.exit_code, closed=excluded.closed, pr_number=excluded.pr_number, pr_url=excluded.pr_url,
 		 pr_state=excluded.pr_state, pr_base=excluded.pr_base, pr_head=excluded.pr_head,
-		 fallback_model=excluded.fallback_model, hook_state=excluded.hook_state, status_source=excluded.status_source, effort=excluded.effort`,
+		 fallback_model=excluded.fallback_model, hook_state=excluded.hook_state, status_source=excluded.status_source, effort=excluded.effort,
+		 pinned=excluded.pinned, last_prompt_at=excluded.last_prompt_at`,
 		sess.ID, sess.Name, sess.Repo, sess.RepoPath, sess.Branch, sess.BaseBranch, sess.Tool, sess.Model,
 		sess.ProviderSession, sess.Worktree, sess.Prompt, sess.Status, sess.Activity,
 		sess.StartedAt.Unix(), sess.StateAt.Unix(), exit, closed, sess.PRNumber, sess.PRURL, sess.PRState,
-		sess.PRBase, sess.PRHead, sess.FallbackModel, sess.HookState, sess.StatusSource, sess.Effort)
+		sess.PRBase, sess.PRHead, sess.FallbackModel, sess.HookState, sess.StatusSource, sess.Effort,
+		pinned, sess.LastPromptAt.Unix())
 	return err
 }
 
 const sessionCols = `id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort`
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at`
 
 // GetSession loads one session.
 func (s *Store) GetSession(id string) (Session, error) {
@@ -222,14 +232,22 @@ func scanSession(sc rowScanner) (Session, error) {
 	var sess Session
 	var started, state int64
 	var exit sql.NullInt64
-	var closed int
+	var closed, pinned int
+	var prompted int64
 	err := sc.Scan(&sess.ID, &sess.Name, &sess.Repo, &sess.RepoPath, &sess.Branch, &sess.BaseBranch, &sess.Tool, &sess.Model,
 		&sess.ProviderSession, &sess.Worktree, &sess.Prompt, &sess.Status, &sess.Activity, &started, &state, &exit, &closed,
-		&sess.PRNumber, &sess.PRURL, &sess.PRState, &sess.PRBase, &sess.PRHead, &sess.FallbackModel, &sess.HookState, &sess.StatusSource, &sess.Effort)
+		&sess.PRNumber, &sess.PRURL, &sess.PRState, &sess.PRBase, &sess.PRHead, &sess.FallbackModel, &sess.HookState, &sess.StatusSource, &sess.Effort,
+		&pinned, &prompted)
 	if err != nil {
 		return Session{}, err
 	}
 	sess.StartedAt = time.Unix(started, 0)
+	sess.Pinned = pinned != 0
+	if prompted > 0 {
+		sess.LastPromptAt = time.Unix(prompted, 0)
+	} else {
+		sess.LastPromptAt = sess.StartedAt
+	}
 	sess.StateAt = time.Unix(state, 0)
 	sess.Closed = closed != 0
 	if exit.Valid {

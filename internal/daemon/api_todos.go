@@ -1,0 +1,221 @@
+package daemon
+
+import (
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/nickreck/agentctl/internal/gitx"
+	"github.com/nickreck/agentctl/internal/id"
+	"github.com/nickreck/agentctl/internal/sessions"
+	"github.com/nickreck/agentctl/internal/store"
+)
+
+func (s *Server) todos(w http.ResponseWriter, r *http.Request) {
+	list, err := s.todoViews(r.URL.Query().Get("repo"))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if tag := strings.TrimSpace(r.URL.Query().Get("tag")); tag != "" {
+		kept := list[:0]
+		for _, td := range list {
+			for _, t := range td.Tags {
+				if strings.EqualFold(t, tag) {
+					kept = append(kept, td)
+					break
+				}
+			}
+		}
+		list = kept
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"todos": list})
+}
+
+// todoViews lists todos with their linked session. A todo whose pull request
+// merged is finished here, so linking a session is all the bookkeeping needed.
+func (s *Server) todoViews(repo string) ([]TodoView, error) {
+	list, err := s.store.ListTodos(repo)
+	if err != nil {
+		return nil, err
+	}
+	rows, _ := s.sess.List()
+	bySession := make(map[string]sessions.Row, len(rows))
+	for _, row := range rows {
+		bySession[row.ID] = row
+	}
+	changed := false
+	out := make([]TodoView, 0, len(list))
+	for _, td := range list {
+		view := TodoView{Todo: td}
+		if row, ok := bySession[td.SessionID]; ok {
+			view.Link = linkFor(row)
+			if !td.Done && strings.EqualFold(row.PRState, "merged") {
+				view.Done, view.DoneAt = true, time.Now()
+				_ = s.store.SaveTodo(view.Todo)
+				changed = true
+			}
+		}
+		out = append(out, view)
+	}
+	if changed {
+		// Newly finished todos belong at the bottom.
+		return s.todoViews(repo)
+	}
+	return out, nil
+}
+
+func linkFor(row sessions.Row) *TodoLink {
+	link := &TodoLink{
+		SessionID: row.ID, Name: row.Name, Status: row.Status, Branch: row.Branch,
+		PRNumber: row.PRNumber, PRURL: row.PRURL, PRState: row.PRState,
+	}
+	if row.Worktree != "" {
+		link.Commit, link.CommitSubject = gitx.LastCommit(row.Worktree)
+	}
+	return link
+}
+
+func (s *Server) todoTags(w http.ResponseWriter, r *http.Request) {
+	tags, err := s.store.TodoTags()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, TagList{Tags: tags})
+}
+
+func (s *Server) saveTodo(w http.ResponseWriter, r *http.Request) {
+	var td store.Todo
+	if err := readJSON(r, &td); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if td.ID == "" {
+		td.ID = id.New()
+	}
+	if td.CreatedAt.IsZero() {
+		td.CreatedAt = time.Now()
+	}
+	if err := s.store.SaveTodo(td); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, td)
+}
+
+func (s *Server) deleteTodo(w http.ResponseWriter, r *http.Request) {
+	s.act(w, s.store.DeleteTodo(r.PathValue("id")))
+}
+
+func (s *Server) findTodo(id string) (store.Todo, bool, error) {
+	list, err := s.store.ListTodos("")
+	if err != nil {
+		return store.Todo{}, false, err
+	}
+	for _, td := range list {
+		if td.ID == id {
+			return td, true, nil
+		}
+	}
+	return store.Todo{}, false, nil
+}
+
+// updateTodo changes only the fields present in the body.
+func (s *Server) updateTodo(w http.ResponseWriter, r *http.Request) {
+	var body TodoChange
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	id := r.PathValue("id")
+	td, ok, err := s.findTodo(id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !ok {
+		writeErr(w, http.StatusNotFound, "no todo "+id)
+		return
+	}
+	if body.Title != nil {
+		td.Title = *body.Title
+	}
+	if body.Notes != nil {
+		td.Notes = *body.Notes
+	}
+	if body.Repo != nil {
+		td.Repo = *body.Repo
+	}
+	if body.Prompt != nil {
+		td.Prompt = *body.Prompt
+	}
+	if body.Tags != nil {
+		td.Tags = store.NormalizeTags(*body.Tags)
+	}
+	if body.Priority != nil {
+		td.Priority = max(0, min(*body.Priority, 3))
+	}
+	if body.SessionID != nil {
+		td.SessionID = *body.SessionID
+		// Linking a session to a to-do with no repo adopts the session's repo.
+		if td.Repo == "" && td.SessionID != "" && (body.Repo == nil || *body.Repo == "") {
+			if row, err := s.sess.Get(td.SessionID); err == nil {
+				td.Repo = row.Repo
+			}
+		}
+	}
+	if body.Done != nil {
+		if !*body.Done {
+			td.DoneAt = time.Time{}
+		}
+		td.Done = *body.Done
+	}
+	if err := s.store.SaveTodo(td); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, td)
+}
+
+// runTodo starts a session on the todo's prompt and links it, so the todo
+// shows the session's branch, commit and pull request from then on.
+func (s *Server) runTodo(w http.ResponseWriter, r *http.Request) {
+	var body TodoRunRequest
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	td, ok, err := s.findTodo(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !ok {
+		writeErr(w, http.StatusNotFound, "no todo "+r.PathValue("id"))
+		return
+	}
+	prompt := strings.TrimSpace(td.Prompt)
+	if prompt == "" {
+		prompt = strings.TrimSpace(td.Title + "\n\n" + td.Notes)
+	}
+	req := sessions.CreateRequest{
+		Name: td.Title, Repo: td.Repo, NoRepo: td.Repo == "", NewBranch: true, Prompt: prompt,
+		Model: body.Model, Tool: body.Tool, Effort: body.Effort, ConfirmBudget: body.ConfirmBudget,
+	}
+	if warning := s.budgetWarning(); warning != "" && !req.ConfirmBudget {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "budget warning: " + warning, "budget_warning": warning})
+		return
+	}
+	row, err := s.startSession(req)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	td.SessionID = row.ID
+	if err := s.store.SaveTodo(td); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, row)
+}

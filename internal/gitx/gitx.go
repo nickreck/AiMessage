@@ -365,3 +365,14 @@ func Slug(name string) string {
 	}
 	return s
 }
+
+// LastCommit returns the short hash and subject of HEAD in dir, or empty strings
+// when dir is not a repository or has no commits.
+func LastCommit(dir string) (sha, subject string) {
+	out, err := Run(dir, "log", "-1", "--format=%h%x00%s")
+	if err != nil {
+		return "", ""
+	}
+	sha, subject, _ = strings.Cut(out, "\x00")
+	return sha, subject
+}
