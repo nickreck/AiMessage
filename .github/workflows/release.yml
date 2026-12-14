@@ -14,6 +14,7 @@ concurrency:
 permissions:
   contents: write
   actions: read   # download the bundle CI built
+  pull-requests: read   # release labels of the merged PRs
 
 env:
   HOMEBREW_NO_AUTO_UPDATE: "1"
