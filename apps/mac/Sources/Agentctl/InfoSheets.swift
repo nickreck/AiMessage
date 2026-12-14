@@ -427,6 +427,10 @@ struct MemorySheet: View {
 
 // MARK: To-dos
 
+private extension Dictionary where Key == String, Value == Any {
+    var todoID: String { (self["id"] as? String) ?? "" }
+}
+
 struct TodoSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -440,6 +444,12 @@ struct TodoSheet: View {
     @State private var error = ""
     @State private var editing: JSON?
     @State private var budgetPrompt: (todo: JSON, warning: String)?
+    @State private var showAllFinished = false
+
+    /// Completed to-dos shown before "Show all"; keeps a long history from swamping the list.
+    private static let finishedLimit = 10
+    /// Tags shown on a row before "+N"; keeps a to-do with many tags one compact row.
+    private static let rowTagLimit = 5
 
     private var open: [JSON] { todos.filter { !$0.bool("done") } }
     private var finished: [JSON] { todos.filter { $0.bool("done") } }
@@ -456,20 +466,29 @@ struct TodoSheet: View {
                     .keyboardShortcut("n", modifiers: .command)
             }
             if !knownTags.isEmpty {
-                FlowLayout(spacing: 6) {
-                    TagChip(name: "All", selected: tagFilter.isEmpty) { tagFilter = "" }
-                    ForEach(knownTags, id: \.self) { tag in
-                        TagChip(name: tag, selected: tagFilter.lowercased() == tag.lowercased()) { tagFilter = tag }
+                // One scrolling line, so any number of tags can't push the list down.
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        TagChip(name: "All", selected: tagFilter.isEmpty) { tagFilter = "" }
+                        ForEach(knownTags, id: \.self) { tag in
+                            TagChip(name: tag, selected: tagFilter.lowercased() == tag.lowercased()) { tagFilter = tag }
+                        }
                     }
                 }
             }
             ErrorLine(text: error)
             if todos.isEmpty { Text("Nothing to do.").foregroundStyle(.secondary) }
             List {
-                ForEach(open.indices, id: \.self) { row($0, open[$0]) }
+                // Keyed by to-do id: index keys repeat across sections, so a row moved between the lists kept its old view.
+                ForEach(open, id: \.todoID) { row($0) }
                 if !finished.isEmpty {
-                    Section("Completed") {
-                        ForEach(finished.indices, id: \.self) { row($0, finished[$0]) }
+                    let shown = showAllFinished ? finished : Array(finished.prefix(Self.finishedLimit))
+                    Section("Completed (\(finished.count))") {
+                        ForEach(shown, id: \.todoID) { row($0) }
+                        if finished.count > Self.finishedLimit {
+                            Button(showAllFinished ? "Show fewer" : "Show all \(finished.count)") { showAllFinished.toggle() }
+                                .buttonStyle(.plain).foregroundStyle(theme.accent)
+                        }
                     }
                 }
             }
@@ -507,7 +526,7 @@ struct TodoSheet: View {
         var id: String { todo.str("id") }
     }
 
-    private func row(_ i: Int, _ t: JSON) -> some View {
+    private func row(_ t: JSON) -> some View {
         let done = t.bool("done")
         let link = t.obj("link")
         let pri = Int(t.int("priority") ?? 0)
@@ -523,7 +542,7 @@ struct TodoSheet: View {
                         Text(TodoStyle.marks(pri)).fontWeight(.bold).foregroundStyle(pri == 3 ? theme.bad : theme.wait)
                             .help("\(TodoStyle.priorities[pri]) priority")
                     }
-                    Text(t.str("title")).strikethrough(done)
+                    Text(t.str("title")).strikethrough(done).lineLimit(2)
                         .foregroundStyle(done ? .secondary : .primary)
                 }
                 if !t.str("repo").isEmpty {
@@ -534,7 +553,11 @@ struct TodoSheet: View {
                 let tags = t.strings("tags")
                 if !tags.isEmpty {
                     FlowLayout(spacing: 4) {
-                        ForEach(tags, id: \.self) { tag in TagChip(name: tag, small: true) { tagFilter = tag } }
+                        ForEach(tags.prefix(Self.rowTagLimit), id: \.self) { tag in TagChip(name: tag, small: true) { tagFilter = tag } }
+                        if tags.count > Self.rowTagLimit {
+                            Text("+\(tags.count - Self.rowTagLimit)").font(.caption2).foregroundStyle(.secondary)
+                                .help(tags.dropFirst(Self.rowTagLimit).joined(separator: ", "))
+                        }
                     }
                 }
                 if !link.isEmpty { linkLine(link) }

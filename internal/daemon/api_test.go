@@ -1024,6 +1024,32 @@ func TestTodoRunLinksSessionAndAutoCompletes(t *testing.T) {
 	}
 }
 
+func TestClosingSessionFinishesLinkedTodo(t *testing.T) {
+	h := newHarness(t)
+	var td store.Todo
+	h.want(200, "POST", "/v1/todos", store.Todo{Title: "ship it"}, &td)
+	var row sessions.Row
+	h.want(200, "POST", "/v1/todos/"+td.ID+"/run", TodoRunRequest{Tool: "claude", Model: "opus"}, &row)
+	var list struct {
+		Todos []TodoView `json:"todos"`
+	}
+	done := func() bool {
+		h.want(200, "GET", "/v1/todos", nil, &list)
+		return list.Todos[0].Done
+	}
+	if done() {
+		t.Fatal("a running session's to-do is open")
+	}
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/close", nil, nil)
+	if !done() || list.Todos[0].DoneAt.IsZero() {
+		t.Fatalf("closing the session should finish its to-do: %+v", list.Todos[0])
+	}
+	h.want(200, "POST", "/v1/history/"+row.ID+"/reopen", nil, nil)
+	if done() {
+		t.Fatal("reopening the session should reopen its to-do")
+	}
+}
+
 func TestPinSession(t *testing.T) {
 	h := newHarness(t)
 	a := h.newSession("first")
