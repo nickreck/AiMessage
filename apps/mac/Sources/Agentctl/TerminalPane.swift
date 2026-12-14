@@ -186,7 +186,10 @@ struct TerminalHost: NSViewRepresentable {
 
     func makeNSView(context: Context) -> TerminalView {
         controller.apply(scheme: scheme)
-        DispatchQueue.main.async { [controller] in controller.focus() }
+        // Again after the wizard sheet has closed, which would otherwise take focus back.
+        for delay in [0.0, 0.3, 0.8] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [controller] in controller.focus() }
+        }
         return controller.view
     }
 
