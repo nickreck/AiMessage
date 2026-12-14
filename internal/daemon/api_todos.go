@@ -65,6 +65,23 @@ func (s *Server) todoViews(repo string) ([]TodoView, error) {
 	return out, nil
 }
 
+// setTodosDone finishes (or reopens) every to-do linked to a session, so closing
+// a session completes its to-do and reopening the session reopens it.
+func (s *Server) setTodosDone(sessionID string, done bool) {
+	list, err := s.store.ListTodos("")
+	if err != nil {
+		return
+	}
+	for _, td := range list {
+		if td.SessionID != sessionID || td.Done == done {
+			continue
+		}
+		td.Done = done
+		td.DoneAt = time.Time{}
+		_ = s.store.SaveTodo(td)
+	}
+}
+
 func linkFor(row sessions.Row) *TodoLink {
 	link := &TodoLink{
 		SessionID: row.ID, Name: row.Name, Status: row.Status, Branch: row.Branch,
