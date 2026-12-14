@@ -2017,6 +2017,9 @@
           },
           "total_tokens": {
             "type": "integer"
+          },
+          "used_percent": {
+            "type": "number"
           }
         },
         "required": [
@@ -2394,6 +2397,11 @@
           }
         },
         "summary": "File a GitHub issue through gh."
+      }
+    },
+    "/v1/limits": {
+      "post": {
+        "summary": "POST /v1/limits"
       }
     },
     "/v1/meetings": {

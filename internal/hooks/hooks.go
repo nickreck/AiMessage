@@ -15,6 +15,7 @@ import (
 	"github.com/nickreck/agentctl/internal/client"
 	"github.com/nickreck/agentctl/internal/memory"
 	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/agentctl/internal/usage"
 )
 
 // State events the session daemon understands.
@@ -190,4 +191,28 @@ func ClaudeSettings(exe string) map[string]any {
 // GrokFile is the global hook file. Handlers no-op without AGENTCTL_SESSION.
 func GrokFile(exe string) map[string]any {
 	return ClaudeSettings(exe)
+}
+
+// Statusline handles `agentctl statusline`, which Claude Code runs to draw its
+// status line. It forwards the rate limits Claude reports to the daemon and
+// prints a short "5h 58% left" line. It fails open like the hooks.
+func Statusline(stdin io.Reader, out io.Writer) {
+	if os.Getenv(CaptureEnv) != "" {
+		return
+	}
+	body, _ := io.ReadAll(io.LimitReader(stdin, 1<<20))
+	_ = client.DoWithin(3*time.Second, http.MethodPost, "/v1/limits", json.RawMessage(body), nil)
+	fmt.Fprintln(out, StatuslineText(body))
+}
+
+// StatuslineText is the status line for Claude's statusline JSON.
+func StatuslineText(body []byte) string {
+	lim := usage.ParseClaudeLimits(body, time.Now())
+	var parts []string
+	for _, w := range []struct{ id, label string }{{"claude/5h", "5h"}, {"claude/week", "week"}} {
+		if l, ok := lim[w.id]; ok {
+			parts = append(parts, fmt.Sprintf("%s %.0f%% left", w.label, max(0, 100-l.UsedPercent)))
+		}
+	}
+	return strings.Join(parts, " · ")
 }
