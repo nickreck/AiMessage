@@ -831,7 +831,13 @@ drain:
 		t.Fatal("no toast event")
 	}
 	// The relaunch ran the fallback model with the same conversation.
-	b, _ := os.ReadFile(filepath.Join(h.home, "argv.log"))
+	// The row reports the new model before the relaunched agent has logged its
+	// argv, so wait for the second launch instead of reading the log once.
+	var b []byte
+	waitFor(t, "both launches logged", func() bool {
+		b, _ = os.ReadFile(filepath.Join(h.home, "argv.log"))
+		return strings.Count(string(b), "\n") >= 2
+	})
 	if n := strings.Count(string(b), "\n"); n != 2 || !strings.Contains(string(b), "haiku") {
 		t.Fatalf("launches: %s", b)
 	}
