@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -15,7 +16,6 @@ import (
 	"github.com/nickreck/agentctl/internal/config"
 	"github.com/nickreck/agentctl/internal/doctor"
 	"github.com/nickreck/agentctl/internal/gitx"
-	"github.com/nickreck/agentctl/internal/id"
 	"github.com/nickreck/agentctl/internal/issues"
 	"github.com/nickreck/agentctl/internal/paths"
 	"github.com/nickreck/agentctl/internal/schemes"
@@ -134,38 +134,6 @@ func (s *Server) importMeetings(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) clearMeetings(w http.ResponseWriter, r *http.Request) {
 	s.act(w, s.store.ClearMeetings())
-}
-
-func (s *Server) todos(w http.ResponseWriter, r *http.Request) {
-	list, err := s.store.ListTodos(r.URL.Query().Get("repo"))
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"todos": list})
-}
-
-func (s *Server) saveTodo(w http.ResponseWriter, r *http.Request) {
-	var td store.Todo
-	if err := readJSON(r, &td); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	if td.ID == "" {
-		td.ID = id.New()
-	}
-	if td.CreatedAt.IsZero() {
-		td.CreatedAt = time.Now()
-	}
-	if err := s.store.SaveTodo(td); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, td)
-}
-
-func (s *Server) deleteTodo(w http.ResponseWriter, r *http.Request) {
-	s.act(w, s.store.DeleteTodo(r.PathValue("id")))
 }
 
 func (s *Server) schemes(w http.ResponseWriter, r *http.Request) {
@@ -297,12 +265,29 @@ func (s *Server) checkToolNamed(w http.ResponseWriter, tool string) {
 	if body.Tool == agents.Grok {
 		path = cfg.GrokPath
 	}
+	authTool := body.Tool
 	info, err := agents.Find(body.Tool, path)
+	if body.Tool == agents.Grok {
+		// Check the Grok CLI itself; Cursor Agent has its own check.
+		if grok, _ := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath); grok != nil {
+			info, err = *grok, nil
+		} else {
+			info, err = agents.Info{}, fmt.Errorf("grok not found")
+		}
+	}
+	if body.Tool == CursorTool {
+		authTool = agents.Grok
+		if _, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath); cursor != nil {
+			info, err = *cursor, nil
+		} else {
+			info, err = agents.Info{}, fmt.Errorf("cursor-agent not found")
+		}
+	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ok, err := agents.Authenticated(body.Tool, info.Path)
+	ok, err := agents.Authenticated(authTool, info.Path)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

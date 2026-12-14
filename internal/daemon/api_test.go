@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/nickreck/agentctl/internal/events"
+	"github.com/nickreck/agentctl/internal/github"
 	"github.com/nickreck/agentctl/internal/memory"
 	"github.com/nickreck/agentctl/internal/paths"
 	"github.com/nickreck/agentctl/internal/sessions"
@@ -214,14 +215,13 @@ func TestDefaultModel(t *testing.T) {
 	h := newHarness(t)
 	h.want(400, "POST", "/v1/models/default", DefaultModelRequest{}, nil)
 	var cfg map[string]any
-	h.want(200, "POST", "/v1/models/default", DefaultModelRequest{Model: "sonnet", Tool: "claude"}, &cfg)
-	if cfg["model"] != "sonnet" || cfg["tool"] != "claude" {
+	h.want(200, "POST", "/v1/models/default", DefaultModelRequest{Model: "sonnet"}, &cfg)
+	if cfg["model"] != "sonnet" {
 		t.Fatalf("%v", cfg)
 	}
 	if got := h.config(); got["model"] != "sonnet" {
 		t.Fatalf("not persisted: %v", got["model"])
 	}
-	h.want(400, "POST", "/v1/models/default", DefaultModelRequest{Model: "x", Tool: "bogus"}, nil)
 }
 
 func TestActiveRepo(t *testing.T) {
@@ -984,5 +984,89 @@ func TestQuitWhenIdleNoSessions(t *testing.T) {
 	}
 	if !h.stopped(5 * time.Second) {
 		t.Fatal("daemon did not stop with nothing busy")
+	}
+}
+
+func TestTodoRunLinksSessionAndAutoCompletes(t *testing.T) {
+	h := newHarness(t)
+	var td store.Todo
+	h.want(200, "POST", "/v1/todos", store.Todo{Title: "ship the thing", Notes: "carefully"}, &td)
+	h.want(404, "POST", "/v1/todos/ghost/run", TodoRunRequest{}, nil)
+	var row sessions.Row
+	h.want(200, "POST", "/v1/todos/"+td.ID+"/run", TodoRunRequest{Tool: "claude", Model: "opus"}, &row)
+	if row.ID == "" || row.Name != "ship the thing" || !strings.Contains(row.Prompt, "carefully") {
+		t.Fatalf("%+v", row)
+	}
+	var list struct {
+		Todos []TodoView `json:"todos"`
+	}
+	h.want(200, "GET", "/v1/todos", nil, &list)
+	if len(list.Todos) != 1 || list.Todos[0].SessionID != row.ID || list.Todos[0].Link == nil || list.Todos[0].Link.Name != "ship the thing" {
+		t.Fatalf("%+v", list.Todos)
+	}
+	if list.Todos[0].Done {
+		t.Fatal("not finished before its PR merges")
+	}
+	// Linking a session to a repo-less to-do adopts the session's repo.
+	var bare store.Todo
+	h.want(200, "POST", "/v1/todos", store.Todo{Title: "adopt"}, &bare)
+	h.want(200, "POST", "/v1/todos/"+bare.ID, TodoChange{SessionID: &row.ID}, &bare)
+	if bare.Repo != row.Repo {
+		t.Fatalf("repo %q, want %q", bare.Repo, row.Repo)
+	}
+	// Merging the session's pull request finishes the todo.
+	if err := h.srv.sess.SetPR(row.ID, github.PR{Number: 7, URL: "https://example/pull/7", State: "MERGED"}); err != nil {
+		t.Fatal(err)
+	}
+	h.want(200, "GET", "/v1/todos", nil, &list)
+	if !list.Todos[0].Done || list.Todos[0].DoneAt.IsZero() || list.Todos[0].Link.PRNumber != 7 {
+		t.Fatalf("%+v", list.Todos[0])
+	}
+}
+
+func TestPinSession(t *testing.T) {
+	h := newHarness(t)
+	a := h.newSession("first")
+	b := h.newSession("second")
+	h.want(200, "POST", "/v1/sessions/"+a.ID+"/pin", PinRequest{Pinned: true}, nil)
+	var open SessionList
+	h.want(200, "GET", "/v1/sessions", nil, &open)
+	if len(open.Sessions) != 2 || open.Sessions[0].ID != a.ID || !open.Sessions[0].Pinned {
+		t.Fatalf("pinned session should list first: %+v", open.Sessions)
+	}
+	h.want(200, "POST", "/v1/sessions/"+a.ID+"/pin", PinRequest{Pinned: false}, nil)
+	var after SessionList // fresh: omitted false fields would keep stale values in a reused slice
+	h.want(200, "GET", "/v1/sessions", nil, &after)
+	if after.Sessions[0].Pinned || after.Sessions[1].Pinned {
+		t.Fatalf("%+v", after.Sessions)
+	}
+	_ = b
+}
+
+func TestTodoTagsAndFilter(t *testing.T) {
+	h := newHarness(t)
+	var a, b store.Todo
+	h.want(200, "POST", "/v1/todos", store.Todo{Title: "a", Tags: []string{"bug", "ui"}}, &a)
+	h.want(200, "POST", "/v1/todos", store.Todo{Title: "b"}, &b)
+	tags := []string{"Bug", "bug", "docs"}
+	h.want(200, "POST", "/v1/todos/"+b.ID, TodoChange{Tags: &tags}, &b)
+	if len(b.Tags) != 2 || b.Tags[0] != "Bug" {
+		t.Fatalf("%+v", b.Tags)
+	}
+	var list struct {
+		Todos []TodoView `json:"todos"`
+	}
+	h.want(200, "GET", "/v1/todos?tag=BUG", nil, &list)
+	if len(list.Todos) != 2 {
+		t.Fatalf("%+v", list.Todos)
+	}
+	h.want(200, "GET", "/v1/todos?tag=ui", nil, &list)
+	if len(list.Todos) != 1 || list.Todos[0].ID != a.ID {
+		t.Fatalf("%+v", list.Todos)
+	}
+	var tl TagList
+	h.want(200, "GET", "/v1/todos/tags", nil, &tl)
+	if len(tl.Tags) != 3 || tl.Tags[0].Count != 2 {
+		t.Fatalf("%+v", tl)
 	}
 }

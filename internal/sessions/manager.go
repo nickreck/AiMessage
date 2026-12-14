@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -166,12 +167,14 @@ func (m *Manager) resolveTool(cfg config.Config, req CreateRequest) (string, str
 	if model == "" {
 		model = cfg.Model
 	}
+	paths := cfg.AgentPaths()
 	tool := req.Tool
 	if tool == "" || tool == "auto" {
-		tool = agents.Auto(cfg.Tool, model)
+		tool = agents.Pick(paths, model, cfg.DefaultTool())
 	}
 	if req.Model == "" {
-		if owner := agents.ModelTool(model); owner != "" && owner != tool {
+		// The configured default model belongs to one agent; another agent gets its own.
+		if owner := agents.OwnerOf(paths, model); owner != "" && owner != tool {
 			model = ""
 		}
 	}
@@ -249,6 +252,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		ID: id.New(), Name: req.Name, Tool: pre.Tool, Model: pre.Model, Effort: req.Effort, Prompt: req.Prompt,
 		Status: StatusWorking, StartedAt: now, StateAt: now, StatusSource: "launch",
 		Branch: pre.Branch, BaseBranch: req.Base, ProviderSession: req.ProviderSession,
+		LastPromptAt: now,
 	}
 	if sess.Name == "" {
 		sess.Name = firstWords(req.Prompt, 6)
@@ -314,6 +318,9 @@ func (m *Manager) launch(cfg config.Config, sess store.Session, dir, rules strin
 		extra = cfg.GrokArgs
 	}
 	info, err := agents.FindCached(sess.Tool, configured)
+	if sess.Tool == agents.Grok {
+		info, err = agents.GrokBin(cfg.GrokPath, cfg.CursorPath, sess.Model)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -432,7 +439,47 @@ func (m *Manager) List() ([]Row, error) {
 		}
 		out = append(out, row)
 	}
+	SortRows(out)
 	return out, nil
+}
+
+// attentionRank orders statuses by how much they need the user: approval
+// (the "!" sessions) first, then waiting, then working, then everything else.
+func attentionRank(status string) int {
+	switch status {
+	case StatusApproval:
+		return 0
+	case StatusWaiting:
+		return 1
+	case StatusWorking:
+		return 2
+	}
+	return 3
+}
+
+// SortRows puts pinned sessions first, then sessions waiting on the user
+// (approval, waiting, working), then the rest, each group newest prompt first.
+func SortRows(rows []Row) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
+		if a.Pinned != b.Pinned {
+			return a.Pinned
+		}
+		if ra, rb := attentionRank(a.Status), attentionRank(b.Status); ra != rb {
+			return ra < rb
+		}
+		return a.LastPromptAt.After(b.LastPromptAt)
+	})
+}
+
+// SetPinned pins or unpins a session.
+func (m *Manager) SetPinned(id string, pinned bool) error {
+	return m.update(id, func(r *store.Session) { r.Pinned = pinned })
+}
+
+// NotePrompt records that a prompt was just sent to a session.
+func (m *Manager) NotePrompt(id string) error {
+	return m.update(id, func(r *store.Session) { r.LastPromptAt = time.Now() })
 }
 
 // Busy counts live sessions whose agent is mid-turn (working) or waiting on a

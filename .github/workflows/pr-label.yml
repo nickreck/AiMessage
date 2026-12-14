@@ -1,0 +1,25 @@
+name: Release label
+
+# Every PR declares how it changes the version: exactly one of the labels
+# major, minor, patch or no-release. On merge, scripts/release-decide.sh reads
+# the label and scripts/bump-version.sh applies it. Make this check required in
+# the branch protection / ruleset for master.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Exactly one release label
+        env:
+          LABELS: ${{ join(github.event.pull_request.labels.*.name, '\n') }}
+        run: |
+          kind=$(printf '%b\n' "$LABELS" | scripts/bump-kind.sh --strict)
+          echo "Release: $kind"
+          echo "### Release: \`$kind\`" >> "$GITHUB_STEP_SUMMARY"

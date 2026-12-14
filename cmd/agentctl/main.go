@@ -8,7 +8,7 @@ import (
 )
 
 // version can be set by a release build with -X main.version=...
-var version = "1.1.4"
+var version = "1.2.0"
 
 func main() {
 	if version != "" {

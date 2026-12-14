@@ -41,6 +41,7 @@ func Run(args []string) int {
 	if len(args) == 0 {
 		return openApp()
 	}
+	firstRun(args)
 	switch args[0] {
 	case "version", "--version", "-V":
 		fmt.Println("agentctl " + version.Version)
@@ -97,9 +98,9 @@ func Run(args []string) int {
 
 func isCommand(name string) bool {
 	switch name {
-	case "usage", "budget", "analytics", "timesheet", "config", "models", "model", "tool", "status",
+	case "usage", "budget", "analytics", "timesheet", "config", "models", "model", "status",
 		"repo", "worktrees", "tools", "meetings", "memory", "issue", "feedback", "bug", "prompts",
-		"todos", "todo", "attach", "open", "kill", "close", "rm", "retry", "reopen", "rename",
+		"todos", "todo", "attach", "open", "kill", "close", "rm", "retry", "reopen", "rename", "pin", "unpin",
 		"switch", "diff", "ship", "history":
 		return true
 	}
@@ -120,14 +121,12 @@ func updateCmd(args []string) int {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
-	exe := "agentctl"
-	if p, err := exec.LookPath("agentctl"); err == nil {
-		exe = p
-	} else if p, err := os.Executable(); err == nil {
-		exe = p
-	}
-	if err := memory.Wire(exe); err != nil {
+	if exe, err := memory.StableExe(); err != nil {
 		fmt.Fprintln(os.Stderr, "memory wire:", err)
+	} else if wired, err := wireGlobal(exe); err != nil {
+		fmt.Fprintln(os.Stderr, "memory wire:", err)
+	} else if !wired {
+		fmt.Println(previewWireNote)
 	}
 	if client.Healthy() {
 		_ = client.Do(http.MethodPost, "/v1/quit", map[string]any{}, nil)
@@ -233,6 +232,19 @@ func openApp() int {
 	return 1
 }
 
+const previewWireNote = "This is a preview build: it leaves the hooks and MCP entries in ~/.claude and ~/.grok to the installed agentctl, so nothing is left behind when the preview is removed."
+
+// wireGlobal installs the global hooks and MCP entries for exe. A preview
+// build installs nothing: its sessions get per-session hook settings, and the
+// installed app's global hooks already reach the preview's daemon through the
+// AGENTCTL_HOME its sessions inherit. wired is false when it skipped.
+func wireGlobal(exe string) (wired bool, err error) {
+	if memory.IsPreview(exe) {
+		return false, nil
+	}
+	return true, memory.Wire(exe)
+}
+
 func bundleContaining(exe string) string {
 	lower := strings.ToLower(exe)
 	for _, suffix := range []string{"/contents/macos/agentctl-cli", "/contents/macos/agentctl"} {
@@ -273,7 +285,7 @@ func ls(args []string) int {
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 		for _, row := range body.Sessions {
-			fmt.Fprintf(w, "%s %s\t%s\t%s\t%s\t%s\t%s\n", mark(row.Status), row.ID[:8], row.Name, row.Repo, row.Tool+" "+row.Model, row.Status, row.Git.Summary)
+			fmt.Fprintf(w, "%s %s\t%s\t%s\t%s\t%s\t%s\n", mark(row.Status), row.ID[:8], pinMark(row.Pinned)+row.Name, row.Repo, row.Tool+" "+row.Model, row.Status, row.Git.Summary)
 		}
 		return w.Flush()
 	}
@@ -370,10 +382,11 @@ func newSession(args []string) int {
 	}
 	return withDaemon(func() error {
 		if compare {
+			cfg, _ := loadConfig()
 			for _, tool := range []string{agents.Claude, agents.Grok} {
 				r := req
 				r.Tool = tool
-				if mt := agents.ModelTool(r.Model); mt != "" && mt != tool {
+				if mt := agents.OwnerOf(cfg.AgentPaths(), r.Model); mt != "" && mt != tool {
 					r.Model = ""
 				}
 				if r.Name != "" {
@@ -466,6 +479,11 @@ func setupCmd(args []string) int {
 			opt.DryRun = true
 		case "--no-memory":
 			opt.NoMemory = true
+		case "--model":
+			i++
+			if i < len(args) {
+				opt.Model = args[i]
+			}
 		case "--tools":
 			i++
 			if i < len(args) {
@@ -483,17 +501,26 @@ func setupCmd(args []string) int {
 		return 1
 	}
 	defer st.Close()
+	paths.WidenPath() // a fresh install lands in ~/.local/bin or Homebrew, which a bare PATH misses
 	if err := setup.Run(st, opt); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}
 	if !opt.NoMemory && !opt.DryRun {
-		exe, _ := os.Executable()
-		if err := memory.Wire(exe); err != nil {
+		var wired bool
+		exe, err := memory.StableExe()
+		if err == nil {
+			wired, err = wireGlobal(exe)
+		}
+		if err != nil {
 			fmt.Fprintln(os.Stderr, "memory wire:", err)
 			return 1
 		}
-		fmt.Println("Memory hooks and the MCP server are installed.")
+		if wired {
+			fmt.Println("Memory hooks and the MCP server are installed.")
+		} else {
+			fmt.Println(previewWireNote)
+		}
 	}
 	return 0
 }
@@ -580,7 +607,7 @@ const helpText = `agentctl runs Claude Code and Grok sessions from one Mac app.
                                    (-t tool  -m model  -r repo  -c continue latest  -n new conversation)
   agentctl shell                   keep asking, with conversation continuity per repo
                                    (/repo /model /models /tool /new /resume /open /status /doctor /exit)
-  agentctl setup                   sign in and wire memory (-y --tools --no-memory --dry-run)
+  agentctl setup                   sign in, pick a default model, wire memory (-y --tools --model --no-memory --dry-run)
 
 Sessions
   agentctl new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
@@ -615,7 +642,7 @@ Insight
   agentctl meetings ls|import FILE|clear
   agentctl memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
   agentctl prompts ls|add NAME TEXT|rm ID
-  agentctl todos ls|add TEXT|done ID|undo ID|rm ID
+  agentctl todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
 
 Other
   agentctl doctor | update [--check] | quit [--when-idle|--cancel] | version

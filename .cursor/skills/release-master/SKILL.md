@@ -97,6 +97,8 @@ git push origin master
 
 Do not tag or create releases by hand. When CI passes on `master`, `.github/workflows/release.yml` bumps the version if needed (or skips), takes the bundle CI already built for that version (the `release-bundle` artifact; it builds one itself only when the artifact does not match), validates the cask with a brew install, pushes one `Release X.Y.Z [skip ci]` commit (version files and cask) as `github-actions[bot]`, tags it and publishes the release.
 
+Those pushes to `master` go through the GitHub App (ID 6200310, secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`), which is on the "main" ruleset's bypass list. Rotate the key by generating a new one in the app settings and running `gh secret set RELEASE_APP_PRIVATE_KEY --repo nickreck/agentctl < key.pem`; see `docs/releasing.md`.
+
 ```bash
 gh run list --workflow release.yml -L 3
 gh run watch            # pick the release run

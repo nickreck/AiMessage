@@ -4,6 +4,7 @@ import (
 	"github.com/nickreck/agentctl/internal/agents"
 	"github.com/nickreck/agentctl/internal/config"
 	"github.com/nickreck/agentctl/internal/sessions"
+	"github.com/nickreck/agentctl/internal/store"
 )
 
 // Wire types shared by handlers and the generated OpenAPI document, so the
@@ -69,7 +70,6 @@ type MemorySearchRequest struct {
 // DefaultModelRequest is POST /v1/models/default.
 type DefaultModelRequest struct {
 	Model string `json:"model"`
-	Tool  string `json:"tool,omitempty"`
 }
 
 // ActiveRepoRequest is POST /v1/repos/active; an empty name clears it.
@@ -91,10 +91,52 @@ type ToolSetRequest struct {
 
 // TodoChange is POST /v1/todos/{id}; only the fields present change.
 type TodoChange struct {
-	Title *string `json:"title,omitempty"`
-	Notes *string `json:"notes,omitempty"`
-	Repo  *string `json:"repo,omitempty"`
-	Done  *bool   `json:"done,omitempty"`
+	Title     *string `json:"title,omitempty"`
+	Notes     *string `json:"notes,omitempty"`
+	Repo      *string `json:"repo,omitempty"`
+	Prompt    *string `json:"prompt,omitempty"`
+	Priority  *int    `json:"priority,omitempty"`
+	SessionID *string `json:"session_id,omitempty"`
+	// Tags replaces the to-do's tags.
+	Tags *[]string `json:"tags,omitempty"`
+	Done *bool     `json:"done,omitempty"`
+}
+
+// TagList is GET /v1/todos/tags: every tag in use, most used first.
+type TagList struct {
+	Tags []store.TagCount `json:"tags"`
+}
+
+// TodoLink is what a todo's linked session has produced so far.
+type TodoLink struct {
+	SessionID     string `json:"session_id"`
+	Name          string `json:"name"`
+	Status        string `json:"status"`
+	Branch        string `json:"branch,omitempty"`
+	PRNumber      int    `json:"pr_number,omitempty"`
+	PRURL         string `json:"pr_url,omitempty"`
+	PRState       string `json:"pr_state,omitempty"`
+	Commit        string `json:"commit,omitempty"`
+	CommitSubject string `json:"commit_subject,omitempty"`
+}
+
+// TodoView is a todo with its linked session, as GET /v1/todos returns it.
+type TodoView struct {
+	store.Todo
+	Link *TodoLink `json:"link,omitempty"`
+}
+
+// TodoRunRequest is POST /v1/todos/{id}/run: start a session on the todo.
+type TodoRunRequest struct {
+	Model         string `json:"model,omitempty"`
+	Tool          string `json:"tool,omitempty"`
+	Effort        string `json:"effort,omitempty"`
+	ConfirmBudget bool   `json:"confirm_budget,omitempty"`
+}
+
+// PinRequest is POST /v1/sessions/{id}/pin.
+type PinRequest struct {
+	Pinned bool `json:"pinned"`
 }
 
 // RepoAddRequest is POST /v1/repos: a local path, or a URL to clone.

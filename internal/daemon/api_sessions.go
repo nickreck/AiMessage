@@ -39,6 +39,17 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "budget warning: " + warning, "budget_warning": warning})
 		return
 	}
+	row, err := s.startSession(req)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, row)
+}
+
+// startSession creates a session with memory rules attached; the caller has
+// already checked the budget.
+func (s *Server) startSession(req sessions.CreateRequest) (sessions.Row, error) {
 	cfg, _ := s.store.LoadConfig()
 	if s.mem != nil && cfg.MemoryEnabled && req.Rules == "" && req.Prompt != "" {
 		if text, err := s.mem.Context(req.Repo, req.Prompt); err == nil {
@@ -47,17 +58,15 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	}
 	row, err := s.sess.Create(req)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+		return row, err
 	}
 	s.cancelIdleQuit("new session")
 	if req.SetDefault {
 		cfg, _ = s.store.LoadConfig()
 		cfg.Model = row.Model
-		cfg.Tool = row.Tool
 		_ = s.store.SaveConfig(cfg)
 	}
-	writeJSON(w, http.StatusOK, row)
+	return row, nil
 }
 
 func (s *Server) preflight(w http.ResponseWriter, r *http.Request) {
@@ -86,7 +95,8 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) sessionState(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		State string `json:"state"`
+		State    string `json:"state"`
+		Prompted bool   `json:"prompted"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -95,6 +105,9 @@ func (s *Server) sessionState(w http.ResponseWriter, r *http.Request) {
 	if err := s.sess.SetState(r.PathValue("id"), body.State); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if body.Prompted {
+		_ = s.sess.NotePrompt(r.PathValue("id"))
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -108,6 +121,21 @@ func (s *Server) rename(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.sess.Rename(r.PathValue("id"), body.Name); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) pin(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Pinned bool `json:"pinned"`
+	}
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.sess.SetPinned(r.PathValue("id"), body.Pinned); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -318,11 +346,7 @@ func (s *Server) bin(tool string) string {
 	if err != nil {
 		return ""
 	}
-	path := cfg.ClaudePath
-	if tool == agents.Grok {
-		path = cfg.GrokPath
-	}
-	info, err := agents.FindCached(tool, path)
+	info, err := agents.FindAny(tool, cfg.ClaudePath, cfg.GrokPath, cfg.CursorPath)
 	if err != nil {
 		return ""
 	}
@@ -454,23 +478,24 @@ func (s *Server) branches(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"branches": list, "default": gitx.DefaultBranch(path)})
 }
 
-func (s *Server) models(w http.ResponseWriter, r *http.Request) {
-	cfg, _ := s.store.LoadConfig()
+// allModels is the models of every installed agent CLI.
+func (s *Server) allModels(cfg config.Config) []agents.Model {
 	var models []agents.Model
 	if info, err := agents.Find(agents.Claude, cfg.ClaudePath); err == nil {
 		if list, err := agents.ClaudeModels(info.Path); err == nil {
 			models = append(models, list...)
 		}
 	}
-	if info, err := agents.Find(agents.Grok, cfg.GrokPath); err == nil {
-		if list, _, err := agents.GrokModels(info.Path); err == nil {
-			models = append(models, list...)
-		}
-	}
+	models = append(models, agents.GrokModelList(cfg.GrokPath, cfg.CursorPath)...)
 	if models == nil {
 		models = []agents.Model{}
 	}
-	writeJSON(w, http.StatusOK, ModelList{Models: models})
+	return models
+}
+
+func (s *Server) models(w http.ResponseWriter, r *http.Request) {
+	cfg, _ := s.store.LoadConfig()
+	writeJSON(w, http.StatusOK, ModelList{Models: s.allModels(cfg)})
 }
 
 func (s *Server) prompts(w http.ResponseWriter, r *http.Request) {

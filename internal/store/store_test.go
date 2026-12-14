@@ -84,3 +84,80 @@ func TestLoadConfigMergesNewBuiltinSchemes(t *testing.T) {
 		}
 	}
 }
+
+func TestTodoOrderAndFields(t *testing.T) {
+	s := openTest(t)
+	now := time.Now().Truncate(time.Second)
+	save := func(td Todo) {
+		t.Helper()
+		if err := s.SaveTodo(td); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(Todo{ID: "old", Title: "old", CreatedAt: now.Add(-3 * time.Hour)})
+	save(Todo{ID: "urgent", Title: "urgent", Priority: 3, Prompt: "fix it", SessionID: "s1", CreatedAt: now})
+	save(Todo{ID: "fin1", Title: "fin1", Done: true, DoneAt: now.Add(-2 * time.Hour), CreatedAt: now.Add(-5 * time.Hour)})
+	save(Todo{ID: "fin2", Title: "fin2", Done: true, DoneAt: now.Add(-time.Hour), CreatedAt: now.Add(-6 * time.Hour)})
+	save(Todo{ID: "mid", Title: "mid", Priority: 1, CreatedAt: now.Add(-time.Hour)})
+	got, err := s.ListTodos("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, td := range got {
+		ids = append(ids, td.ID)
+	}
+	want := []string{"urgent", "mid", "old", "fin2", "fin1"}
+	for i := range want {
+		if ids[i] != want[i] {
+			t.Fatalf("order %v, want %v", ids, want)
+		}
+	}
+	if got[0].Prompt != "fix it" || got[0].SessionID != "s1" || got[0].Priority != 3 {
+		t.Fatalf("fields lost: %+v", got[0])
+	}
+	if got[3].DoneAt.IsZero() || !got[2].DoneAt.IsZero() {
+		t.Fatalf("done_at wrong: %+v %+v", got[3], got[2])
+	}
+}
+
+func TestSessionPinnedAndPromptTime(t *testing.T) {
+	s := openTest(t)
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	prompted := at.Add(30 * time.Minute)
+	if err := s.SaveSession(Session{ID: "a", StartedAt: at, Pinned: true, LastPromptAt: prompted}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveSession(Session{ID: "b", StartedAt: at}); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := s.GetSession("a")
+	b, _ := s.GetSession("b")
+	if !a.Pinned || !a.LastPromptAt.Equal(prompted) {
+		t.Fatalf("%+v", a)
+	}
+	if b.Pinned || !b.LastPromptAt.Equal(at) {
+		t.Fatalf("an unprompted session falls back to its start: %+v", b)
+	}
+}
+
+func TestTodoTags(t *testing.T) {
+	s := openTest(t)
+	now := time.Now()
+	for i, tags := range [][]string{{"Bug", " ui "}, {"bug", "BUG", "api"}, nil} {
+		if err := s.SaveTodo(Todo{ID: string(rune('a' + i)), Title: "t", Tags: tags, CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ := s.ListTodos("")
+	if len(got[0].Tags) != 2 || got[0].Tags[1] != "ui" || len(got[1].Tags) != 2 || got[2].Tags != nil {
+		t.Fatalf("%+v", got)
+	}
+	counts, err := s.TodoTags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(counts) != 3 || counts[0].Name != "Bug" || counts[0].Count != 2 || counts[1].Name != "api" {
+		t.Fatalf("%+v", counts)
+	}
+}

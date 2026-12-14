@@ -10,7 +10,7 @@
 #   bumped    true when version is newer than the one in the files at head_sha
 #   reason    one line explaining a skip
 #
-# DRY_RUN is accepted for compatibility and changes nothing.
+# DRY_RUN=1 (CI) only keeps a skip out of the step summary; nothing is committed either way.
 #
 # Rules, in order, against the latest origin/master:
 #  - TRIGGER_SHA must still be master, or be followed only by github-actions[bot]
@@ -20,8 +20,8 @@
 #    publishes, uploads or reconciles).
 #  - tag v<current> does not exist: someone bumped by hand; release as is.
 #  - tag v<current> exists elsewhere: skip when every commit since it says
-#    [no release] or touches only docs, markdown, .cursor or Casks. Otherwise
-#    bump (patch; minor/major when a commit since the tag says so).
+#    no-release or touches only docs, markdown, .cursor or Casks. Otherwise
+#    bump by the biggest kind among the commits since the tag (see below).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -42,6 +42,9 @@ skip() {
 }
 current_version() { scripts/check-versions.sh --release; }
 
+# Commits are authored as github-actions[bot] because the checks above identify
+# bot commits by that name. The push credential (the release GitHub App token
+# from actions/checkout) is separate from the author.
 export GIT_AUTHOR_NAME="$bot" GIT_COMMITTER_NAME="$bot"
 export GIT_AUTHOR_EMAIL=41898282+github-actions[bot]@users.noreply.github.com
 export GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
@@ -80,22 +83,32 @@ if [ -z "$(git rev-list --no-merges "$range")" ]; then
   skip "no commits since $tag."
 fi
 
-worth=""
+# One kind per commit, the biggest wins. Sources, strongest first:
+#   1. the release label on the PR that brought the commit in (CI requires one)
+#   2. a [major] / [minor] / [no release] marker in the commit message (direct pushes)
+#   3. unlabeled: patch, unless the commit only touches docs, markdown, .cursor or Casks
+kind=none worth=""
+rank() { case "$1" in major) echo 3 ;; minor) echo 2 ;; patch) echo 1 ;; *) echo 0 ;; esac; }
 for c in $(git rev-list --no-merges "$range"); do
-  if git log -1 --format=%B "$c" | grep -qF '[no release]'; then continue; fi
-  files=$(git diff --name-only "$c^" "$c")
-  if [ -n "$(printf '%s\n' "$files" | grep -vE '^(docs/|\.cursor/|Casks/)|\.md$' || true)" ]; then
-    worth="$c"
-    break
+  k=unlabeled
+  if [ -n "${GITHUB_REPOSITORY:-}" ] && command -v gh >/dev/null; then
+    labels=$(gh api "repos/$GITHUB_REPOSITORY/commits/$c/pulls" --jq '.[].labels[].name' 2>/dev/null || true)
+    k=$(printf '%s\n' "$labels" | scripts/bump-kind.sh)
   fi
+  if [ "$k" = unlabeled ]; then
+    body=$(git log -1 --format=%B "$c")
+    if printf '%s' "$body" | grep -qF '[no release]'; then k=none
+    elif printf '%s' "$body" | grep -qF '[major]'; then k=major
+    elif printf '%s' "$body" | grep -qF '[minor]'; then k=minor
+    else
+      files=$(git diff --name-only "$c^" "$c")
+      if [ -n "$(printf '%s\n' "$files" | grep -vE '^(docs/|\.cursor/|Casks/)|\.md$' || true)" ]; then k=patch; else k=none; fi
+    fi
+  fi
+  echo "  $(git log -1 --format='%h %s' "$c") -> $k"
+  if [ "$(rank "$k")" -gt "$(rank "$kind")" ]; then kind=$k; worth=$c; fi
 done
-[ -n "$worth" ] || skip "every commit since $tag is marked [no release] or only touches docs, markdown, .cursor or Casks."
-
-kind=patch
-msgs=$(git log --format=%B "$range")
-if printf '%s' "$msgs" | grep -qF '[major]'; then kind=major
-elif printf '%s' "$msgs" | grep -qF '[minor]'; then kind=minor
-fi
+[ "$kind" != none ] || skip "no commit since $tag asks for a release (all are no-release, docs-only or Casks)."
 
 new=$(scripts/bump-version.sh "$kind" 2>/dev/null)
 echo "Bumping $v -> $new ($kind), triggered by $worth."

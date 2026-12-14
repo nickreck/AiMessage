@@ -55,7 +55,7 @@ func (m *Manager) ChangeModel(id, model, tool string, confirm bool, summary stri
 		return Row{}, err
 	}
 	if tool == "" || tool == "auto" {
-		tool = agents.Auto(row.Tool, model)
+		tool = agents.Pick(cfg.AgentPaths(), model, row.Tool)
 	}
 	if tool == row.Tool {
 		row.Model = model
@@ -85,11 +85,7 @@ func (m *Manager) handoffSummary(cfg config.Config, rec store.Session) string {
 	if strings.TrimSpace(tail) == "" {
 		return rec.Prompt
 	}
-	path := cfg.ClaudePath
-	if rec.Tool == agents.Grok {
-		path = cfg.GrokPath
-	}
-	info, err := agents.FindCached(rec.Tool, path)
+	info, err := agents.FindAny(rec.Tool, cfg.ClaudePath, cfg.GrokPath, cfg.CursorPath)
 	if err != nil {
 		return tail
 	}

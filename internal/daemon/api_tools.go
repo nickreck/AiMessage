@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"os/exec"
 	"strings"
 	"sync"
@@ -10,6 +11,7 @@ import (
 	"net/http"
 
 	"github.com/nickreck/agentctl/internal/agents"
+	"github.com/nickreck/agentctl/internal/config"
 	"github.com/nickreck/agentctl/internal/paths"
 )
 
@@ -42,17 +44,21 @@ type ToolInstallReply struct {
 	Command string `json:"command"`
 }
 
+// CursorTool names the Cursor Agent CLI in GET /v1/tools. It is a second sign-in
+// for the grok agent, not a separate agent.
+const CursorTool = "cursor"
+
 type installSpec struct{ hint, command, login string }
 
 var toolInstall = map[string]installSpec{
 	agents.Claude: {
 		hint:    "Install Claude Code: curl -fsSL https://claude.ai/install.sh | bash",
-		command: "curl -fsSL https://claude.ai/install.sh | bash",
+		command: agents.InstallCommand(agents.Claude),
 		login:   "claude auth login",
 	},
 	agents.Grok: {
 		hint:    "Install Grok Build with Homebrew: brew install --cask grok-build",
-		command: "brew install --cask grok-build",
+		command: agents.InstallCommand(agents.Grok),
 		login:   "grok login",
 	},
 }
@@ -71,6 +77,11 @@ func toolVersion(path string) string {
 // toolsList is GET /v1/tools.
 func (s *Server) toolsList(w http.ResponseWriter, r *http.Request) {
 	cfg, _ := s.store.LoadConfig()
+	writeJSON(w, http.StatusOK, toolList(cfg))
+}
+
+// toolList probes both agents: where each is, its version and sign-in state.
+func toolList(cfg config.Config) ToolList {
 	names := []string{agents.Claude, agents.Grok}
 	out := make([]ToolInfo, len(names))
 	var wg sync.WaitGroup
@@ -90,6 +101,18 @@ func (s *Server) toolsList(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			info, err := agents.Find(tool, configured)
+			if tool == agents.Grok {
+				// The grok entry is the Grok CLI itself; Cursor Agent has its own row.
+				grok, _ := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
+				if grok == nil {
+					info, err = agents.Info{}, fmt.Errorf("grok not found")
+					if _, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath); cursor != nil {
+						item.InstallHint = "Optional: Cursor Agent already runs Grok models. " + item.InstallHint
+					}
+				} else {
+					info, err = *grok, nil
+				}
+			}
 			if err != nil {
 				item.Err = err.Error()
 			} else {
@@ -102,11 +125,20 @@ func (s *Server) toolsList(w http.ResponseWriter, r *http.Request) {
 		}()
 	}
 	wg.Wait()
+	if _, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath); cursor != nil {
+		item := ToolInfo{Name: CursorTool, Found: true, Path: cursor.Path, Version: toolVersion(cursor.Path),
+			InstallHint: "Cursor Agent runs Grok models listed for a Cursor account.", LoginCommand: "cursor-agent login"}
+		item.Auth, _ = agents.Authenticated(agents.Grok, cursor.Path)
+		for _, e := range cfg.Tools {
+			item.Enabled = item.Enabled || e == agents.Grok
+		}
+		out = append(out, item)
+	}
 	enabled := cfg.Tools
 	if enabled == nil {
 		enabled = []string{}
 	}
-	writeJSON(w, http.StatusOK, ToolList{Tools: out, Enabled: enabled})
+	return ToolList{Tools: out, Enabled: enabled}
 }
 
 // installTool is POST /v1/tools/{tool}/install. It runs the installer in a

@@ -95,6 +95,8 @@ public struct BudgetLine: Sendable {
     public let tokens: Int64
     public let spendBudget: Double?
     public let tokenBudget: Int64?
+    /// The periods this tool's limit is counted over: Claude's 5 hour and weekly windows, a month for the rest.
+    public let windows: [BudgetWindow]
 
     public init(_ tool: JSON) {
         let raw = tool.str("tool")
@@ -109,6 +111,7 @@ public struct BudgetLine: Sendable {
         tokens = tool.int("total_tokens") ?? 0
         spendBudget = tool.double("spend_budget")
         tokenBudget = tool.int("token_budget")
+        windows = tool.list("windows").map(BudgetWindow.init)
     }
 
     public var hasBudget: Bool { ratio != nil }
@@ -120,6 +123,39 @@ public struct BudgetLine: Sendable {
 
     /// Spend text for a line without a budget; never "$0.00" for missing spend.
     public var spendDisplay: String { spendLabel == "unavailable" ? "spend unavailable" : spendLabel }
+}
+
+/// One limit window of a tool (GET /v1/budget tools[].windows[]), measured either in dollars or in tokens.
+public struct BudgetWindow: Sendable {
+    public let id: String
+    public let label: String
+    public let spendLabel: String
+    public let tokens: Int64
+    public let spendBudget: Double?
+    public let tokenBudget: Int64?
+    public let spendRatio: Double?
+    public let tokenRatio: Double?
+    public let resetsAt: String
+
+    public init(_ w: JSON) {
+        id = w.str("id")
+        label = w.str("label")
+        spendLabel = spendText(w.str("spend"))
+        tokens = w.int("total_tokens") ?? 0
+        spendBudget = w.double("spend_budget")
+        tokenBudget = w.int("token_budget")
+        spendRatio = w.double("spend_ratio")
+        tokenRatio = w.double("token_ratio")
+        resetsAt = w.str("resets_at")
+    }
+
+    /// Fraction of the limit used in the chosen mode; nil without a limit (or, for cost, without a price).
+    public func ratio(tokenMode: Bool) -> Double? { tokenMode ? tokenRatio : spendRatio }
+
+    public func tone(tokenMode: Bool) -> Tone {
+        guard let r = ratio(tokenMode: tokenMode) else { return .good }
+        return r >= 1 ? .bad : r >= 0.8 ? .wait : .good
+    }
 }
 
 /// "resets Jan 1": the first day of the month after the ISO date `to` (or a month's end timestamp).
@@ -200,5 +236,62 @@ public enum QuitPolicy {
             text += "\n\nA session waiting for approval keeps agentctl running until you answer it."
         }
         return text
+    }
+}
+
+/// How the session list is ordered (the daemon uses the same rule): pinned first,
+/// then sessions that need the user (approval "!", waiting, working), then the
+/// rest, each group by the last time a prompt was sent, newest first.
+public enum SessionOrder {
+    public static func rank(_ status: String) -> Int {
+        switch status {
+        case "approval": return 0
+        case "waiting": return 1
+        case "working": return 2
+        default: return 3
+        }
+    }
+
+    /// Parses the daemon's RFC 3339 timestamps, with or without fractional seconds.
+    public static func date(_ iso: String) -> Date? {
+        if iso.isEmpty { return nil }
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return fractional.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+    }
+
+    public static func sorted<T>(_ items: [T], pinned: (T) -> Bool, status: (T) -> String, prompted: (T) -> Date?) -> [T] {
+        items.enumerated().sorted { a, b in
+            let (x, y) = (a.element, b.element)
+            if pinned(x) != pinned(y) { return pinned(x) }
+            let (rx, ry) = (rank(status(x)), rank(status(y)))
+            if rx != ry { return rx < ry }
+            let (px, py) = (prompted(x) ?? .distantPast, prompted(y) ?? .distantPast)
+            if px != py { return px > py }
+            return a.offset < b.offset
+        }.map(\.element)
+    }
+}
+
+/// How a to-do reads in the list.
+public enum TodoStyle {
+    public static let priorities = ["None", "Low", "Medium", "High"]
+
+    /// "!", "!!" or "!!!" for priority 1-3; empty for none.
+    public static func marks(_ priority: Int) -> String {
+        String(repeating: "!", count: max(0, min(priority, 3)))
+    }
+
+    /// One line about a to-do's linked session: its pull request, else its last commit, else its status.
+    public static func linkSummary(name: String, status: String, prNumber: Int64, prState: String, commit: String, commitSubject: String) -> String {
+        var parts = [name]
+        if prNumber > 0 {
+            parts.append("PR #\(prNumber) \(prState.lowercased())")
+        } else if !commit.isEmpty {
+            parts.append("\(commit) \(commitSubject)")
+        } else {
+            parts.append(StatusGlyph.words(status).lowercased())
+        }
+        return parts.joined(separator: " · ")
     }
 }

@@ -5,12 +5,21 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 )
 
 // Wire merges agentctl hooks into Claude settings and writes Grok's hook file.
 // Commands no-op unless AGENTCTL_SESSION is set, except the memory MCP entry.
+// AGENTCTL_NO_WIRE=1 makes it a no-op, and an unstable or missing exe is an
+// error so no caller can write a temp path into the user's config.
 func Wire(exe string) error {
+	if os.Getenv("AGENTCTL_NO_WIRE") == "1" {
+		return nil
+	}
+	if err := checkExe(exe); err != nil {
+		return err
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
@@ -68,6 +77,30 @@ func ours(command string) bool {
 	return strings.Contains(filepath.Base(exe), "agentctl") && strings.HasPrefix(rest, " hook ")
 }
 
+// stale reports whether a hook command has agentctl's form ("<exe>" hook
+// <event>) but its binary is a test binary or an agentctl binary that no
+// longer exists. Other hooks
+// are never stale, whatever they point at.
+func stale(command string) bool {
+	command = strings.TrimSpace(command)
+	if !strings.HasPrefix(command, `"`) {
+		return false
+	}
+	end := strings.Index(command[1:], `"`)
+	if end < 0 || !strings.HasPrefix(command[end+2:], " hook ") {
+		return false
+	}
+	exe := command[1 : end+1]
+	if strings.HasSuffix(filepath.Base(exe), ".test") {
+		return true
+	}
+	if !strings.Contains(filepath.Base(exe), "agentctl") || !filepath.IsAbs(exe) {
+		return false
+	}
+	_, err := statExe(exe)
+	return os.IsNotExist(err)
+}
+
 // stripOurs removes agentctl entries from one event's group list, keeping
 // every other group and entry (and any unknown fields) untouched.
 func stripOurs(groups any) []any {
@@ -87,7 +120,7 @@ func stripOurs(groups any) []any {
 		kept := make([]any, 0, len(entries))
 		for _, e := range entries {
 			if m, ok := e.(map[string]any); ok {
-				if c, _ := m["command"].(string); ours(c) {
+				if c, _ := m["command"].(string); ours(c) || stale(c) {
 					continue
 				}
 			}
@@ -249,4 +282,86 @@ func removeMCP(home string) error {
 		}
 	}
 	return nil
+}
+
+// Wired reports whether Grok's hook file, Claude's hooks and both memory MCP
+// entries already point at exe. It reads only; a missing or stale piece, or
+// an unreadable file, reads as not wired.
+func Wired(exe string) bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	return grokWired(home, exe) && claudeWired(home, exe) && mcpWired(home, exe)
+}
+
+func readJSON(path string) (map[string]any, bool) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	var root map[string]any
+	if json.Unmarshal(b, &root) != nil {
+		return nil, false
+	}
+	return root, true
+}
+
+func grokWired(home, exe string) bool {
+	got, ok := readJSON(filepath.Join(home, ".grok", "hooks", "agentctl.json"))
+	if !ok {
+		return false
+	}
+	raw, _ := json.Marshal(map[string]any{"hooks": hookGroups(exe)})
+	var want map[string]any
+	_ = json.Unmarshal(raw, &want)
+	return reflect.DeepEqual(got, want)
+}
+
+func claudeWired(home, exe string) bool {
+	root, ok := readJSON(filepath.Join(home, ".claude", "settings.json"))
+	if !ok {
+		return false
+	}
+	hooks, _ := root["hooks"].(map[string]any)
+	for event, v := range hookGroups(exe) {
+		want := v.([]any)[0].(map[string]any)["hooks"].([]any)[0].(map[string]any)["command"].(string)
+		found := false
+		groups, _ := hooks[event].([]any)
+		for _, g := range groups {
+			grp, _ := g.(map[string]any)
+			entries, _ := grp["hooks"].([]any)
+			for _, e := range entries {
+				if m, ok := e.(map[string]any); ok && m["command"] == want {
+					found = true
+				}
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
+}
+
+func mcpWired(home, exe string) bool {
+	for _, path := range mcpPaths(home) {
+		root, ok := readJSON(path)
+		if !ok {
+			return false
+		}
+		servers, _ := root["mcpServers"].(map[string]any)
+		entry, _ := servers[mcpName].(map[string]any)
+		args, _ := entry["args"].([]any)
+		if entry["command"] != exe || len(args) != 1 || args[0] != "mcp" {
+			return false
+		}
+	}
+	return true
+}
+
+// IsPreview reports whether exe is inside an "Agentctl Preview.app" bundle.
+// A preview never wires global config; the installed app's entries serve it.
+func IsPreview(exe string) bool {
+	return strings.Contains(exe, "Agentctl Preview.app/")
 }

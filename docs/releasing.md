@@ -54,7 +54,7 @@ scripts/install-preview.sh 123              # latest preview of PR 123 -> /Appli
 scripts/install-preview.sh --uninstall      # quit and remove it (--purge also deletes ~/.agentctl-preview)
 ```
 
-It needs `gh` signed in. Not isolated: running `setup`, `memory wire` or `update` from the preview's CLI rewrites the hooks in `~/.claude` and `~/.grok` like any install (the daemon and app never do this on their own).
+It needs `gh` signed in. The preview never installs global hooks: `setup`, `memory wire` and `update` from its CLI skip `~/.claude` and `~/.grok`. Its sessions get per-session hook settings, and the installed app's global hooks reach the preview's daemon through the `AGENTCTL_HOME` its sessions inherit. If an older preview left its own hooks there, installing or uninstalling a preview points them back at the installed app (or removes them when there is none).
 
 ## Verify
 
@@ -64,3 +64,9 @@ agentctl version
 ```
 
 Releases are done only when asked. See [Development](development.md) for CI.
+
+## Pushing to master (GitHub App)
+
+`master` is protected by the "main" ruleset (no deletion, no force push, pull request required). The release workflow pushes the `Release X.Y.Z [skip ci]` commit (version files and cask) through a GitHub App (ID 6200310) that is on the ruleset's bypass list; the built-in `GITHUB_TOKEN` cannot bypass it. The `decide` and `release` jobs mint a token with `actions/create-github-app-token` from the repo secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY` and pass it to `actions/checkout`, so `git push` authenticates as the app. The commits are still authored as `github-actions[bot]` (`release-decide.sh` identifies bot commits by that name). The same token is exported as `GH_TOKEN`, so the `gh` calls that create, upload and publish the release also run as the app; only `download-artifact` keeps `github.token` (it needs `actions: read` on the run). The PR preview comment in `ci.yml` is posted as the app too, falling back to `github.token` when the app can't mint a token (secrets missing, as on Dependabot PRs, or the app lacks **Pull requests: Read and write**). The commit message carries `[skip ci]`, so the app's push does not start CI (and so no Release run follows).
+
+To rotate the key: in the app's settings generate a new private key, run `gh secret set RELEASE_APP_PRIVATE_KEY --repo nickreck/agentctl < new-key.pem`, then delete the old key in the app's settings and the .pem file locally. If the secrets are missing the workflow fails early with a message naming them.

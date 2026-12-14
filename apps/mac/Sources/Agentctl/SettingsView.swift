@@ -15,6 +15,7 @@ struct SettingsView: View {
             KeysPane().tabItem { Label("Keys", systemImage: "keyboard") }
         }
         .frame(width: 680, height: 580)
+        .themed(model.theme)
         .task { await model.reloadSettings() }
     }
 }
@@ -60,7 +61,7 @@ struct StatusRow: View {
 
 private struct GeneralValues: Equatable {
     var reposDir = ""
-    var tool = "auto"
+    var model = ""
     var issueRepo = ""
     var idle = ""
 }
@@ -74,6 +75,7 @@ private struct GeneralPane: View {
     @State private var values = GeneralValues()
     @State private var initial = GeneralValues()
     @State private var editor = UserDefaults.standard.string(forKey: Editors.defaultsKey) ?? "auto"
+    @State private var models: [JSON] = []
     @State private var error = ""
     @State private var saved = false
     @AppStorage("closeWindowQuits") private var closeQuits = true
@@ -97,11 +99,17 @@ private struct GeneralPane: View {
                 Section {
                     PathField(label: "Repositories folder", text: $values.reposDir, kind: .folder,
                               panelMessage: "Choose the folder agentctl keeps repositories in")
-                    Picker("Default agent", selection: $values.tool) {
-                        Text("Auto").tag("auto")
-                        Text("Claude").tag("claude")
-                        Text("Grok").tag("grok")
+                    Picker("Default model", selection: $values.model) {
+                        Text("Agent's own default").tag("")
+                        if !values.model.isEmpty && !models.contains(where: { $0.str("id") == values.model }) {
+                            Text(values.model).tag(values.model)
+                        }
+                        ForEach(Array(ModelChoice.ordered(models).enumerated()), id: \.offset) { _, m in
+                            Text("\(ModelChoice.toolName(m.str("tool"))) · \(ModelChoice.label(m))").tag(m.str("id"))
+                        }
                     }
+                    Text("New sessions start on this model, and the agent that offers it runs the session. The list comes from the installed agents, so it always shows what you can use.")
+                        .font(.caption).foregroundStyle(.secondary)
                     Picker("Editor", selection: $editor) {
                         Text("Automatic").tag("auto")
                         ForEach(Editors.gui, id: \.kind) { e in
@@ -147,7 +155,8 @@ private struct GeneralPane: View {
                 .padding([.horizontal, .bottom])
         }
         .onAppear(perform: load)
-        .onChange(of: ["repos_dir", "tool", "issue_repo", "timesheet_idle_min"].map { model.settings.str($0) }) { _, _ in if !dirty { load() } }
+        .task { models = (try? await model.getJSON("/v1/models").list("models")) ?? [] }
+        .onChange(of: ["repos_dir", "model", "issue_repo", "timesheet_idle_min"].map { model.settings.str($0) }) { _, _ in if !dirty { load() } }
     }
 
     private func flag(_ key: String, default def: Bool) -> Binding<Bool> {
@@ -158,9 +167,9 @@ private struct GeneralPane: View {
     }
 
     private func load() {
-        let t = model.settings.str("tool")
         let v = GeneralValues(
-            reposDir: model.settings.str("repos_dir"), tool: t.isEmpty ? "auto" : t,
+            reposDir: model.settings.str("repos_dir"),
+            model: model.settings.str("model"),
             issueRepo: model.settings.str("issue_repo"), idle: model.settings.str("timesheet_idle_min"))
         values = v
         initial = v
@@ -171,7 +180,7 @@ private struct GeneralPane: View {
         guard valid, let minutes = Int(values.idle.trimmingCharacters(in: .whitespaces)) else { return }
         let snapshot = values
         error = await saveSettings(model, [
-            ("repos_dir", snapshot.reposDir), ("tool", snapshot.tool), ("timesheet_idle_min", minutes),
+            ("repos_dir", snapshot.reposDir), ("model", snapshot.model), ("timesheet_idle_min", minutes),
             ("issue_repo", snapshot.issueRepo.trimmingCharacters(in: .whitespaces)),
         ])
         if error.isEmpty { initial = snapshot }
@@ -184,6 +193,10 @@ private struct GeneralPane: View {
 private struct BudgetPane: View {
     @EnvironmentObject var model: AppModel
     private static let keys = ["claude", "grok", "all"]
+    /// Claude's limits are counted over a rolling 5 hours and week, so those get their own fields.
+    private static let windowKeys = ["claude_5h", "claude_week"]
+    private static var allKeys: [String] { keys + windowKeys }
+    @State private var mode = "cost"
     @State private var spend: [String: String] = [:]
     @State private var tokens: [String: String] = [:]
     @State private var error = ""
@@ -198,28 +211,37 @@ private struct BudgetPane: View {
         return t.valid && (t.value.map { $0 == $0.rounded() } ?? true) ? nil : "Tokens must be a whole number, 0 or more."
     }
 
-    private var valid: Bool { Self.keys.allSatisfy { spendError($0) == nil && tokenError($0) == nil } }
+    private var valid: Bool { Self.allKeys.allSatisfy { spendError($0) == nil && tokenError($0) == nil } }
 
     var body: some View {
         VStack(spacing: 0) {
             Form {
-                Section("Monthly spend (dollars)") {
-                    ForEach(Self.keys, id: \.self) { k in
+                Section {
+                    Picker("Toolbar shows", selection: $mode) {
+                        Text("Cost").tag("cost")
+                        Text("Token spend").tag("tokens")
+                    }
+                    .pickerStyle(.segmented)
+                } header: { Text("Usage meter") } footer: {
+                    Text(mode == "cost" ? "Spent against your dollar budget." : "Tokens used against your token allotment.")
+                }
+                Section("Spend (dollars)") {
+                    ForEach(Self.allKeys, id: \.self) { k in
                         TextField(label(k), text: binding($spend, k), prompt: Text("no limit"))
                         if let e = spendError(k) { Text(e).font(.caption).foregroundStyle(.red) }
                     }
                 }
                 Section {
-                    ForEach(Self.keys, id: \.self) { k in
+                    ForEach(Self.allKeys, id: \.self) { k in
                         TextField(label(k), text: binding($tokens, k), prompt: Text("no limit"))
                         if let e = tokenError(k) { Text(e).font(.caption).foregroundStyle(.red) }
                     }
-                } header: { Text("Monthly tokens") } footer: {
-                    Text("\"All agents\" caps the combined total. Leave a field empty for no limit. Usage without a price stays unavailable; it is never counted as $0.00.")
+                } header: { Text("Tokens") } footer: {
+                    Text("Claude has a 5 hour and a weekly limit; Grok and \"All agents\" are monthly, and \"All agents\" caps the combined total. Leave a field empty for no limit. Usage without a price stays unavailable; it is never counted as $0.00.")
                 }
                 Section {
                     Button("Remove all limits") {
-                        for k in Self.keys { spend[k] = ""; tokens[k] = "" }
+                        for k in Self.allKeys { spend[k] = ""; tokens[k] = "" }
                         saved = false
                     }
                 } footer: { Text("Clears the fields. Press Save to apply.") }
@@ -231,7 +253,16 @@ private struct BudgetPane: View {
         .onAppear(perform: load)
     }
 
-    private func label(_ k: String) -> String { k == "all" ? "All agents" : k.capitalized }
+    private func label(_ k: String) -> String {
+        switch k {
+        case "all": return "All agents (monthly)"
+        case "claude_5h": return "Claude, 5 hour"
+        case "claude_week": return "Claude, weekly"
+        default: return k.capitalized + " (monthly)"
+        }
+    }
+
+    private func isWindow(_ k: String) -> Bool { Self.windowKeys.contains(k) }
 
     private func binding(_ dict: Binding<[String: String]>, _ key: String) -> Binding<String> {
         Binding(get: { dict.wrappedValue[key] ?? "" }, set: { dict.wrappedValue[key] = $0 })
@@ -240,9 +271,12 @@ private struct BudgetPane: View {
     private func load() {
         let s = model.settings.numbers("monthly_budget")
         let t = model.settings.numbers("monthly_token_budget")
-        for k in Self.keys {
-            spend[k] = numberText(s[k])
-            tokens[k] = numberText(t[k])
+        let ws = model.settings.numbers("window_budget")
+        let wt = model.settings.numbers("window_token_budget")
+        mode = model.settings.str("usage_mode") == "tokens" ? "tokens" : "cost"
+        for k in Self.allKeys {
+            spend[k] = numberText(isWindow(k) ? ws[k] : s[k])
+            tokens[k] = numberText(isWindow(k) ? wt[k] : t[k])
         }
     }
 
@@ -250,9 +284,11 @@ private struct BudgetPane: View {
         saved = false
         guard valid else { return }
         var pairs: [(String, Any?)] = []
-        for k in Self.keys {
-            pairs.append(("monthly_budget.\(k)", parseAmount(spend[k] ?? "").value))
-            pairs.append(("monthly_token_budget.\(k)", parseAmount(tokens[k] ?? "").value.map { Int64($0) }))
+        pairs.append(("usage_mode", mode))
+        for k in Self.allKeys {
+            let prefix = isWindow(k) ? "window" : "monthly"
+            pairs.append(("\(prefix)_budget.\(k)", parseAmount(spend[k] ?? "").value))
+            pairs.append(("\(prefix)_token_budget.\(k)", parseAmount(tokens[k] ?? "").value.map { Int64($0) }))
         }
         error = await saveSettings(model, pairs)
         saved = error.isEmpty
@@ -267,6 +303,7 @@ private struct ToolsPane: View {
     @EnvironmentObject var model: AppModel
     @State private var claudePath = ""
     @State private var grokPath = ""
+    @State private var cursorPath = ""
     @State private var claudeArgs = ""
     @State private var grokArgs = ""
     @State private var copyGlobs = ""
@@ -292,6 +329,7 @@ private struct ToolsPane: View {
                 }
                 toolSection("Claude Code", id: "claude", path: $claudePath, args: $claudeArgs)
                 toolSection("Grok", id: "grok", path: $grokPath, args: $grokArgs)
+                toolSection("Cursor Agent (Grok models)", id: "cursor", path: $cursorPath, args: nil)
                 Section {
                     TextField("Files copied into new worktrees (comma separated)", text: $copyGlobs)
                 } header: { Text("Worktrees") } footer: { Text("Glob patterns such as .env, .env.*") }
@@ -304,6 +342,7 @@ private struct ToolsPane: View {
         .onAppear {
             claudePath = model.settings.str("claude_path")
             grokPath = model.settings.str("grok_path")
+            cursorPath = model.settings.str("cursor_path")
             claudeArgs = model.settings.strings("claude_args").joined(separator: ", ")
             grokArgs = model.settings.strings("grok_args").joined(separator: ", ")
             copyGlobs = model.settings.strings("worktree_copy").joined(separator: ", ")
@@ -311,23 +350,26 @@ private struct ToolsPane: View {
     }
 
     @ViewBuilder
-    private func toolSection(_ title: String, id: String, path: Binding<String>, args: Binding<String>) -> some View {
+    private func toolSection(_ title: String, id: String, path: Binding<String>, args: Binding<String>?) -> some View {
         Section {
             PathField(label: "Path", text: path, prompt: "found automatically", kind: .file,
                       panelMessage: "Choose the \(title) executable")
-            TextField("Extra arguments (comma separated)", text: args)
+            if let args { TextField("Extra arguments (comma separated)", text: args) }
             HStack {
                 Button("Check") { Task { await check(id) } }.disabled(checking.contains(id))
                 if checking.contains(id) { ProgressView().controlSize(.small) }
                 Text(checks[id] ?? "").font(.callout)
             }
-        } header: { Text(title) } footer: { Text("Leave Path empty to find it automatically.") }
+        } header: { Text(title) } footer: {
+            Text(args == nil ? "Leave Path empty to find it automatically. Uses the Grok extra arguments above."
+                             : "Leave Path empty to find it automatically.")
+        }
     }
 
     private func save() async {
         saved = false
         error = await saveSettings(model, [
-            ("claude_path", claudePath), ("grok_path", grokPath),
+            ("claude_path", claudePath), ("grok_path", grokPath), ("cursor_path", cursorPath),
             ("claude_args", splitBindings(claudeArgs)), ("grok_args", splitBindings(grokArgs)),
             ("worktree_copy", splitBindings(copyGlobs)),
         ])
@@ -339,7 +381,7 @@ private struct ToolsPane: View {
         checking.insert(tool)
         defer { checking.remove(tool) }
         // Save the path first so the daemon checks what is typed here.
-        let path = tool == "claude" ? claudePath : grokPath
+        let path = tool == "claude" ? claudePath : (tool == "cursor" ? cursorPath : grokPath)
         _ = await saveSettings(model, [("\(tool)_path", path)])
         do {
             let r = try await model.postJSON("/v1/tools/check", ["tool": tool])

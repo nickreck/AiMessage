@@ -78,6 +78,9 @@ jobs:
   #   pull request:   the bundle is an installable preview, "Agentctl Preview"
   bundle:
     runs-on: macos-26
+    permissions:
+      contents: read
+      pull-requests: read   # reads the release label of the merged PR
     outputs:
       version: ${{ steps.params.outputs.version }}
       preview_artifact: ${{ steps.params.outputs.preview_artifact }}
@@ -107,6 +110,7 @@ jobs:
         id: plan
         env:
           TRIGGER_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
           DRY_RUN: "1"
         run: scripts/release-decide.sh
 
@@ -207,13 +211,25 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
-      pull-requests: write
+      pull-requests: write   # for the github.token fallback
     steps:
+      # Comment as the GitHub App. If the app can't mint a token (secrets missing,
+      # e.g. Dependabot PRs, or the app lacks Pull requests: write), fall back to
+      # github.token so the comment still posts.
+      - name: Mint app token
+        id: app-token
+        continue-on-error: true
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
       - name: Post or update the comment
         # A read-only token (for example on Dependabot PRs) must not fail the PR.
         continue-on-error: true
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token || github.token }}
           PR: ${{ github.event.pull_request.number }}
           VERSION: ${{ needs.bundle.outputs.version }}
           SHA: ${{ github.event.pull_request.head.sha }}

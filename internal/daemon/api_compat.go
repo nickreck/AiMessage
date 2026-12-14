@@ -57,11 +57,6 @@ func (s *Server) setDefaultModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg, ok := s.saveConfigWith(w, func(c *config.Config) error {
-		if body.Tool != "" {
-			if err := config.SetKey(c, "tool", body.Tool); err != nil {
-				return err
-			}
-		}
 		return config.SetKey(c, "model", body.Model)
 	})
 	if ok {
@@ -97,45 +92,6 @@ func (s *Server) setActiveRepo(w http.ResponseWriter, r *http.Request) {
 type httpErr struct{ msg string }
 
 func (e *httpErr) Error() string { return e.msg }
-
-// updateTodo changes only the fields present in the body.
-func (s *Server) updateTodo(w http.ResponseWriter, r *http.Request) {
-	var body TodoChange
-	if err := readJSON(r, &body); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	id := r.PathValue("id")
-	list, err := s.store.ListTodos("")
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	for _, td := range list {
-		if td.ID != id {
-			continue
-		}
-		if body.Title != nil {
-			td.Title = *body.Title
-		}
-		if body.Notes != nil {
-			td.Notes = *body.Notes
-		}
-		if body.Repo != nil {
-			td.Repo = *body.Repo
-		}
-		if body.Done != nil {
-			td.Done = *body.Done
-		}
-		if err := s.store.SaveTodo(td); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, td)
-		return
-	}
-	writeErr(w, http.StatusNotFound, "no todo "+id)
-}
 
 func validTool(w http.ResponseWriter, tool string) bool {
 	if tool != agents.Claude && tool != agents.Grok {
