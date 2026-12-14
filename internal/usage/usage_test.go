@@ -166,3 +166,17 @@ func TestWindows(t *testing.T) {
 		t.Fatal("bad usage_mode accepted")
 	}
 }
+
+func TestClaudeCostModeIsMonthly(t *testing.T) {
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	n, c := int64(100), int64(1_000_000)
+	events := []store.Usage{{Tool: "claude", At: now.Add(-time.Hour), InputTokens: &n, CostMicros: &c}}
+	cfg := config.Default()
+	cfg.UsageMode = "cost"
+	rep := Summarize(events, cfg, now)
+	for _, tm := range rep.Tools {
+		if tm.Tool == "claude" && (len(tm.Windows) != 1 || tm.Windows[0].ID != "month") {
+			t.Fatalf("%+v", tm.Windows)
+		}
+	}
+}
