@@ -43,6 +43,7 @@ type Server struct {
 	loopDone chan struct{}
 	stopped  chan struct{}
 	usage    usagePoller
+	limits   limitStore
 
 	// apps counts clients on the events stream (the Mac app); while there are
 	// none the daemon posts desktop notifications itself.
@@ -50,6 +51,9 @@ type Server struct {
 
 	// idleQuit is set when the app asked to quit once every session is idle.
 	idleQuit atomic.Bool
+
+	// issueMu serializes GitHub issue syncs (the background loop and the API).
+	issueMu sync.Mutex
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -95,6 +99,8 @@ func Run() error {
 	go srv.notifyLoop(osascriptNotify)
 	go srv.historyLoop()
 	go srv.prLoop(prPollEvery)
+	go srv.issueLoop(issuePollEvery)
+	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
 	mux := http.NewServeMux()
 	srv.routes(mux)
 	srv.http = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
@@ -151,6 +157,7 @@ func (s *Server) loop() {
 			s.sess.Tick()
 			s.checkIdleQuit()
 			s.collectUsage(false)
+			s.collectPlanLimits()
 		}
 	}
 }
@@ -219,6 +226,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/repos/active", s.setActiveRepo},
 		{"POST /v1/todos/{id}", s.updateTodo},
 		{"POST /v1/todos/{id}/run", s.runTodo},
+		{"POST /v1/todos/sync", s.syncTodos},
 		{"POST /v1/tools/{tool}/set", s.setTool},
 		{"POST /v1/tools/{tool}/remove", s.removeTool},
 		{"POST /v1/tools/{tool}/check", s.checkToolByPath},
@@ -238,6 +246,7 @@ func (s *Server) routeTable() []route {
 		{"DELETE /v1/prompts/{id}", s.deletePrompt},
 		{"GET /v1/shell/history", s.shellHistory},
 		{"POST /v1/shell/history", s.addShellHistory},
+		{"POST /v1/limits", s.reportLimits},
 		{"GET /v1/budget", s.budget},
 		{"POST /v1/budget/check", s.budget},
 		{"GET /v1/usage", s.budget},
@@ -245,6 +254,8 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/settings", s.setSetting},
 		{"GET /v1/doctor", s.doctor},
 		{"GET /v1/analytics", s.analytics},
+		{"GET /v1/analytics/schema", s.analyticsSchema},
+		{"GET /v1/analytics/explore", s.analyticsExplore},
 		{"POST /v1/analytics/import", s.analyticsImport},
 		{"GET /v1/meetings", s.meetings},
 		{"POST /v1/meetings", s.importMeetings},
@@ -466,6 +477,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 		_, code := proc.Exited()
 		send('X', frames.ExitPayload(code))
 	}()
+	sized := false
 	for {
 		typ, payload, err := frames.Read(bufrw)
 		if err != nil {
@@ -481,6 +493,15 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 			cols, rows, err := frames.ParseResize(payload)
 			if err == nil {
 				_ = proc.Resize(cols, rows)
+				// The replayed snapshot was drawn before the client knew its
+				// size. Have the app repaint so the screen (input box included)
+				// matches, even when the PTY size did not change.
+				if !sized {
+					sized = true
+					if rd, ok := proc.(interface{ Redraw() }); ok {
+						rd.Redraw()
+					}
+				}
 			}
 		}
 	}

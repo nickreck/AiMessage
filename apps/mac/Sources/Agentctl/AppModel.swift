@@ -362,6 +362,11 @@ final class AppModel: ObservableObject {
         selectedID = list[max(0, min(list.count - 1, index))].id
     }
 
+    func selectEdge(first: Bool) {
+        let list = visible
+        selectedID = (first ? list.first : list.last)?.id
+    }
+
     func cycleOpen(_ delta: Int) {
         move(delta)
         if open != nil, let id = selectedID { openSession(id) }
@@ -539,7 +544,7 @@ final class AppModel: ObservableObject {
     /// Preflights, then creates a session (or one per tool in compare mode).
     /// Conflicts and budget warnings come back to the caller so the sheet can show them; errors also toast.
     @discardableResult
-    func create(repo: String, model: String, tool: String, name: String, prompt: String,
+    func create(repo: String, model: String, tool: String, name: String, prompt: String, base: String = "",
                 background: Bool, compare: Bool, compareModels: [String: String]? = nil,
                 effort: String = "", compareEfforts: [String: String]? = nil,
                 confirmBudget: Bool = false) async -> CreateOutcome {
@@ -557,6 +562,7 @@ final class AppModel: ObservableObject {
                 "effort": compare ? (compareEfforts?[t] ?? "") : effort,
                 "name": compare ? Compare.name(name, tool: t) : name,
                 "prompt": trimmedPrompt,
+                "base": base,
                 "new_branch": true,
                 "no_repo": repo.isEmpty,
                 "confirm_budget": confirmBudget,

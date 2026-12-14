@@ -13,6 +13,7 @@ func TestMain(m *testing.M) {
 		panic(err)
 	}
 	os.Setenv("HOME", home)
+	os.Setenv("AGENTCTL_NO_PLAN_POLL", "1") // tests must not run the real grok or cursor-agent
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)

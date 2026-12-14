@@ -180,3 +180,24 @@ func TestClaudeCostModeIsMonthly(t *testing.T) {
 		}
 	}
 }
+
+// Claude Code writes one line per content block and repeats the message's
+// usage on each; the message must be counted once.
+func TestClaudeCountsAMessageOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "t.jsonl")
+	body := `{"uuid":"a","type":"assistant","message":{"id":"msg1","model":"opus","usage":{"input_tokens":2,"output_tokens":191}}}
+{"uuid":"b","type":"assistant","message":{"id":"msg1","model":"opus","usage":{"input_tokens":2,"output_tokens":191}}}
+{"uuid":"c","type":"assistant","message":{"id":"msg1","model":"opus","usage":{"input_tokens":2,"output_tokens":191}}}
+{"uuid":"d","type":"assistant","message":{"id":"msg2","model":"opus","usage":{"input_tokens":3,"output_tokens":10}}}
+`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	evs, err := ClaudeFile("s", path, Table{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(evs) != 2 || evs[0].DedupeKey != "claude:a" {
+		t.Fatalf("want 2 events keyed on each message's first line, got %+v", evs)
+	}
+}

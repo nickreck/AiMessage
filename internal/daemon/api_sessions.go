@@ -381,7 +381,10 @@ func (s *Server) budgetWarning() string {
 func (s *Server) month() usage.MonthReport {
 	cfg, _ := s.store.LoadConfig()
 	events, _ := s.store.ListUsage("", time.Time{})
-	return usage.Summarize(events, cfg, time.Now())
+	now := time.Now()
+	rep := usage.Summarize(events, cfg, now)
+	usage.ApplyLimits(&rep, s.limits.get(), now)
+	return rep
 }
 
 func (s *Server) budget(w http.ResponseWriter, r *http.Request) {
@@ -633,13 +636,19 @@ func (s *Server) syncPRs(sess store.Session) (recap.Activity, error) {
 
 // closeIfDone closes the session when its PR was closed or merged and it has no other open PR.
 func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
-	if sess.Closed || !recap.ShouldClose(a) {
+	if !recap.ShouldClose(a) {
+		return
+	}
+	if sess.Closed {
+		// Already closed by hand: its to-do should still finish when the PR ends.
+		s.setTodosDone(sess.ID, true)
 		return
 	}
 	if err := s.sess.Close(sess.ID); err != nil {
 		slog.Warn("closing session after its PR ended", "session", sess.ID, "err", err)
 		return
 	}
+	s.setTodosDone(sess.ID, true)
 	slog.Info("closed session: its pull request was closed or merged", "session", sess.ID, "pr", a.NewlyClosed)
 }
 
@@ -664,10 +673,24 @@ func (s *Server) prLoop(every time.Duration) {
 				return
 			default:
 			}
-			if row.Closed || !(recap.HasOpenPR(s.store, row.ID) || (row.PRNumber > 0 && row.PRState == "OPEN")) {
+			if row.Closed || !s.worthPolling(row.Session) {
 				continue
 			}
 			_, _ = s.syncPRs(row.Session)
 		}
 	}
+}
+
+// worthPolling reports whether asking GitHub about the session can matter: it
+// has an open PR, or it works on its own branch and no PR is recorded yet (a PR
+// made with plain `gh pr create` is only found by looking for it).
+func (s *Server) worthPolling(sess store.Session) bool {
+	if recap.HasOpenPR(s.store, sess.ID) || (sess.PRNumber > 0 && sess.PRState == "OPEN") {
+		return true
+	}
+	if sess.Branch == "" || sess.Branch == sess.BaseBranch {
+		return false
+	}
+	prs, err := s.store.ListPRs(sess.ID)
+	return err == nil && len(prs) == 0 && sess.PRNumber == 0
 }

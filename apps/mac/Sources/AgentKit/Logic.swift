@@ -136,6 +136,8 @@ public struct BudgetWindow: Sendable {
     public let spendRatio: Double?
     public let tokenRatio: Double?
     public let resetsAt: String
+    /// Share of the provider's own limit used (0-100), as Claude itself reports it.
+    public let usedPercent: Double?
 
     public init(_ w: JSON) {
         id = w.str("id")
@@ -147,10 +149,17 @@ public struct BudgetWindow: Sendable {
         spendRatio = w.double("spend_ratio")
         tokenRatio = w.double("token_ratio")
         resetsAt = w.str("resets_at")
+        usedPercent = w.double("used_percent")
     }
 
+    /// Whole percent of the provider's limit still left; nil until it has been reported.
+    public var percentLeft: Int? { usedPercent.map { max(0, min(100, Int((100 - $0).rounded()))) } }
+
     /// Fraction of the limit used in the chosen mode; nil without a limit (or, for cost, without a price).
-    public func ratio(tokenMode: Bool) -> Double? { tokenMode ? tokenRatio : spendRatio }
+    /// In token mode a configured token budget wins; otherwise the provider's own reported percentage stands in.
+    public func ratio(tokenMode: Bool) -> Double? {
+        tokenMode ? (tokenRatio ?? usedPercent.map { $0 / 100 }) : spendRatio
+    }
 
     public func tone(tokenMode: Bool) -> Tone {
         guard let r = ratio(tokenMode: tokenMode) else { return .good }

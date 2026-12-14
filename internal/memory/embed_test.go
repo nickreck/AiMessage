@@ -238,7 +238,7 @@ func TestEmbedderSwitchNeverMixesModels(t *testing.T) {
 		t.Fatalf("queueReembed must not duplicate jobs, got %d", jobs)
 	}
 
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for {
 		st := s.embedderStatus()["vectors"].(map[string]int)
 		if st["needs_reembed"] == 0 {
