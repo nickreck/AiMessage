@@ -30,6 +30,9 @@ func Wire(exe string) error {
 	if err := mergeClaude(home, exe); err != nil {
 		return err
 	}
+	if err := wireStatusLine(home, exe); err != nil {
+		return err
+	}
 	return writeMCP(home, exe)
 }
 
@@ -138,6 +141,22 @@ func stripOurs(groups any) []any {
 // editClaude loads settings.json, lets edit change its hooks map, and writes
 // it back. Unknown keys are preserved; an unparseable file is left alone.
 func editClaude(home string, create bool, edit func(hooks map[string]any)) error {
+	return editClaudeRoot(home, create, func(root map[string]any) {
+		hooks, _ := root["hooks"].(map[string]any)
+		if hooks == nil {
+			hooks = map[string]any{}
+		}
+		edit(hooks)
+		if len(hooks) == 0 {
+			delete(root, "hooks")
+		} else {
+			root["hooks"] = hooks
+		}
+	})
+}
+
+// editClaudeRoot is editClaude over the whole settings object.
+func editClaudeRoot(home string, create bool, edit func(root map[string]any)) error {
 	path := filepath.Join(home, ".claude", "settings.json")
 	root := map[string]any{}
 	b, err := os.ReadFile(path)
@@ -151,16 +170,7 @@ func editClaude(home string, create bool, edit func(hooks map[string]any)) error
 	case err != nil && !create:
 		return nil
 	}
-	hooks, _ := root["hooks"].(map[string]any)
-	if hooks == nil {
-		hooks = map[string]any{}
-	}
-	edit(hooks)
-	if len(hooks) == 0 {
-		delete(root, "hooks")
-	} else {
-		root["hooks"] = hooks
-	}
+	edit(root)
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
@@ -211,6 +221,9 @@ func Unwire() error {
 		}
 	})
 	if err != nil {
+		return err
+	}
+	if err := unwireStatusLine(home); err != nil {
 		return err
 	}
 	return removeMCP(home)
@@ -365,3 +378,45 @@ func mcpWired(home, exe string) bool {
 func IsPreview(exe string) bool {
 	return strings.Contains(exe, "Agentctl Preview.app/")
 }
+
+// wireStatusLine points Claude's status line at `agentctl statusline`, which
+// reports the real usage limits to the app. Claude has one status line slot,
+// so one the user set up themselves is left alone.
+func wireStatusLine(home, exe string) error {
+	return editClaudeRoot(home, true, func(root map[string]any) {
+		if cur, ok := root["statusLine"].(map[string]any); ok {
+			if c, _ := cur["command"].(string); !ourStatusLine(c) {
+				return
+			}
+		} else if root["statusLine"] != nil {
+			return
+		}
+		root["statusLine"] = map[string]any{"type": "command", "command": fmt.Sprintf("%q statusline", exe)}
+	})
+}
+
+func unwireStatusLine(home string) error {
+	return editClaudeRoot(home, false, func(root map[string]any) {
+		if cur, ok := root["statusLine"].(map[string]any); ok {
+			if c, _ := cur["command"].(string); ourStatusLine(c) {
+				delete(root, "statusLine")
+			}
+		}
+	})
+}
+
+// ourStatusLine reports whether a status line command is agentctl's.
+func ourStatusLine(command string) bool {
+	command = strings.TrimSpace(command)
+	if strings.HasPrefix(command, `"`) {
+		end := strings.Index(command[1:], `"`)
+		if end < 0 {
+			return false
+		}
+		return strings.TrimSpace(command[end+2:]) == "statusline" && isAgentctlExe(command[1:end+1])
+	}
+	f := strings.Fields(command)
+	return len(f) == 2 && f[1] == "statusline" && isAgentctlExe(f[0])
+}
+
+func isAgentctlExe(exe string) bool { return strings.Contains(filepath.Base(exe), "agentctl") }

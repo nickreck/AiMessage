@@ -381,7 +381,10 @@ func (s *Server) budgetWarning() string {
 func (s *Server) month() usage.MonthReport {
 	cfg, _ := s.store.LoadConfig()
 	events, _ := s.store.ListUsage("", time.Time{})
-	return usage.Summarize(events, cfg, time.Now())
+	now := time.Now()
+	rep := usage.Summarize(events, cfg, now)
+	usage.ApplyLimits(&rep, s.limits.get(), now)
+	return rep
 }
 
 func (s *Server) budget(w http.ResponseWriter, r *http.Request) {
