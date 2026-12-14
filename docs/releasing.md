@@ -36,7 +36,7 @@ Run the bump locally with `scripts/bump-version.sh minor` if you want to choose 
 The bundle is built once, in CI.
 
 1. On a push to `master`, the `bundle` job in `ci.yml` first runs `DRY_RUN=1 scripts/release-decide.sh`: the same decision and next version as below, with no commit or push.
-2. The `bundle` job (the checks run in the parallel `test` job) builds `Agentctl.app` with that version and `AGENTCTL_REQUIRE_ONNX=1`, runs `scripts/smoke-test.sh` on it, and uploads the artifact `release-bundle` (`Agentctl-X.Y.Z.zip`, its `.sha256`, and the commit and version it was built from).
+2. The `bundle` job (the Go checks run in the parallel Linux `test` job, and the Swift tests in `swift-test`, which PRs skip when no Swift or API file changed) builds `Agentctl.app` with that version and `AGENTCTL_REQUIRE_ONNX=1`, runs `scripts/smoke-test.sh` on it, and uploads the artifact `release-bundle` (`Agentctl-X.Y.Z.zip`, its `.sha256`, and the commit and version it was built from).
 3. When CI succeeds, `.github/workflows/release.yml` decides again against the latest `master` and either skips or goes on.
 4. It downloads `release-bundle` from the triggering CI run and reuses it when the checksum, the plist version and `agentctl-cli version` equal the version being released, and nothing but the version files, the cask and docs changed since CI built it. Otherwise (master moved, a manual `workflow_dispatch` run, an expired artifact) it builds and smoke tests the bundle itself, so a release is correct either way.
 5. Validates the cask by installing it with Homebrew from a temporary tap, pointed at the local zip.
