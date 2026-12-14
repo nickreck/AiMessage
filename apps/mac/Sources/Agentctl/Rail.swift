@@ -24,6 +24,7 @@ struct Rail: View {
                     )
             }
         }
+        .contentMargins(.top, 8, for: .scrollContent)  // keeps the first row's highlight clear of the search field
         .scrollContentBackground(theme.isSystem ? .automatic : .hidden)
         .background(theme.isSystem ? Color.clear : theme.surface)
         .overlay(alignment: .top) { Rectangle().fill(theme.border).frame(height: 1) }
