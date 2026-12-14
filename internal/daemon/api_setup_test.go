@@ -63,6 +63,15 @@ func TestSetupWizardAPI(t *testing.T) {
 	if cfg.Model != "sonnet" {
 		t.Fatalf("finish model: %q", cfg.Model)
 	}
+	h.want(200, "POST", "/v1/setup/finish", SetupFinish{Tools: []string{"claude"}, UsageMode: "tokens"}, &cfg)
+	if cfg.UsageMode != "tokens" {
+		t.Fatalf("finish usage mode: %q", cfg.UsageMode)
+	}
+	h.want(200, "POST", "/v1/setup/finish", SetupFinish{Tools: []string{"claude"}}, &cfg)
+	if cfg.UsageMode != "tokens" {
+		t.Fatalf("empty usage mode should leave it alone: %q", cfg.UsageMode)
+	}
+	h.want(400, "POST", "/v1/setup/finish", SetupFinish{Tools: []string{"claude"}, UsageMode: "bogus"}, nil)
 	h.want(200, "GET", "/v1/setup", nil, &st)
 	if !st.Complete || !st.MemoryWired {
 		t.Fatalf("status after finish: %+v", st)

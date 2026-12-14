@@ -50,6 +50,8 @@ type SetupFinish struct {
 	Memory   bool     `json:"memory"`
 	// Model is the default model for new sessions; empty leaves it alone.
 	Model string `json:"model,omitempty"`
+	// UsageMode is how spend is tracked, "cost" (dollars) or "tokens"; empty leaves it alone.
+	UsageMode string `json:"usage_mode,omitempty"`
 }
 
 // installCommand is a variable so tests never run a real installer.
@@ -238,6 +240,9 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	if model := strings.TrimSpace(req.Model); model != "" {
 		cfg.Model = model
+	}
+	if mode := strings.TrimSpace(req.UsageMode); mode != "" {
+		cfg.UsageMode = mode
 	}
 	cfg.MemoryEnabled = req.Memory
 	cfg.SetupComplete = true

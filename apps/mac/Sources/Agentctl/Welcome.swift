@@ -6,7 +6,7 @@ import SwiftUI
 /// the folder that holds your repositories, and memory. Installs and sign-ins run in the daemon as
 /// background jobs this view polls; Finish saves the choices and wires memory.
 struct OnboardingSheet: View {
-    enum Step: Int, CaseIterable { case agents, folder, model, memory, done }
+    enum Step: Int, CaseIterable { case agents, folder, model, spend, memory, done }
 
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -19,6 +19,7 @@ struct OnboardingSheet: View {
     @State private var reposDir = ""
     @State private var models: [JSON] = []
     @State private var defaultModel = ""
+    @State private var usageMode = "cost"
     @State private var memory = true
     @State private var error = ""
     @State private var saving = false
@@ -66,6 +67,7 @@ struct OnboardingSheet: View {
         case .agents: return "Agents"
         case .folder: return "Repositories"
         case .model: return "Model"
+        case .spend: return "Spend"
         case .memory: return "Memory"
         case .done: return "Done"
         }
@@ -97,6 +99,7 @@ struct OnboardingSheet: View {
         case .agents: agentsPane
         case .folder: folderPane
         case .model: modelPane
+        case .spend: spendPane
         case .memory: memoryPane
         case .done: donePane
         }
@@ -224,6 +227,23 @@ struct OnboardingSheet: View {
         }
     }
 
+    private var spendPane: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("How do you want to track AI spend?").font(.title3.bold())
+            Text("Choose what the usage meter in the toolbar counts. Dollars are estimated from provider usage and prices; usage without a price stays unavailable rather than counting as $0.00. You can change this any time in Settings under Budgets.")
+                .font(.callout).foregroundStyle(.secondary)
+            Picker("Track spend as", selection: $usageMode) {
+                Text("Money (dollars)").tag("cost")
+                Text("Tokens").tag("tokens")
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            Text(usageMode == "cost"
+                 ? "Spend is shown in dollars against your monthly dollar budget."
+                 : "Usage is shown in tokens against your token allotment, which suits subscription plans with token limits.")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+    }
+
     private var memoryPane: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Remember across sessions?").font(.title3.bold())
@@ -242,6 +262,7 @@ struct OnboardingSheet: View {
             summary("Agents", enabled.isEmpty ? "none selected" : enabled.sorted().map { $0.capitalized }.joined(separator: ", "))
             summary("Repositories", reposDir.isEmpty ? "not set" : reposDir)
             summary("Model", defaultModel.isEmpty ? "agent's own default" : defaultModel)
+            summary("Spend", usageMode == "tokens" ? "tokens" : "money (dollars)")
             summary("Memory", memory ? "on" : "off")
             Text("Finish saves these choices. You can change any of them later in Settings.")
                 .font(.callout).foregroundStyle(.secondary)
@@ -268,6 +289,7 @@ struct OnboardingSheet: View {
                 enabled = Set(tools.filter { $0.str("name") != "cursor" && ($0.bool("found") || $0.bool("enabled")) }.map { $0.str("name") })
                 if enabled.isEmpty { enabled = Set(names) }
                 defaultModel = model.settings.str("model")
+                usageMode = model.settings.str("usage_mode") == "tokens" ? "tokens" : "cost"
                 reposDir = status.str("repos_dir")
                 memory = status["memory_enabled"] == nil ? true : status.bool("memory_enabled")
             }
@@ -304,6 +326,7 @@ struct OnboardingSheet: View {
         do {
             _ = try await model.postJSON("/v1/setup/finish", [
                 "tools": enabled.sorted(), "repos_dir": reposDir, "memory": memory, "model": defaultModel,
+                "usage_mode": usageMode,
             ])
             markSeen()
             await model.reload()
