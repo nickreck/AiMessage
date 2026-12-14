@@ -76,7 +76,7 @@ jobs:
   release:
     needs: decide
     if: needs.decide.outputs.action == 'release'
-    runs-on: macos-26
+    runs-on: macos-latest
     env:
       # The commit the release is built from (latest master); the release commit goes on top of it.
       HEAD_SHA: ${{ needs.decide.outputs.head_sha }}
