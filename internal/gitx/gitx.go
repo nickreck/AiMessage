@@ -77,6 +77,8 @@ type LogEntry struct {
 	Subject string
 	Author  string
 	At      time.Time
+	// Size of the change, from --numstat. Binary files count as a file only.
+	Additions, Deletions, Files int
 }
 
 // Log lists the commits on HEAD that are not on base, oldest first. It tries
@@ -86,18 +88,33 @@ func Log(dir, base string) []LogEntry {
 		return nil
 	}
 	for _, ref := range []string{base, "origin/" + base} {
-		out, err := Run(dir, "log", "--reverse", "--format=%H%x1f%an%x1f%ct%x1f%s", ref+"..HEAD")
+		out, err := Run(dir, "log", "--reverse", "--numstat", "--format=%x1e%H%x1f%an%x1f%ct%x1f%s", ref+"..HEAD")
 		if err != nil {
 			continue
 		}
 		var commits []LogEntry
-		for _, line := range strings.Split(out, "\n") {
-			f := strings.SplitN(line, "\x1f", 4)
+		for _, rec := range strings.Split(out, "\x1e") {
+			head, stats, _ := strings.Cut(rec, "\n")
+			f := strings.SplitN(head, "\x1f", 4)
 			if len(f) != 4 {
 				continue
 			}
 			ts, _ := strconv.ParseInt(f[2], 10, 64)
-			commits = append(commits, LogEntry{SHA: f[0], Author: f[1], At: time.Unix(ts, 0), Subject: f[3]})
+			e := LogEntry{SHA: f[0], Author: f[1], At: time.Unix(ts, 0), Subject: f[3]}
+			for _, line := range strings.Split(stats, "\n") {
+				c := strings.SplitN(line, "\t", 3)
+				if len(c) != 3 {
+					continue
+				}
+				e.Files++
+				if n, err := strconv.Atoi(c[0]); err == nil {
+					e.Additions += n
+				}
+				if n, err := strconv.Atoi(c[1]); err == nil {
+					e.Deletions += n
+				}
+			}
+			commits = append(commits, e)
 		}
 		return commits
 	}
