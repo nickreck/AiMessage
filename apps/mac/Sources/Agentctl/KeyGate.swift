@@ -9,6 +9,8 @@ import SwiftUI
 enum KeyGate {
     private static var token: Any?
     private static var pending = ""
+    /// True while Settings records a new binding: every key is the recorder's.
+    static var suspended = false
     /// Windows where a list owns j and k, so scrolling must not.
     private static var listWindows: [ObjectIdentifier: Int] = [:]
 
@@ -27,7 +29,7 @@ enum KeyGate {
     }
 
     static func route(_ event: NSEvent) -> Bool {
-        guard let window = event.window, window.isKeyWindow, let key = ListKeys.name(event) else { return false }
+        guard !suspended, let window = event.window, window.isKeyWindow, let key = ListKeys.name(event) else { return false }
         let model = AppModel.shared
         let map = model.keymap
 
