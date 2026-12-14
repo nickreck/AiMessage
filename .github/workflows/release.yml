@@ -265,6 +265,7 @@ jobs:
         run: |
           [ -n "$SHA" ]
           brew tap-new --no-git local/ci
+          brew trust local/ci
           dir="$(brew --repository local/ci)/Casks"
           mkdir -p "$dir"
           cp Casks/agentctl.rb "$dir/agentctl.rb"
