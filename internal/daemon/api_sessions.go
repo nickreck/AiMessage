@@ -259,9 +259,18 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if pr, err := github.View(sessions.Workdir(row.Session), n); err == nil {
-		_ = s.sess.SetPR(row.ID, pr)
-		_ = recap.RecordPR(s.store, row.ID, pr)
+	pr, err := github.View(sessions.Workdir(row.Session), n)
+	if err != nil {
+		pr = github.PR{Number: n}
+	}
+	pr.State = "MERGED" // gh pr merge succeeded, whatever a lagging view says
+	_ = s.sess.SetPR(row.ID, pr)
+	_ = recap.RecordPR(s.store, row.ID, pr)
+	// The merge was seen here, so a later refresh finds the PR already merged
+	// and would not notice the change: close the session now.
+	if a, err := recap.Load(s.store, row.ID); err == nil {
+		a.NewlyClosed = []int{n}
+		s.closeIfDone(row.Session, a)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -612,20 +621,26 @@ func (s *Server) sessionSummary(w http.ResponseWriter, r *http.Request) {
 }
 
 // syncPRs refreshes a session's recorded commits and PRs, and closes the
-// session when its PR was closed without merging.
+// session when its PR was closed or merged.
 func (s *Server) syncPRs(sess store.Session) (recap.Activity, error) {
 	a, err := recap.Refresh(s.store, sess, sessions.Workdir(sess))
 	if err != nil {
 		return a, err
 	}
-	if recap.ShouldClose(a) && !sess.Closed {
-		if err := s.sess.Close(sess.ID); err != nil {
-			slog.Warn("closing session after its PR was closed", "session", sess.ID, "err", err)
-		} else {
-			slog.Info("closed session: its pull request was closed", "session", sess.ID, "pr", a.NewlyClosed)
-		}
-	}
+	s.closeIfDone(sess, a)
 	return a, nil
+}
+
+// closeIfDone closes the session when its PR was closed or merged and it has no other open PR.
+func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
+	if sess.Closed || !recap.ShouldClose(a) {
+		return
+	}
+	if err := s.sess.Close(sess.ID); err != nil {
+		slog.Warn("closing session after its PR ended", "session", sess.ID, "err", err)
+		return
+	}
+	slog.Info("closed session: its pull request was closed or merged", "session", sess.ID, "pr", a.NewlyClosed)
 }
 
 // prLoop polls GitHub for sessions that have an open PR, so a PR closed on

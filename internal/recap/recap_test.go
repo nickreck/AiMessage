@@ -255,7 +255,7 @@ func TestClosingAnOpenPRMarksSessionFinished(t *testing.T) {
 	}
 }
 
-func TestPRFirstSeenClosedOrMergedDoesNotClose(t *testing.T) {
+func TestPRFirstSeenClosedDoesNotCloseButMergeAfterOpenDoes(t *testing.T) {
 	set := stubPR(t, "CLOSED")
 	dir := repo(t)
 	st := openStore(t)
@@ -266,8 +266,8 @@ func TestPRFirstSeenClosedOrMergedDoesNotClose(t *testing.T) {
 	set("OPEN")
 	_, _ = Refresh(st2, session(), dir)
 	set("MERGED")
-	if a, _ := Refresh(st2, session(), dir); ShouldClose(a) {
-		t.Fatal("a merged PR is not a closed one")
+	if a, _ := Refresh(st2, session(), dir); !ShouldClose(a) {
+		t.Fatal("an open PR that merged must close the session")
 	}
 }
 

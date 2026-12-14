@@ -28,7 +28,7 @@ type Activity struct {
 	Commits []store.SessionCommit `json:"commits"`
 	// Line is the free one-line roll-up, always present.
 	Line string `json:"line"`
-	// NewlyClosed lists PRs this refresh saw go from open to closed without merging.
+	// NewlyClosed lists PRs this refresh saw go from open to closed or merged.
 	NewlyClosed []int `json:"-"`
 	// Error is why the last refresh could not reach GitHub or git; recorded data is still returned.
 	Error string `json:"error,omitempty"`
@@ -105,7 +105,7 @@ func Refresh(st *store.Store, sess store.Session, dir string) (Activity, error) 
 		// is history, not a reason to close the session.
 		p, ok := have[n]
 		wasOpen := (ok && p.State == "OPEN") || (!ok && n == sess.PRNumber && sess.PRState == "OPEN")
-		if wasOpen && d.State == "CLOSED" {
+		if wasOpen && (d.State == "CLOSED" || d.State == "MERGED") {
 			newlyClosed = append(newlyClosed, n)
 		}
 	}
@@ -120,8 +120,8 @@ func Refresh(st *store.Store, sess store.Session, dir string) (Activity, error) 
 	return a, nil
 }
 
-// ShouldClose reports whether the session is finished because a PR was closed
-// unmerged: one just closed and none of its PRs is still open.
+// ShouldClose reports whether the session is finished because its PR was
+// closed or merged: one just ended and none of its PRs is still open.
 func ShouldClose(a Activity) bool {
 	if len(a.NewlyClosed) == 0 {
 		return false
