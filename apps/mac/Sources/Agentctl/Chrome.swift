@@ -308,6 +308,7 @@ enum SidebarAccessory {
 
 struct HintBar: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject private var vim = VimText.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -330,8 +331,8 @@ struct HintBar: View {
                     hint("palette", "go to…")
                 } else {
                     HStack(spacing: 4) {
-                        KeyChip(text: "j")
-                        KeyChip(text: "k")
+                        KeyChip(text: model.firstKey("down"))
+                        KeyChip(text: model.firstKey("up"))
                         Text("move")
                     }
                     hint("open", "open")
@@ -341,8 +342,12 @@ struct HintBar: View {
                     hint("search", "search")
                     hint("palette", "everything")
                 }
+                hint("hints", "click anything")
                 hint("help", "help")
                 Spacer()
+                if !vim.label.isEmpty {
+                    Text(vim.label).font(.caption.monospaced().weight(.bold)).foregroundStyle(model.theme.accent)
+                }
                 if model.status != "Ready" {
                     Text(model.status).foregroundStyle(.secondary)
                 }

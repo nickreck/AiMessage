@@ -77,9 +77,17 @@ Built-in schemes: `system`, `day`, `night`, `auburn`, `falcons` (shown as "Atlan
 
 In Settings, Appearance you pick a scheme from swatch cards, then edit it with color pickers or hex fields (`#RGB` or `#RRGGBB`), save it under a new name, and delete your own schemes. Live badges show the contrast of text on the background and of the button label on the accent color, graded against WCAG: 4.5 to 1 is AA and 7 to 1 is AAA. The built-in schemes keep text at 7 to 1 or better. The label on accent-filled controls (the selected session row, prominent buttons) is white when it reaches 4.5 to 1 on the accent; otherwise it is the scheme background if that reaches 4.5 to 1, otherwise white or black, whichever contrasts more. This changes `night`, whose selected-row text is now `#16181D` instead of white. The Generate button asks Claude to propose a palette from a description such as "warm dusk"; it fills the editor and you save it yourself. These actions map to `POST /v1/schemes`, `DELETE /v1/schemes/{name}`, `POST /v1/schemes/check` and `POST /v1/schemes/describe`.
 
+## Keyboard only
+
+Everything in the Mac app can be reached without the mouse.
+
+- **Hints.** Press `;` (the `hints` action) in any window or sheet outside a terminal. Every button, menu, tab, toggle, link, text box and list row gets a yellow label; type it to click that control, Esc to cancel.
+- **Moving.** `j`/`k`, `gg`/`G` and `ctrl+d`/`ctrl+u` move through the session list and every pick list, and scroll sheets and Settings. `:` opens the command palette.
+- **Text boxes.** Every text box has Vim. It opens in insert mode so typing works at once; Esc (the `text_normal` action) goes to normal mode, which supports counts, `h j k l w W b B e E 0 ^ $ gg G f F t T ; , % { }`, the operators `d c y` with motions and text objects (`iw aw i" a" i( a( i[ i{`), `x X D C s S r J ~ p P u ctrl+r .`, and `v`/`V` selection. Esc in normal mode is left to the app, so it still closes a sheet. The mode shows in the hint bar. In Settings, Keys you can turn this off or remap normal-mode keys (for example `H=^, L=$`).
+
 ## Keymap
 
-The keymap maps an action to a list of bindings. A binding is a single key (`n`, `?`, `enter`, `\`), or modifiers joined with `+` and one key (`cmd+n`, `shift+cmd+g`, `ctrl+\`). Modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). Single keys work in the session list; bindings with a modifier work everywhere in the app. Edit them in Settings, Keys, or with `agentctl config set keymap.ACTION '["key","key"]'`. Any action you have not changed keeps its default.
+The keymap maps an action to a list of bindings. A binding is a single key (`n`, `?`, `enter`, `\`), or modifiers joined with `+` and one key (`cmd+n`, `shift+cmd+g`, `ctrl+\`). Modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). Single keys work in the session list; bindings with a modifier work everywhere in the app. A binding of two plain keys (`gg`) is a sequence: press them one after the other. Edit them in Settings, Keys (click a binding to record a new one), or with `agentctl config set keymap.ACTION '["key","key"]'`. Any action you have not changed keeps its default.
 
 | Action | Default keys |
 | --- | --- |
@@ -109,7 +117,13 @@ The keymap maps an action to a list of bindings. A binding is a single key (`n`,
 | `back` | `ctrl+\` |
 | `next` | `cmd+]` |
 | `prev` | `cmd+[` |
-| `search` | `/` |
+| `search` | `/`, `i` |
+| `down`, `up` | `j`, `down` and `k`, `up` |
+| `top`, `bottom` | `gg`, `home` and `G`, `end` |
+| `half_down`, `half_up` | `ctrl+d`, `pgdown` and `ctrl+u`, `pgup` |
+| `hints` | `;` |
+| `command` | `:` |
+| `text_normal` | `esc`, `ctrl+[` |
 
 The command line reads one binding: `agentctl attach` detaches with the first `ctrl+KEY` binding of `back` (Ctrl-\ by default). The rest of the keymap is for the Mac app.
 
