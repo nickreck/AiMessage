@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"github.com/nickreck/agentctl/internal/agents"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -51,6 +52,16 @@ type harness struct {
 
 // newHarness starts the API on httptest with a temp AGENTCTL_HOME and fake
 // claude and grok binaries on PATH, and records their paths in the config.
+// isolateAgents drops the process-wide cache of found agent binaries and their
+// model lists. A test that sets its own PATH calls it right after, or it would
+// see a binary an earlier test found on a wider PATH (the cache lives for a
+// minute), which made results depend on test order.
+func isolateAgents(t *testing.T) {
+	t.Helper()
+	agents.ForgetCached()
+	t.Cleanup(agents.ForgetCached)
+}
+
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	home := t.TempDir()
@@ -68,6 +79,7 @@ func newHarness(t *testing.T) *harness {
 		}
 	}
 	t.Setenv("PATH", bin+":/usr/bin:/bin")
+	isolateAgents(t)
 	if err := paths.Ensure(); err != nil {
 		t.Fatal(err)
 	}
@@ -169,7 +181,7 @@ func gitRepo(t *testing.T) string {
 
 func waitFor(t *testing.T, what string, ok func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) {
 		if ok() {
 			return
@@ -832,7 +844,13 @@ drain:
 		t.Fatal("no toast event")
 	}
 	// The relaunch ran the fallback model with the same conversation.
-	b, _ := os.ReadFile(filepath.Join(h.home, "argv.log"))
+	// The row reports the new model before the relaunched agent has logged its
+	// argv, so wait for the second launch instead of reading the log once.
+	var b []byte
+	waitFor(t, "both launches logged", func() bool {
+		b, _ = os.ReadFile(filepath.Join(h.home, "argv.log"))
+		return strings.Count(string(b), "\n") >= 2
+	})
 	if n := strings.Count(string(b), "\n"); n != 2 || !strings.Contains(string(b), "haiku") {
 		t.Fatalf("launches: %s", b)
 	}
@@ -876,7 +894,7 @@ func TestQuitPublishesEventToSSE(t *testing.T) {
 		select {
 		case l, ok := <-lines:
 			return l, ok
-		case <-time.After(5 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Fatal("timed out waiting for SSE data")
 			return "", false
 		}
@@ -898,7 +916,7 @@ func TestQuitPublishesEventToSSE(t *testing.T) {
 	}
 	select {
 	case <-h.srv.stopped:
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("daemon did not finish shutting down")
 	}
 }

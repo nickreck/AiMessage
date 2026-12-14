@@ -5,9 +5,21 @@
 - Commit every change you make as soon as it is done and verified (build and tests pass), one commit per logical change, with a message that says what changed and why.
 - Push every commit to the branch's draft pull request right after committing. If the branch has no PR, open one as a draft (`gh pr create --draft`) with a title and description that say what the work is. Never work on `master` directly: if the current branch is `master`, or its PR is already merged or closed, create a new branch first and open the draft from that.
 - Every PR must carry exactly one release label, set when you open it (`gh pr create --label patch`, or `gh pr edit N --add-label patch`): `major` (breaking), `minor` (new feature), `patch` (fix or small change) or `no-release` (CI, docs, nothing to ship). The `Release label` check fails without one, and the label decides the version bump on merge. If you open a PR without it, add it immediately. When unsure, `patch` for fixes and `minor` for features; the user may change it.
+- Give every PR a meaningful body: what changed and why, how it was checked, and what was not checked. Never leave a placeholder. Update the body (`gh pr edit --body-file`) whenever you push more work, so it always describes the whole PR.
 - Keep the PR a draft while work continues. Mark it ready for review (`gh pr ready`) only when the user asks, which they do after trying the PR's preview build (see docs/releasing.md, "PR previews"). Never mark it ready on your own, and never merge it.
 - Don't commit secrets or local settings (.env, .claude/settings.local.json).
 - Subagents follow this too: when an agent finishes a change, it commits and pushes it.
+
+## Tests
+
+Every test must be isolated: no shared state, no dependence on order, no race conditions, and nothing left behind.
+
+- A test builds everything it needs and removes it afterwards. Use `t.TempDir()` for files, `t.Setenv()` for environment (including `HOME`, `PATH` and `AGENTCTL_HOME`), and `t.Cleanup()` for anything else it starts: stop daemons, servers and child processes, close databases and subscriptions.
+- Never touch the real `~/.agentctl`, `~/.claude`, `~/.grok` or the network, and don't share a file, port or socket between tests.
+- Process-wide state is shared state. A package-level cache or variable a test can fill must be reset at the start of every test that depends on it, and again in cleanup. After changing `PATH` or the binary paths, call `agents.ForgetCached()`, as the daemon tests do through `isolateAgents`. Don't add new package-level mutable state without a reset function tests can call.
+- Don't assume timing. Never read a log or state once right after an async change, and never use a fixed `time.Sleep` to wait for something to happen: poll for the condition with a generous deadline (15s or more, since it costs nothing when the test passes). A short window is fine only for asserting that something does not happen.
+- Don't use `t.Parallel()` in a test that sets environment variables or touches a process-wide resource.
+- Before committing a change that adds or touches tests, run `go test -race -shuffle=on -count=2 ./...` from the repo root. A test that fails under `-race` or `-shuffle` is a bug in the test or the code and gets fixed, not retried or skipped.
 
 ## Building
 

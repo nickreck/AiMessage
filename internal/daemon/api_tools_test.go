@@ -37,12 +37,13 @@ func TestToolsListAndInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+":/bin:/usr/bin")
+	isolateAgents(t)
 	t.Setenv("AGENTCTL_EMBEDDER", "hash")
 	t.Setenv("AGENTCTL_CLAUDE_BIN", "")
 	t.Setenv("AGENTCTL_GROK_BIN", "")
 	errc := make(chan error, 1)
 	go func() { errc <- Run() }()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) && !client.Healthy() {
 		time.Sleep(50 * time.Millisecond)
 	}
