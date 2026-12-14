@@ -1,0 +1,103 @@
+package store
+
+import (
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+// released1_5 is how many migrations 1.5.x shipped. Entries after it are the
+// GitHub issue sync ones that 1.6.0 inserted out of order.
+const released1_5 = 10
+
+var (
+	addIssueNumber = `ALTER TABLE todos ADD COLUMN issue_number INTEGER NOT NULL DEFAULT 0`
+	addIssueURL    = `ALTER TABLE todos ADD COLUMN issue_url TEXT NOT NULL DEFAULT ''`
+	addIssueState  = `ALTER TABLE todos ADD COLUMN issue_state TEXT NOT NULL DEFAULT ''`
+	createDismiss  = `CREATE TABLE dismissed_issues (repo TEXT NOT NULL, number INTEGER NOT NULL, PRIMARY KEY (repo, number))`
+)
+
+// seedDB builds a database the way an older release left it: stmts applied
+// in order and recorded as versions 1..len(stmts).
+func seedDB(t *testing.T, stmts []string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "old.db")
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY)`); err != nil {
+		t.Fatal(err)
+	}
+	for i, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil {
+			t.Fatalf("seed %d: %v", i+1, err)
+		}
+		if _, err := db.Exec(`INSERT INTO schema_migrations(version) VALUES (?)`, i+1); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO todos(id, repo, title, created_at) VALUES ('old', 'o/r', 'kept', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestUpgradeFromEarlierReleases(t *testing.T) {
+	v15 := migrations[:released1_5]
+	cases := map[string][]string{
+		"1.5.x": v15,
+		// 1.6.0 applied its versions 11 and 12 (issue_url, issue_state) to a
+		// 1.5.x database, then failed re-creating session_prs as version 13.
+		"1.6.0 half-migrated": append(append([]string{}, v15...), addIssueURL, addIssueState),
+		// A fresh 1.6.0 install has every table, in 1.6.0's numbering.
+		"1.6.0 fresh": append(append([]string{}, v15[:9]...), addIssueNumber, addIssueURL, addIssueState, v15[9], createDismiss),
+	}
+	for name, stmts := range cases {
+		t.Run(name, func(t *testing.T) {
+			path := seedDB(t, stmts)
+			for range 2 { // opening again must be a no-op
+				s, err := Open(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				td := Todo{ID: "i7", Repo: "o/r", Title: "issue", IssueNumber: 7, IssueURL: "u", IssueState: "OPEN", CreatedAt: time.Unix(2, 0)}
+				if err := s.SaveTodo(td); err != nil {
+					t.Fatal(err)
+				}
+				got, err := s.ListTodos("o/r")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(got) != 2 {
+					t.Fatalf("todos = %+v, want the old one and the issue one", got)
+				}
+				if err := s.DeleteTodo("i7"); err != nil {
+					t.Fatal(err)
+				}
+				dis, err := s.DismissedIssues("o/r")
+				if err != nil || !dis[7] {
+					t.Fatalf("dismissed = %v, %v", dis, err)
+				}
+				_ = s.Close()
+			}
+		})
+	}
+}
+
+// TestMigrationsAppendOnly fails when a released migration is edited, removed
+// or moved. Versions are positions, so only appending is safe. When you add a
+// migration, extend released and paste the new hash.
+func TestMigrationsAppendOnly(t *testing.T) {
+	const released = 14
+	const want = "ae3f51cd323853c739f89620ca0ef995311f83ee5a3124a36f61280023d38576"
+	h := sha256.Sum256([]byte(strings.Join(migrations[:released], "\x00")))
+	if got := hex.EncodeToString(h[:]); got != want {
+		t.Fatalf("released migrations changed (hash %s). Append new ones instead of editing or inserting.", got)
+	}
+}

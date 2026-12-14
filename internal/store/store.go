@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/nickreck/agentctl/internal/config"
@@ -81,14 +82,62 @@ func (s *Store) migrate() error {
 		if n <= v {
 			continue
 		}
-		if _, err := s.DB.Exec(stmt); err != nil {
+		if _, err := s.DB.Exec(stmt); err != nil && !isDuplicateColumn(err) {
 			return fmt.Errorf("migration %d: %w", n, err)
 		}
 		if _, err := s.DB.Exec(`INSERT INTO schema_migrations(version) VALUES (?)`, n); err != nil {
 			return err
 		}
 	}
-	return nil
+	return s.repairIssueSync()
+}
+
+// isDuplicateColumn reports whether err is SQLite refusing an ADD COLUMN for a
+// column the table already has. A column that is already there is what the
+// migration wanted, so it counts as applied.
+func isDuplicateColumn(err error) bool {
+	return strings.Contains(err.Error(), "duplicate column name")
+}
+
+// repairIssueSync makes sure the GitHub issue columns and dismissed_issues
+// table exist. 1.6.0 numbered its migrations wrongly, so a database it
+// upgraded from 1.5.x can be recorded as past them while missing some.
+func (s *Store) repairIssueSync() error {
+	have := map[string]bool{}
+	rows, err := s.DB.Query(`SELECT name FROM pragma_table_info('todos')`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			rows.Close()
+			return err
+		}
+		have[name] = true
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, c := range []struct{ name, def string }{
+		{"issue_number", "INTEGER NOT NULL DEFAULT 0"},
+		{"issue_url", "TEXT NOT NULL DEFAULT ''"},
+		{"issue_state", "TEXT NOT NULL DEFAULT ''"},
+	} {
+		if have[c.name] {
+			continue
+		}
+		if _, err := s.DB.Exec(`ALTER TABLE todos ADD COLUMN ` + c.name + ` ` + c.def); err != nil {
+			return fmt.Errorf("repair todos.%s: %w", c.name, err)
+		}
+	}
+	_, err = s.DB.Exec(`CREATE TABLE IF NOT EXISTS dismissed_issues (
+	   repo TEXT NOT NULL,
+	   number INTEGER NOT NULL,
+	   PRIMARY KEY (repo, number)
+	 )`)
+	return err
 }
 
 // LoadConfig returns the saved config, or the default when none is stored.
