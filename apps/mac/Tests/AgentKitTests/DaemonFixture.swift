@@ -51,7 +51,7 @@ final class DaemonFixture: @unchecked Sendable {
         let template = "/tmp/ac-XXXXXX"
         _ = template.withCString { strcpy(&tmp, $0) }
         guard mkdtemp(&tmp) != nil else { throw FixtureError.failed("mkdtemp failed") }
-        let dir = String(cString: tmp)
+        let dir = String(decoding: tmp.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
         home = dir + "/h"
         work = dir + "/w"
         try fm.createDirectory(atPath: home, withIntermediateDirectories: true)
