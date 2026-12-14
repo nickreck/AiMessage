@@ -199,11 +199,12 @@ var claudeWindows = []struct {
 	{"week", "Weekly", 7 * 24 * time.Hour},
 }
 
-// windows builds a tool's limit windows. Claude counts its limits over a
-// rolling 5 hours and a rolling week; everything else resets monthly, so its
-// month totals are its one window.
+// windows builds a tool's limit windows. Claude's token limits count over a
+// rolling 5 hours and a rolling week, so those show in tokens mode. Money is
+// billed monthly for every tool, so in cost mode (and for other tools) the
+// month totals are the one window.
 func windows(tool string, month ToolMonth, events []store.Usage, cfg config.Config, now, monthEnd time.Time) []Window {
-	if tool != "claude" {
+	if tool != "claude" || cfg.UsageMode != "tokens" {
 		return []Window{{
 			ID: "month", Label: "Monthly",
 			SpendMicros: month.SpendMicros, Spend: month.Spend, TotalTokens: month.TotalTokens,
