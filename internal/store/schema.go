@@ -1,6 +1,8 @@
 package store
 
-// migrations are applied in order. Each entry is one version.
+// migrations are applied in order. Each entry is one version, numbered by its
+// position, so only ever append: inserting or reordering entries renumbers
+// every later one and breaks existing databases (see TestMigrationsAppendOnly).
 var migrations = []string{
 	`CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 	 CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -90,9 +92,6 @@ var migrations = []string{
 	`ALTER TABLE todos ADD COLUMN session_id TEXT NOT NULL DEFAULT ''`,
 	`ALTER TABLE todos ADD COLUMN done_at INTEGER NOT NULL DEFAULT 0`,
 	`ALTER TABLE todos ADD COLUMN tags TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE todos ADD COLUMN issue_number INTEGER NOT NULL DEFAULT 0`,
-	`ALTER TABLE todos ADD COLUMN issue_url TEXT NOT NULL DEFAULT ''`,
-	`ALTER TABLE todos ADD COLUMN issue_state TEXT NOT NULL DEFAULT ''`,
 	`CREATE TABLE session_prs (
 	   session_id TEXT NOT NULL,
 	   number INTEGER NOT NULL,
@@ -128,7 +127,14 @@ var migrations = []string{
 	   at INTEGER NOT NULL DEFAULT 0,
 	   PRIMARY KEY (session_id, sha)
 	 );`,
-	`CREATE TABLE dismissed_issues (
+	// 1.6.0 inserted the next three above session_prs instead of appending
+	// them, which shifted every later version and broke upgrades from 1.5.x.
+	// They live here now; repairIssueSync in store.go fixes databases that
+	// 1.6.0 left half-migrated.
+	`ALTER TABLE todos ADD COLUMN issue_number INTEGER NOT NULL DEFAULT 0`,
+	`ALTER TABLE todos ADD COLUMN issue_url TEXT NOT NULL DEFAULT ''`,
+	`ALTER TABLE todos ADD COLUMN issue_state TEXT NOT NULL DEFAULT ''`,
+	`CREATE TABLE IF NOT EXISTS dismissed_issues (
 	   repo TEXT NOT NULL,
 	   number INTEGER NOT NULL,
 	   PRIMARY KEY (repo, number)
