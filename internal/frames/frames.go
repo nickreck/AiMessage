@@ -1,7 +1,7 @@
 // Package frames is the terminal attach byte protocol.
 //
 // A frame is a type byte, a big-endian uint32 length, and that many payload
-// bytes. Daemon to client: 'S' snapshot, 'O' output, 'X' exit (int32 code).
+// bytes. Daemon to client: 'Z' size the snapshot was drawn at (as 'R'), 'S' snapshot, 'O' output, 'X' exit (int32 code).
 // Client to daemon: 'I' input, 'R' resize (two big-endian uint16: cols, rows).
 package frames
 

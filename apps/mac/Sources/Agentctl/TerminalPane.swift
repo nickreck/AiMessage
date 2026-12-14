@@ -52,8 +52,14 @@ final class TerminalController: ObservableObject, TerminalViewDelegate {
         session?.close()
         session = s
         let feeder = view.feedSender
+        nonisolated(unsafe) let termView = view
         s.start(onFrame: { frame in
             switch frame {
+            case .other(let type, let data) where type == UInt8(ascii: "Z") && data.count == 4:
+                // The size the snapshot was drawn at: replay it at that size.
+                let cols = Int(data[data.startIndex]) << 8 | Int(data[data.startIndex + 1])
+                let rows = Int(data[data.startIndex + 2]) << 8 | Int(data[data.startIndex + 3])
+                DispatchQueue.main.sync { termView.resize(cols: cols, rows: rows) }
             case .snapshot(let data):
                 feeder.feed(text: "\u{1b}c")
                 feeder.feed(byteArray: ArraySlice(data))
@@ -82,6 +88,8 @@ final class TerminalController: ObservableObject, TerminalViewDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.reportSize(to: s, tries: tries + 1) }
                 return
             }
+            // The replay ran at the PTY's size; now fit the emulator to the view.
+            if size.cols > 0, size.rows > 0 { self.view.resize(cols: size.cols, rows: size.rows) }
             s.resize(cols: size.cols, rows: size.rows)
         }
     }
