@@ -2,8 +2,23 @@ package store
 
 import (
 	"encoding/json"
+	"strings"
 	"time"
 )
+
+func unixOrZero(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}
+
+func fromUnix(n int64) time.Time {
+	if n <= 0 {
+		return time.Time{}
+	}
+	return time.Unix(n, 0)
+}
 
 // Check is one CI check on a pull request.
 type Check struct {
@@ -38,6 +53,16 @@ type SessionPR struct {
 	Checks    []Check     `json:"checks"`
 	Comments  []PRComment `json:"comments"`
 	UpdatedAt time.Time   `json:"updated_at"`
+	// Lifecycle and size, filled from GitHub when known.
+	CreatedAt    time.Time `json:"created_at,omitzero"`
+	MergedAt     time.Time `json:"merged_at,omitzero"`
+	ClosedAt     time.Time `json:"closed_at,omitzero"`
+	Additions    int       `json:"additions,omitempty"`
+	Deletions    int       `json:"deletions,omitempty"`
+	ChangedFiles int       `json:"changed_files,omitempty"`
+	CommitCount  int       `json:"commit_count,omitempty"`
+	Author       string    `json:"author,omitempty"`
+	Labels       []string  `json:"labels,omitempty"`
 }
 
 // SessionCommit is a commit recorded against a session.
@@ -46,6 +71,10 @@ type SessionCommit struct {
 	Subject string    `json:"subject"`
 	Author  string    `json:"author,omitempty"`
 	At      time.Time `json:"at"`
+	// Size of the change; zero when it was not measured.
+	Additions int `json:"additions,omitempty"`
+	Deletions int `json:"deletions,omitempty"`
+	Files     int `json:"files,omitempty"`
 }
 
 // SavePR inserts or replaces a pull request and its comments for a session.
@@ -67,12 +96,18 @@ func (s *Store) SavePR(sessionID string, pr SessionPR, comments []PRComment) err
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(`INSERT INTO session_prs(session_id, number, url, title, state, base, head, draft, review, ci_state, checks, updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+	if _, err := tx.Exec(`INSERT INTO session_prs(session_id, number, url, title, state, base, head, draft, review, ci_state, checks, updated_at,
+		 created_at, merged_at, closed_at, additions, deletions, changed_files, commit_count, author, labels)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(session_id, number) DO UPDATE SET url=excluded.url, title=excluded.title, state=excluded.state,
 		 base=excluded.base, head=excluded.head, draft=excluded.draft, review=excluded.review,
-		 ci_state=excluded.ci_state, checks=excluded.checks, updated_at=excluded.updated_at`,
-		sessionID, pr.Number, pr.URL, pr.Title, pr.State, pr.Base, pr.Head, draft, pr.Review, pr.CI, string(checks), time.Now().Unix()); err != nil {
+		 ci_state=excluded.ci_state, checks=excluded.checks, updated_at=excluded.updated_at,
+		 created_at=excluded.created_at, merged_at=excluded.merged_at, closed_at=excluded.closed_at,
+		 additions=excluded.additions, deletions=excluded.deletions, changed_files=excluded.changed_files,
+		 commit_count=excluded.commit_count, author=excluded.author, labels=excluded.labels`,
+		sessionID, pr.Number, pr.URL, pr.Title, pr.State, pr.Base, pr.Head, draft, pr.Review, pr.CI, string(checks), time.Now().Unix(),
+		unixOrZero(pr.CreatedAt), unixOrZero(pr.MergedAt), unixOrZero(pr.ClosedAt), pr.Additions, pr.Deletions, pr.ChangedFiles,
+		pr.CommitCount, pr.Author, strings.Join(pr.Labels, ",")); err != nil {
 		return err
 	}
 	if comments != nil {
@@ -92,7 +127,8 @@ func (s *Store) SavePR(sessionID string, pr SessionPR, comments []PRComment) err
 // ListPRs returns a session's pull requests, newest number first, each with
 // its comments oldest first.
 func (s *Store) ListPRs(sessionID string) ([]SessionPR, error) {
-	rows, err := s.DB.Query(`SELECT number, url, title, state, base, head, draft, review, ci_state, checks, updated_at
+	rows, err := s.DB.Query(`SELECT number, url, title, state, base, head, draft, review, ci_state, checks, updated_at,
+		created_at, merged_at, closed_at, additions, deletions, changed_files, commit_count, author, labels
 		FROM session_prs WHERE session_id = ? ORDER BY number DESC`, sessionID)
 	if err != nil {
 		return nil, err
@@ -102,13 +138,19 @@ func (s *Store) ListPRs(sessionID string) ([]SessionPR, error) {
 		var pr SessionPR
 		var draft int
 		var checks string
-		var at int64
-		if err := rows.Scan(&pr.Number, &pr.URL, &pr.Title, &pr.State, &pr.Base, &pr.Head, &draft, &pr.Review, &pr.CI, &checks, &at); err != nil {
+		var at, created, merged, closed int64
+		var labels string
+		if err := rows.Scan(&pr.Number, &pr.URL, &pr.Title, &pr.State, &pr.Base, &pr.Head, &draft, &pr.Review, &pr.CI, &checks, &at,
+			&created, &merged, &closed, &pr.Additions, &pr.Deletions, &pr.ChangedFiles, &pr.CommitCount, &pr.Author, &labels); err != nil {
 			_ = rows.Close()
 			return nil, err
 		}
 		pr.Draft = draft != 0
 		pr.UpdatedAt = time.Unix(at, 0)
+		pr.CreatedAt, pr.MergedAt, pr.ClosedAt = fromUnix(created), fromUnix(merged), fromUnix(closed)
+		if labels != "" {
+			pr.Labels = strings.Split(labels, ",")
+		}
 		if err := json.Unmarshal([]byte(checks), &pr.Checks); err != nil || pr.Checks == nil {
 			pr.Checks = []Check{}
 		}
@@ -153,9 +195,12 @@ func (s *Store) SaveCommits(sessionID string, commits []SessionCommit) error {
 	}
 	defer func() { _ = tx.Rollback() }()
 	for _, c := range commits {
-		if _, err := tx.Exec(`INSERT INTO session_commits(session_id, sha, subject, author, at) VALUES(?,?,?,?,?)
-			ON CONFLICT(session_id, sha) DO UPDATE SET subject=excluded.subject, author=excluded.author, at=excluded.at`,
-			sessionID, c.SHA, c.Subject, c.Author, c.At.Unix()); err != nil {
+		if _, err := tx.Exec(`INSERT INTO session_commits(session_id, sha, subject, author, at, additions, deletions, files) VALUES(?,?,?,?,?,?,?,?)
+			ON CONFLICT(session_id, sha) DO UPDATE SET subject=excluded.subject, author=excluded.author, at=excluded.at,
+			 additions=CASE WHEN excluded.additions+excluded.deletions+excluded.files > 0 THEN excluded.additions ELSE additions END,
+			 deletions=CASE WHEN excluded.additions+excluded.deletions+excluded.files > 0 THEN excluded.deletions ELSE deletions END,
+			 files=CASE WHEN excluded.additions+excluded.deletions+excluded.files > 0 THEN excluded.files ELSE files END`,
+			sessionID, c.SHA, c.Subject, c.Author, c.At.Unix(), c.Additions, c.Deletions, c.Files); err != nil {
 			return err
 		}
 	}
@@ -164,7 +209,7 @@ func (s *Store) SaveCommits(sessionID string, commits []SessionCommit) error {
 
 // ListCommits returns a session's recorded commits, newest first.
 func (s *Store) ListCommits(sessionID string) ([]SessionCommit, error) {
-	rows, err := s.DB.Query(`SELECT sha, subject, author, at FROM session_commits WHERE session_id = ? ORDER BY at DESC, sha`, sessionID)
+	rows, err := s.DB.Query(`SELECT sha, subject, author, at, additions, deletions, files FROM session_commits WHERE session_id = ? ORDER BY at DESC, sha`, sessionID)
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +218,7 @@ func (s *Store) ListCommits(sessionID string) ([]SessionCommit, error) {
 	for rows.Next() {
 		var c SessionCommit
 		var at int64
-		if err := rows.Scan(&c.SHA, &c.Subject, &c.Author, &at); err != nil {
+		if err := rows.Scan(&c.SHA, &c.Subject, &c.Author, &at, &c.Additions, &c.Deletions, &c.Files); err != nil {
 			return nil, err
 		}
 		c.At = time.Unix(at, 0)

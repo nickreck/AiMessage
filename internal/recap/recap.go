@@ -58,7 +58,8 @@ func Refresh(st *store.Store, sess store.Session, dir string) (Activity, error) 
 		base := ship.ResolveBase(dir, "", sess.BaseBranch)
 		var commits []store.SessionCommit
 		for _, c := range gitx.Log(dir, base) {
-			commits = append(commits, store.SessionCommit{SHA: c.SHA, Subject: c.Subject, Author: c.Author, At: c.At})
+			commits = append(commits, store.SessionCommit{SHA: c.SHA, Subject: c.Subject, Author: c.Author, At: c.At,
+				Additions: c.Additions, Deletions: c.Deletions, Files: c.Files})
 		}
 		if err := st.SaveCommits(sess.ID, commits); err != nil {
 			return Activity{}, err
@@ -178,7 +179,9 @@ func pick(a, b string) string {
 
 func toStore(d github.Detail) store.SessionPR {
 	pr := store.SessionPR{Number: d.Number, URL: d.URL, Title: d.Title, State: d.State, Base: d.Base, Head: d.Head,
-		Draft: d.Draft, Review: d.Review, CI: d.CI, Checks: []store.Check{}}
+		Draft: d.Draft, Review: d.Review, CI: d.CI, Checks: []store.Check{},
+		CreatedAt: d.CreatedAt, MergedAt: d.MergedAt, ClosedAt: d.ClosedAt, Additions: d.Additions, Deletions: d.Deletions,
+		ChangedFiles: d.ChangedFiles, CommitCount: d.CommitCount, Author: d.Author, Labels: d.Labels}
 	for _, c := range d.Checks {
 		pr.Checks = append(pr.Checks, store.Check{Name: c.Name, State: c.State, URL: c.URL})
 	}

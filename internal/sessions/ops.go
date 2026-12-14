@@ -115,6 +115,7 @@ func (m *Manager) Reopen(id string) (Row, error) {
 	rec.Closed = false
 	rec.ExitCode = nil
 	rec.Status = StatusWorking
+	m.event(id, "reopened", "", "", "")
 	return m.relaunch(rec, "", true)
 }
 
