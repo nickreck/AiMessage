@@ -1381,6 +1381,35 @@
         ],
         "type": "object"
       },
+      "TagCount": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "name"
+        ],
+        "type": "object"
+      },
+      "TagList": {
+        "properties": {
+          "tags": {
+            "items": {
+              "$ref": "#/components/schemas/TagCount"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "tags"
+        ],
+        "type": "object"
+      },
       "TodoChange": {
         "properties": {
           "done": {
@@ -1400,6 +1429,12 @@
           },
           "session_id": {
             "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "title": {
             "type": "string"
@@ -2929,6 +2964,33 @@
       },
       "post": {
         "summary": "POST /v1/todos"
+      }
+    },
+    "/v1/todos/tags": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TagList"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Every to-do tag in use with its count, most used first. Pick from these or send new names in a to-do's tags."
       }
     },
     "/v1/todos/{id}": {

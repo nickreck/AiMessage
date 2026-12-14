@@ -140,3 +140,24 @@ func TestSessionPinnedAndPromptTime(t *testing.T) {
 		t.Fatalf("an unprompted session falls back to its start: %+v", b)
 	}
 }
+
+func TestTodoTags(t *testing.T) {
+	s := openTest(t)
+	now := time.Now()
+	for i, tags := range [][]string{{"Bug", " ui "}, {"bug", "BUG", "api"}, nil} {
+		if err := s.SaveTodo(Todo{ID: string(rune('a' + i)), Title: "t", Tags: tags, CreatedAt: now}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, _ := s.ListTodos("")
+	if len(got[0].Tags) != 2 || got[0].Tags[1] != "ui" || len(got[1].Tags) != 2 || got[2].Tags != nil {
+		t.Fatalf("%+v", got)
+	}
+	counts, err := s.TodoTags()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(counts) != 3 || counts[0].Name != "Bug" || counts[0].Count != 2 || counts[1].Name != "api" {
+		t.Fatalf("%+v", counts)
+	}
+}

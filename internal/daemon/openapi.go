@@ -54,6 +54,7 @@ func shapes() map[string]shape {
 		"POST /v1/repos":                {summary: "Add a repo by path, or clone one by url.", req: RepoAddRequest{}, res: RepoAddReply{}},
 		"POST /v1/repos/active":         {summary: "Set the active repo (must exist); empty name clears it.", req: ActiveRepoRequest{}},
 		"POST /v1/todos/{id}":           {summary: "Change fields of a todo. priority is 0 (none) to 3 (high); session_id links a session.", req: TodoChange{}},
+		"GET /v1/todos/tags":            {summary: "Every to-do tag in use with its count, most used first. Pick from these or send new names in a to-do's tags.", res: TagList{}},
 		"POST /v1/todos/{id}/run":       {summary: "Start a session on the todo's prompt (or its title and notes) and link it. 409 with budget_warning when over budget; resend with confirm_budget true.", req: TodoRunRequest{}, res: sessions.Row{}},
 		"POST /v1/sessions/{id}/pin":    {summary: "Pin or unpin a session. Pinned sessions list first.", req: PinRequest{}},
 		"GET /v1/tools":                 {summary: "Claude and Grok: where each was found, version, sign-in state, whether it is enabled, and how to install or sign in.", res: ToolList{}},

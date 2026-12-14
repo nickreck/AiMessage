@@ -1043,3 +1043,31 @@ func TestPinSession(t *testing.T) {
 	}
 	_ = b
 }
+
+func TestTodoTagsAndFilter(t *testing.T) {
+	h := newHarness(t)
+	var a, b store.Todo
+	h.want(200, "POST", "/v1/todos", store.Todo{Title: "a", Tags: []string{"bug", "ui"}}, &a)
+	h.want(200, "POST", "/v1/todos", store.Todo{Title: "b"}, &b)
+	tags := []string{"Bug", "bug", "docs"}
+	h.want(200, "POST", "/v1/todos/"+b.ID, TodoChange{Tags: &tags}, &b)
+	if len(b.Tags) != 2 || b.Tags[0] != "Bug" {
+		t.Fatalf("%+v", b.Tags)
+	}
+	var list struct {
+		Todos []TodoView `json:"todos"`
+	}
+	h.want(200, "GET", "/v1/todos?tag=BUG", nil, &list)
+	if len(list.Todos) != 2 {
+		t.Fatalf("%+v", list.Todos)
+	}
+	h.want(200, "GET", "/v1/todos?tag=ui", nil, &list)
+	if len(list.Todos) != 1 || list.Todos[0].ID != a.ID {
+		t.Fatalf("%+v", list.Todos)
+	}
+	var tl TagList
+	h.want(200, "GET", "/v1/todos/tags", nil, &tl)
+	if len(tl.Tags) != 3 || tl.Tags[0].Count != 2 {
+		t.Fatalf("%+v", tl)
+	}
+}

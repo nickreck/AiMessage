@@ -17,6 +17,18 @@ func (s *Server) todos(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if tag := strings.TrimSpace(r.URL.Query().Get("tag")); tag != "" {
+		kept := list[:0]
+		for _, td := range list {
+			for _, t := range td.Tags {
+				if strings.EqualFold(t, tag) {
+					kept = append(kept, td)
+					break
+				}
+			}
+		}
+		list = kept
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"todos": list})
 }
 
@@ -62,6 +74,15 @@ func linkFor(row sessions.Row) *TodoLink {
 		link.Commit, link.CommitSubject = gitx.LastCommit(row.Worktree)
 	}
 	return link
+}
+
+func (s *Server) todoTags(w http.ResponseWriter, r *http.Request) {
+	tags, err := s.store.TodoTags()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, TagList{Tags: tags})
 }
 
 func (s *Server) saveTodo(w http.ResponseWriter, r *http.Request) {
@@ -128,6 +149,9 @@ func (s *Server) updateTodo(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.Prompt != nil {
 		td.Prompt = *body.Prompt
+	}
+	if body.Tags != nil {
+		td.Tags = store.NormalizeTags(*body.Tags)
 	}
 	if body.Priority != nil {
 		td.Priority = max(0, min(*body.Priority, 3))

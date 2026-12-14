@@ -1071,9 +1071,13 @@ func todosCmd(args []string) error {
 		repo = cfg.ActiveRepo
 	}
 	// --repo NAME picks a repo for this command; --all lists every repo's to-dos.
-	var rest []string
+	// --tag NAME (repeatable) filters ls and labels add.
+	var rest, tagFlags []string
 	for i := 0; i < len(args); i++ {
 		switch {
+		case args[i] == "--tag" && i+1 < len(args):
+			tagFlags = append(tagFlags, args[i+1])
+			i++
 		case args[i] == "--all":
 			repo = ""
 		case args[i] == "--repo" && i+1 < len(args):
@@ -1085,11 +1089,30 @@ func todosCmd(args []string) error {
 	}
 	args = rest
 	listPath := "/v1/todos?repo=" + url.QueryEscape(repo)
+	lsPath := listPath
+	if len(tagFlags) > 0 {
+		lsPath += "&tag=" + url.QueryEscape(tagFlags[0])
+	}
+	if len(args) > 0 && args[0] == "tags" {
+		var body struct {
+			Tags []store.TagCount `json:"tags"`
+		}
+		if err := client.Do(http.MethodGet, "/v1/todos/tags", nil, &body); err != nil {
+			return err
+		}
+		if len(body.Tags) == 0 {
+			fmt.Println("No tags yet. Add one with: agentctl todos tag ID NAME")
+		}
+		for _, t := range body.Tags {
+			fmt.Printf("%-20s %d\n", t.Name, t.Count)
+		}
+		return nil
+	}
 	if len(args) == 0 || args[0] == "ls" {
 		var body struct {
 			Todos []todoRow `json:"todos"`
 		}
-		if err := client.Do(http.MethodGet, listPath, nil, &body); err != nil {
+		if err := client.Do(http.MethodGet, lsPath, nil, &body); err != nil {
 			return err
 		}
 		if len(body.Todos) == 0 {
@@ -1107,6 +1130,9 @@ func todosCmd(args []string) error {
 			where := ""
 			if repo == "" && t.Repo != "" {
 				where = " [" + t.Repo + "]"
+			}
+			for _, tag := range t.Tags {
+				where += " #" + strings.ReplaceAll(tag, " ", "-")
 			}
 			fmt.Printf("%s %s%s %s%s\n", t.ID[:8], box, pri, t.Title, where)
 			if l := t.Link; l != nil {
@@ -1136,7 +1162,39 @@ func todosCmd(args []string) error {
 		if err := need(2, "add TEXT..."); err != nil {
 			return err
 		}
-		return client.Do(http.MethodPost, "/v1/todos", store.Todo{Title: strings.Join(args[1:], " "), Repo: repo}, nil)
+		return client.Do(http.MethodPost, "/v1/todos", store.Todo{Title: strings.Join(args[1:], " "), Repo: repo, Tags: tagFlags}, nil)
+	case "tag":
+		// tag ID NAME... adds; a leading - removes (tag ID -NAME).
+		if err := need(3, "tag ID NAME... (prefix a name with - to remove it)"); err != nil {
+			return err
+		}
+		var body struct {
+			Todos []store.Todo `json:"todos"`
+		}
+		if err := client.Do(http.MethodGet, "/v1/todos", nil, &body); err != nil {
+			return err
+		}
+		for _, t := range body.Todos {
+			if !strings.HasPrefix(t.ID, args[1]) {
+				continue
+			}
+			tags := t.Tags
+			for _, name := range args[2:] {
+				if rm, ok := strings.CutPrefix(name, "-"); ok && rm != "" {
+					var kept []string
+					for _, have := range tags {
+						if !strings.EqualFold(have, rm) {
+							kept = append(kept, have)
+						}
+					}
+					tags = kept
+				} else {
+					tags = append(tags, name)
+				}
+			}
+			return change(t.ID, map[string]any{"tags": store.NormalizeTags(tags)})
+		}
+		return fmt.Errorf("no to-do %s", args[1])
 	case "done", "undo", "run", "pri", "link", "prompt":
 		usage := map[string]string{"done": "done ID", "undo": "undo ID", "run": "run ID", "pri": "pri ID 0-3", "link": "link ID SESSION", "prompt": "prompt ID TEXT..."}[args[0]]
 		min := 2
@@ -1185,7 +1243,7 @@ func todosCmd(args []string) error {
 		}
 		return client.Do(http.MethodDelete, "/v1/todos/"+id, nil, nil)
 	default:
-		return usageErr("todos [--repo NAME|--all] ls|add TEXT|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT")
+		return usageErr("todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT")
 	}
 }
 

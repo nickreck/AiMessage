@@ -252,6 +252,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/meetings", s.importMeetings},
 		{"DELETE /v1/meetings", s.clearMeetings},
 		{"GET /v1/todos", s.todos},
+		{"GET /v1/todos/tags", s.todoTags},
 		{"POST /v1/todos", s.saveTodo},
 		{"DELETE /v1/todos/{id}", s.deleteTodo},
 		{"GET /v1/schemes", s.schemes},

@@ -98,7 +98,14 @@ type TodoChange struct {
 	Prompt    *string `json:"prompt,omitempty"`
 	Priority  *int    `json:"priority,omitempty"`
 	SessionID *string `json:"session_id,omitempty"`
-	Done      *bool   `json:"done,omitempty"`
+	// Tags replaces the to-do's tags.
+	Tags *[]string `json:"tags,omitempty"`
+	Done *bool     `json:"done,omitempty"`
+}
+
+// TagList is GET /v1/todos/tags: every tag in use, most used first.
+type TagList struct {
+	Tags []store.TagCount `json:"tags"`
 }
 
 // TodoLink is what a todo's linked session has produced so far.

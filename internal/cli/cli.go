@@ -615,7 +615,7 @@ Insight
   agentctl meetings ls|import FILE|clear
   agentctl memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
   agentctl prompts ls|add NAME TEXT|rm ID
-  agentctl todos [--repo NAME|--all] ls|add TEXT|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
+  agentctl todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
 
 Other
   agentctl doctor | update [--check] | quit [--when-idle|--cancel] | version
