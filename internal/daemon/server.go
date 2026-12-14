@@ -499,6 +499,13 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 				if !sized {
 					sized = true
 					if rd, ok := proc.(interface{ Redraw() }); ok {
+						// Agent sessions repaint their whole screen on SIGWINCH, so
+						// wipe the replay first; stray fragments of it would
+						// otherwise survive around the repaint. The clear goes out
+						// before the signal so it precedes the app's output.
+						if countInput {
+							send('O', []byte("\x1b[2J\x1b[3J\x1b[H"))
+						}
 						rd.Redraw()
 					}
 				}
