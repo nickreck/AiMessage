@@ -46,18 +46,17 @@ jobs:
       # actions: read on this run) keeps github.token.
       - name: Check release app secrets
         env:
-          APP_ID: ${{ secrets.RELEASE_APP_ID }}
           APP_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
         run: |
-          if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
-            echo "::error::Secrets RELEASE_APP_ID and RELEASE_APP_PRIVATE_KEY are required to push to master (see docs/releasing.md). They are not available in forks."
+          if [ -z "$APP_KEY" ]; then
+            echo "::error::Secret RELEASE_APP_PRIVATE_KEY is required to push to master (see docs/releasing.md). It is not available in forks."
             exit 1
           fi
       - name: Mint release app token
         id: app-token
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
+          client-id: Iv23liRJvDpNLEYhmX3p
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
@@ -90,18 +89,17 @@ jobs:
       # actions: read on this run) keeps github.token.
       - name: Check release app secrets
         env:
-          APP_ID: ${{ secrets.RELEASE_APP_ID }}
           APP_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
         run: |
-          if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
-            echo "::error::Secrets RELEASE_APP_ID and RELEASE_APP_PRIVATE_KEY are required to push to master (see docs/releasing.md). They are not available in forks."
+          if [ -z "$APP_KEY" ]; then
+            echo "::error::Secret RELEASE_APP_PRIVATE_KEY is required to push to master (see docs/releasing.md). It is not available in forks."
             exit 1
           fi
       - name: Mint release app token
         id: app-token
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
+          client-id: Iv23liRJvDpNLEYhmX3p
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
@@ -270,6 +268,7 @@ jobs:
         run: |
           [ -n "$SHA" ]
           brew tap-new --no-git local/ci
+          brew trust local/ci
           dir="$(brew --repository local/ci)/Casks"
           mkdir -p "$dir"
           cp Casks/agentctl.rb "$dir/agentctl.rb"
