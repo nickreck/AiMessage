@@ -432,8 +432,7 @@ func (s *Server) attachTerminal(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
-	Snapshot() []byte
-	Subscribe() (<-chan []byte, func())
+	Attach() ([]byte, <-chan []byte, func())
 	Write([]byte) error
 	Resize(int, int) error
 	Exited() (bool, int)
@@ -466,9 +465,9 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 		cols, rows := sz.Size()
 		send('Z', frames.ResizePayload(cols, rows))
 	}
-	send('S', proc.Snapshot())
-	chunks, unsub := proc.Subscribe()
+	snap, chunks, unsub := proc.Attach()
 	defer unsub()
+	send('S', snap)
 	go func() {
 		for chunk := range chunks {
 			for len(chunk) > 0 {
@@ -480,7 +479,13 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 				chunk = chunk[n:]
 			}
 		}
-		_, code := proc.Exited()
+		exited, code := proc.Exited()
+		if !exited {
+			// Detached for falling behind: hang up so the client reconnects
+			// and replays, rather than telling it the process ended.
+			conn.Close()
+			return
+		}
 		send('X', frames.ExitPayload(code))
 	}()
 	sized := false
