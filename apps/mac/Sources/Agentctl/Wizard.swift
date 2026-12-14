@@ -243,11 +243,7 @@ struct NewSessionSheet: View {
                 }
             }
         case (.prompt, _):
-            TextEditor(text: $text)
-                .font(.body)
-                .frame(minHeight: 130)
-                .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
-                .focused($textFocused)
+            NoteEditor(text: $text, minHeight: 130, autofocus: true)
         case (.name, _):
             TextField("optional", text: $text)
                 .textFieldStyle(.roundedBorder).focused($textFocused)
