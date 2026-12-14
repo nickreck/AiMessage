@@ -12,6 +12,9 @@ struct PickList<ID: Hashable, Row: View>: View {
     var activate: ((ID) -> Void)?
     /// The text a row is found by. Without it the list has no search.
     var search: ((ID) -> String)?
+    /// Extra keys for the sheet that owns the list (x, e, d ...), tried before the list's own and only
+    /// when no text field has the keyboard. Gets the key and the highlighted row; true means handled.
+    var keys: ((String, ID?) -> Bool)?
     @ViewBuilder var row: (ID) -> Row
 
     @Environment(\.appTheme) private var theme
@@ -102,6 +105,7 @@ struct PickList<ID: Hashable, Row: View>: View {
         }
         let typedBefore = pending
         pending = ""
+        if typedBefore.isEmpty, let keys, keys(key, selection) { return true }
         if hit("search") && typedBefore.isEmpty { guard search != nil else { return false }; searching = true; return true }
         if key == "esc" { guard !query.isEmpty else { return false }; query = ""; return true }
         for action in ["top", "bottom", "half_down", "half_up", "down", "up"] {
