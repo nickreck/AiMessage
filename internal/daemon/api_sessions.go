@@ -146,7 +146,12 @@ func (s *Server) kill(w http.ResponseWriter, r *http.Request) {
 	s.act(w, s.sess.Kill(r.PathValue("id")))
 }
 func (s *Server) close(w http.ResponseWriter, r *http.Request) {
-	s.act(w, s.sess.Close(r.PathValue("id")))
+	id := r.PathValue("id")
+	err := s.sess.Close(id)
+	if err == nil {
+		s.setTodosDone(id, true)
+	}
+	s.act(w, err)
 }
 func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
 	s.act(w, s.sess.Remove(r.PathValue("id")))
@@ -334,6 +339,7 @@ func (s *Server) reopen(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.cancelIdleQuit("reopen")
+	s.setTodosDone(row.ID, false)
 	writeJSON(w, http.StatusOK, row)
 }
 
