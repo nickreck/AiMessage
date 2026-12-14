@@ -197,6 +197,11 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
+      # continue-on-error shows a failed download as a green step, so say so.
+      - name: Note a missing CI bundle
+        if: steps.state.outputs.mode != 'reconcile' && github.event_name == 'workflow_run' && steps.download.outcome != 'success'
+        run: echo "::notice::No CI bundle to download from run ${{ github.event.workflow_run.id }}; building from source."
+
       - name: Use the CI bundle
         id: reuse
         if: steps.state.outputs.mode != 'reconcile' && steps.download.outcome == 'success'
