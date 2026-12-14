@@ -466,6 +466,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 		_, code := proc.Exited()
 		send('X', frames.ExitPayload(code))
 	}()
+	sized := false
 	for {
 		typ, payload, err := frames.Read(bufrw)
 		if err != nil {
@@ -481,6 +482,15 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 			cols, rows, err := frames.ParseResize(payload)
 			if err == nil {
 				_ = proc.Resize(cols, rows)
+				// The replayed snapshot was drawn before the client knew its
+				// size. Have the app repaint so the screen (input box included)
+				// matches, even when the PTY size did not change.
+				if !sized {
+					sized = true
+					if rd, ok := proc.(interface{ Redraw() }); ok {
+						rd.Redraw()
+					}
+				}
 			}
 		}
 	}
