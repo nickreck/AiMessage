@@ -39,6 +39,9 @@ jobs:
   plan:
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read   # reads the release label of the merged PR
     outputs:
       action: ${{ steps.decide.outputs.action }}
       version: ${{ steps.decide.outputs.version }}
@@ -50,6 +53,7 @@ jobs:
         id: decide
         env:
           TRIGGER_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
           DRY_RUN: "1"
         run: scripts/release-decide.sh
 
