@@ -24,6 +24,7 @@ struct Rail: View {
                     )
             }
         }
+        .contentMargins(.top, 8, for: .scrollContent)  // keeps the first row's highlight clear of the search field
         .scrollContentBackground(theme.isSystem ? .automatic : .hidden)
         .background(theme.isSystem ? Color.clear : theme.surface)
         .searchable(text: $model.query, placement: .sidebar, prompt: "Search")

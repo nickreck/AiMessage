@@ -70,6 +70,7 @@ struct PickList<ID: Hashable, Row: View>: View {
             .onAppear { if let s = selection { proxy.scrollTo(s, anchor: .center) } }
         }
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+        .clipShape(RoundedRectangle(cornerRadius: 8))  // the highlight of the first and last rows stays inside the corners
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.35)))
     }
 
