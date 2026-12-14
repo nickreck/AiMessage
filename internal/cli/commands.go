@@ -92,6 +92,21 @@ func dispatch(cmd string, args []string) int {
 		})
 	case "kill", "close", "rm", "retry", "reopen":
 		err = withDaemonErr(func() error { return sessionAction(cmd, args) })
+	case "pin", "unpin":
+		err = withDaemonErr(func() error {
+			if len(args) == 0 {
+				return usageErr(cmd + " SESSION")
+			}
+			row, err := findSession(args[0])
+			if err != nil {
+				return err
+			}
+			if err := client.Do(http.MethodPost, "/v1/sessions/"+row.ID+"/pin", map[string]bool{"pinned": cmd == "pin"}, nil); err != nil {
+				return err
+			}
+			fmt.Printf("%sned %s\n", cmd, row.Name)
+			return nil
+		})
 	case "rename":
 		err = withDaemonErr(func() error {
 			if len(args) < 2 {
@@ -1028,16 +1043,39 @@ func promptsCmd(args []string) error {
 	}
 }
 
+// pinMark prefixes pinned session names in listings.
+func pinMark(pinned bool) string {
+	if pinned {
+		return "📌 "
+	}
+	return ""
+}
+
+type todoRow struct {
+	store.Todo
+	Link *struct {
+		Name          string `json:"name"`
+		Status        string `json:"status"`
+		Branch        string `json:"branch"`
+		PRNumber      int    `json:"pr_number"`
+		PRURL         string `json:"pr_url"`
+		PRState       string `json:"pr_state"`
+		Commit        string `json:"commit"`
+		CommitSubject string `json:"commit_subject"`
+	} `json:"link"`
+}
+
 func todosCmd(args []string) error {
 	repo := ""
 	if cfg, err := loadConfig(); err == nil {
 		repo = cfg.ActiveRepo
 	}
+	listPath := "/v1/todos?repo=" + url.QueryEscape(repo)
 	if len(args) == 0 || args[0] == "ls" {
 		var body struct {
-			Todos []store.Todo `json:"todos"`
+			Todos []todoRow `json:"todos"`
 		}
-		if err := client.Do(http.MethodGet, "/v1/todos?repo="+url.QueryEscape(repo), nil, &body); err != nil {
+		if err := client.Do(http.MethodGet, listPath, nil, &body); err != nil {
 			return err
 		}
 		if len(body.Todos) == 0 {
@@ -1048,44 +1086,88 @@ func todosCmd(args []string) error {
 			if t.Done {
 				box = "[x]"
 			}
-			fmt.Printf("%s %s %s\n", t.ID[:8], box, t.Title)
+			pri := ""
+			if t.Priority > 0 && !t.Done {
+				pri = " " + strings.Repeat("!", t.Priority)
+			}
+			fmt.Printf("%s %s%s %s\n", t.ID[:8], box, pri, t.Title)
+			if l := t.Link; l != nil {
+				line := "      " + l.Name + " (" + l.Status + ")"
+				if l.PRNumber > 0 {
+					line += fmt.Sprintf(" · PR #%d %s", l.PRNumber, strings.ToLower(l.PRState))
+				}
+				if l.Commit != "" {
+					line += " · " + l.Commit + " " + l.CommitSubject
+				}
+				fmt.Println(line)
+			}
 		}
 		return nil
 	}
+	need := func(n int, usage string) error {
+		if len(args) < n {
+			return usageErr("todos " + usage)
+		}
+		return nil
+	}
+	change := func(id string, body map[string]any) error {
+		return client.Do(http.MethodPost, "/v1/todos/"+id, body, nil)
+	}
 	switch args[0] {
 	case "add":
-		if len(args) < 2 {
-			return usageErr("todos add TEXT...")
-		}
-		return client.Do(http.MethodPost, "/v1/todos", store.Todo{Title: strings.Join(args[1:], " "), Repo: repo}, nil)
-	case "done", "undo":
-		if len(args) < 2 {
-			return usageErr("todos " + args[0] + " ID")
-		}
-		var body struct {
-			Todos []store.Todo `json:"todos"`
-		}
-		if err := client.Do(http.MethodGet, "/v1/todos?repo="+url.QueryEscape(repo), nil, &body); err != nil {
+		if err := need(2, "add TEXT..."); err != nil {
 			return err
 		}
-		for _, t := range body.Todos {
-			if strings.HasPrefix(t.ID, args[1]) {
-				t.Done = args[0] == "done"
-				return client.Do(http.MethodPost, "/v1/todos", t, nil)
+		return client.Do(http.MethodPost, "/v1/todos", store.Todo{Title: strings.Join(args[1:], " "), Repo: repo}, nil)
+	case "done", "undo", "run", "pri", "link", "prompt":
+		usage := map[string]string{"done": "done ID", "undo": "undo ID", "run": "run ID", "pri": "pri ID 0-3", "link": "link ID SESSION", "prompt": "prompt ID TEXT..."}[args[0]]
+		min := 2
+		if args[0] == "pri" || args[0] == "link" || args[0] == "prompt" {
+			min = 3
+		}
+		if err := need(min, usage); err != nil {
+			return err
+		}
+		id, err := resolveID(listPath, "todos", args[1])
+		if err != nil {
+			return err
+		}
+		switch args[0] {
+		case "done", "undo":
+			return change(id, map[string]any{"done": args[0] == "done"})
+		case "pri":
+			n, err := strconv.Atoi(args[2])
+			if err != nil || n < 0 || n > 3 {
+				return usageErr("todos pri ID 0-3")
 			}
+			return change(id, map[string]any{"priority": n})
+		case "prompt":
+			return change(id, map[string]any{"prompt": strings.Join(args[2:], " ")})
+		case "link":
+			row, err := findSession(args[2])
+			if err != nil {
+				return err
+			}
+			return change(id, map[string]any{"session_id": row.ID})
+		default: // run
+			var row sessions.Row
+			if err := client.Do(http.MethodPost, "/v1/todos/"+id+"/run", map[string]any{}, &row); err != nil {
+				return err
+			}
+			fmt.Printf("started %s (%s)\n", row.Name, row.ID[:8])
+			return nil
 		}
-		return fmt.Errorf("no to-do %s", args[1])
 	case "rm":
-		if len(args) < 2 {
-			return usageErr("todos rm ID")
+		if err := need(2, "rm ID"); err != nil {
+			return err
 		}
-		id, err := resolveID("/v1/todos?repo="+url.QueryEscape(repo), "todos", args[1])
+		id, err := resolveID(listPath, "todos", args[1])
 		if err != nil {
 			return err
 		}
 		return client.Do(http.MethodDelete, "/v1/todos/"+id, nil, nil)
 	default:
-		return usageErr("todos ls|add TEXT|done ID|undo ID|rm ID")
+		return usageErr("todos ls|add TEXT|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT")
 	}
 }
 

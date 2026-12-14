@@ -99,7 +99,7 @@ func isCommand(name string) bool {
 	switch name {
 	case "usage", "budget", "analytics", "timesheet", "config", "models", "model", "tool", "status",
 		"repo", "worktrees", "tools", "meetings", "memory", "issue", "feedback", "bug", "prompts",
-		"todos", "todo", "attach", "open", "kill", "close", "rm", "retry", "reopen", "rename",
+		"todos", "todo", "attach", "open", "kill", "close", "rm", "retry", "reopen", "rename", "pin", "unpin",
 		"switch", "diff", "ship", "history":
 		return true
 	}
@@ -273,7 +273,7 @@ func ls(args []string) int {
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
 		for _, row := range body.Sessions {
-			fmt.Fprintf(w, "%s %s\t%s\t%s\t%s\t%s\t%s\n", mark(row.Status), row.ID[:8], row.Name, row.Repo, row.Tool+" "+row.Model, row.Status, row.Git.Summary)
+			fmt.Fprintf(w, "%s %s\t%s\t%s\t%s\t%s\t%s\n", mark(row.Status), row.ID[:8], pinMark(row.Pinned)+row.Name, row.Repo, row.Tool+" "+row.Model, row.Status, row.Git.Summary)
 		}
 		return w.Flush()
 	}
@@ -615,7 +615,7 @@ Insight
   agentctl meetings ls|import FILE|clear
   agentctl memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
   agentctl prompts ls|add NAME TEXT|rm ID
-  agentctl todos ls|add TEXT|done ID|undo ID|rm ID
+  agentctl todos ls|add TEXT|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
 
 Other
   agentctl doctor | update [--check] | quit [--when-idle|--cancel] | version
