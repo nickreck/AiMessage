@@ -24,10 +24,16 @@ struct Rail: View {
                     )
             }
         }
-        .contentMargins(.top, 8, for: .scrollContent)  // keeps the first row's highlight clear of the search field
         .scrollContentBackground(theme.isSystem ? .automatic : .hidden)
         .background(theme.isSystem ? Color.clear : theme.surface)
-        .overlay(alignment: .top) { Rectangle().fill(theme.border).frame(height: 1) }
+        // The hairline and a gap live in the top safe area, so rows (and their
+        // highlight) start below them instead of being drawn under the search field.
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                Rectangle().fill(theme.border).frame(height: 1)
+                Color.clear.frame(height: 8)
+            }
+        }
         .searchable(text: $model.query, placement: .sidebar, prompt: "Search")
         .searchFocused($searchFocused)
         .onSubmit(of: .search) {
