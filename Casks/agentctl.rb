@@ -1,6 +1,6 @@
 cask "agentctl" do
-  version "1.7.0"
-  sha256 "afba31b5b9edc1b88a3c3167e4f43288351a00412d707f46b61c6bf4f780d423"
+  version "1.8.0"
+  sha256 "b41e5019f5c5f005edd0c8dfa96645f434525e68cb957cf7bdda4900aad01c6b"
 
   url "https://github.com/nickreck/agentctl/releases/download/v#{version}/Agentctl-#{version}.zip"
   name "Agentctl"
