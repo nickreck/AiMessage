@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -14,6 +15,7 @@ import (
 	"github.com/nickreck/agentctl/internal/github"
 	"github.com/nickreck/agentctl/internal/gitx"
 	"github.com/nickreck/agentctl/internal/id"
+	"github.com/nickreck/agentctl/internal/recap"
 	"github.com/nickreck/agentctl/internal/sessions"
 	"github.com/nickreck/agentctl/internal/ship"
 	"github.com/nickreck/agentctl/internal/store"
@@ -230,6 +232,7 @@ func (s *Server) ship(w http.ResponseWriter, r *http.Request) {
 	}
 	if res.PR.Number != 0 {
 		_ = s.sess.SetPR(row.ID, res.PR)
+		_ = recap.RecordPR(s.store, row.ID, res.PR)
 	}
 	writeJSON(w, http.StatusOK, res)
 }
@@ -256,8 +259,18 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if pr, err := github.View(sessions.Workdir(row.Session), n); err == nil {
-		_ = s.sess.SetPR(row.ID, pr)
+	pr, err := github.View(sessions.Workdir(row.Session), n)
+	if err != nil {
+		pr = github.PR{Number: n}
+	}
+	pr.State = "MERGED" // gh pr merge succeeded, whatever a lagging view says
+	_ = s.sess.SetPR(row.ID, pr)
+	_ = recap.RecordPR(s.store, row.ID, pr)
+	// The merge was seen here, so a later refresh finds the PR already merged
+	// and would not notice the change: close the session now.
+	if a, err := recap.Load(s.store, row.ID); err == nil {
+		a.NewlyClosed = []int{n}
+		s.closeIfDone(row.Session, a)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -287,6 +300,7 @@ func (s *Server) pr(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.sess.SetPR(row.ID, pr)
+	_ = recap.RecordPR(s.store, row.ID, pr)
 	writeJSON(w, http.StatusOK, pr)
 }
 
@@ -554,4 +568,106 @@ func (s *Server) addShellHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.act(w, s.store.AddHistory(strings.TrimSpace(body.Line)))
+}
+
+// ActivityReply is GET /v1/sessions/{id}/activity: the commits and pull
+// requests recorded for the session, and the last summary if there is one.
+type ActivityReply struct {
+	recap.Activity
+	Summary      *recap.Summary `json:"summary,omitempty"`
+	SummaryStale bool           `json:"summary_stale,omitempty"`
+}
+
+func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
+	row, err := s.sess.Get(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "session not found")
+		return
+	}
+	var a recap.Activity
+	if r.URL.Query().Get("refresh") == "1" {
+		a, err = s.syncPRs(row.Session)
+	} else {
+		a, err = recap.Load(s.store, row.ID)
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	reply := ActivityReply{Activity: a}
+	if sum, ok, stale := recap.Cached(s.store, row.Session, a); ok {
+		reply.Summary, reply.SummaryStale = &sum, stale
+	}
+	writeJSON(w, http.StatusOK, reply)
+}
+
+func (s *Server) sessionSummary(w http.ResponseWriter, r *http.Request) {
+	row, err := s.sess.Get(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "session not found")
+		return
+	}
+	a, err := s.syncPRs(row.Session)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	sum, err := recap.Summarize(s.store, row.Session, a, s.bin("claude"), 45*time.Second)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, sum)
+}
+
+// syncPRs refreshes a session's recorded commits and PRs, and closes the
+// session when its PR was closed or merged.
+func (s *Server) syncPRs(sess store.Session) (recap.Activity, error) {
+	a, err := recap.Refresh(s.store, sess, sessions.Workdir(sess))
+	if err != nil {
+		return a, err
+	}
+	s.closeIfDone(sess, a)
+	return a, nil
+}
+
+// closeIfDone closes the session when its PR was closed or merged and it has no other open PR.
+func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
+	if sess.Closed || !recap.ShouldClose(a) {
+		return
+	}
+	if err := s.sess.Close(sess.ID); err != nil {
+		slog.Warn("closing session after its PR ended", "session", sess.ID, "err", err)
+		return
+	}
+	slog.Info("closed session: its pull request was closed or merged", "session", sess.ID, "pr", a.NewlyClosed)
+}
+
+// prLoop polls GitHub for sessions that have an open PR, so a PR closed on
+// github.com closes its session even when nobody has the session open.
+func (s *Server) prLoop(every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		select {
+		case <-s.quit:
+			return
+		case <-t.C:
+		}
+		rows, err := s.sess.List()
+		if err != nil {
+			continue
+		}
+		for _, row := range rows {
+			select {
+			case <-s.quit:
+				return
+			default:
+			}
+			if row.Closed || !(recap.HasOpenPR(s.store, row.ID) || (row.PRNumber > 0 && row.PRState == "OPEN")) {
+				continue
+			}
+			_, _ = s.syncPRs(row.Session)
+		}
+	}
 }

@@ -1,0 +1,193 @@
+package store
+
+import (
+	"encoding/json"
+	"time"
+)
+
+// Check is one CI check on a pull request.
+type Check struct {
+	Name  string `json:"name"`
+	State string `json:"state"` // passing, failing, pending or skipped
+	URL   string `json:"url,omitempty"`
+}
+
+// PRComment is a comment, review or inline review comment on a pull request.
+type PRComment struct {
+	ID     string    `json:"id"`
+	Author string    `json:"author"`
+	Kind   string    `json:"kind"` // comment, review or inline
+	Body   string    `json:"body"`
+	Path   string    `json:"path,omitempty"`
+	URL    string    `json:"url,omitempty"`
+	At     time.Time `json:"at"`
+}
+
+// SessionPR is a pull request recorded against a session, with its CI state
+// and comments.
+type SessionPR struct {
+	Number    int         `json:"number"`
+	URL       string      `json:"url"`
+	Title     string      `json:"title"`
+	State     string      `json:"state"`
+	Base      string      `json:"base,omitempty"`
+	Head      string      `json:"head,omitempty"`
+	Draft     bool        `json:"draft,omitempty"`
+	Review    string      `json:"review,omitempty"` // APPROVED, CHANGES_REQUESTED, REVIEW_REQUIRED or empty
+	CI        string      `json:"ci"`               // passing, failing, pending, none or empty when unknown
+	Checks    []Check     `json:"checks"`
+	Comments  []PRComment `json:"comments"`
+	UpdatedAt time.Time   `json:"updated_at"`
+}
+
+// SessionCommit is a commit recorded against a session.
+type SessionCommit struct {
+	SHA     string    `json:"sha"`
+	Subject string    `json:"subject"`
+	Author  string    `json:"author,omitempty"`
+	At      time.Time `json:"at"`
+}
+
+// SavePR inserts or replaces a pull request and its comments for a session.
+// Comments replace the stored set; pass nil to keep the stored comments.
+func (s *Store) SavePR(sessionID string, pr SessionPR, comments []PRComment) error {
+	checks, err := json.Marshal(pr.Checks)
+	if err != nil {
+		return err
+	}
+	if pr.Checks == nil {
+		checks = []byte("[]")
+	}
+	draft := 0
+	if pr.Draft {
+		draft = 1
+	}
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(`INSERT INTO session_prs(session_id, number, url, title, state, base, head, draft, review, ci_state, checks, updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)
+		ON CONFLICT(session_id, number) DO UPDATE SET url=excluded.url, title=excluded.title, state=excluded.state,
+		 base=excluded.base, head=excluded.head, draft=excluded.draft, review=excluded.review,
+		 ci_state=excluded.ci_state, checks=excluded.checks, updated_at=excluded.updated_at`,
+		sessionID, pr.Number, pr.URL, pr.Title, pr.State, pr.Base, pr.Head, draft, pr.Review, pr.CI, string(checks), time.Now().Unix()); err != nil {
+		return err
+	}
+	if comments != nil {
+		if _, err := tx.Exec(`DELETE FROM pr_comments WHERE session_id = ? AND pr_number = ?`, sessionID, pr.Number); err != nil {
+			return err
+		}
+		for _, c := range comments {
+			if _, err := tx.Exec(`INSERT OR REPLACE INTO pr_comments(session_id, pr_number, id, author, kind, body, path, url, at)
+				VALUES(?,?,?,?,?,?,?,?,?)`, sessionID, pr.Number, c.ID, c.Author, c.Kind, c.Body, c.Path, c.URL, c.At.Unix()); err != nil {
+				return err
+			}
+		}
+	}
+	return tx.Commit()
+}
+
+// ListPRs returns a session's pull requests, newest number first, each with
+// its comments oldest first.
+func (s *Store) ListPRs(sessionID string) ([]SessionPR, error) {
+	rows, err := s.DB.Query(`SELECT number, url, title, state, base, head, draft, review, ci_state, checks, updated_at
+		FROM session_prs WHERE session_id = ? ORDER BY number DESC`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	out := []SessionPR{}
+	for rows.Next() {
+		var pr SessionPR
+		var draft int
+		var checks string
+		var at int64
+		if err := rows.Scan(&pr.Number, &pr.URL, &pr.Title, &pr.State, &pr.Base, &pr.Head, &draft, &pr.Review, &pr.CI, &checks, &at); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		pr.Draft = draft != 0
+		pr.UpdatedAt = time.Unix(at, 0)
+		if err := json.Unmarshal([]byte(checks), &pr.Checks); err != nil || pr.Checks == nil {
+			pr.Checks = []Check{}
+		}
+		pr.Comments = []PRComment{}
+		out = append(out, pr)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	_ = rows.Close()
+	for i := range out {
+		crows, err := s.DB.Query(`SELECT id, author, kind, body, path, url, at FROM pr_comments
+			WHERE session_id = ? AND pr_number = ? ORDER BY at, id`, sessionID, out[i].Number)
+		if err != nil {
+			return nil, err
+		}
+		for crows.Next() {
+			var c PRComment
+			var at int64
+			if err := crows.Scan(&c.ID, &c.Author, &c.Kind, &c.Body, &c.Path, &c.URL, &at); err != nil {
+				_ = crows.Close()
+				return nil, err
+			}
+			c.At = time.Unix(at, 0)
+			out[i].Comments = append(out[i].Comments, c)
+		}
+		if err := crows.Err(); err != nil {
+			_ = crows.Close()
+			return nil, err
+		}
+		_ = crows.Close()
+	}
+	return out, nil
+}
+
+// SaveCommits records commits for a session; ones already recorded are kept.
+func (s *Store) SaveCommits(sessionID string, commits []SessionCommit) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, c := range commits {
+		if _, err := tx.Exec(`INSERT INTO session_commits(session_id, sha, subject, author, at) VALUES(?,?,?,?,?)
+			ON CONFLICT(session_id, sha) DO UPDATE SET subject=excluded.subject, author=excluded.author, at=excluded.at`,
+			sessionID, c.SHA, c.Subject, c.Author, c.At.Unix()); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// ListCommits returns a session's recorded commits, newest first.
+func (s *Store) ListCommits(sessionID string) ([]SessionCommit, error) {
+	rows, err := s.DB.Query(`SELECT sha, subject, author, at FROM session_commits WHERE session_id = ? ORDER BY at DESC, sha`, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []SessionCommit{}
+	for rows.Next() {
+		var c SessionCommit
+		var at int64
+		if err := rows.Scan(&c.SHA, &c.Subject, &c.Author, &at); err != nil {
+			return nil, err
+		}
+		c.At = time.Unix(at, 0)
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+// DeleteSessionActivity drops a session's PRs, comments and commits.
+func (s *Store) DeleteSessionActivity(sessionID string) error {
+	for _, q := range []string{`DELETE FROM session_prs WHERE session_id = ?`, `DELETE FROM pr_comments WHERE session_id = ?`, `DELETE FROM session_commits WHERE session_id = ?`} {
+		if _, err := s.DB.Exec(q, sessionID); err != nil {
+			return err
+		}
+	}
+	return nil
+}

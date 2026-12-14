@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // ErrBranchInUse means the branch is checked out in another worktree.
@@ -68,6 +69,39 @@ func Subjects(dir, base string) []string {
 		return nil
 	}
 	return strings.Split(out, "\n")
+}
+
+// LogEntry is one commit from git log.
+type LogEntry struct {
+	SHA     string
+	Subject string
+	Author  string
+	At      time.Time
+}
+
+// Log lists the commits on HEAD that are not on base, oldest first. It tries
+// origin/<base> when base alone is not a ref, and returns nil when neither is.
+func Log(dir, base string) []LogEntry {
+	if base == "" {
+		return nil
+	}
+	for _, ref := range []string{base, "origin/" + base} {
+		out, err := Run(dir, "log", "--reverse", "--format=%H%x1f%an%x1f%ct%x1f%s", ref+"..HEAD")
+		if err != nil {
+			continue
+		}
+		var commits []LogEntry
+		for _, line := range strings.Split(out, "\n") {
+			f := strings.SplitN(line, "\x1f", 4)
+			if len(f) != 4 {
+				continue
+			}
+			ts, _ := strconv.ParseInt(f[2], 10, 64)
+			commits = append(commits, LogEntry{SHA: f[0], Author: f[1], At: time.Unix(ts, 0), Subject: f[3]})
+		}
+		return commits
+	}
+	return nil
 }
 
 // DefaultBranch returns origin/HEAD when present, otherwise main or master.

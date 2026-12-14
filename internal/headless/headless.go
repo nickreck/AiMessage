@@ -12,8 +12,13 @@ import (
 	"time"
 )
 
-// Run asks Claude or Grok for a single text answer.
+// Run asks Claude or Grok for a single text answer on the tool's default model.
 func Run(tool, bin, prompt string, timeout time.Duration) (string, error) {
+	return RunModel(tool, bin, "", prompt, timeout)
+}
+
+// RunModel is Run on a chosen model; an empty model uses the tool's default.
+func RunModel(tool, bin, model, prompt string, timeout time.Duration) (string, error) {
 	if bin == "" {
 		return "", fmt.Errorf("%s is not available", tool)
 	}
@@ -25,9 +30,17 @@ func Run(tool, bin, prompt string, timeout time.Duration) (string, error) {
 	var cmd *exec.Cmd
 	switch tool {
 	case "claude":
-		cmd = exec.CommandContext(ctx, bin, "-p", prompt, "--output-format", "text")
+		args := []string{"-p", prompt, "--output-format", "text"}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		cmd = exec.CommandContext(ctx, bin, args...)
 	case "grok":
-		cmd = exec.CommandContext(ctx, bin, "-p", prompt)
+		args := []string{"-p", prompt}
+		if model != "" {
+			args = append(args, "--model", model)
+		}
+		cmd = exec.CommandContext(ctx, bin, args...)
 	default:
 		return "", fmt.Errorf("unknown tool %q", tool)
 	}
