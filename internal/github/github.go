@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // PR is a pull request associated with a session.
@@ -139,4 +141,201 @@ func DefaultBranch(dir string) string {
 		return ""
 	}
 	return strings.TrimSpace(out)
+}
+
+// Detail is a pull request with its CI checks and conversation.
+type Detail struct {
+	PR
+	Draft    bool
+	Review   string
+	CI       string
+	Checks   []Check
+	Comments []Comment
+}
+
+// Check is one CI check. State is passing, failing, pending or skipped.
+type Check struct {
+	Name  string
+	State string
+	URL   string
+}
+
+// Comment is a PR comment, a review, or an inline review comment.
+type Comment struct {
+	ID     string
+	Author string
+	Kind   string // comment, review or inline
+	Body   string
+	Path   string
+	URL    string
+	At     time.Time
+}
+
+type rawAuthor struct {
+	Login string `json:"login"`
+}
+
+// FindAll returns every PR (open, merged or closed) whose head is the branch.
+func FindAll(dir, branch string) ([]PR, error) {
+	out, err := gh(dir, "pr", "list", "--head", branch, "--state", "all", "--json", "number,url,state,title,baseRefName,headRefName", "--limit", "30")
+	if err != nil {
+		return nil, err
+	}
+	var list []struct {
+		Number int    `json:"number"`
+		URL    string `json:"url"`
+		State  string `json:"state"`
+		Title  string `json:"title"`
+		Base   string `json:"baseRefName"`
+		Head   string `json:"headRefName"`
+	}
+	if err := json.Unmarshal([]byte(out), &list); err != nil {
+		return nil, err
+	}
+	prs := make([]PR, 0, len(list))
+	for _, it := range list {
+		prs = append(prs, PR{Number: it.Number, URL: it.URL, State: it.State, Title: it.Title, Base: it.Base, Head: it.Head})
+	}
+	return prs, nil
+}
+
+// ViewDetail fetches one pull request with its checks, comments and reviews,
+// and the inline review comments (a second gh call whose failure is ignored).
+func ViewDetail(dir string, number int) (Detail, error) {
+	out, err := gh(dir, "pr", "view", strconv.Itoa(number), "--json",
+		"number,url,state,title,baseRefName,headRefName,isDraft,reviewDecision,statusCheckRollup,comments,reviews")
+	if err != nil {
+		return Detail{}, err
+	}
+	var raw struct {
+		Number         int    `json:"number"`
+		URL            string `json:"url"`
+		State          string `json:"state"`
+		Title          string `json:"title"`
+		Base           string `json:"baseRefName"`
+		Head           string `json:"headRefName"`
+		IsDraft        bool   `json:"isDraft"`
+		ReviewDecision string `json:"reviewDecision"`
+		Rollup         []struct {
+			Type       string `json:"__typename"`
+			Name       string `json:"name"`
+			Status     string `json:"status"`
+			Conclusion string `json:"conclusion"`
+			DetailsURL string `json:"detailsUrl"`
+			Context    string `json:"context"`
+			State      string `json:"state"`
+			TargetURL  string `json:"targetUrl"`
+		} `json:"statusCheckRollup"`
+		Comments []struct {
+			ID        string    `json:"id"`
+			Author    rawAuthor `json:"author"`
+			Body      string    `json:"body"`
+			URL       string    `json:"url"`
+			CreatedAt time.Time `json:"createdAt"`
+		} `json:"comments"`
+		Reviews []struct {
+			ID          string    `json:"id"`
+			Author      rawAuthor `json:"author"`
+			Body        string    `json:"body"`
+			State       string    `json:"state"`
+			SubmittedAt time.Time `json:"submittedAt"`
+		} `json:"reviews"`
+	}
+	if err := json.Unmarshal([]byte(out), &raw); err != nil {
+		return Detail{}, err
+	}
+	d := Detail{
+		PR:     PR{Number: raw.Number, URL: raw.URL, State: raw.State, Title: raw.Title, Base: raw.Base, Head: raw.Head},
+		Draft:  raw.IsDraft,
+		Review: raw.ReviewDecision,
+	}
+	for _, c := range raw.Rollup {
+		ck := Check{Name: c.Name, URL: c.DetailsURL}
+		if c.Type == "StatusContext" || (c.Name == "" && c.Context != "") {
+			ck.Name, ck.URL = c.Context, c.TargetURL
+			ck.State = contextState(c.State)
+		} else {
+			ck.State = checkRunState(c.Status, c.Conclusion)
+		}
+		d.Checks = append(d.Checks, ck)
+	}
+	d.CI = Rollup(d.Checks)
+	for _, c := range raw.Comments {
+		d.Comments = append(d.Comments, Comment{ID: c.ID, Author: c.Author.Login, Kind: "comment", Body: c.Body, URL: c.URL, At: c.CreatedAt})
+	}
+	for _, r := range raw.Reviews {
+		body := strings.TrimSpace(r.Body)
+		if body == "" && r.State == "COMMENTED" {
+			continue // a bare container for inline comments, listed below
+		}
+		label := strings.ToLower(strings.ReplaceAll(r.State, "_", " "))
+		if body == "" {
+			body = label
+		} else {
+			body = label + ": " + body
+		}
+		d.Comments = append(d.Comments, Comment{ID: r.ID, Author: r.Author.Login, Kind: "review", Body: body, URL: raw.URL, At: r.SubmittedAt})
+	}
+	if inline, err := gh(dir, "api", fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/comments", number), "--paginate"); err == nil {
+		var rc []struct {
+			ID        int64     `json:"id"`
+			User      rawAuthor `json:"user"`
+			Body      string    `json:"body"`
+			Path      string    `json:"path"`
+			HTMLURL   string    `json:"html_url"`
+			CreatedAt time.Time `json:"created_at"`
+		}
+		if json.Unmarshal([]byte(inline), &rc) == nil {
+			for _, c := range rc {
+				d.Comments = append(d.Comments, Comment{ID: "r" + strconv.FormatInt(c.ID, 10), Author: c.User.Login, Kind: "inline", Body: c.Body, Path: c.Path, URL: c.HTMLURL, At: c.CreatedAt})
+			}
+		}
+	}
+	sort.SliceStable(d.Comments, func(i, j int) bool { return d.Comments[i].At.Before(d.Comments[j].At) })
+	return d, nil
+}
+
+func checkRunState(status, conclusion string) string {
+	if !strings.EqualFold(status, "COMPLETED") {
+		return "pending"
+	}
+	switch strings.ToUpper(conclusion) {
+	case "SUCCESS":
+		return "passing"
+	case "NEUTRAL", "SKIPPED":
+		return "skipped"
+	case "":
+		return "pending"
+	}
+	return "failing" // failure, cancelled, timed out, action required, stale
+}
+
+func contextState(state string) string {
+	switch strings.ToUpper(state) {
+	case "SUCCESS":
+		return "passing"
+	case "FAILURE", "ERROR":
+		return "failing"
+	}
+	return "pending"
+}
+
+// Rollup is the overall CI state of a set of checks: failing if any failed,
+// else pending if any is running, else passing, or none when there are no
+// checks that count.
+func Rollup(checks []Check) string {
+	state := "none"
+	for _, c := range checks {
+		switch c.State {
+		case "failing":
+			return "failing"
+		case "pending":
+			state = "pending"
+		case "passing":
+			if state == "none" {
+				state = "passing"
+			}
+		}
+	}
+	return state
 }

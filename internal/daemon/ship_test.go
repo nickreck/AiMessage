@@ -97,6 +97,9 @@ func TestShipAndPRRoutes(t *testing.T) {
 	if !strings.Contains(string(logged), "pr merge 7 --squash") {
 		t.Fatalf("gh calls: %s", logged)
 	}
+	if r := get(); !r.Closed || r.PRState != "MERGED" {
+		t.Fatalf("merging the session's only PR must close the session: %+v", r.Session)
+	}
 }
 
 func TestShipUsesSessionBaseBranch(t *testing.T) {

@@ -1,0 +1,273 @@
+import AgentKit
+import SwiftUI
+
+/// The commits and pull requests recorded for a session: each PR with its CI
+/// state and comments, plus a button that sums the whole session up.
+struct ActivitySection: View {
+    @EnvironmentObject var model: AppModel
+    let session: Session
+
+    @State private var activity: JSON = [:]
+    @State private var refreshing = false
+    @State private var summarizing = false
+    @State private var summary: JSON?
+    @State private var summaryStale = false
+    @State private var failure = ""
+
+    private var prs: [JSON] { activity.list("prs") }
+    private var commits: [JSON] { activity.list("commits") }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            if let summary { summaryBox(summary) }
+            if !failure.isEmpty { WarningLine(text: failure) }
+            ForEach(prs.indices, id: \.self) { i in
+                PRRow(pr: prs[i]).environmentObject(model)
+            }
+            if !commits.isEmpty { commitList }
+        }
+        .task(id: session.id) { await load(refresh: true) }
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            Text("Pull requests & commits").font(.headline)
+            Spacer()
+            if refreshing || summarizing { ProgressView().controlSize(.small) }
+            Button {
+                Task { await load(refresh: true) }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+            }
+            .buttonStyle(.borderless)
+            .help("Re-read commits, PRs, CI and comments")
+            .disabled(refreshing || summarizing)
+            Button("Summarize") { Task { await summarize() } }
+                .help("Sum the session up with the cheapest model; free when nothing changed")
+                .disabled(summarizing)
+        }
+        // The free roll-up sits under the title so status reads at a glance.
+        .modifier(RollupLine(text: activity.str("line"), tone: rollupTone))
+    }
+
+    private var rollupTone: Tone {
+        let open = prs.filter { $0.str("state").uppercased() == "OPEN" }
+        if open.contains(where: { $0.str("ci") == "failing" }) { return .bad }
+        if open.contains(where: { $0.str("ci") == "pending" }) { return .wait }
+        if !open.isEmpty { return .good }
+        return .quiet
+    }
+
+    private func summaryBox(_ s: JSON) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(s.str("text")).font(.callout).textSelection(.enabled)
+            Text(summaryNote(s)).font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func summaryNote(_ s: JSON) -> String {
+        var parts: [String] = []
+        switch s.str("source") {
+        case "model": parts.append("written by \(s.str("model"))")
+        case "cache": parts.append("unchanged since last summary, no model call")
+        default: parts.append("free roll-up, no model call")
+        }
+        if summaryStale { parts.append("out of date, press Summarize") }
+        return parts.joined(separator: " · ")
+    }
+
+    private var commitList: some View {
+        DisclosureGroup("\(commits.count) commit\(commits.count == 1 ? "" : "s")") {
+            VStack(alignment: .leading, spacing: 3) {
+                ForEach(commits.indices, id: \.self) { i in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(String(commits[i].str("sha").prefix(7))).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text(commits[i].str("subject")).lineLimit(2).textSelection(.enabled)
+                    }
+                    .font(.callout)
+                }
+            }
+            .padding(.top, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private func apply(_ obj: JSON) {
+        activity = obj
+        failure = obj.str("error")
+        summary = obj["summary"] as? JSON
+        summaryStale = obj.bool("summary_stale")
+    }
+
+    private func load(refresh: Bool) async {
+        // Show what is recorded straight away, then re-read git and GitHub.
+        if let obj = try? await model.getJSON("/v1/sessions/\(session.id)/activity") { apply(obj) }
+        guard refresh else { return }
+        refreshing = true
+        defer { refreshing = false }
+        do {
+            apply(try await model.getJSON("/v1/sessions/\(session.id)/activity?refresh=1"))
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+
+    private func summarize() async {
+        summarizing = true
+        defer { summarizing = false }
+        do {
+            let s = try await model.postJSON("/v1/sessions/\(session.id)/summary")
+            summary = s
+            summaryStale = false
+            await load(refresh: false)
+            summary = s
+        } catch {
+            failure = error.localizedDescription
+        }
+    }
+}
+
+/// The one-line roll-up shown under the section title.
+private struct RollupLine: ViewModifier {
+    @EnvironmentObject var model: AppModel
+    let text: String
+    let tone: Tone
+
+    func body(content: Content) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            content
+            if !text.isEmpty {
+                Text(text).font(.callout).foregroundStyle(model.theme.tone(tone))
+            }
+        }
+    }
+}
+
+private struct PRRow: View {
+    @EnvironmentObject var model: AppModel
+    let pr: JSON
+
+    private var checks: [JSON] { pr.list("checks") }
+    private var comments: [JSON] { pr.list("comments") }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "arrow.triangle.pull").foregroundStyle(model.theme.tone(stateTone))
+                if let url = URL(string: pr.str("url")), !pr.str("url").isEmpty {
+                    Link("#\(pr.int("number") ?? 0) \(pr.str("title"))", destination: url).lineLimit(1)
+                } else {
+                    Text("#\(pr.int("number") ?? 0) \(pr.str("title"))").lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                pill(stateWords, stateTone)
+                if let ci = ciWords { pill(ci.0, ci.1) }
+            }
+            if !pr.str("review").isEmpty {
+                Text(reviewWords).font(.caption).foregroundStyle(.secondary)
+            }
+            if !checks.isEmpty {
+                DisclosureGroup("\(checks.count) check\(checks.count == 1 ? "" : "s")") {
+                    VStack(alignment: .leading, spacing: 3) {
+                        ForEach(sortedChecks.indices, id: \.self) { i in checkRow(sortedChecks[i]) }
+                    }
+                    .padding(.top, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(.callout)
+            }
+            if !comments.isEmpty {
+                DisclosureGroup("\(comments.count) comment\(comments.count == 1 ? "" : "s")") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ForEach(comments.indices, id: \.self) { i in commentRow(comments[i]) }
+                    }
+                    .padding(.top, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .font(.callout)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private var sortedChecks: [JSON] {
+        let order = ["failing": 0, "pending": 1, "passing": 2, "skipped": 3]
+        return checks.sorted { (order[$0.str("state")] ?? 4) < (order[$1.str("state")] ?? 4) }
+    }
+
+    private func checkRow(_ c: JSON) -> some View {
+        let (symbol, tone) = checkLook(c.str("state"))
+        return HStack(spacing: 6) {
+            Image(systemName: symbol).foregroundStyle(model.theme.tone(tone))
+            if let url = URL(string: c.str("url")), !c.str("url").isEmpty {
+                Link(c.str("name"), destination: url)
+            } else {
+                Text(c.str("name"))
+            }
+        }
+        .font(.callout)
+    }
+
+    private func commentRow(_ c: JSON) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 6) {
+                Text(c.str("author")).fontWeight(.medium)
+                Text(c.str("kind") == "inline" ? "on \(c.str("path"))" : c.str("kind")).foregroundStyle(.secondary)
+                if let url = URL(string: c.str("url")), !c.str("url").isEmpty {
+                    Link(destination: url) { Image(systemName: "arrow.up.right.square") }
+                }
+            }
+            .font(.caption)
+            Text(c.str("body")).font(.callout).textSelection(.enabled).lineLimit(12)
+        }
+    }
+
+    private func pill(_ text: String, _ tone: Tone) -> some View {
+        Text(text)
+            .font(.caption.weight(.medium))
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .foregroundStyle(model.theme.tone(tone))
+            .background(model.theme.tone(tone).opacity(0.15), in: Capsule())
+    }
+
+    private var stateWords: String {
+        pr.bool("draft") ? "draft" : pr.str("state").lowercased()
+    }
+
+    private var stateTone: Tone {
+        switch pr.str("state").uppercased() {
+        case "MERGED": return .good
+        case "CLOSED": return .quiet
+        default: return pr.bool("draft") ? .quiet : .wait
+        }
+    }
+
+    /// Nil when the PR is closed or has no checks, so no empty pill is drawn.
+    private var ciWords: (String, Tone)? {
+        switch pr.str("ci") {
+        case "passing": return ("CI passing", .good)
+        case "failing": return ("CI failing", .bad)
+        case "pending": return ("CI running", .wait)
+        default: return nil
+        }
+    }
+
+    private var reviewWords: String {
+        "Review: " + pr.str("review").lowercased().replacingOccurrences(of: "_", with: " ")
+    }
+
+    private func checkLook(_ state: String) -> (String, Tone) {
+        switch state {
+        case "passing": return ("checkmark.circle.fill", .good)
+        case "failing": return ("xmark.circle.fill", .bad)
+        case "pending": return ("clock", .wait)
+        default: return ("minus.circle", .quiet)
+        }
+    }
+}

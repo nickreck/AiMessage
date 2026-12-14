@@ -220,8 +220,13 @@ func (s *Store) ListSessions(closed bool) ([]Session, error) {
 
 // DeleteSession removes a session row.
 func (s *Store) DeleteSession(id string) error {
-	_, err := s.DB.Exec(`DELETE FROM sessions WHERE id = ?`, id)
-	return err
+	if _, err := s.DB.Exec(`DELETE FROM sessions WHERE id = ?`, id); err != nil {
+		return err
+	}
+	if _, err := s.DB.Exec(`DELETE FROM kv WHERE key = ?`, "recap:"+id); err != nil {
+		return err
+	}
+	return s.DeleteSessionActivity(id)
 }
 
 type rowScanner interface {

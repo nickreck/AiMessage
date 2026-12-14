@@ -94,6 +94,7 @@ func Run() error {
 	go srv.captureLoop()
 	go srv.notifyLoop(osascriptNotify)
 	go srv.historyLoop()
+	go srv.prLoop(prPollEvery)
 	mux := http.NewServeMux()
 	srv.routes(mux)
 	srv.http = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
@@ -207,6 +208,8 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/sessions/{id}/ship", s.ship},
 		{"POST /v1/sessions/{id}/merge", s.merge},
 		{"POST /v1/sessions/{id}/pr", s.pr},
+		{"GET /v1/sessions/{id}/activity", s.activity},
+		{"POST /v1/sessions/{id}/summary", s.sessionSummary},
 		{"POST /v1/sessions/{id}/model", s.changeModel},
 		{"POST /v1/sessions/{id}/retry", s.retry},
 		{"POST /v1/sessions/{id}/resize", s.resize},
