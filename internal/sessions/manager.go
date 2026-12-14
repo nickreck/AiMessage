@@ -304,6 +304,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	m.mu.Lock()
 	m.live[sess.ID] = &live{rec: sess, proc: proc}
 	m.mu.Unlock()
+	m.event(sess.ID, "created", "", sess.Status, sess.Tool+" "+sess.Model)
 	go m.watchExit(sess.ID, proc)
 	row := Row{Session: sess, Actions: actionsFor(sess)}
 	m.bus.Publish(events.Event{Type: "session", Data: row})
@@ -417,7 +418,15 @@ func (m *Manager) watchExit(id string, proc *engine.Proc) {
 	viewed := m.isViewed(id)
 	m.mu.Unlock()
 	_ = m.store.SaveSession(rec)
+	m.event(id, "exit", "", rec.Status, fmt.Sprintf("code %d", code))
 	m.publish(rec, !viewed)
+}
+
+// event appends to the session's event log, which analytics reads for how long
+// a session spent in each state. A failed write is not worth failing the
+// session over.
+func (m *Manager) event(id, kind, from, to, detail string) {
+	_ = m.store.AddSessionEvent(store.SessionEvent{SessionID: id, Kind: kind, From: from, To: to, Detail: detail})
 }
 
 // List returns open sessions, including ones that are not running.
@@ -479,6 +488,7 @@ func (m *Manager) SetPinned(id string, pinned bool) error {
 
 // NotePrompt records that a prompt was just sent to a session.
 func (m *Manager) NotePrompt(id string) error {
+	m.event(id, "prompt", "", "", "")
 	return m.update(id, func(r *store.Session) { r.LastPromptAt = time.Now() })
 }
 
@@ -582,6 +592,7 @@ func (m *Manager) Close(id string) error {
 	if err := m.update(id, func(rec *store.Session) { rec.Closed = true }); err != nil {
 		return err
 	}
+	m.event(id, "closed", "", "", "")
 	m.mu.Lock()
 	delete(m.live, id)
 	delete(m.typed, id)
@@ -697,6 +708,7 @@ func (m *Manager) Tick() {
 			}
 		}
 		if changed {
+			m.event(id, "status", prev, next, source)
 			_ = m.store.SaveSession(rec)
 			m.publish(rec, cfg.Notify && !viewed && (next == StatusWaiting || next == StatusApproval || next == StatusFinished))
 		}
