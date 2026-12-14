@@ -140,7 +140,7 @@ Closing the Mac app window, pressing Cmd-W on the last window, and Cmd-Q (or `q`
 
 Only live sessions that are working or need approval count as busy; sessions waiting for you, finished or stopped do not. A session waiting for approval keeps agentctl running until you answer it. A scheduled quit is cancelled by opening the app again, starting or reopening a session, or `agentctl quit --cancel`. `agentctl quit --when-idle` schedules the same quit from the command line.
 
-To keep sessions running in the background after the window closes, turn off "Closing the window quits agentctl" in Settings.
+agentctl only keeps running in the background after the window closes if you chose Quit When Finished.
 
 ## Helper terminals
 
