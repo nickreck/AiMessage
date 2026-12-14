@@ -668,13 +668,11 @@ struct TodoEditor: View {
             SheetHeader(title: "Edit to-do")
             TextField("Title", text: $title)
             Text("Prompt").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $prompt).font(.body).frame(minHeight: 90)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            NoteEditor(text: $prompt, minHeight: 90)
             Text("What Run sends to the agent. Leave empty to send the title and notes.")
                 .font(.caption).foregroundStyle(.secondary)
             Text("Notes").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $notes).font(.body).frame(minHeight: 60)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            NoteEditor(text: $notes, minHeight: 60)
             Picker("Priority", selection: $priority) {
                 ForEach(TodoStyle.priorities.indices, id: \.self) { Text(TodoStyle.priorities[$0]).tag($0) }
             }
@@ -888,11 +886,9 @@ struct TodoWizard: View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("What needs doing?", text: $title)
             Text("Notes").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $notes).frame(minHeight: 90)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            NoteEditor(text: $notes, minHeight: 90)
             Text("Prompt (optional)").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $prompt).frame(minHeight: 90)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            NoteEditor(text: $prompt, minHeight: 90)
             Text("Run sends the prompt to an agent. Without one it sends the title and notes.")
                 .font(.caption).foregroundStyle(.secondary)
         }
