@@ -78,7 +78,6 @@ private struct GeneralPane: View {
     @State private var models: [JSON] = []
     @State private var error = ""
     @State private var saved = false
-    @AppStorage("closeWindowQuits") private var closeQuits = true
 
     private var issueRepoError: String? {
         let t = values.issueRepo.trimmingCharacters(in: .whitespaces)
@@ -121,9 +120,6 @@ private struct GeneralPane: View {
                 } header: { Text("Workspace") }
 
                 Section {
-                    Toggle("Closing the window quits agentctl", isOn: $closeQuits)
-                    Text("Off: the window closes and sessions keep running in the background.")
-                        .font(.caption).foregroundStyle(.secondary)
                     Toggle("Notify when a session needs me", isOn: flag("notify", default: true))
                 } header: { Text("Window & notifications") }
 
