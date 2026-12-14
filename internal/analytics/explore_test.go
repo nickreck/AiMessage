@@ -1,6 +1,7 @@
 package analytics
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -149,5 +150,37 @@ func TestExploreSessionsCommitsPRsAndTodos(t *testing.T) {
 	td := e.explore(t, Query{Dataset: "todos", By: []string{"state"}, Measures: []string{"todos", "avg_cycle_sec", "done_rate"}})
 	if td.Groups[0].Values["avg_cycle_sec"] != 3600 || td.Groups[0].Values["done_rate"] != 100 {
 		t.Fatalf("%v", td.Groups)
+	}
+}
+
+func TestLearnRatesFromClaudeCostRecords(t *testing.T) {
+	// Sonnet-like rates in dollars per million tokens: 2 in, 10 out, 0.1 cache read, 2.5 five-minute and 4 one-hour writes.
+	price := func(in, out, cr, c5, c1 int64) float64 {
+		return float64(in)*2e-6 + float64(out)*10e-6 + float64(cr)*0.1e-6 + float64(c5)*2.5e-6 + float64(c1)*4e-6
+	}
+	var snaps []store.CostSnapshot
+	for i, n := range [][5]int64{{1000, 200, 50000, 0, 3000}, {40, 900, 120000, 7000, 0}, {5000, 100, 0, 200, 1000}, {10, 10, 900000, 50, 50}, {300, 4000, 20000, 900, 9000}, {70, 20, 5, 6, 7}} {
+		snaps = append(snaps, store.CostSnapshot{SessionID: fmt.Sprint(i), Model: "m", Input: n[0], Output: n[1], CacheRead: n[2], Cache5m: n[3], Cache1h: n[4], CostUSD: price(n[0], n[1], n[2], n[3], n[4])})
+	}
+	got, ok := LearnRates(snaps)["m"]
+	if !ok {
+		t.Fatal("rates should be recovered from clean data")
+	}
+	f := store.Fact{InputTokens: 1_000_000, OutputTokens: 1_000_000, CacheReadTokens: 1_000_000, CacheWriteTok: 2_000_000, CacheWrite1hTok: 1_000_000}
+	if c := got.Cost(f); c < 18.59 || c > 18.61 { // 2 + 10 + 0.1 + 2.5 + 4 = 18.6
+		t.Fatalf("cost %v from %+v", c, got)
+	}
+	// Records that do not follow a price are not turned into one.
+	snaps[0].CostUSD *= 3
+	if _, ok := LearnRates(snaps)["m"]; ok {
+		t.Fatal("a fit that misses a snapshot by more than 2% must be rejected")
+	}
+	// A model that never wrote the cache still gets its other rates.
+	few := []store.CostSnapshot{
+		{Model: "h", Input: 1000, Output: 100, CostUSD: 1000*1e-6 + 100*5e-6},
+		{Model: "h", Input: 200, Output: 900, CostUSD: 200*1e-6 + 900*5e-6},
+	}
+	if r, ok := LearnRates(few)["h"]; !ok || r.Out < 4.99e-6 || r.Out > 5.01e-6 {
+		t.Fatalf("%+v %v", r, ok)
 	}
 }

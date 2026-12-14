@@ -84,6 +84,9 @@ func ImportHistory(st *store.Store, cfg config.Config, opt ImportOptions) (Impor
 	}
 	imp := &importer{st: st, repos: newRepoIndex(cfg), sig: repoSig(cfg), res: &res}
 	claude, _ := filepath.Glob(filepath.Join(opt.ClaudeDir, "*", "*.jsonl"))
+	// Sub-agents the session started keep their own transcripts.
+	sub, _ := filepath.Glob(filepath.Join(opt.ClaudeDir, "*", "*", "subagents", "*.jsonl"))
+	claude = append(claude, sub...)
 	for _, p := range claude {
 		if err := imp.file(p, imp.claudeLines); err != nil {
 			return res, err
@@ -112,6 +115,7 @@ type importer struct {
 	res   *ImportResult
 	// facts is what the last parse found beyond time; file stores it.
 	facts []store.Fact
+	snaps []store.CostSnapshot
 }
 
 // parser reads one file's unread bytes into history rows.
@@ -143,7 +147,7 @@ func (i *importer) file(path string, parse parser) error {
 	if _, err := f.Seek(off, io.SeekStart); err != nil {
 		return err
 	}
-	i.facts = nil
+	i.facts, i.snaps = nil, nil
 	if off == 0 {
 		// A read from the start has no message carried over from a previous one.
 		_ = i.st.KVSet("facts:lastmsg:"+path, "")
@@ -160,7 +164,12 @@ func (i *importer) file(path string, parse parser) error {
 			return err
 		}
 	}
-	i.facts = nil
+	if len(i.snaps) > 0 {
+		if err := i.st.PutCostSnapshots(i.snaps); err != nil {
+			return err
+		}
+	}
+	i.facts, i.snaps = nil, nil
 	i.res.FilesImported++
 	i.res.Minutes += len(rows)
 	return i.st.SetHistoryFileState(store.HistoryFile{
@@ -318,6 +327,13 @@ func (i *importer) claudeLines(path string, r io.Reader) ([]store.HistoryRow, in
 	last, _, _ := i.st.KVGet(lastKey)
 	acc := newFactAcc(last)
 	used, err := eachLine(r, func(b []byte) {
+		if bytes.Contains(b, []byte(`"type":"cost-state"`)) {
+			var cs costState
+			if json.Unmarshal(b, &cs) == nil {
+				i.snaps = append(i.snaps, cs.snapshots()...)
+			}
+			return
+		}
 		var rl richLine
 		if json.Unmarshal(b, &rl) == nil && rl.SessionID != "" && rl.CWD != "" {
 			if repo, ok := i.repos.resolve(rl.CWD); ok {
@@ -460,7 +476,7 @@ func repoSig(cfg config.Config) string {
 	for _, r := range cfg.Repos {
 		fmt.Fprintf(h, "%s\x00%s\x00", r.Name, r.Path)
 	}
-	return "v3:" + strconv.FormatUint(h.Sum64(), 16) // v3 added the fact table
+	return "v4:" + strconv.FormatUint(h.Sum64(), 16) // v4 added the fact table and sub-agent transcripts
 }
 
 // repoIndex maps a working directory to a known repo, counting each repo's

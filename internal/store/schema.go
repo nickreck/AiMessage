@@ -151,6 +151,7 @@ var migrations = []string{
 	   output_tokens INTEGER NOT NULL DEFAULT 0,
 	   cache_read_tokens INTEGER NOT NULL DEFAULT 0,
 	   cache_write_tokens INTEGER NOT NULL DEFAULT 0,
+	   cache_write_1h_tokens INTEGER NOT NULL DEFAULT 0,
 	   thinking_tokens INTEGER NOT NULL DEFAULT 0,
 	   thinking_ms INTEGER NOT NULL DEFAULT 0,
 	   web_searches INTEGER NOT NULL DEFAULT 0,
@@ -169,6 +170,18 @@ var migrations = []string{
 	   PRIMARY KEY (file, bucket, session_id, model, kind, sub, effort)
 	 );
 	 CREATE INDEX facts_bucket ON facts(bucket);
+	 CREATE TABLE cost_snapshots (
+	   session_id TEXT NOT NULL,
+	   start_time INTEGER NOT NULL,
+	   model TEXT NOT NULL,
+	   input_tokens INTEGER NOT NULL DEFAULT 0,
+	   output_tokens INTEGER NOT NULL DEFAULT 0,
+	   cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+	   cache_5m_tokens INTEGER NOT NULL DEFAULT 0,
+	   cache_1h_tokens INTEGER NOT NULL DEFAULT 0,
+	   cost_usd REAL NOT NULL DEFAULT 0,
+	   PRIMARY KEY (session_id, start_time, model)
+	 );
 	 CREATE TABLE session_events (
 	   id INTEGER PRIMARY KEY,
 	   session_id TEXT NOT NULL,

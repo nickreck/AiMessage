@@ -38,7 +38,10 @@ type richLine struct {
 			CacheRead   int64  `json:"cache_read_input_tokens"`
 			CacheCreate int64  `json:"cache_creation_input_tokens"`
 			Tier        string `json:"service_tier"`
-			Details     struct {
+			Creation    struct {
+				Hour int64 `json:"ephemeral_1h_input_tokens"`
+			} `json:"cache_creation"`
+			Details struct {
 				Thinking int64 `json:"thinking_tokens"`
 			} `json:"output_tokens_details"`
 			Server struct {
@@ -231,6 +234,7 @@ func (a *factAcc) add(l *richLine, repo string, human bool) {
 			r.OutputTokens += u.Output
 			r.CacheReadTokens += u.CacheRead
 			r.CacheWriteTok += u.CacheCreate
+			r.CacheWrite1hTok += u.Creation.Hour
 			r.ThinkingTokens += u.Details.Thinking
 			r.WebSearches += u.Server.Search
 			r.WebFetches += u.Server.Fetch
@@ -280,4 +284,31 @@ func editSize(tool string, input json.RawMessage) (int64, int64) {
 		removed += lineCount(e.Old)
 	}
 	return added, removed
+}
+
+// costState is Claude Code's own running tally for a session: tokens and cost
+// per model since the process started.
+type costState struct {
+	SessionID  string `json:"sessionId"`
+	StartTime  int64  `json:"startTime"`
+	ModelUsage map[string]struct {
+		Input     int64   `json:"inputTokens"`
+		Output    int64   `json:"outputTokens"`
+		CacheRead int64   `json:"cacheReadInputTokens"`
+		Cache5m   int64   `json:"cacheCreationEphemeral5mInputTokens"`
+		Cache1h   int64   `json:"cacheCreationEphemeral1hInputTokens"`
+		CostUSD   float64 `json:"costUSD"`
+	} `json:"modelUsage"`
+}
+
+func (c costState) snapshots() []store.CostSnapshot {
+	var out []store.CostSnapshot
+	for model, u := range c.ModelUsage {
+		if c.SessionID == "" || u.CostUSD <= 0 {
+			continue
+		}
+		out = append(out, store.CostSnapshot{SessionID: "claude:" + c.SessionID, StartTime: c.StartTime, Model: model,
+			Input: u.Input, Output: u.Output, CacheRead: u.CacheRead, Cache5m: u.Cache5m, Cache1h: u.Cache1h, CostUSD: u.CostUSD})
+	}
+	return out
 }

@@ -208,7 +208,8 @@ func activityRows(st *store.Store, cfg config.Config, prices usage.Table, q Quer
 		}
 		rows = append(rows, *r)
 	}
-	unpriced := map[string]bool{}
+	pr := newPricer(st, prices)
+	unpriced := pr.missing
 	for _, f := range facts {
 		r := factRow(f, x, loc)
 		r.d["category"] = categoryOf(cfg, f.Repo)
@@ -234,12 +235,8 @@ func activityRows(st *store.Store, cfg config.Config, prices usage.Table, q Quer
 		r.add("web_fetches", float64(f.WebFetches))
 		r.add("lines_added", float64(f.LinesAdded))
 		r.add("lines_removed", float64(f.LinesRemoved))
-		if all > 0 {
-			if c, ok := costOf(prices, f.Tool, f.Model, f.InputTokens, f.OutputTokens, f.CacheReadTokens+f.CacheWriteTok); ok {
-				r.add("cost", c)
-			} else if f.Model != "" {
-				unpriced[f.Model] = true
-			}
+		if c, ok := pr.fact(f); ok {
+			r.add("cost", c)
 		}
 		rows = append(rows, *r)
 	}
@@ -289,18 +286,25 @@ func activityRows(st *store.Store, cfg config.Config, prices usage.Table, q Quer
 		rows = append(rows, *r)
 	}
 	var notes []string
+	if len(pr.used) > 0 {
+		notes = append(notes, "Spend for "+strings.Join(sortedKeys(pr.used), ", ")+" uses rates worked out from Claude Code's own cost records. Add a rate to pricing.json to override.")
+	}
 	if len(unpriced) > 0 {
-		names := make([]string, 0, len(unpriced))
-		for m := range unpriced {
-			names = append(names, m)
-		}
-		sort.Strings(names)
-		notes = append(notes, "No price for "+strings.Join(names, ", ")+"; its tokens are counted but not its spend.")
+		notes = append(notes, "No price for "+strings.Join(sortedKeys(unpriced), ", ")+"; its tokens are counted but not its spend. Add a rate to pricing.json.")
 	}
 	if q.NoHistory {
 		notes = append(notes, "History is off: only time agentctl recorded live is shown, and no transcript detail.")
 	}
 	return rows, notes, nil
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // stateDurations turns a session's event log into seconds per status.
@@ -367,6 +371,7 @@ func sessionRows(st *store.Store, cfg config.Config, prices usage.Table, q Query
 	if err != nil {
 		return nil, nil, err
 	}
+	pr := newPricer(st, prices)
 	perSession := map[string]*frow{}
 	for _, f := range facts {
 		s, ok := x.find(f.SessionID)
@@ -383,10 +388,8 @@ func sessionRows(st *store.Store, cfg config.Config, prices usage.Table, q Query
 		r.add("lines_added", float64(f.LinesAdded))
 		all := f.InputTokens + f.OutputTokens + f.CacheReadTokens + f.CacheWriteTok
 		r.add("total_tokens", float64(all))
-		if all > 0 {
-			if c, ok := costOf(prices, f.Tool, f.Model, f.InputTokens, f.OutputTokens, f.CacheReadTokens+f.CacheWriteTok); ok {
-				r.add("cost", c)
-			}
+		if c, ok := pr.fact(f); ok {
+			r.add("cost", c)
 		}
 	}
 	now := time.Now()

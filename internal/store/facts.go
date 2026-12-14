@@ -29,6 +29,7 @@ type Fact struct {
 	OutputTokens    int64
 	CacheReadTokens int64
 	CacheWriteTok   int64
+	CacheWrite1hTok int64 // part of CacheWriteTok kept for an hour
 	ThinkingTokens  int64
 	ThinkingMS      int64
 	WebSearches     int64
@@ -47,7 +48,7 @@ type Fact struct {
 }
 
 const factCols = `file, bucket, session_id, model, kind, sub, effort, source, repo, branch, tool, tier, entrypoint, perm_mode,
-	messages, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, thinking_tokens, thinking_ms,
+	messages, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cache_write_1h_tokens, thinking_tokens, thinking_ms,
 	web_searches, web_fetches, prompts, prompt_chars, tool_calls, tool_errors, tool_denied, api_errors,
 	turns, turn_ms, compactions, lines_added, lines_removed`
 
@@ -72,13 +73,14 @@ func (s *Store) AddFacts(file string, fresh bool, rows []Fact) error {
 			return err
 		}
 	}
-	stmt, err := tx.Prepare(`INSERT INTO facts(` + factCols + `) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	stmt, err := tx.Prepare(`INSERT INTO facts(` + factCols + `) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(file, bucket, session_id, model, kind, sub, effort) DO UPDATE SET
 		 repo=excluded.repo, branch=CASE WHEN excluded.branch <> '' THEN excluded.branch ELSE branch END,
 		 tier=excluded.tier, entrypoint=excluded.entrypoint, perm_mode=excluded.perm_mode,
 		 messages=messages+excluded.messages, input_tokens=input_tokens+excluded.input_tokens,
 		 output_tokens=output_tokens+excluded.output_tokens, cache_read_tokens=cache_read_tokens+excluded.cache_read_tokens,
-		 cache_write_tokens=cache_write_tokens+excluded.cache_write_tokens, thinking_tokens=thinking_tokens+excluded.thinking_tokens,
+		 cache_write_tokens=cache_write_tokens+excluded.cache_write_tokens,
+		 cache_write_1h_tokens=cache_write_1h_tokens+excluded.cache_write_1h_tokens, thinking_tokens=thinking_tokens+excluded.thinking_tokens,
 		 thinking_ms=thinking_ms+excluded.thinking_ms, web_searches=web_searches+excluded.web_searches,
 		 web_fetches=web_fetches+excluded.web_fetches, prompts=prompts+excluded.prompts,
 		 prompt_chars=prompt_chars+excluded.prompt_chars, tool_calls=tool_calls+excluded.tool_calls,
@@ -92,7 +94,7 @@ func (s *Store) AddFacts(file string, fresh bool, rows []Fact) error {
 	defer stmt.Close()
 	for _, f := range rows {
 		if _, err := stmt.Exec(file, f.Bucket, f.SessionID, f.Model, f.Kind, b2i(f.Sub), f.Effort, f.Source, f.Repo, f.Branch, f.Tool, f.Tier, f.Entry, f.PermMode,
-			f.Messages, f.InputTokens, f.OutputTokens, f.CacheReadTokens, f.CacheWriteTok, f.ThinkingTokens, f.ThinkingMS,
+			f.Messages, f.InputTokens, f.OutputTokens, f.CacheReadTokens, f.CacheWriteTok, f.CacheWrite1hTok, f.ThinkingTokens, f.ThinkingMS,
 			f.WebSearches, f.WebFetches, f.Prompts, f.PromptChars, f.ToolCalls, f.ToolErrors, f.ToolDenied, f.APIErrors,
 			f.Turns, f.TurnMS, f.Compactions, f.LinesAdded, f.LinesRemoved); err != nil {
 			return err
@@ -113,7 +115,7 @@ func (s *Store) ListFacts(from, to time.Time) ([]Fact, error) {
 		var f Fact
 		var sub int
 		if err := rows.Scan(&f.File, &f.Bucket, &f.SessionID, &f.Model, &f.Kind, &sub, &f.Effort, &f.Source, &f.Repo, &f.Branch, &f.Tool, &f.Tier, &f.Entry, &f.PermMode,
-			&f.Messages, &f.InputTokens, &f.OutputTokens, &f.CacheReadTokens, &f.CacheWriteTok, &f.ThinkingTokens, &f.ThinkingMS,
+			&f.Messages, &f.InputTokens, &f.OutputTokens, &f.CacheReadTokens, &f.CacheWriteTok, &f.CacheWrite1hTok, &f.ThinkingTokens, &f.ThinkingMS,
 			&f.WebSearches, &f.WebFetches, &f.Prompts, &f.PromptChars, &f.ToolCalls, &f.ToolErrors, &f.ToolDenied, &f.APIErrors,
 			&f.Turns, &f.TurnMS, &f.Compactions, &f.LinesAdded, &f.LinesRemoved); err != nil {
 			return nil, err
@@ -238,4 +240,57 @@ func (s *Store) AllSessions() ([]Session, error) {
 		out = append(out, list...)
 	}
 	return out, nil
+}
+
+// CostSnapshot is a session's cumulative usage and cost for one model, as
+// Claude Code recorded it. It is the ground truth rates are learned from.
+type CostSnapshot struct {
+	SessionID string
+	StartTime int64
+	Model     string
+	Input     int64
+	Output    int64
+	CacheRead int64
+	Cache5m   int64
+	Cache1h   int64
+	CostUSD   float64
+}
+
+// PutCostSnapshots stores snapshots; a later one for the same session, run and
+// model replaces the earlier, since each is cumulative.
+func (s *Store) PutCostSnapshots(list []CostSnapshot) error {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, c := range list {
+		if _, err := tx.Exec(`INSERT INTO cost_snapshots(session_id, start_time, model, input_tokens, output_tokens, cache_read_tokens, cache_5m_tokens, cache_1h_tokens, cost_usd)
+			VALUES(?,?,?,?,?,?,?,?,?)
+			ON CONFLICT(session_id, start_time, model) DO UPDATE SET input_tokens=excluded.input_tokens, output_tokens=excluded.output_tokens,
+			 cache_read_tokens=excluded.cache_read_tokens, cache_5m_tokens=excluded.cache_5m_tokens, cache_1h_tokens=excluded.cache_1h_tokens, cost_usd=excluded.cost_usd
+			WHERE excluded.cost_usd >= cost_usd`,
+			c.SessionID, c.StartTime, c.Model, c.Input, c.Output, c.CacheRead, c.Cache5m, c.Cache1h, c.CostUSD); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// ListCostSnapshots returns every stored snapshot.
+func (s *Store) ListCostSnapshots() ([]CostSnapshot, error) {
+	rows, err := s.DB.Query(`SELECT session_id, start_time, model, input_tokens, output_tokens, cache_read_tokens, cache_5m_tokens, cache_1h_tokens, cost_usd FROM cost_snapshots`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []CostSnapshot
+	for rows.Next() {
+		var c CostSnapshot
+		if err := rows.Scan(&c.SessionID, &c.StartTime, &c.Model, &c.Input, &c.Output, &c.CacheRead, &c.Cache5m, &c.Cache1h, &c.CostUSD); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
 }

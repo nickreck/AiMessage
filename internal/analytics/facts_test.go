@@ -2,6 +2,9 @@ package analytics
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -92,5 +95,32 @@ func TestImportFactsCountsMessagesOnceAndSplitsByTool(t *testing.T) {
 	}
 	if out3 != 200 {
 		t.Fatalf("appended message should add: %d", out3)
+	}
+}
+
+func TestImportReadsSubagentTranscripts(t *testing.T) {
+	e := newEnv(t)
+	cwd := e.repo
+	e.writeTranscript(t, "s1.jsonl", tline("user", "2026-12-09T10:00:00Z", cwd, "main", `"go"`))
+	sub := filepath.Join(e.claude, "-proj", "s1", "subagents")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	line := strings.Replace(aline("2026-12-09T10:00:30Z", cwd, "sub1", "9", `[{"type":"text","text":"x"}]`, ""), `"type":"assistant"`, `"type":"assistant","isSidechain":true`, 1)
+	if err := os.WriteFile(filepath.Join(sub, "agent-a1.jsonl"), []byte(line+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ImportHistory(e.st, e.cfg, ImportOptions{ClaudeDir: e.claude, GrokDir: e.grok, NoGit: true}); err != nil {
+		t.Fatal(err)
+	}
+	facts, _ := e.st.ListFacts(wide[0], wide[1])
+	var subOut int64
+	for _, f := range facts {
+		if f.Sub {
+			subOut += f.OutputTokens
+		}
+	}
+	if subOut != 100 {
+		t.Fatalf("sub-agent tokens %d in %+v", subOut, facts)
 	}
 }

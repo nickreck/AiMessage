@@ -76,7 +76,8 @@ agentctl analytics explore prs --by labels --measure prs,avg_time_to_merge_sec,m
 Notes on the numbers:
 
 - Tokens, tool calls, prompts, thinking and edits come from Claude Code transcripts, so they cover every conversation in your known repos, not only ones agentctl started, and need history on. A message is counted once, although Claude Code writes one transcript line per content block.
-- Spend uses the same price table as budgets (cache reads and writes at the cached rate), so it is an estimate. A model with no price is counted in tokens and listed in a note instead of costing nothing.
+- Spend is priced per message. A rate in `~/.agentctl/pricing.json` wins; for any model without one, agentctl works out the rates (input, output, cache read, five-minute and one-hour cache writes) from the totals and costs Claude Code records in its own transcripts, which fit a price exactly. Spend worked out that way is listed in a note, and agrees with Claude Code's own figures to within a fraction of a percent. A model with neither is counted in tokens and listed in a note instead of costing nothing. Budgets still use only `pricing.json`.
+- Sub-agents (the Agent tool) keep their own transcripts, which are read too; group by `subagent` to see how much of your tokens and spend they take.
 - Lines written and replaced are estimated from the Edit, MultiEdit and Write tool calls (the new text's lines and the old text's lines). They are not a diff.
 - Time per model is the model that produced the most output in that minute; minutes with no transcript show `(none)`.
 - Session time spent working, waiting and waiting for approval comes from the status changes agentctl logs from now on, so older sessions show zero for it. Commit size and a pull request's time to merge, size and labels fill in the next time a session's activity refreshes.
@@ -105,7 +106,7 @@ Before agentctl existed you still used the agents. The daemon reads that history
 
 | Source | Where | Counted as |
 | --- | --- | --- |
-| Claude Code | `~/.claude/projects/*/*.jsonl` | Your typed prompts, reading time and agent activity, plus tokens, tool calls, edits and errors |
+| Claude Code | `~/.claude/projects/*/*.jsonl` and each session's `subagents/*.jsonl` | Your typed prompts, reading time and agent activity, plus tokens, tool calls, edits and errors |
 | Grok | `~/.grok/sessions/*/prompt_history.jsonl` | Your prompts and the reading time after them |
 | Git | `git log --all` of each repo you added, for commits by the repo's `user.email` | One minute of typing per commit |
 
