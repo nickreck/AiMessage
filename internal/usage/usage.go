@@ -101,6 +101,9 @@ type Window struct {
 	SpendRatio  *float64   `json:"spend_ratio,omitempty"`
 	TokenRatio  *float64   `json:"token_ratio,omitempty"`
 	ResetsAt    *time.Time `json:"resets_at,omitempty"`
+	// UsedPercent is the share of the provider's own limit used (0-100), as
+	// the provider itself reports it. It is set only when a report is known.
+	UsedPercent *float64 `json:"used_percent,omitempty"`
 }
 
 // MonthReport is the budget bar and the usage screen.

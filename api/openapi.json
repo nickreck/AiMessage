@@ -868,6 +868,27 @@
         ],
         "type": "object"
       },
+      "IssueSyncResult": {
+        "properties": {
+          "created": {
+            "type": "integer"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updated": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "created",
+          "updated"
+        ],
+        "type": "object"
+      },
       "IssuesRequest": {
         "properties": {
           "body": {
@@ -1791,6 +1812,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "usage_mode": {
+            "type": "string"
           }
         },
         "required": [
@@ -2229,6 +2253,9 @@
           },
           "total_tokens": {
             "type": "integer"
+          },
+          "used_percent": {
+            "type": "number"
           }
         },
         "required": [
@@ -2766,6 +2793,11 @@
           }
         },
         "summary": "File a GitHub issue through gh."
+      }
+    },
+    "/v1/limits": {
+      "post": {
+        "summary": "POST /v1/limits"
       }
     },
     "/v1/meetings": {
@@ -3838,7 +3870,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Save the wizard's choices (agents, repos folder, memory), wire memory and mark setup complete."
+        "summary": "Save the wizard's choices (agents, repos folder, default model, spend mode, memory), wire memory and mark setup complete."
       }
     },
     "/v1/setup/jobs": {
@@ -3949,6 +3981,33 @@
       },
       "post": {
         "summary": "POST /v1/todos"
+      }
+    },
+    "/v1/todos/sync": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueSyncResult"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Pull GitHub issues of every known repo into to-dos now (the daemon also does this every few minutes): open issues become to-dos, closing an issue finishes its to-do, reopening reopens it. Repos whose issues could not be read are listed in errors."
       }
     },
     "/v1/todos/tags": {

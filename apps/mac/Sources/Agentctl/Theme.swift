@@ -8,6 +8,8 @@ struct AppTheme: Equatable {
     var isDark = false
     var background = Color(nsColor: .windowBackgroundColor)
     var surface = Color(nsColor: .controlBackgroundColor)
+    /// Hairline between regions that share a colour (sidebar and header).
+    var border = Color(nsColor: .separatorColor)
     var text = Color.primary
     var muted = Color.secondary
     var accent = Color.accentColor
@@ -33,6 +35,7 @@ struct AppTheme: Equatable {
             onAccent = Color(nsColor: c)
         }
         surface = Color(nsColor: bg.blended(withFraction: 0.06, of: fg) ?? bg)
+        border = Color(nsColor: bg.blended(withFraction: 0.2, of: fg) ?? fg)
         let rgb = bg.usingColorSpace(.sRGB) ?? bg
         let lum = 0.2126 * rgb.redComponent + 0.7152 * rgb.greenComponent + 0.0722 * rgb.blueComponent
         isDark = lum < 0.5

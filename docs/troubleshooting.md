@@ -47,7 +47,7 @@ Hooks always fail open: a missing daemon never blocks the agent.
 
 ## The daemon is still running after I closed the app
 
-If "Closing the window quits agentctl" is off in Settings, the daemon keeps running on purpose. Otherwise you probably chose Quit When Finished: agentctl stops once every session is done or waiting for you, and a session waiting for approval keeps it running until you answer. Run `agentctl quit --cancel` to keep it running, or `agentctl quit` to stop it now.
+You probably chose Quit When Finished: agentctl stops once every session is done or waiting for you, and a session waiting for approval keeps it running until you answer. Run `agentctl quit --cancel` to keep it running, or `agentctl quit` to stop it now.
 
 ## Notifications do not appear
 

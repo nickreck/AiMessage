@@ -362,6 +362,11 @@ final class AppModel: ObservableObject {
         selectedID = list[max(0, min(list.count - 1, index))].id
     }
 
+    func selectEdge(first: Bool) {
+        let list = visible
+        selectedID = (first ? list.first : list.last)?.id
+    }
+
     func cycleOpen(_ delta: Int) {
         move(delta)
         if open != nil, let id = selectedID { openSession(id) }

@@ -71,16 +71,22 @@ struct TitleBudgetBar: View {
         let cap = tokenMode ? w.tokenBudget.map { Fmt.tokens($0) } : w.spendBudget.map { Fmt.dollars($0) }
         return HStack(spacing: 6) {
             if !monthly { Text(w.label).font(.system(size: 12)).foregroundStyle(.secondary) }
-            if let ratio = w.ratio(tokenMode: tokenMode), let cap {
+            if tokenMode, w.tokenBudget == nil, let left = w.percentLeft, let ratio = w.ratio(tokenMode: true) {
+                ProgressView(value: min(max(ratio, 0), 1))
+                    .progressViewStyle(.linear).tint(tint).frame(width: 64)
+                Text("\(left)% left").font(.system(size: 12).monospacedDigit()).foregroundStyle(tint)
+            } else if let ratio = w.ratio(tokenMode: tokenMode), let cap {
                 ProgressView(value: min(max(ratio, 0), 1))
                     .progressViewStyle(.linear).tint(tint).frame(width: 64)
                 Text("\(used) of \(cap)").font(.system(size: 12).monospacedDigit()).foregroundStyle(tint)
             } else {
-                Text(cap == nil ? "\(used) · no limit" : used)
+                Text(cap == nil ? (tokenMode ? "\(used) tokens · limit unknown" : "\(used) · no limit") : used)
                     .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
             }
-            if showResets, monthly ? !resets.isEmpty : !w.resetsAt.isEmpty {
-                Text(monthly ? resets : windowReset(w)).font(.system(size: 12)).foregroundStyle(.tertiary)
+            // A reset time the provider reported beats the calendar-month guess.
+            let reported = !w.resetsAt.isEmpty && w.usedPercent != nil
+            if showResets, (monthly && !reported) ? !resets.isEmpty : !w.resetsAt.isEmpty {
+                Text((monthly && !reported) ? resets : windowReset(w)).font(.system(size: 12)).foregroundStyle(.tertiary)
             }
         }
     }
@@ -88,7 +94,7 @@ struct TitleBudgetBar: View {
     private func windowReset(_ w: BudgetWindow) -> String {
         guard let d = ISO8601DateFormatter().date(from: w.resetsAt) ?? fractionalISO.date(from: w.resetsAt) else { return "" }
         let f = DateFormatter()
-        f.dateFormat = w.id == "5h" ? "h:mm a" : "EEE h:mm a"
+        f.dateFormat = w.id == "5h" ? "h:mm a" : w.id == "month" ? "MMM d" : "EEE h:mm a"
         return "resets \(f.string(from: d))"
     }
 
@@ -103,6 +109,10 @@ struct TitleBudgetBar: View {
         for w in l.windows {
             let used = tokenMode ? "\(Fmt.tokens(w.tokens)) tokens" : w.spendLabel
             let cap = tokenMode ? w.tokenBudget.map { "\(Fmt.tokens($0)) tokens" } : w.spendBudget.map { Fmt.dollars($0) }
+            if tokenMode, w.tokenBudget == nil, let left = w.percentLeft {
+                parts.append("\(w.label.lowercased()): \(left)% left")
+                continue
+            }
             parts.append("\(w.label.lowercased()): \(used)" + (cap.map { " of \($0)" } ?? ", no limit set"))
         }
         return "\(l.name) \(parts.isEmpty ? l.spendDisplay : parts.joined(separator: "; "))"
@@ -308,6 +318,7 @@ enum SidebarAccessory {
 
 struct HintBar: View {
     @EnvironmentObject var model: AppModel
+    @ObservedObject private var vim = VimText.shared
 
     var body: some View {
         VStack(spacing: 0) {
@@ -330,8 +341,8 @@ struct HintBar: View {
                     hint("palette", "go to…")
                 } else {
                     HStack(spacing: 4) {
-                        KeyChip(text: "j")
-                        KeyChip(text: "k")
+                        KeyChip(text: model.firstKey("down"))
+                        KeyChip(text: model.firstKey("up"))
                         Text("move")
                     }
                     hint("open", "open")
@@ -341,8 +352,12 @@ struct HintBar: View {
                     hint("search", "search")
                     hint("palette", "everything")
                 }
+                hint("hints", "click anything")
                 hint("help", "help")
                 Spacer()
+                if !vim.label.isEmpty {
+                    Text(vim.label).font(.caption.monospaced().weight(.bold)).foregroundStyle(model.theme.accent)
+                }
                 if model.status != "Ready" {
                     Text(model.status).foregroundStyle(.secondary)
                 }
