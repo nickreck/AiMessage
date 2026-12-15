@@ -25,12 +25,12 @@ const (
 	Approval = "approval"
 )
 
-// CaptureEnv marks agent runs started by agentctl itself (memory capture);
+// CaptureEnv marks agent runs started by aimessage itself (memory capture);
 // their hooks must not run, or capture would recurse.
-const CaptureEnv = "AGENTCTL_CAPTURE"
+const CaptureEnv = "AIMESSAGE_CAPTURE"
 
-// Run handles `agentctl hook ...`. It fails open: a missing daemon exits 0.
-// State events need AGENTCTL_SESSION; memory events run for any agent.
+// Run handles `aimessage hook ...`. It fails open: a missing daemon exits 0.
+// State events need AIMESSAGE_SESSION; memory events run for any agent.
 func Run(args []string, stdin io.Reader) error {
 	if len(args) == 0 {
 		return fmt.Errorf("hook needs an event")
@@ -39,7 +39,7 @@ func Run(args []string, stdin io.Reader) error {
 		return nil
 	}
 	event := args[0]
-	session := os.Getenv("AGENTCTL_SESSION")
+	session := os.Getenv("AIMESSAGE_SESSION")
 	body, _ := io.ReadAll(io.LimitReader(stdin, 1<<20))
 	var payload struct {
 		SessionID string `json:"session_id"`
@@ -215,7 +215,7 @@ func ClaudeSettings(exe string) map[string]any {
 		"Notification":     hook(Approval),
 	}}
 	// Claude only tells its status line command how much of the 5 hour and
-	// weekly limits is used, so every session carries agentctl's, unless the
+	// weekly limits is used, so every session carries aimessage's, unless the
 	// user has a status line of their own (there is one slot). This is here and
 	// not only in the global wiring because a preview build never wires global
 	// config.
@@ -226,7 +226,7 @@ func ClaudeSettings(exe string) map[string]any {
 }
 
 // userHasOwnStatusLine reports whether ~/.claude/settings.json sets a status
-// line that is not agentctl's.
+// line that is not aimessage's.
 func userHasOwnStatusLine() bool {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -252,15 +252,15 @@ func userHasOwnStatusLine() bool {
 	return true
 }
 
-// GrokFile is the global hook file. Handlers no-op without AGENTCTL_SESSION.
+// GrokFile is the global hook file. Handlers no-op without AIMESSAGE_SESSION.
 func GrokFile(exe string) map[string]any {
 	return ClaudeSettings(exe)
 }
 
-// Statusline handles `agentctl statusline`, which Claude Code runs to draw its
+// Statusline handles `aimessage statusline`, which Claude Code runs to draw its
 // status line. It forwards the rate limits Claude reports to the daemon and
 // prints a short "5h 58% left · week 40% left · $1.23" line (the cost is the
-// session's, and is left out outside an agentctl session). It fails open like the hooks.
+// session's, and is left out outside an aimessage session). It fails open like the hooks.
 func Statusline(stdin io.Reader, out io.Writer) {
 	if os.Getenv(CaptureEnv) != "" {
 		return

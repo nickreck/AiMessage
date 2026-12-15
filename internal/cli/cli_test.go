@@ -29,9 +29,9 @@ func TestParseShot(t *testing.T) {
 
 func TestBundleContaining(t *testing.T) {
 	cases := map[string]string{
-		"/Applications/Agentctl.app/Contents/MacOS/agentctl-cli": "/Applications/Agentctl.app",
-		"/x/Agentctl.app/Contents/MacOS/Agentctl":                "/x/Agentctl.app",
-		"/opt/homebrew/bin/agentctl":                             "",
+		"/Applications/AiMessage.app/Contents/MacOS/aimessage-cli": "/Applications/AiMessage.app",
+		"/x/AiMessage.app/Contents/MacOS/AiMessage":                "/x/AiMessage.app",
+		"/opt/homebrew/bin/aimessage":                              "",
 	}
 	for in, want := range cases {
 		if got := bundleContaining(in); got != want {
@@ -135,7 +135,7 @@ func TestDetachKeyFromKeymap(t *testing.T) {
 func TestWireGlobalSkipsPreview(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	wired, err := wireGlobal("/Applications/Agentctl Preview.app/Contents/MacOS/agentctl-cli")
+	wired, err := wireGlobal("/Applications/AiMessage Preview.app/Contents/MacOS/aimessage-cli")
 	if err != nil || wired {
 		t.Fatalf("preview: wired=%v err=%v", wired, err)
 	}
@@ -144,7 +144,7 @@ func TestWireGlobalSkipsPreview(t *testing.T) {
 	}
 	// A normal build is handed to Wire. Whether the binary exists depends on the
 	// machine, so only check that it was not skipped.
-	if wired, _ = wireGlobal("/Applications/Agentctl.app/Contents/MacOS/agentctl-cli"); !wired {
+	if wired, _ = wireGlobal("/Applications/AiMessage.app/Contents/MacOS/aimessage-cli"); !wired {
 		t.Fatal("a non-preview build was skipped")
 	}
 }

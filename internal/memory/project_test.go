@@ -147,7 +147,7 @@ func TestMigrateProjectKeys(t *testing.T) {
 func TestMigrateKeepsProjectsFileKeys(t *testing.T) {
 	s := newSvc(t)
 	cfg := "[[project]]\nkey = \"platform\"\nrepos = [\"github.com/acme/widgets\"]\n\n[[project]]\nkey = \"widgets\"\n"
-	_ = os.WriteFile(os.Getenv("AGENTCTL_PROJECTS_FILE"), []byte(cfg), 0o600)
+	_ = os.WriteFile(os.Getenv("AIMESSAGE_PROJECTS_FILE"), []byte(cfg), 0o600)
 	insertNode(t, s, "Fact", "f", "Mapped", "widgets")
 	if m, _ := s.migrateProjectKeys(); m != 0 {
 		t.Fatalf("a key the user chose in projects.toml must stay: moved %d", m)

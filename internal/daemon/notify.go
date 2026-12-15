@@ -90,7 +90,7 @@ func appNotify(title, body string) error {
 	if real, err := filepath.EvalSymlinks(exe); err == nil {
 		exe = real
 	}
-	app := filepath.Join(filepath.Dir(exe), "Agentctl")
+	app := filepath.Join(filepath.Dir(exe), "AiMessage")
 	if _, err := os.Stat(app); err != nil || !strings.Contains(app, ".app/Contents/MacOS/") {
 		return errors.New("not running from an app bundle")
 	}

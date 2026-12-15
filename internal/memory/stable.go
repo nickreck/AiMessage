@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const appCLI = "/Applications/Agentctl.app/Contents/MacOS/agentctl-cli"
+const appCLI = "/Applications/AiMessage.app/Contents/MacOS/aimessage-cli"
 
 // Unstable reports whether a binary path is one that will not outlive the
 // current process or build: a temp dir, a Go build dir, a translocated app, or
@@ -37,10 +37,10 @@ func Unstable(path string) bool {
 	return false
 }
 
-// StableExe returns a path to the agentctl binary that is safe to write into
+// StableExe returns a path to the aimessage binary that is safe to write into
 // user config: the running executable when it is stable. Only a translocated
 // copy of the app (Gatekeeper runs quarantined apps from a random read-only
-// path) falls back to agentctl on PATH, then the installed app's CLI. A temp or
+// path) falls back to aimessage on PATH, then the installed app's CLI. A temp or
 // test build gets an error, so it can never wire the user's real install from a
 // throwaway process.
 func StableExe() (string, error) {
@@ -57,7 +57,7 @@ func StableExe() (string, error) {
 	if !strings.Contains(exe, "/AppTranslocation/") {
 		return "", errors.New("not wiring from a temp or test build: " + exe)
 	}
-	if p, err := exec.LookPath("agentctl"); err == nil {
+	if p, err := exec.LookPath("aimessage"); err == nil {
 		if abs, err := filepath.Abs(p); err == nil {
 			p = abs
 		}
@@ -68,7 +68,7 @@ func StableExe() (string, error) {
 	if _, err := os.Stat(appCLI); err == nil {
 		return appCLI, nil
 	}
-	return "", errors.New("no stable agentctl binary found (running from a temp or build path); install the app or put agentctl on PATH")
+	return "", errors.New("no stable aimessage binary found (running from a temp or build path); install the app or put aimessage on PATH")
 }
 
 // statExe is replaced in tests so fake binary paths can be wired.
@@ -77,13 +77,13 @@ var statExe = os.Stat
 // checkExe refuses an exe path that is relative, unstable or missing.
 func checkExe(exe string) error {
 	if !filepath.IsAbs(exe) {
-		return errors.New("refusing to wire a non-absolute agentctl path: " + exe)
+		return errors.New("refusing to wire a non-absolute aimessage path: " + exe)
 	}
 	if Unstable(exe) {
-		return errors.New("refusing to wire an unstable agentctl path: " + exe)
+		return errors.New("refusing to wire an unstable aimessage path: " + exe)
 	}
 	if _, err := statExe(exe); err != nil {
-		return errors.New("refusing to wire a missing agentctl binary: " + exe)
+		return errors.New("refusing to wire a missing aimessage binary: " + exe)
 	}
 	return nil
 }

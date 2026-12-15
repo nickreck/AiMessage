@@ -22,7 +22,7 @@ func MaxSocketPath() int {
 // CheckPath reports a clear error when path cannot be a Unix socket address.
 func CheckPath(path string) error {
 	if n := len(path); n > MaxSocketPath() {
-		return fmt.Errorf("socket path is too long (%d bytes, limit %d): %s\nset a shorter AGENTCTL_HOME (for example /tmp/agentctl)", n, MaxSocketPath(), path)
+		return fmt.Errorf("socket path is too long (%d bytes, limit %d): %s\nset a shorter AIMESSAGE_HOME (for example /tmp/aimessage)", n, MaxSocketPath(), path)
 	}
 	return nil
 }

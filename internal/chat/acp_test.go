@@ -19,7 +19,7 @@ while IFS= read -r line; do
   id=""; [[ $line =~ \"id\":([0-9]+) ]] && id=${BASH_REMATCH[1]}
   case "$line" in
   *'"method":"initialize"'*)
-    case "$line" in *'"clientInfo"'*'"agentctl"'*) ;; *) echo "no clientInfo" >&2;; esac
+    case "$line" in *'"clientInfo"'*'"aimessage"'*) ;; *) echo "no clientInfo" >&2;; esac
     rpc '{"jsonrpc":"2.0","id":'$id',"result":{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}}';;
   *'"method":"session/new"'*)
     rpc '{"jsonrpc":"2.0","method":"_x.ai/models/update","params":{"currentModelId":"grok-4.7","availableModels":[{"modelId":"grok-4.7","_meta":{"totalContextTokens":256000}}]}}'

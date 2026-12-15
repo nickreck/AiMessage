@@ -4,8 +4,8 @@
 #   scripts/bump-version.sh patch|minor|major
 #   scripts/bump-version.sh 1.2.0
 #
-# Spots: internal/version/version.go and cmd/agentctl/main.go. The Info.plist is
-# stamped from the version when scripts/build-mac-app.sh runs. Never touches Casks/agentctl.rb (the release workflow owns it).
+# Spots: internal/version/version.go and cmd/aimessage/main.go. The Info.plist is
+# stamped from the version when scripts/build-mac-app.sh runs. Never touches Casks/aimessage.rb (the release workflow owns it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,7 +13,7 @@ arg="${1:-}"
 [ -n "$arg" ] || { echo "usage: $0 <x.y.z|patch|minor|major>" >&2; exit 2; }
 
 go_file=internal/version/version.go
-main_file=cmd/agentctl/main.go
+main_file=cmd/aimessage/main.go
 semver='^[0-9]+\.[0-9]+\.[0-9]+$'
 
 read_versions() {

@@ -223,7 +223,7 @@ type minute struct {
 	typed, viewed, agent int
 	prompts, toolCalls   int
 	history, git         bool
-	linked               bool // history of a session agentctl ran
+	linked               bool // history of a session aimessage ran
 }
 
 // wall is the wall-clock time of a minute. The three counters overlap (you
@@ -239,7 +239,7 @@ func minutes(st *store.Store, from, to time.Time, noHistory bool) ([]minute, err
 		return nil, err
 	}
 	sess := map[string]store.Session{}
-	provider := map[string]store.Session{} // provider (transcript) session id -> agentctl session
+	provider := map[string]store.Session{} // provider (transcript) session id -> aimessage session
 	for _, closed := range []bool{false, true} {
 		list, err := st.ListSessions(closed)
 		if err != nil {
@@ -279,7 +279,7 @@ func minutes(st *store.Store, from, to time.Time, noHistory bool) ([]minute, err
 		m := minute{bucket: h.Bucket, session: h.SessionID, repo: h.Repo, tool: h.Tool, branch: h.Branch,
 			pr: h.PR, typed: h.TypedSec, viewed: h.ViewedSec, agent: h.AgentSec,
 			prompts: h.Prompts, toolCalls: h.ToolCalls, history: true}
-		// A transcript of a session agentctl ran belongs to that session.
+		// A transcript of a session aimessage ran belongs to that session.
 		if live, ok := provider[strings.TrimPrefix(h.SessionID, h.Source+":")]; ok && h.Source != "git" {
 			m.session, m.linked = live.ID, true
 			if m.branch == "" {

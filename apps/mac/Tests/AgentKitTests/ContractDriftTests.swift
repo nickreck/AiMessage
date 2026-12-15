@@ -33,7 +33,7 @@ final class ContractDriftTests: XCTestCase {
     // MARK: Every call the app makes
 
     /// (method, path) pairs the Swift app issues. Path holes are written {x}.
-    /// The scan test below fails if Sources/Agentctl mentions a /v1 path that is not covered here.
+    /// The scan test below fails if Sources/AiMessage mentions a /v1 path that is not covered here.
     static let calls: [(String, String)] = [
         ("GET", "/v1/health"), ("GET", "/v1/events"), ("POST", "/v1/quit"), ("POST", "/v1/viewing"),
         ("GET", "/v1/sessions"), ("POST", "/v1/sessions"), ("POST", "/v1/sessions/preflight"),

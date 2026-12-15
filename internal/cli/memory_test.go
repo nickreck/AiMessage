@@ -14,10 +14,10 @@ import (
 
 func TestMemoryProjects(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("AGENTCTL_HOME", home)
-	t.Setenv("AGENTCTL_EMBEDDER", "hash")
+	t.Setenv("AIMESSAGE_HOME", home)
+	t.Setenv("AIMESSAGE_EMBEDDER", "hash")
 	file := filepath.Join(t.TempDir(), "projects.toml")
-	t.Setenv("AGENTCTL_PROJECTS_FILE", file)
+	t.Setenv("AIMESSAGE_PROJECTS_FILE", file)
 	_ = os.WriteFile(file, []byte("[[project]]\nkey = \"platform\"\nname = \"Platform\"\nrepos = [\"github.com/acme/api\"]\n"), 0o600)
 
 	svc, err := memory.Open(paths.MemoryDB())

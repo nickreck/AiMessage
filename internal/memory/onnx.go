@@ -28,10 +28,10 @@ const (
 	modelFileName  = "model_quantized.onnx"
 	tokenizerName  = "tokenizer.json"
 	layerNormEps   = 1e-5
-	modelDirEnv    = "AGENTCTL_ONNX_MODEL_DIR"
-	runtimeEnv     = "AGENTCTL_ONNXRUNTIME"
-	modelBaseEnv   = "AGENTCTL_MODEL_BASE_URL"
-	downloadOffEnv = "AGENTCTL_NO_MODEL_DOWNLOAD"
+	modelDirEnv    = "AIMESSAGE_ONNX_MODEL_DIR"
+	runtimeEnv     = "AIMESSAGE_ONNXRUNTIME"
+	modelBaseEnv   = "AIMESSAGE_MODEL_BASE_URL"
+	downloadOffEnv = "AIMESSAGE_NO_MODEL_DOWNLOAD"
 )
 
 // modelFile is one file of the model with its expected checksum.

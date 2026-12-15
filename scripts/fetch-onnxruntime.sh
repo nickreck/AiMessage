@@ -4,9 +4,9 @@
 #
 #   scripts/fetch-onnxruntime.sh <dest-dir>
 #
-# The app bundle uses <app>/Contents/Frameworks as dest-dir; agentctl looks for
+# The app bundle uses <app>/Contents/Frameworks as dest-dir; aimessage looks for
 # ../Frameworks/libonnxruntime.dylib next to the CLI in Contents/MacOS.
-# Downloads are cached in ${AGENTCTL_CACHE:-~/.cache/agentctl}/onnxruntime.
+# Downloads are cached in ${AIMESSAGE_CACHE:-~/.cache/aimessage}/onnxruntime.
 set -eu
 
 version="1.32.0"
@@ -18,7 +18,7 @@ if [ $# -ne 1 ]; then
   exit 2
 fi
 dest=$1
-cache=${AGENTCTL_CACHE:-$HOME/.cache/agentctl}/onnxruntime
+cache=${AIMESSAGE_CACHE:-$HOME/.cache/aimessage}/onnxruntime
 mkdir -p "$dest" "$cache"
 tgz="$cache/onnxruntime-osx-arm64-${version}.tgz"
 
@@ -39,7 +39,7 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 tar -xzf "$tgz" -C "$work" "onnxruntime-osx-arm64-${version}/lib/libonnxruntime.${version}.dylib"
-# Copy the real file (not the symlinks) under the name agentctl loads.
+# Copy the real file (not the symlinks) under the name aimessage loads.
 cp "$work/onnxruntime-osx-arm64-${version}/lib/libonnxruntime.${version}.dylib" "$dest/libonnxruntime.dylib"
 chmod 755 "$dest/libonnxruntime.dylib"
 install_name_tool -id "@rpath/libonnxruntime.dylib" "$dest/libonnxruntime.dylib"

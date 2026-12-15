@@ -11,7 +11,7 @@ import (
 	"github.com/nickreck/agentctl/internal/ship"
 )
 
-// shortHarness is newHarness with a short AGENTCTL_HOME under /tmp so the
+// shortHarness is newHarness with a short AIMESSAGE_HOME under /tmp so the
 // socket path stays below the sun_path limit, plus a stub gh on PATH.
 func shortHarness(t *testing.T) (*harness, string) {
 	t.Helper()

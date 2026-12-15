@@ -32,7 +32,7 @@ var errUsage = errors.New("usage")
 
 // usageErr prints a usage line and makes the command exit 2.
 func usageErr(line string) error {
-	fmt.Fprintln(os.Stderr, "usage: agentctl "+line)
+	fmt.Fprintln(os.Stderr, "usage: aimessage "+line)
 	return errUsage
 }
 
@@ -513,7 +513,7 @@ func editConfig() error {
 		return err
 	}
 	before, _ := json.MarshalIndent(cfg, "", "  ")
-	f, err := os.CreateTemp("", "agentctl-settings-*.json")
+	f, err := os.CreateTemp("", "aimessage-settings-*.json")
 	if err != nil {
 		return err
 	}
@@ -581,7 +581,7 @@ func repoCmd(args []string) error {
 				return err
 			}
 			if len(body.Repos) == 0 {
-				fmt.Println("No repos. Use agentctl repo add PATH, or set repos_dir.")
+				fmt.Println("No repos. Use aimessage repo add PATH, or set repos_dir.")
 				return nil
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
@@ -648,7 +648,7 @@ func repoUse(args []string) error {
 		}
 		if len(args) == 0 {
 			if body.Active == "" {
-				fmt.Println("No current repo. Pick one with: agentctl repo use NAME (see agentctl repo ls)")
+				fmt.Println("No current repo. Pick one with: aimessage repo use NAME (see aimessage repo ls)")
 			} else {
 				fmt.Println(body.Active)
 			}
@@ -673,11 +673,11 @@ func repoUse(args []string) error {
 			}
 			names = append(names, r.Name)
 		}
-		hint := "see agentctl repo ls"
+		hint := "see aimessage repo ls"
 		if len(names) == 0 {
-			hint = "no repos yet: agentctl repo add PATH"
+			hint = "no repos yet: aimessage repo add PATH"
 		} else if near := nearestName(name, names); near != "" {
-			hint = fmt.Sprintf("did you mean %q? see agentctl repo ls", near)
+			hint = fmt.Sprintf("did you mean %q? see aimessage repo ls", near)
 		}
 		return fmt.Errorf("unknown repo %q (%s)", name, hint)
 	})
@@ -1071,7 +1071,7 @@ func todosCmd(args []string) error {
 			return err
 		}
 		if len(body.Tags) == 0 {
-			fmt.Println("No tags yet. Add one with: agentctl todos tag ID NAME")
+			fmt.Println("No tags yet. Add one with: aimessage todos tag ID NAME")
 		}
 		for _, t := range body.Tags {
 			fmt.Printf("%-20s %d\n", t.Name, t.Count)

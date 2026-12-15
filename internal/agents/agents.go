@@ -64,7 +64,7 @@ var grokCandidates = []string{"grok", "grok-build", CursorBin}
 const CursorBin = "cursor-agent"
 
 // InstallCommand is the shell command that installs a tool's CLI, or "" when
-// there is none. The daemon's Tools pane and agentctl setup both use it.
+// there is none. The daemon's Tools pane and aimessage setup both use it.
 func InstallCommand(tool string) string {
 	switch tool {
 	case Claude:
@@ -76,13 +76,13 @@ func InstallCommand(tool string) string {
 }
 
 // Find locates a tool binary and checks that it identifies as that product.
-// Order: configured path, AGENTCTL_CLAUDE_BIN / AGENTCTL_GROK_BIN, then candidates.
+// Order: configured path, AIMESSAGE_CLAUDE_BIN / AIMESSAGE_GROK_BIN, then candidates.
 // A bare "agent" binary is never accepted.
 func Find(tool, configured string) (Info, error) {
-	envKey := "AGENTCTL_CLAUDE_BIN"
+	envKey := "AIMESSAGE_CLAUDE_BIN"
 	cands := claudeCandidates
 	if tool == Grok {
-		envKey = "AGENTCTL_GROK_BIN"
+		envKey = "AIMESSAGE_GROK_BIN"
 		cands = grokCandidates
 	} else if tool != Claude {
 		return Info{}, fmt.Errorf("unknown tool %q", tool)
@@ -692,7 +692,7 @@ func grokBackends(grokPath, cursorPath string) (grok, cursor *Info) {
 	}
 	cpath := cursorPath
 	if cpath == "" {
-		cpath = os.Getenv("AGENTCTL_CURSOR_BIN")
+		cpath = os.Getenv("AIMESSAGE_CURSOR_BIN")
 	}
 	if cpath == "" {
 		cpath = CursorBin

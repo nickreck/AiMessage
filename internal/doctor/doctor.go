@@ -80,7 +80,7 @@ func Report(cfg config.Config, mem *memory.Service) string {
 		wired := memory.Wired(exe)
 		detail := "hooks and MCP server installed"
 		if !wired {
-			detail = "hooks or MCP server missing; restart the daemon or run agentctl setup"
+			detail = "hooks or MCP server missing; restart the daemon or run aimessage setup"
 		}
 		line(wired, "memory wiring", detail)
 	}

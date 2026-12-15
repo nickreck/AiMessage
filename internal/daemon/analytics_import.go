@@ -14,7 +14,7 @@ const historyEvery = 30 * time.Minute
 // prPollEvery is how often sessions with an open PR are checked on GitHub.
 const prPollEvery = 2 * time.Minute
 
-// importHistory reads history that predates agentctl (Claude Code
+// importHistory reads history that predates aimessage (Claude Code
 // transcripts, grok prompt logs, git commits of the known repos) into the
 // analytics store. It is cheap when nothing changed.
 func (s *Server) importHistory() (analytics.ImportResult, error) {

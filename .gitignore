@@ -3,7 +3,7 @@ bin/
 dist/
 *.db
 *.db-*
-/agentctl
+/aimessage
 .DS_Store
 apps/mac/.build/
 *.sock

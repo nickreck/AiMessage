@@ -154,7 +154,7 @@ var errOrtClosed = errors.New("onnx session is closed")
 // inputs the nomic model takes and a single hidden-state output.
 func newOrtSession(api *ortAPI, model string, threads int) (*ortSession, error) {
 	s := &ortSession{api: api}
-	if err := api.check("CreateEnv", api.createEnv(ortLevelWarning, "agentctl", &s.env)); err != nil {
+	if err := api.check("CreateEnv", api.createEnv(ortLevelWarning, "aimessage", &s.env)); err != nil {
 		return nil, err
 	}
 	var opts uintptr

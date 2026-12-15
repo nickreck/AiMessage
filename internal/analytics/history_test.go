@@ -24,7 +24,7 @@ type env struct {
 
 func newEnv(t *testing.T) *env {
 	t.Helper()
-	t.Setenv("AGENTCTL_HOME", t.TempDir())
+	t.Setenv("AIMESSAGE_HOME", t.TempDir())
 	st, err := store.Open(filepath.Join(t.TempDir(), "a.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -320,7 +320,7 @@ func TestRemovedRepoHistoryIsPruned(t *testing.T) {
 
 func TestWorktreeCwdBelongsToRepo(t *testing.T) {
 	e := newEnv(t)
-	wt := filepath.Join(os.Getenv("AGENTCTL_HOME"), "worktrees", "api", "abc123")
+	wt := filepath.Join(os.Getenv("AIMESSAGE_HOME"), "worktrees", "api", "abc123")
 	_ = os.MkdirAll(wt, 0o755)
 	e.writeTranscript(t, "w.jsonl", tline("user", "2026-12-09T10:00:30Z", wt, "feat/w", `"hi"`))
 	if _, err := ImportHistory(e.st, e.cfg, e.opts()); err != nil {
@@ -387,7 +387,7 @@ func TestPromptAndToolCallCountsAndDayHistory(t *testing.T) {
 		t.Fatalf("no_history counts %+v", o)
 	}
 
-	// The same transcript belongs to a session agentctl ran: its live minutes
+	// The same transcript belongs to a session aimessage ran: its live minutes
 	// win the time, and the counts land on that session.
 	sess := store.Session{ID: "live", Name: "n", Repo: "api", Tool: "claude", Status: "finished", ProviderSession: "s1", StartedAt: day, StateAt: day}
 	if err := e.st.SaveSession(sess); err != nil {

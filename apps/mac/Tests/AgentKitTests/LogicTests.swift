@@ -27,10 +27,10 @@ final class LogicTests: XCTestCase {
         let four: [(name: String, status: String)] = [("a", "working"), ("b", "working"), ("c", "working"), ("d", "working")]
         let text = QuitPolicy.detail(items: four)
         XCTAssertTrue(text.contains("a (working)\nb (working)\nc (working)\nand 1 more"))
-        XCTAssertFalse(text.contains("keeps agentctl running"))
+        XCTAssertFalse(text.contains("keeps aimessage running"))
         let appr = QuitPolicy.detail(items: [("x", "approval")])
         XCTAssertTrue(appr.contains("x (needs approval)"))
-        XCTAssertTrue(appr.contains("keeps agentctl running until you answer it"))
+        XCTAssertTrue(appr.contains("keeps aimessage running until you answer it"))
     }
 
     func testSplitBindings() {

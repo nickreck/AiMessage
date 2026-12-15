@@ -57,9 +57,9 @@ type cachedRef struct {
 	at  time.Time
 }
 
-// ProjectsFile is where projects.toml lives: AGENTCTL_PROJECTS_FILE, else next to the database.
+// ProjectsFile is where projects.toml lives: AIMESSAGE_PROJECTS_FILE, else next to the database.
 func ProjectsFile() string {
-	if v := os.Getenv("AGENTCTL_PROJECTS_FILE"); v != "" {
+	if v := os.Getenv("AIMESSAGE_PROJECTS_FILE"); v != "" {
 		return v
 	}
 	return filepath.Join(paths.MemoryDir(), "projects.toml")
@@ -632,7 +632,7 @@ func (s *Service) adoptProject(ref ProjectRef) {
 	go func() { _, _ = s.migrateProjectKeys(ref.RemoteKey) }()
 }
 
-// ProjectInfo describes one project agentctl knows about.
+// ProjectInfo describes one project aimessage knows about.
 type ProjectInfo struct {
 	Key        string   `json:"key"`
 	Name       string   `json:"name,omitempty"`

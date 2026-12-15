@@ -51,7 +51,7 @@ struct OnboardingSheet: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Welcome to agentctl").font(.title3.bold())
+            Text("Welcome to AiMessage").font(.title3.bold())
             HStack(spacing: 6) {
                 ForEach(Step.allCases, id: \.rawValue) { s in
                     if s != .agents { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary) }
@@ -110,7 +110,7 @@ struct OnboardingSheet: View {
     private var agentsPane: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Which agents do you want to use?").font(.title3.bold())
-            Text("Agentctl runs Claude Code and Grok. Grok can run through the Grok CLI or Cursor Agent, each with its own account. Install and sign in to any of them here; at least one needs to be ready.")
+            Text("AiMessage runs Claude Code and Grok. Grok can run through the Grok CLI or Cursor Agent, each with its own account. Install and sign in to any of them here; at least one needs to be ready.")
                 .font(.callout).foregroundStyle(.secondary)
             if loading && tools.isEmpty { ProgressView().frame(maxWidth: .infinity) }
             ForEach(tools.indices, id: \.self) { i in agentRow(tools[i]) }

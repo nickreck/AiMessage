@@ -12,7 +12,7 @@ import (
 
 func stub(t *testing.T) *[]string {
 	t.Helper()
-	t.Setenv("AGENTCTL_HOME", t.TempDir())
+	t.Setenv("AIMESSAGE_HOME", t.TempDir())
 	var got []string
 	old := ghRun
 	ghRun = func(args ...string) (string, error) { got = args; return "https://github.com/x/y/issues/1\n", nil }
@@ -57,7 +57,7 @@ var (
 )
 
 func TestImagesUploadedAndLinked(t *testing.T) {
-	t.Setenv("AGENTCTL_HOME", t.TempDir())
+	t.Setenv("AIMESSAGE_HOME", t.TempDir())
 	var calls [][]string
 	var body string
 	old := ghRun
@@ -114,7 +114,7 @@ func TestImagesUploadedAndLinked(t *testing.T) {
 }
 
 func TestImageUploadFailureFallsBackToPaths(t *testing.T) {
-	t.Setenv("AGENTCTL_HOME", t.TempDir())
+	t.Setenv("AIMESSAGE_HOME", t.TempDir())
 	var body string
 	old := ghRun
 	ghRun = func(args ...string) (string, error) {
@@ -163,7 +163,7 @@ func TestImageValidation(t *testing.T) {
 
 func TestEnvBlock(t *testing.T) {
 	e := EnvBlock(config.Default())
-	if !strings.Contains(e, "agentctl: ") || !strings.Contains(e, "claude:") {
+	if !strings.Contains(e, "aimessage: ") || !strings.Contains(e, "claude:") {
 		t.Fatal(e)
 	}
 }

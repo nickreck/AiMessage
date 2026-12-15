@@ -821,7 +821,7 @@ struct GitPanel: View {
                 Card(title: "By kind of event") { AnswerTable(answer: a[5], dimLabels: ["kind": "Kind"]) }
                 Card(title: "By author") { AnswerTable(answer: a[6], dimLabels: ["author": "Author"]) }
             }
-            Text("Commits and pull requests are the ones recorded against agentctl sessions. Issues are the ones synced into to-dos, counted as opened when they first synced.")
+            Text("Commits and pull requests are the ones recorded against AiMessage sessions. Issues are the ones synced into to-dos, counted as opened when they first synced.")
                 .font(.caption).foregroundStyle(.secondary)
             noteLines(a)
         }

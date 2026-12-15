@@ -454,7 +454,7 @@ type worktreeRow struct {
 }
 
 // realPath resolves symlinks (/var is /private/var on macOS) so paths git
-// reports compare equal to the ones agentctl stored.
+// reports compare equal to the ones aimessage stored.
 func realPath(p string) string {
 	if r, err := filepath.EvalSymlinks(p); err == nil {
 		return r

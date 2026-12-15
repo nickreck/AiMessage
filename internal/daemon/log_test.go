@@ -9,7 +9,7 @@ import (
 )
 
 func TestStartLogWritesPrivateFile(t *testing.T) {
-	t.Setenv("AGENTCTL_HOME", t.TempDir())
+	t.Setenv("AIMESSAGE_HOME", t.TempDir())
 	if err := paths.Ensure(); err != nil {
 		t.Fatal(err)
 	}

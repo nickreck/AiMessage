@@ -29,7 +29,7 @@ type Scheme struct {
 	Builtin    bool   `json:"builtin"`
 }
 
-// Config is everything agentctl remembers between launches.
+// Config is everything aimessage remembers between launches.
 type Config struct {
 	Version            int                `json:"version"`
 	SetupComplete      bool               `json:"setup_complete"`

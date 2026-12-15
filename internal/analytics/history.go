@@ -480,7 +480,7 @@ func repoSig(cfg config.Config) string {
 }
 
 // repoIndex maps a working directory to a known repo, counting each repo's
-// linked worktrees and agentctl's own worktree folder as that repo.
+// linked worktrees and aimessage's own worktree folder as that repo.
 type repoIndex struct {
 	roots []rootRepo // longest path first
 	cache map[string]string

@@ -16,7 +16,7 @@ import (
 
 func TestDaemonSession(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("AGENTCTL_HOME", home)
+	t.Setenv("AIMESSAGE_HOME", home)
 	t.Setenv("HOME", t.TempDir())
 	bin := filepath.Join(home, "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
@@ -28,7 +28,7 @@ func TestDaemonSession(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	isolateAgents(t)
-	t.Setenv("AGENTCTL_EMBEDDER", "hash")
+	t.Setenv("AIMESSAGE_EMBEDDER", "hash")
 	errc := make(chan error, 1)
 	go func() { errc <- Run() }()
 	deadline := time.Now().Add(15 * time.Second)
@@ -74,7 +74,7 @@ func TestDaemonSession(t *testing.T) {
 }
 
 func TestEnsureMemoryWiredInstallsOnce(t *testing.T) {
-	t.Setenv("AGENTCTL_HOME", t.TempDir())
+	t.Setenv("AIMESSAGE_HOME", t.TempDir())
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	if err := paths.Ensure(); err != nil {

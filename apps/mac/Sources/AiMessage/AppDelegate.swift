@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Task { await model.boot() }
     }
 
-    /// Closing the last window always quits (asking first if sessions are running); agentctl
+    /// Closing the last window always quits (asking first if sessions are running); AiMessage
     /// only stays in the background when the user picks "Quit When Finished".
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
