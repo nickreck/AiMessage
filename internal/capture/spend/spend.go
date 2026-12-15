@@ -60,6 +60,7 @@ func NewReader(c *pricing.Catalog) *Reader {
 	return &Reader{Catalog: c, files: map[string]*fileState{}, msgs: map[string]map[string]claudetranscript.Message{}, snaps: newSessions()}
 }
 
+// @mitigates log-replay double counting by keying every row on a message id so re-reads rewrite the same rows
 // Refresh reads whatever each target's transcript gained since the last call
 // and returns the usage rows that are new or changed. Rows carry a dedupe key
 // per message, so storing them with PutUsage makes re-reading harmless.

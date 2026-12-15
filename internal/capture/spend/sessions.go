@@ -10,6 +10,7 @@ import (
 	"github.com/nickreck/agentctl/internal/pricing"
 )
 
+// @mitigates unbounded-growth by capping sessions (20000) and snapshots per session (5000)
 // Caps that bound memory however many sessions or snapshots a source produces.
 const (
 	MaxSessions                 = 20000

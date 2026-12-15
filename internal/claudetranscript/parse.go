@@ -73,6 +73,7 @@ type line struct {
 	} `json:"message"`
 }
 
+// @mitigates prompt-text-disclosure by decoding only numeric usage, model, id and timestamp
 // ParseLine decodes one transcript line. ok is false for anything that is not
 // an assistant message with usage, or whose figures are out of range.
 func ParseLine(b []byte) (Message, bool) {
@@ -159,6 +160,7 @@ func (m *Message) Merge(o Message) {
 	}
 }
 
+// @mitigates memory-exhaustion from oversized transcript lines by skipping any line over max without buffering it
 // ScanLines calls fn for each complete (newline-terminated) line of r and
 // returns how many bytes those lines took, newlines included. A last line with
 // no newline yet is neither passed nor counted, so a caller can resume from the
