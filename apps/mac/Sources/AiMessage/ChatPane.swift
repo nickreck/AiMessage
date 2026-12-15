@@ -890,7 +890,7 @@ private struct ChatStatusBar: View {
         .frame(width: 44, height: 44)
         .overlay(alignment: .bottomTrailing) {
             if state.working {
-                ProgressView().controlSize(.mini).padding(3)
+                ChatSpinner(color: theme.muted, size: 10).padding(3)
                     .background(.regularMaterial, in: Circle())
                     .offset(x: 3, y: 3)
                     .transition(.scale.combined(with: .opacity))
@@ -1009,7 +1009,7 @@ private struct PinnedActivity: View {
         HStack(spacing: 0) {
             Button { shown = a.id } label: {
                 HStack(spacing: 6) {
-                    ProgressView().controlSize(.mini).scaleEffect(0.8)
+                    ChatSpinner(color: theme.muted, size: 9)
                     Image(systemName: a.kind == .subagent ? "person.2.fill" : "terminal.fill")
                         .font(.caption2).foregroundStyle(theme.muted)
                     Text(a.title).lineLimit(1).truncationMode(.tail).frame(maxWidth: 220, alignment: .leading)
@@ -1051,7 +1051,7 @@ private struct ProcessDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
+                ChatSpinner(color: theme.muted, size: 14)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(activity.title).font(.headline).lineLimit(2)
                     Text("\(kind) · running").font(.caption).foregroundStyle(theme.muted)
