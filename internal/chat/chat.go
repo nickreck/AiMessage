@@ -257,6 +257,62 @@ func (ch *Chat) Send(text string) error {
 	return ch.writeAll(lines)
 }
 
+// attachWire is a wire that can hand an agent images and files along with the words.
+type attachWire interface {
+	promptAttached(c *convo, text string, atts []Attachment) ([]Event, []any)
+}
+
+// SendAttached is Send with files: images the agent can see and other files it can open.
+func (ch *Chat) SendAttached(text string, atts []Attachment) error {
+	if len(atts) == 0 {
+		return ch.Send(text)
+	}
+	if ex, _ := ch.Exited(); ex {
+		return ErrExited
+	}
+	ch.mu.Lock()
+	var evs []Event
+	var lines []any
+	if aw, ok := ch.w.(attachWire); ok {
+		evs, lines = aw.promptAttached(ch.c, text, atts)
+	} else {
+		// An agent without a way to take them is told where they are.
+		evs, lines = ch.w.prompt(ch.c, withPaths(text, atts))
+	}
+	evs = append(evs, ch.c.setStatus(StatusWorking, nil)...)
+	ch.publishLocked(evs)
+	ch.mu.Unlock()
+	return ch.writeAll(lines)
+}
+
+// PermissionModes are the ways a Claude conversation can decide whether to ask before a tool runs.
+var PermissionModes = []string{"default", "acceptEdits", "plan", "auto"}
+
+// SetPermissionMode changes how the agent decides whether to ask, mid-conversation. Only Claude
+// can do this.
+func (ch *Chat) SetPermissionMode(mode string) error {
+	valid := false
+	for _, m := range PermissionModes {
+		valid = valid || m == mode
+	}
+	if !valid {
+		return fmt.Errorf("unknown permission mode %q", mode)
+	}
+	cw, ok := ch.w.(claudeWire)
+	if !ok {
+		return errors.New("this agent has no permission modes to switch")
+	}
+	if ex, _ := ch.Exited(); ex {
+		return ErrExited
+	}
+	ch.mu.Lock()
+	ch.c.permMode = mode
+	ch.publishLocked([]Event{{Type: EventInfo, Model: ch.c.model, PermissionMode: mode}})
+	lines := cw.setPermissionMode(mode)
+	ch.mu.Unlock()
+	return ch.writeAll(lines)
+}
+
 // writeAll sends several lines, stopping at the first that fails.
 func (ch *Chat) writeAll(lines []any) error {
 	for _, l := range lines {

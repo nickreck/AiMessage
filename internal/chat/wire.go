@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -42,7 +43,28 @@ func (claudeWire) hello() []any { return nil }
 func (claudeWire) apply(c *convo, line []byte) ([]Event, []any) { return c.apply(line), nil }
 
 func (claudeWire) prompt(c *convo, text string) ([]Event, []any) {
-	return []Event{c.userSent(text)}, []any{map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}}}
+	return []Event{c.userSent(text, nil)}, []any{map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}}}
+}
+
+// promptAttached sends a message with attachments. Images go inline, where the model sees them;
+// every attachment is also named by its path, so the agent can open a file or read an image it
+// wants to look at again.
+func (claudeWire) promptAttached(c *convo, text string, atts []Attachment) ([]Event, []any) {
+	blocks := []any{}
+	for _, a := range atts {
+		if a.IsImage() && len(a.Data) > 0 && len(a.Data) <= maxInlineImage {
+			blocks = append(blocks, map[string]any{"type": "image", "source": map[string]any{
+				"type": "base64", "media_type": a.Mime, "data": base64.StdEncoding.EncodeToString(a.Data)}})
+		}
+	}
+	blocks = append(blocks, map[string]any{"type": "text", "text": withPaths(text, atts)})
+	return []Event{c.userSent(text, atts)}, []any{map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": blocks}}}
+}
+
+// setPermissionMode asks Claude to switch how it decides whether to ask before a tool runs.
+func (claudeWire) setPermissionMode(mode string) []any {
+	return []any{map[string]any{"type": "control_request", "request_id": fmt.Sprintf("mode-%d", time.Now().UnixNano()),
+		"request": map[string]any{"subtype": "set_permission_mode", "mode": mode}}}
 }
 
 func (claudeWire) interrupt() []any {
@@ -150,7 +172,7 @@ func (w *acpWire) prompt(c *convo, text string) ([]Event, []any) {
 		w.queued = append(w.queued, text)
 		return nil, nil
 	}
-	return []Event{c.userSent(text)}, []any{w.sendPrompt(text)}
+	return []Event{c.userSent(text, nil)}, []any{w.sendPrompt(text)}
 }
 
 func (w *acpWire) interrupt() []any {
@@ -264,7 +286,7 @@ func (w *acpWire) response(c *convo, l acpLine) ([]Event, []any) {
 		}
 		var send []any
 		for _, text := range w.queued {
-			replayed = append(replayed, c.userSent(text))
+			replayed = append(replayed, c.userSent(text, nil))
 			send = append(send, w.sendPrompt(text))
 		}
 		w.queued = nil
@@ -287,7 +309,7 @@ func (w *acpWire) replayUser(c *convo, text string) []Event {
 		m.Parts[0].Text += text
 		return []Event{c.msg(m)}
 	}
-	ev := c.userSent(text)
+	ev := c.userSent(text, nil)
 	w.userCur = ev.Message.ID
 	w.replayIDs = append(w.replayIDs, ev.Message.ID)
 	return []Event{ev}

@@ -21,7 +21,7 @@ public struct ChatUsage: Equatable, Sendable {
 
 /// One block of a chat message: words, hidden reasoning, or a tool call with its result.
 public struct ChatPart: Equatable, Sendable {
-    public enum Kind: String, Sendable { case text, thinking, tool }
+    public enum Kind: String, Sendable { case text, thinking, tool, image, file }
     public var kind: Kind
     public var text: String
     public var toolID: String
@@ -31,6 +31,12 @@ public struct ChatPart: Equatable, Sendable {
     public var result: String
     public var done: Bool
     public var isError: Bool
+    /// A background command the agent has been told ended.
+    public var finished: Bool
+    /// An attachment: what it is called, where the daemon keeps it and its type.
+    public var name: String
+    public var path: String
+    public var mime: String
 
     init(_ j: JSON) {
         kind = Kind(rawValue: j.str("type")) ?? .text
@@ -42,6 +48,10 @@ public struct ChatPart: Equatable, Sendable {
         result = j.str("result")
         done = j.bool("done")
         isError = j.bool("is_error")
+        finished = j.bool("finished")
+        name = j.str("name")
+        path = j.str("path")
+        mime = j.str("mime")
     }
 }
 
@@ -74,7 +84,7 @@ public struct ChatMessage: Identifiable, Equatable, Sendable {
 
     /// True once there is something to show besides an empty reasoning block.
     public var hasContent: Bool {
-        parts.contains { ($0.kind == .text && !$0.text.isEmpty) || $0.kind == .tool }
+        parts.contains { ($0.kind == .text && !$0.text.isEmpty) || $0.kind != .thinking }
     }
 }
 
@@ -426,6 +436,14 @@ public enum ChatFormat {
     }
 
     /// The agent's permission mode as a person would say it.
+    /// The modes a person can switch a conversation between, with what each one means.
+    public static let modes: [(id: String, detail: String)] = [
+        ("default", "Asks before edits and commands"),
+        ("acceptEdits", "Edits files without asking"),
+        ("plan", "Plans only, changes nothing"),
+        ("auto", "Your auto-mode rules decide"),
+    ]
+
     public static func mode(_ raw: String) -> String {
         switch raw {
         case "": return ""

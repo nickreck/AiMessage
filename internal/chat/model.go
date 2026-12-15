@@ -27,6 +27,9 @@ const (
 	PartText     = "text"
 	PartThinking = "thinking"
 	PartTool     = "tool"
+	// PartImage and PartFile are something the user attached to a message.
+	PartImage = "image"
+	PartFile  = "file"
 )
 
 // Status of the conversation.
@@ -55,6 +58,13 @@ type Part struct {
 	// Done is set when the tool's result has arrived.
 	Done    bool `json:"done,omitempty"`
 	IsError bool `json:"is_error,omitempty"`
+	// Finished is set on a command started in the background once the agent has been told
+	// it ended, which is later than its tool call's own result.
+	Finished bool `json:"finished,omitempty"`
+	// Image and file parts: what it was called, where the daemon keeps it and what it is.
+	Name string `json:"name,omitempty"`
+	Path string `json:"path,omitempty"`
+	Mime string `json:"mime,omitempty"`
 }
 
 // Message is one bubble in the thread.
