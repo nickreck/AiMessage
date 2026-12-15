@@ -55,8 +55,8 @@ type CreateRequest struct {
 	ConfirmBudget   bool   `json:"confirm_budget"`
 	// SetDefault saves this request's tool and model as the defaults.
 	SetDefault bool `json:"set_default"`
-	// Mode is "chat" to run the agent as a conversation the app draws itself,
-	// or empty for the agent's own terminal.
+	// Mode is "chat" to run the agent as a conversation the app draws itself, "terminal" for the
+	// agent's own terminal, or empty for the configured default (chat, where the agent has it).
 	Mode string `json:"mode"`
 }
 
@@ -262,14 +262,12 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	if !pre.OK {
 		return Row{}, fmt.Errorf("%s", strings.Join(pre.Conflicts, "; "))
 	}
-	if req.Mode != "" && req.Mode != ModeChat {
-		return Row{}, fmt.Errorf("unknown mode %q", req.Mode)
-	}
-	if req.Mode == ModeChat && pre.Tool != agents.Claude {
-		return Row{}, fmt.Errorf("the chat view is only available for %s, not %s", agents.Claude, pre.Tool)
+	mode, err := resolveMode(cfg, req.Mode, pre.Tool)
+	if err != nil {
+		return Row{}, err
 	}
 	now := time.Now()
-	sess := store.Session{Mode: req.Mode,
+	sess := store.Session{Mode: mode,
 		ID: id.New(), Name: req.Name, Tool: pre.Tool, Model: pre.Model, Effort: req.Effort, Prompt: req.Prompt,
 		Status: StatusWorking, StartedAt: now, StateAt: now, StatusSource: "launch",
 		Branch: pre.Branch, BaseBranch: req.Base, ProviderSession: req.ProviderSession,
@@ -332,8 +330,32 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	return row, nil
 }
 
-// ModeChat is Session.Mode for a conversation drawn by the app.
-const ModeChat = "chat"
+// Session modes. A stored session has ModeChat or "" (its terminal); ModeTerminal is only ever asked for.
+const (
+	ModeChat     = "chat"
+	ModeTerminal = "terminal"
+)
+
+// resolveMode turns a requested mode into the stored one. Asking for the chat view
+// of an agent that has none is an error; leaving the mode out just falls back to
+// the terminal for such an agent.
+func resolveMode(cfg config.Config, want, tool string) (string, error) {
+	switch want {
+	case ModeChat:
+		if !agents.HasChat(tool) {
+			return "", fmt.Errorf("the chat view is not available for %s", tool)
+		}
+		return ModeChat, nil
+	case ModeTerminal:
+		return "", nil
+	case "":
+		if cfg.SessionView != ModeTerminal && agents.HasChat(tool) {
+			return ModeChat, nil
+		}
+		return "", nil
+	}
+	return "", fmt.Errorf("unknown mode %q", want)
+}
 
 // liveFor wraps a freshly launched runner.
 func (m *Manager) liveFor(rec store.Session, proc runner) *live {
@@ -407,6 +429,8 @@ func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, en
 	history := chatHistoryPath(sess.ID)
 	if !resume {
 		_ = os.Remove(history) // a fresh start is a fresh thread
+	} else if _, err := os.Stat(history); err != nil {
+		seedHistory(sess, history) // a conversation that began in the terminal is already a thread
 	}
 	ch, err := chat.Start(argv, dir, env, chat.Options{HistoryPath: history})
 	if err != nil {
@@ -1020,6 +1044,9 @@ func (m *Manager) Shutdown() {
 
 func actionsFor(rec store.Session) []string {
 	acts := []string{"open", "rename", "ship", "model", "close", "remove"}
+	if agents.HasChat(rec.Tool) {
+		acts = append(acts, "view") // switch between the terminal and the chat view
+	}
 	if rec.ExitCode != nil && *rec.ExitCode != 0 {
 		acts = append(acts, "retry")
 	}
@@ -1040,4 +1067,53 @@ func Workdir(rec store.Session) string {
 		return rec.Worktree
 	}
 	return rec.RepoPath
+}
+
+// seedHistory writes the thread of a conversation the agent already has, read
+// from the agent's own transcript, so a session switched to the chat view does
+// not open empty.
+func seedHistory(sess store.Session, history string) {
+	if sess.Tool != agents.Claude {
+		return
+	}
+	path := agents.ClaudeTranscript(sess.ProviderSession)
+	if path == "" {
+		return
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+	if msgs := chat.FromClaudeTranscript(f); len(msgs) > 0 {
+		chat.SaveHistory(history, msgs, 0)
+	}
+}
+
+// SetMode switches a session between its terminal and the chat view. The agent
+// is restarted on the same conversation (--resume), so nothing it knows is lost;
+// a turn in progress is cut short.
+func (m *Manager) SetMode(id, want string) (Row, error) {
+	row, err := m.Get(id)
+	if err != nil {
+		return Row{}, err
+	}
+	cfg, err := m.store.LoadConfig()
+	if err != nil {
+		return Row{}, err
+	}
+	if want == "" {
+		return Row{}, fmt.Errorf("mode must be %s or %s", ModeChat, ModeTerminal)
+	}
+	mode, err := resolveMode(cfg, want, row.Tool)
+	if err != nil {
+		return Row{}, err
+	}
+	if mode == row.Mode {
+		return row, nil
+	}
+	rec := row.Session
+	rec.Mode = mode
+	m.event(id, "mode", row.Mode, mode, "")
+	return m.relaunch(rec, "", true)
 }

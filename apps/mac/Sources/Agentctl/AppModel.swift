@@ -367,6 +367,21 @@ final class AppModel: ObservableObject {
 
     // MARK: Navigation
 
+    /// Switches a session between its terminal and the chat view. The agent restarts on the same
+    /// conversation, so what it knows carries over.
+    func toggleView(_ id: String) {
+        guard let s = session(id), s.canSwitchView else { return }
+        let want = s.isChat ? "terminal" : "chat"
+        Task {
+            do {
+                _ = try await postJSON("/v1/sessions/\(id)/mode", ["mode": want])
+                await reloadSessions()
+            } catch {
+                showError(error)
+            }
+        }
+    }
+
     func openSession(_ id: String) {
         selectedID = id
         open = .session(id)
@@ -568,7 +583,6 @@ final class AppModel: ObservableObject {
     func create(repo: String, model: String, tool: String, name: String, prompt: String, base: String = "",
                 background: Bool, compare: Bool, compareModels: [String: String]? = nil,
                 effort: String = "", compareEfforts: [String: String]? = nil,
-                chat: Bool = false,
                 confirmBudget: Bool = false) async -> CreateOutcome {
         let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if compare && trimmedPrompt.isEmpty {
@@ -587,7 +601,8 @@ final class AppModel: ObservableObject {
                 "base": base,
                 "new_branch": true,
                 "no_repo": repo.isEmpty,
-                "mode": chat && !compare ? "chat" : "",
+                // Compare shows both agents side by side as terminals; otherwise the daemon's default view applies.
+                "mode": compare ? "terminal" : "",
                 "confirm_budget": confirmBudget,
             ] as JSON
         }

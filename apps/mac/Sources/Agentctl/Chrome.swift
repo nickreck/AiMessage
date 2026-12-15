@@ -238,11 +238,22 @@ struct SessionControls: View {
         return model.isCompare(id) && model.comparePartner(of: id) != nil
     }
 
+    /// The open session, when it can switch between its terminal and the chat view.
+    private var switchable: Session? {
+        guard let id = model.open?.sessionID, let s = model.session(id), s.canSwitchView else { return nil }
+        return s
+    }
+
     var body: some View {
         HStack(spacing: 2) {
             control("sidebar.leading", model.tip("Show or hide sessions", "sidebar")) { model.toggleSidebar() }
             control("chevron.backward", model.tip("Back to session list", "back")) { model.back() }
                 .disabled(model.open == nil)
+            control(switchable?.isChat == false ? "bubble.left.and.bubble.right" : "terminal",
+                    model.tip(switchable?.isChat == false ? "Switch to the chat view" : "Switch to the terminal", "view")) {
+                if let s = switchable { model.toggleView(s.id) }
+            }
+            .disabled(switchable == nil)
             control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
                     model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
                 model.splitCompare.toggle()
@@ -341,6 +352,7 @@ struct HintBar: View {
                     hint("back", "session list")
                     hint("palette", "go to…")
                     hint("new", "new")
+                    if model.session(id)?.canSwitchView == true { hint("view", "chat / terminal") }
                     HStack(spacing: 4) {
                         KeyChip(text: "⌘[")
                         KeyChip(text: "⌘]")

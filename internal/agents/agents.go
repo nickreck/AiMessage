@@ -168,6 +168,9 @@ func Command(tool string, l Launch) ([]string, error) {
 	}
 }
 
+// HasChat reports whether an agent can run as a conversation instead of a terminal.
+func HasChat(tool string) bool { return tool == Claude }
+
 // ChatCommand builds the argv that runs an agent as a conversation: structured
 // messages in and out instead of a terminal screen. Only Claude has this mode.
 // The first prompt is not an argument; the caller sends it as a message.
@@ -175,7 +178,7 @@ func ChatCommand(tool string, l Launch) ([]string, error) {
 	if l.Bin == "" {
 		return nil, fmt.Errorf("missing %s binary", tool)
 	}
-	if tool != Claude {
+	if !HasChat(tool) {
 		return nil, fmt.Errorf("the chat view is only available for %s", Claude)
 	}
 	args := []string{l.Bin, "-p",

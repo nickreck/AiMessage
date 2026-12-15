@@ -323,7 +323,8 @@ func mark(status string) string {
 }
 
 func newSession(args []string) int {
-	req := sessions.CreateRequest{NewBranch: true}
+	// The command line attaches the agent's own terminal, so it never gets the chat view.
+	req := sessions.CreateRequest{NewBranch: true, Mode: sessions.ModeTerminal}
 	detach, compare := false, false
 	const line = "new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto] [-n name] [--no-repo] [--no-worktree] [--compare] [--default] [-d] [prompt]"
 	for i := 0; i < len(args); i++ {

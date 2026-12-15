@@ -101,6 +101,7 @@ func newHarness(t *testing.T) *harness {
 	cfg, _ := st.LoadConfig()
 	cfg.ClaudePath = filepath.Join(bin, "claude")
 	cfg.GrokPath = filepath.Join(bin, "grok")
+	cfg.SessionView = "terminal" // the fake agents speak to a terminal; chat tests opt in
 	if err := st.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}

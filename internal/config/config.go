@@ -70,6 +70,9 @@ type Config struct {
 	GrokNoBuiltinMemory bool              `json:"grok_no_builtin_memory"`
 	Embedder            string            `json:"embedder"`
 	ActiveRepo          string            `json:"active_repo"`
+	// SessionView is how a new session opens: "chat" (the default when empty) or "terminal".
+	// An agent without a chat view always opens in its terminal.
+	SessionView string `json:"session_view"`
 }
 
 // AgentPaths are the configured CLI locations.
@@ -123,6 +126,7 @@ func DefaultKeymap() map[string][]string {
 		"new":            {"n", "cmd+n"},
 		"new_background": {"N", "shift+cmd+n"},
 		"compare":        {"v"},
+		"view":           {"shift+cmd+e"},
 		"open":           {"enter", "l"},
 		"ship":           {"p", "shift+cmd+g"},
 		"model":          {"c", "shift+cmd+m"},
@@ -321,6 +325,11 @@ func Validate(c *Config) error {
 		if n < 0 {
 			return fmt.Errorf("window_token_budget.%s must be >= 0", name)
 		}
+	}
+	switch c.SessionView {
+	case "", "chat", "terminal":
+	default:
+		return fmt.Errorf("session_view must be chat or terminal")
 	}
 	switch c.Embedder {
 	case "", "auto", "hash", "onnx":

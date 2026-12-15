@@ -59,6 +59,22 @@ func (h *harness) newChat(prompt string) sessions.Row {
 	return row
 }
 
+// create posts a session and returns the row the daemon answered with: a fresh value, because
+// decoding into an old one keeps fields the reply left out (mode is omitted when empty).
+func (h *harness) create(req sessions.CreateRequest) sessions.Row {
+	h.t.Helper()
+	var row sessions.Row
+	h.want(200, "POST", "/v1/sessions", req, &row)
+	return row
+}
+
+func (h *harness) setMode(id, mode string) sessions.Row {
+	h.t.Helper()
+	var row sessions.Row
+	h.want(200, "POST", "/v1/sessions/"+id+"/mode", ModeRequest{Mode: mode}, &row)
+	return row
+}
+
 func lastAssistantText(s chat.Snapshot) string {
 	for i := len(s.Messages) - 1; i >= 0; i-- {
 		if m := s.Messages[i]; m.Role == chat.RoleAssistant && len(m.Parts) > 0 {
@@ -163,7 +179,7 @@ func TestChatEndpointsRejectATerminalSession(t *testing.T) {
 func TestChatModeIsClaudeOnlyAndValidated(t *testing.T) {
 	h := newHarness(t)
 	h.want(400, "POST", "/v1/sessions", sessions.CreateRequest{NoRepo: true, Tool: "grok", Model: "grok-4", Prompt: "x", Mode: "chat"}, nil)
-	if !strings.Contains(h.lastBody, "only available for claude") {
+	if !strings.Contains(h.lastBody, "not available for grok") {
 		t.Errorf("%s", h.lastBody)
 	}
 	h.want(400, "POST", "/v1/sessions", sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Prompt: "x", Mode: "hologram"}, nil)
@@ -204,4 +220,88 @@ func TestChatThreadSurvivesADaemonRestart(t *testing.T) {
 	if got := h.srv.sess.Targets(); len(got) != 1 {
 		t.Errorf("%+v", got)
 	}
+}
+
+func TestNewSessionsOpenAsAChatByDefault(t *testing.T) {
+	h := newHarness(t)
+	useChatAgent(t, h)
+	// the harness defaults to the terminal; the real default is chat
+	h.want(200, "POST", "/v1/settings", SettingRequest{Key: "session_view", Value: ""}, nil)
+	row := h.create(sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Name: "a"})
+	if row.Mode != "chat" {
+		t.Errorf("default mode %q", row.Mode)
+	}
+	// asking for the terminal wins, and an agent without a chat view always gets one
+	row = h.create(sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Name: "b", Mode: "terminal"})
+	if row.Mode != "" {
+		t.Errorf("terminal mode %q", row.Mode)
+	}
+	row = h.create(sessions.CreateRequest{NoRepo: true, Tool: "grok", Model: "grok-4", Name: "c"})
+	if row.Mode != "" {
+		t.Errorf("grok mode %q", row.Mode)
+	}
+	// the setting turns the default around
+	h.want(200, "POST", "/v1/settings", SettingRequest{Key: "session_view", Value: "terminal"}, nil)
+	row = h.create(sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Name: "d"})
+	if row.Mode != "" {
+		t.Errorf("setting terminal gave %q", row.Mode)
+	}
+	h.want(400, "POST", "/v1/settings", SettingRequest{Key: "session_view", Value: "hologram"}, nil)
+}
+
+func TestSwitchingViewKeepsTheConversation(t *testing.T) {
+	h := newHarness(t)
+	useChatAgent(t, h)
+	row := h.create(sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Name: "s", Mode: "terminal"})
+	if row.Mode != "" || row.ProviderSession == "" {
+		t.Fatalf("%+v", row)
+	}
+	// what Claude saved while it ran in the terminal
+	dir := filepath.Join(h.home, ".claude", "projects", "x")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	transcript := `{"type":"user","timestamp":"2026-12-15T10:00:00Z","message":{"role":"user","content":"hello from the terminal"}}
+{"type":"assistant","timestamp":"2026-12-15T10:00:01Z","message":{"id":"m1","content":[{"type":"text","text":"hi there"}]}}
+`
+	if err := os.WriteFile(filepath.Join(dir, row.ProviderSession+".jsonl"), []byte(transcript), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.want(404, "GET", "/v1/sessions/"+row.ID+"/chat", nil, nil)
+
+	// to the chat: same conversation, and the old messages are already in the thread
+	if got := h.setMode(row.ID, "chat"); got.Mode != "chat" {
+		t.Fatalf("%+v", got)
+	}
+	waitFor(t, "seeded thread", func() bool {
+		var snap chat.Snapshot
+		return h.call("GET", "/v1/sessions/"+row.ID+"/chat", nil, &snap) == 200 && len(snap.Messages) == 2
+	})
+	snap := h.chatSnapshot(row.ID)
+	if snap.Messages[0].Parts[0].Text != "hello from the terminal" || lastAssistantText(snap) != "hi there" {
+		t.Fatalf("%+v", snap.Messages)
+	}
+	if argv := h.argvLog(); !strings.Contains(argv, "-p") || !strings.Contains(argv, "--resume "+row.ProviderSession) {
+		t.Errorf("chat launch must resume the conversation:\n%s", argv)
+	}
+	// switching to the mode it is already in changes nothing
+	if got := h.setMode(row.ID, "chat"); got.Mode != "chat" {
+		t.Fatalf("%+v", got)
+	}
+
+	// and back to the terminal
+	if got := h.setMode(row.ID, "terminal"); got.Mode != "" {
+		t.Fatalf("%+v", got)
+	}
+	lines := strings.Split(strings.TrimSpace(h.argvLog()), "\n")
+	if last := lines[len(lines)-1]; strings.Contains(last, "stream-json") || !strings.Contains(last, "--resume "+row.ProviderSession) {
+		t.Errorf("terminal launch: %q", last)
+	}
+	h.want(404, "GET", "/v1/sessions/"+row.ID+"/chat", nil, nil)
+
+	h.want(400, "POST", "/v1/sessions/"+row.ID+"/mode", ModeRequest{Mode: "hologram"}, nil)
+	h.want(400, "POST", "/v1/sessions/"+row.ID+"/mode", ModeRequest{}, nil)
+	h.want(400, "POST", "/v1/sessions/missing/mode", ModeRequest{Mode: "chat"}, nil)
+	grok := h.create(sessions.CreateRequest{NoRepo: true, Tool: "grok", Model: "grok-4", Name: "g"})
+	h.want(400, "POST", "/v1/sessions/"+grok.ID+"/mode", ModeRequest{Mode: "chat"}, nil)
 }
