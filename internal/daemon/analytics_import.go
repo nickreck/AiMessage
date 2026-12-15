@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/nickreck/agentctl/internal/analytics"
+	"github.com/nickreck/agentctl/internal/sessions"
 )
 
 // historyEvery is how often the daemon re-reads history sources while it runs.
@@ -21,6 +22,9 @@ func (s *Server) importHistory() (analytics.ImportResult, error) {
 	if err != nil {
 		return analytics.ImportResult{}, err
 	}
+	// Repos found under repos_dir count too, not only the saved list; with
+	// none saved every transcript would be skipped and the history stay empty.
+	cfg.Repos = sessions.Repos(cfg)
 	return analytics.ImportHistory(s.store, cfg, analytics.ImportOptions{})
 }
 
