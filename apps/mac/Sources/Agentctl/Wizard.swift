@@ -47,6 +47,8 @@ struct NewSessionSheet: View {
     @State private var first = Lane()
     @State private var second = Lane()
     @State private var runInBackground: Bool
+    /// Open the session as a chat the app draws, not the agent's terminal. Claude only.
+    @State private var chatMode = false
     @State private var prompt = ""
     @State private var name = ""
 
@@ -158,7 +160,7 @@ struct NewSessionSheet: View {
         case .branch: return base.isEmpty ? "default" : base
         case .model: return describe(first)
         case .second: return describe(second)
-        case .run: return runInBackground ? "Background" : "Open"
+        case .run: return runInBackground ? "Background" : (chatMode ? "Chat" : "Open")
         case .prompt: return prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "none" : String(prompt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(24))
         case .name: return name
         }
@@ -263,12 +265,11 @@ struct NewSessionSheet: View {
                           configured: model.settings.str("model"), selection: $sel) { _ in Task { await submit() } }
             }
         case (.run, _):
-            PickList(ids: ["open", "background"], selection: $sel, activate: { _ in Task { await submit() } },
-                     search: { $0 == "open" ? "open it now" : "run in the background" }) { id in
+            PickList(ids: runIDs, selection: $sel, activate: { _ in Task { await submit() } },
+                     search: { Self.runTitle($0).lowercased() }) { id in
                 VStack(alignment: .leading) {
-                    Text(id == "open" ? "Open it now" : "Run in the background")
-                    Text(id == "open" ? "Opens the session's terminal" : "Starts on a prompt you give next")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text(Self.runTitle(id))
+                    Text(Self.runDetail(id)).font(.caption).foregroundStyle(.secondary)
                 }
             }
         case (.prompt, _):
@@ -277,6 +278,27 @@ struct NewSessionSheet: View {
             TextField("optional", text: $text)
                 .textFieldStyle(.roundedBorder).focused($textFocused)
                 .onSubmit { Task { await submit() } }
+        }
+    }
+
+    /// How the session can start. The chat view needs Claude, and a single session.
+    private var runIDs: [String] {
+        (!compare && first.tool == "claude") ? ["open", "chat", "background"] : ["open", "background"]
+    }
+
+    private static func runTitle(_ id: String) -> String {
+        switch id {
+        case "chat": return "Open as a chat"
+        case "background": return "Run in the background"
+        default: return "Open it now"
+        }
+    }
+
+    private static func runDetail(_ id: String) -> String {
+        switch id {
+        case "chat": return "Messages in bubbles, the same for every agent"
+        case "background": return "Starts on a prompt you give next"
+        default: return "Opens the session's terminal"
         }
     }
 
@@ -336,7 +358,7 @@ struct NewSessionSheet: View {
         case (.model, .effort), (.second, .effort):
             sel = lane.effort.isEmpty ? ModelChoice.defaultEffort : lane.effort
         case (.run, _):
-            sel = runInBackground ? "background" : "open"
+            sel = runInBackground ? "background" : (chatMode && runIDs.contains("chat") ? "chat" : "open")
         case (.prompt, _):
             text = prompt
             focusText()
@@ -425,6 +447,7 @@ struct NewSessionSheet: View {
             advance()
         case (.run, _):
             runInBackground = (sel == "background")
+            chatMode = (sel == "chat") && runIDs.contains("chat")
             if !runInBackground { prompt = "" }
             enter(runInBackground ? .prompt : .name, .pick)
         case (.prompt, _):
@@ -519,6 +542,7 @@ struct NewSessionSheet: View {
             compareModels: compare ? ["claude": first.model, "grok": second.model] : nil,
             effort: first.effort,
             compareEfforts: compare ? ["claude": first.effort, "grok": second.effort] : nil,
+            chat: chatMode && !runInBackground,
             confirmBudget: confirm)
         switch outcome {
         case .started: dismiss()

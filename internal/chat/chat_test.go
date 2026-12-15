@@ -402,6 +402,9 @@ func TestEventsAreNumberedAndTheSnapshotSaysWhereItIs(t *testing.T) {
 	for done := false; !done; {
 		select {
 		case e := <-events:
+			if e.Epoch != snap.Epoch {
+				t.Fatalf("event epoch %q, snapshot %q", e.Epoch, snap.Epoch)
+			}
 			if e.Seq != last+1 {
 				t.Fatalf("event %s has seq %d after %d", e.Type, e.Seq, last)
 			}
@@ -414,5 +417,12 @@ func TestEventsAreNumberedAndTheSnapshotSaysWhereItIs(t *testing.T) {
 	// a snapshot taken now is exactly as far along as the last event seen
 	if got := ch.Snapshot().Seq; got != last {
 		t.Errorf("snapshot seq %d, last event %d", got, last)
+	}
+	// every event and the snapshot name the same conversation; another one has another name
+	if snap.Epoch == "" || ch.Snapshot().Epoch != snap.Epoch {
+		t.Errorf("epoch %q then %q", snap.Epoch, ch.Snapshot().Epoch)
+	}
+	if other := start(t, fakeAgent(t, echoAgent), Options{}); other.Snapshot().Epoch == snap.Epoch {
+		t.Error("a second conversation must not share an epoch")
 	}
 }

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -108,7 +109,7 @@ drain:
 		select {
 		case e := <-sub:
 			if ce, ok := e.Data.(sessions.ChatEvent); e.Type == "chat" && ok {
-				if ce.ID != row.ID || ce.Seq <= last {
+				if ce.Session != row.ID || ce.Seq <= last {
 					t.Fatalf("event %+v after seq %d", ce, last)
 				}
 				last = ce.Seq
@@ -117,6 +118,11 @@ drain:
 		default:
 			break drain
 		}
+	}
+	// a resolved permission keeps its own id on the wire, next to the session
+	raw, err := json.Marshal(sessions.ChatEvent{Session: "s1", Event: chat.Event{Type: chat.EventResolved, ID: "p1", Seq: 3}})
+	if err != nil || string(raw) != `{"session":"s1","seq":3,"epoch":"","type":"resolved","id":"p1"}` {
+		t.Errorf("%s %v", raw, err)
 	}
 	if !sawMessage || last == 0 || last > snap.Seq {
 		t.Errorf("bus: sawMessage=%v last=%d snapshot seq=%d", sawMessage, last, snap.Seq)
