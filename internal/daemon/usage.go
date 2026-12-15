@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"log/slog"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -143,4 +145,64 @@ func deref(p *int64) int64 {
 		return 0
 	}
 	return *p
+}
+
+// backfillSince is how far back the transcript backread goes: the start of
+// the month (cost mode's period) or a week back, whichever is earlier, which
+// covers Claude's rolling weekly window too.
+func backfillSince(now time.Time) time.Time {
+	month := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
+	if week := now.Add(-7 * 24 * time.Hour); week.Before(month) {
+		return week
+	}
+	return month
+}
+
+// backfillUsage reads every Claude transcript on disk back to the start of the
+// period and stores the messages the daemon has no row for. Rows the live
+// reader already wrote (it knows the agentctl session) are left to it.
+func (s *Server) backfillUsage(b *spend.Backfill, projectsDir string) {
+	since := backfillSince(time.Now())
+	rows, err := b.Scan(projectsDir, since)
+	if err != nil {
+		slog.Debug("usage backfill", "err", err)
+	}
+	if len(rows) == 0 {
+		return
+	}
+	have := map[string]bool{}
+	if stored, err := s.store.ListUsage("", since); err == nil {
+		for _, u := range stored {
+			have[u.DedupeKey] = true
+		}
+	}
+	for _, row := range rows {
+		if have[row.DedupeKey] {
+			continue
+		}
+		if err := s.store.PutUsage(row); err != nil {
+			slog.Warn("store usage", "err", err)
+		}
+	}
+}
+
+// usageBackfillLoop backreads at start and then with the history import, so
+// usage from sessions started outside agentctl is counted too.
+func (s *Server) usageBackfillLoop() {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return
+	}
+	dir := filepath.Join(home, ".claude", "projects")
+	b := spend.NewBackfill(pricing.MustDefault())
+	t := time.NewTicker(historyEvery)
+	defer t.Stop()
+	for {
+		s.backfillUsage(b, dir)
+		select {
+		case <-s.quit:
+			return
+		case <-t.C:
+		}
+	}
 }
