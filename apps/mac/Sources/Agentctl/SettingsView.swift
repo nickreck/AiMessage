@@ -188,13 +188,10 @@ private struct GeneralPane: View {
 
 private struct BudgetPane: View {
     @EnvironmentObject var model: AppModel
+    /// Dollar budgets are monthly and optional: no agent reports a dollar limit.
     private static let keys = ["claude", "grok", "all"]
-    /// Claude's limits are counted over a rolling 5 hours and week, so those get their own fields.
-    private static let windowKeys = ["claude_5h", "claude_week"]
-    private static var allKeys: [String] { keys + windowKeys }
     @State private var mode = "cost"
     @State private var spend: [String: String] = [:]
-    @State private var tokens: [String: String] = [:]
     @State private var error = ""
     @State private var saved = false
 
@@ -202,12 +199,9 @@ private struct BudgetPane: View {
         parseAmount(spend[k] ?? "").valid ? nil : "Spend must be a number, 0 or more."
     }
 
-    private func tokenError(_ k: String) -> String? {
-        let t = parseAmount(tokens[k] ?? "")
-        return t.valid && (t.value.map { $0 == $0.rounded() } ?? true) ? nil : "Tokens must be a whole number, 0 or more."
-    }
-
-    private var valid: Bool { Self.allKeys.allSatisfy { spendError($0) == nil && tokenError($0) == nil } }
+    private var valid: Bool { Self.keys.allSatisfy { spendError($0) == nil } }
+    private var tokenMode: Bool { mode == "tokens" }
+    private var tools: [JSON] { model.budget.list("tools") }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -219,46 +213,88 @@ private struct BudgetPane: View {
                     }
                     .pickerStyle(.segmented)
                 } header: { Text("Usage meter") } footer: {
-                    Text(mode == "cost" ? "Spent against your dollar budget." : "Tokens used against your token allotment.")
+                    Text(tokenMode
+                         ? "Tokens used against the limit each agent reports for itself."
+                         : "Money spent this month, estimated at list price from real token usage.")
                 }
-                Section("Spend (dollars)") {
-                    ForEach(Self.allKeys, id: \.self) { k in
-                        TextField(label(k), text: binding($spend, k), prompt: Text("no limit"))
-                        if let e = spendError(k) { Text(e).font(.caption).foregroundStyle(.red) }
-                    }
-                }
-                Section {
-                    ForEach(Self.allKeys, id: \.self) { k in
-                        TextField(label(k), text: binding($tokens, k), prompt: Text("no limit"))
-                        if let e = tokenError(k) { Text(e).font(.caption).foregroundStyle(.red) }
-                    }
-                } header: { Text("Tokens") } footer: {
-                    Text("Claude has a 5 hour and a weekly limit; Grok and \"All agents\" are monthly, and \"All agents\" caps the combined total. Leave a field empty for no limit. Usage without a price stays unavailable; it is never counted as $0.00.")
-                }
-                Section {
-                    Button("Remove all limits") {
-                        for k in Self.allKeys { spend[k] = ""; tokens[k] = "" }
-                        saved = false
-                    }
-                } footer: { Text("Clears the fields. Press Save to apply.") }
+                if tokenMode { reportedSection } else { moneySection }
             }
             .formStyle(.grouped)
-            StatusRow(error: error, saved: $saved, canSave: valid) { Task { await save() } }
-                .padding([.horizontal, .bottom])
+            if tokenMode {
+                ErrorLine(text: error).padding([.horizontal, .bottom])
+            } else {
+                StatusRow(error: error, saved: $saved, canSave: valid) { Task { await save() } }
+                    .padding([.horizontal, .bottom])
+            }
         }
         .onAppear(perform: load)
+        .onChange(of: mode) { _, new in
+            guard new != model.settings.str("usage_mode") else { return }
+            Task {
+                error = await saveSettings(model, [("usage_mode", new)])
+                await model.reloadBudget()
+            }
+        }
+    }
+
+    // MARK: Tokens: read, never entered
+
+    private var reportedSection: some View {
+        Section {
+            ForEach(tools.indices, id: \.self) { i in
+                let line = BudgetLine(tools[i])
+                ForEach(line.windows.indices, id: \.self) { j in
+                    let w = line.windows[j]
+                    LabeledContent(line.name + ", " + w.label.lowercased()) {
+                        Text(reported(w)).foregroundStyle(.secondary).monospacedDigit()
+                    }
+                }
+            }
+            if tools.isEmpty { Text("No usage yet.").foregroundStyle(.secondary) }
+        } header: { Text("Reported by your agents") } footer: {
+            Text("There is nothing to enter. Claude reports how much of its 5 hour and weekly limits you have used, and Grok how much of your plan. Until an agent has reported a percentage, only the tokens used are shown.")
+        }
+    }
+
+    private func reported(_ w: BudgetWindow) -> String {
+        guard let left = w.percentLeft else { return "\(Fmt.tokens(w.tokens)) tokens · waiting for the agent to report" }
+        return "\(left)% left · \(Fmt.tokens(w.tokens)) tokens"
+    }
+
+    // MARK: Money: spend, with optional budgets
+
+    private var moneySection: some View {
+        Group {
+            Section("This month") {
+                ForEach(tools.indices, id: \.self) { i in
+                    let t = tools[i]
+                    let name = t.str("tool").prefix(1).uppercased() + t.str("tool").dropFirst()
+                    LabeledContent(name) {
+                        let label = spendText(t.str("spend")) + (t.bool("lower_bound") ? "+" : "")
+                        Text(label).foregroundStyle(.secondary).monospacedDigit()
+                            .help(t.bool("lower_bound") ? "Some models have no price, so this is a lower bound." : "")
+                    }
+                }
+                if tools.isEmpty { Text("No usage yet.").foregroundStyle(.secondary) }
+            }
+            Section {
+                ForEach(Self.keys, id: \.self) { k in
+                    TextField(label(k), text: binding($spend, k), prompt: Text("no limit"))
+                    if let e = spendError(k) { Text(e).font(.caption).foregroundStyle(.red) }
+                }
+                Button("Remove all limits") {
+                    for k in Self.keys { spend[k] = "" }
+                    saved = false
+                }
+            } header: { Text("Monthly budget (optional)") } footer: {
+                Text("No agent reports a dollar limit, so set one only if you want a warning at 80 percent and a confirmation before starting a session. Models with no price are left out of spend and never counted as $0.00.")
+            }
+        }
     }
 
     private func label(_ k: String) -> String {
-        switch k {
-        case "all": return "All agents (monthly)"
-        case "claude_5h": return "Claude, 5 hour"
-        case "claude_week": return "Claude, weekly"
-        default: return k.capitalized + " (monthly)"
-        }
+        k == "all" ? "All agents" : k.capitalized
     }
-
-    private func isWindow(_ k: String) -> Bool { Self.windowKeys.contains(k) }
 
     private func binding(_ dict: Binding<[String: String]>, _ key: String) -> Binding<String> {
         Binding(get: { dict.wrappedValue[key] ?? "" }, set: { dict.wrappedValue[key] = $0 })
@@ -266,26 +302,17 @@ private struct BudgetPane: View {
 
     private func load() {
         let s = model.settings.numbers("monthly_budget")
-        let t = model.settings.numbers("monthly_token_budget")
-        let ws = model.settings.numbers("window_budget")
-        let wt = model.settings.numbers("window_token_budget")
         mode = model.settings.str("usage_mode") == "tokens" ? "tokens" : "cost"
-        for k in Self.allKeys {
-            spend[k] = numberText(isWindow(k) ? ws[k] : s[k])
-            tokens[k] = numberText(isWindow(k) ? wt[k] : t[k])
-        }
+        for k in Self.keys { spend[k] = numberText(s[k]) }
     }
 
+    /// Saves the dollar budgets. Token and window limits already in the
+    /// config are left as they are: they are not edited here any more.
     private func save() async {
         saved = false
         guard valid else { return }
-        var pairs: [(String, Any?)] = []
-        pairs.append(("usage_mode", mode))
-        for k in Self.allKeys {
-            let prefix = isWindow(k) ? "window" : "monthly"
-            pairs.append(("\(prefix)_budget.\(k)", parseAmount(spend[k] ?? "").value))
-            pairs.append(("\(prefix)_token_budget.\(k)", parseAmount(tokens[k] ?? "").value.map { Int64($0) }))
-        }
+        var pairs: [(String, Any?)] = [("usage_mode", mode)]
+        for k in Self.keys { pairs.append(("monthly_budget.\(k)", parseAmount(spend[k] ?? "").value)) }
         error = await saveSettings(model, pairs)
         saved = error.isEmpty
         await model.reloadBudget()

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nickreck/agentctl/internal/config"
+	"github.com/nickreck/agentctl/internal/pricing"
 	"github.com/nickreck/agentctl/internal/store"
 	"github.com/nickreck/agentctl/internal/usage"
 )
@@ -113,6 +114,10 @@ type AgentStat struct {
 	AgentSec    int    `json:"agent_sec"`
 	TotalTokens int64  `json:"total_tokens"`
 	Spend       string `json:"spend"`
+	// UnpricedModels have tokens but no price; Spend then leaves them out and
+	// is a lower bound.
+	UnpricedModels []string `json:"unpriced_models,omitempty"`
+	LowerBound     bool     `json:"lower_bound,omitempty"`
 	// Prompts and ToolCalls count your prompts (turns) and the agent's tool
 	// calls in the window, from imported transcripts.
 	Prompts   int `json:"prompts"`
@@ -571,6 +576,7 @@ func BuildOpts(st *store.Store, cfg config.Config, from, to time.Time, prices us
 	rep.Categories = categories(repoDay, meetRepo, catMeet, rep.Overview.OOOSec, cfg.TimesheetCategories)
 	rep.Spend = usage.Summarize(events, cfg, from)
 	spent := map[string]*int64{}
+	unpriced := map[string]map[string]bool{}
 	for _, e := range events {
 		if e.At.Before(from) || !e.At.Before(to) {
 			continue
@@ -595,6 +601,13 @@ func BuildOpts(st *store.Store, cfg config.Config, from, to time.Time, prices us
 		if cost == nil && e.InputTokens != nil {
 			if micros, _, ok := prices.Price(e.Tool, e.Model, in, out, cached); ok {
 				cost = &micros
+			} else if micros, ok, missing := priceRow(pricing.MustDefault(), e); ok {
+				cost = &micros
+			} else if missing != "" && in+out+cached > 0 {
+				if unpriced[e.Tool] == nil {
+					unpriced[e.Tool] = map[string]bool{}
+				}
+				unpriced[e.Tool][missing] = true
 			}
 		}
 		if cost != nil {
@@ -605,7 +618,11 @@ func BuildOpts(st *store.Store, cfg config.Config, from, to time.Time, prices us
 		}
 	}
 	for tool, micros := range spent {
-		agents[tool].Spend = fmt.Sprintf("$%.2f", float64(*micros)/1_000_000)
+		agents[tool].Spend = usage.Dollars(*micros)
+	}
+	for tool, models := range unpriced {
+		agents[tool].UnpricedModels = sortedKeys(models)
+		agents[tool].LowerBound = spent[tool] != nil
 	}
 	for _, d := range days {
 		rep.Time = append(rep.Time, *d)

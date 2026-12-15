@@ -38,6 +38,8 @@ Setup
 
 Insight
   agentctl usage [--json]          monthly spend and token budgets
+  agentctl cost [--session ID] [--json]   last request and session total (default: the session that last had usage)
+  agentctl session ID [--json]     one session: tool, model, time, events, tokens by kind, cost
   agentctl analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
                      [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
                      [--no-history] [--refresh] [--detail] [--csv|--json]

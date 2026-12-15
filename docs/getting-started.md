@@ -90,7 +90,7 @@ Everything is under `~/.agentctl` (override the whole folder with `AGENTCTL_HOME
 | `logs/daemon.log` | The daemon's log (rotates at 2 MB, keeps `.1` and `.2`) |
 | `state/` | Per-session hook settings, rules files and hook de-duplication marks |
 | `issues/` | Copies of images attached to issue reports |
-| `pricing.json` | Optional price table, see [Models and budget](models-and-budget.md) |
+| `pricing.json` | Optional Grok price table, see [Models and budget](models-and-budget.md) |
 
 Settings are stored in `agentctl.db`. `agentctl config path` prints that file.
 

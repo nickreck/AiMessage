@@ -3,6 +3,7 @@ package analytics
 import (
 	"math"
 
+	"github.com/nickreck/agentctl/internal/pricing"
 	"github.com/nickreck/agentctl/internal/store"
 	"github.com/nickreck/agentctl/internal/usage"
 )
@@ -121,9 +122,13 @@ func fitRates(list []store.CostSnapshot) (Rates, bool) {
 	return r, true
 }
 
-// pricer prices facts with the user's price table first and rates learned
-// from Claude Code's cost records otherwise, and remembers which it used.
+// pricer prices facts through the built-in catalog first (Claude and Cursor
+// only, with cache reads and the 5 minute and 1 hour cache writes at their own
+// rates), then the user's price table, then rates learned from Claude Code's
+// cost records, and remembers which it used. A model none of them price is
+// collected in missing: its tokens count, its cost is left out.
 type pricer struct {
+	cat     *pricing.Catalog
 	table   usage.Table
 	learned map[string]Rates
 	used    map[string]string // model -> "learned"
@@ -132,13 +137,16 @@ type pricer struct {
 
 func newPricer(st *store.Store, table usage.Table) *pricer {
 	snaps, _ := st.ListCostSnapshots()
-	return &pricer{table: table, learned: LearnRates(snaps), used: map[string]string{}, missing: map[string]bool{}}
+	return &pricer{cat: pricing.MustDefault(), table: table, learned: LearnRates(snaps), used: map[string]string{}, missing: map[string]bool{}}
 }
 
 // fact returns a transcript row's spend in dollars.
 func (p *pricer) fact(f store.Fact) (float64, bool) {
 	if f.InputTokens+f.OutputTokens+f.CacheReadTokens+f.CacheWriteTok == 0 {
 		return 0, true
+	}
+	if c, ok := p.catalog(f); ok {
+		return c, true
 	}
 	if c, ok := costOf(p.table, f.Tool, f.Model, f.InputTokens, f.OutputTokens, f.CacheReadTokens+f.CacheWriteTok); ok {
 		return c, true
@@ -151,4 +159,26 @@ func (p *pricer) fact(f store.Fact) (float64, bool) {
 		p.missing[f.Model] = true
 	}
 	return 0, false
+}
+
+// catalog prices a fact from the built-in list. Only Claude and Cursor are
+// priced here.
+func (p *pricer) catalog(f store.Fact) (float64, bool) {
+	source := f.Tool
+	if source == "claude" {
+		source = "claude_code"
+	}
+	plan, ok := pricing.PlanForSource(source)
+	if !ok {
+		return 0, false
+	}
+	write5m := max(f.CacheWriteTok-f.CacheWrite1hTok, 0)
+	est, ok := p.cat.EstimateUsageCostBreakdown(f.Model, plan, pricing.UsageBreakdown{
+		Input: f.InputTokens, Output: f.OutputTokens, CacheReadInput: f.CacheReadTokens,
+		CacheCreation5m: write5m, CacheCreation1h: f.CacheWrite1hTok,
+	})
+	if !ok {
+		return 0, false
+	}
+	return est.CostUSD, true
 }

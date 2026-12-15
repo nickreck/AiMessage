@@ -51,6 +51,9 @@
           "agent_sec": {
             "type": "integer"
           },
+          "lower_bound": {
+            "type": "boolean"
+          },
           "prompts": {
             "type": "integer"
           },
@@ -65,6 +68,12 @@
           },
           "total_tokens": {
             "type": "integer"
+          },
+          "unpriced_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -670,6 +679,87 @@
         ],
         "type": "object"
       },
+      "Enrichment": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "basis": {
+            "type": "string"
+          },
+          "cache_creation_1h_tokens": {
+            "type": "integer"
+          },
+          "cache_creation_5m_tokens": {
+            "type": "integer"
+          },
+          "cache_creation_tokens": {
+            "type": "integer"
+          },
+          "cache_read_tokens": {
+            "type": "integer"
+          },
+          "context_window": {
+            "type": "integer"
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "generation_id": {
+            "type": "string"
+          },
+          "input_tokens": {
+            "type": "integer"
+          },
+          "max_mode": {
+            "type": "boolean"
+          },
+          "method": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "output_tokens": {
+            "type": "integer"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "reported_cost_usd": {
+            "type": "number"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "unpriced_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "at",
+          "cache_creation_1h_tokens",
+          "cache_creation_5m_tokens",
+          "cache_creation_tokens",
+          "cache_read_tokens",
+          "input_tokens",
+          "method",
+          "output_tokens",
+          "scope",
+          "source"
+        ],
+        "type": "object"
+      },
       "ErrorBody": {
         "properties": {
           "budget_warning": {
@@ -954,6 +1044,40 @@
         "required": [
           "label",
           "url"
+        ],
+        "type": "object"
+      },
+      "Kinds": {
+        "properties": {
+          "cache_read": {
+            "type": "integer"
+          },
+          "cache_unsplit": {
+            "type": "integer"
+          },
+          "cache_write_1h": {
+            "type": "integer"
+          },
+          "cache_write_5m": {
+            "type": "integer"
+          },
+          "input": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cache_read",
+          "cache_write_1h",
+          "cache_write_5m",
+          "input",
+          "output",
+          "total"
         ],
         "type": "object"
       },
@@ -1506,6 +1630,69 @@
           "at",
           "sha",
           "subject"
+        ],
+        "type": "object"
+      },
+      "SessionCost": {
+        "properties": {
+          "cost": {
+            "type": "string"
+          },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "events": {
+            "type": "integer"
+          },
+          "first_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_request": {
+            "$ref": "#/components/schemas/UsageRequest"
+          },
+          "lower_bound": {
+            "type": "boolean"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "note": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/Kinds"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "unpriced_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cost",
+          "events",
+          "first_at",
+          "last_at",
+          "models",
+          "note",
+          "session_id",
+          "tokens",
+          "unpriced_models"
         ],
         "type": "object"
       },
@@ -2124,6 +2311,12 @@
       },
       "ToolMonth": {
         "properties": {
+          "cache_read_tokens": {
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "type": "integer"
+          },
           "cached_tokens": {
             "type": "integer"
           },
@@ -2132,6 +2325,9 @@
           },
           "level": {
             "type": "string"
+          },
+          "lower_bound": {
+            "type": "boolean"
           },
           "output_tokens": {
             "type": "integer"
@@ -2160,6 +2356,12 @@
           "total_tokens": {
             "type": "integer"
           },
+          "unpriced_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "windows": {
             "items": {
               "$ref": "#/components/schemas/Window"
@@ -2168,6 +2370,8 @@
           }
         },
         "required": [
+          "cache_read_tokens",
+          "cache_write_tokens",
           "cached_tokens",
           "input_tokens",
           "level",
@@ -2191,6 +2395,70 @@
         "required": [
           "field",
           "value"
+        ],
+        "type": "object"
+      },
+      "UsageIngestReply": {
+        "properties": {
+          "stored": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stored"
+        ],
+        "type": "object"
+      },
+      "UsageIngestRequest": {
+        "properties": {
+          "enrichment": {
+            "$ref": "#/components/schemas/Enrichment"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "UsageRequest": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "basis": {
+            "type": "string"
+          },
+          "cost": {
+            "type": "string"
+          },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "pricing_note": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/Kinds"
+          }
+        },
+        "required": [
+          "at",
+          "cost",
+          "model",
+          "tokens"
         ],
         "type": "object"
       },
@@ -2653,6 +2921,33 @@
     "/v1/budget/check": {
       "post": {
         "summary": "POST /v1/budget/check"
+      }
+    },
+    "/v1/cost": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionCost"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "One session's tokens by kind and list-price cost; query session picks it, default is the session that last had usage. Cost is unavailable, never $0.00, when nothing is priced; unpriced_models lists what was left out."
       }
     },
     "/v1/doctor": {
@@ -4291,6 +4586,43 @@
     "/v1/usage": {
       "get": {
         "summary": "GET /v1/usage"
+      }
+    },
+    "/v1/usage/ingest": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsageIngestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageIngestReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The tokens hook reports a finished turn: a Cursor turn is stored as one row per generation id; a Claude session total only refreshes the transcript read."
       }
     },
     "/v1/viewing": {
