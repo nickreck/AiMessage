@@ -8,8 +8,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/nickreck/agentctl/internal/pricing"
@@ -231,4 +234,58 @@ func Parse(r io.Reader) ([]Message, Stats, error) {
 	})
 	st.Messages = len(out)
 	return out, st, err
+}
+
+// SubagentFiles lists the sub-agent transcripts that belong to a session's
+// transcript: <transcript without .jsonl>/subagents/*.jsonl.
+func SubagentFiles(transcript string) []string {
+	dir := strings.TrimSuffix(transcript, ".jsonl")
+	files, _ := filepath.Glob(filepath.Join(dir, "subagents", "*.jsonl"))
+	sort.Strings(files)
+	return files
+}
+
+// ParseFiles parses several transcripts as one: a message id seen in more than
+// one file counts once.
+func ParseFiles(paths []string) ([]Message, Stats, error) {
+	byID := map[string]*Message{}
+	var st Stats
+	var firstErr error
+	for _, p := range paths {
+		f, err := os.Open(p)
+		if err != nil {
+			if firstErr == nil && !os.IsNotExist(err) {
+				firstErr = err
+			}
+			continue
+		}
+		msgs, s, err := Parse(f)
+		_ = f.Close()
+		if err != nil && firstErr == nil {
+			firstErr = err
+		}
+		st.Lines += s.Lines
+		st.Skipped += s.Skipped
+		st.TooLong += s.TooLong
+		for _, m := range msgs {
+			if cur, ok := byID[m.ID]; ok {
+				cur.Merge(m)
+				continue
+			}
+			m := m
+			byID[m.ID] = &m
+		}
+	}
+	out := make([]Message, 0, len(byID))
+	for _, m := range byID {
+		out = append(out, *m)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if !out[i].At.Equal(out[j].At) {
+			return out[i].At.Before(out[j].At)
+		}
+		return out[i].ID < out[j].ID
+	})
+	st.Messages = len(out)
+	return out, st, firstErr
 }
