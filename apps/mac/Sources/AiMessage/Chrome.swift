@@ -421,10 +421,27 @@ struct UpdateBanner: View {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(.yellow)
                 let latest = info.str("latest")
-                Text("AiMessage \(latest.isEmpty ? "update" : latest) is out.")
-                Spacer()
-                Button("Update") { model.openHelper(kind: "update", title: "Update") }
-                Button("Dismiss") { model.dismissUpdateBanner() }
+                switch info.str("state") {
+                case "installing":
+                    Text("Updating AiMessage in the background…")
+                    Spacer()
+                    ProgressView().controlSize(.small)
+                case "ready":
+                    Text("AiMessage \(latest.isEmpty ? "update" : latest) is installed. Restart to use it.")
+                    Spacer()
+                    Button("Restart") { model.restartForUpdate() }
+                    Button("Later") { model.dismissUpdateBanner() }
+                case "failed":
+                    Text("The update failed. \(info.str("error"))").lineLimit(2)
+                    Spacer()
+                    Button("Try again") { model.installUpdate() }
+                    Button("Dismiss") { model.dismissUpdateBanner() }
+                default:
+                    Text("AiMessage \(latest.isEmpty ? "update" : latest) is out.")
+                    Spacer()
+                    Button("Update") { model.installUpdate() }
+                    Button("Dismiss") { model.dismissUpdateBanner() }
+                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
