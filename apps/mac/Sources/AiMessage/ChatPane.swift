@@ -250,7 +250,7 @@ struct ChatScreen: View {
             }
             .padding(40)
         } else {
-            ProgressView().padding(40)
+            ChatSpinner(color: .secondary, size: 18).padding(40)
         }
     }
 
@@ -589,7 +589,7 @@ private struct ToolRow: View {
                                 .foregroundStyle(part.isError ? theme.bad : theme.good)
                                 .transition(.scale(scale: 0.3).combined(with: .opacity))
                         } else {
-                            ProgressView().controlSize(.mini)
+                            ChatSpinner(color: theme.muted)
                                 .transition(.opacity)
                         }
                     }
@@ -654,6 +654,27 @@ private struct ToolRow: View {
                 Text(text).font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+}
+
+/// A small spinner drawn in SwiftUI. The system `ProgressView` is an AppKit progress indicator, and
+/// inside a bubble that is scaling in (or a row that is being laid out) it can render at a wildly wrong
+/// size, blowing up over the thread. A plain rotating arc has no such view to misbehave.
+private struct ChatSpinner: View {
+    var color: Color
+    var size: CGFloat = 10
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            Circle()
+                .trim(from: 0.0, to: 0.75)
+                .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                .rotationEffect(.degrees((t * 360).truncatingRemainder(dividingBy: 360)))
+                .frame(width: size, height: size)
+        }
+        .frame(width: size + 2, height: size + 2)
+        .fixedSize()
     }
 }
 
