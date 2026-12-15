@@ -181,7 +181,7 @@ func Summarize(events []store.Usage, cfg config.Config, now time.Time) MonthRepo
 			*tm.SpendMicros += *e.CostMicros
 		}
 	}
-	rep := MonthReport{From: from, To: to, Mode: cfg.UsageMode, Note: "Spend is estimated from provider usage or pricing.json. Unpriced usage stays unavailable."}
+	rep := MonthReport{From: from, To: to, Mode: cfg.UsageMode, Note: "Spend is an estimate at list price from real token usage. A model with no price is counted in tokens only, and a total that leaves one out is a lower bound (+). Unpriced usage stays unavailable."}
 	var names []string
 	for name := range by {
 		names = append(names, name)

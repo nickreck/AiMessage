@@ -1,0 +1,41 @@
+# Events
+
+agentctl's hook command is what an agent calls to report what it is doing. `agentctl hook EVENT` reads the agent's JSON from stdin, never prints an error to the agent, and exits 0 when the daemon is not running.
+
+## Hook events
+
+| Event | Sent by | What it does |
+|---|---|---|
+| `working`, `waiting`, `approval` | Claude and Grok hooks | Sets the session's state. |
+| `prompt` | `UserPromptSubmit` | Marks the session working and recalls memory. |
+| `stop` | Claude `Stop` | Marks the session waiting, runs memory capture, then the **tokens enricher**. |
+| `session-end` | Claude `SessionEnd` | Runs the **tokens enricher**. |
+| `cursor-stop`, `cursor-response` | Cursor `stop` and `afterAgentResponse` | Runs the **tokens enricher** on that generation's token counts. |
+| `statusline` | Claude `statusLine` | Prints the running session's cost. |
+| `session-start`, `context`, `capture` | memory | See [Memory](memory.md). |
+
+Claude's hook settings are written for each session by agentctl. For Cursor, point its `stop` and `afterAgentResponse` hooks at `agentctl hook cursor-stop` and `agentctl hook cursor-response`, with `AGENTCTL_SESSION` set if the generation belongs to an agentctl session.
+
+## Token enrichment
+
+The tokens enricher adds real token usage and a list-price cost to a finished turn. It prints nothing, waits at most 8 seconds, and sends nothing when there is no real usage. Its errors go to `~/.agentctl/logs/hooks.log`, never to the agent.
+
+| Field | Meaning |
+|---|---|
+| `method` | `claude-transcript-v1` or `cursor-native-v2` |
+| `scope` | `session_total` (Claude: everything the session has used so far) or `turn` (Cursor: one generation) |
+| `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_creation_tokens` | Real counts. Cache creation is split into `cache_creation_5m_tokens` and `cache_creation_1h_tokens` |
+| `cost_usd` | The list-price estimate. Absent when nothing was priced; never `0` by guesswork |
+| `reported_cost_usd` | A cost the source reported itself, kept apart from the estimate |
+| `model` | The most recent model |
+| `unpriced_models` | Models counted in tokens but without a price; `cost_usd` is then a lower bound |
+| `plan`, `basis`, `tier` | How it was priced: `api` or `cursor-teams`, the price source, and `standard`, `long-context` or `+token-rate` |
+| `max_mode`, `context_window` | Cursor's own flags, when it sends them |
+
+**Claude** totals the session's transcript and its sub-agent transcripts, pricing each message with its own model. The Claude enrichment refreshes the daemon's transcript read; it is not stored as a second row, because every message is already recorded once. **Cursor** is stored as one usage row per generation, keyed by `generation_id`.
+
+The daemon revalidates what a hook sends (ids, ranges) and prices it again itself, so a hook cannot set a cost. See [Models and budget](models-and-budget.md) for where the numbers come from and the limits on what is read.
+
+## Daemon events
+
+`GET /v1/events` streams session changes to the Mac app and `agentctl`. See [API](api.md).

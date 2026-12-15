@@ -52,6 +52,7 @@ Detach from an attached session with Ctrl-\ (or your keymap's `back` key). The s
 | [Memory](docs/memory.md) | What is stored, MCP tools, search, projects, embeddings |
 | [Troubleshooting](docs/troubleshooting.md) | Doctor, sockets, hooks, embeddings, budgets |
 | [Command line](docs/command-line.md) | Every command and flag |
+| [Events](docs/events.md) | Hook events, token enrichment fields |
 | [Daemon API](docs/api.md) | Socket, events, attach frames, routes, OpenAPI |
 | [Development](docs/development.md) | Layout, build and test, CI |
 | [Releasing](docs/releasing.md) | Version files, automated releases, cask |
