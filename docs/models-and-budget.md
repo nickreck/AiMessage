@@ -25,7 +25,7 @@ agentctl config set monthly_budget.claude 75                      # one entry
 agentctl config set monthly_budget.claude ""                      # remove it
 ```
 
-A limit of 0 or no entry means no limit. The Mac app's Settings, Budgets pane edits the same values.
+A limit of 0 or no entry means no limit. The Mac app's Settings, Budgets pane follows the meter mode. In **Tokens** mode it only shows what your agents report (Claude's 5 hour and weekly percentages left, Grok's plan percentage) and has nothing to enter. In **Money** mode it shows this month's spend and optional monthly dollar budgets, since no agent reports a dollar limit. Token and window limits already in your config keep working; the pane just no longer edits them (use `agentctl config set`).
 
 ```bash
 agentctl usage [--json]
