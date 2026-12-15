@@ -40,6 +40,9 @@ sleep 1
 case "$last" in
 *flaky*) printf '%s●%s Read(%scheckout.test.ts%s)\n%s●%s Bash(%snpm test -- --repeat 50%s)\n  %s⎿  3 of 50 runs failed: timeout waiting for cart total%s\n%s●%s Update(%stests/checkout.test.ts%s)\n  %s⎿  Replaced the fixed sleep with waitFor(cartTotal)%s\n' $g $r $d $r $g $r $d $r $d $r $g $r $d $r $d $r;;
 *retry*) printf '%s●%s Read(%ssrc/webhooks/sender.go%s)\n%s●%s I can retry with backoff, or move failed sends to a queue.\n\n  Which do you want?\n   1. Exponential backoff, 5 attempts\n   2. Dead-letter queue\n' $g $r $d $r $g $r;;
+*dark*) printf '%s●%s Read(%ssrc/theme.css%s)\n%s●%s Update(%ssrc/theme.css%s)\n  %s⎿  Added prefers-color-scheme variables for text, surface and code blocks%s\n%s●%s Bash(%snpm run build%s)\n  %s⎿  built in 2.1s, 0 warnings%s\n' $g $r $d $r $g $r $d $r $d $r $g $r $d $r $d $r;;
+*rate*) printf '%s●%s Read(%ssrc/middleware/auth.go%s)\n%s●%s Write(%ssrc/middleware/ratelimit.go%s)\n  %s⎿  Token bucket per API key, 100 requests a minute%s\n%s●%s Bash(%sgo test ./...%s)\n  %s⎿  ok  billing-api  0.41s%s\n' $g $r $d $r $g $r $d $r $d $r $g $r $d $r $d $r;;
+*document*|*signing*) printf '%s●%s Read(%sdocs/webhooks.md%s)\n%s●%s Update(%sdocs/webhooks.md%s)\n  %s⎿  Added a section on verifying HMAC signatures, with a worked example%s\n' $g $r $d $r $g $r $d $r $d $r;;
 *) printf '%s●%s Working on it...\n' $g $r;;
 esac
 sleep 3600
