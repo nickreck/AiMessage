@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -463,8 +464,16 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 		_ = frames.Write(bufrw, typ, p)
 		_ = bufrw.Flush()
 	}
-	// Tell the client the size the snapshot was drawn at, so it can replay the
-	// raw bytes faithfully before resizing to its own view.
+	// A client that knows its size says so in the request. Fit the PTY and the
+	// screen model to it before the snapshot is taken, so the snapshot is drawn at
+	// the viewer's own size and the viewer never has to reflow it (reflowing a
+	// full-screen app's screen is what garbled it).
+	hello := false
+	if c, rw, ok := querySize(r); ok {
+		_ = proc.Resize(c, rw)
+		hello = true
+	}
+	// Tell the client the size the snapshot was drawn at.
 	if sz, ok := proc.(interface{ Size() (int, int) }); ok {
 		cols, rows := sz.Size()
 		send('Z', frames.ResizePayload(cols, rows))
@@ -492,7 +501,13 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 		}
 		send('X', frames.ExitPayload(code))
 	}()
-	sized := false
+	sized := hello
+	if hello {
+		// The app repaints its live area at the size it now has.
+		if rd, ok := proc.(interface{ Redraw() }); ok {
+			rd.Redraw()
+		}
+	}
 	for {
 		typ, payload, err := frames.Read(bufrw)
 		if err != nil {
@@ -520,6 +535,16 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 			}
 		}
 	}
+}
+
+// querySize reads the viewer's size from ?cols=&rows=.
+func querySize(r *http.Request) (cols, rows int, ok bool) {
+	c, err1 := strconv.Atoi(r.URL.Query().Get("cols"))
+	rw, err2 := strconv.Atoi(r.URL.Query().Get("rows"))
+	if err1 != nil || err2 != nil || c <= 0 || rw <= 0 || c > 1000 || rw > 1000 {
+		return 0, 0, false
+	}
+	return c, rw, true
 }
 
 func readJSON(r *http.Request, dest any) error {

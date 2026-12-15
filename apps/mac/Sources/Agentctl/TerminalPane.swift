@@ -35,10 +35,13 @@ final class TerminalController: ObservableObject, TerminalViewDelegate {
 
     func connect() {
         guard !closed else { return }
-        let path = target.attachPath
         let socketPath = socketPath
         Task {
             do {
+                // Attach at the size the view really has, so the daemon draws the
+                // snapshot at that size and nothing is reflowed afterwards.
+                let path = await attachPathWithSize()
+                guard !closed else { return }
                 let s = try await TerminalSession.open(socketPath: socketPath, path: path)
                 guard !closed else { s.close(); return }
                 attached(s)
@@ -46,6 +49,20 @@ final class TerminalController: ObservableObject, TerminalViewDelegate {
                 dropped(error: error)
             }
         }
+    }
+
+    /// The attach path with ?cols=&rows=, once the view is in a window and laid out
+    /// (or without them if that takes more than about a second).
+    private func attachPathWithSize() async -> String {
+        for _ in 0..<20 {
+            view.layoutSubtreeIfNeeded()
+            let size = view.terminalDimensions
+            if view.window != nil, view.bounds.width >= 50, size.cols > 0, size.rows > 0 {
+                return "\(target.attachPath)?cols=\(size.cols)&rows=\(size.rows)"
+            }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return target.attachPath
     }
 
     private func attached(_ s: TerminalSession) {
