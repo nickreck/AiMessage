@@ -161,3 +161,35 @@ func TestTodoTags(t *testing.T) {
 		t.Fatalf("%+v", counts)
 	}
 }
+
+func TestPutUsageReplacesAndKeepsCacheKinds(t *testing.T) {
+	s, err := Open(filepath.Join(t.TempDir(), "agentctl.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	n := func(v int64) *int64 { return &v }
+	u := Usage{SessionID: "s", Tool: "claude", Model: "m", OutputTokens: n(5), Cache5mTokens: n(7), Cache1hTokens: n(9), CacheReadTokens: n(3),
+		Scope: "message", Method: "claude-transcript-v1", Classification: "unavailable", DedupeKey: "k", At: time.Unix(1000, 0)}
+	if err := s.PutUsage(u); err != nil {
+		t.Fatal(err)
+	}
+	u.OutputTokens = n(50)
+	if err := s.PutUsage(u); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.ListUsage("s", time.Time{})
+	if err != nil || len(got) != 1 {
+		t.Fatalf("%v %v", got, err)
+	}
+	g := got[0]
+	if *g.OutputTokens != 50 || *g.Cache5mTokens != 7 || *g.Cache1hTokens != 9 || *g.CacheReadTokens != 3 || g.Scope != "message" || g.Method != "claude-transcript-v1" {
+		t.Errorf("%+v", g)
+	}
+	if err := s.DeleteUsageSource("s", ""); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.ListUsage("s", time.Time{}); len(got) != 0 {
+		t.Errorf("not deleted: %v", got)
+	}
+}

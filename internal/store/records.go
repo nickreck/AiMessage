@@ -14,13 +14,26 @@ import (
 // Usage is one deduplicated usage observation.
 // Nil token or cost pointers mean the figure was not reported.
 type Usage struct {
-	SessionID      string
-	Tool           string
-	Model          string
-	InputTokens    *int64
-	OutputTokens   *int64
-	CachedTokens   *int64
-	CostMicros     *int64
+	SessionID    string
+	Tool         string
+	Model        string
+	InputTokens  *int64
+	OutputTokens *int64
+	CachedTokens *int64
+	CostMicros   *int64
+	// CacheReadTokens, Cache5mTokens and Cache1hTokens split CachedTokens
+	// (reads plus writes) by the kinds that are priced differently.
+	CacheReadTokens *int64
+	Cache5mTokens   *int64
+	Cache1hTokens   *int64
+	// Scope is what the row covers ("message", "turn", "session_total") and
+	// Method how it was read ("claude-transcript-v1", "cursor-native-v2").
+	Scope  string
+	Method string
+	// Plan, Basis and Tier say how the price was reached.
+	Plan           string
+	Basis          string
+	Tier           string
 	Classification string
 	PricingVersion string
 	Source         string
@@ -87,16 +100,37 @@ type Prompt struct {
 }
 
 // AddUsage inserts a usage event. Duplicate dedupe keys are ignored.
-func (s *Store) AddUsage(u Usage) error {
+func (s *Store) AddUsage(u Usage) error { return s.writeUsage(u, false) }
+
+// PutUsage inserts a usage event or, when its dedupe key exists, replaces that
+// row's figures. Readers use it so that re-reading a source, or reading a
+// message whose usage grew, is harmless and never double counts.
+func (s *Store) PutUsage(u Usage) error { return s.writeUsage(u, true) }
+
+func (s *Store) writeUsage(u Usage, replace bool) error {
 	if u.At.IsZero() {
 		u.At = time.Now()
 	}
-	_, err := s.DB.Exec(`INSERT OR IGNORE INTO usage_events(
+	verb := "INSERT OR IGNORE"
+	if replace {
+		verb = "INSERT OR REPLACE"
+	}
+	_, err := s.DB.Exec(verb+` INTO usage_events(
 		session_id, tool, model, input_tokens, output_tokens, cached_tokens, cost_micros,
-		classification, pricing_version, source, dedupe_key, at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+		classification, pricing_version, source, dedupe_key, at,
+		cache_read_tokens, cache_5m_tokens, cache_1h_tokens, scope, method, plan, basis, tier)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		u.SessionID, u.Tool, u.Model, nullInt(u.InputTokens), nullInt(u.OutputTokens), nullInt(u.CachedTokens),
-		nullInt(u.CostMicros), u.Classification, u.PricingVersion, u.Source, u.DedupeKey, u.At.Unix())
+		nullInt(u.CostMicros), u.Classification, u.PricingVersion, u.Source, u.DedupeKey, u.At.Unix(),
+		nullInt(u.CacheReadTokens), nullInt(u.Cache5mTokens), nullInt(u.Cache1hTokens), u.Scope, u.Method, u.Plan, u.Basis, u.Tier)
+	return err
+}
+
+// DeleteUsageSource removes one session's rows from a source. The Claude
+// reader uses it once per session to replace rows written by the older
+// transcript reader, which kept no timestamps or cache kinds.
+func (s *Store) DeleteUsageSource(sessionID, source string) error {
+	_, err := s.DB.Exec(`DELETE FROM usage_events WHERE session_id = ? AND source = ?`, sessionID, source)
 	return err
 }
 
@@ -110,13 +144,15 @@ func nullInt(p *int64) any {
 // ListUsage returns usage events since a time, optionally for one session.
 func (s *Store) ListUsage(sessionID string, since time.Time) ([]Usage, error) {
 	q := `SELECT session_id, tool, model, input_tokens, output_tokens, cached_tokens, cost_micros,
-		classification, pricing_version, source, dedupe_key, at FROM usage_events WHERE at >= ?`
+		classification, pricing_version, source, dedupe_key, at,
+		cache_read_tokens, cache_5m_tokens, cache_1h_tokens, scope, method, plan, basis, tier
+		FROM usage_events WHERE at >= ?`
 	args := []any{since.Unix()}
 	if sessionID != "" {
 		q += ` AND session_id = ?`
 		args = append(args, sessionID)
 	}
-	q += ` ORDER BY at`
+	q += ` ORDER BY at, id`
 	rows, err := s.DB.Query(q, args...)
 	if err != nil {
 		return nil, err
@@ -125,15 +161,17 @@ func (s *Store) ListUsage(sessionID string, since time.Time) ([]Usage, error) {
 	var out []Usage
 	for rows.Next() {
 		var u Usage
-		var in, outT, cached, cost sql.NullInt64
+		var in, outT, cached, cost, cRead, c5, c1 sql.NullInt64
 		var at int64
-		if err := rows.Scan(&u.SessionID, &u.Tool, &u.Model, &in, &outT, &cached, &cost, &u.Classification, &u.PricingVersion, &u.Source, &u.DedupeKey, &at); err != nil {
+		if err := rows.Scan(&u.SessionID, &u.Tool, &u.Model, &in, &outT, &cached, &cost, &u.Classification, &u.PricingVersion, &u.Source, &u.DedupeKey, &at,
+			&cRead, &c5, &c1, &u.Scope, &u.Method, &u.Plan, &u.Basis, &u.Tier); err != nil {
 			return nil, err
 		}
 		u.InputTokens = ptrNull(in)
 		u.OutputTokens = ptrNull(outT)
 		u.CachedTokens = ptrNull(cached)
 		u.CostMicros = ptrNull(cost)
+		u.CacheReadTokens, u.Cache5mTokens, u.Cache1hTokens = ptrNull(cRead), ptrNull(c5), ptrNull(c1)
 		u.At = time.Unix(at, 0)
 		out = append(out, u)
 	}
