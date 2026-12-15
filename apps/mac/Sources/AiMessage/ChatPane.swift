@@ -398,7 +398,7 @@ private struct MessageRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(bubble(tail: tail))
-        .frame(maxWidth: 560, alignment: mine ? .trailing : .leading)
+        .modifier(BubbleWidth(max: 560, trailing: mine))
     }
 
     private func bubble(tail: Bool) -> some View {
@@ -413,6 +413,43 @@ private struct MessageRow: View {
     static func markdown(_ text: String) -> AttributedString {
         let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
         return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+    }
+}
+
+/// Sizes a bubble to its content: as wide as the text wants, never wider than `max` or the room
+/// there is. Text that fits on one line gives a snug bubble; longer text widens it up to the cap and
+/// then wraps. A fixed frame can't do this, because a block inside (code) that asks for all the
+/// width would pull the whole bubble out to the cap.
+private struct BubbleWidth: ViewModifier {
+    let max: CGFloat
+    let trailing: Bool
+
+    func body(content: Content) -> some View {
+        BubbleLayout(max: max, trailing: trailing) { content }
+    }
+}
+
+private struct BubbleLayout: Layout {
+    let max: CGFloat
+    let trailing: Bool
+
+    private func width(_ subviews: Subviews, _ proposal: ProposedViewSize) -> CGFloat {
+        let ideal = subviews.first?.sizeThatFits(.unspecified).width ?? 0
+        return Swift.min(ideal, max, proposal.width ?? max)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let sub = subviews.first else { return .zero }
+        let w = width(subviews, proposal)
+        return CGSize(width: w, height: sub.sizeThatFits(ProposedViewSize(width: w, height: nil)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let sub = subviews.first else { return }
+        let w = Swift.min(width(subviews, proposal), bounds.width)
+        let size = sub.sizeThatFits(ProposedViewSize(width: w, height: nil))
+        sub.place(at: CGPoint(x: trailing ? bounds.maxX - w : bounds.minX, y: bounds.minY),
+                  proposal: ProposedViewSize(width: w, height: size.height))
     }
 }
 
