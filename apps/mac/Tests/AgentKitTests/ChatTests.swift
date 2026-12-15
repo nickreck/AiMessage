@@ -263,3 +263,35 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(MarkdownBlock.parse("-not a list"), [.paragraph("-not a list")])
     }
 }
+
+final class ChatActivityTests: XCTestCase {
+    private func state(_ parts: String) -> ChatState {
+        var s = ChatState()
+        let snap = #"{"seq":1,"epoch":"e","status":"working","permissions":[],"messages":[{"id":"a1","role":"assistant","at":"2026-12-15T10:00:00Z","parts":\#(parts)}]}"#
+        s.load(try! JSONSerialization.jsonObject(with: Data(snap.utf8)) as! JSON)
+        return s
+    }
+
+    func testRunningSubagentsAndCommandsArePinnedUntilTheyFinish() {
+        let s = state(#"""
+        [{"type":"tool","tool_id":"t1","tool":"Agent","input":"{\"description\":\"Audit the API\"}"},
+         {"type":"tool","tool_id":"t2","tool":"Agent","input":"{\"description\":\"Old\"}","done":true},
+         {"type":"tool","tool_id":"t3","tool":"Bash","input":"{\"command\":\"make test\"}"},
+         {"type":"tool","tool_id":"t4","tool":"Bash","input":"{\"command\":\"npm run dev\",\"run_in_background\":true}","result":"Command running in background with ID: bash_7","done":true},
+         {"type":"tool","tool_id":"t5","tool":"Bash","input":"{\"command\":\"ls\"}","done":true}]
+        """#)
+        let a = ChatActivity.running(in: s.messages)
+        XCTAssertEqual(a.map(\.id), ["t1", "t3", "t4"])
+        XCTAssertEqual(a[0].title, "Audit the API")
+        XCTAssertEqual(a[0].kind, .subagent)
+        XCTAssertEqual(a[2].messageID, "a1")
+    }
+
+    func testStoppingABackgroundCommandUnpinsIt() {
+        let s = state(#"""
+        [{"type":"tool","tool_id":"t4","tool":"Bash","input":"{\"command\":\"npm run dev\",\"run_in_background\":true}","result":"started with ID: bash_7","done":true},
+         {"type":"tool","tool_id":"t6","tool":"KillShell","input":"{\"shell_id\":\"bash_7\"}","done":true}]
+        """#)
+        XCTAssertTrue(ChatActivity.running(in: s.messages).isEmpty)
+    }
+}

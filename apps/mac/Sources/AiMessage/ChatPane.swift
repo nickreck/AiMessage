@@ -118,6 +118,12 @@ struct ChatScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             ChatStatusBar(state: state, session: model.session(sessionID))
+            if !activity.isEmpty {
+                PinnedActivity(items: activity) { a in
+                    withAnimation(motion(ChatMotion.soft)) { position.scrollTo(id: a.messageID, anchor: .center) }
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
             Divider().opacity(0.4)
             thread
             Divider().opacity(0.4)
@@ -135,6 +141,7 @@ struct ChatScreen: View {
     private var threadMotion: Animation? { animated ? motion(ChatMotion.pop) : nil }
 
     private var state: ChatState { chat.state }
+    private var activity: [ChatActivity] { state.exited ? [] : ChatActivity.running(in: state.messages) }
 
     // MARK: Thread
 
@@ -161,6 +168,7 @@ struct ChatScreen: View {
                         .transition(PopTransition(anchor: .bottomLeading, scale: 0.2))
                 }
             }
+            .scrollTargetLayout()
             .animation(threadMotion, value: state.messages.map(\.id))
             .animation(threadMotion, value: state.typing)
             .padding(.horizontal, 18)
@@ -249,7 +257,16 @@ struct ChatScreen: View {
                 )
                 // Return sends; Shift-Return adds a line.
                 .onKeyPress(.return, phases: .down) { press in
-                    if press.modifiers.contains(.shift) { return .ignored }
+                    if press.modifiers.contains(.shift) {
+                        // Do not rely on the field's default, which sends or drops a shifted Return:
+                        // put the newline in at the cursor ourselves.
+                        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
+                            editor.insertNewlineIgnoringFieldEditor(nil)
+                        } else {
+                            draft += "\n"
+                        }
+                        return .handled
+                    }
                     submit()
                     return .handled
                 }
@@ -766,5 +783,45 @@ private struct ChatStatusBar: View {
             .padding(.horizontal, 8).padding(.vertical, 2)
             .background(theme.text.opacity(0.08), in: Capsule())
             .help(help)
+    }
+}
+
+// MARK: - Pinned activity
+
+/// Subagents and commands that are running, pinned under the header like Messages pins
+/// conversations: small capsules that appear while there is something going and leave when
+/// it is done. Click one to jump to the message that started it.
+private struct PinnedActivity: View {
+    @Environment(\.appTheme) private var theme
+    let items: [ChatActivity]
+    let open: (ChatActivity) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(items) { a in
+                    Button { open(a) } label: {
+                        HStack(spacing: 6) {
+                            ProgressView().controlSize(.mini).scaleEffect(0.8)
+                            Image(systemName: a.kind == .subagent ? "person.2.fill" : "terminal.fill")
+                                .font(.caption2).foregroundStyle(theme.muted)
+                            Text(a.title).lineLimit(1).truncationMode(.tail).frame(maxWidth: 220, alignment: .leading)
+                        }
+                        .font(.caption)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(.regularMaterial, in: Capsule())
+                        .overlay(Capsule().strokeBorder(theme.text.opacity(0.12), lineWidth: 0.5))
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("\(a.kind == .subagent ? "Subagent" : (a.background ? "Background command" : "Command")): \(a.title). Click to show it in the thread.")
+                    .accessibilityLabel("\(a.kind == .subagent ? "Subagent" : "Command") running: \(a.title)")
+                    .transition(.scale(scale: 0.8).combined(with: .opacity))
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 6)
+        }
+        .background(theme.text.opacity(0.04))
+        .animation(.snappy, value: items.map(\.id))
     }
 }
