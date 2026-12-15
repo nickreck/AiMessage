@@ -200,7 +200,15 @@ private final class PinnedTitleHost: NSHostingView<PinnedTitle> {
         // The host is width-capped to the space between the sides, so ViewThatFits drops
         // the budget lines first; only hide when even the bare name and version won't fit.
         let fits = bar.bounds.width - 2 * Self.sideReserve >= Self.minTitleWidth
-        if isHidden == fits { isHidden = !fits }
+        // Changing visibility inside layout asks the window for a constraint update, which
+        // AppKit rejects mid-pass (NSInternalInconsistencyException); do it after the pass.
+        if isHidden == fits {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let bar = self.superview else { return }
+                let fits = bar.bounds.width - 2 * Self.sideReserve >= Self.minTitleWidth
+                if self.isHidden == fits { self.isHidden = !fits }
+            }
+        }
     }
 }
 
@@ -214,6 +222,9 @@ enum PinnedTitleBar {
         if bar.subviews.contains(where: { $0.identifier == identifier }) { return }
         let host = PinnedTitleHost(rootView: PinnedTitle(model: AppModel.shared))
         host.identifier = identifier
+        // The default min/max-size options make SwiftUI request constraint updates from
+        // inside layout; only the intrinsic size is needed here.
+        host.sizingOptions = [.intrinsicContentSize]
         host.translatesAutoresizingMaskIntoConstraints = false
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
@@ -322,6 +333,7 @@ enum SidebarAccessory {
     static func install(in window: NSWindow) {
         if window.titlebarAccessoryViewControllers.contains(where: { $0.identifier == identifier }) { return }
         let host = TitlebarHostingView(rootView: SessionControls().environmentObject(AppModel.shared).themedClear(AppModel.shared.theme))
+        host.sizingOptions = [.intrinsicContentSize]
         host.frame.size = host.fittingSize
         let vc = NSTitlebarAccessoryViewController()
         vc.identifier = identifier
