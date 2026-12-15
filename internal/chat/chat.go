@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -42,6 +43,7 @@ type Chat struct {
 	stderr bytes.Buffer
 	// lastData is when the agent last printed anything.
 	lastData time.Time
+	seq      int
 
 	wmu     sync.Mutex // serializes writes to stdin
 	done    chan struct{}
@@ -130,6 +132,8 @@ func (ch *Chat) readLoop(r io.Reader) {
 // up is dropped rather than left with a gap, and reattaches for a fresh snapshot.
 func (ch *Chat) publishLocked(evs []Event) {
 	for _, e := range evs {
+		ch.seq++
+		e.Seq = ch.seq
 		for s := range ch.subs {
 			select {
 			case s <- e:
@@ -262,7 +266,7 @@ func (ch *Chat) Attach() (Snapshot, <-chan Event, func()) {
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
 	snap := ch.c.snapshot()
-	snap.Exited, snap.Code = ch.exited, ch.code
+	snap.Exited, snap.Code, snap.Seq = ch.exited, ch.code, ch.seq
 	s := make(chan Event, 512)
 	if ch.exited {
 		close(s)
@@ -314,11 +318,26 @@ func (ch *Chat) Exited() (bool, int) {
 	return ch.exited, ch.code
 }
 
-// Tail is the end of the agent's stderr, for explaining a failure.
-func (ch *Chat) Tail() string {
+// Tail is the end of what the agent said and printed to stderr, as plain text,
+// for explaining why it stopped.
+func (ch *Chat) Tail(n int) string {
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
-	return ch.stderr.String()
+	var sb strings.Builder
+	for _, m := range ch.c.messages {
+		for _, p := range m.Parts {
+			if p.Type == PartText && m.Role != RoleUser && p.Text != "" {
+				sb.WriteString(p.Text)
+				sb.WriteByte('\n')
+			}
+		}
+	}
+	sb.WriteString(ch.stderr.String())
+	s := sb.String()
+	if len(s) > n {
+		s = s[len(s)-n:]
+	}
+	return s
 }
 
 // Done is closed once the agent has exited and its last events are out.

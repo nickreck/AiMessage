@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -230,5 +231,32 @@ func TestPickFollowsLiveModelLists(t *testing.T) {
 		if got := Pick(p, c.model, c.def); got != c.want {
 			t.Errorf("Pick(%q, default %q) = %q, want %q", c.model, c.def, got, c.want)
 		}
+	}
+}
+
+func TestChatCommandRunsClaudeAsAConversation(t *testing.T) {
+	argv, err := ChatCommand(Claude, Launch{Bin: "/bin/claude", Model: "opus", Effort: "high", HooksFile: "/h.json",
+		SessionID: "abc", Prompt: "do the thing", Extra: []string{"--add-dir", "/x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(argv, " ")
+	for _, want := range []string{"/bin/claude -p", "--input-format stream-json", "--output-format stream-json", "--include-partial-messages",
+		"--permission-prompt-tool stdio", "--model opus", "--effort high", "--settings /h.json", "--session-id abc", "--add-dir /x"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q lacks %q", got, want)
+		}
+	}
+	if strings.Contains(got, "do the thing") {
+		t.Errorf("the prompt is a message, not an argument: %q", got)
+	}
+	if argv, _ = ChatCommand(Claude, Launch{Bin: "claude", SessionID: "abc", Resume: true}); !strings.Contains(strings.Join(argv, " "), "--resume abc") {
+		t.Errorf("%v", argv)
+	}
+	if _, err := ChatCommand(Grok, Launch{Bin: "grok"}); err == nil {
+		t.Error("grok has no chat view")
+	}
+	if _, err := ChatCommand(Claude, Launch{}); err == nil {
+		t.Error("a missing binary must fail")
 	}
 }

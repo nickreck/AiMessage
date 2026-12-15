@@ -1,0 +1,201 @@
+package daemon
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/nickreck/agentctl/internal/agents"
+	"github.com/nickreck/agentctl/internal/chat"
+	"github.com/nickreck/agentctl/internal/events"
+	"github.com/nickreck/agentctl/internal/sessions"
+)
+
+// chatAgent replaces the harness's fake claude with one that speaks
+// stream-json: every user line gets an answer ("pong: <text>"), and the word
+// ASK in a message makes it ask permission for a tool call first.
+const chatAgent = `#!/bin/bash
+case "$1" in
+--version) echo "claude 1.0"; exit 0;;
+--help) echo "--model 'opus' claude"; exit 0;;
+auth) echo '{"loggedIn":true}'; exit 0;;
+esac
+echo "$@" >> "$AGENTCTL_HOME/argv.log"
+while IFS= read -r line; do
+  case "$line" in *'"type":"user"'*) ;; *) continue;; esac
+  text=${line#*\"content\":\"}; text=${text%%\"*}
+  echo '{"type":"system","subtype":"status","status":"requesting"}'
+  case "$text" in *ASK*)
+    echo '{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}'
+    read -r answer
+    case "$answer" in *'"behavior":"allow"'*) text="$text allowed";; *) text="$text denied";; esac;;
+  esac
+  echo '{"type":"assistant","message":{"id":"msg_'$RANDOM$RANDOM'","content":[{"type":"text","text":"pong: '"$text"'"}]}}'
+  echo '{"type":"result","is_error":false,"total_cost_usd":0.01}'
+done
+`
+
+func useChatAgent(t *testing.T, h *harness) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(h.home, "bin", "claude"), []byte(chatAgent), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	agents.ForgetCached()
+}
+
+func (h *harness) chatSnapshot(id string) chat.Snapshot {
+	h.t.Helper()
+	var snap chat.Snapshot
+	h.want(200, "GET", "/v1/sessions/"+id+"/chat", nil, &snap)
+	return snap
+}
+
+func (h *harness) newChat(prompt string) sessions.Row {
+	h.t.Helper()
+	var row sessions.Row
+	h.want(200, "POST", "/v1/sessions", sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Prompt: prompt, Name: "c", Mode: "chat"}, &row)
+	return row
+}
+
+func lastAssistantText(s chat.Snapshot) string {
+	for i := len(s.Messages) - 1; i >= 0; i-- {
+		if m := s.Messages[i]; m.Role == chat.RoleAssistant && len(m.Parts) > 0 {
+			return m.Parts[len(m.Parts)-1].Text
+		}
+	}
+	return ""
+}
+
+func TestChatSessionConversation(t *testing.T) {
+	h := newHarness(t)
+	useChatAgent(t, h)
+	sub, unsub := h.srv.bus.Subscribe()
+	defer unsub()
+
+	row := h.newChat("hello")
+	if row.Mode != "chat" {
+		t.Fatalf("mode %q", row.Mode)
+	}
+	// the first prompt arrives as a message; the answer follows
+	waitFor(t, "first answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: hello" })
+	snap := h.chatSnapshot(row.ID)
+	if snap.Messages[0].Role != chat.RoleUser || snap.Messages[0].Parts[0].Text != "hello" || snap.CostUSD != 0.01 {
+		t.Fatalf("%+v", snap)
+	}
+	// the agent was started in its structured mode, with the permission hook-up and no prompt argument
+	argv := h.argvLog()
+	for _, want := range []string{"-p", "--input-format stream-json", "--output-format stream-json", "--permission-prompt-tool stdio", "--session-id"} {
+		if !strings.Contains(argv, want) {
+			t.Errorf("argv %q lacks %q", argv, want)
+		}
+	}
+	if strings.Contains(argv, "hello") {
+		t.Errorf("the prompt must be sent as a message, not an argument: %q", argv)
+	}
+
+	// a conversation that is not working is waiting for the user
+	waitFor(t, "waiting status", func() bool {
+		h.srv.sess.Tick()
+		var got sessions.Row
+		h.want(200, "GET", "/v1/sessions/"+row.ID, nil, &got)
+		return got.Status == sessions.StatusWaiting
+	})
+	// its changes went out on the event bus, numbered
+	last, sawMessage := 0, false
+drain:
+	for {
+		select {
+		case e := <-sub:
+			if ce, ok := e.Data.(sessions.ChatEvent); e.Type == "chat" && ok {
+				if ce.ID != row.ID || ce.Seq <= last {
+					t.Fatalf("event %+v after seq %d", ce, last)
+				}
+				last = ce.Seq
+				sawMessage = sawMessage || ce.Type == chat.EventMessage
+			}
+		default:
+			break drain
+		}
+	}
+	if !sawMessage || last == 0 || last > snap.Seq {
+		t.Errorf("bus: sawMessage=%v last=%d snapshot seq=%d", sawMessage, last, snap.Seq)
+	}
+
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/chat/send", ChatSendRequest{Text: "second"}, nil)
+	waitFor(t, "second answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: second" })
+	h.want(400, "POST", "/v1/sessions/"+row.ID+"/chat/send", ChatSendRequest{Text: "  "}, nil)
+
+	// a tool call waits for the user, and the session says so
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/chat/send", ChatSendRequest{Text: "ASK"}, nil)
+	waitFor(t, "permission", func() bool { return len(h.chatSnapshot(row.ID).Permissions) == 1 })
+	var got sessions.Row
+	waitFor(t, "approval status", func() bool {
+		h.want(200, "GET", "/v1/sessions/"+row.ID, nil, &got)
+		h.srv.sess.Tick()
+		return got.Status == sessions.StatusApproval
+	})
+	h.want(409, "POST", "/v1/sessions/"+row.ID+"/chat/permission", ChatPermissionRequest{ID: "nope", Allow: true}, nil)
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/chat/permission", ChatPermissionRequest{ID: "p1", Allow: true}, nil)
+	waitFor(t, "allowed answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: ASK allowed" })
+
+	// it is a conversation, not a terminal
+	h.want(404, "GET", "/v1/sessions/"+row.ID+"/attach", nil, nil)
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/chat/interrupt", nil, nil)
+}
+
+func TestChatEndpointsRejectATerminalSession(t *testing.T) {
+	h := newHarness(t)
+	row := h.newSession("hi")
+	h.want(404, "GET", "/v1/sessions/"+row.ID+"/chat", nil, nil)
+	h.want(404, "POST", "/v1/sessions/"+row.ID+"/chat/send", ChatSendRequest{Text: "x"}, nil)
+	h.want(404, "POST", "/v1/sessions/"+row.ID+"/chat/interrupt", nil, nil)
+	h.want(404, "POST", "/v1/sessions/"+row.ID+"/chat/permission", ChatPermissionRequest{ID: "x"}, nil)
+	h.want(404, "GET", "/v1/sessions/missing/chat", nil, nil)
+}
+
+func TestChatModeIsClaudeOnlyAndValidated(t *testing.T) {
+	h := newHarness(t)
+	h.want(400, "POST", "/v1/sessions", sessions.CreateRequest{NoRepo: true, Tool: "grok", Model: "grok-4", Prompt: "x", Mode: "chat"}, nil)
+	if !strings.Contains(h.lastBody, "only available for claude") {
+		t.Errorf("%s", h.lastBody)
+	}
+	h.want(400, "POST", "/v1/sessions", sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Prompt: "x", Mode: "hologram"}, nil)
+}
+
+func TestChatThreadSurvivesADaemonRestart(t *testing.T) {
+	h := newHarness(t)
+	useChatAgent(t, h)
+	row := h.newChat("remember me")
+	waitFor(t, "answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: remember me" })
+	// the thread is saved after each finished turn
+	waitFor(t, "history file", func() bool {
+		raw, err := os.ReadFile(filepath.Join(h.home, "state", "chat-"+row.ID+".json"))
+		return err == nil && strings.Contains(string(raw), "pong: remember me")
+	})
+	h.srv.sess.Shutdown()
+	// Claude has saved its own transcript by now; without one a restore starts over.
+	if row.ProviderSession == "" {
+		t.Fatal("no provider session")
+	}
+	transcripts := filepath.Join(h.home, ".claude", "projects", "x")
+	if err := os.MkdirAll(transcripts, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(transcripts, row.ProviderSession+".jsonl"), []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// a new manager on the same store restores the session and its thread
+	h.srv.sess = sessions.New(h.srv.store, events.New(), "agentctl")
+	if err := h.srv.sess.Restore(); err != nil {
+		t.Fatal(err)
+	}
+	snap := h.chatSnapshot(row.ID)
+	if len(snap.Messages) < 2 || snap.Messages[0].Parts[0].Text != "remember me" {
+		t.Fatalf("%+v", snap)
+	}
+	if got := h.srv.sess.Targets(); len(got) != 1 {
+		t.Errorf("%+v", got)
+	}
+}

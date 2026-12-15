@@ -95,6 +95,8 @@ const (
 
 // Event is one change to a conversation.
 type Event struct {
+	// Seq numbers events in order, so a client can tell it missed one.
+	Seq        int         `json:"seq"`
 	Type       string      `json:"type"`
 	Message    *Message    `json:"message,omitempty"`
 	Status     string      `json:"status,omitempty"`
@@ -107,6 +109,8 @@ type Event struct {
 
 // Snapshot is a whole conversation at one moment.
 type Snapshot struct {
+	// Seq is the sequence number of the last event this snapshot includes.
+	Seq         int          `json:"seq"`
 	Messages    []Message    `json:"messages"`
 	Status      string       `json:"status"`
 	Permissions []Permission `json:"permissions"`

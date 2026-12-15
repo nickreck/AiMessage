@@ -311,6 +311,35 @@
         ],
         "type": "object"
       },
+      "ChatPermissionRequest": {
+        "properties": {
+          "allow": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "allow",
+          "id"
+        ],
+        "type": "object"
+      },
+      "ChatSendRequest": {
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
       "Check": {
         "properties": {
           "name": {
@@ -525,6 +554,9 @@
           "effort": {
             "type": "string"
           },
+          "mode": {
+            "type": "string"
+          },
           "model": {
             "type": "string"
           },
@@ -567,6 +599,7 @@
           "branch",
           "confirm_budget",
           "effort",
+          "mode",
           "model",
           "name",
           "new_branch",
@@ -1114,6 +1147,39 @@
         ],
         "type": "object"
       },
+      "Message": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "delivered": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/Part"
+            },
+            "type": "array"
+          },
+          "role": {
+            "type": "string"
+          },
+          "streaming": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "at",
+          "id",
+          "parts",
+          "role"
+        ],
+        "type": "object"
+      },
       "Model": {
         "properties": {
           "default": {
@@ -1331,6 +1397,62 @@
           "repo",
           "typed_sec",
           "viewed_sec"
+        ],
+        "type": "object"
+      },
+      "Part": {
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "input": {
+            "type": "string"
+          },
+          "is_error": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "tool_id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "Permission": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "input": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tool"
         ],
         "type": "object"
       },
@@ -1897,6 +2019,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "mode": {
+            "type": "string"
+          },
           "model": {
             "type": "string"
           },
@@ -2145,6 +2270,48 @@
           "committed",
           "pr",
           "pushed"
+        ],
+        "type": "object"
+      },
+      "Snapshot": {
+        "properties": {
+          "code": {
+            "type": "integer"
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "exited": {
+            "type": "boolean"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "type": "array"
+          },
+          "model": {
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "type": "array"
+          },
+          "seq": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "exited",
+          "messages",
+          "permissions",
+          "seq",
+          "status"
         ],
         "type": "object"
       },
@@ -3695,6 +3862,153 @@
           }
         ],
         "summary": "GET /v1/sessions/{id}/attach"
+      }
+    },
+    "/v1/sessions/{id}/chat": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "A chat session's conversation as it is now: messages made of text, thinking and tool parts, working or idle, tool calls waiting for an answer. seq is the sequence number of the last change included; changes after it arrive on GET /v1/events as type chat events (id, seq and the change), and a gap in seq means a change was missed, so fetch this again. 404 when the session is not a running chat."
+      }
+    },
+    "/v1/sessions/{id}/chat/interrupt": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Stop the turn a chat session is working on; the conversation stays open."
+      }
+    },
+    "/v1/sessions/{id}/chat/permission": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatPermissionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Allow or deny the tool call a chat session's permission request asks about."
+      }
+    },
+    "/v1/sessions/{id}/chat/send": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatSendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Send a message to a chat session. A message sent while the agent is working is queued."
       }
     },
     "/v1/sessions/{id}/close": {

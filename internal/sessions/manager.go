@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nickreck/agentctl/internal/agents"
+	"github.com/nickreck/agentctl/internal/chat"
 	"github.com/nickreck/agentctl/internal/config"
 	"github.com/nickreck/agentctl/internal/engine"
 	"github.com/nickreck/agentctl/internal/events"
@@ -54,6 +55,9 @@ type CreateRequest struct {
 	ConfirmBudget   bool   `json:"confirm_budget"`
 	// SetDefault saves this request's tool and model as the defaults.
 	SetDefault bool `json:"set_default"`
+	// Mode is "chat" to run the agent as a conversation the app draws itself,
+	// or empty for the agent's own terminal.
+	Mode string `json:"mode"`
 }
 
 // Preflight is the result of checking a create request before it runs.
@@ -89,9 +93,20 @@ type Manager struct {
 	stopping bool
 }
 
+// runner is what a session needs from the thing it runs: a terminal
+// (*engine.Proc) or a conversation (*chat.Chat).
+type runner interface {
+	Kill() error
+	Done() <-chan struct{}
+	Exited() (bool, int)
+	LastData() time.Time
+	Tail(n int) string
+}
+
 type live struct {
 	rec   store.Session
-	proc  *engine.Proc
+	proc  runner
+	chat  *chat.Chat // set when proc is a conversation
 	git   gitx.Summary
 	gitAt time.Time
 }
@@ -247,8 +262,14 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	if !pre.OK {
 		return Row{}, fmt.Errorf("%s", strings.Join(pre.Conflicts, "; "))
 	}
+	if req.Mode != "" && req.Mode != ModeChat {
+		return Row{}, fmt.Errorf("unknown mode %q", req.Mode)
+	}
+	if req.Mode == ModeChat && pre.Tool != agents.Claude {
+		return Row{}, fmt.Errorf("the chat view is only available for %s, not %s", agents.Claude, pre.Tool)
+	}
 	now := time.Now()
-	sess := store.Session{
+	sess := store.Session{Mode: req.Mode,
 		ID: id.New(), Name: req.Name, Tool: pre.Tool, Model: pre.Model, Effort: req.Effort, Prompt: req.Prompt,
 		Status: StatusWorking, StartedAt: now, StateAt: now, StatusSource: "launch",
 		Branch: pre.Branch, BaseBranch: req.Base, ProviderSession: req.ProviderSession,
@@ -302,7 +323,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		return Row{}, err
 	}
 	m.mu.Lock()
-	m.live[sess.ID] = &live{rec: sess, proc: proc}
+	m.live[sess.ID] = m.liveFor(sess, proc)
 	m.mu.Unlock()
 	m.event(sess.ID, "created", "", sess.Status, sess.Tool+" "+sess.Model)
 	go m.watchExit(sess.ID, proc)
@@ -311,7 +332,17 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	return row, nil
 }
 
-func (m *Manager) launch(cfg config.Config, sess store.Session, dir, rules string, resume bool) (*engine.Proc, error) {
+// ModeChat is Session.Mode for a conversation drawn by the app.
+const ModeChat = "chat"
+
+// liveFor wraps a freshly launched runner.
+func (m *Manager) liveFor(rec store.Session, proc runner) *live {
+	lv := &live{rec: rec, proc: proc}
+	lv.chat, _ = proc.(*chat.Chat)
+	return lv
+}
+
+func (m *Manager) launch(cfg config.Config, sess store.Session, dir, rules string, resume bool) (runner, error) {
 	configured := cfg.ClaudePath
 	extra := cfg.ClaudeArgs
 	if sess.Tool == agents.Grok {
@@ -342,14 +373,11 @@ func (m *Manager) launch(cfg config.Config, sess store.Session, dir, rules strin
 			return nil, err
 		}
 	}
-	argv, err := agents.Command(sess.Tool, agents.Launch{
+	launch := agents.Launch{
 		Bin: info.Path, Model: sess.Model, Effort: sess.Effort, WorkDir: dir, Prompt: prompt,
 		SessionID: sess.ProviderSession, Resume: resume, Extra: extra,
 		HooksFile: hooksPath, RulesFile: rulesPath,
 		NoMemory: sess.Tool == agents.Grok && cfg.GrokNoBuiltinMemory,
-	})
-	if err != nil {
-		return nil, err
 	}
 	env := childEnv()
 	env = append(env,
@@ -357,7 +385,61 @@ func (m *Manager) launch(cfg config.Config, sess store.Session, dir, rules strin
 		"AGENTCTL_SOCK="+paths.Socket(),
 		"AGENTCTL_HOME="+paths.Home(),
 	)
+	if sess.Mode == ModeChat {
+		return m.launchChat(sess, launch, dir, env, resume)
+	}
+	argv, err := agents.Command(sess.Tool, launch)
+	if err != nil {
+		return nil, err
+	}
 	return engine.Start(argv, dir, env, 120, 32)
+}
+
+// launchChat starts the agent as a conversation. Its first prompt goes in as a
+// message, not a command-line argument, and the thread is kept on disk so it
+// is still there after a restart.
+func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, env []string, resume bool) (runner, error) {
+	prompt := l.Prompt
+	argv, err := agents.ChatCommand(sess.Tool, l)
+	if err != nil {
+		return nil, err
+	}
+	history := chatHistoryPath(sess.ID)
+	if !resume {
+		_ = os.Remove(history) // a fresh start is a fresh thread
+	}
+	ch, err := chat.Start(argv, dir, env, chat.Options{HistoryPath: history})
+	if err != nil {
+		return nil, err
+	}
+	if prompt != "" && !resume {
+		if err := ch.Send(prompt); err != nil {
+			_ = ch.Kill()
+			return nil, err
+		}
+	}
+	go m.pumpChat(sess.ID, ch)
+	return ch, nil
+}
+
+func chatHistoryPath(id string) string {
+	return filepath.Join(paths.StateDir(), "chat-"+id+".json")
+}
+
+// pumpChat publishes a conversation's changes on the event bus, where every
+// connected app picks them up.
+func (m *Manager) pumpChat(id string, ch *chat.Chat) {
+	_, stream, unsub := ch.Attach()
+	defer unsub()
+	for e := range stream {
+		m.bus.Publish(events.Event{Type: "chat", Data: ChatEvent{ID: id, Event: e}})
+	}
+}
+
+// ChatEvent is one change to a session's conversation, as sent on the bus.
+type ChatEvent struct {
+	ID string `json:"id"`
+	chat.Event
 }
 
 // childEnv is the daemon's environment minus variables that would make an
@@ -379,7 +461,7 @@ func childEnv() []string {
 	return out
 }
 
-func (m *Manager) watchExit(id string, proc *engine.Proc) {
+func (m *Manager) watchExit(id string, proc runner) {
 	<-proc.Done()
 	exited, code := proc.Exited()
 	if !exited {
@@ -614,10 +696,11 @@ func (m *Manager) Remove(id string) error {
 	if lv != nil && lv.proc != nil {
 		_ = lv.proc.Kill()
 	}
+	_ = os.Remove(chatHistoryPath(id))
 	return m.store.DeleteSession(id)
 }
 
-// Attach returns the live process for a session.
+// Attach returns the live terminal of a session.
 func (m *Manager) Attach(id string) (*engine.Proc, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -625,7 +708,22 @@ func (m *Manager) Attach(id string) (*engine.Proc, error) {
 	if lv == nil || lv.proc == nil {
 		return nil, fmt.Errorf("session %s is not running", id)
 	}
-	return lv.proc, nil
+	proc, ok := lv.proc.(*engine.Proc)
+	if !ok {
+		return nil, fmt.Errorf("session %s is a chat, not a terminal", id)
+	}
+	return proc, nil
+}
+
+// Chat returns the live conversation of a chat session.
+func (m *Manager) Chat(id string) (*chat.Chat, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	lv := m.live[id]
+	if lv == nil || lv.chat == nil {
+		return nil, fmt.Errorf("session %s is not a running chat", id)
+	}
+	return lv.chat, nil
 }
 
 // NoteInput records that the user typed in a session, for the timesheet.
@@ -739,6 +837,16 @@ func effective(lv *live) (string, string) {
 			return StatusStopped, "exit"
 		}
 	}
+	if lv.chat != nil {
+		// A conversation knows exactly what it is doing: no hooks or output timing needed.
+		switch {
+		case lv.chat.Waiting():
+			return StatusApproval, "chat"
+		case lv.chat.Status() == chat.StatusWorking:
+			return StatusWorking, "chat"
+		}
+		return StatusWaiting, "chat"
+	}
 	switch lv.rec.HookState {
 	case StatusApproval:
 		return StatusApproval, "hook"
@@ -821,7 +929,7 @@ func (m *Manager) Restore() error {
 			continue
 		}
 		m.mu.Lock()
-		m.live[rec.ID] = &live{rec: rec, proc: proc}
+		m.live[rec.ID] = m.liveFor(rec, proc)
 		m.mu.Unlock()
 		go m.watchExit(rec.ID, proc)
 	}
@@ -883,7 +991,7 @@ func (m *Manager) Terminal(id string) (*engine.Proc, error) {
 func (m *Manager) Shutdown() {
 	m.mu.Lock()
 	m.stopping = true
-	var procs []*engine.Proc
+	var procs []runner
 	for _, lv := range m.live {
 		if lv.proc != nil {
 			_ = lv.proc.Kill()

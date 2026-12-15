@@ -168,6 +168,25 @@ func Command(tool string, l Launch) ([]string, error) {
 	}
 }
 
+// ChatCommand builds the argv that runs an agent as a conversation: structured
+// messages in and out instead of a terminal screen. Only Claude has this mode.
+// The first prompt is not an argument; the caller sends it as a message.
+func ChatCommand(tool string, l Launch) ([]string, error) {
+	if l.Bin == "" {
+		return nil, fmt.Errorf("missing %s binary", tool)
+	}
+	if tool != Claude {
+		return nil, fmt.Errorf("the chat view is only available for %s", Claude)
+	}
+	args := []string{l.Bin, "-p",
+		"--input-format", "stream-json", "--output-format", "stream-json",
+		"--verbose", "--include-partial-messages",
+		// Ask the host (the chat view) before a tool runs, instead of refusing it.
+		"--permission-prompt-tool", "stdio"}
+	l.Prompt = ""
+	return append(args, claudeArgs(l)[1:]...), nil
+}
+
 // Efforts lists the thinking efforts each tool accepts, besides empty (the tool's default).
 var Efforts = map[string][]string{
 	Claude: {"low", "medium", "high", "xhigh", "max"},

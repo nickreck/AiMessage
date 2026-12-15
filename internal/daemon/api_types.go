@@ -151,3 +151,16 @@ type RepoAddReply struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
 }
+
+// ChatSendRequest is POST /v1/sessions/{id}/chat/send.
+type ChatSendRequest struct {
+	Text string `json:"text"`
+}
+
+// ChatPermissionRequest is POST /v1/sessions/{id}/chat/permission: allow or deny
+// the tool call a permission request in the conversation is asking about.
+type ChatPermissionRequest struct {
+	ID     string `json:"id"`
+	Allow  bool   `json:"allow"`
+	Reason string `json:"reason,omitempty"`
+}
