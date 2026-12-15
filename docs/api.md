@@ -49,7 +49,8 @@ Input on a session attach counts as typing for [analytics](analytics.md). `POST 
 | Group | Routes |
 | --- | --- |
 | Daemon | `GET /v1/health`, `GET /v1/events`, `POST /v1/quit`, `POST /v1/viewing`, `GET /v1/openapi.json` |
-| Sessions | `GET /v1/sessions`, `POST /v1/sessions`, `POST /v1/sessions/preflight`, `GET /v1/sessions/{id}`, `DELETE /v1/sessions/{id}`, and `POST /v1/sessions/{id}/` `state`, `rename`, `pin`, `kill`, `close`, `remove`, `retry`, `model`, `resize`, `ship/text`, `ship`, `merge`, `pr`; `GET` `attach`, `git`, `diff` |
+| Sessions | `GET /v1/sessions`, `POST /v1/sessions`, `POST /v1/sessions/preflight`, `GET /v1/sessions/{id}`, `DELETE /v1/sessions/{id}`, and `POST /v1/sessions/{id}/` `state`, `rename`, `pin`, `kill`, `close`, `remove`, `retry`, `model`, `resize`, `ship/text`, `ship`, `merge`, `pr`, `mode`; `GET` `attach`, `git`, `diff` |
+| Chat | `GET /v1/sessions/{id}/chat` (the conversation, with `seq` and `epoch`), `POST /v1/sessions/{id}/chat/` `send`, `interrupt`, `permission` (allow, deny, or answer an agent's questions). Changes arrive on `GET /v1/events` as `chat` events: see [Chat view](sessions.md#chat-view) |
 | History | `GET /v1/history`, `POST /v1/history/{id}/reopen`, `POST /v1/history/{id}/forget`, `DELETE /v1/history/{id}` |
 | Repos and worktrees | `GET`/`POST /v1/repos`, `DELETE /v1/repos/{name}`, `GET /v1/repos/{name}/branches`, `POST /v1/repos/active`, `GET /v1/worktrees`, `POST /v1/worktrees/prune`, `POST /v1/worktrees/remove` |
 | Models and tools | `GET /v1/models`, `POST /v1/models/refresh`, `POST /v1/models/default`, `GET /v1/tools`, `POST /v1/tools/check`, `POST /v1/tools/{tool}/` `set`, `remove`, `check`, `install` |

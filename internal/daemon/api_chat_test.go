@@ -181,12 +181,8 @@ func TestChatEndpointsRejectATerminalSession(t *testing.T) {
 	h.want(404, "GET", "/v1/sessions/missing/chat", nil, nil)
 }
 
-func TestChatModeIsClaudeOnlyAndValidated(t *testing.T) {
+func TestChatModeIsValidated(t *testing.T) {
 	h := newHarness(t)
-	h.want(400, "POST", "/v1/sessions", sessions.CreateRequest{NoRepo: true, Tool: "grok", Model: "grok-4", Prompt: "x", Mode: "chat"}, nil)
-	if !strings.Contains(h.lastBody, "not available for grok") {
-		t.Errorf("%s", h.lastBody)
-	}
 	h.want(400, "POST", "/v1/sessions", sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Prompt: "x", Mode: "hologram"}, nil)
 }
 
@@ -236,13 +232,14 @@ func TestNewSessionsOpenAsAChatByDefault(t *testing.T) {
 	if row.Mode != "chat" {
 		t.Errorf("default mode %q", row.Mode)
 	}
-	// asking for the terminal wins, and an agent without a chat view always gets one
+	// asking for the terminal wins
 	row = h.create(sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Name: "b", Mode: "terminal"})
 	if row.Mode != "" {
 		t.Errorf("terminal mode %q", row.Mode)
 	}
+	// Grok has a chat view too
 	row = h.create(sessions.CreateRequest{NoRepo: true, Tool: "grok", Model: "grok-4", Name: "c"})
-	if row.Mode != "" {
+	if row.Mode != "chat" {
 		t.Errorf("grok mode %q", row.Mode)
 	}
 	// the setting turns the default around
@@ -307,8 +304,6 @@ func TestSwitchingViewKeepsTheConversation(t *testing.T) {
 	h.want(400, "POST", "/v1/sessions/"+row.ID+"/mode", ModeRequest{Mode: "hologram"}, nil)
 	h.want(400, "POST", "/v1/sessions/"+row.ID+"/mode", ModeRequest{}, nil)
 	h.want(400, "POST", "/v1/sessions/missing/mode", ModeRequest{Mode: "chat"}, nil)
-	grok := h.create(sessions.CreateRequest{NoRepo: true, Tool: "grok", Model: "grok-4", Name: "g"})
-	h.want(400, "POST", "/v1/sessions/"+grok.ID+"/mode", ModeRequest{Mode: "chat"}, nil)
 }
 
 func TestAgentQuestionsCanBeAnsweredThroughTheAPI(t *testing.T) {
@@ -331,4 +326,81 @@ func TestAgentQuestionsCanBeAnsweredThroughTheAPI(t *testing.T) {
 	}
 	h.want(200, "POST", "/v1/sessions/"+row.ID+"/chat/permission", ChatPermissionRequest{ID: "q1", Answers: map[string]string{"Which color?": "Blue"}}, nil)
 	waitFor(t, "the agent used the answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: QUIZ blue" })
+}
+
+// acpGrok replaces the harness's grok with one that speaks ACP the way `grok agent stdio`
+// does, and still answers the version and model probes the daemon makes.
+const acpGrok = `#!/bin/bash
+case "$1" in
+--version) echo "grok 1.0"; exit 0;;
+--help) echo "grok"; exit 0;;
+auth) echo '{"loggedIn":true}'; exit 0;;
+models) printf 'Default model: grok-4\n- grok-4 (default)\n'; exit 0;;
+esac
+echo "$@" >> "$AGENTCTL_HOME/argv.log"
+while IFS= read -r line; do
+  id=""; [[ $line =~ \"id\":([0-9]+) ]] && id=${BASH_REMATCH[1]}
+  case "$line" in
+  *'"method":"initialize"'*) echo '{"jsonrpc":"2.0","id":'$id',"result":{"protocolVersion":1}}';;
+  *'"method":"session/new"'*) echo '{"jsonrpc":"2.0","id":'$id',"result":{"sessionId":"sess-new"}}';;
+  *'"method":"session/load"'*) echo '{"jsonrpc":"2.0","id":'$id',"result":{}}';;
+  *'"method":"session/prompt"'*)
+    text=${line#*\"text\":\"}; text=${text%%\"*}
+    echo '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-new","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"pong: '"$text"'"}}}}'
+    echo '{"jsonrpc":"2.0","method":"_x.ai/session_notification","params":{"sessionId":"sess-new","update":{"sessionUpdate":"turn_completed","usage":{"inputTokens":10,"outputTokens":5,"costUsdTicks":10000000}}}}'
+    echo '{"jsonrpc":"2.0","id":'$id',"result":{"stopReason":"end_turn"}}';;
+  esac
+done
+`
+
+func TestGrokRunsAsAChatOverACP(t *testing.T) {
+	h := newHarness(t)
+	if err := os.WriteFile(filepath.Join(h.home, "bin", "grok"), []byte(acpGrok), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	agents.ForgetCached()
+	row := h.create(sessions.CreateRequest{NoRepo: true, Tool: "grok", Model: "grok-4", Prompt: "hello", Name: "g", Mode: "chat"})
+	if row.Mode != "chat" {
+		t.Fatalf("%+v", row)
+	}
+	waitFor(t, "first answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: hello" })
+	snap := h.chatSnapshot(row.ID)
+	if snap.Messages[0].Role != chat.RoleUser || snap.Messages[0].Parts[0].Text != "hello" || snap.Usage.Output != 5 || snap.CostUSD != 0.001 {
+		t.Fatalf("%+v", snap)
+	}
+	// it is `agent stdio`, with the model; the prompt went over the protocol
+	argv := h.argvLog()
+	if !strings.Contains(argv, "agent --model grok-4 stdio") || strings.Contains(argv, "hello") {
+		t.Errorf("argv:\n%s", argv)
+	}
+	// the agent's own id for the conversation is kept, to pick it up again
+	waitFor(t, "session id recorded", func() bool {
+		var got sessions.Row
+		h.want(200, "GET", "/v1/sessions/"+row.ID, nil, &got)
+		return got.ProviderSession == "sess-new"
+	})
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/chat/send", ChatSendRequest{Text: "second"}, nil)
+	waitFor(t, "second answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: second" })
+
+	// to the terminal and back: the thread is still there, and the conversation is resumed by its own id
+	if got := h.setMode(row.ID, "terminal"); got.Mode != "" {
+		t.Fatalf("%+v", got)
+	}
+	if last := lastLine(h.argvLog()); !strings.Contains(last, "--resume sess-new") || strings.Contains(last, "stdio") {
+		t.Errorf("terminal launch: %q", last)
+	}
+	if got := h.setMode(row.ID, "chat"); got.Mode != "chat" {
+		t.Fatalf("%+v", got)
+	}
+	waitFor(t, "thread after the round trip", func() bool {
+		var s chat.Snapshot
+		return h.call("GET", "/v1/sessions/"+row.ID+"/chat", nil, &s) == 200 && len(s.Messages) == 4
+	})
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/chat/send", ChatSendRequest{Text: "third"}, nil)
+	waitFor(t, "answer after the round trip", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: third" })
+}
+
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	return lines[len(lines)-1]
 }

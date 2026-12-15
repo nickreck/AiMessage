@@ -21,7 +21,10 @@ type convo struct {
 	procUsage       Usage
 	context, window int64
 	permMode        string
-	perms           []Permission
+	// restored is set when the thread came from saved history, so an agent's replay of the same
+	// conversation is not added again.
+	restored bool
+	perms    []Permission
 	// permInput keeps each request's full input to send back; the wire copy is clipped.
 	permInput map[string]json.RawMessage
 	// streaming is the message being written and the partial tool input of its blocks.
@@ -56,6 +59,7 @@ func (c *convo) load(msgs []Message, t Totals) {
 	}
 	c.base = t
 	c.context, c.window = t.Context, t.ContextWindow
+	c.restored = len(msgs) > 0
 }
 
 // totals is everything used so far: the saved base plus this run.

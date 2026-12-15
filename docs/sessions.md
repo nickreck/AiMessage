@@ -52,6 +52,14 @@ The effort is sent as `effort` on `POST /v1/sessions`. It is empty (the tool's d
 
 When memory is on and you give a prompt, the daemon looks up what memory knows about the project and the task. Grok receives that as a rules file (`--rules`) because its prompt hook cannot add context. Claude receives it through the memory hooks. See [Memory](memory.md).
 
+## Chat view
+
+In the Mac app a session opens as a chat: your messages in blue on the right, the agent's replies on the left, with tool calls as small expandable rows, an Allow or Deny card when a tool call needs approval, and a card with buttons when the agent asks you something. A strip across the top shows the model, the agent's permission mode, cost, tokens, how much of the context window is left, and the branch, git state and pull request. Claude, Grok and Cursor Agent all have it.
+
+Switch a session between the chat and the agent's own terminal with the button next to Back, the Session menu, or `view` in the keymap (shift+cmd+e by default). The agent restarts on the same conversation, so nothing it knows is lost; a turn in progress is cut short. Set `session_view` to `terminal` to open new sessions in the terminal instead. The command line and compare always use the terminal.
+
+Claude runs as `claude -p` with stream-json, and Grok and Cursor Agent as `agent stdio` (the Agent Client Protocol). Grok and Cursor follow their own permission mode from `~/.grok/config.toml`; with `always-approve` there is nothing to approve.
+
 ## Attaching
 
 ```bash

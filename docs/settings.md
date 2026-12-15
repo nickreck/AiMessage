@@ -46,6 +46,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `window_budget` | map window to dollars | empty | Claude's spend limits. Keys `claude_5h` (rolling 5 hours), `claude_week` (rolling 7 days) |
 | `window_token_budget` | map window to tokens | empty | Claude's token limits, same keys |
 | `usage_mode` | `cost`, `tokens` | `cost` | How spend is tracked, set in the setup wizard and under Budgets in Settings; what the toolbar meter shows: dollars spent against the budget, or tokens used against the allotment |
+| `session_view` | `chat`, `terminal` | `chat` | How a new session opens in the Mac app: as a [chat](sessions.md#chat-view) or in the agent's own terminal. The command line and compare always use the terminal |
 | `notify` | bool | `true` | Notify when a session you are not watching needs you. The Mac app posts it; with no app connected the daemon does |
 | `activity_log` | bool | `true` | Record typing, watching and agent time for analytics |
 | `timesheet_categories` | map of repo name to category | `{}` | Timesheet category for each repo, set one with `config set timesheet_categories.REPO "Category"` and clear it with an empty value. A repo with no entry is its own category. See [Analytics](analytics.md) |
@@ -67,7 +68,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `pr_summary` | bool | `true` | Ship drafts the pull request title and body with the session's agent. Off: the title is the first commit subject and the body lists the commit subjects |
 | `embedder` | `auto`, `hash`, `onnx` | `auto` | Memory embedder, applied at daemon start and when changed. `hash` never uses ONNX; `auto` and `onnx` use it when the runtime and model are available. `AGENTCTL_EMBEDDER=hash` overrides it |
 
-Validation: `tool` must be `auto`, `claude` or `grok`; `embedder` must be `auto`, `hash` or `onnx`; `tools` may only hold `claude` and `grok`; budgets and `timesheet_idle_min` cannot be negative. A budget of 0 means no limit.
+Validation: `tool` must be `auto`, `claude` or `grok`; `session_view` must be `chat` or `terminal`; `embedder` must be `auto`, `hash` or `onnx`; `tools` may only hold `claude` and `grok`; budgets and `timesheet_idle_min` cannot be negative. A budget of 0 means no limit.
 
 ## Color schemes
 

@@ -38,3 +38,5 @@ The daemon revalidates what a hook sends (ids, ranges) and prices it again itsel
 ## Daemon events
 
 `GET /v1/events` streams session changes to the Mac app and `agentctl`. See [API](api.md).
+
+A `chat` event is one change to a chat session's conversation: `session` (the session id), `seq`, `epoch` and `type`, which is `message` (a message was added or changed; replace it by id), `status` (working or idle; the end of a turn carries the running `totals`), `permission` (a tool call or a question waits for an answer), `resolved` (that request was answered or withdrawn), `info` (the agent's model or permission mode) or `exit`. A client fetches `GET /v1/sessions/{id}/chat` for the whole conversation first and applies events with a higher `seq`; a missing number, or a different `epoch` (the agent was restarted), means fetch it again.

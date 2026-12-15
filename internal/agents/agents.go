@@ -169,7 +169,16 @@ func Command(tool string, l Launch) ([]string, error) {
 }
 
 // HasChat reports whether an agent can run as a conversation instead of a terminal.
-func HasChat(tool string) bool { return tool == Claude }
+func HasChat(tool string) bool { return tool == Claude || tool == Grok }
+
+// ChatProtocol is how an agent talks when it runs as a conversation: "" for Claude's
+// stream-json, "acp" for the Agent Client Protocol that Grok and Cursor Agent speak.
+func ChatProtocol(tool string) string {
+	if tool == Grok {
+		return "acp"
+	}
+	return ""
+}
 
 // ChatCommand builds the argv that runs an agent as a conversation: structured
 // messages in and out instead of a terminal screen. Only Claude has this mode.
@@ -179,7 +188,20 @@ func ChatCommand(tool string, l Launch) ([]string, error) {
 		return nil, fmt.Errorf("missing %s binary", tool)
 	}
 	if !HasChat(tool) {
-		return nil, fmt.Errorf("the chat view is only available for %s", Claude)
+		return nil, fmt.Errorf("there is no chat view for %s", tool)
+	}
+	if tool == Grok {
+		// `agent stdio` is the same for the Grok CLI and Cursor Agent. The folder, the first prompt
+		// and the conversation to resume go over the protocol, not on the command line, and the
+		// TUI-only flags in the configured extra arguments would be refused, so they are left out.
+		args := []string{l.Bin, "agent"}
+		if l.Model != "" {
+			args = append(args, "--model", l.Model)
+		}
+		if l.Effort != "" {
+			args = append(args, "--reasoning-effort", l.Effort)
+		}
+		return append(args, "stdio"), nil
 	}
 	args := []string{l.Bin, "-p",
 		"--input-format", "stream-json", "--output-format", "stream-json",

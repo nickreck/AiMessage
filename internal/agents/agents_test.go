@@ -253,8 +253,23 @@ func TestChatCommandRunsClaudeAsAConversation(t *testing.T) {
 	if argv, _ = ChatCommand(Claude, Launch{Bin: "claude", SessionID: "abc", Resume: true}); !strings.Contains(strings.Join(argv, " "), "--resume abc") {
 		t.Errorf("%v", argv)
 	}
-	if _, err := ChatCommand(Grok, Launch{Bin: "grok"}); err == nil {
-		t.Error("grok has no chat view")
+	if _, err := ChatCommand("mystery", Launch{Bin: "x"}); err == nil {
+		t.Error("an agent that is not known has no chat view")
+	}
+	if HasChat("mystery") || !HasChat(Claude) || !HasChat(Grok) {
+		t.Error("claude and grok have a chat view")
+	}
+	// Grok and Cursor Agent: the same `agent stdio`, with the folder and the prompt left to the protocol
+	argv, err = ChatCommand(Grok, Launch{Bin: "/bin/grok", Model: "grok-4.7", Effort: "high", WorkDir: "/w", Prompt: "do it",
+		SessionID: "abc", Resume: true, Extra: []string{"--tui-only-flag"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(argv, " "); got != "/bin/grok agent --model grok-4.7 --reasoning-effort high stdio" {
+		t.Errorf("%q", got)
+	}
+	if ChatProtocol(Grok) != "acp" || ChatProtocol(Claude) != "" {
+		t.Error("protocols")
 	}
 	if _, err := ChatCommand(Claude, Launch{}); err == nil {
 		t.Error("a missing binary must fail")

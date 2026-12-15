@@ -28,6 +28,14 @@ type Options struct {
 	// HistoryPath, when set, is a file the conversation is saved to after every
 	// turn and loaded from at start, so it survives a restart of the daemon.
 	HistoryPath string
+	// Protocol is how the agent talks: "" for Claude's stream-json, "acp" for the Agent Client
+	// Protocol (Grok, Cursor Agent).
+	Protocol string
+	// Session, for ACP, is the agent's own id of a conversation to pick up again. If the agent
+	// no longer has it, a new conversation starts; OnSession is told the id either way, so the
+	// caller can keep it for next time.
+	Session   string
+	OnSession func(id string)
 }
 
 // Chat is one running agent conversation.
@@ -35,6 +43,7 @@ type Chat struct {
 	cmd   *exec.Cmd
 	stdin io.WriteCloser
 	opts  Options
+	w     wire
 
 	mu     sync.Mutex // guards c, subs, exited, code, stderr
 	c      *convo
@@ -46,6 +55,8 @@ type Chat struct {
 	lastData time.Time
 	seq      int
 	epoch    string
+	// agentSession is the id the agent gave its conversation, once it has.
+	agentSession string
 
 	wmu     sync.Mutex // serializes writes to stdin
 	done    chan struct{}
@@ -73,8 +84,20 @@ func Start(argv []string, dir string, env []string, opts Options) (*Chat, error)
 	if err != nil {
 		return nil, err
 	}
-	ch := &Chat{cmd: cmd, stdin: stdin, opts: opts, c: newConvo(), subs: map[chan Event]struct{}{},
+	var w wire = claudeWire{}
+	ch := &Chat{cmd: cmd, stdin: stdin, opts: opts, w: w, c: newConvo(), subs: map[chan Event]struct{}{},
 		lastData: time.Now(), epoch: strconv.FormatInt(time.Now().UnixNano(), 36), done: make(chan struct{}), drained: make(chan struct{})}
+	if opts.Protocol == "acp" {
+		// The id is kept here as well as handed on, so a caller that was not ready to hear it can ask later.
+		ch.w = newACPWire(dir, opts.Session, func(id string) {
+			ch.mu.Lock()
+			ch.agentSession = id
+			ch.mu.Unlock()
+			if opts.OnSession != nil {
+				opts.OnSession(id)
+			}
+		})
+	}
 	cmd.Stderr = &lockedWriter{ch: ch}
 	if opts.HistoryPath != "" {
 		if msgs, totals := loadHistory(opts.HistoryPath); len(msgs) > 0 {
@@ -86,6 +109,12 @@ func Start(argv []string, dir string, env []string, opts Options) (*Chat, error)
 	}
 	go ch.readLoop(stdout)
 	go ch.wait()
+	ch.mu.Lock()
+	hello := ch.w.hello()
+	ch.mu.Unlock()
+	for _, line := range hello {
+		_ = ch.write(line)
+	}
 	return ch, nil
 }
 
@@ -110,7 +139,7 @@ func (ch *Chat) readLoop(r io.Reader) {
 		line := sc.Bytes()
 		ch.mu.Lock()
 		ch.lastData = time.Now()
-		evs := ch.c.apply(line)
+		evs, replies := ch.w.apply(ch.c, line)
 		turnOver := false
 		for _, e := range evs {
 			if e.Type == EventStatus && e.Status == StatusIdle {
@@ -124,6 +153,9 @@ func (ch *Chat) readLoop(r io.Reader) {
 			save, totals = ch.c.snapshot().Messages, ch.c.totals()
 		}
 		ch.mu.Unlock()
+		for _, r := range replies {
+			_ = ch.write(r)
+		}
 		if save != nil {
 			SaveHistory(ch.opts.HistoryPath, save, totals)
 		}
@@ -218,17 +250,29 @@ func (ch *Chat) Send(text string) error {
 		return ErrExited
 	}
 	ch.mu.Lock()
-	ev := ch.c.userSent(text)
-	evs := append([]Event{ev}, ch.c.setStatus(StatusWorking, nil)...)
+	evs, lines := ch.w.prompt(ch.c, text)
+	evs = append(evs, ch.c.setStatus(StatusWorking, nil)...)
 	ch.publishLocked(evs)
 	ch.mu.Unlock()
-	return ch.write(map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}})
+	return ch.writeAll(lines)
+}
+
+// writeAll sends several lines, stopping at the first that fails.
+func (ch *Chat) writeAll(lines []any) error {
+	for _, l := range lines {
+		if err := ch.write(l); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Interrupt stops the turn in progress; the conversation stays open.
 func (ch *Chat) Interrupt() error {
-	return ch.write(map[string]any{"type": "control_request", "request_id": fmt.Sprintf("int-%d", time.Now().UnixNano()),
-		"request": map[string]any{"subtype": "interrupt"}})
+	ch.mu.Lock()
+	lines := ch.w.interrupt()
+	ch.mu.Unlock()
+	return ch.writeAll(lines)
 }
 
 // Respond answers a permission request.
@@ -238,27 +282,20 @@ func (ch *Chat) Respond(id string, allow bool, reason string) error {
 	for _, p := range ch.c.perms {
 		known = known || p.ID == id
 	}
-	input := ch.c.permInput[id]
-	ch.mu.Unlock()
 	if !known {
+		ch.mu.Unlock()
 		return fmt.Errorf("no pending request %q", id)
 	}
-	reply := map[string]any{"behavior": "deny", "message": reason}
-	if reason == "" {
-		reply["message"] = "The user denied this tool call."
+	lines, err := ch.w.permission(ch.c, id, allow, reason)
+	ch.mu.Unlock()
+	if err != nil {
+		return err
 	}
-	if allow {
-		if !json.Valid(input) {
-			input = json.RawMessage("{}")
-		}
-		reply = map[string]any{"behavior": "allow", "updatedInput": input}
-	}
-	err := ch.write(map[string]any{"type": "control_response", "response": map[string]any{
-		"subtype": "success", "request_id": id, "response": reply}})
+	werr := ch.writeAll(lines)
 	ch.mu.Lock()
 	ch.publishLocked(ch.c.resolve(id))
 	ch.mu.Unlock()
-	return err
+	return werr
 }
 
 // Answer replies to a question the agent asked (see Permission.Questions) with
@@ -267,6 +304,9 @@ func (ch *Chat) Respond(id string, allow bool, reason string) error {
 func (ch *Chat) Answer(id string, answers map[string]string) error {
 	if len(answers) == 0 {
 		return errors.New("no answers")
+	}
+	if !ch.w.canAnswerQuestions() {
+		return errors.New("this agent does not ask questions this way")
 	}
 	ch.mu.Lock()
 	var pending *Permission
@@ -390,6 +430,14 @@ func (ch *Chat) Tail(n int) string {
 		s = s[len(s)-n:]
 	}
 	return s
+}
+
+// AgentSession is the id the agent gave its conversation, or "" before it has one or for an agent that
+// keeps the id it was told.
+func (ch *Chat) AgentSession() string {
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	return ch.agentSession
 }
 
 // Done is closed once the agent has exited and its last events are out.

@@ -4,6 +4,7 @@ package sessions
 import (
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -323,6 +324,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	m.mu.Lock()
 	m.live[sess.ID] = m.liveFor(sess, proc)
 	m.mu.Unlock()
+	m.noteAgentSession(sess.ID)
 	m.event(sess.ID, "created", "", sess.Status, sess.Tool+" "+sess.Model)
 	go m.watchExit(sess.ID, proc)
 	row := Row{Session: sess, Actions: actionsFor(sess)}
@@ -432,7 +434,16 @@ func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, en
 	} else if _, err := os.Stat(history); err != nil {
 		seedHistory(sess, history) // a conversation that began in the terminal is already a thread
 	}
-	ch, err := chat.Start(argv, dir, env, chat.Options{HistoryPath: history})
+	opts := chat.Options{HistoryPath: history, Protocol: agents.ChatProtocol(sess.Tool)}
+	if opts.Protocol == "acp" {
+		// The agent names its own conversations. Pick the saved one up again, and keep whichever
+		// it ends up with, so the next run finds it.
+		if resume {
+			opts.Session = sess.ProviderSession
+		}
+		opts.OnSession = func(pid string) { m.setProviderSession(sess.ID, pid) }
+	}
+	ch, err := chat.Start(argv, dir, env, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -444,6 +455,34 @@ func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, en
 	}
 	go m.pumpChat(sess.ID, ch)
 	return ch, nil
+}
+
+// noteAgentSession records the id a chat's agent gave its conversation if the agent got there before the
+// session was registered, when the callback that normally records it had nothing to update.
+func (m *Manager) noteAgentSession(id string) {
+	m.mu.Lock()
+	lv := m.live[id]
+	m.mu.Unlock()
+	if lv == nil || lv.chat == nil {
+		return
+	}
+	if s := lv.chat.AgentSession(); s != "" {
+		m.setProviderSession(id, s)
+	}
+}
+
+// setProviderSession records the id an agent gave its conversation.
+func (m *Manager) setProviderSession(id, provider string) {
+	m.mu.Lock()
+	lv := m.live[id]
+	same := lv != nil && lv.rec.ProviderSession == provider
+	m.mu.Unlock()
+	if same {
+		return
+	}
+	if err := m.update(id, func(rec *store.Session) { rec.ProviderSession = provider }); err != nil {
+		slog.Warn("could not record the agent's session id", "session", id, "err", err)
+	}
 }
 
 func chatHistoryPath(id string) string {
@@ -957,6 +996,7 @@ func (m *Manager) Restore() error {
 		m.mu.Lock()
 		m.live[rec.ID] = m.liveFor(rec, proc)
 		m.mu.Unlock()
+		m.noteAgentSession(rec.ID)
 		go m.watchExit(rec.ID, proc)
 	}
 	return nil
@@ -1074,7 +1114,7 @@ func Workdir(rec store.Session) string {
 // not open empty.
 func seedHistory(sess store.Session, history string) {
 	if sess.Tool != agents.Claude {
-		return
+		return // Grok replays its conversation itself when it is loaded
 	}
 	path := agents.ClaudeTranscript(sess.ProviderSession)
 	if path == "" {

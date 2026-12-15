@@ -165,6 +165,7 @@ func (m *Manager) relaunch(rec store.Session, rules string, resume bool) (Row, e
 	m.mu.Lock()
 	m.live[rec.ID] = m.liveFor(rec, proc)
 	m.mu.Unlock()
+	m.noteAgentSession(rec.ID)
 	go m.watchExit(rec.ID, proc)
 	m.publish(rec, false)
 	return Row{Session: rec, Actions: actionsFor(rec)}, nil
