@@ -11,6 +11,7 @@ import (
 	"github.com/nickreck/aimessage/internal/capture/spend"
 	"github.com/nickreck/aimessage/internal/paths"
 	"github.com/nickreck/aimessage/internal/pricing"
+	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/usage"
 )
 
@@ -170,20 +171,34 @@ func (s *Server) backfillUsage(b *spend.Backfill, projectsDir string) {
 	if len(rows) == 0 {
 		return
 	}
-	have := map[string]bool{}
+	have := map[string]store.Usage{}
 	if stored, err := s.store.ListUsage("", since); err == nil {
 		for _, u := range stored {
-			have[u.DedupeKey] = true
+			have[u.DedupeKey] = u
 		}
 	}
 	for _, row := range rows {
-		if have[row.DedupeKey] {
-			continue
+		if old, ok := have[row.DedupeKey]; ok {
+			// A message read while Claude was still writing it is stored with
+			// partial tokens; the later pass has the final figures. Keep the
+			// session that already owns the row.
+			if !grewSince(old, row) {
+				continue
+			}
+			row.SessionID = old.SessionID
 		}
 		if err := s.store.PutUsage(row); err != nil {
 			slog.Warn("store usage", "err", err)
 		}
 	}
+}
+
+// grewSince reports whether a re-read row has more usage than the stored one.
+func grewSince(old, row store.Usage) bool {
+	return deref(row.OutputTokens) > deref(old.OutputTokens) ||
+		deref(row.InputTokens) > deref(old.InputTokens) ||
+		deref(row.CachedTokens) > deref(old.CachedTokens) ||
+		deref(row.CostMicros) > deref(old.CostMicros)
 }
 
 // usageBackfillLoop backreads at start and then with the history import, so
