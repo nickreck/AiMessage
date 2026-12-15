@@ -3,6 +3,8 @@ package gitx
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -390,6 +392,14 @@ func matchAny(rel, base string, globs []string) bool {
 		}
 	}
 	return false
+}
+
+// ShortID is a short random hex suffix, so a session name can be reused without its
+// branch or worktree colliding with an earlier one.
+func ShortID() string {
+	b := make([]byte, 3)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 // Slug makes a branch-safe fragment from a session name.
