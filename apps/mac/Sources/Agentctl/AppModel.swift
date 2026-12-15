@@ -46,6 +46,23 @@ final class AppModel: ObservableObject {
 
     private init() {}
 
+    // MARK: Chat sessions
+
+    /// One thread per chat session, kept for the life of the app so changes keep arriving while it is off screen.
+    private var chats: [String: ChatController] = [:]
+
+    func chat(for id: String) -> ChatController {
+        if let c = chats[id] { return c }
+        let c = ChatController(sessionID: id, client: client)
+        chats[id] = c
+        return c
+    }
+
+    /// After the stream reconnects, anything may have been missed.
+    private func resyncChats() {
+        for c in chats.values { Task { await c.load() } }
+    }
+
     // MARK: Derived state
 
     var visible: [Session] {
@@ -202,6 +219,10 @@ final class AppModel: ObservableObject {
                 case "hello":
                     status = "Ready"
                     scheduleReload()
+                    resyncChats()
+                case "chat":
+                    let change = ev.obj("data")
+                    chats[change.str("session")]?.receive(change)
                 case "session", "git":
                     scheduleReload()
                 case "quit":
@@ -547,6 +568,7 @@ final class AppModel: ObservableObject {
     func create(repo: String, model: String, tool: String, name: String, prompt: String, base: String = "",
                 background: Bool, compare: Bool, compareModels: [String: String]? = nil,
                 effort: String = "", compareEfforts: [String: String]? = nil,
+                chat: Bool = false,
                 confirmBudget: Bool = false) async -> CreateOutcome {
         let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if compare && trimmedPrompt.isEmpty {
@@ -565,6 +587,7 @@ final class AppModel: ObservableObject {
                 "base": base,
                 "new_branch": true,
                 "no_repo": repo.isEmpty,
+                "mode": chat && !compare ? "chat" : "",
                 "confirm_budget": confirmBudget,
             ] as JSON
         }

@@ -27,6 +27,8 @@ struct Session: Identifiable, Hashable {
     let startedAt: String
     let pinned: Bool
     let lastPromptAt: Date?
+    /// "chat" when the session is a conversation the app draws itself, empty for the agent's own terminal.
+    let mode: String
 
     init?(_ row: JSON) {
         let id = row.str("id")
@@ -54,9 +56,11 @@ struct Session: Identifiable, Hashable {
         actions = row.strings("actions")
         startedAt = row.str("started_at")
         pinned = row.bool("pinned")
+        mode = row.str("mode")
         lastPromptAt = SessionOrder.date(row.str("last_prompt_at"))
     }
 
+    var isChat: Bool { mode == "chat" }
     var workdir: String { worktree.isEmpty ? repoPath : worktree }
     var needsAttention: Bool { status == "waiting" || status == "approval" }
 

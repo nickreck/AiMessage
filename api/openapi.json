@@ -2281,6 +2281,9 @@
           "cost_usd": {
             "type": "number"
           },
+          "epoch": {
+            "type": "string"
+          },
           "exited": {
             "type": "boolean"
           },
@@ -2307,6 +2310,7 @@
           }
         },
         "required": [
+          "epoch",
           "exited",
           "messages",
           "permissions",
@@ -3898,7 +3902,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "A chat session's conversation as it is now: messages made of text, thinking and tool parts, working or idle, tool calls waiting for an answer. seq is the sequence number of the last change included; changes after it arrive on GET /v1/events as type chat events (id, seq and the change), and a gap in seq means a change was missed, so fetch this again. 404 when the session is not a running chat."
+        "summary": "A chat session's conversation as it is now: messages made of text, thinking and tool parts, working or idle, tool calls waiting for an answer. seq is the sequence number of the last change included; changes after it arrive on GET /v1/events as type chat events (session, seq and the change), and a gap in seq, or a different epoch (the agent was restarted), means a change was missed, so fetch this again. 404 when the session is not a running chat."
       }
     },
     "/v1/sessions/{id}/chat/interrupt": {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -44,6 +45,7 @@ type Chat struct {
 	// lastData is when the agent last printed anything.
 	lastData time.Time
 	seq      int
+	epoch    string
 
 	wmu     sync.Mutex // serializes writes to stdin
 	done    chan struct{}
@@ -72,7 +74,7 @@ func Start(argv []string, dir string, env []string, opts Options) (*Chat, error)
 		return nil, err
 	}
 	ch := &Chat{cmd: cmd, stdin: stdin, opts: opts, c: newConvo(), subs: map[chan Event]struct{}{},
-		lastData: time.Now(), done: make(chan struct{}), drained: make(chan struct{})}
+		lastData: time.Now(), epoch: strconv.FormatInt(time.Now().UnixNano(), 36), done: make(chan struct{}), drained: make(chan struct{})}
 	cmd.Stderr = &lockedWriter{ch: ch}
 	if opts.HistoryPath != "" {
 		if msgs, cost := loadHistory(opts.HistoryPath); len(msgs) > 0 {
@@ -133,7 +135,7 @@ func (ch *Chat) readLoop(r io.Reader) {
 func (ch *Chat) publishLocked(evs []Event) {
 	for _, e := range evs {
 		ch.seq++
-		e.Seq = ch.seq
+		e.Seq, e.Epoch = ch.seq, ch.epoch
 		for s := range ch.subs {
 			select {
 			case s <- e:
@@ -266,7 +268,7 @@ func (ch *Chat) Attach() (Snapshot, <-chan Event, func()) {
 	ch.mu.Lock()
 	defer ch.mu.Unlock()
 	snap := ch.c.snapshot()
-	snap.Exited, snap.Code, snap.Seq = ch.exited, ch.code, ch.seq
+	snap.Exited, snap.Code, snap.Seq, snap.Epoch = ch.exited, ch.code, ch.seq, ch.epoch
 	s := make(chan Event, 512)
 	if ch.exited {
 		close(s)

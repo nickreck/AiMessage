@@ -96,7 +96,9 @@ const (
 // Event is one change to a conversation.
 type Event struct {
 	// Seq numbers events in order, so a client can tell it missed one.
-	Seq        int         `json:"seq"`
+	Seq int `json:"seq"`
+	// Epoch names the conversation process these events belong to; a restarted agent has a new one.
+	Epoch      string      `json:"epoch"`
 	Type       string      `json:"type"`
 	Message    *Message    `json:"message,omitempty"`
 	Status     string      `json:"status,omitempty"`
@@ -111,6 +113,7 @@ type Event struct {
 type Snapshot struct {
 	// Seq is the sequence number of the last event this snapshot includes.
 	Seq         int          `json:"seq"`
+	Epoch       string       `json:"epoch"`
 	Messages    []Message    `json:"messages"`
 	Status      string       `json:"status"`
 	Permissions []Permission `json:"permissions"`

@@ -432,13 +432,15 @@ func (m *Manager) pumpChat(id string, ch *chat.Chat) {
 	_, stream, unsub := ch.Attach()
 	defer unsub()
 	for e := range stream {
-		m.bus.Publish(events.Event{Type: "chat", Data: ChatEvent{ID: id, Event: e}})
+		m.bus.Publish(events.Event{Type: "chat", Data: ChatEvent{Session: id, Event: e}})
 	}
 }
 
 // ChatEvent is one change to a session's conversation, as sent on the bus.
 type ChatEvent struct {
-	ID string `json:"id"`
+	// Session is the session the change belongs to. It is not called "id": a
+	// resolved permission carries its own id in the embedded event.
+	Session string `json:"session"`
 	chat.Event
 }
 
