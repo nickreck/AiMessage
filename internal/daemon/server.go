@@ -216,6 +216,7 @@ func (s *Server) routeTable() []route {
 		{"GET /v1/sessions/{id}/chat", s.chatGet},
 		{"POST /v1/sessions/{id}/chat/send", s.chatSend},
 		{"POST /v1/sessions/{id}/chat/interrupt", s.chatInterrupt},
+		{"POST /v1/sessions/{id}/chat/permission-mode", s.chatPermissionMode},
 		{"POST /v1/sessions/{id}/chat/permission", s.chatPermission},
 		{"GET /v1/sessions/{id}/git", s.git},
 		{"GET /v1/sessions/{id}/diff", s.diff},

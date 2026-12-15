@@ -280,11 +280,24 @@ final class ChatActivityTests: XCTestCase {
          {"type":"tool","tool_id":"t4","tool":"Bash","input":"{\"command\":\"npm run dev\",\"run_in_background\":true}","result":"Command running in background with ID: bash_7","done":true},
          {"type":"tool","tool_id":"t5","tool":"Bash","input":"{\"command\":\"ls\"}","done":true}]
         """#)
-        let a = ChatActivity.running(in: s.messages)
+        let a = ChatActivity.running(in: s.messages, working: s.working)
         XCTAssertEqual(a.map(\.id), ["t1", "t3", "t4"])
         XCTAssertEqual(a[0].title, "Audit the API")
         XCTAssertEqual(a[0].kind, .subagent)
         XCTAssertEqual(a[2].messageID, "a1")
+    }
+
+    func testNothingForegroundIsRunningWhileTheAgentIsIdle() {
+        var s = state(#"""
+        [{"type":"tool","tool_id":"t1","tool":"Agent","input":"{}"},
+         {"type":"tool","tool_id":"t3","tool":"Bash","input":"{\"command\":\"make\"}"},
+         {"type":"tool","tool_id":"t4","tool":"Bash","input":"{\"command\":\"dev\",\"run_in_background\":true}","result":"Command running in background with ID: bx1. Out","done":true},
+         {"type":"tool","tool_id":"t5","tool":"Bash","input":"{\"command\":\"dev2\",\"run_in_background\":true}","result":"Command running in background with ID: bx2. Out","done":true,"finished":true}]
+        """#)
+        s.apply(["type": "status", "status": "idle", "epoch": "e", "seq": 2])
+        let a = ChatActivity.running(in: s.messages, working: s.working)
+        XCTAssertEqual(a.map(\.id), ["t4"])
+        XCTAssertEqual(a[0].shellID, "bx1")
     }
 
     func testStoppingABackgroundCommandUnpinsIt() {
@@ -292,6 +305,6 @@ final class ChatActivityTests: XCTestCase {
         [{"type":"tool","tool_id":"t4","tool":"Bash","input":"{\"command\":\"npm run dev\",\"run_in_background\":true}","result":"started with ID: bash_7","done":true},
          {"type":"tool","tool_id":"t6","tool":"KillShell","input":"{\"shell_id\":\"bash_7\"}","done":true}]
         """#)
-        XCTAssertTrue(ChatActivity.running(in: s.messages).isEmpty)
+        XCTAssertTrue(ChatActivity.running(in: s.messages, working: s.working).isEmpty)
     }
 }

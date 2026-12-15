@@ -311,6 +311,35 @@
         ],
         "type": "object"
       },
+      "ChatAttachment": {
+        "properties": {
+          "data": {
+            "type": "string"
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ChatPermissionModeRequest": {
+        "properties": {
+          "mode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
       "ChatPermissionRequest": {
         "properties": {
           "allow": {
@@ -337,6 +366,12 @@
       },
       "ChatSendRequest": {
         "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/ChatAttachment"
+            },
+            "type": "array"
+          },
           "text": {
             "type": "string"
           }
@@ -1440,11 +1475,23 @@
           "done": {
             "type": "boolean"
           },
+          "finished": {
+            "type": "boolean"
+          },
           "input": {
             "type": "string"
           },
           "is_error": {
             "type": "boolean"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
           },
           "result": {
             "type": "string"
@@ -4068,6 +4115,46 @@
           }
         },
         "summary": "Allow or deny the tool call a chat session's permission request asks about."
+      }
+    },
+    "/v1/sessions/{id}/chat/permission-mode": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatPermissionModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Change how a Claude chat session decides whether to ask before a tool runs."
       }
     },
     "/v1/sessions/{id}/chat/send": {
