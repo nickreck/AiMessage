@@ -274,6 +274,8 @@ func DatasetSchema() Schema {
 			Dims: dims(Dim{"repo", "Repo", false}, Dim{"session", "Session", false}, Dim{"agent", "Agent", false}, Dim{"state", "State", false}, Dim{"draft", "Draft", false},
 				Dim{"review", "Review decision", false}, Dim{"ci", "CI", false}, Dim{"author", "Author", false}, Dim{"base", "Base branch", false}, Dim{"labels", "Labels", false}),
 			Measures: prMeasures},
+		{Key: "git", Label: "Git", About: "Every commit, pull request opened, merged or closed, comment, review and issue, dated when it happened. Group by repo and day to see all of it together.",
+			Dims: gitDims, Measures: gitMeasures},
 		{Key: "todos", Label: "To-dos", About: "To-dos created in the window, and how fast they got done.",
 			Dims:     dims(Dim{"repo", "Repo", false}, Dim{"priority", "Priority", false}, Dim{"state", "Done or open", false}, Dim{"tag", "Tag", false}, Dim{"has_session", "Linked to a session", false}),
 			Measures: todoMeasures},
@@ -329,7 +331,7 @@ func derive(dataset string, m map[string]float64) {
 		m["avg_lifetime_sec"] = ratio(m["lifetime_sec"], m["sessions"])
 		m["waiting_share"] = 100 * ratio(m["waiting_sec"], m["working_sec"]+m["waiting_sec"]+m["approval_sec"])
 		m["cost_per_session"] = ratio(m["cost"], m["sessions"])
-	case "commits":
+	case "commits", "git":
 		m["net_lines"] = m["additions"] - m["deletions"]
 		m["avg_commit_size"] = ratio(m["additions"]+m["deletions"], m["commits"])
 	case "prs":
