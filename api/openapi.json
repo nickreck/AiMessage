@@ -456,6 +456,9 @@
             },
             "type": "array"
           },
+          "session_view": {
+            "type": "string"
+          },
           "setup_complete": {
             "type": "boolean"
           },
@@ -527,6 +530,7 @@
           "repos",
           "repos_dir",
           "schemes",
+          "session_view",
           "setup_complete",
           "switch_summary",
           "timesheet_categories",
@@ -1177,6 +1181,17 @@
           "id",
           "parts",
           "role"
+        ],
+        "type": "object"
+      },
+      "ModeRequest": {
+        "properties": {
+          "mode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
         ],
         "type": "object"
       },
@@ -4088,6 +4103,53 @@
           }
         ],
         "summary": "POST /v1/sessions/{id}/merge"
+      }
+    },
+    "/v1/sessions/{id}/mode": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsRow"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Switch a session between its terminal and the chat view (mode chat or terminal). The agent restarts on the same conversation, so a turn in progress is cut short. 400 when the agent has no chat view."
       }
     },
     "/v1/sessions/{id}/model": {

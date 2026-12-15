@@ -152,6 +152,11 @@ type RepoAddReply struct {
 	Path string `json:"path"`
 }
 
+// ModeRequest is POST /v1/sessions/{id}/mode: how the session is shown, "chat" or "terminal".
+type ModeRequest struct {
+	Mode string `json:"mode"`
+}
+
 // ChatSendRequest is POST /v1/sessions/{id}/chat/send.
 type ChatSendRequest struct {
 	Text string `json:"text"`

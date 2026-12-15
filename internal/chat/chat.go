@@ -125,7 +125,7 @@ func (ch *Chat) readLoop(r io.Reader) {
 		}
 		ch.mu.Unlock()
 		if save != nil {
-			saveHistory(ch.opts.HistoryPath, save, cost)
+			SaveHistory(ch.opts.HistoryPath, save, cost)
 		}
 	}
 }
@@ -186,7 +186,7 @@ func (ch *Chat) wait() {
 	}
 	ch.mu.Unlock()
 	if save != nil {
-		saveHistory(ch.opts.HistoryPath, save, cost)
+		SaveHistory(ch.opts.HistoryPath, save, cost)
 	}
 	close(ch.done)
 }
@@ -386,8 +386,8 @@ func loadHistory(path string) ([]Message, float64) {
 	return h.Messages, h.CostUSD
 }
 
-// saveHistory writes through a temporary file so a crash never leaves half a conversation.
-func saveHistory(path string, msgs []Message, cost float64) {
+// SaveHistory writes a thread to path through a temporary file so a crash never leaves half a conversation.
+func SaveHistory(path string, msgs []Message, cost float64) {
 	raw, err := json.Marshal(history{Messages: msgs, CostUSD: cost})
 	if err != nil {
 		return

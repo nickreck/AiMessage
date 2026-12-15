@@ -47,8 +47,6 @@ struct NewSessionSheet: View {
     @State private var first = Lane()
     @State private var second = Lane()
     @State private var runInBackground: Bool
-    /// Open the session as a chat the app draws, not the agent's terminal. Claude only.
-    @State private var chatMode = false
     @State private var prompt = ""
     @State private var name = ""
 
@@ -160,7 +158,7 @@ struct NewSessionSheet: View {
         case .branch: return base.isEmpty ? "default" : base
         case .model: return describe(first)
         case .second: return describe(second)
-        case .run: return runInBackground ? "Background" : (chatMode ? "Chat" : "Open")
+        case .run: return runInBackground ? "Background" : "Open"
         case .prompt: return prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "none" : String(prompt.trimmingCharacters(in: .whitespacesAndNewlines).prefix(24))
         case .name: return name
         }
@@ -281,14 +279,10 @@ struct NewSessionSheet: View {
         }
     }
 
-    /// How the session can start. The chat view needs Claude, and a single session.
-    private var runIDs: [String] {
-        (!compare && first.tool == "claude") ? ["open", "chat", "background"] : ["open", "background"]
-    }
+    private var runIDs: [String] { ["open", "background"] }
 
     private static func runTitle(_ id: String) -> String {
         switch id {
-        case "chat": return "Open as a chat"
         case "background": return "Run in the background"
         default: return "Open it now"
         }
@@ -296,9 +290,8 @@ struct NewSessionSheet: View {
 
     private static func runDetail(_ id: String) -> String {
         switch id {
-        case "chat": return "Messages in bubbles, the same for every agent"
         case "background": return "Starts on a prompt you give next"
-        default: return "Opens the session's terminal"
+        default: return "Opens the session"
         }
     }
 
@@ -358,7 +351,7 @@ struct NewSessionSheet: View {
         case (.model, .effort), (.second, .effort):
             sel = lane.effort.isEmpty ? ModelChoice.defaultEffort : lane.effort
         case (.run, _):
-            sel = runInBackground ? "background" : (chatMode && runIDs.contains("chat") ? "chat" : "open")
+            sel = runInBackground ? "background" : "open"
         case (.prompt, _):
             text = prompt
             focusText()
@@ -447,7 +440,6 @@ struct NewSessionSheet: View {
             advance()
         case (.run, _):
             runInBackground = (sel == "background")
-            chatMode = (sel == "chat") && runIDs.contains("chat")
             if !runInBackground { prompt = "" }
             enter(runInBackground ? .prompt : .name, .pick)
         case (.prompt, _):
@@ -542,7 +534,6 @@ struct NewSessionSheet: View {
             compareModels: compare ? ["claude": first.model, "grok": second.model] : nil,
             effort: first.effort,
             compareEfforts: compare ? ["claude": first.effort, "grok": second.effort] : nil,
-            chat: chatMode && !runInBackground,
             confirmBudget: confirm)
         switch outcome {
         case .started: dismiss()

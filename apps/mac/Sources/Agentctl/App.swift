@@ -85,6 +85,8 @@ struct AppCommands: Commands {
             Button("Show Changes") { if let id = current?.id { model.present(.diff(id)) } }.disabled(current == nil)
             Button("Retry") { if let id = current?.id { model.retry(id) } }.disabled(current == nil)
             Divider()
+            Button(current?.isChat == true ? "Switch to Terminal" : "Switch to Chat") { if let id = model.open?.sessionID ?? current?.id { model.toggleView(id) } }
+                .shortcut("view", in: km).disabled(!(current?.can("view") ?? false))
             Button("Back to List") { model.back() }.shortcut("back", in: km).disabled(model.open == nil)
             Button("Previous Session") { model.cycleOpen(-1) }.shortcut("prev", in: km)
             Button("Next Session") { model.cycleOpen(1) }.shortcut("next", in: km)

@@ -90,6 +90,7 @@ final class ListKeyMonitor {
         case "rename": if let id = current?.id { model.present(.rename(id)) }
         case "close": if let id = current?.id { model.close(id) }
         case "retry": if let id = current?.id { model.retry(id) }
+        case "view": if let id = current?.id { model.toggleView(id) }
         case "history": model.present(.history)
         case "analytics", "budget", "usage": model.present(.analytics)
         case "memory": model.present(.memory)
