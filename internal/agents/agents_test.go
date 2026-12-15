@@ -275,3 +275,20 @@ func TestChatCommandRunsClaudeAsAConversation(t *testing.T) {
 		t.Error("a missing binary must fail")
 	}
 }
+
+func TestClaudeChromeFlag(t *testing.T) {
+	on, _ := Command(Claude, Launch{Bin: "claude", Chrome: true})
+	off, _ := Command(Claude, Launch{Bin: "claude"})
+	chat, _ := ChatCommand(Claude, Launch{Bin: "claude", Chrome: true})
+	has := func(a []string) bool {
+		for _, x := range a {
+			if x == "--chrome" {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(on) || has(off) || !has(chat) {
+		t.Fatalf("--chrome: on=%v off=%v chat=%v", on, off, chat)
+	}
+}

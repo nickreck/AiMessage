@@ -367,6 +367,19 @@ final class AppModel: ObservableObject {
 
     // MARK: Navigation
 
+    /// Turns Claude in Chrome on or off for a Claude session. Claude restarts on the same
+    /// conversation, since the flag only applies when it starts.
+    func setChrome(_ id: String, on: Bool) {
+        Task {
+            do {
+                _ = try await postJSON("/v1/sessions/\(id)/chrome", ["on": on])
+                await reloadSessions()
+            } catch {
+                showError(error)
+            }
+        }
+    }
+
     /// Switches a session between its terminal and the chat view. The agent restarts on the same
     /// conversation, so what it knows carries over.
     func toggleView(_ id: String) {

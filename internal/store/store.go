@@ -50,6 +50,8 @@ type Session struct {
 	Pinned bool `json:"pinned,omitempty"`
 	// Mode is how the session is shown: empty for the agent's own terminal, "chat" for a conversation.
 	Mode string `json:"mode,omitempty"`
+	// Chrome runs Claude with its Chrome extension, so it can use the browser.
+	Chrome bool `json:"chrome,omitempty"`
 	// LastPromptAt is when a prompt was last sent to the session (its start counts).
 	LastPromptAt time.Time `json:"last_prompt_at"`
 }
@@ -208,11 +210,15 @@ func (s *Store) SaveSession(sess Session) error {
 	if sess.Pinned {
 		pinned = 1
 	}
+	chrome := 0
+	if sess.Chrome {
+		chrome = 1
+	}
 	_, err := s.DB.Exec(`INSERT INTO sessions(
 		id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		 name=excluded.name, repo=excluded.repo, repo_path=excluded.repo_path, branch=excluded.branch,
 		 base_branch=excluded.base_branch, tool=excluded.tool, model=excluded.model,
@@ -221,18 +227,18 @@ func (s *Store) SaveSession(sess Session) error {
 		 exit_code=excluded.exit_code, closed=excluded.closed, pr_number=excluded.pr_number, pr_url=excluded.pr_url,
 		 pr_state=excluded.pr_state, pr_base=excluded.pr_base, pr_head=excluded.pr_head,
 		 fallback_model=excluded.fallback_model, hook_state=excluded.hook_state, status_source=excluded.status_source, effort=excluded.effort,
-		 pinned=excluded.pinned, last_prompt_at=excluded.last_prompt_at, mode=excluded.mode`,
+		 pinned=excluded.pinned, last_prompt_at=excluded.last_prompt_at, mode=excluded.mode, chrome=excluded.chrome`,
 		sess.ID, sess.Name, sess.Repo, sess.RepoPath, sess.Branch, sess.BaseBranch, sess.Tool, sess.Model,
 		sess.ProviderSession, sess.Worktree, sess.Prompt, sess.Status, sess.Activity,
 		sess.StartedAt.Unix(), sess.StateAt.Unix(), exit, closed, sess.PRNumber, sess.PRURL, sess.PRState,
 		sess.PRBase, sess.PRHead, sess.FallbackModel, sess.HookState, sess.StatusSource, sess.Effort,
-		pinned, sess.LastPromptAt.Unix(), sess.Mode)
+		pinned, sess.LastPromptAt.Unix(), sess.Mode, chrome)
 	return err
 }
 
 const sessionCols = `id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode`
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome`
 
 // GetSession loads one session.
 func (s *Store) GetSession(id string) (Session, error) {
@@ -288,15 +294,16 @@ func scanSession(sc rowScanner) (Session, error) {
 	var sess Session
 	var started, state int64
 	var exit sql.NullInt64
-	var closed, pinned int
+	var closed, pinned, chrome int
 	var prompted int64
 	err := sc.Scan(&sess.ID, &sess.Name, &sess.Repo, &sess.RepoPath, &sess.Branch, &sess.BaseBranch, &sess.Tool, &sess.Model,
 		&sess.ProviderSession, &sess.Worktree, &sess.Prompt, &sess.Status, &sess.Activity, &started, &state, &exit, &closed,
 		&sess.PRNumber, &sess.PRURL, &sess.PRState, &sess.PRBase, &sess.PRHead, &sess.FallbackModel, &sess.HookState, &sess.StatusSource, &sess.Effort,
-		&pinned, &prompted, &sess.Mode)
+		&pinned, &prompted, &sess.Mode, &chrome)
 	if err != nil {
 		return Session{}, err
 	}
+	sess.Chrome = chrome != 0
 	sess.StartedAt = time.Unix(started, 0)
 	sess.Pinned = pinned != 0
 	if prompted > 0 {
