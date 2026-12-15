@@ -5130,6 +5130,11 @@
         "summary": "GET /v1/update"
       }
     },
+    "/v1/update/install": {
+      "post": {
+        "summary": "POST /v1/update/install"
+      }
+    },
     "/v1/usage": {
       "get": {
         "summary": "GET /v1/usage"
