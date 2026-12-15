@@ -17,21 +17,18 @@ struct TitleBudgetBar: View {
                 content(lines, resets: resets, showResets: false).fixedSize()
                 title.fixedSize()
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 12)
             .padding(.vertical, 4)
-            .contentShape(Rectangle())
+            .background(Capsule().fill(Color.primary.opacity(lines.isEmpty ? 0 : 0.06)))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help(model.tip(lines.isEmpty ? "Analytics" : "Spend this month: open analytics", "analytics"))
+        .help(model.tip((lines.isEmpty ? "Analytics" : "Spend this month: open analytics")
+            + (model.version.isEmpty ? "" : " · AiMessage \(model.version)"), "analytics"))
     }
 
     private var title: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text("AiMessage").font(.system(size: 20, weight: .bold))
-            if !model.version.isEmpty {
-                Text(model.version).font(.system(size: 13).monospacedDigit()).foregroundStyle(.secondary)
-            }
-        }
+        Text("AiMessage").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
     }
 
     @ViewBuilder
@@ -39,11 +36,8 @@ struct TitleBudgetBar: View {
         if lines.isEmpty {
             title
         } else {
-            VStack(spacing: 2) {
-                title
-                HStack(spacing: 14) {
-                    ForEach(lines.indices, id: \.self) { i in line(lines[i], resets: resets, showResets: showResets) }
-                }
+            HStack(spacing: 16) {
+                ForEach(lines.indices, id: \.self) { i in line(lines[i], resets: resets, showResets: showResets) }
             }
         }
     }
@@ -52,7 +46,7 @@ struct TitleBudgetBar: View {
         let tokenMode = model.budget.str("mode") == "tokens"
         let windows = l.windows
         return HStack(spacing: 6) {
-            Text(l.name).font(.system(size: 12, weight: .medium))
+            Text(l.name).font(.system(size: 12, weight: .semibold))
             if windows.isEmpty {
                 Text("\(l.spendDisplay) · \(Fmt.tokens(l.tokens)) tok")
                     .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
@@ -73,11 +67,11 @@ struct TitleBudgetBar: View {
             if !monthly { Text(w.label).font(.system(size: 12)).foregroundStyle(.secondary) }
             if tokenMode, w.tokenBudget == nil, let left = w.percentLeft, let ratio = w.ratio(tokenMode: true) {
                 ProgressView(value: min(max(ratio, 0), 1))
-                    .progressViewStyle(.linear).tint(tint).frame(width: 64)
+                    .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
                 Text("\(left)% left").font(.system(size: 12).monospacedDigit()).foregroundStyle(tint)
             } else if let ratio = w.ratio(tokenMode: tokenMode), let cap {
                 ProgressView(value: min(max(ratio, 0), 1))
-                    .progressViewStyle(.linear).tint(tint).frame(width: 64)
+                    .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
                 Text("\(used) of \(cap)").font(.system(size: 12).monospacedDigit()).foregroundStyle(tint)
             } else {
                 Text(cap == nil ? (tokenMode ? "\(used) tokens · limit unknown" : "\(used) · no limit") : used)
