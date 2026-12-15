@@ -135,6 +135,8 @@ struct ChatScreen: View {
     @State private var animated = false
     /// Counts sends, to bounce the send arrow.
     @State private var sent = 0
+    /// True when the reader has scrolled well above the newest message.
+    @State private var awayFromBottom = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -177,6 +179,7 @@ struct ChatScreen: View {
                 ForEach(Array(state.messages.enumerated()), id: \.element.id) { i, m in
                     MessageRow(message: m, first: isFirstOfRun(i), last: isLastOfRun(i),
                                showDelivered: state.deliveredID == m.id)
+                        .equatable()
                         .padding(.top, isFirstOfRun(i) ? 10 : 2)
                         // Yours floats up from the input box; theirs pops in at the left.
                         .transition(m.role == .user
@@ -199,6 +202,30 @@ struct ChatScreen: View {
         // reader who is already at the bottom: scrolling up to read is never undone.
         .defaultScrollAnchor(.bottom)
         .scrollPosition($position)
+        // A real scroll bar, and no rubber-banding when the thread is shorter than the pane.
+        .scrollIndicators(.visible)
+        .scrollBounceBehavior(.basedOnSize)
+        .onScrollGeometryChange(for: Bool.self) { g in
+            g.contentSize.height - (g.contentOffset.y + g.containerSize.height) > 160
+        } action: { _, away in
+            if away != awayFromBottom { withAnimation(motion(ChatMotion.quick)) { awayFromBottom = away } }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if awayFromBottom {
+                Button {
+                    withAnimation(motion(ChatMotion.soft)) { position.scrollTo(edge: .bottom) }
+                } label: {
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 32, height: 32)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                }
+                .buttonStyle(.plain)
+                .padding(16)
+                .help("Jump to the latest message")
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+        }
     }
 
     private func isFirstOfRun(_ i: Int) -> Bool {
@@ -385,7 +412,7 @@ struct ChatScreen: View {
 
 // MARK: - Rows
 
-private struct MessageRow: View {
+private struct MessageRow: View, Equatable {
     @Environment(\.appTheme) private var theme
     let message: ChatMessage
     let first: Bool
@@ -394,6 +421,12 @@ private struct MessageRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mine: Bool { message.role == .user }
+
+    /// A row redraws only when its own message changes, so a streaming reply does not re-parse and
+    /// re-measure every bubble above it on each update. That is what keeps scrolling smooth.
+    nonisolated static func == (a: MessageRow, b: MessageRow) -> Bool {
+        a.message == b.message && a.first == b.first && a.last == b.last && a.showDelivered == b.showDelivered
+    }
 
     /// Which parts have something to show. When it changes a bubble has just appeared (a reply's first
     /// words, a tool call), so the parts animate in even though the message itself was already there.
