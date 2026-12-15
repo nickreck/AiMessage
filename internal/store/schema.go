@@ -232,4 +232,13 @@ var migrations = []string{
 	   chars INTEGER NOT NULL DEFAULT 0
 	 );
 	 CREATE INDEX memory_events_at ON memory_events(at);`,
+	// Usage detail: cache kinds priced separately, and how the figure was read.
+	`ALTER TABLE usage_events ADD COLUMN cache_read_tokens INTEGER;
+	 ALTER TABLE usage_events ADD COLUMN cache_5m_tokens INTEGER;
+	 ALTER TABLE usage_events ADD COLUMN cache_1h_tokens INTEGER;
+	 ALTER TABLE usage_events ADD COLUMN scope TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE usage_events ADD COLUMN method TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE usage_events ADD COLUMN plan TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE usage_events ADD COLUMN basis TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE usage_events ADD COLUMN tier TEXT NOT NULL DEFAULT '';`,
 }

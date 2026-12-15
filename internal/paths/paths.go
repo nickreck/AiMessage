@@ -38,6 +38,10 @@ func LogDir() string { return filepath.Join(Home(), "logs") }
 // DaemonLog is the daemon's current log file; older ones are daemon.log.1 and .2.
 func DaemonLog() string { return filepath.Join(LogDir(), "daemon.log") }
 
+// HookLog is where hook commands record their own errors, so a failure never
+// reaches the agent that ran the hook.
+func HookLog() string { return filepath.Join(LogDir(), "hooks.log") }
+
 // Worktrees is the root for per-session git worktrees.
 func Worktrees() string { return filepath.Join(Home(), "worktrees") }
 

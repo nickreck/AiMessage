@@ -292,7 +292,7 @@ func activityRows(st *store.Store, cfg config.Config, prices usage.Table, q Quer
 		notes = append(notes, "Spend for "+strings.Join(sortedKeys(pr.used), ", ")+" uses rates worked out from Claude Code's own cost records. Add a rate to pricing.json to override.")
 	}
 	if len(unpriced) > 0 {
-		notes = append(notes, "No price for "+strings.Join(sortedKeys(unpriced), ", ")+"; its tokens are counted but not its spend. Add a rate to pricing.json.")
+		notes = append(notes, "No price for "+strings.Join(sortedKeys(unpriced), ", ")+"; its tokens are counted but not its spend, so spend is a lower bound.")
 	}
 	if q.NoHistory {
 		notes = append(notes, "History is off: only time agentctl recorded live is shown, and no transcript detail.")
