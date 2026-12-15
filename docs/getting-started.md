@@ -1,33 +1,33 @@
 # Getting started
 
-agentctl is mission control for coding agents: a Mac app and a command line over one local daemon that runs Claude Code and Grok sessions in separate git worktrees, gives them shared memory, tracks spend against budgets, and ships their work as pull requests. This page takes you from install to your first session.
+AiMessage is mission control for coding agents: a Mac app and a command line over one local daemon that runs Claude Code and Grok sessions in separate git worktrees, gives them shared memory, tracks spend against budgets, and ships their work as pull requests. This page takes you from install to your first session.
 
 ## What you need
 
 - macOS 26 or later (the app and the cask require it).
 - `git` and `gh` (GitHub CLI). `gh` is used for pull requests, merges and issue reports. The cask installs it.
-- Claude Code, Grok, or both. agentctl does not install them for you unless you ask: the app's onboarding and `GET /v1/tools` offer an installer command for each.
+- Claude Code, Grok, or both. AiMessage does not install them for you unless you ask: the app's onboarding and `GET /v1/tools` offer an installer command for each.
 
 ```bash
-brew tap nickreck/agentctl https://github.com/nickreck/agentctl
-brew install --cask nickreck/agentctl/agentctl
+brew tap nickreck/aimessage https://github.com/nickreck/AiMessage
+brew install --cask nickreck/aimessage/aimessage
 brew install --cask claude-code grok-build
 ```
 
-The cask puts `Agentctl.app` in `/Applications` and links `Agentctl.app/Contents/MacOS/agentctl-cli` as `agentctl` on your path. The command line, the daemon and the MCP server are all that one binary.
+The cask puts `AiMessage.app` in `/Applications` and links `AiMessage.app/Contents/MacOS/aimessage-cli` as `aimessage` on your path. The command line, the daemon and the MCP server are all that one binary.
 
-## How agentctl finds the agents
+## How AiMessage finds the agents
 
-For each tool it tries, in order: the path in settings (`claude_path` or `grok_path`), the `AGENTCTL_CLAUDE_BIN` or `AGENTCTL_GROK_BIN` environment variable, then `claude` and `claude-code`, or `grok` and `grok-build`, on your path. A binary must identify itself as that product through `--version` or `--help`. A bare `agent` binary is always ignored. The daemon adds the usual install folders (Homebrew, `~/.local/bin`, `~/.claude/local`, `~/.grok/bin`, `~/.bun/bin`, `~/.npm-global/bin`) to its path, because an app launched from Finder starts with a minimal one.
+For each tool it tries, in order: the path in settings (`claude_path` or `grok_path`), the `AIMESSAGE_CLAUDE_BIN` or `AIMESSAGE_GROK_BIN` environment variable, then `claude` and `claude-code`, or `grok` and `grok-build`, on your path. A binary must identify itself as that product through `--version` or `--help`. A bare `agent` binary is always ignored. The daemon adds the usual install folders (Homebrew, `~/.local/bin`, `~/.claude/local`, `~/.grok/bin`, `~/.bun/bin`, `~/.npm-global/bin`) to its path, because an app launched from Finder starts with a minimal one.
 
 ## Run setup
 
-The first time you run any agentctl command in a terminal, it offers to run setup (once; say no and it won't ask again). The Mac app shows a welcome wizard on first launch instead, with no terminal: panes for agents (install and sign in with buttons; progress and any sign-in link show in the pane), your repositories folder, default model, how to track spend (money or tokens), and memory. Under the hood it uses `GET /v1/setup`, background jobs on `/v1/setup/jobs` and `POST /v1/setup/finish`.
+The first time you run any AiMessage command in a terminal, it offers to run setup (once; say no and it won't ask again). The Mac app shows a welcome wizard on first launch instead, with no terminal: panes for agents (install and sign in with buttons; progress and any sign-in link show in the pane), your repositories folder, default model, how to track spend (money or tokens), and memory. Under the hood it uses `GET /v1/setup`, background jobs on `/v1/setup/jobs` and `POST /v1/setup/finish`.
 
 Every daemon start checks the memory wiring and repairs it: if the hooks or the MCP server are missing, or point at an old binary after a move or upgrade, it reinstalls them (unless memory is turned off). Opening the app or running any command starts the daemon, so memory works after the first launch even before you run setup. Setup is still where you pick agents and sign in.
 
 ```bash
-agentctl setup
+aimessage setup
 ```
 
 Setup asks which agents to enable, offers to install any that are missing (`claude` with Anthropic's installer, `grok` with `brew install --cask grok-build`), offers to sign in to any that are signed out (it runs `claude auth login` or `grok login` for you), asks for the folder that holds your repositories if none is set, saves the choices, and installs memory hooks and the MCP server for Claude and Grok. Flags:
@@ -42,21 +42,21 @@ Setup asks which agents to enable, offers to install any that are missing (`clau
 Then check the install:
 
 ```bash
-agentctl doctor
+aimessage doctor
 ```
 
 Doctor prints a line per check: `git`, `gh`, `claude`, `grok` (with path and sign-in state), `memory` (with the active embedder), `memory wiring` (hooks and MCP server installed for this binary), `log` (the daemon log path) and `lazygit` (optional).
 
-## Tell agentctl where your repos are
+## Tell AiMessage where your repos are
 
 Either set a folder and every git repository directly under it appears, or add repositories one at a time:
 
 ```bash
-agentctl config set repos_dir ~/src
-agentctl repo add ~/work/api api
-agentctl repo clone git@github.com:me/site.git
-agentctl repo ls
-agentctl repo use api        # the current repo for one shots and new sessions
+aimessage config set repos_dir ~/src
+aimessage repo add ~/work/api api
+aimessage repo clone git@github.com:me/site.git
+aimessage repo ls
+aimessage repo use api        # the current repo for one shots and new sessions
 ```
 
 `repo clone` clones into `repos_dir` (or `~/src` when it is empty).
@@ -65,26 +65,26 @@ agentctl repo use api        # the current repo for one shots and new sessions
 
 ```bash
 cd ~/work/api
-agentctl new "add rate limiting to the upload route"
+aimessage new "add rate limiting to the upload route"
 ```
 
-From inside a git repository the repo is picked up automatically; otherwise pass `-r NAME` or run `agentctl repo use NAME`. agentctl creates a branch `agent/<words-from-the-prompt>` and a worktree for it, starts the agent there and attaches your terminal. Press Ctrl-\ to detach. The session keeps running.
+From inside a git repository the repo is picked up automatically; otherwise pass `-r NAME` or run `aimessage repo use NAME`. AiMessage creates a branch `agent/<words-from-the-prompt>` and a worktree for it, starts the agent there and attaches your terminal. Press Ctrl-\ to detach. The session keeps running.
 
 ```bash
-agentctl ls                  # all open sessions
-agentctl attach rate         # id, id prefix or a unique name (or part of one)
-agentctl new -d -n docs "update the docs"   # start without attaching
+aimessage ls                  # all open sessions
+aimessage attach rate         # id, id prefix or a unique name (or part of one)
+aimessage new -d -n docs "update the docs"   # start without attaching
 ```
 
-Open the Mac app with `agentctl` (no arguments). It shows the same sessions, with a terminal for each. See [Sessions](sessions.md). Closing the window quits agentctl, asking first if an agent is still working; open sessions resume the next time you start it.
+Open the Mac app with `aimessage` (no arguments). It shows the same sessions, with a terminal for each. See [Sessions](sessions.md). Closing the window quits AiMessage, asking first if an agent is still working; open sessions resume the next time you start it.
 
 ## Where things live
 
-Everything is under `~/.agentctl` (override the whole folder with `AGENTCTL_HOME`).
+Everything is under `~/.aimessage` (override the whole folder with `AIMESSAGE_HOME`).
 
 | Path | Contents |
 | --- | --- |
-| `agentctl.db` | Sessions, settings, usage, activity, meetings, to-dos, saved prompts |
+| `aimessage.db` | Sessions, settings, usage, activity, meetings, to-dos, saved prompts |
 | `memory/memory.db` | The memory graph. Also `projects.toml`, `models/`, `spool.jsonl` and pre-tidy backups |
 | `worktrees/` | One git worktree per session |
 | `chat/` | Working folder for sessions started without a repo |
@@ -94,7 +94,9 @@ Everything is under `~/.agentctl` (override the whole folder with `AGENTCTL_HOME
 | `issues/` | Copies of images attached to issue reports |
 | `pricing.json` | Optional Grok price table, see [Models and budget](models-and-budget.md) |
 
-Settings are stored in `agentctl.db`. `agentctl config path` prints that file.
+Settings are stored in `aimessage.db`. `aimessage config path` prints that file.
+
+Under its earlier name, agentctl, this lived in `~/.agentctl`. The first start of AiMessage moves that folder to `~/.aimessage` and leaves `~/.agentctl` as a link to it; see [Upgrading from agentctl](../README.md#upgrading-from-agentctl).
 
 ## Next
 

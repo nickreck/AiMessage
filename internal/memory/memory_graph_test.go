@@ -13,9 +13,9 @@ import (
 
 func isolate(t *testing.T) {
 	t.Helper()
-	t.Setenv("AGENTCTL_HOME", t.TempDir())
-	t.Setenv("AGENTCTL_PROJECTS_FILE", filepath.Join(t.TempDir(), "projects.toml"))
-	t.Setenv("AGENTCTL_EMBEDDER", "hash")
+	t.Setenv("AIMESSAGE_HOME", t.TempDir())
+	t.Setenv("AIMESSAGE_PROJECTS_FILE", filepath.Join(t.TempDir(), "projects.toml"))
+	t.Setenv("AIMESSAGE_EMBEDDER", "hash")
 	projectMu.Lock()
 	projectCache = map[string]cachedRef{}
 	projectMu.Unlock()
@@ -445,7 +445,7 @@ aliases = ["platform"]
 key = "scratch"
 paths = ["%s/scratch"]
 `, root)
-	_ = os.WriteFile(os.Getenv("AGENTCTL_PROJECTS_FILE"), []byte(cfg), 0o600)
+	_ = os.WriteFile(os.Getenv("AIMESSAGE_PROJECTS_FILE"), []byte(cfg), 0o600)
 	projectMu.Lock()
 	projectCache = map[string]cachedRef{}
 	projectMu.Unlock()

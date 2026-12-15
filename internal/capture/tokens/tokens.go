@@ -16,8 +16,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/claudetranscript"
-	"github.com/nickreck/agentctl/internal/pricing"
+	"github.com/nickreck/aimessage/internal/claudetranscript"
+	"github.com/nickreck/aimessage/internal/pricing"
 )
 
 // Timeout bounds the whole enrichment, so a slow disk can never hold up the

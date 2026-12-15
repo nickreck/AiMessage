@@ -241,4 +241,6 @@ var migrations = []string{
 	 ALTER TABLE usage_events ADD COLUMN plan TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE usage_events ADD COLUMN basis TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE usage_events ADD COLUMN tier TEXT NOT NULL DEFAULT '';`,
+	// How a session is shown: its own terminal, or a conversation the app draws.
+	`ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT ''`,
 }

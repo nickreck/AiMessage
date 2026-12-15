@@ -4,9 +4,9 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/nickreck/agentctl/internal/agents"
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/sessions"
+	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/sessions"
 )
 
 // saveConfigWith loads the config, applies fn, validates, saves, and writes

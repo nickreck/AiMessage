@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/gitx"
-	"github.com/nickreck/agentctl/internal/id"
-	"github.com/nickreck/agentctl/internal/sessions"
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/gitx"
+	"github.com/nickreck/aimessage/internal/id"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 func (s *Server) todos(w http.ResponseWriter, r *http.Request) {

@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/version"
+	"github.com/nickreck/aimessage/internal/version"
 )
 
-const tap = "nickreck/agentctl/agentctl"
+const tap = "nickreck/aimessage/aimessage"
 
 // Info is what GET /v1/update returns.
 type Info struct {
@@ -68,9 +68,9 @@ func check() Info {
 	info.Available = info.Latest != "" && newer(info.Latest, info.Version)
 	switch {
 	case info.Available:
-		info.Message = "agentctl " + info.Latest + " is available."
+		info.Message = "aimessage " + info.Latest + " is available."
 	case info.Latest != "":
-		info.Message = "agentctl is up to date."
+		info.Message = "aimessage is up to date."
 	default:
 		info.Message = "Could not read the latest version from Homebrew."
 	}
@@ -82,8 +82,8 @@ var brewOutput = func(ctx context.Context, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, "brew", args...).Output()
 }
 
-// Argv is the upgrade command. agentctl ships as the cask only: the Mac app
-// bundle carries the command line (agentctl-cli, linked as "agentctl").
+// Argv is the upgrade command. aimessage ships as the cask only: the Mac app
+// bundle carries the command line (aimessage-cli, linked as "aimessage").
 func Argv() []string {
 	return []string{"brew", "upgrade", "--cask", tap}
 }

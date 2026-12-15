@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// History tables hold time reconstructed from sources that predate agentctl
+// History tables hold time reconstructed from sources that predate aimessage
 // (Claude Code transcripts, grok prompt logs, git commits). They are kept
 // apart from the live activity table so a report can leave them out and so
 // the live log is never overwritten.

@@ -87,7 +87,7 @@ func (s *Service) embedderLoop() {
 
 // SetEmbedderMode applies the embedder setting: "hash" turns the semantic
 // embedder off, "auto" and "onnx" bring it up when the runtime and model are
-// available. AGENTCTL_EMBEDDER=hash overrides the setting. Safe to call
+// available. AIMESSAGE_EMBEDDER=hash overrides the setting. Safe to call
 // whenever the setting changes.
 func (s *Service) SetEmbedderMode(mode string) {
 	s.es.mu.Lock()
@@ -105,8 +105,8 @@ func (s *Service) SetEmbedderMode(mode string) {
 
 // embedderOff reports whether semantic embeddings are switched off, and why.
 func (s *Service) embedderOff() (bool, string) {
-	if os.Getenv("AGENTCTL_EMBEDDER") == "hash" {
-		return true, "AGENTCTL_EMBEDDER=hash"
+	if os.Getenv("AIMESSAGE_EMBEDDER") == "hash" {
+		return true, "AIMESSAGE_EMBEDDER=hash"
 	}
 	s.es.mu.Lock()
 	mode := s.es.mode

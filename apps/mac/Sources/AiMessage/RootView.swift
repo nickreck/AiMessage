@@ -71,6 +71,9 @@ struct RootView: View {
                             .frame(minWidth: 320)
                     }
                 }
+            } else if let sid = target.sessionID, model.session(sid)?.isChat == true {
+                ChatScreen(chat: model.chat(for: sid), sessionID: sid)
+                    .id(target.key)
             } else {
                 TerminalScreen(target: target)
                     .id(target.key)

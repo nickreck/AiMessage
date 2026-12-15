@@ -311,6 +311,41 @@
         ],
         "type": "object"
       },
+      "ChatPermissionRequest": {
+        "properties": {
+          "allow": {
+            "type": "boolean"
+          },
+          "answers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "allow",
+          "id"
+        ],
+        "type": "object"
+      },
+      "ChatSendRequest": {
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
       "Check": {
         "properties": {
           "name": {
@@ -427,6 +462,9 @@
             },
             "type": "array"
           },
+          "session_view": {
+            "type": "string"
+          },
           "setup_complete": {
             "type": "boolean"
           },
@@ -498,6 +536,7 @@
           "repos",
           "repos_dir",
           "schemes",
+          "session_view",
           "setup_complete",
           "switch_summary",
           "timesheet_categories",
@@ -523,6 +562,9 @@
             "type": "boolean"
           },
           "effort": {
+            "type": "string"
+          },
+          "mode": {
             "type": "string"
           },
           "model": {
@@ -567,6 +609,7 @@
           "branch",
           "confirm_budget",
           "effort",
+          "mode",
           "model",
           "name",
           "new_branch",
@@ -1114,6 +1157,50 @@
         ],
         "type": "object"
       },
+      "Message": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "delivered": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "$ref": "#/components/schemas/Part"
+            },
+            "type": "array"
+          },
+          "role": {
+            "type": "string"
+          },
+          "streaming": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "at",
+          "id",
+          "parts",
+          "role"
+        ],
+        "type": "object"
+      },
+      "ModeRequest": {
+        "properties": {
+          "mode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
       "Model": {
         "properties": {
           "default": {
@@ -1186,6 +1273,20 @@
           "to",
           "tools",
           "total"
+        ],
+        "type": "object"
+      },
+      "Option": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
         ],
         "type": "object"
       },
@@ -1334,6 +1435,68 @@
         ],
         "type": "object"
       },
+      "Part": {
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "input": {
+            "type": "string"
+          },
+          "is_error": {
+            "type": "boolean"
+          },
+          "result": {
+            "type": "string"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "tool_id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "Permission": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "input": {
+            "type": "string"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/Question"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "tool"
+        ],
+        "type": "object"
+      },
       "PinRequest": {
         "properties": {
           "pinned": {
@@ -1387,6 +1550,30 @@
           "ok",
           "tool",
           "worktree"
+        ],
+        "type": "object"
+      },
+      "Question": {
+        "properties": {
+          "header": {
+            "type": "string"
+          },
+          "multi_select": {
+            "type": "boolean"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/Option"
+            },
+            "type": "array"
+          },
+          "question": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "options",
+          "question"
         ],
         "type": "object"
       },
@@ -1897,6 +2084,9 @@
             "format": "date-time",
             "type": "string"
           },
+          "mode": {
+            "type": "string"
+          },
           "model": {
             "type": "string"
           },
@@ -2145,6 +2335,65 @@
           "committed",
           "pr",
           "pushed"
+        ],
+        "type": "object"
+      },
+      "Snapshot": {
+        "properties": {
+          "code": {
+            "type": "integer"
+          },
+          "context": {
+            "type": "integer"
+          },
+          "context_window": {
+            "type": "integer"
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "epoch": {
+            "type": "string"
+          },
+          "exited": {
+            "type": "boolean"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "type": "array"
+          },
+          "model": {
+            "type": "string"
+          },
+          "permission_mode": {
+            "type": "string"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            },
+            "type": "array"
+          },
+          "seq": {
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
+          }
+        },
+        "required": [
+          "epoch",
+          "exited",
+          "messages",
+          "permissions",
+          "seq",
+          "status",
+          "usage"
         ],
         "type": "object"
       },
@@ -2398,6 +2647,23 @@
         ],
         "type": "object"
       },
+      "Usage": {
+        "properties": {
+          "cache_create": {
+            "type": "integer"
+          },
+          "cache_read": {
+            "type": "integer"
+          },
+          "input": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
       "UsageIngestReply": {
         "properties": {
           "stored": {
@@ -2619,8 +2885,8 @@
     }
   },
   "info": {
-    "description": "Local daemon API over ~/.agentctl/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/parity.md.",
-    "title": "agentctl",
+    "description": "Local daemon API over ~/.aimessage/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/parity.md.",
+    "title": "aimessage",
     "version": "1"
   },
   "openapi": "3.1.0",
@@ -2883,7 +3149,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Import history that predates agentctl (Claude Code transcripts, grok prompt logs, git commits of known repos). Idempotent and incremental; also runs in the background."
+        "summary": "Import history that predates aimessage (Claude Code transcripts, grok prompt logs, git commits of known repos). Idempotent and incremental; also runs in the background."
       }
     },
     "/v1/analytics/schema": {
@@ -3062,7 +3328,7 @@
               }
             }
           },
-          "description": "kind is bug (default) or feature and becomes the gh label. A non-empty body is required unless template is bug or feature. images are local file paths or data: URIs; image_data carries raw base64 with a name. Images are validated (PNG, JPEG, GIF or WebP, at most 10 MB, at most 5), copied under ~/.agentctl/issues/, and uploaded as assets of the repository's feedback-attachments prerelease; the issue body shows the uploaded images. If the upload fails the issue is still filed, lists the local paths, and the result's warning says why.",
+          "description": "kind is bug (default) or feature and becomes the gh label. A non-empty body is required unless template is bug or feature. images are local file paths or data: URIs; image_data carries raw base64 with a name. Images are validated (PNG, JPEG, GIF or WebP, at most 10 MB, at most 5), copied under ~/.aimessage/issues/, and uploaded as assets of the repository's feedback-attachments prerelease; the issue body shows the uploaded images. If the upload fails the issue is still filed, lists the local paths, and the result's warning says why.",
           "required": true
         },
         "responses": {
@@ -3697,6 +3963,153 @@
         "summary": "GET /v1/sessions/{id}/attach"
       }
     },
+    "/v1/sessions/{id}/chat": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Snapshot"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "A chat session's conversation as it is now: messages made of text, thinking and tool parts, working or idle, tool calls waiting for an answer. seq is the sequence number of the last change included; changes after it arrive on GET /v1/events as type chat events (session, seq and the change), and a gap in seq, or a different epoch (the agent was restarted), means a change was missed, so fetch this again. 404 when the session is not a running chat."
+      }
+    },
+    "/v1/sessions/{id}/chat/interrupt": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Stop the turn a chat session is working on; the conversation stays open."
+      }
+    },
+    "/v1/sessions/{id}/chat/permission": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatPermissionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Allow or deny the tool call a chat session's permission request asks about."
+      }
+    },
+    "/v1/sessions/{id}/chat/send": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatSendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Send a message to a chat session. A message sent while the agent is working is queued."
+      }
+    },
     "/v1/sessions/{id}/close": {
       "post": {
         "parameters": [
@@ -3770,6 +4183,53 @@
           }
         ],
         "summary": "POST /v1/sessions/{id}/merge"
+      }
+    },
+    "/v1/sessions/{id}/mode": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsRow"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Switch a session between its terminal and the chat view (mode chat or terminal). The agent restarts on the same conversation, so a turn in progress is cut short. 400 when the agent has no chat view."
       }
     },
     "/v1/sessions/{id}/model": {

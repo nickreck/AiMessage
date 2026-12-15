@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/client"
+	"github.com/nickreck/aimessage/internal/client"
 )
 
 func TestToolsListAndInstall(t *testing.T) {
@@ -27,7 +27,7 @@ func TestToolsListAndInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer os.RemoveAll(home)
-	t.Setenv("AGENTCTL_HOME", home)
+	t.Setenv("AIMESSAGE_HOME", home)
 	bin := filepath.Join(home, "bin")
 	if err = os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
@@ -38,9 +38,9 @@ func TestToolsListAndInstall(t *testing.T) {
 	}
 	t.Setenv("PATH", bin+":/bin:/usr/bin")
 	isolateAgents(t)
-	t.Setenv("AGENTCTL_EMBEDDER", "hash")
-	t.Setenv("AGENTCTL_CLAUDE_BIN", "")
-	t.Setenv("AGENTCTL_GROK_BIN", "")
+	t.Setenv("AIMESSAGE_EMBEDDER", "hash")
+	t.Setenv("AIMESSAGE_CLAUDE_BIN", "")
+	t.Setenv("AIMESSAGE_GROK_BIN", "")
 	errc := make(chan error, 1)
 	go func() { errc <- Run() }()
 	deadline := time.Now().Add(15 * time.Second)

@@ -263,12 +263,11 @@ struct NewSessionSheet: View {
                           configured: model.settings.str("model"), selection: $sel) { _ in Task { await submit() } }
             }
         case (.run, _):
-            PickList(ids: ["open", "background"], selection: $sel, activate: { _ in Task { await submit() } },
-                     search: { $0 == "open" ? "open it now" : "run in the background" }) { id in
+            PickList(ids: runIDs, selection: $sel, activate: { _ in Task { await submit() } },
+                     search: { Self.runTitle($0).lowercased() }) { id in
                 VStack(alignment: .leading) {
-                    Text(id == "open" ? "Open it now" : "Run in the background")
-                    Text(id == "open" ? "Opens the session's terminal" : "Starts on a prompt you give next")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text(Self.runTitle(id))
+                    Text(Self.runDetail(id)).font(.caption).foregroundStyle(.secondary)
                 }
             }
         case (.prompt, _):
@@ -277,6 +276,22 @@ struct NewSessionSheet: View {
             TextField("optional", text: $text)
                 .textFieldStyle(.roundedBorder).focused($textFocused)
                 .onSubmit { Task { await submit() } }
+        }
+    }
+
+    private var runIDs: [String] { ["open", "background"] }
+
+    private static func runTitle(_ id: String) -> String {
+        switch id {
+        case "background": return "Run in the background"
+        default: return "Open it now"
+        }
+    }
+
+    private static func runDetail(_ id: String) -> String {
+        switch id {
+        case "background": return "Starts on a prompt you give next"
+        default: return "Opens the session"
         }
     }
 

@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/nickreck/agentctl/internal/logfile"
-	"github.com/nickreck/agentctl/internal/paths"
-	"github.com/nickreck/agentctl/internal/version"
+	"github.com/nickreck/aimessage/internal/logfile"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/version"
 )
 
 const (
@@ -16,7 +16,7 @@ const (
 	logKeep     = 2       // old files kept next to the current one
 )
 
-// startLog sends the default slog logger to ~/.agentctl/logs/daemon.log. When
+// startLog sends the default slog logger to ~/.aimessage/logs/daemon.log. When
 // the file cannot be opened the daemon still runs, logging to stderr. The
 // returned func restores the previous logger and closes the file.
 func startLog() func() {
@@ -24,7 +24,7 @@ func startLog() func() {
 	var out io.Writer = os.Stderr
 	var w *logfile.Writer
 	if f, err := logfile.Open(paths.DaemonLog(), logMaxBytes, logKeep); err != nil {
-		fmt.Fprintln(os.Stderr, "agentctl: cannot open log file:", err)
+		fmt.Fprintln(os.Stderr, "aimessage: cannot open log file:", err)
 	} else {
 		w, out = f, f
 	}

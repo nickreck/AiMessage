@@ -1,10 +1,10 @@
 package daemon
 
 import (
-	"github.com/nickreck/agentctl/internal/agents"
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/sessions"
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 // Wire types shared by handlers and the generated OpenAPI document, so the
@@ -150,4 +150,26 @@ type RepoAddRequest struct {
 type RepoAddReply struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
+}
+
+// ModeRequest is POST /v1/sessions/{id}/mode: how the session is shown, "chat" or "terminal".
+type ModeRequest struct {
+	Mode string `json:"mode"`
+}
+
+// ChatSendRequest is POST /v1/sessions/{id}/chat/send.
+type ChatSendRequest struct {
+	Text string `json:"text"`
+}
+
+// ChatPermissionRequest is POST /v1/sessions/{id}/chat/permission: allow or deny
+// the tool call a permission request in the conversation is asking about, or
+// answer the questions an agent put to the user.
+type ChatPermissionRequest struct {
+	ID     string `json:"id"`
+	Allow  bool   `json:"allow"`
+	Reason string `json:"reason,omitempty"`
+	// Answers replies to a question the agent asked (the request's questions), keyed by the
+	// question's text; allow is ignored when it is set.
+	Answers map[string]string `json:"answers,omitempty"`
 }

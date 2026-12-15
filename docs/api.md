@@ -1,13 +1,13 @@
 # Daemon API
 
-The Mac app and the command line are both clients of one local HTTP API served by the daemon (`agentctl daemon`, started on demand).
+The Mac app and the command line are both clients of one local HTTP API served by the daemon (`aimessage daemon`, started on demand).
 
 ## Transport and auth
 
-The API listens on a Unix socket, `~/.agentctl/daemon/daemon.sock` (`$AGENTCTL_HOME/daemon/daemon.sock`). The folder is mode 0700 and the socket 0600, so only your user can connect. There are no tokens or passwords; file permissions are the whole access model, and nothing listens on a network port. Requests are ordinary HTTP/1.1 with JSON bodies (limited to 2 MB). Errors are `{"error": "message"}` with a 4xx or 5xx status.
+The API listens on a Unix socket, `~/.aimessage/daemon/daemon.sock` (`$AIMESSAGE_HOME/daemon/daemon.sock`). The folder is mode 0700 and the socket 0600, so only your user can connect. There are no tokens or passwords; file permissions are the whole access model, and nothing listens on a network port. Requests are ordinary HTTP/1.1 with JSON bodies (limited to 2 MB). Errors are `{"error": "message"}` with a 4xx or 5xx status.
 
 ```bash
-curl --unix-socket ~/.agentctl/daemon/daemon.sock http://agentctl/v1/health
+curl --unix-socket ~/.aimessage/daemon/daemon.sock http://aimessage/v1/health
 # {"ok":true,"version":"1.1.2","api_version":1,"quit_pending":false}
 ```
 
@@ -32,7 +32,7 @@ A slow client can miss events; re-list sessions if unsure. Clients tell the daem
 
 ## Attach frames
 
-`GET /v1/sessions/{id}/attach` and `GET /v1/terminals/{id}/attach` upgrade the connection (`Upgrade: agentctl-terminal`; the reply is `101 Switching Protocols`) to a stream of frames. A frame is one type byte, a big-endian 32-bit length and that many payload bytes; a payload is at most 1 MiB.
+`GET /v1/sessions/{id}/attach` and `GET /v1/terminals/{id}/attach` upgrade the connection (`Upgrade: aimessage-terminal`; the reply is `101 Switching Protocols`) to a stream of frames. A frame is one type byte, a big-endian 32-bit length and that many payload bytes; a payload is at most 1 MiB.
 
 | Direction | Type | Payload |
 | --- | --- | --- |
@@ -49,7 +49,8 @@ Input on a session attach counts as typing for [analytics](analytics.md). `POST 
 | Group | Routes |
 | --- | --- |
 | Daemon | `GET /v1/health`, `GET /v1/events`, `POST /v1/quit`, `POST /v1/viewing`, `GET /v1/openapi.json` |
-| Sessions | `GET /v1/sessions`, `POST /v1/sessions`, `POST /v1/sessions/preflight`, `GET /v1/sessions/{id}`, `DELETE /v1/sessions/{id}`, and `POST /v1/sessions/{id}/` `state`, `rename`, `pin`, `kill`, `close`, `remove`, `retry`, `model`, `resize`, `ship/text`, `ship`, `merge`, `pr`; `GET` `attach`, `git`, `diff` |
+| Sessions | `GET /v1/sessions`, `POST /v1/sessions`, `POST /v1/sessions/preflight`, `GET /v1/sessions/{id}`, `DELETE /v1/sessions/{id}`, and `POST /v1/sessions/{id}/` `state`, `rename`, `pin`, `kill`, `close`, `remove`, `retry`, `model`, `resize`, `ship/text`, `ship`, `merge`, `pr`, `mode`; `GET` `attach`, `git`, `diff` |
+| Chat | `GET /v1/sessions/{id}/chat` (the conversation, with `seq` and `epoch`), `POST /v1/sessions/{id}/chat/` `send`, `interrupt`, `permission` (allow, deny, or answer an agent's questions). Changes arrive on `GET /v1/events` as `chat` events: see [Chat view](sessions.md#chat-view) |
 | History | `GET /v1/history`, `POST /v1/history/{id}/reopen`, `POST /v1/history/{id}/forget`, `DELETE /v1/history/{id}` |
 | Repos and worktrees | `GET`/`POST /v1/repos`, `DELETE /v1/repos/{name}`, `GET /v1/repos/{name}/branches`, `POST /v1/repos/active`, `GET /v1/worktrees`, `POST /v1/worktrees/prune`, `POST /v1/worktrees/remove` |
 | Models and tools | `GET /v1/models`, `POST /v1/models/refresh`, `POST /v1/models/default`, `GET /v1/tools`, `POST /v1/tools/check`, `POST /v1/tools/{tool}/` `set`, `remove`, `check`, `install` |
@@ -66,10 +67,10 @@ Creating a session answers `409` with `budget_warning` when a limit is at 80 per
 
 ## OpenAPI
 
-The document is generated from the daemon's route table, with request and response schemas derived by reflection from the Go types for the main routes (sessions, settings, models, repos, tools, issues, analytics, memory search); other routes list method, path and a summary only. It is served at `GET /v1/openapi.json`, printed by `agentctl api-schema`, and checked in at [`api/openapi.json`](../api/openapi.json). CI fails if the file differs from the generated output, so regenerate it after changing routes or API types:
+The document is generated from the daemon's route table, with request and response schemas derived by reflection from the Go types for the main routes (sessions, settings, models, repos, tools, issues, analytics, memory search); other routes list method, path and a summary only. It is served at `GET /v1/openapi.json`, printed by `aimessage api-schema`, and checked in at [`api/openapi.json`](../api/openapi.json). CI fails if the file differs from the generated output, so regenerate it after changing routes or API types:
 
 ```bash
-go run ./cmd/agentctl api-schema > api/openapi.json
+go run ./cmd/aimessage api-schema > api/openapi.json
 ```
 
 See [Development](development.md).

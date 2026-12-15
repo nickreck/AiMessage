@@ -46,6 +46,23 @@ final class AppModel: ObservableObject {
 
     private init() {}
 
+    // MARK: Chat sessions
+
+    /// One thread per chat session, kept for the life of the app so changes keep arriving while it is off screen.
+    private var chats: [String: ChatController] = [:]
+
+    func chat(for id: String) -> ChatController {
+        if let c = chats[id] { return c }
+        let c = ChatController(sessionID: id, client: client)
+        chats[id] = c
+        return c
+    }
+
+    /// After the stream reconnects, anything may have been missed.
+    private func resyncChats() {
+        for c in chats.values { Task { await c.load() } }
+    }
+
     // MARK: Derived state
 
     var visible: [Session] {
@@ -117,7 +134,7 @@ final class AppModel: ObservableObject {
         if !obj.str("version").isEmpty { version = obj.str("version") }
         if obj.bool("quit_pending") {
             _ = try? await client.post("/v1/quit", ["when": "cancel"])
-            toast = "Cancelled the scheduled quit; agentctl keeps running"
+            toast = "Cancelled the scheduled quit; AiMessage keeps running"
         }
     }
 
@@ -140,9 +157,9 @@ final class AppModel: ObservableObject {
     }
 
     private func daemonBinary() -> String {
-        let beside = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/agentctl-cli").path
+        let beside = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/aimessage-cli").path
         if FileManager.default.isExecutableFile(atPath: beside) { return beside }
-        for candidate in ["/opt/homebrew/bin/agentctl", "/usr/local/bin/agentctl"]
+        for candidate in ["/opt/homebrew/bin/aimessage", "/usr/local/bin/aimessage"]
         where FileManager.default.isExecutableFile(atPath: candidate) {
             return candidate
         }
@@ -202,6 +219,10 @@ final class AppModel: ObservableObject {
                 case "hello":
                     status = "Ready"
                     scheduleReload()
+                    resyncChats()
+                case "chat":
+                    let change = ev.obj("data")
+                    chats[change.str("session")]?.receive(change)
                 case "session", "git":
                     scheduleReload()
                 case "quit":
@@ -321,7 +342,7 @@ final class AppModel: ObservableObject {
         }
         content.userInfo = ["session": id]
         content.sound = .default
-        let request = UNNotificationRequest(identifier: "agentctl-\(id)", content: content, trigger: nil)
+        let request = UNNotificationRequest(identifier: "aimessage-\(id)", content: content, trigger: nil)
         let center = UNUserNotificationCenter.current()
         Task {
             // While the app is connected the daemon stays quiet, so a notification the system
@@ -329,7 +350,7 @@ final class AppModel: ObservableObject {
             let settings = await center.notificationSettings()
             switch settings.authorizationStatus {
             case .denied:
-                toast = "Notifications are off for Agentctl. Turn them on in System Settings > Notifications."
+                toast = "Notifications are off for AiMessage. Turn them on in System Settings > Notifications."
                 return
             case .notDetermined:
                 _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
@@ -345,6 +366,21 @@ final class AppModel: ObservableObject {
     }
 
     // MARK: Navigation
+
+    /// Switches a session between its terminal and the chat view. The agent restarts on the same
+    /// conversation, so what it knows carries over.
+    func toggleView(_ id: String) {
+        guard let s = session(id), s.canSwitchView else { return }
+        let want = s.isChat ? "terminal" : "chat"
+        Task {
+            do {
+                _ = try await postJSON("/v1/sessions/\(id)/mode", ["mode": want])
+                await reloadSessions()
+            } catch {
+                showError(error)
+            }
+        }
+    }
 
     func openSession(_ id: String) {
         selectedID = id
@@ -565,6 +601,8 @@ final class AppModel: ObservableObject {
                 "base": base,
                 "new_branch": true,
                 "no_repo": repo.isEmpty,
+                // Compare shows both agents side by side as terminals; otherwise the daemon's default view applies.
+                "mode": compare ? "terminal" : "",
                 "confirm_budget": confirmBudget,
             ] as JSON
         }

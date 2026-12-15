@@ -7,14 +7,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/analytics"
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/issues"
-	"github.com/nickreck/agentctl/internal/memory"
-	"github.com/nickreck/agentctl/internal/recap"
-	"github.com/nickreck/agentctl/internal/sessions"
-	"github.com/nickreck/agentctl/internal/ship"
-	"github.com/nickreck/agentctl/internal/usage"
+	"github.com/nickreck/aimessage/internal/analytics"
+	"github.com/nickreck/aimessage/internal/chat"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/issues"
+	"github.com/nickreck/aimessage/internal/memory"
+	"github.com/nickreck/aimessage/internal/recap"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/ship"
+	"github.com/nickreck/aimessage/internal/usage"
 )
 
 // shape describes one operation beyond its method and path. req and res are
@@ -43,32 +44,37 @@ func shapes() map[string]shape {
 			req: sessions.CreateRequest{}, res: sessions.Row{}},
 		"POST /v1/sessions/preflight": {summary: "Check a create request: branch and worktree conflicts, alternatives, budget warning.",
 			req: sessions.CreateRequest{}, res: sessions.Preflight{}},
-		"POST /v1/quit":                 {summary: "Stop the daemon. when is now (default), idle (wait until no session is working or waiting for approval; pending is true while waiting) or cancel (drop a scheduled idle quit).", req: QuitRequest{}, res: QuitReply{}},
-		"GET /v1/health":                {summary: "Liveness, version, API version, and whether an idle quit is scheduled.", res: HealthReply{}},
-		"GET /v1/sessions":              {summary: "List open sessions.", res: SessionList{}},
-		"GET /v1/sessions/{id}":         {summary: "One session.", res: sessions.Row{}},
-		"GET /v1/cost":                  {summary: "One session's tokens by kind and list-price cost; query session picks it, default is the session that last had usage. Cost is unavailable, never $0.00, when nothing is priced; unpriced_models lists what was left out.", res: usage.SessionCost{}},
-		"POST /v1/usage/ingest":         {summary: "The tokens hook reports a finished turn: a Cursor turn is stored as one row per generation id; a Claude session total only refreshes the transcript read.", req: UsageIngestRequest{}, res: UsageIngestReply{}},
-		"POST /v1/sessions/{id}/resize": {summary: "Tell a running session's terminal its new size (attach streams can send an R frame instead).", req: ResizeRequest{}},
-		"GET /v1/settings":              {summary: "Every setting.", res: config.Config{}},
-		"POST /v1/settings":             {summary: "Set one setting by key; returns the new settings.", req: SettingRequest{}, res: config.Config{}},
-		"GET /v1/models":                {summary: "Models from every installed tool.", res: ModelList{}},
-		"POST /v1/models/default":       {summary: "Set the default model (and tool).", req: DefaultModelRequest{}, res: config.Config{}},
-		"GET /v1/repos":                 {summary: "Known repos and the active one.", res: RepoList{}},
-		"POST /v1/repos":                {summary: "Add a repo by path, or clone one by url.", req: RepoAddRequest{}, res: RepoAddReply{}},
-		"POST /v1/repos/active":         {summary: "Set the active repo (must exist); empty name clears it.", req: ActiveRepoRequest{}},
-		"POST /v1/todos/{id}":           {summary: "Change fields of a todo. priority is 0 (none) to 3 (high); session_id links a session.", req: TodoChange{}},
-		"GET /v1/todos/tags":            {summary: "Every to-do tag in use with its count, most used first. Pick from these or send new names in a to-do's tags.", res: TagList{}},
-		"POST /v1/todos/sync":           {summary: "Pull GitHub issues of every known repo into to-dos now (the daemon also does this every few minutes): open issues become to-dos, closing an issue finishes its to-do, reopening reopens it. Repos whose issues could not be read are listed in errors.", res: IssueSyncResult{}},
-		"POST /v1/todos/{id}/run":       {summary: "Start a session on the todo's prompt (or its title and notes) and link it. 409 with budget_warning when over budget; resend with confirm_budget true.", req: TodoRunRequest{}, res: sessions.Row{}},
-		"POST /v1/sessions/{id}/pin":    {summary: "Pin or unpin a session. Pinned sessions list first.", req: PinRequest{}},
-		"GET /v1/tools":                 {summary: "Claude and Grok: where each was found, version, sign-in state, whether it is enabled, and how to install or sign in.", res: ToolList{}},
-		"POST /v1/tools/{tool}/install": {summary: "Run the tool's installer in a helper terminal (attach with GET /v1/terminals/{id}/attach). 400 when there is no automatic installer.", res: ToolInstallReply{}},
-		"GET /v1/setup":                 {summary: "What the welcome wizard shows: agents (found, signed in), repos folder, memory wiring, whether Homebrew exists.", res: SetupStatus{}},
-		"POST /v1/setup/jobs":           {summary: "Start an installer or sign-in (kind install or login, tool claude or grok) in the background with no terminal; poll the job.", req: SetupJobRequest{}, res: SetupJob{}},
-		"GET /v1/setup/jobs/{id}":       {summary: "One setup job: running, done or failed, with the tail of its output.", res: SetupJob{}},
-		"POST /v1/setup/finish":         {summary: "Save the wizard's choices (agents, repos folder, default model, spend mode, memory), wire memory and mark setup complete.", req: SetupFinish{}, res: config.Config{}},
-		"POST /v1/tools/{tool}/set":     {summary: "Change a tool's path, args or fallback model.", req: ToolSetRequest{}, res: config.Config{}},
+		"POST /v1/quit":                          {summary: "Stop the daemon. when is now (default), idle (wait until no session is working or waiting for approval; pending is true while waiting) or cancel (drop a scheduled idle quit).", req: QuitRequest{}, res: QuitReply{}},
+		"GET /v1/health":                         {summary: "Liveness, version, API version, and whether an idle quit is scheduled.", res: HealthReply{}},
+		"GET /v1/sessions":                       {summary: "List open sessions.", res: SessionList{}},
+		"GET /v1/sessions/{id}":                  {summary: "One session.", res: sessions.Row{}},
+		"GET /v1/cost":                           {summary: "One session's tokens by kind and list-price cost; query session picks it, default is the session that last had usage. Cost is unavailable, never $0.00, when nothing is priced; unpriced_models lists what was left out.", res: usage.SessionCost{}},
+		"POST /v1/usage/ingest":                  {summary: "The tokens hook reports a finished turn: a Cursor turn is stored as one row per generation id; a Claude session total only refreshes the transcript read.", req: UsageIngestRequest{}, res: UsageIngestReply{}},
+		"POST /v1/sessions/{id}/resize":          {summary: "Tell a running session's terminal its new size (attach streams can send an R frame instead).", req: ResizeRequest{}},
+		"GET /v1/settings":                       {summary: "Every setting.", res: config.Config{}},
+		"POST /v1/settings":                      {summary: "Set one setting by key; returns the new settings.", req: SettingRequest{}, res: config.Config{}},
+		"GET /v1/models":                         {summary: "Models from every installed tool.", res: ModelList{}},
+		"POST /v1/models/default":                {summary: "Set the default model (and tool).", req: DefaultModelRequest{}, res: config.Config{}},
+		"GET /v1/repos":                          {summary: "Known repos and the active one.", res: RepoList{}},
+		"POST /v1/repos":                         {summary: "Add a repo by path, or clone one by url.", req: RepoAddRequest{}, res: RepoAddReply{}},
+		"POST /v1/repos/active":                  {summary: "Set the active repo (must exist); empty name clears it.", req: ActiveRepoRequest{}},
+		"POST /v1/todos/{id}":                    {summary: "Change fields of a todo. priority is 0 (none) to 3 (high); session_id links a session.", req: TodoChange{}},
+		"GET /v1/todos/tags":                     {summary: "Every to-do tag in use with its count, most used first. Pick from these or send new names in a to-do's tags.", res: TagList{}},
+		"POST /v1/todos/sync":                    {summary: "Pull GitHub issues of every known repo into to-dos now (the daemon also does this every few minutes): open issues become to-dos, closing an issue finishes its to-do, reopening reopens it. Repos whose issues could not be read are listed in errors.", res: IssueSyncResult{}},
+		"POST /v1/todos/{id}/run":                {summary: "Start a session on the todo's prompt (or its title and notes) and link it. 409 with budget_warning when over budget; resend with confirm_budget true.", req: TodoRunRequest{}, res: sessions.Row{}},
+		"POST /v1/sessions/{id}/pin":             {summary: "Pin or unpin a session. Pinned sessions list first.", req: PinRequest{}},
+		"POST /v1/sessions/{id}/mode":            {summary: "Switch a session between its terminal and the chat view (mode chat or terminal). The agent restarts on the same conversation, so a turn in progress is cut short. 400 when the agent has no chat view.", req: ModeRequest{}, res: sessions.Row{}},
+		"GET /v1/sessions/{id}/chat":             {summary: "A chat session's conversation as it is now: messages made of text, thinking and tool parts, working or idle, tool calls waiting for an answer. seq is the sequence number of the last change included; changes after it arrive on GET /v1/events as type chat events (session, seq and the change), and a gap in seq, or a different epoch (the agent was restarted), means a change was missed, so fetch this again. 404 when the session is not a running chat.", res: chat.Snapshot{}},
+		"POST /v1/sessions/{id}/chat/send":       {summary: "Send a message to a chat session. A message sent while the agent is working is queued.", req: ChatSendRequest{}},
+		"POST /v1/sessions/{id}/chat/interrupt":  {summary: "Stop the turn a chat session is working on; the conversation stays open."},
+		"POST /v1/sessions/{id}/chat/permission": {summary: "Allow or deny the tool call a chat session's permission request asks about.", req: ChatPermissionRequest{}},
+		"GET /v1/tools":                          {summary: "Claude and Grok: where each was found, version, sign-in state, whether it is enabled, and how to install or sign in.", res: ToolList{}},
+		"POST /v1/tools/{tool}/install":          {summary: "Run the tool's installer in a helper terminal (attach with GET /v1/terminals/{id}/attach). 400 when there is no automatic installer.", res: ToolInstallReply{}},
+		"GET /v1/setup":                          {summary: "What the welcome wizard shows: agents (found, signed in), repos folder, memory wiring, whether Homebrew exists.", res: SetupStatus{}},
+		"POST /v1/setup/jobs":                    {summary: "Start an installer or sign-in (kind install or login, tool claude or grok) in the background with no terminal; poll the job.", req: SetupJobRequest{}, res: SetupJob{}},
+		"GET /v1/setup/jobs/{id}":                {summary: "One setup job: running, done or failed, with the tail of its output.", res: SetupJob{}},
+		"POST /v1/setup/finish":                  {summary: "Save the wizard's choices (agents, repos folder, default model, spend mode, memory), wire memory and mark setup complete.", req: SetupFinish{}, res: config.Config{}},
+		"POST /v1/tools/{tool}/set":              {summary: "Change a tool's path, args or fallback model.", req: ToolSetRequest{}, res: config.Config{}},
 		"GET /v1/sessions/{id}/activity": {summary: "The commits and pull requests recorded for the session, each PR with its CI checks and comments, a one-line roll-up, and the last summary. With refresh=1 it first re-reads git and GitHub (gh); a failure to reach them is reported in error and recorded data is still returned.",
 			query: []string{"refresh"}, res: ActivityReply{}},
 		"POST /v1/sessions/{id}/summary": {summary: "Sum the session up as cheaply as possible: refresh the record, then reuse the last summary when nothing changed (source cache), else ask the cheapest Claude model about a short digest (source model), else fall back to the free roll-up (source local).",
@@ -78,13 +84,13 @@ func shapes() map[string]shape {
 			reqDoc: "base is the pull request's base branch. When empty it is the session's base branch, then the repository's default branch (origin/HEAD or GitHub's default). title falls back to message, then the branch name."},
 		"POST /v1/issues": {summary: "File a GitHub issue through gh.",
 			req: issues.Request{}, res: issues.Result{},
-			reqDoc: "kind is bug (default) or feature and becomes the gh label. A non-empty body is required unless template is bug or feature. images are local file paths or data: URIs; image_data carries raw base64 with a name. Images are validated (PNG, JPEG, GIF or WebP, at most 10 MB, at most 5), copied under ~/.agentctl/issues/, and uploaded as assets of the repository's feedback-attachments prerelease; the issue body shows the uploaded images. If the upload fails the issue is still filed, lists the local paths, and the result's warning says why."},
+			reqDoc: "kind is bug (default) or feature and becomes the gh label. A non-empty body is required unless template is bug or feature. images are local file paths or data: URIs; image_data carries raw base64 with a name. Images are validated (PNG, JPEG, GIF or WebP, at most 10 MB, at most 5), copied under ~/.aimessage/issues/, and uploaded as assets of the repository's feedback-attachments prerelease; the issue body shows the uploaded images. If the upload fails the issue is still filed, lists the local paths, and the result's warning says why."},
 		"GET /v1/analytics": {summary: "Time and spend report. csv=1 returns the Hours table as text/csv instead. no_history=1 leaves out time imported from Claude Code transcripts, grok logs and git; idle is the idle threshold in minutes; refresh=1 imports history first.",
 			query: []string{"period", "page", "from", "to", "repo", "csv", "no_history", "idle", "refresh"}, res: analytics.Report{}},
 		"GET /v1/analytics/schema": {summary: "The datasets the explorer can slice (activity, sessions, commits, prs, todos, meetings), each with its dimensions and measures.", res: analytics.Schema{}},
 		"GET /v1/analytics/explore": {summary: "Slice any dataset by any dimensions. dataset picks the rows; by is a comma list of dimensions to group by; measures is a comma list of numbers to sum; where (repeatable) is dim=a,b or dim!=a to filter; sort is a measure or dimension, - for descending; limit caps the groups; facets lists dimensions whose values to return for filter pickers. The window is period/page or from/to as in GET /v1/analytics. no_history=1 leaves out imported history; refresh=1 imports it first.",
 			query: []string{"dataset", "by", "measures", "where", "sort", "limit", "facets", "period", "page", "from", "to", "no_history", "refresh"}, res: analytics.Result{}},
-		"POST /v1/analytics/import": {summary: "Import history that predates agentctl (Claude Code transcripts, grok prompt logs, git commits of known repos). Idempotent and incremental; also runs in the background.",
+		"POST /v1/analytics/import": {summary: "Import history that predates aimessage (Claude Code transcripts, grok prompt logs, git commits of known repos). Idempotent and incremental; also runs in the background.",
 			res: analytics.ImportResult{}},
 		"POST /v1/memory/search": {summary: "Search memory.", req: MemorySearchRequest{}, res: hits},
 	}
@@ -238,9 +244,9 @@ func OpenAPI() []byte {
 	spec := map[string]any{
 		"openapi": "3.1.0",
 		"info": map[string]string{
-			"title":       "agentctl",
+			"title":       "aimessage",
 			"version":     "1",
-			"description": "Local daemon API over ~/.agentctl/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/parity.md.",
+			"description": "Local daemon API over ~/.aimessage/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/parity.md.",
 		},
 		"paths":      pm,
 		"components": map[string]any{"schemas": gen.defs},

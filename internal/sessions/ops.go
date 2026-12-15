@@ -5,14 +5,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/agents"
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/engine"
-	"github.com/nickreck/agentctl/internal/github"
-	"github.com/nickreck/agentctl/internal/headless"
-	"github.com/nickreck/agentctl/internal/id"
-	"github.com/nickreck/agentctl/internal/paths"
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/github"
+	"github.com/nickreck/aimessage/internal/headless"
+	"github.com/nickreck/aimessage/internal/id"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 // SummaryNeeded is returned when switching tools should show a handoff summary first.
@@ -66,6 +65,9 @@ func (m *Manager) ChangeModel(id, model, tool string, confirm bool, summary stri
 	}
 	row.Model = model
 	row.Tool = tool
+	if tool != agents.Claude {
+		row.Mode = "" // only Claude has a chat view
+	}
 	row.ProviderSession = ""
 	row.Prompt = ""
 	if strings.TrimSpace(summary) != "" {
@@ -121,7 +123,7 @@ func (m *Manager) Reopen(id string) (Row, error) {
 
 func (m *Manager) relaunch(rec store.Session, rules string, resume bool) (Row, error) {
 	m.mu.Lock()
-	var old *engine.Proc
+	var old runner
 	if lv := m.live[rec.ID]; lv != nil && lv.proc != nil {
 		old = lv.proc
 		_ = old.Kill()
@@ -161,8 +163,9 @@ func (m *Manager) relaunch(rec store.Session, rules string, resume bool) (Row, e
 		return Row{}, err
 	}
 	m.mu.Lock()
-	m.live[rec.ID] = &live{rec: rec, proc: proc}
+	m.live[rec.ID] = m.liveFor(rec, proc)
 	m.mu.Unlock()
+	m.noteAgentSession(rec.ID)
 	go m.watchExit(rec.ID, proc)
 	m.publish(rec, false)
 	return Row{Session: rec, Actions: actionsFor(rec)}, nil

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Starts a throwaway agentctl (own HOME, own AGENTCTL_HOME, three demo git repos, a stand-in
+# Starts a throwaway aimessage (own HOME, own AIMESSAGE_HOME, three demo git repos, a stand-in
 # claude) and seeds it with demo sessions, for README screenshots and recordings.
-# Nothing here touches your real ~/.agentctl, ~/.claude or ~/.grok.
+# Nothing here touches your real ~/.aimessage, ~/.claude or ~/.grok.
 #
-#   scripts/demo-env.sh up [path/to/Agentctl.app]   prints the env to eval, leaves the daemon running
+#   scripts/demo-env.sh up [path/to/AiMessage.app]   prints the env to eval, leaves the daemon running
 #   scripts/demo-env.sh down                        stops the daemon and deletes the demo dir
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -12,15 +12,15 @@ dir=${DEMO_DIR:-/tmp/ac-demo}
 case ${1:-up} in
 down)
   if [ -S "$dir/h/daemon/daemon.sock" ]; then
-    curl -sS --unix-socket "$dir/h/daemon/daemon.sock" -X POST -d '{}' http://agentctl/v1/quit >/dev/null 2>&1 || true
+    curl -sS --unix-socket "$dir/h/daemon/daemon.sock" -X POST -d '{}' http://aimessage/v1/quit >/dev/null 2>&1 || true
     sleep 1
   fi
   pkill -f "$dir/" 2>/dev/null || true
   rm -rf "$dir"; exit 0;;
 esac
 
-app=${2:-/Applications/Agentctl.app}
-cli="$app/Contents/MacOS/agentctl-cli"
+app=${2:-/Applications/AiMessage.app}
+cli="$app/Contents/MacOS/aimessage-cli"
 home="$dir/h"; sock="$home/daemon/daemon.sock"
 [ -x "$cli" ] || { echo "no such app: $app" >&2; exit 2; }
 rm -rf "$dir"; mkdir -p "$home" "$dir/bin" "$dir/home/code"
@@ -49,8 +49,8 @@ sleep 3600
 STUB
 chmod +x "$dir/bin/claude"
 
-export HOME="$dir/home" AGENTCTL_NO_WIRE=1 AGENTCTL_HOME="$home" AGENTCTL_EMBEDDER=hash
-export AGENTCTL_CLAUDE_BIN="$dir/bin/claude" PATH="$dir/bin:$PATH"
+export HOME="$dir/home" AIMESSAGE_NO_WIRE=1 AIMESSAGE_HOME="$home" AIMESSAGE_EMBEDDER=hash
+export AIMESSAGE_CLAUDE_BIN="$dir/bin/claude" PATH="$dir/bin:$PATH"
 git config --global user.name Demo; git config --global user.email demo@example.com
 git config --global init.defaultBranch main
 
@@ -59,9 +59,9 @@ for r in storefront billing-api docs-site; do
 done
 
 (cd "$dir" && exec "$cli" daemon >"$dir/daemon.out" 2>&1) &
-for _ in $(seq 1 100); do curl -fsS --unix-socket "$sock" http://agentctl/v1/health >/dev/null 2>&1 && break; sleep 0.1; done
+for _ in $(seq 1 100); do curl -fsS --unix-socket "$sock" http://aimessage/v1/health >/dev/null 2>&1 && break; sleep 0.1; done
 
-api() { curl -sS --unix-socket "$sock" -X "$1" -H 'Content-Type: application/json' ${3:+-d "$3"} "http://agentctl$2"; }
+api() { curl -sS --unix-socket "$sock" -X "$1" -H 'Content-Type: application/json' ${3:+-d "$3"} "http://aimessage$2"; }
 "$cli" repo add "$dir/home/code/storefront" storefront >/dev/null
 "$cli" repo add "$dir/home/code/billing-api" billing-api >/dev/null
 "$cli" repo add "$dir/home/code/docs-site" docs-site >/dev/null
@@ -72,5 +72,5 @@ new billing-api "Webhook retries" "add retry to the webhook sender"
 new docs-site "Dark mode" "add dark mode to the docs site"
 sleep 3
 cat <<ENV
-export HOME="$dir/home" AGENTCTL_NO_WIRE=1 AGENTCTL_HOME="$home" AGENTCTL_EMBEDDER=hash AGENTCTL_CLAUDE_BIN="$dir/bin/claude" PATH="$dir/bin:\$PATH"
+export HOME="$dir/home" AIMESSAGE_NO_WIRE=1 AIMESSAGE_HOME="$home" AIMESSAGE_EMBEDDER=hash AIMESSAGE_CLAUDE_BIN="$dir/bin/claude" PATH="$dir/bin:\$PATH"
 ENV

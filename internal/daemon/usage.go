@@ -7,11 +7,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/agents"
-	"github.com/nickreck/agentctl/internal/capture/spend"
-	"github.com/nickreck/agentctl/internal/paths"
-	"github.com/nickreck/agentctl/internal/pricing"
-	"github.com/nickreck/agentctl/internal/usage"
+	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/capture/spend"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/pricing"
+	"github.com/nickreck/aimessage/internal/usage"
 )
 
 const (
@@ -160,7 +160,7 @@ func backfillSince(now time.Time) time.Time {
 
 // backfillUsage reads every Claude transcript on disk back to the start of the
 // period and stores the messages the daemon has no row for. Rows the live
-// reader already wrote (it knows the agentctl session) are left to it.
+// reader already wrote (it knows the aimessage session) are left to it.
 func (s *Server) backfillUsage(b *spend.Backfill, projectsDir string) {
 	since := backfillSince(time.Now())
 	rows, err := b.Scan(projectsDir, since)
@@ -187,7 +187,7 @@ func (s *Server) backfillUsage(b *spend.Backfill, projectsDir string) {
 }
 
 // usageBackfillLoop backreads at start and then with the history import, so
-// usage from sessions started outside agentctl is counted too.
+// usage from sessions started outside aimessage is counted too.
 func (s *Server) usageBackfillLoop() {
 	home, err := os.UserHomeDir()
 	if err != nil {

@@ -5,12 +5,12 @@ Shipping turns a session's work into a commit, a pushed branch and a pull reques
 ## From the command line
 
 ```bash
-agentctl ship SESSION [-m TITLE] [--base BRANCH] [--yes] [--merge [merge|squash|rebase]]
+aimessage ship SESSION [-m TITLE] [--base BRANCH] [--yes] [--merge [merge|squash|rebase]]
 ```
 
 | Form | What happens |
 | --- | --- |
-| `ship SESSION` | The session's agent drafts a title and description from the diff (see `pr_summary`), you see them and confirm, then agentctl commits, pushes and opens the pull request |
+| `ship SESSION` | The session's agent drafts a title and description from the diff (see `pr_summary`), you see them and confirm, then AiMessage commits, pushes and opens the pull request |
 | `ship SESSION --yes` | Same, but uses the draft without asking (`-y` also works). This is the form for scripts |
 | `ship SESSION -m "Title"` | No draft and no question: commit and PR use your title, with an empty body |
 | `--base BRANCH` | Open the pull request against this branch instead of the default described below |
@@ -26,7 +26,7 @@ The steps, in order:
 
 The confirmation needs a terminal. Without one, `ship SESSION` without `-m` or `--yes` stops with an error that says to pass `-m TITLE` or `--yes`; it never silently does nothing. If the AI draft fails, or `pr_summary` is off, the title is the first commit subject on the branch (all subjects become a bulleted body); with no commits yet it is the first line of the diff and the body is the diff itself.
 
-Look at the changes first with `agentctl diff SESSION`.
+Look at the changes first with `aimessage diff SESSION`.
 
 ## In the Mac app
 
@@ -37,20 +37,20 @@ Editor and lazygit helper terminals in the session's worktree are in the session
 ## Issue reports
 
 ```bash
-agentctl issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
+aimessage issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
 ```
 
-Files a GitHub issue with `gh issue create` in the repo named by the `issue_repo` setting (default `nickreck/agentctl`).
+Files a GitHub issue with `gh issue create` in the repo named by the `issue_repo` setting (default `nickreck/AiMessage`).
 
 - The label is `bug` or `enhancement`. The title is not prefixed. `issue` and `bug` default to a bug; `feedback` defaults to a feature; `--feature` or `--idea` selects a feature.
 - A body is required: `-m`, typed at the prompt (finish with an empty line), or `--template` for a skeleton.
 - At a terminal you are asked to confirm before it is filed.
-- The body ends with an environment block: agentctl version, OS, `git` and `gh` locations, and each agent's path and sign-in state, with your home folder replaced by `~`.
+- The body ends with an environment block: AiMessage version, OS, `git` and `gh` locations, and each agent's path and sign-in state, with your home folder replaced by `~`.
 
 ### Images
 
 `--image FILE` can be repeated, up to 5 images of at most 10 MB each, PNG, JPEG, GIF or WebP (checked by content, not file name; SVG is refused). The Mac app's issue sheet can paste or choose images too.
 
-Images are only uploaded when you pass them. Each one is copied under `~/.agentctl/issues/`, then uploaded under a random name as an asset of a prerelease named `feedback-attachments` in the issue repo (created on first use), and embedded in the issue as a screenshot. Do not delete that release. If the upload fails, the issue is still filed, it lists the saved local paths instead, and a warning is printed.
+Images are only uploaded when you pass them. Each one is copied under `~/.aimessage/issues/`, then uploaded under a random name as an asset of a prerelease named `feedback-attachments` in the issue repo (created on first use), and embedded in the issue as a screenshot. Do not delete that release. If the upload fails, the issue is still filed, it lists the saved local paths instead, and a warning is printed.
 
 See also [Command line](command-line.md).

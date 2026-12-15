@@ -1,38 +1,38 @@
 ---
 name: release-master
 description: >-
-  Release agentctl: push to origin master; CI bumps the version, builds the Mac
+  Release AiMessage: push to origin master; CI bumps the version, builds the Mac
   app, publishes the GitHub release and updates the Homebrew cask. Use when the
   user asks to version bump, release, ship, commit and push to master, or bump
   brew.
 ---
 
-# Release agentctl
+# Release AiMessage
 
 Run only when the user explicitly asks to version bump, release, commit, and/or push. Do not release on your own after unrelated edits.
 
 ## What ships
 
-agentctl is distributed as one Homebrew **cask** (the repository is the tap `nickreck/agentctl`). There is no formula; a formula and a cask with the same name collide.
+AiMessage is distributed as one Homebrew **cask** (the repository is the tap `nickreck/AiMessage`). There is no formula; a formula and a cask with the same name collide.
 
-The cask installs `Agentctl.app`. The bundle holds:
+The cask installs `AiMessage.app`. The bundle holds:
 
 | Path in the bundle | What it is |
 |--------------------|------------|
-| `Contents/MacOS/Agentctl` | the SwiftUI app |
-| `Contents/MacOS/agentctl-cli` | the Go binary (CLI, daemon, `agentctl mcp`). The name differs from `Agentctl` because the volume is case-insensitive |
-| `Contents/Frameworks/libonnxruntime.dylib` | the ONNX runtime for the memory embedder, added and signed by `scripts/build-mac-app.sh`. Absent (fetch failed or `AGENTCTL_NO_ONNX=1`) means memory falls back to hash embeddings |
+| `Contents/MacOS/AiMessage` | the SwiftUI app |
+| `Contents/MacOS/aimessage-cli` | the Go binary (CLI, daemon, `aimessage mcp`). The name differs from `AiMessage` because the volume is case-insensitive |
+| `Contents/Frameworks/libonnxruntime.dylib` | the ONNX runtime for the memory embedder, added and signed by `scripts/build-mac-app.sh`. Absent (fetch failed or `AIMESSAGE_NO_ONNX=1`) means memory falls back to hash embeddings |
 
-The cask links `Contents/MacOS/agentctl-cli` onto PATH with `binary "...", target: "agentctl"`, so `agentctl` in a terminal is the bundled CLI. Users upgrade with `brew upgrade --cask nickreck/agentctl/agentctl` (`agentctl update` runs it, then restarts the daemon).
+The cask links `Contents/MacOS/aimessage-cli` onto PATH with `binary "...", target: "aimessage"`, so `aimessage` in a terminal is the bundled CLI. Users upgrade with `brew upgrade --cask nickreck/aimessage/aimessage` (`aimessage update` runs it, then restarts the daemon).
 
-The app is ad-hoc signed and not notarized (no Developer ID). Brew-installed apps get `com.apple.quarantine`, so the cask clears it for Agentctl.app in `postflight_steps` (`run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/Agentctl.app"]`) and prints a caveat. Current Homebrew rejects legacy `postflight do` blocks in `brew style` and requires `postflight_steps`; relative args are not resolved against `base:` (only the command is), so use the `{{appdir}}` template in args. `brew style` must be run on the file path (`brew style Casks/agentctl.rb`); running it by token autocorrects the tap clone under `/opt/homebrew/Library/Taps`, not the repo.
+The app is ad-hoc signed and not notarized (no Developer ID). Brew-installed apps get `com.apple.quarantine`, so the cask clears it for AiMessage.app in `postflight_steps` (`run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/AiMessage.app"]`) and prints a caveat. Current Homebrew rejects legacy `postflight do` blocks in `brew style` and requires `postflight_steps`; relative args are not resolved against `base:` (only the command is), so use the `{{appdir}}` template in args. `brew style` must be run on the file path (`brew style Casks/aimessage.rb`); running it by token autocorrects the tap clone under `/opt/homebrew/Library/Taps`, not the repo.
 
 ## Version files (CI bumps them)
 
 | File | What changes |
 |------|----------------|
 | `internal/version/version.go` | `var Version = "x.y.z"` |
-| `cmd/agentctl/main.go` | `var version = "x.y.z"` (overrides the above at start-up) |
+| `cmd/aimessage/main.go` | `var version = "x.y.z"` (overrides the above at start-up) |
 
 The Info.plist is not a spot: `scripts/build-mac-app.sh` stamps it (and the CLI via `-ldflags`) from `VERSION`, so CI can build the bundle before the release commit exists.
 
@@ -45,7 +45,7 @@ The Info.plist is not a spot: `scripts/build-mac-app.sh` stamps it (and the CLI 
 - Put `[minor]` or `[major]` in any commit message since the last tag to bump minor or major instead (major wins).
 - Put `[no release]` in a commit message to avoid a release. A push is skipped when every commit since the last tag has it, or only touches `docs/**`, `*.md`, `.cursor/**` or `Casks/**`.
 
-**Never edit `version` or `sha256` in `Casks/agentctl.rb`.** The release workflow writes them in the release commit, after validating a `brew install`. The cask may trail the code; CI fails if it is ahead of `internal/version/version.go`.
+**Never edit `version` or `sha256` in `Casks/aimessage.rb`.** The release workflow writes them in the release commit, after validating a `brew install`. The cask may trail the code; CI fails if it is ahead of `internal/version/version.go`.
 
 ## Choose the version
 
@@ -65,7 +65,7 @@ Before commit:
 
 - Exclude secrets (`.env`, credentials).
 - `gofmt -l .` is empty, `go vet ./...`, `go test ./...`, and `swift test --package-path apps/mac`.
-- `go run ./cmd/agentctl api-schema | diff -u api/openapi.json -` is clean (regenerate `api/openapi.json` when routes or types changed).
+- `go run ./cmd/aimessage api-schema | diff -u api/openapi.json -` is clean (regenerate `api/openapi.json` when routes or types changed).
 - Update `README.md` / `docs/` when behavior changed; skip if the user asked for a version-only bump.
 
 ## Optional local bundle check
@@ -73,13 +73,13 @@ Before commit:
 CI builds and smoke tests the release bundle once and the release workflow reuses it; a local build is only a sanity check.
 
 ```bash
-AGENTCTL_REQUIRE_ONNX=1 scripts/build-mac-app.sh   # writes dist/Agentctl.app (ad-hoc signed)
-scripts/smoke-test.sh dist/Agentctl.app            # daemon endpoints, doctor, GUI launch, in a temp home
-test -x dist/Agentctl.app/Contents/MacOS/agentctl-cli
-test -f dist/Agentctl.app/Contents/Frameworks/libonnxruntime.dylib
+AIMESSAGE_REQUIRE_ONNX=1 scripts/build-mac-app.sh   # writes dist/AiMessage.app (ad-hoc signed)
+scripts/smoke-test.sh dist/AiMessage.app            # daemon endpoints, doctor, GUI launch, in a temp home
+test -x dist/AiMessage.app/Contents/MacOS/aimessage-cli
+test -f dist/AiMessage.app/Contents/Frameworks/libonnxruntime.dylib
 ```
 
-The cask `url` is `https://github.com/nickreck/agentctl/releases/download/v#{version}/Agentctl-#{version}.zip`, so the release asset must be named exactly that.
+The cask `url` is `https://github.com/nickreck/AiMessage/releases/download/v#{version}/AiMessage-#{version}.zip`, so the release asset must be named exactly that.
 
 ## Commit
 
@@ -97,7 +97,7 @@ git push origin master
 
 Do not tag or create releases by hand. When CI passes on `master`, `.github/workflows/release.yml` bumps the version if needed (or skips), takes the bundle CI already built for that version (the `release-bundle` artifact; it builds one itself only when the artifact does not match), validates the cask with a brew install, pushes one `Release X.Y.Z [skip ci]` commit (version files and cask) as `github-actions[bot]`, tags it and publishes the release.
 
-Those pushes to `master` go through the GitHub App (ID 6200310, secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`), which is on the "main" ruleset's bypass list. Rotate the key by generating a new one in the app settings and running `gh secret set RELEASE_APP_PRIVATE_KEY --repo nickreck/agentctl < key.pem`; see `docs/releasing.md`.
+Those pushes to `master` go through the GitHub App (ID 6200310, secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`), which is on the "main" ruleset's bypass list. Rotate the key by generating a new one in the app settings and running `gh secret set RELEASE_APP_PRIVATE_KEY --repo nickreck/AiMessage < key.pem`; see `docs/releasing.md`.
 
 ```bash
 gh run list --workflow release.yml -L 3
@@ -109,21 +109,21 @@ Re-running is safe: `gh run rerun <id>` or `gh workflow run release.yml --ref ma
 
 ## PR previews
 
-A pull request gets an installable build from CI: **Agentctl Preview.app** with its own data in `~/.agentctl-preview`. The PR gets a sticky comment with the command; install with `scripts/install-preview.sh <PR number>` and remove with `scripts/install-preview.sh --uninstall`. Previews are never released and do not bump the version.
+A pull request gets an installable build from CI: **AiMessage Preview.app** with its own data in `~/.aimessage-preview`. The PR gets a sticky comment with the command; install with `scripts/install-preview.sh <PR number>` and remove with `scripts/install-preview.sh --uninstall`. Previews are never released and do not bump the version.
 
 ## Manual fallback (CI unavailable)
 
-Only when Actions cannot run. Build with `AGENTCTL_REQUIRE_ONNX=1 scripts/build-mac-app.sh`, then:
+Only when Actions cannot run. Build with `AIMESSAGE_REQUIRE_ONNX=1 scripts/build-mac-app.sh`, then:
 
 ```bash
 V=x.y.z
-ditto -c -k --sequesterRsrc --keepParent dist/Agentctl.app "dist/Agentctl-$V.zip"
-SHA=$(shasum -a 256 "dist/Agentctl-$V.zip" | awk '{print $1}')
-sed -i '' -E "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" Casks/agentctl.rb
-sed -i '' -E "s/^  version \".*\"/  version \"$V\"/" Casks/agentctl.rb
+ditto -c -k --sequesterRsrc --keepParent dist/AiMessage.app "dist/AiMessage-$V.zip"
+SHA=$(shasum -a 256 "dist/AiMessage-$V.zip" | awk '{print $1}')
+sed -i '' -E "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" Casks/aimessage.rb
+sed -i '' -E "s/^  version \".*\"/  version \"$V\"/" Casks/aimessage.rb
 git push origin master
 git tag "v$V" && git push origin "v$V"
-gh release create "v$V" "dist/Agentctl-$V.zip" --title "agentctl $V" --notes "<changes>"
+gh release create "v$V" "dist/AiMessage-$V.zip" --title "aimessage $V" --notes "<changes>"
 ```
 
 Upload the zip before anyone runs `brew upgrade`.
@@ -132,11 +132,11 @@ Upload the zip before anyone runs `brew upgrade`.
 
 ```bash
 brew update --force   # plain `brew update` can skip the pull right after a push
-brew upgrade --cask nickreck/agentctl/agentctl   # or brew install --cask on a clean machine
-agentctl version                                  # prints "agentctl x.y.z"
+brew upgrade --cask nickreck/aimessage/aimessage   # or brew install --cask on a clean machine
+aimessage version                                  # prints "aimessage x.y.z"
 ```
 
-If `agentctl version` is old, the cask `binary` link or the zip is stale: check that `command -v agentctl` resolves into `/Applications/Agentctl.app/Contents/MacOS/agentctl-cli`.
+If `aimessage version` is old, the cask `binary` link or the zip is stale: check that `command -v aimessage` resolves into `/Applications/AiMessage.app/Contents/MacOS/aimessage-cli`.
 
 ## Report back
 
@@ -145,5 +145,5 @@ Tell the user:
 - New version number (the bot's `Release X.Y.Z` commit, or "skipped" and why)
 - Commit hash and one-line subject
 - The release workflow run URL and the release URL
-- The sha from the bot's release commit (`git pull --ff-only`, then `git log -1 -- Casks/agentctl.rb`)
+- The sha from the bot's release commit (`git pull --ff-only`, then `git log -1 -- Casks/aimessage.rb`)
 - Confirm push reached `origin/master`

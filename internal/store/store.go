@@ -1,4 +1,4 @@
-// Package store persists agentctl state in SQLite.
+// Package store persists aimessage state in SQLite.
 package store
 
 import (
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/config"
+	"github.com/nickreck/aimessage/internal/config"
 	_ "modernc.org/sqlite"
 )
 
@@ -48,6 +48,8 @@ type Session struct {
 	StatusSource    string    `json:"status_source,omitempty"`
 	// Pinned sessions list above all others.
 	Pinned bool `json:"pinned,omitempty"`
+	// Mode is how the session is shown: empty for the agent's own terminal, "chat" for a conversation.
+	Mode string `json:"mode,omitempty"`
 	// LastPromptAt is when a prompt was last sent to the session (its start counts).
 	LastPromptAt time.Time `json:"last_prompt_at"`
 }
@@ -209,8 +211,8 @@ func (s *Store) SaveSession(sess Session) error {
 	_, err := s.DB.Exec(`INSERT INTO sessions(
 		id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		 name=excluded.name, repo=excluded.repo, repo_path=excluded.repo_path, branch=excluded.branch,
 		 base_branch=excluded.base_branch, tool=excluded.tool, model=excluded.model,
@@ -219,18 +221,18 @@ func (s *Store) SaveSession(sess Session) error {
 		 exit_code=excluded.exit_code, closed=excluded.closed, pr_number=excluded.pr_number, pr_url=excluded.pr_url,
 		 pr_state=excluded.pr_state, pr_base=excluded.pr_base, pr_head=excluded.pr_head,
 		 fallback_model=excluded.fallback_model, hook_state=excluded.hook_state, status_source=excluded.status_source, effort=excluded.effort,
-		 pinned=excluded.pinned, last_prompt_at=excluded.last_prompt_at`,
+		 pinned=excluded.pinned, last_prompt_at=excluded.last_prompt_at, mode=excluded.mode`,
 		sess.ID, sess.Name, sess.Repo, sess.RepoPath, sess.Branch, sess.BaseBranch, sess.Tool, sess.Model,
 		sess.ProviderSession, sess.Worktree, sess.Prompt, sess.Status, sess.Activity,
 		sess.StartedAt.Unix(), sess.StateAt.Unix(), exit, closed, sess.PRNumber, sess.PRURL, sess.PRState,
 		sess.PRBase, sess.PRHead, sess.FallbackModel, sess.HookState, sess.StatusSource, sess.Effort,
-		pinned, sess.LastPromptAt.Unix())
+		pinned, sess.LastPromptAt.Unix(), sess.Mode)
 	return err
 }
 
 const sessionCols = `id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at`
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode`
 
 // GetSession loads one session.
 func (s *Store) GetSession(id string) (Session, error) {
@@ -291,7 +293,7 @@ func scanSession(sc rowScanner) (Session, error) {
 	err := sc.Scan(&sess.ID, &sess.Name, &sess.Repo, &sess.RepoPath, &sess.Branch, &sess.BaseBranch, &sess.Tool, &sess.Model,
 		&sess.ProviderSession, &sess.Worktree, &sess.Prompt, &sess.Status, &sess.Activity, &started, &state, &exit, &closed,
 		&sess.PRNumber, &sess.PRURL, &sess.PRState, &sess.PRBase, &sess.PRHead, &sess.FallbackModel, &sess.HookState, &sess.StatusSource, &sess.Effort,
-		&pinned, &prompted)
+		&pinned, &prompted, &sess.Mode)
 	if err != nil {
 		return Session{}, err
 	}

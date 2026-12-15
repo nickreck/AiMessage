@@ -1,4 +1,4 @@
-// Package client calls the agentctl daemon over its Unix socket.
+// Package client calls the aimessage daemon over its Unix socket.
 package client
 
 import (
@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/events"
-	"github.com/nickreck/agentctl/internal/ipc"
-	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/aimessage/internal/events"
+	"github.com/nickreck/aimessage/internal/ipc"
+	"github.com/nickreck/aimessage/internal/paths"
 )
 
 // Timeout bounds every request. Ship and AI drafts can take a while, so the
@@ -43,7 +43,7 @@ func do(timeout time.Duration, method, path string, in, out any) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, method, "http://agentctl"+path, body)
+	req, err := http.NewRequestWithContext(ctx, method, "http://aimessage"+path, body)
 	if err != nil {
 		return err
 	}
@@ -98,7 +98,7 @@ func Healthy() bool {
 
 // Events streams server-sent events until the context ends.
 func Events(ctx context.Context, fn func(events.Event)) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://agentctl/v1/events", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://aimessage/v1/events", nil)
 	if err != nil {
 		return err
 	}

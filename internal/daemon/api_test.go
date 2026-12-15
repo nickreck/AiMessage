@@ -14,19 +14,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/agents"
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/events"
-	"github.com/nickreck/agentctl/internal/github"
-	"github.com/nickreck/agentctl/internal/memory"
-	"github.com/nickreck/agentctl/internal/paths"
-	"github.com/nickreck/agentctl/internal/recap"
-	"github.com/nickreck/agentctl/internal/sessions"
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/events"
+	"github.com/nickreck/aimessage/internal/github"
+	"github.com/nickreck/aimessage/internal/memory"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/recap"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 // fakeAgent is a shell script that identifies as claude or grok, logs every
-// launch's argv to $AGENTCTL_HOME/argv.log, and then idles. A prompt that
+// launch's argv to $AIMESSAGE_HOME/argv.log, and then idles. A prompt that
 // contains EXIT0 or EXIT3 makes it exit with that status.
 const fakeAgent = `#!/bin/sh
 case "$1" in
@@ -35,7 +35,7 @@ case "$1" in
 auth) echo '{"loggedIn":true}'; exit 0;;
 models) printf 'Default model: grok-4\n- grok-4 (default)\n- grok-3\n'; exit 0;;
 esac
-echo "$@" >> "$AGENTCTL_HOME/argv.log"
+echo "$@" >> "$AIMESSAGE_HOME/argv.log"
 case "$*" in
 *EXIT0*) exit 0;;
 *EXIT3*) exit 3;;
@@ -54,7 +54,7 @@ type harness struct {
 	lastBody string // body of the last call, for failure messages
 }
 
-// newHarness starts the API on httptest with a temp AGENTCTL_HOME and fake
+// newHarness starts the API on httptest with a temp AIMESSAGE_HOME and fake
 // claude and grok binaries on PATH, and records their paths in the config.
 // isolateAgents drops the process-wide cache of found agent binaries and their
 // model lists. A test that sets its own PATH calls it right after, or it would
@@ -69,9 +69,9 @@ func isolateAgents(t *testing.T) {
 func newHarness(t *testing.T) *harness {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("AGENTCTL_HOME", home)
+	t.Setenv("AIMESSAGE_HOME", home)
 	t.Setenv("HOME", home)
-	t.Setenv("AGENTCTL_EMBEDDER", "hash")
+	t.Setenv("AIMESSAGE_EMBEDDER", "hash")
 	bin := filepath.Join(home, "bin")
 	if err := os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
@@ -97,10 +97,11 @@ func newHarness(t *testing.T) *harness {
 	}
 	trackMemory(mem, st)
 	bus := events.New()
-	srv := &Server{store: st, bus: bus, mem: mem, quit: make(chan struct{}), loopDone: make(chan struct{}), stopped: make(chan struct{}), sess: sessions.New(st, bus, "agentctl")}
+	srv := &Server{store: st, bus: bus, mem: mem, quit: make(chan struct{}), loopDone: make(chan struct{}), stopped: make(chan struct{}), sess: sessions.New(st, bus, "aimessage")}
 	cfg, _ := st.LoadConfig()
 	cfg.ClaudePath = filepath.Join(bin, "claude")
 	cfg.GrokPath = filepath.Join(bin, "grok")
+	cfg.SessionView = "terminal" // the fake agents speak to a terminal; chat tests opt in
 	if err := st.SaveConfig(cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -631,7 +632,7 @@ func TestRestoreOnDaemonStart(t *testing.T) {
 	row := h.newSession("keep me")
 	// A second manager over the same store stands in for the next daemon start.
 	h.srv.sess.Shutdown()
-	next := sessions.New(h.srv.store, h.srv.bus, "agentctl")
+	next := sessions.New(h.srv.store, h.srv.bus, "aimessage")
 	t.Cleanup(next.Shutdown)
 	if err := next.Restore(); err != nil {
 		t.Fatal(err)
@@ -647,7 +648,7 @@ func TestRestoreOnDaemonStart(t *testing.T) {
 	if err := next.Close(row.ID); err != nil {
 		t.Fatal(err)
 	}
-	third := sessions.New(h.srv.store, h.srv.bus, "agentctl")
+	third := sessions.New(h.srv.store, h.srv.bus, "aimessage")
 	t.Cleanup(third.Shutdown)
 	_ = third.Restore()
 	if _, err := third.Attach(row.ID); err == nil {

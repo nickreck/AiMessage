@@ -9,9 +9,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/claudetranscript"
-	"github.com/nickreck/agentctl/internal/pricing"
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/claudetranscript"
+	"github.com/nickreck/aimessage/internal/pricing"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 // Row labels. The store's Source is always "capture" for what this package

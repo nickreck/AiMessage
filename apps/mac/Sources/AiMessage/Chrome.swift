@@ -27,7 +27,7 @@ struct TitleBudgetBar: View {
 
     private var title: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text("agentctl").font(.system(size: 20, weight: .bold))
+            Text("AiMessage").font(.system(size: 20, weight: .bold))
             if !model.version.isEmpty {
                 Text(model.version).font(.system(size: 13).monospacedDigit()).foregroundStyle(.secondary)
             }
@@ -206,7 +206,7 @@ private final class PinnedTitleHost: NSHostingView<PinnedTitle> {
 
 @MainActor
 enum PinnedTitleBar {
-    static let identifier = NSUserInterfaceItemIdentifier("agentctl.pinnedTitle")
+    static let identifier = NSUserInterfaceItemIdentifier("aimessage.pinnedTitle")
 
     /// Pins the title to the centre of the whole titlebar, independent of the sidebar split.
     static func install(in window: NSWindow) {
@@ -238,11 +238,22 @@ struct SessionControls: View {
         return model.isCompare(id) && model.comparePartner(of: id) != nil
     }
 
+    /// The open session, when it can switch between its terminal and the chat view.
+    private var switchable: Session? {
+        guard let id = model.open?.sessionID, let s = model.session(id), s.canSwitchView else { return nil }
+        return s
+    }
+
     var body: some View {
         HStack(spacing: 2) {
             control("sidebar.leading", model.tip("Show or hide sessions", "sidebar")) { model.toggleSidebar() }
             control("chevron.backward", model.tip("Back to session list", "back")) { model.back() }
                 .disabled(model.open == nil)
+            control(switchable?.isChat == false ? "bubble.left.and.bubble.right" : "terminal",
+                    model.tip(switchable?.isChat == false ? "Switch to the chat view" : "Switch to the terminal", "view")) {
+                if let s = switchable { model.toggleView(s.id) }
+            }
+            .disabled(switchable == nil)
             control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
                     model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
                 model.splitCompare.toggle()
@@ -306,7 +317,7 @@ private struct TitlebarIconStyle: ButtonStyle {
 
 @MainActor
 enum SidebarAccessory {
-    static let identifier = NSUserInterfaceItemIdentifier("agentctl.sessionControls")
+    static let identifier = NSUserInterfaceItemIdentifier("aimessage.sessionControls")
 
     static func install(in window: NSWindow) {
         if window.titlebarAccessoryViewControllers.contains(where: { $0.identifier == identifier }) { return }
@@ -341,6 +352,7 @@ struct HintBar: View {
                     hint("back", "session list")
                     hint("palette", "go to…")
                     hint("new", "new")
+                    if model.session(id)?.canSwitchView == true { hint("view", "chat / terminal") }
                     HStack(spacing: 4) {
                         KeyChip(text: "⌘[")
                         KeyChip(text: "⌘]")
@@ -409,7 +421,7 @@ struct UpdateBanner: View {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(.yellow)
                 let latest = info.str("latest")
-                Text("agentctl \(latest.isEmpty ? "update" : latest) is out.")
+                Text("AiMessage \(latest.isEmpty ? "update" : latest) is out.")
                 Spacer()
                 Button("Update") { model.openHelper(kind: "update", title: "Update") }
                 Button("Dismiss") { model.dismissUpdateBanner() }
@@ -438,7 +450,7 @@ struct EmptyHome: View {
     var body: some View {
         if model.loaded && model.status != "Ready" {
             ContentUnavailableView {
-                Label("Can't reach the agentctl daemon", systemImage: "exclamationmark.triangle")
+                Label("Can't reach the AiMessage daemon", systemImage: "exclamationmark.triangle")
             } description: {
                 Text(model.status)
             } actions: {

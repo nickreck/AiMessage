@@ -77,7 +77,7 @@ jobs:
         run: test -z "$(gofmt -l .)"
       - name: OpenAPI drift
         run: |
-          go run ./cmd/agentctl api-schema > "$RUNNER_TEMP/openapi.json"
+          go run ./cmd/aimessage api-schema > "$RUNNER_TEMP/openapi.json"
           diff -u api/openapi.json "$RUNNER_TEMP/openapi.json"
       - name: Vet
         run: go vet ./...
@@ -102,15 +102,17 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: apps/mac/.build
-          key: swiftpm-test-${{ runner.os }}-${{ hashFiles('apps/mac/Package.resolved') }}-${{ hashFiles('apps/mac/Package.swift') }}
-          restore-keys: swiftpm-test-${{ runner.os }}-
+          # SwiftPM's module cache records absolute paths, so a cache built in another checkout folder
+          # (the folder is named after the repository) cannot be reused: key it by the repository name.
+          key: swiftpm-test-${{ github.event.repository.name }}-${{ runner.os }}-${{ hashFiles('apps/mac/Package.resolved') }}-${{ hashFiles('apps/mac/Package.swift') }}
+          restore-keys: swiftpm-test-${{ github.event.repository.name }}-${{ runner.os }}-
       # Builds the app in debug and includes the API contract drift test against api/openapi.json.
       - name: Swift tests
         run: swift test --package-path apps/mac
 
   # The one build. Builds the app bundle once and smoke tests it.
   #   push to master: the bundle is the release (version from the dry-run decision); release.yml reuses it
-  #   pull request:   the bundle is an installable preview, "Agentctl Preview"
+  #   pull request:   the bundle is an installable preview, "AiMessage Preview"
   bundle:
     runs-on: macos-latest
     permissions:
@@ -132,11 +134,13 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: apps/mac/.build
-          key: swiftpm-bundle-${{ runner.os }}-${{ hashFiles('apps/mac/Package.resolved') }}-${{ hashFiles('apps/mac/Package.swift') }}
-          restore-keys: swiftpm-bundle-${{ runner.os }}-
+          # SwiftPM's module cache records absolute paths, so a cache built in another checkout folder
+          # (the folder is named after the repository) cannot be reused: key it by the repository name.
+          key: swiftpm-bundle-${{ github.event.repository.name }}-${{ runner.os }}-${{ hashFiles('apps/mac/Package.resolved') }}-${{ hashFiles('apps/mac/Package.swift') }}
+          restore-keys: swiftpm-bundle-${{ github.event.repository.name }}-${{ runner.os }}-
       - uses: actions/cache@v6
         with:
-          path: ~/.cache/agentctl
+          path: ~/.cache/aimessage
           key: onnxruntime-${{ hashFiles('scripts/fetch-onnxruntime.sh') }}
 
       # On a push to master, work out the version the release will have (without
@@ -163,25 +167,25 @@ jobs:
             # CFBundleShortVersionString stays x.y.z; the pr suffix lives in the CLI version and the build number.
             version="$base-pr$PR.$GITHUB_RUN_NUMBER"
             {
-              echo "AGENTCTL_PREVIEW=1"
+              echo "AIMESSAGE_PREVIEW=1"
               echo "BUILD_NUMBER=$GITHUB_RUN_NUMBER"
             } >> "$GITHUB_ENV"
-            echo "preview_artifact=Agentctl-Preview-pr$PR" >> "$GITHUB_OUTPUT"
-            echo "app=dist/Agentctl Preview.app" >> "$GITHUB_OUTPUT"
-            echo "zip=Agentctl-Preview-$version.zip" >> "$GITHUB_OUTPUT"
+            echo "preview_artifact=AiMessage-Preview-pr$PR" >> "$GITHUB_OUTPUT"
+            echo "app=dist/AiMessage Preview.app" >> "$GITHUB_OUTPUT"
+            echo "zip=AiMessage-Preview-$version.zip" >> "$GITHUB_OUTPUT"
           else
             version=$base
             if [ "$PLAN_ACTION" = release ]; then
               version=$PLAN_VERSION
               echo "release=true" >> "$GITHUB_OUTPUT"
             fi
-            echo "app=dist/Agentctl.app" >> "$GITHUB_OUTPUT"
-            echo "zip=Agentctl-$version.zip" >> "$GITHUB_OUTPUT"
+            echo "app=dist/AiMessage.app" >> "$GITHUB_OUTPUT"
+            echo "zip=AiMessage-$version.zip" >> "$GITHUB_OUTPUT"
           fi
           echo "Building $version"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "VERSION=$version" >> "$GITHUB_ENV"
-          echo "AGENTCTL_REQUIRE_ONNX=1" >> "$GITHUB_ENV"
+          echo "AIMESSAGE_REQUIRE_ONNX=1" >> "$GITHUB_ENV"
 
       - name: Build app bundle
         run: scripts/build-mac-app.sh
@@ -190,11 +194,11 @@ jobs:
         env:
           APP: ${{ steps.params.outputs.app }}
         run: |
-          test -x "$APP/Contents/MacOS/Agentctl"
-          test -x "$APP/Contents/MacOS/agentctl-cli"
+          test -x "$APP/Contents/MacOS/AiMessage"
+          test -x "$APP/Contents/MacOS/aimessage-cli"
           test -f "$APP/Contents/Frameworks/libonnxruntime.dylib"
           codesign --verify --deep --strict "$APP"
-          test "$("$APP/Contents/MacOS/agentctl-cli" version)" = "agentctl $VERSION"
+          test "$("$APP/Contents/MacOS/aimessage-cli" version)" = "aimessage $VERSION"
 
       - name: Smoke test
         env:
@@ -271,7 +275,7 @@ jobs:
           SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          marker='<!-- agentctl-preview -->'
+          marker='<!-- aimessage-preview -->'
           cat > body.md <<BODY
           $marker
           ### Preview build ready
@@ -288,7 +292,7 @@ jobs:
           scripts/install-preview.sh $PR
           \`\`\`
 
-          It installs **Agentctl Preview.app** next to the real app, with its own data in \`~/.agentctl-preview\`. Remove it with \`scripts/install-preview.sh --uninstall\`.
+          It installs **AiMessage Preview.app** next to the real app, with its own data in \`~/.aimessage-preview\`. Remove it with \`scripts/install-preview.sh --uninstall\`.
           BODY
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
             --jq ".[] | select(.body | contains(\"$marker\")) | .id" | head -1)

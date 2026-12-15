@@ -112,5 +112,5 @@ done
 
 new=$(scripts/bump-version.sh "$kind" 2>/dev/null)
 echo "Bumping $v -> $new ($kind), triggered by $worth."
-git checkout --quiet -- internal/version/version.go cmd/agentctl/main.go
+git checkout --quiet -- internal/version/version.go cmd/aimessage/main.go
 emit "action=release" "head_sha=$base" "version=$new" "bumped=true"

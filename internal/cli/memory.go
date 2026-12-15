@@ -8,10 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nickreck/agentctl/internal/client"
-	"github.com/nickreck/agentctl/internal/memory"
-	"github.com/nickreck/agentctl/internal/paths"
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/client"
+	"github.com/nickreck/aimessage/internal/memory"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 const memoryUsage = "memory status|search QUERY|ingest PATH|sources|explore NAME|review|tidy [--apply]|projects [--json]|wire|unwire"
@@ -43,7 +43,7 @@ func memoryCmd(args []string) error {
 		}
 		// Off stays off: the daemon only re-wires while memory_enabled is on.
 		setMemoryEnabled(false)
-		fmt.Println("Removed agentctl's memory hooks from Claude and Grok. Your other hooks were kept.")
+		fmt.Println("Removed aimessage's memory hooks from Claude and Grok. Your other hooks were kept.")
 		return nil
 	case "projects":
 		return memoryProjects(os.Stdout, args[1:])

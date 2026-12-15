@@ -1,33 +1,33 @@
 # Settings
 
-Settings are one JSON document stored in `~/.agentctl/agentctl.db`. The Mac app (Settings, `cmd+,`) and the command line edit the same document.
+Settings are one JSON document stored in `~/.aimessage/aimessage.db`. The Mac app (Settings, `cmd+,`) and the command line edit the same document.
 
 ```bash
-agentctl config show                  # the whole document
-agentctl config get monthly_budget    # one key
-agentctl config set notify false
-agentctl config set repos_dir ~/src
-agentctl config edit                  # open as JSON in $VISUAL or $EDITOR; changed keys are saved
-agentctl config path                  # the database file that holds it
+aimessage config show                  # the whole document
+aimessage config get monthly_budget    # one key
+aimessage config set notify false
+aimessage config set repos_dir ~/src
+aimessage config edit                  # open as JSON in $VISUAL or $EDITOR; changed keys are saved
+aimessage config path                  # the database file that holds it
 ```
 
 ## Setting values
 
-`config set KEY VALUE` reads VALUE as JSON when it parses (`true`, `5`, `["a","b"]`, `{"claude":50}`) and as plain text otherwise. A text field keeps your text even if it looks like a number. The list fields `tools`, `worktree_copy`, `claude_args` and `grok_args` also accept comma separated text: `agentctl config set worktree_copy ".env,.env.*,*.local"`.
+`config set KEY VALUE` reads VALUE as JSON when it parses (`true`, `5`, `["a","b"]`, `{"claude":50}`) and as plain text otherwise. A text field keeps your text even if it looks like a number. The list fields `tools`, `worktree_copy`, `claude_args` and `grok_args` also accept comma separated text: `aimessage config set worktree_copy ".env,.env.*,*.local"`.
 
 **Dotted keys** change one entry of a map without touching the rest:
 
 ```bash
-agentctl config set monthly_budget.claude 50
-agentctl config set monthly_token_budget.all 8000000
-agentctl config set keymap.new '["n","cmd+n"]'
+aimessage config set monthly_budget.claude 50
+aimessage config set monthly_token_budget.all 8000000
+aimessage config set keymap.new '["n","cmd+n"]'
 ```
 
 Clear a dotted entry with an empty value or `null`:
 
 ```bash
-agentctl config set monthly_budget.claude ""
-agentctl config set keymap.new null      # back to the default binding
+aimessage config set monthly_budget.claude ""
+aimessage config set keymap.new null      # back to the default binding
 ```
 
 Only one level of dotted key is supported, and only on map settings (`monthly_budget`, `monthly_token_budget`, `window_budget`, `window_token_budget`, `keymap`, `timesheet_categories`). A value that fails validation is rejected and nothing is saved. `~` at the start of `repos_dir`, `claude_path` and `grok_path` expands to your home folder.
@@ -46,6 +46,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `window_budget` | map window to dollars | empty | Claude's spend limits. Keys `claude_5h` (rolling 5 hours), `claude_week` (rolling 7 days) |
 | `window_token_budget` | map window to tokens | empty | Claude's token limits, same keys |
 | `usage_mode` | `cost`, `tokens` | `cost` | How spend is tracked, set in the setup wizard and under Budgets in Settings; what the toolbar meter shows: dollars spent against the budget, or tokens used against the allotment |
+| `session_view` | `chat`, `terminal` | `chat` | How a new session opens in the Mac app: as a [chat](sessions.md#chat-view) or in the agent's own terminal. The command line and compare always use the terminal |
 | `notify` | bool | `true` | Notify when a session you are not watching needs you. The Mac app posts it; with no app connected the daemon does |
 | `activity_log` | bool | `true` | Record typing, watching and agent time for analytics |
 | `timesheet_categories` | map of repo name to category | `{}` | Timesheet category for each repo, set one with `config set timesheet_categories.REPO "Category"` and clear it with an empty value. A repo with no entry is its own category. See [Analytics](analytics.md) |
@@ -57,23 +58,23 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `auto_fallback` | bool | `true` | Relaunch a session once on its fallback model when it exits on a usage or rate limit |
 | `switch_summary` | bool | `true` | Draft a handoff summary when a session changes agent |
 | `memory_enabled` | bool | `true` | Give new sessions memory context. Setup with `--no-memory` sets it to false |
-| `grok_no_builtin_memory` | bool | `false` | Start Grok with `--no-memory` so only agentctl memory is used |
-| `issue_repo` | text, `owner/name` | `nickreck/agentctl` | GitHub repo that `issue` files into |
+| `grok_no_builtin_memory` | bool | `false` | Start Grok with `--no-memory` so only AiMessage memory is used |
+| `issue_repo` | text, `owner/name` | `nickreck/AiMessage` | GitHub repo that `issue` files into |
 | `active_scheme` | text | `system` | Color scheme name |
 | `schemes` | list of schemes | `system`, `day`, `night`, `auburn`, `falcons`, `nordic` | Color schemes, see below |
 | `keymap` | map action to key list | see below | Shortcuts for the Mac app |
 | `setup_complete` | bool | `false` | Set when setup has run |
 | `version` | whole number | `1` | Settings format version. Leave it alone |
 | `pr_summary` | bool | `true` | Ship drafts the pull request title and body with the session's agent. Off: the title is the first commit subject and the body lists the commit subjects |
-| `embedder` | `auto`, `hash`, `onnx` | `auto` | Memory embedder, applied at daemon start and when changed. `hash` never uses ONNX; `auto` and `onnx` use it when the runtime and model are available. `AGENTCTL_EMBEDDER=hash` overrides it |
+| `embedder` | `auto`, `hash`, `onnx` | `auto` | Memory embedder, applied at daemon start and when changed. `hash` never uses ONNX; `auto` and `onnx` use it when the runtime and model are available. `AIMESSAGE_EMBEDDER=hash` overrides it |
 
-Validation: `tool` must be `auto`, `claude` or `grok`; `embedder` must be `auto`, `hash` or `onnx`; `tools` may only hold `claude` and `grok`; budgets and `timesheet_idle_min` cannot be negative. A budget of 0 means no limit.
+Validation: `tool` must be `auto`, `claude` or `grok`; `session_view` must be `chat` or `terminal`; `embedder` must be `auto`, `hash` or `onnx`; `tools` may only hold `claude` and `grok`; budgets and `timesheet_idle_min` cannot be negative. A budget of 0 means no limit.
 
 ## Color schemes
 
 A scheme has a name and six colors written `#RRGGBB`: `background`, `foreground`, `accent`, `warning`, `danger` and `muted`. The scheme colors the whole window (session list, panels, sheets) and the terminal. `system` follows the macOS light or dark appearance and cannot be edited or deleted.
 
-Built-in schemes: `system`, `day`, `night`, `auburn`, `falcons` (shown as "Atlanta Falcons") and `nordic`. The last three are dark. Built-ins appear for existing users after an update; your own schemes are kept after them. Built-ins cannot be deleted or overwritten: `POST /v1/schemes` with a built-in name returns 400, so save a copy under a new name. A custom scheme you saved earlier under a built-in's name keeps that name and replaces the built-in. Change the active scheme with `agentctl config set active_scheme nordic`, or in Settings, Appearance.
+Built-in schemes: `system`, `day`, `night`, `auburn`, `falcons` (shown as "Atlanta Falcons") and `nordic`. The last three are dark. Built-ins appear for existing users after an update; your own schemes are kept after them. Built-ins cannot be deleted or overwritten: `POST /v1/schemes` with a built-in name returns 400, so save a copy under a new name. A custom scheme you saved earlier under a built-in's name keeps that name and replaces the built-in. Change the active scheme with `aimessage config set active_scheme nordic`, or in Settings, Appearance.
 
 In Settings, Appearance you pick a scheme from swatch cards, then edit it with color pickers or hex fields (`#RGB` or `#RRGGBB`), save it under a new name, and delete your own schemes. Live badges show the contrast of text on the background and of the button label on the accent color, graded against WCAG: 4.5 to 1 is AA and 7 to 1 is AAA. The built-in schemes keep text at 7 to 1 or better. The label on accent-filled controls (the selected session row, prominent buttons) is white when it reaches 4.5 to 1 on the accent; otherwise it is the scheme background if that reaches 4.5 to 1, otherwise white or black, whichever contrasts more. This changes `night`, whose selected-row text is now `#16181D` instead of white. The Generate button asks Claude to propose a palette from a description such as "warm dusk"; it fills the editor and you save it yourself. These actions map to `POST /v1/schemes`, `DELETE /v1/schemes/{name}`, `POST /v1/schemes/check` and `POST /v1/schemes/describe`.
 
@@ -87,7 +88,7 @@ Everything in the Mac app can be reached without the mouse.
 
 ## Keymap
 
-The keymap maps an action to a list of bindings. A binding is a single key (`n`, `?`, `enter`, `\`), or modifiers joined with `+` and one key (`cmd+n`, `shift+cmd+g`, `ctrl+\`). Modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). Single keys work in the session list; bindings with a modifier work everywhere in the app. A binding of two plain keys (`gg`) is a sequence: press them one after the other. Edit them in Settings, Keys (click a binding to record a new one), or with `agentctl config set keymap.ACTION '["key","key"]'`. Any action you have not changed keeps its default.
+The keymap maps an action to a list of bindings. A binding is a single key (`n`, `?`, `enter`, `\`), or modifiers joined with `+` and one key (`cmd+n`, `shift+cmd+g`, `ctrl+\`). Modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). Single keys work in the session list; bindings with a modifier work everywhere in the app. A binding of two plain keys (`gg`) is a sequence: press them one after the other. Edit them in Settings, Keys (click a binding to record a new one), or with `aimessage config set keymap.ACTION '["key","key"]'`. Any action you have not changed keeps its default.
 
 | Action | Default keys |
 | --- | --- |
@@ -125,20 +126,20 @@ The keymap maps an action to a list of bindings. A binding is a single key (`n`,
 | `command` | `:` |
 | `text_normal` | `esc`, `ctrl+[` |
 
-The command line reads one binding: `agentctl attach` detaches with the first `ctrl+KEY` binding of `back` (Ctrl-\ by default). The rest of the keymap is for the Mac app.
+The command line reads one binding: `aimessage attach` detaches with the first `ctrl+KEY` binding of `back` (Ctrl-\ by default). The rest of the keymap is for the Mac app.
 
 ## Tools pane
 
-Settings, Tools shows each agent that agentctl found, with its version, path and whether it is signed in. For each agent you can set the binary path, extra arguments (comma separated) and check it. The same page edits `worktree_copy`. If an agent is missing, onboarding offers its install command (Claude Code: the official install script; Grok: `brew install --cask grok-build`) and the sign-in command (`claude auth login`, `grok login`), run in a helper terminal. From the command line:
+Settings, Tools shows each agent that AiMessage found, with its version, path and whether it is signed in. For each agent you can set the binary path, extra arguments (comma separated) and check it. The same page edits `worktree_copy`. If an agent is missing, onboarding offers its install command (Claude Code: the official install script; Grok: `brew install --cask grok-build`) and the sign-in command (`claude auth login`, `grok login`), run in a helper terminal. From the command line:
 
 ```bash
-agentctl tools                 # found, signed in or out, enabled
-agentctl tools check grok
-agentctl tools add grok        # enable
-agentctl tools remove grok     # stop using it; the program stays installed
-agentctl config set claude_path /opt/tools/claude
-agentctl config set claude_args "--verbose"
-agentctl config set claude_fallback sonnet
+aimessage tools                 # found, signed in or out, enabled
+aimessage tools check grok
+aimessage tools add grok        # enable
+aimessage tools remove grok     # stop using it; the program stays installed
+aimessage config set claude_path /opt/tools/claude
+aimessage config set claude_args "--verbose"
+aimessage config set claude_fallback sonnet
 ```
 
 ## Related

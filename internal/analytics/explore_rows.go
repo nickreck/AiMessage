@@ -7,12 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/store"
-	"github.com/nickreck/agentctl/internal/usage"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/usage"
 )
 
-// sessionIndex finds the agentctl session behind a row.
+// sessionIndex finds the aimessage session behind a row.
 type sessionIndex struct {
 	byID       map[string]store.Session
 	byProvider map[string]store.Session
@@ -47,7 +47,7 @@ func (x *sessionIndex) find(id string) (store.Session, bool) {
 }
 
 // label names a session for display: its name and a short id, or the
-// conversation id for one agentctl never ran.
+// conversation id for one aimessage never ran.
 func (x *sessionIndex) label(id string) string {
 	if s, ok := x.find(id); ok {
 		return fmt.Sprintf("%s (%s)", s.Name, short(s.ID))
@@ -297,7 +297,7 @@ func activityRows(st *store.Store, cfg config.Config, prices usage.Table, q Quer
 		notes = append(notes, "No price for "+strings.Join(sortedKeys(unpriced), ", ")+"; its tokens are counted but not its spend, so spend is a lower bound.")
 	}
 	if q.NoHistory {
-		notes = append(notes, "History is off: only time agentctl recorded live is shown, and no transcript detail.")
+		notes = append(notes, "History is off: only time AiMessage recorded live is shown, and no transcript detail.")
 	}
 	return rows, notes, nil
 }

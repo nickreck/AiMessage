@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/store"
-	"github.com/nickreck/agentctl/internal/usage"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/usage"
 )
 
 // Dim is something rows can be grouped or filtered by.
@@ -177,7 +177,7 @@ var sessionMeasures = []Measure{
 	{"working_sec", "Time the agent was working", "sec", false},
 	{"waiting_sec", "Time waiting on you", "sec", false},
 	{"approval_sec", "Time waiting for approval", "sec", false},
-	{"prompts_sent", "Prompts sent through agentctl", "count", false},
+	{"prompts_sent", "Prompts sent through AiMessage", "count", false},
 	{"prompts", "Prompts (transcript)", "count", false},
 	{"tool_calls", "Tool calls", "count", false},
 	{"total_tokens", "All tokens", "tokens", false},

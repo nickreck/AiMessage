@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -38,7 +39,7 @@ func TestFindRejectsAgentName(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	t.Setenv("AGENTCTL_GROK_BIN", path)
+	t.Setenv("AIMESSAGE_GROK_BIN", path)
 	if _, err := Find(Grok, ""); err == nil {
 		t.Fatal("bare agent binary must be rejected")
 	}
@@ -178,8 +179,8 @@ func fakeGrokCLI(t *testing.T, dir, name, models string) string {
 func TestGrokBackendsPickByModel(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", t.TempDir()) // no real grok or cursor-agent found by name
-	t.Setenv("AGENTCTL_GROK_BIN", "")
-	t.Setenv("AGENTCTL_CURSOR_BIN", "")
+	t.Setenv("AIMESSAGE_GROK_BIN", "")
+	t.Setenv("AIMESSAGE_CURSOR_BIN", "")
 	grok := fakeGrokCLI(t, dir, "grok", "  * grok-4.7 (default)\\n")
 	cursor := fakeGrokCLI(t, dir, "cursor-agent", "  - grok-4.7\\n  - composer-2.5\\n")
 
@@ -207,9 +208,9 @@ func TestGrokBackendsPickByModel(t *testing.T) {
 func TestPickFollowsLiveModelLists(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", t.TempDir())
-	t.Setenv("AGENTCTL_CLAUDE_BIN", "")
-	t.Setenv("AGENTCTL_GROK_BIN", "")
-	t.Setenv("AGENTCTL_CURSOR_BIN", "")
+	t.Setenv("AIMESSAGE_CLAUDE_BIN", "")
+	t.Setenv("AIMESSAGE_GROK_BIN", "")
+	t.Setenv("AIMESSAGE_CURSOR_BIN", "")
 	ForgetCached()
 	claude := filepath.Join(dir, "claude")
 	if err := os.WriteFile(claude, []byte("#!/bin/sh\necho 'claude 9.9'\n"), 0o755); err != nil {
@@ -230,5 +231,47 @@ func TestPickFollowsLiveModelLists(t *testing.T) {
 		if got := Pick(p, c.model, c.def); got != c.want {
 			t.Errorf("Pick(%q, default %q) = %q, want %q", c.model, c.def, got, c.want)
 		}
+	}
+}
+
+func TestChatCommandRunsClaudeAsAConversation(t *testing.T) {
+	argv, err := ChatCommand(Claude, Launch{Bin: "/bin/claude", Model: "opus", Effort: "high", HooksFile: "/h.json",
+		SessionID: "abc", Prompt: "do the thing", Extra: []string{"--add-dir", "/x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(argv, " ")
+	for _, want := range []string{"/bin/claude -p", "--input-format stream-json", "--output-format stream-json", "--include-partial-messages",
+		"--permission-prompt-tool stdio", "--model opus", "--effort high", "--settings /h.json", "--session-id abc", "--add-dir /x"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("%q lacks %q", got, want)
+		}
+	}
+	if strings.Contains(got, "do the thing") {
+		t.Errorf("the prompt is a message, not an argument: %q", got)
+	}
+	if argv, _ = ChatCommand(Claude, Launch{Bin: "claude", SessionID: "abc", Resume: true}); !strings.Contains(strings.Join(argv, " "), "--resume abc") {
+		t.Errorf("%v", argv)
+	}
+	if _, err := ChatCommand("mystery", Launch{Bin: "x"}); err == nil {
+		t.Error("an agent that is not known has no chat view")
+	}
+	if HasChat("mystery") || !HasChat(Claude) || !HasChat(Grok) {
+		t.Error("claude and grok have a chat view")
+	}
+	// Grok and Cursor Agent: the same `agent stdio`, with the folder and the prompt left to the protocol
+	argv, err = ChatCommand(Grok, Launch{Bin: "/bin/grok", Model: "grok-4.7", Effort: "high", WorkDir: "/w", Prompt: "do it",
+		SessionID: "abc", Resume: true, Extra: []string{"--tui-only-flag"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(argv, " "); got != "/bin/grok agent --model grok-4.7 --reasoning-effort high stdio" {
+		t.Errorf("%q", got)
+	}
+	if ChatProtocol(Grok) != "acp" || ChatProtocol(Claude) != "" {
+		t.Error("protocols")
+	}
+	if _, err := ChatCommand(Claude, Launch{}); err == nil {
+		t.Error("a missing binary must fail")
 	}
 }

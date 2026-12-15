@@ -9,12 +9,12 @@ import (
 	"strings"
 )
 
-// Wire merges agentctl hooks into Claude settings and writes Grok's hook file.
-// Commands no-op unless AGENTCTL_SESSION is set, except the memory MCP entry.
-// AGENTCTL_NO_WIRE=1 makes it a no-op, and an unstable or missing exe is an
+// Wire merges aimessage hooks into Claude settings and writes Grok's hook file.
+// Commands no-op unless AIMESSAGE_SESSION is set, except the memory MCP entry.
+// AIMESSAGE_NO_WIRE=1 makes it a no-op, and an unstable or missing exe is an
 // error so no caller can write a temp path into the user's config.
 func Wire(exe string) error {
-	if os.Getenv("AGENTCTL_NO_WIRE") == "1" {
+	if os.Getenv("AIMESSAGE_NO_WIRE") == "1" {
 		return nil
 	}
 	if err := checkExe(exe); err != nil {
@@ -33,7 +33,10 @@ func Wire(exe string) error {
 	if err := wireStatusLine(home, exe); err != nil {
 		return err
 	}
-	return writeMCP(home, exe)
+	if err := writeMCP(home, exe); err != nil {
+		return err
+	}
+	return removeLegacy(home)
 }
 
 func writeGrokHook(home, exe string) error {
@@ -43,7 +46,7 @@ func writeGrokHook(home, exe string) error {
 	}
 	body := map[string]any{"hooks": hookGroups(exe)}
 	raw, _ := json.MarshalIndent(body, "", "  ")
-	return os.WriteFile(filepath.Join(dir, "agentctl.json"), raw, 0o600)
+	return os.WriteFile(filepath.Join(dir, "aimessage.json"), raw, 0o600)
 }
 
 func hookGroups(exe string) map[string]any {
@@ -62,7 +65,7 @@ func hookGroups(exe string) map[string]any {
 	}
 }
 
-// ours reports whether a hook command invokes an agentctl binary's hook
+// ours reports whether a hook command invokes an aimessage binary's hook
 // subcommand, whatever path the binary lives at now.
 func ours(command string) bool {
 	command = strings.TrimSpace(command)
@@ -77,11 +80,11 @@ func ours(command string) bool {
 		exe, rest, _ = strings.Cut(command, " ")
 		rest = " " + rest
 	}
-	return strings.Contains(filepath.Base(exe), "agentctl") && strings.HasPrefix(rest, " hook ")
+	return isOurExe(exe) && strings.HasPrefix(rest, " hook ")
 }
 
-// stale reports whether a hook command has agentctl's form ("<exe>" hook
-// <event>) but its binary is a test binary or an agentctl binary that no
+// stale reports whether a hook command has aimessage's form ("<exe>" hook
+// <event>) but its binary is a test binary or an aimessage binary that no
 // longer exists. Other hooks
 // are never stale, whatever they point at.
 func stale(command string) bool {
@@ -97,14 +100,14 @@ func stale(command string) bool {
 	if strings.HasSuffix(filepath.Base(exe), ".test") {
 		return true
 	}
-	if !strings.Contains(filepath.Base(exe), "agentctl") || !filepath.IsAbs(exe) {
+	if !isOurExe(exe) || !filepath.IsAbs(exe) {
 		return false
 	}
 	_, err := statExe(exe)
 	return os.IsNotExist(err)
 }
 
-// stripOurs removes agentctl entries from one event's group list, keeping
+// stripOurs removes aimessage entries from one event's group list, keeping
 // every other group and entry (and any unknown fields) untouched.
 func stripOurs(groups any) []any {
 	list, _ := groups.([]any)
@@ -178,7 +181,7 @@ func editClaudeRoot(home string, create bool, edit func(root map[string]any)) er
 	if err != nil {
 		return err
 	}
-	tmp := path + ".agentctl.tmp"
+	tmp := path + ".aimessage.tmp"
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return err
 	}
@@ -201,14 +204,14 @@ func mergeClaude(home, exe string) error {
 	})
 }
 
-// Unwire removes agentctl's hooks from Claude settings and Grok's hook file.
+// Unwire removes aimessage's hooks from Claude settings and Grok's hook file.
 // Its memory MCP entries go too. Other hooks and servers are kept.
 func Unwire() error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(filepath.Join(home, ".grok", "hooks", "agentctl.json")); err != nil && !os.IsNotExist(err) {
+	if err := os.Remove(filepath.Join(home, ".grok", "hooks", "aimessage.json")); err != nil && !os.IsNotExist(err) {
 		return err
 	}
 	err = editClaude(home, false, func(hooks map[string]any) {
@@ -226,10 +229,13 @@ func Unwire() error {
 	if err := unwireStatusLine(home); err != nil {
 		return err
 	}
-	return removeMCP(home)
+	if err := removeMCP(home); err != nil {
+		return err
+	}
+	return removeLegacy(home)
 }
 
-const mcpName = "agentctl-memory"
+const mcpName = "aimessage-memory"
 
 // editMCP loads a JSON file with an mcpServers object, lets edit change that
 // object, and writes the result atomically. Unknown keys are preserved and an
@@ -265,7 +271,7 @@ func editMCP(path string, create bool, edit func(servers map[string]any)) error 
 	if err != nil {
 		return err
 	}
-	tmp := path + ".agentctl.tmp"
+	tmp := path + ".aimessage.tmp"
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return err
 	}
@@ -305,7 +311,7 @@ func Wired(exe string) bool {
 	if err != nil {
 		return false
 	}
-	return grokWired(home, exe) && claudeWired(home, exe) && mcpWired(home, exe)
+	return grokWired(home, exe) && claudeWired(home, exe) && mcpWired(home, exe) && !hasLegacy(home)
 }
 
 func readJSON(path string) (map[string]any, bool) {
@@ -321,7 +327,7 @@ func readJSON(path string) (map[string]any, bool) {
 }
 
 func grokWired(home, exe string) bool {
-	got, ok := readJSON(filepath.Join(home, ".grok", "hooks", "agentctl.json"))
+	got, ok := readJSON(filepath.Join(home, ".grok", "hooks", "aimessage.json"))
 	if !ok {
 		return false
 	}
@@ -373,13 +379,13 @@ func mcpWired(home, exe string) bool {
 	return true
 }
 
-// IsPreview reports whether exe is inside an "Agentctl Preview.app" bundle.
+// IsPreview reports whether exe is inside an "AiMessage Preview.app" bundle.
 // A preview never wires global config; the installed app's entries serve it.
 func IsPreview(exe string) bool {
-	return strings.Contains(exe, "Agentctl Preview.app/")
+	return strings.Contains(exe, "AiMessage Preview.app/")
 }
 
-// wireStatusLine points Claude's status line at `agentctl statusline`, which
+// wireStatusLine points Claude's status line at `aimessage statusline`, which
 // reports the real usage limits to the app. Claude has one status line slot,
 // so one the user set up themselves is left alone.
 func wireStatusLine(home, exe string) error {
@@ -405,7 +411,7 @@ func unwireStatusLine(home string) error {
 	})
 }
 
-// ourStatusLine reports whether a status line command is agentctl's.
+// ourStatusLine reports whether a status line command is aimessage's.
 func ourStatusLine(command string) bool {
 	command = strings.TrimSpace(command)
 	if strings.HasPrefix(command, `"`) {
@@ -413,13 +419,13 @@ func ourStatusLine(command string) bool {
 		if end < 0 {
 			return false
 		}
-		return strings.TrimSpace(command[end+2:]) == "statusline" && isAgentctlExe(command[1:end+1])
+		return strings.TrimSpace(command[end+2:]) == "statusline" && isAiMessageExe(command[1:end+1])
 	}
 	f := strings.Fields(command)
-	return len(f) == 2 && f[1] == "statusline" && isAgentctlExe(f[0])
+	return len(f) == 2 && f[1] == "statusline" && isAiMessageExe(f[0])
 }
 
-// OurStatusLine reports whether a status line command is agentctl's.
+// OurStatusLine reports whether a status line command is aimessage's.
 func OurStatusLine(command string) bool { return ourStatusLine(command) }
 
-func isAgentctlExe(exe string) bool { return strings.Contains(filepath.Base(exe), "agentctl") }
+func isAiMessageExe(exe string) bool { return isOurExe(exe) }

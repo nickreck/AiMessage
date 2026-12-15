@@ -18,14 +18,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/events"
-	"github.com/nickreck/agentctl/internal/frames"
-	"github.com/nickreck/agentctl/internal/ipc"
-	"github.com/nickreck/agentctl/internal/memory"
-	"github.com/nickreck/agentctl/internal/paths"
-	"github.com/nickreck/agentctl/internal/sessions"
-	"github.com/nickreck/agentctl/internal/store"
-	"github.com/nickreck/agentctl/internal/version"
+	"github.com/nickreck/aimessage/internal/events"
+	"github.com/nickreck/aimessage/internal/frames"
+	"github.com/nickreck/aimessage/internal/ipc"
+	"github.com/nickreck/aimessage/internal/memory"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/version"
 )
 
 // Server is one running daemon.
@@ -127,7 +127,7 @@ func Run() error {
 	return nil
 }
 
-// wireExe resolves the agentctl path written into agent config. Tests replace
+// wireExe resolves the aimessage path written into agent config. Tests replace
 // it, because a test binary is never a stable path to wire.
 var wireExe = memory.StableExe
 
@@ -212,6 +212,11 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/sessions/{id}/close", s.close},
 		{"POST /v1/sessions/{id}/remove", s.remove},
 		{"GET /v1/sessions/{id}/attach", s.attach},
+		{"POST /v1/sessions/{id}/mode", s.setMode},
+		{"GET /v1/sessions/{id}/chat", s.chatGet},
+		{"POST /v1/sessions/{id}/chat/send", s.chatSend},
+		{"POST /v1/sessions/{id}/chat/interrupt", s.chatInterrupt},
+		{"POST /v1/sessions/{id}/chat/permission", s.chatPermission},
 		{"GET /v1/sessions/{id}/git", s.git},
 		{"GET /v1/sessions/{id}/diff", s.diff},
 		{"POST /v1/sessions/{id}/ship/text", s.shipText},
@@ -442,8 +447,8 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 	Resize(int, int) error
 	Exited() (bool, int)
 }, sessionID string, countInput bool) {
-	if r.Header.Get("Upgrade") != "agentctl-terminal" {
-		writeErr(w, http.StatusUpgradeRequired, "Upgrade: agentctl-terminal required")
+	if r.Header.Get("Upgrade") != "aimessage-terminal" {
+		writeErr(w, http.StatusUpgradeRequired, "Upgrade: aimessage-terminal required")
 		return
 	}
 	hj, ok := w.(http.Hijacker)
@@ -456,7 +461,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 		return
 	}
 	defer conn.Close()
-	_, _ = bufrw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: agentctl-terminal\r\nConnection: Upgrade\r\n\r\n")
+	_, _ = bufrw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: aimessage-terminal\r\nConnection: Upgrade\r\n\r\n")
 	var mu sync.Mutex
 	send := func(typ byte, p []byte) {
 		mu.Lock()

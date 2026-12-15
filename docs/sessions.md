@@ -1,11 +1,11 @@
 # Sessions
 
-A session is one agent (Claude Code or Grok) running in a terminal that the daemon owns. Closing the Mac app window quits agentctl (see [Quitting](#quitting)); open sessions resume the next time it starts. Sessions survive closing your terminal and quitting the command line. Each session normally gets its own git branch and worktree.
+A session is one agent (Claude Code or Grok) running in a terminal that the daemon owns. Closing the Mac app window quits AiMessage (see [Quitting](#quitting)); open sessions resume the next time it starts. Sessions survive closing your terminal and quitting the command line. Each session normally gets its own git branch and worktree.
 
 ## Starting a session
 
 ```bash
-agentctl new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto]
+aimessage new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto]
              [-n name] [--no-repo] [--no-worktree] [--compare] [--default] [-d] [prompt]
 ```
 
@@ -18,13 +18,13 @@ agentctl new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto]
 | `-m`, `--model` | Model for the session |
 | `-t`, `--tool` | `claude`, `grok` or `auto` (pick from the model, else the first enabled agent) |
 | `-n`, `--name` | Display name. Default: the first six words of the prompt |
-| `--no-repo` | Run in `~/.agentctl/chat`, with no repo, branch or worktree |
+| `--no-repo` | Run in `~/.aimessage/chat`, with no repo, branch or worktree |
 | `--no-worktree` | Run in the repo checkout itself |
 | `--compare` | Start the same prompt on Claude and on Grok, see below |
 | `--default` | Save this tool and model as your defaults |
 | `-d`, `--detach` | Do not attach. Also the behavior when stdin or stdout is not a terminal |
 
-Without `-b`, the branch is `agent/<slug of the name or prompt>` and the worktree is under `~/.agentctl/worktrees/<repo>/<branch>`. Files that match a `worktree_copy` pattern (default `.env`, `.env.*`, `*.local`) and are ignored by git are copied from the repo into the new worktree, so local config follows the session. Files over 2 MB and the folders `.git`, `node_modules`, `vendor`, `dist` and `target` are skipped.
+Without `-b`, the branch is `agent/<slug of the name or prompt>` and the worktree is under `~/.aimessage/worktrees/<repo>/<branch>`. Files that match a `worktree_copy` pattern (default `.env`, `.env.*`, `*.local`) and are ignored by git are copied from the repo into the new worktree, so local config follows the session. Files over 2 MB and the folders `.git`, `node_modules`, `vendor`, `dist` and `target` are skipped.
 
 Before anything is created, a preflight runs. If the branch you asked for is already checked out in another worktree, the start is refused and the message names where. The daemon also checks the monthly budget: at 80 percent or more of any limit it answers with a warning, and the command line asks `Start anyway?`. See [Models and budget](models-and-budget.md).
 
@@ -52,10 +52,18 @@ The effort is sent as `effort` on `POST /v1/sessions`. It is empty (the tool's d
 
 When memory is on and you give a prompt, the daemon looks up what memory knows about the project and the task. Grok receives that as a rules file (`--rules`) because its prompt hook cannot add context. Claude receives it through the memory hooks. See [Memory](memory.md).
 
+## Chat view
+
+In the Mac app a session opens as a chat: your messages in blue on the right, the agent's replies on the left, with tool calls as small expandable rows, an Allow or Deny card when a tool call needs approval, and a card with buttons when the agent asks you something. A strip across the top shows the model, the agent's permission mode, cost, tokens, how much of the context window is left, and the branch, git state and pull request. Claude, Grok and Cursor Agent all have it.
+
+Switch a session between the chat and the agent's own terminal with the button next to Back, the Session menu, or `view` in the keymap (shift+cmd+e by default). The agent restarts on the same conversation, so nothing it knows is lost; a turn in progress is cut short. Set `session_view` to `terminal` to open new sessions in the terminal instead. The command line and compare always use the terminal.
+
+Claude runs as `claude -p` with stream-json, and Grok and Cursor Agent as `agent stdio` (the Agent Client Protocol). Grok and Cursor follow their own permission mode from `~/.grok/config.toml`; with `always-approve` there is nothing to approve.
+
 ## Attaching
 
 ```bash
-agentctl attach SESSION     # alias: open
+aimessage attach SESSION     # alias: open
 ```
 
 `SESSION` is an id, an id prefix, or a name (exact, then a unique substring). Your terminal goes raw and shows the agent exactly as it is. Press Ctrl-\ to detach; the session keeps running. The detach key comes from the `back` action of the keymap in [Settings](settings.md): the first `ctrl+KEY` binding is used (Ctrl-\ by default), and the attach banner and the detach message name the key in effect. Bindings without `ctrl+` cannot be typed through a raw terminal and are ignored. The terminal size follows your window. Attach needs a real terminal. In the Mac app, a click on a session opens the same terminal in a pane.
@@ -70,11 +78,11 @@ agentctl attach SESSION     # alias: open
 | `finished` | The process exited with code 0 |
 | `stopped` | The process exited with a non-zero code, or you killed it |
 
-agentctl passes every session its own hook settings, so the agent reports its state directly: a prompt submit or a tool call means `working`, a stop means `waiting`, and a permission request means `approval`. A Claude notification that is not about permission (for example an idle reminder) counts as `waiting`. These changes carry the source `hook`.
+AiMessage passes every session its own hook settings, so the agent reports its state directly: a prompt submit or a tool call means `working`, a stop means `waiting`, and a permission request means `approval`. A Claude notification that is not about permission (for example an idle reminder) counts as `waiting`. These changes carry the source `hook`.
 
-If hooks are not firing, agentctl falls back to watching output: a session that printed within the last five seconds is `working`, otherwise `waiting`. A `working` session that has gone quiet for 30 seconds becomes `waiting`. These carry the source `fallback`, so you can tell the two apart in `agentctl ls --json` (`status_source`). Exit always wins and sets `finished` or `stopped`.
+If hooks are not firing, AiMessage falls back to watching output: a session that printed within the last five seconds is `working`, otherwise `waiting`. A `working` session that has gone quiet for 30 seconds becomes `waiting`. These carry the source `fallback`, so you can tell the two apart in `aimessage ls --json` (`status_source`). Exit always wins and sets `finished` or `stopped`.
 
-`agentctl ls` shows a marker, the id prefix, name, repo, tool and model, the status and a short git summary. `ls --watch` redraws on every change; `ls --json` prints the raw rows; `ls --history` lists closed sessions.
+`aimessage ls` shows a marker, the id prefix, name, repo, tool and model, the status and a short git summary. `ls --watch` redraws on every change; `ls --json` prints the raw rows; `ls --history` lists closed sessions.
 
 ### GitHub sync
 
@@ -87,29 +95,29 @@ When a session you are not looking at changes to `waiting`, `approval` or `finis
 ## Renaming, killing, closing, removing
 
 ```bash
-agentctl rename SESSION NEW NAME
-agentctl kill SESSION       # stop the process, keep the session in the list
-agentctl close SESSION      # stop it and move it to history
-agentctl rm SESSION         # stop it and delete the record
-agentctl diff SESSION       # git diff of the session's worktree against HEAD
+aimessage rename SESSION NEW NAME
+aimessage kill SESSION       # stop the process, keep the session in the list
+aimessage close SESSION      # stop it and move it to history
+aimessage rm SESSION         # stop it and delete the record
+aimessage diff SESSION       # git diff of the session's worktree against HEAD
 ```
 
-Closing or removing a session does not delete its worktree or branch. List and clean leftover worktrees with `agentctl worktrees ls`, `worktrees prune` and `worktrees rm PATH [--force]`; a worktree that an open session still uses is refused.
+Closing or removing a session does not delete its worktree or branch. List and clean leftover worktrees with `aimessage worktrees ls`, `worktrees prune` and `worktrees rm PATH [--force]`; a worktree that an open session still uses is refused.
 
 ## Retry and fallback model
 
 ```bash
-agentctl retry SESSION
+aimessage retry SESSION
 ```
 
-`retry` restarts a session and resumes its conversation. If the tool has a fallback model (`claude_fallback` or `grok_fallback`, set with `agentctl config set claude_fallback sonnet`), the restart uses it. The app offers Retry on a session that exited with an error.
+`retry` restarts a session and resumes its conversation. If the tool has a fallback model (`claude_fallback` or `grok_fallback`, set with `aimessage config set claude_fallback sonnet`), the restart uses it. The app offers Retry on a session that exited with an error.
 
-A session that fails on a usage or rate limit switches by itself. When the process exits with a non-zero code and its last output mentions a usage limit, rate limit, quota or HTTP 429, and the tool has a fallback model different from the one running, the daemon relaunches the session once on that model with the conversation resumed. The session shows a note (`Hit a usage limit; retried on MODEL (was MODEL)`), a toast appears in the app, and the event is in the daemon log. It never switches twice for one session. Turn it off with `agentctl config set auto_fallback false`; manual Retry still uses the fallback model. A session that stays open while it prints a limit message, without exiting, is not switched. On a one shot, a failure at a terminal offers to try the other tool.
+A session that fails on a usage or rate limit switches by itself. When the process exits with a non-zero code and its last output mentions a usage limit, rate limit, quota or HTTP 429, and the tool has a fallback model different from the one running, the daemon relaunches the session once on that model with the conversation resumed. The session shows a note (`Hit a usage limit; retried on MODEL (was MODEL)`), a toast appears in the app, and the event is in the daemon log. It never switches twice for one session. Turn it off with `aimessage config set auto_fallback false`; manual Retry still uses the fallback model. A session that stays open while it prints a limit message, without exiting, is not switched. On a one shot, a failure at a terminal offers to try the other tool.
 
 ## Changing the model
 
 ```bash
-agentctl switch SESSION MODEL [claude|grok]
+aimessage switch SESSION MODEL [claude|grok]
 ```
 
 The session is restarted on the new model.
@@ -122,8 +130,8 @@ The session is restarted on the new model.
 Closed sessions are kept.
 
 ```bash
-agentctl history [QUERY]    # name, repo, tool, start time; QUERY filters name, repo and prompt
-agentctl reopen SESSION     # resume a closed session
+aimessage history [QUERY]    # name, repo, tool, start time; QUERY filters name, repo and prompt
+aimessage reopen SESSION     # resume a closed session
 ```
 
 `reopen` relaunches the agent in the same worktree and resumes its conversation when the agent saved one. If it did not, the original prompt is sent again. The app's History sheet also has Forget, which deletes the record.
@@ -132,15 +140,15 @@ agentctl reopen SESSION     # resume a closed session
 
 ## Quitting
 
-Closing the Mac app window, pressing Cmd-W on the last window, and Cmd-Q (or `q` in the session list) all quit agentctl. If no session is working, it quits at once. If any session is working or waiting for approval, the app asks:
+Closing the Mac app window, pressing Cmd-W on the last window, and Cmd-Q (or `q` in the session list) all quit AiMessage. If no session is working, it quits at once. If any session is working or waiting for approval, the app asks:
 
-- **Quit When Finished** closes the window now and stops agentctl once every session is done or waiting for you.
-- **Quit Now** stops the sessions. agentctl reopens them next time, but the step in progress is interrupted.
+- **Quit When Finished** closes the window now and stops AiMessage once every session is done or waiting for you.
+- **Quit Now** stops the sessions. AiMessage reopens them next time, but the step in progress is interrupted.
 - **Cancel** keeps everything running.
 
-Only live sessions that are working or need approval count as busy; sessions waiting for you, finished or stopped do not. A session waiting for approval keeps agentctl running until you answer it. A scheduled quit is cancelled by opening the app again, starting or reopening a session, or `agentctl quit --cancel`. `agentctl quit --when-idle` schedules the same quit from the command line.
+Only live sessions that are working or need approval count as busy; sessions waiting for you, finished or stopped do not. A session waiting for approval keeps AiMessage running until you answer it. A scheduled quit is cancelled by opening the app again, starting or reopening a session, or `aimessage quit --cancel`. `aimessage quit --when-idle` schedules the same quit from the command line.
 
-agentctl only keeps running in the background after the window closes if you chose Quit When Finished.
+AiMessage only keeps running in the background after the window closes if you chose Quit When Finished.
 
 ## Helper terminals
 

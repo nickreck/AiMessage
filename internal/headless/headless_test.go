@@ -46,8 +46,8 @@ func TestRunGrokArgs(t *testing.T) {
 }
 
 func TestRunMarksChildAsCapture(t *testing.T) {
-	t.Setenv("AGENTCTL_SESSION", "real-session")
-	bin := stub(t, "claude", `printf '%s/%s' "$AGENTCTL_CAPTURE" "${AGENTCTL_SESSION-unset}"`)
+	t.Setenv("AIMESSAGE_SESSION", "real-session")
+	bin := stub(t, "claude", `printf '%s/%s' "$AIMESSAGE_CAPTURE" "${AIMESSAGE_SESSION-unset}"`)
 	out, err := Run("claude", bin, "x", 5*time.Second)
 	if err != nil {
 		t.Fatal(err)

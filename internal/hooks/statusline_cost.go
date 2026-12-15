@@ -7,8 +7,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/client"
-	"github.com/nickreck/agentctl/internal/usage"
+	"github.com/nickreck/aimessage/internal/client"
+	"github.com/nickreck/aimessage/internal/usage"
 )
 
 // StatuslineCost is the cost segment for Claude Code's status line. An
@@ -31,7 +31,7 @@ func StatuslineCost(sc usage.SessionCost) string {
 // costSegment is the cost of the session running this status line, or "". It
 // fails quiet: a status line must never break or slow the agent's screen.
 func costSegment() string {
-	session := os.Getenv("AGENTCTL_SESSION")
+	session := os.Getenv("AIMESSAGE_SESSION")
 	if session == "" {
 		return ""
 	}

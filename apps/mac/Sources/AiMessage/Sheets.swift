@@ -479,7 +479,7 @@ struct IssueSheet: View {
             error = "There is no image on the clipboard."
             return
         }
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("agentctl-issue", isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("aimessage-issue", isDirectory: true)
         let file = dir.appendingPathComponent("pasted-\(Int(Date().timeIntervalSince1970)).png")
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

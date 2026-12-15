@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import UserNotifications
 
-/// Entry point. `Agentctl --post-notification <title> <body>` posts one notification under the
+/// Entry point. `AiMessage --post-notification <title> <body>` posts one notification under the
 /// app's own identity (so it carries the app icon) and exits; the daemon uses it when no window is open.
 @main
 enum Launcher {
@@ -11,7 +11,7 @@ enum Launcher {
         if args.count == 4, args[1] == "--post-notification" {
             exit(postNotification(title: args[2], body: args[3]))
         }
-        AgentctlApp.main()
+        AiMessageApp.main()
     }
 
     private static func postNotification(title: String, body: String) -> Int32 {
@@ -35,12 +35,12 @@ enum Launcher {
     }
 }
 
-struct AgentctlApp: App {
+struct AiMessageApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel.shared
 
     var body: some Scene {
-        WindowGroup("Agentctl", id: "main") {
+        WindowGroup("AiMessage", id: "main") {
             RootView()
                 .environmentObject(model)
                 .frame(minWidth: 820, minHeight: 520)
@@ -85,6 +85,8 @@ struct AppCommands: Commands {
             Button("Show Changes") { if let id = current?.id { model.present(.diff(id)) } }.disabled(current == nil)
             Button("Retry") { if let id = current?.id { model.retry(id) } }.disabled(current == nil)
             Divider()
+            Button(current?.isChat == true ? "Switch to Terminal" : "Switch to Chat") { if let id = model.open?.sessionID ?? current?.id { model.toggleView(id) } }
+                .shortcut("view", in: km).disabled(!(current?.can("view") ?? false))
             Button("Back to List") { model.back() }.shortcut("back", in: km).disabled(model.open == nil)
             Button("Previous Session") { model.cycleOpen(-1) }.shortcut("prev", in: km)
             Button("Next Session") { model.cycleOpen(1) }.shortcut("next", in: km)

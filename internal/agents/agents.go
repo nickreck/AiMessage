@@ -64,7 +64,7 @@ var grokCandidates = []string{"grok", "grok-build", CursorBin}
 const CursorBin = "cursor-agent"
 
 // InstallCommand is the shell command that installs a tool's CLI, or "" when
-// there is none. The daemon's Tools pane and agentctl setup both use it.
+// there is none. The daemon's Tools pane and aimessage setup both use it.
 func InstallCommand(tool string) string {
 	switch tool {
 	case Claude:
@@ -76,13 +76,13 @@ func InstallCommand(tool string) string {
 }
 
 // Find locates a tool binary and checks that it identifies as that product.
-// Order: configured path, AGENTCTL_CLAUDE_BIN / AGENTCTL_GROK_BIN, then candidates.
+// Order: configured path, AIMESSAGE_CLAUDE_BIN / AIMESSAGE_GROK_BIN, then candidates.
 // A bare "agent" binary is never accepted.
 func Find(tool, configured string) (Info, error) {
-	envKey := "AGENTCTL_CLAUDE_BIN"
+	envKey := "AIMESSAGE_CLAUDE_BIN"
 	cands := claudeCandidates
 	if tool == Grok {
-		envKey = "AGENTCTL_GROK_BIN"
+		envKey = "AIMESSAGE_GROK_BIN"
 		cands = grokCandidates
 	} else if tool != Claude {
 		return Info{}, fmt.Errorf("unknown tool %q", tool)
@@ -166,6 +166,50 @@ func Command(tool string, l Launch) ([]string, error) {
 	default:
 		return nil, fmt.Errorf("unknown tool %q", tool)
 	}
+}
+
+// HasChat reports whether an agent can run as a conversation instead of a terminal.
+func HasChat(tool string) bool { return tool == Claude || tool == Grok }
+
+// ChatProtocol is how an agent talks when it runs as a conversation: "" for Claude's
+// stream-json, "acp" for the Agent Client Protocol that Grok and Cursor Agent speak.
+func ChatProtocol(tool string) string {
+	if tool == Grok {
+		return "acp"
+	}
+	return ""
+}
+
+// ChatCommand builds the argv that runs an agent as a conversation: structured
+// messages in and out instead of a terminal screen. Only Claude has this mode.
+// The first prompt is not an argument; the caller sends it as a message.
+func ChatCommand(tool string, l Launch) ([]string, error) {
+	if l.Bin == "" {
+		return nil, fmt.Errorf("missing %s binary", tool)
+	}
+	if !HasChat(tool) {
+		return nil, fmt.Errorf("there is no chat view for %s", tool)
+	}
+	if tool == Grok {
+		// `agent stdio` is the same for the Grok CLI and Cursor Agent. The folder, the first prompt
+		// and the conversation to resume go over the protocol, not on the command line, and the
+		// TUI-only flags in the configured extra arguments would be refused, so they are left out.
+		args := []string{l.Bin, "agent"}
+		if l.Model != "" {
+			args = append(args, "--model", l.Model)
+		}
+		if l.Effort != "" {
+			args = append(args, "--reasoning-effort", l.Effort)
+		}
+		return append(args, "stdio"), nil
+	}
+	args := []string{l.Bin, "-p",
+		"--input-format", "stream-json", "--output-format", "stream-json",
+		"--verbose", "--include-partial-messages",
+		// Ask the host (the chat view) before a tool runs, instead of refusing it.
+		"--permission-prompt-tool", "stdio"}
+	l.Prompt = ""
+	return append(args, claudeArgs(l)[1:]...), nil
 }
 
 // Efforts lists the thinking efforts each tool accepts, besides empty (the tool's default).
@@ -648,7 +692,7 @@ func grokBackends(grokPath, cursorPath string) (grok, cursor *Info) {
 	}
 	cpath := cursorPath
 	if cpath == "" {
-		cpath = os.Getenv("AGENTCTL_CURSOR_BIN")
+		cpath = os.Getenv("AIMESSAGE_CURSOR_BIN")
 	}
 	if cpath == "" {
 		cpath = CursorBin

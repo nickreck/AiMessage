@@ -11,12 +11,12 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/client"
-	"github.com/nickreck/agentctl/internal/sessions"
-	"github.com/nickreck/agentctl/internal/usage"
+	"github.com/nickreck/aimessage/internal/client"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/usage"
 )
 
-// costCmd is `agentctl cost [--session ID] [--json]`: the last request and the
+// costCmd is `aimessage cost [--session ID] [--json]`: the last request and the
 // session total. Without --session it uses the session that last had usage.
 func costCmd(args []string) error {
 	id, asJSON, err := parseCostArgs(args)
@@ -58,7 +58,7 @@ func parseCostArgs(args []string) (session string, asJSON bool, err error) {
 	return session, asJSON, nil
 }
 
-// sessionCmd is `agentctl session ID [--json]`: one session's tool, model,
+// sessionCmd is `aimessage session ID [--json]`: one session's tool, model,
 // time, events, tokens by kind and cost. ID may be a prefix.
 func sessionCmd(args []string) error {
 	var ref string

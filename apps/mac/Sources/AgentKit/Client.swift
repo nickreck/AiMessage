@@ -30,24 +30,24 @@ public struct DaemonClient: Sendable {
     public let socketPath: String
     public init(socketPath: String) { self.socketPath = socketPath }
 
-    /// A bundle can carry its own data folder (the PR preview app sets `AgentctlHome` to
-    /// ~/.agentctl-preview). Exporting it as AGENTCTL_HOME points this process and the daemon it
+    /// A bundle can carry its own data folder (the PR preview app sets `AiMessageHome` to
+    /// ~/.aimessage-preview). Exporting it as AIMESSAGE_HOME points this process and the daemon it
     /// starts at that folder. LSEnvironment cannot do this because it does not expand `~`.
-    /// An AGENTCTL_HOME already in the environment wins.
+    /// An AIMESSAGE_HOME already in the environment wins.
     public static func applyBundleHome(_ bundle: Bundle = .main) {
-        guard ProcessInfo.processInfo.environment["AGENTCTL_HOME"]?.isEmpty ?? true,
-              let raw = bundle.object(forInfoDictionaryKey: "AgentctlHome") as? String, !raw.isEmpty
+        guard ProcessInfo.processInfo.environment["AIMESSAGE_HOME"]?.isEmpty ?? true,
+              let raw = bundle.object(forInfoDictionaryKey: "AiMessageHome") as? String, !raw.isEmpty
         else { return }
-        setenv("AGENTCTL_HOME", (raw as NSString).expandingTildeInPath, 1)
+        setenv("AIMESSAGE_HOME", (raw as NSString).expandingTildeInPath, 1)
     }
 
     public static func defaultSocket() -> String {
         applyBundleHome()
-        if let home = ProcessInfo.processInfo.environment["AGENTCTL_HOME"], !home.isEmpty {
+        if let home = ProcessInfo.processInfo.environment["AIMESSAGE_HOME"], !home.isEmpty {
             return home + "/daemon/daemon.sock"
         }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return home + "/.agentctl/daemon/daemon.sock"
+        return home + "/.aimessage/daemon/daemon.sock"
     }
 
     public func get(_ path: String) async throws -> Data { try await call("GET", path, nil) }
@@ -84,7 +84,7 @@ public struct DaemonClient: Sendable {
         let fd = try connect()
         defer { _ = Darwin.close(fd) }
         // HTTP/1.0 keeps Go from chunking the body; it ends at EOF instead.
-        var req = "\(method) \(path) HTTP/1.0\r\nHost: agentctl\r\nConnection: close\r\n"
+        var req = "\(method) \(path) HTTP/1.0\r\nHost: aimessage\r\nConnection: close\r\n"
         if !payload.isEmpty {
             req += "Content-Type: application/json\r\nContent-Length: \(payload.count)\r\n"
         }
@@ -104,7 +104,7 @@ public struct DaemonClient: Sendable {
     func readEvents(_ onEvent: (Data) -> Void) throws {
         let fd = try connect()
         defer { _ = Darwin.close(fd) }
-        let req = "GET /v1/events HTTP/1.0\r\nHost: agentctl\r\nAccept: text/event-stream\r\n\r\n"
+        let req = "GET /v1/events HTTP/1.0\r\nHost: aimessage\r\nAccept: text/event-stream\r\n\r\n"
         try writeAll(fd, Data(req.utf8))
         var buf = Data()
         var tmp = [UInt8](repeating: 0, count: 8192)
