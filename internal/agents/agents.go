@@ -47,6 +47,8 @@ type Launch struct {
 	RulesFile string
 	NoMemory  bool
 	Effort    string
+	// Chrome turns on Claude in Chrome (--chrome). Claude only.
+	Chrome bool
 }
 
 // Info describes a resolved binary.
@@ -243,6 +245,9 @@ func claudeArgs(l Launch) []string {
 	}
 	if l.HooksFile != "" {
 		args = append(args, "--settings", l.HooksFile)
+	}
+	if l.Chrome {
+		args = append(args, "--chrome")
 	}
 	if l.Resume && l.SessionID != "" {
 		args = append(args, "--resume", l.SessionID)

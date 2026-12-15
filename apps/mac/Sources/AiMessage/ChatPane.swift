@@ -840,6 +840,7 @@ private struct ChatStatusBar: View {
                     .font(.subheadline)
                 }
                 Spacer(minLength: 12)
+                chromeChip
                 if !state.permissionMode.isEmpty { modeMenu }
             }
             HStack(spacing: 8) {
@@ -865,6 +866,30 @@ private struct ChatStatusBar: View {
     private var title: String {
         guard let s = session else { return "Conversation" }
         return s.name.isEmpty ? s.repo : s.name
+    }
+
+    /// Claude in Chrome: lets Claude drive the browser. Only Claude has it. Switching restarts
+    /// Claude on the same conversation, so the help text says so.
+    @ViewBuilder
+    private var chromeChip: some View {
+        if let s = session, s.tool == "claude" {
+            Button { AppModel.shared.setChrome(s.id, on: !s.chrome) } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "globe")
+                    Text("Chrome").fontWeight(.medium)
+                }
+                .font(.callout)
+                .foregroundStyle(s.chrome ? senderBlue : theme.text)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background((s.chrome ? senderBlue : theme.text).opacity(s.chrome ? 0.16 : 0.1), in: Capsule())
+                    .animation(.easeOut(duration: 0.15), value: s.chrome)
+            }
+            .buttonStyle(.plain)
+            .help(s.chrome ? "Claude can use your Chrome browser. Click to turn off; Claude restarts on this conversation."
+                           : "Let Claude use your Chrome browser (Claude in Chrome). Claude restarts on this conversation.")
+            .accessibilityLabel("Claude in Chrome")
+            .accessibilityValue(s.chrome ? "On" : "Off")
+        }
     }
 
     private var modelName: String { state.model.isEmpty ? (session?.model ?? "") : state.model }

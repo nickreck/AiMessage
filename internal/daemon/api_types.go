@@ -152,6 +152,11 @@ type RepoAddReply struct {
 	Path string `json:"path"`
 }
 
+// ChromeRequest is POST /v1/sessions/{id}/chrome: whether Claude may use the browser.
+type ChromeRequest struct {
+	On bool `json:"on"`
+}
+
 // ModeRequest is POST /v1/sessions/{id}/mode: how the session is shown, "chat" or "terminal".
 type ModeRequest struct {
 	Mode string `json:"mode"`

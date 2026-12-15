@@ -243,4 +243,6 @@ var migrations = []string{
 	 ALTER TABLE usage_events ADD COLUMN tier TEXT NOT NULL DEFAULT '';`,
 	// How a session is shown: its own terminal, or a conversation the app draws.
 	`ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT ''`,
+	// Whether Claude runs with its Chrome extension (--chrome).
+	`ALTER TABLE sessions ADD COLUMN chrome INTEGER NOT NULL DEFAULT 0`,
 }

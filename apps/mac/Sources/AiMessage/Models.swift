@@ -29,6 +29,8 @@ struct Session: Identifiable, Hashable {
     let lastPromptAt: Date?
     /// "chat" when the session is a conversation the app draws itself, empty for the agent's own terminal.
     let mode: String
+    /// Whether Claude runs with its Chrome extension, so it can use the browser.
+    let chrome: Bool
 
     init?(_ row: JSON) {
         let id = row.str("id")
@@ -57,6 +59,7 @@ struct Session: Identifiable, Hashable {
         startedAt = row.str("started_at")
         pinned = row.bool("pinned")
         mode = row.str("mode")
+        chrome = row.bool("chrome")
         lastPromptAt = SessionOrder.date(row.str("last_prompt_at"))
     }
 

@@ -792,6 +792,20 @@ func (s *Server) chatPermission(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+func (s *Server) setChrome(w http.ResponseWriter, r *http.Request) {
+	var body ChromeRequest
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	row, err := s.sess.SetChrome(r.PathValue("id"), body.On)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, row)
+}
+
 func (s *Server) setMode(w http.ResponseWriter, r *http.Request) {
 	var body ModeRequest
 	if err := readJSON(r, &body); err != nil {

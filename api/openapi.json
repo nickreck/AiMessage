@@ -399,6 +399,17 @@
         ],
         "type": "object"
       },
+      "ChromeRequest": {
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
+        ],
+        "type": "object"
+      },
       "Config": {
         "properties": {
           "active_repo": {
@@ -2102,6 +2113,9 @@
           },
           "branch": {
             "type": "string"
+          },
+          "chrome": {
+            "type": "boolean"
           },
           "closed": {
             "type": "boolean"
@@ -4195,6 +4209,53 @@
           }
         },
         "summary": "Send a message to a chat session. A message sent while the agent is working is queued."
+      }
+    },
+    "/v1/sessions/{id}/chrome": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChromeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsRow"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Turn Claude in Chrome on or off for a Claude session. The agent restarts on the same conversation, so a turn in progress is cut short. 400 for other agents."
       }
     },
     "/v1/sessions/{id}/close": {
