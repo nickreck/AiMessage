@@ -28,10 +28,10 @@ cask "aimessage" do
   uninstall quit: "com.nickreck.aimessage"
 
   zap trash: [
-    "~/.aimessage",
-    "~/.aimessage-preview",
     "~/.agentctl",
     "~/.agentctl-preview",
+    "~/.aimessage",
+    "~/.aimessage-preview",
   ]
 
   caveats <<~EOS
