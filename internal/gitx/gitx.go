@@ -149,6 +149,32 @@ func Branches(dir string) ([]string, error) {
 	return strings.Split(out, "\n"), nil
 }
 
+// BranchesWithOrigin lists local branches plus branches that exist only on
+// origin (as bare names, without "origin/").
+func BranchesWithOrigin(dir string) ([]string, error) {
+	list, err := Branches(dir)
+	if err != nil {
+		return nil, err
+	}
+	have := map[string]bool{}
+	for _, b := range list {
+		have[b] = true
+	}
+	out, err := Run(dir, "for-each-ref", "--format=%(refname:short)", "refs/remotes/origin")
+	if err != nil || out == "" {
+		return list, nil
+	}
+	for _, r := range strings.Split(out, "\n") {
+		b := strings.TrimPrefix(r, "origin/")
+		if b == "" || b == "HEAD" || b == "origin" || have[b] {
+			continue
+		}
+		have[b] = true
+		list = append(list, b)
+	}
+	return list, nil
+}
+
 // RemoteOrigin returns the origin URL or an empty string.
 func RemoteOrigin(dir string) string {
 	out, err := Run(dir, "remote", "get-url", "origin")

@@ -300,8 +300,9 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 				// Bring origin up to date so the new branch starts from current code.
 				if gitx.FetchOrigin(repo.Path) == nil {
 					_ = gitx.UpdateLocalBase(repo.Path, base)
-					from = gitx.FreshBase(repo.Path, base)
 				}
+				// Also covers a base that exists only on origin.
+				from = gitx.FreshBase(repo.Path, base)
 			}
 			if err := gitx.AddWorktree(repo.Path, pre.Worktree, pre.Branch, from, create); err != nil {
 				return Row{}, err

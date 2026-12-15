@@ -170,3 +170,28 @@ func TestUpdateLocalBase(t *testing.T) {
 		t.Fatal("diverged main was moved")
 	}
 }
+
+func TestBranchesWithOrigin(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	remote := t.TempDir()
+	run(t, remote, "git", "init", "-b", "main")
+	run(t, remote, "git", "config", "user.email", "t@example.com")
+	run(t, remote, "git", "config", "user.name", "Test")
+	run(t, remote, "git", "commit", "--allow-empty", "-m", "one")
+	clone := filepath.Join(t.TempDir(), "clone")
+	run(t, filepath.Dir(clone), "git", "clone", remote, clone)
+	run(t, remote, "git", "branch", "feature")
+	if err := FetchOrigin(clone); err != nil {
+		t.Fatal(err)
+	}
+	got, err := BranchesWithOrigin(clone)
+	if err != nil || len(got) != 2 || got[0] != "main" || got[1] != "feature" {
+		t.Fatalf("%v %v", got, err)
+	}
+	if FreshBase(clone, "feature") != "origin/feature" {
+		t.Fatal("origin-only base should resolve to origin/feature")
+	}
+}
