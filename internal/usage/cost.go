@@ -77,7 +77,17 @@ func money(micros *int64) string {
 	if micros == nil {
 		return "unavailable"
 	}
-	return fmt.Sprintf("$%.2f", float64(*micros)/1_000_000)
+	return Dollars(*micros)
+}
+
+// Dollars formats a priced amount. A real cost under half a cent is shown as
+// "<$0.01", never "$0.00": a cost that was priced is not zero, and "$0.00" is
+// reserved for nothing at all (which never appears, see "unavailable").
+func Dollars(micros int64) string {
+	if micros > 0 && micros < 5_000 {
+		return "<$0.01"
+	}
+	return fmt.Sprintf("$%.2f", float64(micros)/1_000_000)
 }
 
 // LastSession is the session that most recently had usage, or "".

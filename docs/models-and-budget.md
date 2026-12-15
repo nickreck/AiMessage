@@ -67,6 +67,7 @@ A cost is stored only when one is known:
 - A model with a price in the built-in list is priced from its real token counts.
 - A model with no price keeps its tokens and has no cost. It is named as unpriced in `agentctl cost`, `agentctl session`, `agentctl usage` and Analytics, and the total is then a lower bound, marked `+`.
 - With nothing priced, spend is shown as `unavailable`. It is never shown as `$0.00`.
+- A priced cost under half a cent is shown as `<$0.01`, not `$0.00`: a short Haiku turn really does cost a fraction of a cent.
 - Token counts are always exact, so token budgets work without prices.
 - Cache tokens whose kind (read or write) was not recorded are counted as tokens but never priced by guesswork.
 

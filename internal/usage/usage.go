@@ -281,7 +281,7 @@ func windows(tool string, month ToolMonth, events []store.Usage, cfg config.Conf
 			}
 		}
 		if w.SpendMicros != nil {
-			w.Spend = fmt.Sprintf("$%.2f", float64(*w.SpendMicros)/1_000_000)
+			w.Spend = Dollars(*w.SpendMicros)
 		}
 		if !first.IsZero() {
 			r := first.Add(def.span)
@@ -313,7 +313,7 @@ func finish(tm ToolMonth, cfg config.Config) ToolMonth {
 	sortStrings(tm.UnpricedModels)
 	tm.LowerBound = tm.SpendMicros != nil && len(tm.UnpricedModels) > 0
 	if tm.SpendMicros != nil {
-		tm.Spend = fmt.Sprintf("$%.2f", float64(*tm.SpendMicros)/1_000_000)
+		tm.Spend = Dollars(*tm.SpendMicros)
 	} else if tm.Spend == "" {
 		tm.Spend = "unavailable"
 	}

@@ -618,7 +618,7 @@ func BuildOpts(st *store.Store, cfg config.Config, from, to time.Time, prices us
 		}
 	}
 	for tool, micros := range spent {
-		agents[tool].Spend = fmt.Sprintf("$%.2f", float64(*micros)/1_000_000)
+		agents[tool].Spend = usage.Dollars(*micros)
 	}
 	for tool, models := range unpriced {
 		agents[tool].UnpricedModels = sortedKeys(models)

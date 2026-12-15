@@ -226,3 +226,21 @@ func TestClaudeCostModeIsMonthly(t *testing.T) {
 		}
 	}
 }
+
+func TestSmallRealCostIsNeverShownAsZero(t *testing.T) {
+	for micros, want := range map[int64]string{1: "<$0.01", 512: "<$0.01", 3_456: "<$0.01", 4_999: "<$0.01", 5_000: "$0.01", 8_500_000: "$8.50", 0: "$0.00"} {
+		if got := Dollars(micros); got != want {
+			t.Errorf("Dollars(%d) = %q, want %q", micros, got, want)
+		}
+	}
+	now := time.Now()
+	rep := Summarize([]store.Usage{{Tool: "claude", Model: "claude-haiku-5-5", At: now, InputTokens: n64(2), OutputTokens: n64(133), CostMicros: n64(512)},
+		{Tool: "claude", Model: "claude-haiku-5-5", At: now, InputTokens: n64(2), OutputTokens: n64(144), CostMicros: n64(3_456)}}, config.Default(), now)
+	tm := rep.Tools[0]
+	if tm.Spend != "<$0.01" || tm.Windows[0].Spend != "<$0.01" || rep.Total.Spend != "<$0.01" {
+		t.Errorf("tool %q window %q total %q", tm.Spend, tm.Windows[0].Spend, rep.Total.Spend)
+	}
+	if sc := Session("S", []store.Usage{{SessionID: "S", At: now, InputTokens: n64(2), CostMicros: n64(512)}}); sc.Cost != "<$0.01" {
+		t.Errorf("session cost %q", sc.Cost)
+	}
+}
