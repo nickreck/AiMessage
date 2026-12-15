@@ -246,4 +246,20 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(ChatText.segments("   \n"), [])
         XCTAssertEqual(ChatText.segments("```\n```"), [.init(code: true, text: "", language: "")])
     }
+
+    func testMarkdownBlocks() {
+        let text = "# Title\nsome *text*\nmore\n\n- one\n  - nested\n2. two\n> quoted\n> again\n---\n#nothash"
+        XCTAssertEqual(MarkdownBlock.parse(text), [
+            .heading(level: 1, text: "Title"),
+            .paragraph("some *text*\nmore"),
+            .item(marker: "\u{2022}", indent: 0, text: "one"),
+            .item(marker: "\u{2022}", indent: 1, text: "nested"),
+            .item(marker: "2.", indent: 0, text: "two"),
+            .quote("quoted\nagain"),
+            .rule,
+            .paragraph("#nothash"),
+        ])
+        XCTAssertEqual(MarkdownBlock.parse("plain"), [.paragraph("plain")])
+        XCTAssertEqual(MarkdownBlock.parse("-not a list"), [.paragraph("-not a list")])
+    }
 }
