@@ -86,7 +86,7 @@ A cost is stored only when one is known:
 
 ### Status line and the 5 hour and weekly limits
 
-Claude Code's real 5 hour and weekly usage percentages are only available to its status line command (`rate_limits` in the JSON it passes, for Claude subscriptions). `agentctl statusline` forwards them to the daemon and prints a line such as `5h 58% left · week 90% left · $1.23`. The cost is the session's: `$1.23+` when models are unpriced, `cost unavailable` when none is priced, and left out outside an agentctl session. Set it as Claude Code's `statusLine` command if you have none:
+Claude Code's real 5 hour and weekly usage percentages are only available to its status line command (`rate_limits` in the JSON it passes, for Claude subscriptions). `agentctl statusline` forwards them to the daemon and prints a line such as `5h 58% left · week 90% left · $1.23`. The cost is the session's: `$1.23+` when models are unpriced, `cost unavailable` when none is priced, and left out outside an agentctl session. agentctl adds it to every session it starts (including from a preview build, which never edits your global Claude settings), unless `~/.claude/settings.json` already has a status line of your own. A status line set in a project's settings is overridden for those sessions. To use it in Claude Code outside agentctl, set it as the `statusLine` command:
 
 ```json
 {"statusLine": {"type": "command", "command": "agentctl statusline"}}

@@ -206,7 +206,7 @@ func ClaudeSettings(exe string) map[string]any {
 	hook := func(event string) []any {
 		return []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": cmd(event)}}}}
 	}
-	return map[string]any{"hooks": map[string]any{
+	settings := map[string]any{"hooks": map[string]any{
 		"UserPromptSubmit": hook("prompt"),
 		"PreToolUse":       hook(Working),
 		"PostToolUse":      hook(Working),
@@ -214,6 +214,42 @@ func ClaudeSettings(exe string) map[string]any {
 		"SessionEnd":       hook("session-end"),
 		"Notification":     hook(Approval),
 	}}
+	// Claude only tells its status line command how much of the 5 hour and
+	// weekly limits is used, so every session carries agentctl's, unless the
+	// user has a status line of their own (there is one slot). This is here and
+	// not only in the global wiring because a preview build never wires global
+	// config.
+	if !userHasOwnStatusLine() {
+		settings["statusLine"] = map[string]any{"type": "command", "command": fmt.Sprintf("%q statusline", exe)}
+	}
+	return settings
+}
+
+// userHasOwnStatusLine reports whether ~/.claude/settings.json sets a status
+// line that is not agentctl's.
+func userHasOwnStatusLine() bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	raw, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	if err != nil {
+		return false
+	}
+	var root map[string]any
+	if json.Unmarshal(raw, &root) != nil {
+		return false
+	}
+	cur, ok := root["statusLine"]
+	if !ok || cur == nil {
+		return false
+	}
+	if m, ok := cur.(map[string]any); ok {
+		if c, _ := m["command"].(string); memory.OurStatusLine(c) {
+			return false
+		}
+	}
+	return true
 }
 
 // GrokFile is the global hook file. Handlers no-op without AGENTCTL_SESSION.

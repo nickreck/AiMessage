@@ -226,3 +226,38 @@ func captureStdout(t *testing.T, fn func()) string {
 	_ = w.Close()
 	return <-done
 }
+
+func TestSessionSettingsCarryStatuslineUnlessTheUserHasOne(t *testing.T) {
+	write := func(home, body string) {
+		if err := os.MkdirAll(filepath.Join(home, ".claude"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(home, ".claude", "settings.json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name, settings string
+		want           bool
+	}{
+		{"no settings file", "", true},
+		{"no status line", `{"model":"opus"}`, true},
+		{"agentctl's own", `{"statusLine":{"type":"command","command":"\"/Applications/Agentctl.app/Contents/MacOS/agentctl-cli\" statusline"}}`, true},
+		{"the user's own", `{"statusLine":{"type":"command","command":"my-line"}}`, false},
+		{"a non-object status line", `{"statusLine":"x"}`, false},
+		{"unreadable settings", `{`, true},
+	} {
+		home := t.TempDir()
+		t.Setenv("HOME", home)
+		if tc.settings != "" {
+			write(home, tc.settings)
+		}
+		sl, has := ClaudeSettings("/x/agentctl")["statusLine"].(map[string]any)
+		if has != tc.want {
+			t.Errorf("%s: statusLine present = %v, want %v", tc.name, has, tc.want)
+		}
+		if has && sl["command"] != `"/x/agentctl" statusline` {
+			t.Errorf("%s: command %v", tc.name, sl["command"])
+		}
+	}
+}

@@ -419,4 +419,7 @@ func ourStatusLine(command string) bool {
 	return len(f) == 2 && f[1] == "statusline" && isAgentctlExe(f[0])
 }
 
+// OurStatusLine reports whether a status line command is agentctl's.
+func OurStatusLine(command string) bool { return ourStatusLine(command) }
+
 func isAgentctlExe(exe string) bool { return strings.Contains(filepath.Base(exe), "agentctl") }
