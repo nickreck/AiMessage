@@ -11,7 +11,6 @@ agentctl's hook command is what an agent calls to report what it is doing. `agen
 | `stop` | Claude `Stop` | Marks the session waiting, runs memory capture, then the **tokens enricher**. |
 | `session-end` | Claude `SessionEnd` | Runs the **tokens enricher**. |
 | `cursor-stop`, `cursor-response` | Cursor `stop` and `afterAgentResponse` | Runs the **tokens enricher** on that generation's token counts. |
-| `statusline` | Claude `statusLine` | Prints the running session's cost. |
 | `session-start`, `context`, `capture` | memory | See [Memory](memory.md). |
 
 Claude's hook settings are written for each session by agentctl. For Cursor, point its `stop` and `afterAgentResponse` hooks at `agentctl hook cursor-stop` and `agentctl hook cursor-response`, with `AGENTCTL_SESSION` set if the generation belongs to an agentctl session.

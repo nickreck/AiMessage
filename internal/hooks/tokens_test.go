@@ -177,18 +177,22 @@ func TestStatuslineCostText(t *testing.T) {
 	}
 }
 
-func TestStatuslineHookPrintsCostForItsSession(t *testing.T) {
+func TestStatuslineAddsSessionCostToLimits(t *testing.T) {
 	d := startIngestDaemon(t)
 	v := int64(2_500_000)
 	d.cost = usage.SessionCost{Events: 1, CostMicros: &v, Cost: "$2.50"}
+	body := `{"rate_limits":{"five_hour":{"used_percentage":42,"resets_at":4102444800},"seven_day":{"used_percentage":10,"resets_at":4102444800}}}`
+	var b bytes.Buffer
 	t.Setenv("AGENTCTL_SESSION", "s1")
-	out := captureStdout(t, func() { _ = Run([]string{"statusline"}, strings.NewReader("{}")) })
-	if strings.TrimSpace(out) != "$2.50" {
-		t.Errorf("%q", out)
+	Statusline(strings.NewReader(body), &b)
+	if got := strings.TrimSpace(b.String()); got != "5h 58% left · week 90% left · $2.50" {
+		t.Errorf("%q", got)
 	}
+	b.Reset()
 	t.Setenv("AGENTCTL_SESSION", "")
-	if out := captureStdout(t, func() { _ = Run([]string{"statusline"}, strings.NewReader("{}")) }); out != "" {
-		t.Errorf("a status line outside a session prints nothing, got %q", out)
+	Statusline(strings.NewReader(body), &b)
+	if got := strings.TrimSpace(b.String()); got != "5h 58% left · week 90% left" {
+		t.Errorf("outside a session the cost is left out: %q", got)
 	}
 }
 

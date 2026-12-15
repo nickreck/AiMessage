@@ -2,7 +2,6 @@ package hooks
 
 import (
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -29,18 +28,16 @@ func StatuslineCost(sc usage.SessionCost) string {
 	}
 }
 
-// statusline prints the cost for the session that is running this status line.
-// It fails quiet: a status line must never break or slow the agent's screen.
-func statusline(w io.Writer) {
+// costSegment is the cost of the session running this status line, or "". It
+// fails quiet: a status line must never break or slow the agent's screen.
+func costSegment() string {
 	session := os.Getenv("AGENTCTL_SESSION")
 	if session == "" {
-		return
+		return ""
 	}
 	var sc usage.SessionCost
 	if err := client.DoWithin(2*time.Second, http.MethodGet, "/v1/cost?session="+url.QueryEscape(session), nil, &sc); err != nil {
-		return
+		return ""
 	}
-	if s := StatuslineCost(sc); s != "" {
-		fmt.Fprintln(w, s)
-	}
+	return StatuslineCost(sc)
 }

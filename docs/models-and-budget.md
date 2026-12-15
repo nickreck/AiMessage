@@ -84,12 +84,12 @@ A cost is stored only when one is known:
 
 `model` is an exact model id or `*` for any model of that tool; the first matching row wins. The file is read each time, no restart needed. Rows for `claude` are ignored: Claude is priced from the built-in list.
 
-### Status line
+### Status line and the 5 hour and weekly limits
 
-`agentctl hook statusline` prints the running session's cost (for example `$1.23`, `$1.23+` when models are unpriced, or `cost unavailable`). Point Claude Code's `statusLine` command at it to show it:
+Claude Code's real 5 hour and weekly usage percentages are only available to its status line command (`rate_limits` in the JSON it passes, for Claude subscriptions). `agentctl statusline` forwards them to the daemon and prints a line such as `5h 58% left · week 90% left · $1.23`. The cost is the session's: `$1.23+` when models are unpriced, `cost unavailable` when none is priced, and left out outside an agentctl session. Set it as Claude Code's `statusLine` command if you have none:
 
 ```json
-{"statusLine": {"type": "command", "command": "agentctl hook statusline"}}
+{"statusLine": {"type": "command", "command": "agentctl statusline"}}
 ```
 
 See also [Analytics](analytics.md), which shows spend per tool, and [Settings](settings.md).

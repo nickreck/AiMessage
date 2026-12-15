@@ -73,8 +73,7 @@ func Run(args []string, stdin io.Reader) error {
 		runTokens("claude_code", event, session, body)
 	case "cursor-stop", "cursor-response":
 		runTokens("cursor", event, session, body)
-	case "statusline":
-		statusline(os.Stdout)
+
 	case "context", "capture", "session-start", "memory-context", "memory-prompt", "memory-stop", "memory-capture":
 		printMemory(event, session, payload.SessionID, payload.Cwd, body)
 	}
@@ -224,14 +223,22 @@ func GrokFile(exe string) map[string]any {
 
 // Statusline handles `agentctl statusline`, which Claude Code runs to draw its
 // status line. It forwards the rate limits Claude reports to the daemon and
-// prints a short "5h 58% left" line. It fails open like the hooks.
+// prints a short "5h 58% left · week 40% left · $1.23" line (the cost is the
+// session's, and is left out outside an agentctl session). It fails open like the hooks.
 func Statusline(stdin io.Reader, out io.Writer) {
 	if os.Getenv(CaptureEnv) != "" {
 		return
 	}
 	body, _ := io.ReadAll(io.LimitReader(stdin, 1<<20))
 	_ = client.DoWithin(3*time.Second, http.MethodPost, "/v1/limits", json.RawMessage(body), nil)
-	fmt.Fprintln(out, StatuslineText(body))
+	line := StatuslineText(body)
+	if c := costSegment(); c != "" {
+		if line != "" {
+			line += " · "
+		}
+		line += c
+	}
+	fmt.Fprintln(out, line)
 }
 
 // StatuslineText is the status line for Claude's statusline JSON.
