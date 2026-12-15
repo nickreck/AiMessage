@@ -257,7 +257,16 @@ struct ChatScreen: View {
                 )
                 // Return sends; Shift-Return adds a line.
                 .onKeyPress(.return, phases: .down) { press in
-                    if press.modifiers.contains(.shift) { return .ignored }
+                    if press.modifiers.contains(.shift) {
+                        // Do not rely on the field's default, which sends or drops a shifted Return:
+                        // put the newline in at the cursor ourselves.
+                        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
+                            editor.insertNewlineIgnoringFieldEditor(nil)
+                        } else {
+                            draft += "\n"
+                        }
+                        return .handled
+                    }
                     submit()
                     return .handled
                 }
