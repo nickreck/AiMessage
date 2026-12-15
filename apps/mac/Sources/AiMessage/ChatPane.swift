@@ -390,7 +390,7 @@ private struct MessageRow: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background((mine ? Color.white : theme.text).opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 } else {
-                    Text(Self.markdown(seg.text)).textSelection(.enabled)
+                    MarkdownText(text: seg.text).textSelection(.enabled)
                 }
             }
         }
@@ -410,7 +410,6 @@ private struct MessageRow: View {
             .fill(mine ? senderBlue : theme.text.opacity(0.1))
     }
 
-    static func markdown(_ text: String) -> AttributedString { inlineMarkdown(text) }
 }
 
 /// Inline markdown (bold, italics, code, links) with line breaks kept; falls back to plain text.
