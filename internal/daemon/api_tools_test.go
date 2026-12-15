@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/client"
+	"github.com/nickreck/aimessage/internal/client"
 )
 
 func TestToolsListAndInstall(t *testing.T) {

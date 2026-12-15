@@ -18,14 +18,14 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/nickreck/agentctl/internal/agents"
-	"github.com/nickreck/agentctl/internal/client"
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/issues"
-	"github.com/nickreck/agentctl/internal/paths"
-	"github.com/nickreck/agentctl/internal/sessions"
-	"github.com/nickreck/agentctl/internal/store"
-	"github.com/nickreck/agentctl/internal/usage"
+	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/client"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/issues"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/usage"
 )
 
 var errUsage = errors.New("usage")

@@ -9,10 +9,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/pricing"
-	"github.com/nickreck/agentctl/internal/store"
-	"github.com/nickreck/agentctl/internal/usage"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/pricing"
+	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/usage"
 )
 
 // Report is the JSON body of GET /v1/analytics. Fields are only ever added.

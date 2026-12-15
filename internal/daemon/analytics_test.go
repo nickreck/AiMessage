@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nickreck/agentctl/internal/analytics"
-	"github.com/nickreck/agentctl/internal/config"
+	"github.com/nickreck/aimessage/internal/analytics"
+	"github.com/nickreck/aimessage/internal/config"
 )
 
 func TestAnalyticsHistoryImportAndFlags(t *testing.T) {

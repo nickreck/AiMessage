@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/github"
-	"github.com/nickreck/agentctl/internal/id"
-	"github.com/nickreck/agentctl/internal/sessions"
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/github"
+	"github.com/nickreck/aimessage/internal/id"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 // issuePollEvery is how often GitHub issues are pulled into to-dos while the daemon runs.

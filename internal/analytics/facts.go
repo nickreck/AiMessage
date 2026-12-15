@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 // richLine is the part of a Claude Code transcript line that feeds the fact

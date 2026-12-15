@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/ipc"
-	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/aimessage/internal/ipc"
+	"github.com/nickreck/aimessage/internal/paths"
 )
 
 type fakeDaemon struct {

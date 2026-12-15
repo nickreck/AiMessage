@@ -18,14 +18,14 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/events"
-	"github.com/nickreck/agentctl/internal/frames"
-	"github.com/nickreck/agentctl/internal/ipc"
-	"github.com/nickreck/agentctl/internal/memory"
-	"github.com/nickreck/agentctl/internal/paths"
-	"github.com/nickreck/agentctl/internal/sessions"
-	"github.com/nickreck/agentctl/internal/store"
-	"github.com/nickreck/agentctl/internal/version"
+	"github.com/nickreck/aimessage/internal/events"
+	"github.com/nickreck/aimessage/internal/frames"
+	"github.com/nickreck/aimessage/internal/ipc"
+	"github.com/nickreck/aimessage/internal/memory"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/version"
 )
 
 // Server is one running daemon.

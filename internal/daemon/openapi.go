@@ -7,15 +7,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/analytics"
-	"github.com/nickreck/agentctl/internal/chat"
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/issues"
-	"github.com/nickreck/agentctl/internal/memory"
-	"github.com/nickreck/agentctl/internal/recap"
-	"github.com/nickreck/agentctl/internal/sessions"
-	"github.com/nickreck/agentctl/internal/ship"
-	"github.com/nickreck/agentctl/internal/usage"
+	"github.com/nickreck/aimessage/internal/analytics"
+	"github.com/nickreck/aimessage/internal/chat"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/issues"
+	"github.com/nickreck/aimessage/internal/memory"
+	"github.com/nickreck/aimessage/internal/recap"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/ship"
+	"github.com/nickreck/aimessage/internal/usage"
 )
 
 // shape describes one operation beyond its method and path. req and res are

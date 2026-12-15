@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 var gitMeasures = []Measure{

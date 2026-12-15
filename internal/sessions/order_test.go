@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 func TestSortRowsOrder(t *testing.T) {

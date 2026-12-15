@@ -12,8 +12,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/nickreck/agentctl/internal/analytics"
-	"github.com/nickreck/agentctl/internal/client"
+	"github.com/nickreck/aimessage/internal/analytics"
+	"github.com/nickreck/aimessage/internal/client"
 )
 
 const analyticsUsage = "[--day|--week|--month] [-p|--previous N] [--from DATE --to DATE] [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES] [--no-history] [--refresh] [--detail] [--csv|--json]\n       analytics import   read Claude Code, grok and git history now\n       analytics explore  slice any dataset by any dimensions (see analytics schema)"

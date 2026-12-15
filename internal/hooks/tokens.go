@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/capture/tokens"
-	"github.com/nickreck/agentctl/internal/client"
-	"github.com/nickreck/agentctl/internal/logfile"
-	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/aimessage/internal/capture/tokens"
+	"github.com/nickreck/aimessage/internal/client"
+	"github.com/nickreck/aimessage/internal/logfile"
+	"github.com/nickreck/aimessage/internal/paths"
 )
 
 const hookLogMax = 1 << 20

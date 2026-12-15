@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/memory"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/memory"
 )
 
 func waitJob(t *testing.T, h *harness, id string) SetupJob {

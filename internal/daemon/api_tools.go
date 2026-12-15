@@ -10,9 +10,9 @@ import (
 
 	"net/http"
 
-	"github.com/nickreck/agentctl/internal/agents"
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/paths"
 )
 
 // ToolInfo is one agent CLI in GET /v1/tools. The first four fields are the

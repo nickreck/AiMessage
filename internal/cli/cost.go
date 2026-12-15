@@ -11,9 +11,9 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/client"
-	"github.com/nickreck/agentctl/internal/sessions"
-	"github.com/nickreck/agentctl/internal/usage"
+	"github.com/nickreck/aimessage/internal/client"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/usage"
 )
 
 // costCmd is `aimessage cost [--session ID] [--json]`: the last request and the

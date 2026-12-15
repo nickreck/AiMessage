@@ -13,16 +13,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/agents"
-	"github.com/nickreck/agentctl/internal/chat"
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/engine"
-	"github.com/nickreck/agentctl/internal/events"
-	"github.com/nickreck/agentctl/internal/gitx"
-	"github.com/nickreck/agentctl/internal/hooks"
-	"github.com/nickreck/agentctl/internal/id"
-	"github.com/nickreck/agentctl/internal/paths"
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/chat"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/engine"
+	"github.com/nickreck/aimessage/internal/events"
+	"github.com/nickreck/aimessage/internal/gitx"
+	"github.com/nickreck/aimessage/internal/hooks"
+	"github.com/nickreck/aimessage/internal/id"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 const (

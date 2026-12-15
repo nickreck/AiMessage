@@ -15,9 +15,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/client"
-	"github.com/nickreck/agentctl/internal/memory"
-	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/aimessage/internal/client"
+	"github.com/nickreck/aimessage/internal/memory"
+	"github.com/nickreck/aimessage/internal/paths"
 )
 
 // Budgets from the plan: a whole `aimessage hook prompt` process must answer
@@ -34,7 +34,7 @@ func buildAiMessage(t testing.TB) string {
 		t.Skip("latency test builds and runs the CLI")
 	}
 	out := filepath.Join(t.TempDir(), "aimessage")
-	cmd := exec.Command("go", "build", "-o", out, "github.com/nickreck/agentctl/cmd/aimessage")
+	cmd := exec.Command("go", "build", "-o", out, "github.com/nickreck/aimessage/cmd/aimessage")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Skipf("cannot build the CLI: %v\n%s", err, b)

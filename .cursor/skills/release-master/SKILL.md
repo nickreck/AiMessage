@@ -13,7 +13,7 @@ Run only when the user explicitly asks to version bump, release, commit, and/or 
 
 ## What ships
 
-AiMessage is distributed as one Homebrew **cask** (the repository is the tap `nickreck/agentctl`). There is no formula; a formula and a cask with the same name collide.
+AiMessage is distributed as one Homebrew **cask** (the repository is the tap `nickreck/AiMessage`). There is no formula; a formula and a cask with the same name collide.
 
 The cask installs `AiMessage.app`. The bundle holds:
 
@@ -23,7 +23,7 @@ The cask installs `AiMessage.app`. The bundle holds:
 | `Contents/MacOS/aimessage-cli` | the Go binary (CLI, daemon, `aimessage mcp`). The name differs from `AiMessage` because the volume is case-insensitive |
 | `Contents/Frameworks/libonnxruntime.dylib` | the ONNX runtime for the memory embedder, added and signed by `scripts/build-mac-app.sh`. Absent (fetch failed or `AIMESSAGE_NO_ONNX=1`) means memory falls back to hash embeddings |
 
-The cask links `Contents/MacOS/aimessage-cli` onto PATH with `binary "...", target: "aimessage"`, so `aimessage` in a terminal is the bundled CLI. Users upgrade with `brew upgrade --cask nickreck/agentctl/aimessage` (`aimessage update` runs it, then restarts the daemon).
+The cask links `Contents/MacOS/aimessage-cli` onto PATH with `binary "...", target: "aimessage"`, so `aimessage` in a terminal is the bundled CLI. Users upgrade with `brew upgrade --cask nickreck/aimessage/aimessage` (`aimessage update` runs it, then restarts the daemon).
 
 The app is ad-hoc signed and not notarized (no Developer ID). Brew-installed apps get `com.apple.quarantine`, so the cask clears it for AiMessage.app in `postflight_steps` (`run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/AiMessage.app"]`) and prints a caveat. Current Homebrew rejects legacy `postflight do` blocks in `brew style` and requires `postflight_steps`; relative args are not resolved against `base:` (only the command is), so use the `{{appdir}}` template in args. `brew style` must be run on the file path (`brew style Casks/aimessage.rb`); running it by token autocorrects the tap clone under `/opt/homebrew/Library/Taps`, not the repo.
 
@@ -79,7 +79,7 @@ test -x dist/AiMessage.app/Contents/MacOS/aimessage-cli
 test -f dist/AiMessage.app/Contents/Frameworks/libonnxruntime.dylib
 ```
 
-The cask `url` is `https://github.com/nickreck/agentctl/releases/download/v#{version}/AiMessage-#{version}.zip`, so the release asset must be named exactly that.
+The cask `url` is `https://github.com/nickreck/AiMessage/releases/download/v#{version}/AiMessage-#{version}.zip`, so the release asset must be named exactly that.
 
 ## Commit
 
@@ -97,7 +97,7 @@ git push origin master
 
 Do not tag or create releases by hand. When CI passes on `master`, `.github/workflows/release.yml` bumps the version if needed (or skips), takes the bundle CI already built for that version (the `release-bundle` artifact; it builds one itself only when the artifact does not match), validates the cask with a brew install, pushes one `Release X.Y.Z [skip ci]` commit (version files and cask) as `github-actions[bot]`, tags it and publishes the release.
 
-Those pushes to `master` go through the GitHub App (ID 6200310, secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`), which is on the "main" ruleset's bypass list. Rotate the key by generating a new one in the app settings and running `gh secret set RELEASE_APP_PRIVATE_KEY --repo nickreck/agentctl < key.pem`; see `docs/releasing.md`.
+Those pushes to `master` go through the GitHub App (ID 6200310, secrets `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`), which is on the "main" ruleset's bypass list. Rotate the key by generating a new one in the app settings and running `gh secret set RELEASE_APP_PRIVATE_KEY --repo nickreck/AiMessage < key.pem`; see `docs/releasing.md`.
 
 ```bash
 gh run list --workflow release.yml -L 3
@@ -132,7 +132,7 @@ Upload the zip before anyone runs `brew upgrade`.
 
 ```bash
 brew update --force   # plain `brew update` can skip the pull right after a push
-brew upgrade --cask nickreck/agentctl/aimessage   # or brew install --cask on a clean machine
+brew upgrade --cask nickreck/aimessage/aimessage   # or brew install --cask on a clean machine
 aimessage version                                  # prints "aimessage x.y.z"
 ```
 

@@ -15,7 +15,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/aimessage/internal/paths"
 )
 
 // ProjectRef is the identity of the repo a request came from.

@@ -2,10 +2,10 @@ cask "aimessage" do
   version "1.11.3"
   sha256 "db45daf1a30cd71e1917b420a29b8c7c614a795dd6ed985c480c327fc1ab503f"
 
-  url "https://github.com/nickreck/agentctl/releases/download/v#{version}/AiMessage-#{version}.zip"
+  url "https://github.com/nickreck/AiMessage/releases/download/v#{version}/AiMessage-#{version}.zip"
   name "AiMessage"
   desc "Sessions for Claude Code and Grok"
-  homepage "https://github.com/nickreck/agentctl"
+  homepage "https://github.com/nickreck/AiMessage"
 
   livecheck do
     url :url

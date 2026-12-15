@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/analytics"
+	"github.com/nickreck/aimessage/internal/analytics"
 )
 
 func TestParseShot(t *testing.T) {

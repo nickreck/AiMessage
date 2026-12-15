@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/config"
+	"github.com/nickreck/aimessage/internal/config"
 	_ "modernc.org/sqlite"
 )
 

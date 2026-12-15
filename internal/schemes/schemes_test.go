@@ -4,7 +4,7 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/nickreck/agentctl/internal/config"
+	"github.com/nickreck/aimessage/internal/config"
 )
 
 func TestContrast(t *testing.T) {

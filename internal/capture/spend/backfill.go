@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/pricing"
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/pricing"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 // Backfill reads every Claude Code transcript under a projects directory that

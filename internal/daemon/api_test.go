@@ -14,15 +14,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/agents"
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/events"
-	"github.com/nickreck/agentctl/internal/github"
-	"github.com/nickreck/agentctl/internal/memory"
-	"github.com/nickreck/agentctl/internal/paths"
-	"github.com/nickreck/agentctl/internal/recap"
-	"github.com/nickreck/agentctl/internal/sessions"
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/events"
+	"github.com/nickreck/aimessage/internal/github"
+	"github.com/nickreck/aimessage/internal/memory"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/recap"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 // fakeAgent is a shell script that identifies as claude or grok, logs every

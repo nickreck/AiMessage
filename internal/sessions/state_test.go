@@ -3,7 +3,7 @@ package sessions
 import (
 	"testing"
 
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 func TestEffectiveFollowsHookState(t *testing.T) {

@@ -11,11 +11,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/github"
-	"github.com/nickreck/agentctl/internal/gitx"
-	"github.com/nickreck/agentctl/internal/headless"
-	"github.com/nickreck/agentctl/internal/ship"
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/github"
+	"github.com/nickreck/aimessage/internal/gitx"
+	"github.com/nickreck/aimessage/internal/headless"
+	"github.com/nickreck/aimessage/internal/ship"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 // CheapModel is the Claude alias used for summaries: the smallest, lowest

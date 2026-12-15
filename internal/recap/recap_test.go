@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/github"
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/github"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 func openStore(t *testing.T) *store.Store {

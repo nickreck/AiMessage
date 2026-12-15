@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/agents"
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/headless"
-	"github.com/nickreck/agentctl/internal/paths"
-	"github.com/nickreck/agentctl/internal/version"
+	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/headless"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/version"
 )
 
 // ImageData is an image sent inline (for example pasted into the Mac app).
@@ -94,7 +94,7 @@ func Create(repo string, cfg config.Config, req Request) (Result, error) {
 		return Result{}, fmt.Errorf("title is required")
 	}
 	if repo == "" {
-		repo = "nickreck/agentctl"
+		repo = "nickreck/AiMessage"
 	}
 	body := strings.TrimSpace(req.Body)
 	if body == "" {

@@ -12,10 +12,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/nickreck/agentctl/internal/capture/tokens"
-	"github.com/nickreck/agentctl/internal/ipc"
-	"github.com/nickreck/agentctl/internal/paths"
-	"github.com/nickreck/agentctl/internal/usage"
+	"github.com/nickreck/aimessage/internal/capture/tokens"
+	"github.com/nickreck/aimessage/internal/ipc"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/usage"
 )
 
 type ingestDaemon struct {

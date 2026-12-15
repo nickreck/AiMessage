@@ -3,9 +3,9 @@ package analytics
 import (
 	"math"
 
-	"github.com/nickreck/agentctl/internal/pricing"
-	"github.com/nickreck/agentctl/internal/store"
-	"github.com/nickreck/agentctl/internal/usage"
+	"github.com/nickreck/aimessage/internal/pricing"
+	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/usage"
 )
 
 // Rates are dollars per token for one model.

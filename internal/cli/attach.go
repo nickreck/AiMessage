@@ -12,10 +12,10 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/nickreck/agentctl/internal/client"
-	"github.com/nickreck/agentctl/internal/frames"
-	"github.com/nickreck/agentctl/internal/ipc"
-	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/aimessage/internal/client"
+	"github.com/nickreck/aimessage/internal/frames"
+	"github.com/nickreck/aimessage/internal/ipc"
+	"github.com/nickreck/aimessage/internal/paths"
 )
 
 // defaultDetach is Ctrl-\, the keymap's default "back" binding.

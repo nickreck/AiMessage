@@ -9,8 +9,8 @@ AiMessage is mission control for coding agents: a Mac app and a command line ove
 - Claude Code, Grok, or both. AiMessage does not install them for you unless you ask: the app's onboarding and `GET /v1/tools` offer an installer command for each.
 
 ```bash
-brew tap nickreck/agentctl https://github.com/nickreck/agentctl
-brew install --cask nickreck/agentctl/aimessage
+brew tap nickreck/aimessage https://github.com/nickreck/AiMessage
+brew install --cask nickreck/aimessage/aimessage
 brew install --cask claude-code grok-build
 ```
 

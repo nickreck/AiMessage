@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/events"
-	"github.com/nickreck/agentctl/internal/sessions"
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/events"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 func sessionEvent(id, status string, closed bool) events.Event {

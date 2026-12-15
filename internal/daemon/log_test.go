@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/aimessage/internal/paths"
 )
 
 func TestStartLogWritesPrivateFile(t *testing.T) {

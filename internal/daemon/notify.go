@@ -12,8 +12,8 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/sessions"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/sessions"
 )
 
 // notifyWorthy reports whether the daemon should post a desktop notification

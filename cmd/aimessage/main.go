@@ -3,9 +3,9 @@ package main
 import (
 	"os"
 
-	"github.com/nickreck/agentctl/internal/cli"
-	"github.com/nickreck/agentctl/internal/paths"
-	ver "github.com/nickreck/agentctl/internal/version"
+	"github.com/nickreck/aimessage/internal/cli"
+	"github.com/nickreck/aimessage/internal/paths"
+	ver "github.com/nickreck/aimessage/internal/version"
 )
 
 // version can be set by a release build with -X main.version=...

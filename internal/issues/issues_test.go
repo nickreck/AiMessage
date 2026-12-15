@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/agentctl/internal/config"
+	"github.com/nickreck/aimessage/internal/config"
 )
 
 func stub(t *testing.T) *[]string {

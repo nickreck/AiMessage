@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 // Class values stored on usage events.

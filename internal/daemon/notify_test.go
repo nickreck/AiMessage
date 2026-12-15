@@ -5,9 +5,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/config"
-	"github.com/nickreck/agentctl/internal/events"
-	"github.com/nickreck/agentctl/internal/sessions"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/events"
+	"github.com/nickreck/aimessage/internal/sessions"
 )
 
 func TestNotifyWorthy(t *testing.T) {

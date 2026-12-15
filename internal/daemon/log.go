@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"os"
 
-	"github.com/nickreck/agentctl/internal/logfile"
-	"github.com/nickreck/agentctl/internal/paths"
-	"github.com/nickreck/agentctl/internal/version"
+	"github.com/nickreck/aimessage/internal/logfile"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/version"
 )
 
 const (

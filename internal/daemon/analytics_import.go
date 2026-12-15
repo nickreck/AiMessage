@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/analytics"
-	"github.com/nickreck/agentctl/internal/sessions"
+	"github.com/nickreck/aimessage/internal/analytics"
+	"github.com/nickreck/aimessage/internal/sessions"
 )
 
 // historyEvery is how often the daemon re-reads history sources while it runs.

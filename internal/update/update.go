@@ -10,10 +10,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/version"
+	"github.com/nickreck/aimessage/internal/version"
 )
 
-const tap = "nickreck/agentctl/aimessage"
+const tap = "nickreck/aimessage/aimessage"
 
 // Info is what GET /v1/update returns.
 type Info struct {

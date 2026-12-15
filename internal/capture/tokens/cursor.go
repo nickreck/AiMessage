@@ -4,10 +4,10 @@ import (
 	"errors"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/capture/spend"
-	"github.com/nickreck/agentctl/internal/claudetranscript"
-	"github.com/nickreck/agentctl/internal/pricing"
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/capture/spend"
+	"github.com/nickreck/aimessage/internal/claudetranscript"
+	"github.com/nickreck/aimessage/internal/pricing"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 // cursor reads one generation's usage from the hook's own token counts. There

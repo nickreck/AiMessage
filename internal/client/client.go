@@ -13,9 +13,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/events"
-	"github.com/nickreck/agentctl/internal/ipc"
-	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/aimessage/internal/events"
+	"github.com/nickreck/aimessage/internal/ipc"
+	"github.com/nickreck/aimessage/internal/paths"
 )
 
 // Timeout bounds every request. Ship and AI drafts can take a while, so the

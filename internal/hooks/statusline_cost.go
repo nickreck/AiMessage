@@ -7,8 +7,8 @@ import (
 	"os"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/client"
-	"github.com/nickreck/agentctl/internal/usage"
+	"github.com/nickreck/aimessage/internal/client"
+	"github.com/nickreck/aimessage/internal/usage"
 )
 
 // StatuslineCost is the cost segment for Claude Code's status line. An

@@ -49,12 +49,12 @@ The Mac app and the command line are two front ends over one local daemon, one S
 The repository is a Homebrew tap and AiMessage ships as a cask. There is no formula.
 
 ```bash
-brew tap nickreck/agentctl https://github.com/nickreck/agentctl
-brew install --cask nickreck/agentctl/aimessage
+brew tap nickreck/aimessage https://github.com/nickreck/AiMessage
+brew install --cask nickreck/aimessage/aimessage
 aimessage setup
 ```
 
-The cask installs `AiMessage.app` and links the bundled command line onto your path as `aimessage`. It needs macOS 26 or later and `gh` (Homebrew installs it). Update with `aimessage update`, which runs `brew upgrade --cask nickreck/agentctl/aimessage` and restarts the daemon.
+The cask installs `AiMessage.app` and links the bundled command line onto your path as `aimessage`. It needs macOS 26 or later and `gh` (Homebrew installs it). Update with `aimessage update`, which runs `brew upgrade --cask nickreck/aimessage/aimessage` and restarts the daemon.
 
 Install the agents separately. AiMessage finds them by name and checks that each binary identifies as the right product:
 
@@ -66,7 +66,18 @@ brew install --cask claude-code grok-build
 
 AiMessage is the new name of agentctl. Nothing needs to be done by hand:
 
-- Install the new cask. The first start moves `~/.agentctl` to `~/.aimessage` (the database becomes `aimessage.db`, and `~/.agentctl` is left as a link to the new folder), and asks a still-running old daemon to quit first. Then quit and remove the old app: `brew uninstall --cask agentctl`.
+- Replace the old cask with the new one. Quit the old daemon first: the new app moves `~/.agentctl` to `~/.aimessage` on its first start (the database becomes `aimessage.db`, and `~/.agentctl` is left as a link to the new folder), and asks a still-running old daemon to quit before it does.
+
+  ```bash
+  agentctl quit                    # the old command; stops the old daemon
+  brew uninstall --cask agentctl   # removes the old app, keeps your data
+  brew untap nickreck/agentctl     # the tap had the old repository's name
+  brew tap nickreck/aimessage https://github.com/nickreck/AiMessage
+  brew install --cask nickreck/aimessage/aimessage
+  aimessage setup
+  ```
+
+  From then on `aimessage update` upgrades it.
 - Memory wiring is redone: the old hooks, status line, Grok hook file and `agentctl-memory` server in `~/.claude` and `~/.grok` are replaced by the new ones. Other hooks and servers are left alone.
 - The command is now `aimessage`. The environment variables are `AIMESSAGE_*`; the old `AGENTCTL_*` names are still read.
 - Not carried over: macOS permissions granted to the old app (Screen Recording, Accessibility, notifications) and the app's own window preferences, because the app has a new identity.

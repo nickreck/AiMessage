@@ -5,7 +5,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/nickreck/agentctl/internal/store"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 // Kinds are token counts by the kinds that are priced differently.

@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nickreck/agentctl/internal/agents"
+	"github.com/nickreck/aimessage/internal/agents"
 )
 
 // Repo is a named checkout the user can start sessions from.
@@ -113,7 +113,7 @@ func Default() Config {
 		SwitchSummary:       true,
 		TimesheetIdleMin:    5,
 		TimesheetCategories: map[string]string{},
-		IssueRepo:           "nickreck/agentctl",
+		IssueRepo:           "nickreck/AiMessage",
 		MemoryEnabled:       true,
 		Embedder:            "auto",
 		Repos:               []Repo{},
