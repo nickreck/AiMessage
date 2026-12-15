@@ -43,8 +43,15 @@ type Increase struct {
 //     against the right predecessor.
 //   - A total that falls (a restarted counter) starts over: that snapshot's
 //     whole total is the increase. An increase is never negative.
-func Increases(snaps []Snapshot) []Increase {
+func Increases(snaps []Snapshot) []Increase { return increasesFrom(nil, snaps) }
+
+// increasesFrom is Increases measured against a baseline snapshot that came
+// before all of snaps, so dropping old snapshots never changes later rows.
+func increasesFrom(base *Snapshot, snaps []Snapshot) []Increase {
 	s := append([]Snapshot(nil), snaps...)
+	if base != nil {
+		s = append([]Snapshot{*base}, s...)
+	}
 	sort.SliceStable(s, func(i, j int) bool { return s[i].At.Before(s[j].At) })
 	// Two readings at one instant are one reading: keep the larger.
 	uniq := s[:0]
@@ -76,6 +83,9 @@ func Increases(snaps []Snapshot) []Increase {
 			// else: the total fell, so the counter restarted and this
 			// snapshot's whole total is the increase.
 		}
+		if base != nil && i == 0 {
+			continue // the baseline itself was already counted
+		}
 		if !d.Empty() || (dc != nil && *dc > 0) {
 			out = append(out, Increase{At: cur.At, Usage: d, CostMicros: dc})
 		}
@@ -95,27 +105,67 @@ func sub(b, a pricing.UsageBreakdown) pricing.UsageBreakdown {
 	}
 }
 
-// sessions holds each session's snapshots, bounded.
+// sessions holds each session's snapshots, bounded. When a session overflows,
+// its oldest snapshot becomes the baseline instead of being forgotten, so the
+// rows already written for later snapshots stay exactly as they were.
 type sessions struct {
-	m map[string][]Snapshot
+	m    map[string][]Snapshot
+	base map[string]Snapshot
 }
 
-func newSessions() *sessions { return &sessions{m: map[string][]Snapshot{}} }
+func newSessions() *sessions {
+	return &sessions{m: map[string][]Snapshot{}, base: map[string]Snapshot{}}
+}
 
-// add records a snapshot. It refuses (false) past the session or snapshot caps,
-// keeping the newest snapshots when one session overflows.
+// add records a snapshot. It refuses (false) a new session past the session
+// cap. A snapshot that repeats the latest reading, or that is older than the
+// baseline, adds nothing.
 func (s *sessions) add(id string, snap Snapshot) bool {
 	list, known := s.m[id]
 	if !known && len(s.m) >= MaxSessions {
 		return false
 	}
+	if b, ok := s.base[id]; ok && !snap.At.After(b.At) {
+		return true
+	}
+	for _, o := range list {
+		if o.At.Equal(snap.At) && o.Usage == snap.Usage && sameCost(o.CostMicros, snap.CostMicros) {
+			return true
+		}
+	}
+	if n := len(list); n > 0 {
+		last := list[0]
+		for _, o := range list {
+			if o.At.After(last.At) {
+				last = o
+			}
+		}
+		// the same totals again, later: a poll that saw no growth
+		if last.Usage == snap.Usage && sameCost(last.CostMicros, snap.CostMicros) && snap.At.After(last.At) {
+			return true
+		}
+	}
 	list = append(list, snap)
 	if len(list) > MaxSnapshotsPerSess {
 		sort.SliceStable(list, func(i, j int) bool { return list[i].At.Before(list[j].At) })
-		list = list[len(list)-MaxSnapshotsPerSess:]
+		s.base[id] = list[0]
+		list = list[1:]
 	}
 	s.m[id] = list
 	return true
 }
 
-func (s *sessions) snapshots(id string) []Snapshot { return s.m[id] }
+func sameCost(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func (s *sessions) increases(id string) []Increase {
+	var base *Snapshot
+	if b, ok := s.base[id]; ok {
+		base = &b
+	}
+	return increasesFrom(base, s.m[id])
+}

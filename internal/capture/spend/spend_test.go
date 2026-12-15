@@ -87,10 +87,20 @@ func TestIncreasesCostFollowsTokens(t *testing.T) {
 func TestSessionCaps(t *testing.T) {
 	s := newSessions()
 	for i := 0; i < MaxSnapshotsPerSess+10; i++ {
-		s.add("a", snap(i, int64(i), 0))
+		s.add("a", snap(i, int64(i+1), 0))
 	}
-	if n := len(s.snapshots("a")); n != MaxSnapshotsPerSess {
+	if n := len(s.m["a"]); n != MaxSnapshotsPerSess {
 		t.Errorf("kept %d", n)
+	}
+	// dropping old snapshots must not change what the rest add up to
+	if got := total(s.increases("a")) + s.base["a"].Usage.Total(); got != int64(MaxSnapshotsPerSess+10) {
+		t.Errorf("baseline plus increases = %d, want %d", got, MaxSnapshotsPerSess+10)
+	}
+	// a poll that saw no growth adds no snapshot
+	n := len(s.m["a"])
+	s.add("a", snap(MaxSnapshotsPerSess+100, int64(MaxSnapshotsPerSess+10), 0))
+	if len(s.m["a"]) != n {
+		t.Errorf("a no-growth poll grew the list")
 	}
 	for i := 0; i < MaxSessions+5; i++ {
 		s.add(fmt.Sprint("s", i), snap(0, 1, 0))

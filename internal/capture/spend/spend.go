@@ -263,7 +263,7 @@ func (r *Reader) Snapshot(session, tool, model string, snap Snapshot) []store.Us
 		return nil
 	}
 	var rows []store.Usage
-	for _, inc := range Increases(r.snaps.snapshots(session)) {
+	for _, inc := range r.snaps.increases(session) {
 		u := inc.Usage
 		in, out, cached := u.Input, u.Output, u.Cached()
 		read, c5, c1 := u.CacheReadInput, u.CacheCreation5m, u.CacheCreation1h

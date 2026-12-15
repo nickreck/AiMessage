@@ -1,12 +1,14 @@
 package daemon
 
 import (
-	"os"
+	"log/slog"
 	"sync"
 	"time"
 
 	"github.com/nickreck/agentctl/internal/agents"
+	"github.com/nickreck/agentctl/internal/capture/spend"
 	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/agentctl/internal/pricing"
 	"github.com/nickreck/agentctl/internal/usage"
 )
 
@@ -20,15 +22,11 @@ const (
 type usagePoller struct {
 	mu       sync.Mutex
 	lastRun  time.Time
-	files    map[string]fileStamp
 	grokAt   map[string]time.Time
 	seen     map[string]bool
+	legacy   map[string]bool
+	reader   *spend.Reader
 	inFlight bool
-}
-
-type fileStamp struct {
-	size int64
-	mod  time.Time
 }
 
 // acquire claims the single usage pass. Unforced callers are throttled and
@@ -47,10 +45,10 @@ func (p *usagePoller) acquire(force bool) bool {
 	}
 	p.inFlight = true
 	p.lastRun = time.Now()
-	if p.files == nil {
-		p.files = map[string]fileStamp{}
+	if p.grokAt == nil {
 		p.grokAt = map[string]time.Time{}
 		p.seen = map[string]bool{}
+		p.legacy = map[string]bool{}
 	}
 	return true
 }
@@ -69,35 +67,31 @@ func (s *Server) collectUsage(force bool) {
 	}()
 
 	prices, _ := usage.LoadTable(paths.Pricing())
+	if p.reader == nil {
+		p.reader = spend.NewReader(pricing.MustDefault())
+		// A restarted daemon measures Grok's next snapshot against the rows
+		// it already stored, so the session total is not counted again.
+		if rows, err := s.store.ListUsage("", time.Time{}); err == nil {
+			p.reader.Seed(rows)
+		}
+	}
 	targets := s.sess.Targets()
+	var claude []spend.Target
 	for _, t := range targets {
 		switch t.Tool {
 		case agents.Claude:
-			path := agents.ClaudeTranscript(t.ProviderSession)
-			if path == "" {
-				continue
+			if path := agents.ClaudeTranscript(t.ProviderSession); path != "" {
+				p.mu.Lock()
+				first := !p.legacy[t.ID]
+				p.legacy[t.ID] = true
+				p.mu.Unlock()
+				if first {
+					// the old reader kept no timestamps or cache kinds; the new
+					// one rewrites this session's rows from its transcript
+					_ = s.store.DeleteUsageSource(t.ID, "claude-jsonl")
+				}
+				claude = append(claude, spend.Target{SessionID: t.ID, Transcript: path})
 			}
-			st, err := os.Stat(path)
-			if err != nil {
-				continue
-			}
-			stamp := fileStamp{size: st.Size(), mod: st.ModTime()}
-			p.mu.Lock()
-			unchanged := p.files[path] == stamp
-			p.mu.Unlock()
-			if unchanged && !force {
-				continue
-			}
-			evs, err := usage.ClaudeFile(t.ID, path, prices)
-			if err != nil {
-				continue
-			}
-			for _, ev := range evs {
-				_ = s.store.AddUsage(ev)
-			}
-			p.mu.Lock()
-			p.files[path] = stamp
-			p.mu.Unlock()
 		case agents.Grok:
 			if t.ProviderSession == "" {
 				continue
@@ -123,9 +117,30 @@ func (s *Server) collectUsage(force bool) {
 			if err != nil {
 				continue
 			}
-			ev.SessionID = t.ID
-			ev.DedupeKey = "grok:" + t.ID
-			_ = usage.IngestGrokSnapshot(s.store, ev)
+			snap := spend.Snapshot{At: time.Now(), CostMicros: ev.CostMicros, Usage: pricing.UsageBreakdown{
+				Input: deref(ev.InputTokens), Output: deref(ev.OutputTokens), CacheReadInput: deref(ev.CachedTokens)}}
+			for _, row := range p.reader.Snapshot(t.ID, "grok", ev.Model, snap) {
+				row.PricingVersion = ev.PricingVersion
+				if err := s.store.PutUsage(row); err != nil {
+					slog.Warn("store usage", "err", err)
+				}
+			}
 		}
 	}
+	rows, err := p.reader.Refresh(claude)
+	if err != nil {
+		slog.Debug("usage refresh", "err", err)
+	}
+	for _, row := range rows {
+		if err := s.store.PutUsage(row); err != nil {
+			slog.Warn("store usage", "err", err)
+		}
+	}
+}
+
+func deref(p *int64) int64 {
+	if p == nil {
+		return 0
+	}
+	return *p
 }
