@@ -36,7 +36,10 @@ struct OnboardingSheet: View {
             header.padding([.horizontal, .top], 20).padding(.bottom, 10)
             Divider()
             VStack(alignment: .leading, spacing: 12) {
-                content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                content
+                    .id(step)
+                    .transition(.opacity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 ErrorLine(text: error)
             }
             .padding(20)
@@ -51,14 +54,7 @@ struct OnboardingSheet: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Welcome to AiMessage").font(.title3.bold())
-            HStack(spacing: 6) {
-                ForEach(Step.allCases, id: \.rawValue) { s in
-                    if s != .agents { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary) }
-                    Text(name(s)).font(.caption.weight(s == step ? .bold : .regular))
-                        .foregroundStyle(s == step ? Color.accentColor : Color.secondary)
-                }
-            }
+            StepProgress(names: Step.allCases.map(name), index: step.rawValue)
         }
     }
 
@@ -75,23 +71,35 @@ struct OnboardingSheet: View {
 
     private var footer: some View {
         HStack {
-            Button("Skip for now") { markSeen(); dismiss() }.disabled(saving)
+            // Esc goes back, and on the first step skips the wizard.
+            if step == .agents {
+                Button("Skip for now") { markSeen(); dismiss() }.disabled(saving).keyboardShortcut(.cancelAction)
+            } else {
+                Button("Skip for now") { markSeen(); dismiss() }.disabled(saving)
+            }
+            Text(step == .agents ? "esc skips" : "esc goes back").font(.caption).foregroundStyle(.tertiary)
             Spacer()
+            if saving || busy { ProgressView().controlSize(.small) }
             if step != .agents {
-                Button("Back") { go(-1) }.disabled(saving)
+                Button("Back") { go(-1) }.disabled(saving).keyboardShortcut(.cancelAction)
             }
             if step == .done {
                 Button("Finish") { Task { await finish() } }
+                    .buttonStyle(KeyButtonStyle(key: "⏎", prominent: true))
                     .keyboardShortcut(.defaultAction).disabled(saving || busy)
             } else {
-                Button("Next") { go(1) }.keyboardShortcut(.defaultAction).disabled(busy)
+                Button("Next") { go(1) }
+                    .buttonStyle(KeyButtonStyle(key: "⏎", prominent: true))
+                    .keyboardShortcut(.defaultAction).disabled(busy)
             }
         }
     }
 
     private func go(_ delta: Int) {
         error = ""
-        step = Step(rawValue: min(max(step.rawValue + delta, 0), Step.allCases.count - 1)) ?? step
+        withAnimation(.easeInOut(duration: 0.18)) {
+            step = Step(rawValue: min(max(step.rawValue + delta, 0), Step.allCases.count - 1)) ?? step
+        }
     }
 
     @ViewBuilder private var content: some View {

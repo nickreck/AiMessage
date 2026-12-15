@@ -398,7 +398,7 @@ private struct MessageRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(bubble(tail: tail))
-        .frame(maxWidth: 560, alignment: mine ? .trailing : .leading)
+        .modifier(BubbleWidth(max: 560, trailing: mine))
     }
 
     private func bubble(tail: Bool) -> some View {
@@ -416,6 +416,43 @@ private struct MessageRow: View {
 func inlineMarkdown(_ text: String) -> AttributedString {
     let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
     return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+}
+
+/// Sizes a bubble to its content: as wide as the text wants, never wider than `max` or the room
+/// there is. Text that fits on one line gives a snug bubble; longer text widens it up to the cap and
+/// then wraps. A fixed frame can't do this, because a block inside (code) that asks for all the
+/// width would pull the whole bubble out to the cap.
+private struct BubbleWidth: ViewModifier {
+    let max: CGFloat
+    let trailing: Bool
+
+    func body(content: Content) -> some View {
+        BubbleLayout(max: max, trailing: trailing) { content }
+    }
+}
+
+private struct BubbleLayout: Layout {
+    let max: CGFloat
+    let trailing: Bool
+
+    private func width(_ subviews: Subviews, _ proposal: ProposedViewSize) -> CGFloat {
+        let ideal = subviews.first?.sizeThatFits(.unspecified).width ?? 0
+        return Swift.min(ideal, max, proposal.width ?? max)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let sub = subviews.first else { return .zero }
+        let w = width(subviews, proposal)
+        return CGSize(width: w, height: sub.sizeThatFits(ProposedViewSize(width: w, height: nil)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let sub = subviews.first else { return }
+        let w = Swift.min(width(subviews, proposal), bounds.width)
+        let size = sub.sizeThatFits(ProposedViewSize(width: w, height: nil))
+        sub.place(at: CGPoint(x: trailing ? bounds.maxX - w : bounds.minX, y: bounds.minY),
+                  proposal: ProposedViewSize(width: w, height: size.height))
+    }
 }
 
 private struct ToolRow: View {
@@ -452,12 +489,22 @@ private struct ToolRow: View {
             }
             .buttonStyle(.plain)
             if open {
-                VStack(alignment: .leading, spacing: 6) {
-                    if !part.input.isEmpty { detail("Input", part.input) }
-                    if !part.result.isEmpty { detail("Result", part.result) }
-                    if part.input.isEmpty && part.result.isEmpty { Text("Nothing to show yet").font(.caption).foregroundStyle(.secondary) }
+                VStack(alignment: .leading, spacing: 10) {
+                    if let fields = ToolDetail.fields(part.input) {
+                        ForEach(Array(fields.enumerated()), id: \.offset) { _, f in field(f.label, f.value, mono: f.mono) }
+                    } else if !part.input.isEmpty {
+                        field("Input", part.input, mono: true)
+                    }
+                    if !part.result.isEmpty {
+                        field(part.isError ? "Error" : "Result", ToolDetail.result(part.result), mono: true, error: part.isError)
+                    } else if !part.done {
+                        Label("Running…", systemImage: "ellipsis").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if part.input.isEmpty && part.result.isEmpty && part.done {
+                        Text("Nothing to show").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-                .padding(8)
+                .padding(10)
                 .frame(maxWidth: 560, alignment: .leading)
                 .background(theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
@@ -465,11 +512,29 @@ private struct ToolRow: View {
         }
     }
 
-    private func detail(_ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-            ScrollView { Text(text).font(.system(.caption, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                .frame(maxHeight: 160)
+    /// A small caption over a value; code-like values sit in a scrollable monospaced box with a copy button.
+    private func field(_ title: String, _ text: String, mono: Bool, error: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(title.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(error ? theme.bad : theme.muted)
+                Spacer()
+                if mono {
+                    Button { copyToPasteboard(text) } label: { Image(systemName: "doc.on.doc") }
+                        .buttonStyle(.plain).foregroundStyle(.tertiary).font(.caption2).help("Copy")
+                }
+            }
+            if mono {
+                ScrollView {
+                    Text(text).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                        .foregroundStyle(error ? theme.bad : theme.text)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                }
+                .frame(maxHeight: 180)
+                .fixedSize(horizontal: false, vertical: text.count < 400 && text.filter { $0 == "\n" }.count < 8)
+                .background(theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            } else {
+                Text(text).font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
     }
 }

@@ -92,12 +92,16 @@ struct NewSessionSheet: View {
             Divider()
             VStack(alignment: .leading, spacing: 10) {
                 if loaded {
-                    Text(title).font(.title3.bold())
-                    let h = hint
-                    if !h.isEmpty { Text(h).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
-                    content
-                        .id("\(step)/\(stage)")  // each question starts with an empty search box
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(title).font(.title2.weight(.semibold))
+                        let h = hint
+                        if !h.isEmpty { Text(h).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                        content
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    }
+                    .id("\(step)/\(stage)")  // each question starts with an empty search box
+                    .transition(.opacity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 } else {
                     ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -125,19 +129,8 @@ struct NewSessionSheet: View {
     }
 
     private var breadcrumb: some View {
-        HStack(spacing: 6) {
-            ForEach(Array(steps.enumerated()), id: \.offset) { i, s in
-                if i > 0 { Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary) }
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(stepName(s)).font(.caption.weight(s == step ? .bold : .regular))
-                        .foregroundStyle(s == step ? theme.accent : Color.secondary)
-                    if i < index, !chosen(s).isEmpty {
-                        Text(chosen(s)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                }
-            }
-            Spacer()
-        }
+        StepProgress(names: steps.map(stepName), index: index,
+                     chosen: steps.prefix(index).map { stepName($0) + " " + chosen($0) })
     }
 
     private func stepName(_ s: Step) -> String {
