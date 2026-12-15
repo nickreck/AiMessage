@@ -697,3 +697,69 @@ func (s *Server) worthPolling(sess store.Session) bool {
 	prs, err := s.store.ListPRs(sess.ID)
 	return err == nil && len(prs) == 0 && sess.PRNumber == 0
 }
+
+func (s *Server) chatGet(w http.ResponseWriter, r *http.Request) {
+	ch, err := s.sess.Chat(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ch.Snapshot())
+}
+
+func (s *Server) chatSend(w http.ResponseWriter, r *http.Request) {
+	var body ChatSendRequest
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	text := strings.TrimSpace(body.Text)
+	if text == "" {
+		writeErr(w, http.StatusBadRequest, "message is empty")
+		return
+	}
+	id := r.PathValue("id")
+	ch, err := s.sess.Chat(id)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if err := ch.Send(text); err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	s.sess.NoteInput(id)
+	_ = s.sess.NotePrompt(id)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) chatInterrupt(w http.ResponseWriter, r *http.Request) {
+	ch, err := s.sess.Chat(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if err := ch.Interrupt(); err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) chatPermission(w http.ResponseWriter, r *http.Request) {
+	var body ChatPermissionRequest
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ch, err := s.sess.Chat(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if err := ch.Respond(body.ID, body.Allow, body.Reason); err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}

@@ -386,3 +386,33 @@ func TestSlowSubscriberIsDroppedNotBlocking(t *testing.T) {
 		}
 	})
 }
+
+func TestEventsAreNumberedAndTheSnapshotSaysWhereItIs(t *testing.T) {
+	ch := start(t, fakeAgent(t, echoAgent), Options{})
+	snap, events, unsub := ch.Attach()
+	defer unsub()
+	if snap.Seq != 0 {
+		t.Fatalf("%+v", snap)
+	}
+	if err := ch.Send("a"); err != nil {
+		t.Fatal(err)
+	}
+	last := 0
+	deadline := time.After(20 * time.Second)
+	for done := false; !done; {
+		select {
+		case e := <-events:
+			if e.Seq != last+1 {
+				t.Fatalf("event %s has seq %d after %d", e.Type, e.Seq, last)
+			}
+			last = e.Seq
+			done = e.Type == EventStatus && e.Status == StatusIdle
+		case <-deadline:
+			t.Fatal("no reply")
+		}
+	}
+	// a snapshot taken now is exactly as far along as the last event seen
+	if got := ch.Snapshot().Seq; got != last {
+		t.Errorf("snapshot seq %d, last event %d", got, last)
+	}
+}
