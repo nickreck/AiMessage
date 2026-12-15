@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strconv"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/nickreck/aimessage/internal/agents"
 	"github.com/nickreck/aimessage/internal/events"
 	"github.com/nickreck/aimessage/internal/frames"
 	"github.com/nickreck/aimessage/internal/ipc"
@@ -97,6 +99,7 @@ func Run() error {
 		slog.Warn("restoring sessions", "err", err)
 	}
 	go srv.loop()
+	go srv.migrateCursor()
 	go srv.captureLoop()
 	go srv.notifyLoop(osascriptNotify)
 	go srv.historyLoop()
@@ -569,4 +572,33 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 func writeErr(w http.ResponseWriter, code int, msg string) {
 	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+// migrateCursor runs once at startup: when Grok Build is not installed but Cursor
+// Agent is, it ports Cursor Agent with `cursor-agent upgrade`. With neither
+// installed it does nothing; the Tools pane and setup offer to install Grok Build.
+func (s *Server) migrateCursor() {
+	if os.Getenv("AIMESSAGE_NO_CURSOR_MIGRATE") == "1" {
+		return
+	}
+	cfg, _ := s.store.LoadConfig()
+	if _, err := agents.Find(agents.Grok, cfg.GrokPath); err == nil {
+		return
+	}
+	cursor := agents.CursorAgent()
+	if cursor == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	go func() {
+		select {
+		case <-s.quit:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	cmd := exec.CommandContext(ctx, cursor, "upgrade")
+	_ = cmd.Run()
+	agents.ForgetCached()
 }

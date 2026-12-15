@@ -27,6 +27,9 @@ type Options struct {
 	Out   io.Writer
 	// Install runs an installer command with the terminal attached. Nil runs it with sh -c.
 	Install func(command string) error
+	// Upgrade runs `cursor-agent upgrade` (the path is the argument) to port a
+	// Cursor Agent install to Grok Build. Nil runs it with the terminal attached.
+	Upgrade func(cursorBin string) error
 }
 
 // Run asks which agents to enable, offers login, and wires memory hooks.
@@ -40,6 +43,13 @@ func Run(st *store.Store, opt Options) error {
 	if opt.Install == nil {
 		opt.Install = func(command string) error {
 			c := exec.Command("/bin/sh", "-c", command)
+			c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
+			return c.Run()
+		}
+	}
+	if opt.Upgrade == nil {
+		opt.Upgrade = func(bin string) error {
+			c := exec.Command(bin, "upgrade")
 			c.Stdin, c.Stdout, c.Stderr = os.Stdin, os.Stdout, os.Stderr
 			return c.Run()
 		}
@@ -112,13 +122,12 @@ func splitTools(s string) []string {
 	return out
 }
 
-// account is one sign-in: Claude, the Grok CLI, or Cursor Agent.
+// account is one sign-in: Claude or Grok Build.
 type account struct{ label, tool, path string }
 
-// accounts is the installed CLI behind each chosen agent. Grok has two, the Grok
-// CLI (grok.com account) and Cursor Agent (cursor.com account), and each that is
-// installed gets its own sign-in. When no Grok CLI is installed, setup offers to
-// install grok.
+// accounts is the installed CLI behind each chosen agent. For grok it is Grok
+// Build only. When it is missing, a Cursor Agent install is ported to it with
+// `cursor-agent upgrade`; failing that, setup asks to install Grok Build.
 func accounts(in *bufio.Reader, opt Options, cfg config.Config, tools []string) []account {
 	var list []account
 	for _, tool := range tools {
@@ -134,24 +143,40 @@ func accounts(in *bufio.Reader, opt Options, cfg config.Config, tools []string) 
 			}
 			list = append(list, account{"claude", tool, info.Path})
 		case agents.Grok:
-			grok, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
-			if grok == nil && cursor == nil {
-				if _, err := offerInstall(tool, cfg.GrokPath, fmt.Errorf("neither grok nor cursor-agent found"), in, opt); err == nil {
-					agents.ForgetCached()
-					grok, cursor = agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
-				} else {
-					fmt.Fprintf(opt.Out, "grok is not installed (%v). Install grok or cursor-agent and rerun setup.\n", err)
-				}
+			info, err := EnsureGrokBuild(in, opt, cfg.GrokPath)
+			if err != nil {
+				fmt.Fprintf(opt.Out, "Grok Build is not installed (%v). Install it and rerun setup.\n", err)
+				continue
 			}
-			if grok != nil {
-				list = append(list, account{"grok", tool, grok.Path})
-			}
-			if cursor != nil {
-				list = append(list, account{"cursor-agent (Cursor account)", tool, cursor.Path})
-			}
+			list = append(list, account{"grok", tool, info.Path})
 		}
 	}
 	return list
+}
+
+// EnsureGrokBuild finds Grok Build. If it is missing and Cursor Agent is
+// installed, it runs `cursor-agent upgrade` to port it. If that does not leave
+// Grok Build installed, it asks to install it (-y counts as yes).
+func EnsureGrokBuild(in *bufio.Reader, opt Options, grokPath string) (agents.Info, error) {
+	info, err := agents.Find(agents.Grok, grokPath)
+	if err == nil {
+		return info, nil
+	}
+	if cursor := agents.CursorAgent(); cursor != "" {
+		fmt.Fprintf(opt.Out, "Cursor Agent is installed; porting it to Grok Build with `%s upgrade`.\n", cursor)
+		if uerr := opt.Upgrade(cursor); uerr != nil {
+			fmt.Fprintf(opt.Out, "cursor-agent upgrade failed: %v\n", uerr)
+		}
+		agents.ForgetCached()
+		if info, err = agents.Find(agents.Grok, grokPath); err == nil {
+			return info, nil
+		}
+	}
+	info, err = offerInstall(agents.Grok, grokPath, err, in, opt)
+	if err == nil {
+		agents.ForgetCached()
+	}
+	return info, err
 }
 
 // askModel lists the models the chosen agents offer and returns the pick: a
@@ -167,7 +192,7 @@ func askModel(in *bufio.Reader, out io.Writer, cfg config.Config, tools []string
 				}
 			}
 		case agents.Grok:
-			list = append(list, agents.GrokModelList(cfg.GrokPath, cfg.CursorPath)...)
+			list = append(list, agents.GrokModelList(cfg.GrokPath)...)
 		}
 	}
 	current := cfg.Model
@@ -201,7 +226,7 @@ func offerInstall(tool, path string, notFound error, in *bufio.Reader, opt Optio
 	if command == "" {
 		return agents.Info{}, notFound
 	}
-	fmt.Fprintf(opt.Out, "%s is not installed. Install it now with `%s`? [Y/n] ", tool, command)
+	fmt.Fprintf(opt.Out, "%s is not installed. Install it now with `%s`? [Y/n] ", displayName(tool), command)
 	if !opt.Yes && !answer(in, true) {
 		return agents.Info{}, notFound
 	}
@@ -227,4 +252,12 @@ func answer(in *bufio.Reader, def bool) bool {
 		return def
 	}
 	return line == "y" || line == "yes"
+}
+
+// displayName is what the user knows a tool as.
+func displayName(tool string) string {
+	if tool == agents.Grok {
+		return "Grok Build"
+	}
+	return tool
 }

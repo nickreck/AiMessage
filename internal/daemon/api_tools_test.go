@@ -61,8 +61,8 @@ func TestToolsListAndInstall(t *testing.T) {
 	if err := client.Do(http.MethodGet, "/v1/tools", nil, &list); err != nil {
 		t.Fatal(err)
 	}
-	// claude and grok, then a cursor row when Cursor Agent is installed.
-	if len(list.Tools) < 2 || len(list.Tools) > 3 || list.Enabled == nil {
+	// claude and grok only: Cursor Agent has no row.
+	if len(list.Tools) != 2 || list.Enabled == nil {
 		t.Fatalf("%+v", list)
 	}
 	c := list.Tools[0]

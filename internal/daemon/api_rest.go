@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -333,29 +332,12 @@ func (s *Server) checkToolNamed(w http.ResponseWriter, tool string) {
 	if body.Tool == agents.Grok {
 		path = cfg.GrokPath
 	}
-	authTool := body.Tool
 	info, err := agents.Find(body.Tool, path)
-	if body.Tool == agents.Grok {
-		// Check the Grok CLI itself; Cursor Agent has its own check.
-		if grok, _ := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath); grok != nil {
-			info, err = *grok, nil
-		} else {
-			info, err = agents.Info{}, fmt.Errorf("grok not found")
-		}
-	}
-	if body.Tool == CursorTool {
-		authTool = agents.Grok
-		if _, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath); cursor != nil {
-			info, err = *cursor, nil
-		} else {
-			info, err = agents.Info{}, fmt.Errorf("cursor-agent not found")
-		}
-	}
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ok, err := agents.Authenticated(authTool, info.Path)
+	ok, err := agents.Authenticated(body.Tool, info.Path)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

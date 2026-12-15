@@ -26,8 +26,7 @@ struct OnboardingSheet: View {
 
     private var tools: [JSON] { status.list("tools") }
     private var anyUsable: Bool {
-        // Cursor Agent has no switch of its own: it counts when grok is on.
-        tools.contains { enabled.contains($0.str("name") == "cursor" ? "grok" : $0.str("name")) && $0.bool("found") && $0.bool("authenticated") }
+        tools.contains { enabled.contains($0.str("name")) && $0.bool("found") && $0.bool("authenticated") }
     }
     private var busy: Bool { jobs.values.contains { $0.str("state") == "running" } }
 
@@ -110,7 +109,7 @@ struct OnboardingSheet: View {
     private var agentsPane: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Which agents do you want to use?").font(.title3.bold())
-            Text("AiMessage runs Claude Code and Grok. Grok can run through the Grok CLI or Cursor Agent, each with its own account. Install and sign in to any of them here; at least one needs to be ready.")
+            Text("AiMessage runs Claude Code and Grok Build. Install and sign in to either here; at least one needs to be ready. If Cursor Agent is installed, installing Grok Build upgrades it.")
                 .font(.callout).foregroundStyle(.secondary)
             if loading && tools.isEmpty { ProgressView().frame(maxWidth: .infinity) }
             ForEach(tools.indices, id: \.self) { i in agentRow(tools[i]) }
@@ -129,17 +128,13 @@ struct OnboardingSheet: View {
         let running = job?.str("state") == "running"
         return VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 10) {
-                if tname == "cursor" {
-                    Color.clear.frame(width: 22, height: 1)  // follows the Grok switch
-                } else {
-                    Toggle("", isOn: Binding(
-                        get: { enabled.contains(tname) },
-                        set: { on in if on { enabled.insert(tname) } else { enabled.remove(tname) } }
-                    )).labelsHidden().help("Use \(tname.capitalized)")
-                }
+                Toggle("", isOn: Binding(
+                    get: { enabled.contains(tname) },
+                    set: { on in if on { enabled.insert(tname) } else { enabled.remove(tname) } }
+                )).labelsHidden().help("Use \(tname == "grok" ? "Grok Build" : tname.capitalized)")
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(tname == "cursor" ? "Cursor Agent (Grok models)" : tname.capitalized).font(.headline)
+                        Text(tname == "grok" ? "Grok Build" : tname.capitalized).font(.headline)
                         if !tool.str("version").isEmpty {
                             Text(tool.str("version")).font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
@@ -285,8 +280,8 @@ struct OnboardingSheet: View {
             status = try await model.getJSON("/v1/setup")
             models = (try? await model.getJSON("/v1/models").list("models")) ?? []
             if initial {
-                let names = tools.map { $0.str("name") }.filter { $0 != "cursor" }
-                enabled = Set(tools.filter { $0.str("name") != "cursor" && ($0.bool("found") || $0.bool("enabled")) }.map { $0.str("name") })
+                let names = tools.map { $0.str("name") }
+                enabled = Set(tools.filter { ($0.bool("found") || $0.bool("enabled")) }.map { $0.str("name") })
                 if enabled.isEmpty { enabled = Set(names) }
                 defaultModel = model.settings.str("model")
                 usageMode = model.settings.str("usage_mode") == "tokens" ? "tokens" : "cost"
@@ -303,7 +298,7 @@ struct OnboardingSheet: View {
         do {
             var job = try await model.postJSON("/v1/setup/jobs", ["kind": kind, "tool": tool])
             jobs[tool] = job
-            if tool != "cursor" { enabled.insert(tool) }
+            enabled.insert(tool)
             let jobID = job.str("id")
             while job.str("state") == "running" {
                 try? await Task.sleep(for: .milliseconds(700))

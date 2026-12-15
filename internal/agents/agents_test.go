@@ -176,32 +176,59 @@ func fakeGrokCLI(t *testing.T, dir, name, models string) string {
 	return path
 }
 
-func TestGrokBackendsPickByModel(t *testing.T) {
+func TestGrokBuildIsTheOnlyGrokCLI(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", t.TempDir()) // no real grok or cursor-agent found by name
 	t.Setenv("AIMESSAGE_GROK_BIN", "")
 	t.Setenv("AIMESSAGE_CURSOR_BIN", "")
+	ForgetCached()
+	t.Cleanup(ForgetCached)
 	grok := fakeGrokCLI(t, dir, "grok", "  * grok-4.7 (default)\\n")
 	cursor := fakeGrokCLI(t, dir, "cursor-agent", "  - grok-4.7\\n  - composer-2.5\\n")
 
-	list := GrokModelList(grok, cursor)
 	got := map[string]string{}
-	for _, m := range list {
+	for _, m := range GrokModelList(grok) {
 		got[m.ID] = m.Source
 	}
-	if len(got) != 2 || got["grok-4.7"] != SourceGrok || got["composer-2.5"] != SourceCursor {
+	if len(got) != 1 || got["grok-4.7"] != SourceGrok {
 		t.Fatalf("model sources = %v", got)
 	}
-	for model, want := range map[string]string{"": grok, "grok-4.7": grok, "composer-2.5": cursor, "unknown": grok} {
-		info, err := GrokBin(grok, cursor, model)
-		if err != nil || info.Path != want {
-			t.Errorf("GrokBin(%q) = %q, %v; want %q", model, info.Path, err, want)
-		}
+	if info, err := GrokBin(grok); err != nil || info.Path != grok {
+		t.Errorf("GrokBin = %q, %v", info.Path, err)
 	}
-	// Only Cursor Agent installed: it runs everything.
-	info, err := GrokBin(filepath.Join(dir, "missing"), cursor, "grok-4.7")
-	if err != nil || info.Path != cursor {
-		t.Errorf("cursor only: %q, %v", info.Path, err)
+	// Cursor Agent is never accepted as the Grok CLI, even when configured.
+	if info, err := GrokBin(cursor); err == nil {
+		t.Errorf("cursor-agent accepted as Grok Build: %q", info.Path)
+	}
+}
+
+func TestMigrateCursorUpgradesThenFindsGrokBuild(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("AIMESSAGE_GROK_BIN", "")
+	grok := filepath.Join(dir, "grok")
+	// The fake cursor-agent installs grok when asked to upgrade.
+	cursor := filepath.Join(dir, "cursor-agent")
+	script := "#!/bin/sh\n[ \"$1\" = upgrade ] || exit 1\nprintf '#!/bin/sh\\necho grok 9.9\\n' > " + grok + "\nchmod +x " + grok + "\n"
+	if err := os.WriteFile(cursor, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AIMESSAGE_CURSOR_BIN", cursor)
+	ForgetCached()
+	t.Cleanup(ForgetCached)
+	if got := CursorAgent(); got != cursor {
+		t.Fatalf("CursorAgent = %q", got)
+	}
+	if _, err := Find(Grok, grok); err == nil {
+		t.Fatal("grok should not exist before the upgrade")
+	}
+	var out strings.Builder
+	info, err := MigrateCursor(cursor, grok, &out)
+	if err != nil || info.Path != grok {
+		t.Fatalf("MigrateCursor = %q, %v (%s)", info.Path, err, out.String())
+	}
+	if cmd := GrokSetupCommand(); !strings.Contains(cmd, cursor+"' upgrade") || !strings.Contains(cmd, "brew install --cask grok-build") {
+		t.Errorf("GrokSetupCommand = %q", cmd)
 	}
 }
 
@@ -217,11 +244,9 @@ func TestPickFollowsLiveModelLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	grok := fakeGrokCLI(t, dir, "grok", "  * grok-4.7 (default)\\n")
-	cursor := fakeGrokCLI(t, dir, "cursor-agent", "  - grok-4.7\\n  - composer-2.5\\n  - brand-new-model-9\\n")
-	p := Paths{Claude: claude, Grok: grok, Cursor: cursor}
+	p := Paths{Claude: claude, Grok: grok}
 	for _, c := range []struct{ model, def, want string }{
-		{"composer-2.5", Claude, Grok},      // only Cursor Agent lists it
-		{"brand-new-model-9", Claude, Grok}, // any id a CLI reports works, no name rules
+		{"composer-2.5", Claude, Claude}, // nothing lists it: the default agent
 		{"grok-4.7", Claude, Grok},
 		{"opus", Grok, Claude}, // a Claude alias
 		{"", Grok, Grok},       // no model: the default agent
@@ -259,7 +284,7 @@ func TestChatCommandRunsClaudeAsAConversation(t *testing.T) {
 	if HasChat("mystery") || !HasChat(Claude) || !HasChat(Grok) {
 		t.Error("claude and grok have a chat view")
 	}
-	// Grok and Cursor Agent: the same `agent stdio`, with the folder and the prompt left to the protocol
+	// Grok Build: `agent stdio`, with the folder and the prompt left to the protocol
 	argv, err = ChatCommand(Grok, Launch{Bin: "/bin/grok", Model: "grok-4.7", Effort: "high", WorkDir: "/w", Prompt: "do it",
 		SessionID: "abc", Resume: true, Extra: []string{"--tui-only-flag"}})
 	if err != nil {

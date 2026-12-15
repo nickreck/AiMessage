@@ -25,7 +25,7 @@ struct ToolStatusRow: View {
     var refresh: () -> Void = {}
 
     private var name: String { tool.str("name") }
-    private var title: String { name == "cursor" ? "Cursor Agent (Grok models)" : name.capitalized }
+    private var title: String { name == "grok" ? "Grok Build" : name.capitalized }
     private var path: String { tool.str("path") }
     private var found: Bool { tool["found"] != nil ? tool.bool("found") : !path.isEmpty }
     private var signedIn: Bool { tool.bool("authenticated") }

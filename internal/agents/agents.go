@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,8 +30,8 @@ type Model struct {
 	Name    string `json:"name"`
 	Tool    string `json:"tool"`
 	Default bool   `json:"default,omitempty"`
-	// Source is the CLI that lists the model: "grok" or "cursor" (Cursor Agent).
-	// Only Grok models carry it.
+	// Source is the CLI that lists the model. It is always "grok" (Grok Build) and
+	// only Grok models carry it.
 	Source string `json:"source,omitempty"`
 }
 
@@ -57,10 +58,10 @@ type Info struct {
 
 // Candidates, in order, after an explicit path and the environment override.
 var claudeCandidates = []string{"claude", "claude-code"}
-var grokCandidates = []string{"grok", "grok-build", CursorBin}
+var grokCandidates = []string{"grok", "grok-build"}
 
-// CursorBin is the Cursor Agent CLI, the unified Grok CLI signed in with a Cursor
-// account. It takes the same arguments as grok but lists a different set of models.
+// CursorBin is the retired Cursor Agent CLI. AiMessage never runs it; it only
+// offers to upgrade it to Grok Build (see MigrateCursor).
 const CursorBin = "cursor-agent"
 
 // InstallCommand is the shell command that installs a tool's CLI, or "" when
@@ -73,6 +74,18 @@ func InstallCommand(tool string) string {
 		return "brew install --cask grok-build"
 	}
 	return ""
+}
+
+// GrokSetupCommand is the shell command that gets Grok Build installed: when
+// Cursor Agent is installed it is upgraded to Grok Build, and Homebrew installs
+// Grok Build if that leaves it missing.
+func GrokSetupCommand() string {
+	brew := InstallCommand(Grok)
+	cursor := CursorAgent()
+	if cursor == "" {
+		return brew
+	}
+	return "'" + strings.ReplaceAll(cursor, "'", `'\''`) + "' upgrade; command -v grok >/dev/null || " + brew
 }
 
 // Find locates a tool binary and checks that it identifies as that product.
@@ -101,7 +114,7 @@ func Find(tool, configured string) (Info, error) {
 		if i := strings.LastIndex(c, "/"); i >= 0 {
 			base = c[i+1:]
 		}
-		if base == "agent" {
+		if base == "agent" || base == CursorBin {
 			continue
 		}
 		path := c
@@ -113,7 +126,7 @@ func Find(tool, configured string) (Info, error) {
 			}
 			path = p
 		}
-		if baseOf(path) == "agent" {
+		if baseOf(path) == "agent" || baseOf(path) == CursorBin {
 			continue
 		}
 		if !identifies(path, tool) {
@@ -172,7 +185,7 @@ func Command(tool string, l Launch) ([]string, error) {
 func HasChat(tool string) bool { return tool == Claude || tool == Grok }
 
 // ChatProtocol is how an agent talks when it runs as a conversation: "" for Claude's
-// stream-json, "acp" for the Agent Client Protocol that Grok and Cursor Agent speak.
+// stream-json, "acp" for the Agent Client Protocol that Grok Build speaks.
 func ChatProtocol(tool string) string {
 	if tool == Grok {
 		return "acp"
@@ -191,7 +204,7 @@ func ChatCommand(tool string, l Launch) ([]string, error) {
 		return nil, fmt.Errorf("there is no chat view for %s", tool)
 	}
 	if tool == Grok {
-		// `agent stdio` is the same for the Grok CLI and Cursor Agent. The folder, the first prompt
+		// `agent stdio` is Grok Build's ACP server. The folder, the first prompt
 		// and the conversation to resume go over the protocol, not on the command line, and the
 		// TUI-only flags in the configured extra arguments would be refused, so they are left out.
 		args := []string{l.Bin, "agent"}
@@ -483,10 +496,10 @@ func Authenticated(tool, bin string) (bool, error) {
 }
 
 // Paths are the configured CLI locations, used to look up which agent lists a model.
-type Paths struct{ Claude, Grok, Cursor string }
+type Paths struct{ Claude, Grok string }
 
 // OwnerOf is the agent whose live model list contains model: Claude's list first,
-// then the Grok and Cursor Agent lists. When no installed CLI lists it (offline, a
+// then the Grok Build list. When no installed CLI lists it (offline, a
 // new alias), the name is the only hint left, then "". Nothing is hard-coded to a
 // fixed set of ids, so any model an installed CLI reports works.
 func OwnerOf(p Paths, model string) string {
@@ -496,7 +509,7 @@ func OwnerOf(p Paths, model string) string {
 	if info, err := FindCached(Claude, p.Claude); err == nil && hasModel(claudeModelsCached(info.Path), model) {
 		return Claude
 	}
-	if hasModel(GrokModelList(p.Grok, p.Cursor), model) {
+	if hasModel(GrokModelList(p.Grok), model) {
 		return Grok
 	}
 	return ModelTool(model)
@@ -623,10 +636,7 @@ func probe(ctx context.Context, bin string, args ...string) ([]byte, error) {
 }
 
 // Backend names for Model.Source.
-const (
-	SourceGrok   = "grok"
-	SourceCursor = "cursor"
-)
+const SourceGrok = "grok"
 
 type modelsCached struct {
 	models []Model
@@ -684,31 +694,6 @@ func ForgetModels() {
 	modelsMu.Unlock()
 }
 
-// grokBackends is the Grok CLI and the Cursor Agent CLI that are installed, in
-// that order, without listing the same binary twice.
-func grokBackends(grokPath, cursorPath string) (grok, cursor *Info) {
-	if info, err := FindCached(Grok, grokPath); err == nil && baseOf(info.Path) != CursorBin {
-		grok = &info
-	}
-	cpath := cursorPath
-	if cpath == "" {
-		cpath = os.Getenv("AIMESSAGE_CURSOR_BIN")
-	}
-	if cpath == "" {
-		cpath = CursorBin
-	}
-	if info, err := FindCached(Grok, cpath); err == nil && (grok == nil || !sameFile(grok.Path, info.Path)) {
-		cursor = &info
-	}
-	if grok == nil && cursor == nil {
-		// A grok binary renamed to cursor-agent, or nothing at all.
-		if info, err := FindCached(Grok, grokPath); err == nil {
-			grok = &info
-		}
-	}
-	return grok, cursor
-}
-
 // ForgetCached drops remembered lookups, e.g. after installing a CLI.
 func ForgetCached() {
 	findMu.Lock()
@@ -722,67 +707,65 @@ func ForgetCached() {
 	claudeModelsMu.Unlock()
 }
 
-// FindAny locates the CLI for a tool. For grok it is the Grok CLI, or Cursor Agent
-// when that is the only one installed (the cursor path is honored).
-func FindAny(tool, claudePath, grokPath, cursorPath string) (Info, error) {
+// FindAny locates the CLI for a tool. For grok it is Grok Build.
+func FindAny(tool, claudePath, grokPath string) (Info, error) {
 	if tool == Grok {
-		return GrokBin(grokPath, cursorPath, "")
+		return GrokBin(grokPath)
 	}
 	return FindCached(tool, claudePath)
 }
 
-// GrokCLIs is the Grok CLI and the Cursor Agent CLI that are installed. Each has
-// its own sign-in; either may be nil.
-func GrokCLIs(grokPath, cursorPath string) (grok, cursor *Info) {
-	return grokBackends(grokPath, cursorPath)
-}
+// GrokBin is the Grok Build binary.
+func GrokBin(grokPath string) (Info, error) { return FindCached(Grok, grokPath) }
 
-func sameFile(a, b string) bool {
-	ra, err1 := filepath.EvalSymlinks(a)
-	rb, err2 := filepath.EvalSymlinks(b)
-	return err1 == nil && err2 == nil && ra == rb
-}
-
-// GrokModelList is the models of the Grok CLI and of Cursor Agent, each tagged
-// with the CLI that lists it. A model both list is attributed to grok.
-func GrokModelList(grokPath, cursorPath string) []Model {
-	grok, cursor := grokBackends(grokPath, cursorPath)
-	var out []Model
-	seen := map[string]bool{}
-	add := func(info *Info, source string) {
-		if info == nil {
-			return
-		}
-		for _, m := range grokModelsCached(info.Path) {
-			if seen[m.ID] || m.ID == "default" {
-				continue
-			}
-			seen[m.ID] = true
-			m.Source = source
-			out = append(out, m)
-		}
+// GrokModelList is the models Grok Build lists, tagged with their source.
+func GrokModelList(grokPath string) []Model {
+	info, err := GrokBin(grokPath)
+	if err != nil {
+		return nil
 	}
-	add(grok, SourceGrok)
-	add(cursor, SourceCursor)
+	var out []Model
+	for _, m := range grokModelsCached(info.Path) {
+		if m.ID == "default" {
+			continue
+		}
+		m.Source = SourceGrok
+		out = append(out, m)
+	}
 	return out
 }
 
-// GrokBin is the binary that should run model: Cursor Agent when only it lists
-// the model, otherwise the Grok CLI (or whichever of the two is installed).
-func GrokBin(grokPath, cursorPath, model string) (Info, error) {
-	grok, cursor := grokBackends(grokPath, cursorPath)
-	switch {
-	case grok == nil && cursor == nil:
-		return Find(Grok, grokPath)
-	case cursor == nil:
-		return *grok, nil
-	case grok == nil:
-		return *cursor, nil
+// CursorAgent is the installed Cursor Agent CLI, or "" when there is none.
+func CursorAgent() string {
+	if v := os.Getenv("AIMESSAGE_CURSOR_BIN"); v != "" {
+		return v
 	}
-	if model != "" && !hasModel(grokModelsCached(grok.Path), model) && hasModel(grokModelsCached(cursor.Path), model) {
-		return *cursor, nil
+	for _, dir := range []string{"", os.ExpandEnv("$HOME/.local/bin")} {
+		if dir == "" {
+			if p, err := exec.LookPath(CursorBin); err == nil {
+				return p
+			}
+			continue
+		}
+		p := filepath.Join(dir, CursorBin)
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
 	}
-	return *grok, nil
+	return ""
+}
+
+// MigrateCursor ports an installed Cursor Agent to Grok Build with its own
+// `upgrade` command, then looks for Grok Build again. It returns the Grok Build
+// binary, or an error when none was installed afterwards.
+func MigrateCursor(cursorBin, grokPath string, out io.Writer) (Info, error) {
+	cmd := exec.Command(cursorBin, "upgrade")
+	cmd.Stdout, cmd.Stderr = out, out
+	if err := cmd.Run(); err != nil {
+		return Info{}, fmt.Errorf("cursor-agent upgrade failed: %w", err)
+	}
+	ForgetCached()
+	return Find(Grok, grokPath)
 }
 
 func hasModel(list []Model, id string) bool {

@@ -375,7 +375,7 @@ func (m *Manager) launch(cfg config.Config, sess store.Session, dir, rules strin
 	}
 	info, err := agents.FindCached(sess.Tool, configured)
 	if sess.Tool == agents.Grok {
-		info, err = agents.GrokBin(cfg.GrokPath, cfg.CursorPath, sess.Model)
+		info, err = agents.GrokBin(cfg.GrokPath)
 	}
 	if err != nil {
 		return nil, err

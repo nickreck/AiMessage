@@ -58,7 +58,7 @@ In the Mac app a session opens as a chat: your messages in blue on the right, th
 
 Switch a session between the chat and the agent's own terminal with the button next to Back, the Session menu, or `view` in the keymap (shift+cmd+e by default). The agent restarts on the same conversation, so nothing it knows is lost; a turn in progress is cut short. Set `session_view` to `terminal` to open new sessions in the terminal instead. The command line and compare always use the terminal.
 
-Claude runs as `claude -p` with stream-json, and Grok and Cursor Agent as `agent stdio` (the Agent Client Protocol). Grok and Cursor follow their own permission mode from `~/.grok/config.toml`; with `always-approve` there is nothing to approve.
+Claude runs as `claude -p` with stream-json, and Grok Build as `agent stdio` (the Agent Client Protocol). Grok Build follows its own permission mode from `~/.grok/config.toml`; with `always-approve` there is nothing to approve.
 
 ## Attaching
 
@@ -157,3 +157,5 @@ The app can open an editor, `lazygit` or a login shell in a session's worktree. 
 ## Related
 
 [Shipping](shipping.md) covers commit, push and pull requests. [Command line](command-line.md) lists every flag.
+
+**Grok Build only.** AiMessage runs the Grok Build CLI (`grok`) and never `cursor-agent`. At daemon start and in `aimessage setup` it looks for Grok Build first. If it is missing and Cursor Agent is installed, it runs `cursor-agent upgrade` to port it to Grok Build. If neither is installed, setup asks before running `brew install --cask grok-build`, and the Tools pane's Install button does the same.

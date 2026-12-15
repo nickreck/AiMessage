@@ -485,7 +485,7 @@ final class AppModel: ObservableObject {
     /// Opens the tool's own sign-in flow in a helper terminal.
     func signIn(tool: String, path: String) {
         let argv = tool == "claude" ? [path, "auth", "login"] : [path, "login"]
-        Task { await startHelper(kind: "login", title: tool == "cursor" ? "Sign in to Cursor Agent" : "Sign in to \(tool.capitalized)", session: nil, argv: argv) }
+        Task { await startHelper(kind: "login", title: tool == "grok" ? "Sign in to Grok Build" : "Sign in to \(tool.capitalized)", session: nil, argv: argv) }
     }
 
     /// Runs a tool's installer in a helper terminal and shows it in the main window.

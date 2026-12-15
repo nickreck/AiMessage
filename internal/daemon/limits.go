@@ -17,7 +17,7 @@ import (
 )
 
 // limitStore keeps the plan limits the agents last reported: Claude through
-// its statusline, Grok and Cursor Agent through `usage --json`.
+// its statusline, Grok Build through `usage --json`.
 // They are written to disk so a restart does not lose them.
 type limitStore struct {
 	mu     sync.Mutex
@@ -66,9 +66,7 @@ func (s *Server) reportLimits(w http.ResponseWriter, r *http.Request) {
 
 const planPollEvery = 2 * time.Minute
 
-// collectPlanLimits asks the Grok CLI and Cursor Agent for the plan's usage
-// limit (`usage --json`) and records it. Each CLI has its own sign-in, and
-// either may be missing or unable to answer, so the first that answers wins.
+// collectPlanLimits asks Grok Build for the plan's usage limit (`usage --json`) and records it.
 // It runs in the background and at most one poll is in flight.
 func (s *Server) collectPlanLimits() {
 	if os.Getenv("AIMESSAGE_NO_PLAN_POLL") == "1" {
@@ -88,21 +86,18 @@ func (s *Server) collectPlanLimits() {
 			s.limits.polling = false
 			s.limits.pollMu.Unlock()
 		}()
-		grok, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
-		for _, info := range []*agents.Info{grok, cursor} {
-			if info == nil {
-				continue
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-			out, err := exec.CommandContext(ctx, info.Path, "usage", "--json").Output()
-			cancel()
-			if err != nil {
-				continue
-			}
-			if lim, ok := usage.ParsePlanUsage(out, time.Now()); ok {
-				s.limits.set("grok", lim)
-				return
-			}
+		grok, err := agents.GrokBin(cfg.GrokPath)
+		if err != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		out, err := exec.CommandContext(ctx, grok.Path, "usage", "--json").Output()
+		cancel()
+		if err != nil {
+			return
+		}
+		if lim, ok := usage.ParsePlanUsage(out, time.Now()); ok {
+			s.limits.set("grok", lim)
 		}
 	}()
 }
