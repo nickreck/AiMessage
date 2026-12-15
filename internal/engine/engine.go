@@ -21,6 +21,7 @@ type Proc struct {
 	ptmx     *os.File
 	cmd      *exec.Cmd
 	ring     []byte
+	scr      *screen
 	subs     map[chan []byte]struct{}
 	exited   bool
 	code     int
@@ -57,6 +58,7 @@ func Start(argv []string, dir string, env []string, cols, rows int) (*Proc, erro
 		rows:     rows,
 		done:     make(chan struct{}),
 		drained:  make(chan struct{}),
+		scr:      newScreen(cols, rows),
 	}
 	go p.readLoop()
 	go p.wait()
@@ -84,6 +86,9 @@ func (p *Proc) publish(chunk []byte) {
 	p.ring = append(p.ring, chunk...)
 	if len(p.ring) > ringCap {
 		p.ring = trimRing(p.ring)
+	}
+	if p.scr != nil {
+		p.scr.write(chunk)
 	}
 	p.lastData = time.Now()
 	for ch := range p.subs {
@@ -123,6 +128,9 @@ func (p *Proc) wait() {
 	p.subs = map[chan []byte]struct{}{}
 	p.mu.Unlock()
 	_ = p.ptmx.Close()
+	if p.scr != nil {
+		p.scr.close()
+	}
 	close(p.done)
 }
 
@@ -146,6 +154,9 @@ func (p *Proc) Resize(cols, rows int) error {
 		return nil
 	}
 	p.cols, p.rows = cols, rows
+	if p.scr != nil {
+		p.scr.resize(cols, rows)
+	}
 	p.mu.Unlock()
 	return pty.Setsize(p.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 }
@@ -207,12 +218,15 @@ func trimRing(ring []byte) []byte {
 	return append([]byte(nil), ring[cut:]...)
 }
 
-// Attach returns the retained output and a subscription to what follows, taken
-// under one lock so no output falls between the two.
+// Attach returns the screen as it is now, rendered by the emulator with its
+// history, and a subscription to what follows, taken under one lock so no output falls between the two.
 func (p *Proc) Attach() ([]byte, <-chan []byte, func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	snap := append([]byte(nil), p.ring...)
+	if p.scr != nil && !p.scr.broken {
+		snap = p.scr.replay()
+	}
 	ch, unsub := p.subscribeLocked()
 	return snap, ch, unsub
 }
