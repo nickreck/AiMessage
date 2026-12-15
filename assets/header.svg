@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-labelledby="t d">
+  <title id="t">agentctl</title>
+  <desc id="d">Several coding agent sessions, each in its own git worktree, connected to one agentctl hub with shared memory, budgets and shipping.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1020"/><stop offset="0.55" stop-color="#0a0d1a"/><stop offset="1" stop-color="#120d2b"/>
+    </linearGradient>
+    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#22e3c4"/><stop offset="0.5" stop-color="#3aa0ff"/><stop offset="1" stop-color="#9b5cff"/>
+    </linearGradient>
+    <linearGradient id="wire" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#22e3c4" stop-opacity="0.9"/><stop offset="1" stop-color="#9b5cff" stop-opacity="0.9"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#3aa0ff" stop-opacity="0.35"/><stop offset="1" stop-color="#3aa0ff" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#7aa2ff" stroke-opacity="0.06"/>
+    </pattern>
+    <clipPath id="card"><rect width="1280" height="420" rx="28"/></clipPath>
+    <g id="win">
+      <rect width="140" height="96" rx="12" fill="#10162b" stroke="#3a4a8a" stroke-width="1.5"/>
+      <path d="M0 24h140" stroke="#3a4a8a" stroke-opacity="0.6"/>
+      <circle cx="14" cy="12" r="3.5" fill="#ff5f57"/><circle cx="26" cy="12" r="3.5" fill="#febc2e"/><circle cx="38" cy="12" r="3.5" fill="#28c840"/>
+      <rect x="14" y="62" width="70" height="6" rx="3" fill="#2a3560"/>
+      <rect x="14" y="76" width="104" height="6" rx="3" fill="#2a3560"/>
+    </g>
+  </defs>
+
+  <g clip-path="url(#card)">
+    <rect width="1280" height="420" fill="url(#bg)"/>
+    <rect width="1280" height="420" fill="url(#grid)"/>
+    <circle cx="1000" cy="210" r="260" fill="url(#glow)"/>
+
+    <!-- wordmark -->
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+      <text x="72" y="128" font-size="22" fill="#22e3c4" letter-spacing="3">$ agentctl</text>
+      <text x="68" y="214" font-size="92" font-weight="700" fill="url(#brand)" letter-spacing="-3">agentctl</text>
+    </g>
+    <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+      <text x="72" y="268" font-size="30" font-weight="600" fill="#e8ecff">Mission control for your coding agents.</text>
+      <text x="72" y="306" font-size="18" fill="#93a0cf">Claude Code and Grok, side by side. One worktree per task,</text>
+      <text x="72" y="332" font-size="18" fill="#93a0cf">shared memory, hard budgets, one command to ship.</text>
+    </g>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14">
+      <rect x="72" y="354" width="112" height="32" rx="16" fill="#22e3c4" fill-opacity="0.12" stroke="#22e3c4" stroke-opacity="0.5"/>
+      <text x="128" y="375" text-anchor="middle" fill="#22e3c4">macOS app</text>
+      <rect x="196" y="354" width="72" height="32" rx="16" fill="#3aa0ff" fill-opacity="0.12" stroke="#3aa0ff" stroke-opacity="0.5"/>
+      <text x="232" y="375" text-anchor="middle" fill="#6cb8ff">CLI</text>
+      <rect x="280" y="354" width="132" height="32" rx="16" fill="#9b5cff" fill-opacity="0.12" stroke="#9b5cff" stroke-opacity="0.5"/>
+      <text x="346" y="375" text-anchor="middle" fill="#b997ff">local-first</text>
+    </g>
+
+    <!-- diagram: four sessions -> hub -->
+    <g fill="none" stroke="url(#wire)" stroke-width="3" stroke-linecap="round">
+      <path d="M830 118 H866 Q886 118 886 138 V190 H902"/>
+      <path d="M830 302 H866 Q886 302 886 282 V230 H902"/>
+      <path d="M1110 118 H1074 Q1054 118 1054 138 V190 H1038"/>
+      <path d="M1110 302 H1074 Q1054 302 1054 282 V230 H1038"/>
+    </g>
+    <g transform="translate(690 70)"><use href="#win"/></g>
+    <g transform="translate(690 254)"><use href="#win"/></g>
+    <g transform="translate(1110 70)"><use href="#win"/></g>
+    <g transform="translate(1110 254)"><use href="#win"/></g>
+
+    <!-- hub -->
+    <g transform="translate(970 210)">
+      <circle r="120" fill="url(#glow)"/>
+      <path d="M0 -78 L68 -39 V39 L0 78 L-68 39 V-39 Z" fill="#0a0d1a" stroke="url(#brand)" stroke-width="7" stroke-linejoin="round"/>
+      <path d="M-24 -22 L4 0 L-24 22" fill="none" stroke="#e8ecff" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M12 26 H36" stroke="#cfc4ff" stroke-width="9" stroke-linecap="round"/>
+    </g>
+
+    <!-- branch labels: one worktree per session -->
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">
+      <circle cx="710" cy="114" r="4" fill="#ff8a5c"/><text x="722" y="118" fill="#c9d3ff">fix-login</text>
+      <circle cx="710" cy="298" r="4" fill="#b997ff"/><text x="722" y="302" fill="#c9d3ff">add-tests</text>
+      <circle cx="1130" cy="114" r="4" fill="#ff8a5c"/><text x="1142" y="118" fill="#c9d3ff">refactor</text>
+      <circle cx="1130" cy="298" r="4" fill="#b997ff"/><text x="1142" y="302" fill="#c9d3ff">docs</text>
+    </g>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#6f7db0" text-anchor="middle">
+      <text x="970" y="372">memory · budgets · ship</text>
+    </g>
+  </g>
+  <rect x="1" y="1" width="1278" height="418" rx="27" fill="none" stroke="#3a4a8a" stroke-opacity="0.6"/>
+</svg>

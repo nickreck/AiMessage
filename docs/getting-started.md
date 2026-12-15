@@ -1,5 +1,7 @@
 # Getting started
 
+agentctl is mission control for coding agents: a Mac app and a command line over one local daemon that runs Claude Code and Grok sessions in separate git worktrees, gives them shared memory, tracks spend against budgets, and ships their work as pull requests. This page takes you from install to your first session.
+
 ## What you need
 
 - macOS 26 or later (the app and the cask require it).
