@@ -65,6 +65,24 @@ func (s *screen) replay() []byte {
 		b.WriteString(line.Render())
 		b.WriteString("\x1b[0m\r\n")
 	}
+	// An app on the alternate screen (Claude Code is) drew its rows there. Enter
+	// that screen before drawing them: a viewer that is switched to it afterwards
+	// shows the blank alternate buffer, with only the cursor in the right place.
+	var alt, modes []string
+	for m := range s.modes {
+		if isAltScreen(m) {
+			alt = append(alt, ansi.SetMode(m))
+		} else {
+			modes = append(modes, ansi.SetMode(m))
+		}
+	}
+	sort.Strings(alt)
+	for _, m := range alt {
+		b.WriteString(m)
+	}
+	if len(alt) > 0 {
+		b.WriteString("\x1b[H\x1b[2J")
+	}
 	rows := strings.Split(s.em.Render(), "\n")
 	for len(rows) < s.em.Height() {
 		rows = append(rows, "")
@@ -82,13 +100,18 @@ func (s *screen) replay() []byte {
 	if s.em.CursorHidden() {
 		b.WriteString("\x1b[?25l")
 	}
-	var modes []string
-	for m := range s.modes {
-		modes = append(modes, ansi.SetMode(m))
-	}
 	sort.Strings(modes)
 	for _, m := range modes {
 		b.WriteString(m)
 	}
 	return []byte(b.String())
+}
+
+// isAltScreen reports whether m switches to the alternate screen buffer.
+func isAltScreen(m ansi.Mode) bool {
+	switch m.Mode() {
+	case 47, 1047, 1049:
+		return true
+	}
+	return false
 }

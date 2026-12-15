@@ -23,6 +23,7 @@ final class TerminalController: ObservableObject, TerminalViewDelegate {
     private var session: TerminalSession?
     private var attempts = 0
     private var closed = false
+    private var connecting = false
 
     init(target: OpenTarget, socketPath: String) {
         self.target = target
@@ -34,21 +35,35 @@ final class TerminalController: ObservableObject, TerminalViewDelegate {
     }
 
     func connect() {
-        guard !closed else { return }
+        guard !closed, !connecting else { return }
+        connecting = true
         let socketPath = socketPath
         Task {
             do {
                 // Attach at the size the view really has, so the daemon draws the
                 // snapshot at that size and nothing is reflowed afterwards.
                 let path = await attachPathWithSize()
-                guard !closed else { return }
                 let s = try await TerminalSession.open(socketPath: socketPath, path: path)
+                connecting = false
                 guard !closed else { s.close(); return }
                 attached(s)
             } catch {
+                connecting = false
                 dropped(error: error)
             }
         }
+    }
+
+    /// Brings the terminal back after close(). SwiftUI can hide a view and show
+    /// it again with the same controller (sheets, switching panes); a closed
+    /// controller would otherwise stay dead and leave a frozen pane.
+    func resume() {
+        guard closed else { return }
+        closed = false
+        attempts = 0
+        if case .exited = phase { return }
+        phase = .connecting
+        connect()
     }
 
     /// The attach path with ?cols=&rows=, once the view is in a window and laid out
@@ -202,6 +217,7 @@ struct TerminalHost: NSViewRepresentable {
     let scheme: JSON?
 
     func makeNSView(context: Context) -> TerminalView {
+        controller.resume()
         controller.apply(scheme: scheme)
         // Again after the wizard sheet has closed, which would otherwise take focus back.
         for delay in [0.0, 0.3, 0.8] {
@@ -250,6 +266,7 @@ struct TerminalScreen: View {
                 }
             }
         }
+        .onAppear { controller.resume() }
         .onDisappear { controller.close() }
     }
 
