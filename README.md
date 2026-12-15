@@ -12,6 +12,12 @@
 
 <p align="center"><sub>Three sessions in three repos, each in its own worktree. Open one to see the agent work; the sidebar shows which are waiting on you.</sub></p>
 
+<p align="center">
+  <img src="assets/walkthrough.gif" alt="Walkthrough: switching between sessions with the keyboard, then opening Analytics, To-dos and History" width="100%">
+</p>
+
+<p align="center"><sub>Switch sessions from the keyboard, then check spend and active time in Analytics, your To-dos, and the History of closed sessions.</sub></p>
+
 ---
 
 Coding agents are good enough now that the bottleneck is you: five terminals, three branches, a half-remembered decision from last Tuesday, and no idea what this month's spend looks like. agentctl is the layer that sits above the agents and handles that. It does not replace Claude Code or Grok. It runs them, keeps them apart, keeps them informed, and shows you what they cost.
