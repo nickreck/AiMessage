@@ -30,15 +30,18 @@ Before anything is created, a preflight runs. If the branch you asked for is alr
 
 ### The new-session wizard (Mac app)
 
-`n` (new), `N` (background) and `v` (compare) open a wizard that asks one question at a time, with a breadcrumb on top showing the steps and what you chose:
+![The new-session wizard](../assets/wizard.gif)
+
+`n` (new), `N` (background) and `v` (compare) open a wizard that asks one question at a time. A progress bar and a breadcrumb on top show the step and what you chose so far:
 
 1. **Repo**: pick a repo or "No repo". You can add a repo from this Mac or clone one from a URL here.
-2. **Model**: pick a model (Claude models first, then Grok; "Other..." takes a typed id), then **Effort** for that model: Default, low, medium, high, and for Claude also xhigh and max. In compare mode this is asked twice, **Claude** and then **Grok**, each limited to its own tool.
-3. **Run** (not in compare mode): "Open it now" opens the session's terminal; "Run in the background" works on a prompt without a terminal. `N` preselects the background row. Choosing "Open it now" drops any prompt typed earlier.
-4. **Prompt**: only asked when running in the background (and in compare mode). Required in both cases.
-5. **Name**: optional. Enter on this step starts the session.
+2. **Branch**: the branch the new session starts from. Every session gets its own new branch and worktree created from it, named `agent/<name>-<6 hex>`.
+3. **Model**: pick a model (Claude models first, then Grok; "Other..." takes a typed id), then **Effort** for that model: Default, low, medium, high, and for Claude also xhigh and max. In compare mode this is asked twice, **Claude** and then **Grok**, each limited to its own tool.
+4. **Run** (not in compare mode): "Open it now" opens the session; "Run in the background" works on a prompt without opening it. `N` preselects the background row. Choosing "Open it now" drops any prompt typed earlier.
+5. **Prompt**: only asked when running in the background (and in compare mode). Required in both cases.
+6. **Name**: optional. Leave it empty and the daemon names the session from the prompt. Enter on this step starts the session.
 
-Lists use the keyboard: `j`/`k` or the arrows move, `gg`/`G` jump to the ends, Ctrl-d/Ctrl-u move half a page, `/` searches, Enter picks. Enter goes on, Esc goes back one question and closes the wizard from the first one. If the budget check warns, a "Budget" dialog asks before it starts.
+Lists use the keyboard: `j`/`k` or the arrows move, `gg`/`G` jump to the ends, Ctrl-d/Ctrl-u move half a page, `/` searches, Enter picks. Enter goes on, Esc goes back one question (and closes the wizard from the first one). If the budget check warns, a "Budget" dialog asks before it starts.
 
 Change model (`c`) uses the same searchable model list.
 
@@ -53,6 +56,8 @@ The effort is sent as `effort` on `POST /v1/sessions`. It is empty (the tool's d
 When memory is on and you give a prompt, the daemon looks up what memory knows about the project and the task. Grok receives that as a rules file (`--rules`) because its prompt hook cannot add context. Claude receives it through the memory hooks. See [Memory](memory.md).
 
 ## Chat view
+
+![Chatting with a session](../assets/chat.gif)
 
 In the Mac app a session opens as a chat: your messages in blue on the right, the agent's replies on the left, with tool calls as small expandable rows, an Allow or Deny card when a tool call needs approval, and a card with buttons when the agent asks you something. A strip across the top shows the model, the agent's permission mode, cost, tokens, how much of the context window is left, and the branch, git state and pull request. Claude, Grok and Cursor Agent all have it.
 
