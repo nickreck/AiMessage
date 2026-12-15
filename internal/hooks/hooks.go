@@ -67,6 +67,13 @@ func Run(args []string, stdin io.Reader) error {
 		if !printMemory(event, session, payload.SessionID, payload.Cwd, body) {
 			postState(session, Waiting)
 		}
+		runTokens("claude_code", event, session, body)
+	case "session-end":
+		runTokens("claude_code", event, session, body)
+	case "cursor-stop", "cursor-response":
+		runTokens("cursor", event, session, body)
+	case "statusline":
+		statusline(os.Stdout)
 	case "context", "capture", "session-start", "memory-context", "memory-prompt", "memory-stop", "memory-capture":
 		printMemory(event, session, payload.SessionID, payload.Cwd, body)
 	}
@@ -183,6 +190,7 @@ func ClaudeSettings(exe string) map[string]any {
 		"PreToolUse":       hook(Working),
 		"PostToolUse":      hook(Working),
 		"Stop":             hook("stop"),
+		"SessionEnd":       hook("session-end"),
 		"Notification":     hook(Approval),
 	}}
 }

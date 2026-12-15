@@ -176,3 +176,39 @@ func TestWindows(t *testing.T) {
 		t.Fatal("bad usage_mode accepted")
 	}
 }
+
+func TestSessionCostTotalsAndLastRequest(t *testing.T) {
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	rows := []store.Usage{
+		{SessionID: "S", Tool: "claude", Model: "claude-opus-5-5", At: t0, InputTokens: n64(100), OutputTokens: n64(10), CachedTokens: n64(50),
+			CacheReadTokens: n64(30), Cache5mTokens: n64(15), Cache1hTokens: n64(5), CostMicros: n64(2_000_000)},
+		{SessionID: "S", Tool: "claude", Model: "mystery", At: t0.Add(time.Minute), InputTokens: n64(7), OutputTokens: n64(3)},
+		{SessionID: "other", Tool: "claude", Model: "x", At: t0.Add(time.Hour), InputTokens: n64(1), CostMicros: n64(1)},
+	}
+	if got := LastSession(rows); got != "other" {
+		t.Errorf("last session %q", got)
+	}
+	sc := Session("S", rows)
+	if sc.Events != 2 || sc.Tokens.Input != 107 || sc.Tokens.CacheRead != 30 || sc.Tokens.CacheWrite5m != 15 || sc.Tokens.CacheWrite1h != 5 || sc.Tokens.Total != 170 {
+		t.Errorf("%+v", sc)
+	}
+	if sc.Cost != "$2.00" || !sc.LowerBound || len(sc.UnpricedModels) != 1 || sc.UnpricedModels[0] != "mystery" {
+		t.Errorf("%+v", sc)
+	}
+	if sc.LastRequest == nil || sc.LastRequest.Model != "mystery" || sc.LastRequest.Cost != "unavailable" || sc.LastRequest.PricingNote == "" {
+		t.Errorf("last request %+v", sc.LastRequest)
+	}
+	if sc.Tool != "claude" || len(sc.Models) != 2 {
+		t.Errorf("%+v", sc)
+	}
+}
+
+func TestSessionCostNothingPricedIsUnavailable(t *testing.T) {
+	sc := Session("S", []store.Usage{{SessionID: "S", Model: "mystery", At: time.Now(), InputTokens: n64(5)}})
+	if sc.Cost != "unavailable" || sc.CostMicros != nil || sc.LowerBound {
+		t.Errorf("%+v", sc)
+	}
+	if empty := Session("none", nil); empty.Events != 0 || empty.Cost != "unavailable" || empty.LastRequest != nil {
+		t.Errorf("%+v", empty)
+	}
+}
