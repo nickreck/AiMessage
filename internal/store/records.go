@@ -139,6 +139,17 @@ func (s *Store) DeleteUsageSource(sessionID, source string) error {
 	return err
 }
 
+// DeleteUsageSourceSince removes every row of a source stamped at or after a
+// time. The transcript backfill uses it to retire rows of the older reader,
+// which had no cost, no cache kinds and ids that cannot be matched to messages.
+func (s *Store) DeleteUsageSourceSince(source string, since time.Time) (int64, error) {
+	res, err := s.DB.Exec(`DELETE FROM usage_events WHERE source = ? AND at >= ?`, source, since.Unix())
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 func nullInt(p *int64) any {
 	if p == nil {
 		return nil

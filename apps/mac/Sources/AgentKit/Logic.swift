@@ -167,26 +167,18 @@ public struct BudgetWindow: Sendable {
     }
 }
 
-/// "resets Jan 1": the first day of the month after the ISO date `to` (or a month's end timestamp).
+/// "resets Jan 1": when the month ends. The daemon's `to` is the first instant
+/// of the next month (exclusive), so a date on the 1st is the reset day itself;
+/// any other date (a month's last-second timestamp, a day inside the month) maps
+/// to the first of the month after. Only the calendar date as written is used, so
+/// a local offset in the timestamp cannot shift the month.
 public func resetsText(to iso: String) -> String {
-    var cal = Calendar(identifier: .gregorian)
-    cal.timeZone = TimeZone(identifier: "UTC")!
-    let date: Date?
-    if let d = ISO8601DateFormatter().date(from: iso) {
-        date = d
-    } else {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = cal.timeZone
-        f.dateFormat = "yyyy-MM-dd"
-        date = f.date(from: String(iso.prefix(10)))
-    }
-    guard let date,
-          let start = cal.date(from: cal.dateComponents([.year, .month], from: date)),
-          let next = cal.date(byAdding: .month, value: 1, to: start) else { return "" }
+    let parts = iso.prefix(10).split(separator: "-").compactMap { Int($0) }
+    guard parts.count == 3, (1...12).contains(parts[1]), (1...31).contains(parts[2]) else { return "" }
+    var month = parts[1]
+    if parts[2] != 1 { month = month % 12 + 1 }
     let months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-    let c = cal.dateComponents([.month, .day], from: next)
-    return "resets \(months[(c.month ?? 1) - 1]) \(c.day ?? 1)"
+    return "resets \(months[month - 1]) 1"
 }
 
 /// The glyph, words and tone of a session status.
