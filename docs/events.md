@@ -1,6 +1,6 @@
 # Events
 
-agentctl's hook command is what an agent calls to report what it is doing. `agentctl hook EVENT` reads the agent's JSON from stdin, never prints an error to the agent, and exits 0 when the daemon is not running.
+AiMessage's hook command is what an agent calls to report what it is doing. `aimessage hook EVENT` reads the agent's JSON from stdin, never prints an error to the agent, and exits 0 when the daemon is not running.
 
 ## Hook events
 
@@ -13,11 +13,11 @@ agentctl's hook command is what an agent calls to report what it is doing. `agen
 | `cursor-stop`, `cursor-response` | Cursor `stop` and `afterAgentResponse` | Runs the **tokens enricher** on that generation's token counts. |
 | `session-start`, `context`, `capture` | memory | See [Memory](memory.md). |
 
-Claude's hook settings are written for each session by agentctl. For Cursor, point its `stop` and `afterAgentResponse` hooks at `agentctl hook cursor-stop` and `agentctl hook cursor-response`, with `AGENTCTL_SESSION` set if the generation belongs to an agentctl session.
+Claude's hook settings are written for each session by AiMessage. For Cursor, point its `stop` and `afterAgentResponse` hooks at `aimessage hook cursor-stop` and `aimessage hook cursor-response`, with `AIMESSAGE_SESSION` set if the generation belongs to an AiMessage session.
 
 ## Token enrichment
 
-The tokens enricher adds real token usage and a list-price cost to a finished turn. It prints nothing, waits at most 8 seconds, and sends nothing when there is no real usage. Its errors go to `~/.agentctl/logs/hooks.log`, never to the agent.
+The tokens enricher adds real token usage and a list-price cost to a finished turn. It prints nothing, waits at most 8 seconds, and sends nothing when there is no real usage. Its errors go to `~/.aimessage/logs/hooks.log`, never to the agent.
 
 | Field | Meaning |
 |---|---|
@@ -37,6 +37,6 @@ The daemon revalidates what a hook sends (ids, ranges) and prices it again itsel
 
 ## Daemon events
 
-`GET /v1/events` streams session changes to the Mac app and `agentctl`. See [API](api.md).
+`GET /v1/events` streams session changes to the Mac app and `aimessage`. See [API](api.md).
 
 A `chat` event is one change to a chat session's conversation: `session` (the session id), `seq`, `epoch` and `type`, which is `message` (a message was added or changed; replace it by id), `status` (working or idle; the end of a turn carries the running `totals`), `permission` (a tool call or a question waits for an answer), `resolved` (that request was answered or withdrawn), `info` (the agent's model or permission mode) or `exit`. A client fetches `GET /v1/sessions/{id}/chat` for the whole conversation first and applies events with a higher `seq`; a missing number, or a different `epoch` (the agent was restarted), means fetch it again.

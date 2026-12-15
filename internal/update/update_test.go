@@ -28,7 +28,7 @@ func TestNewer(t *testing.T) {
 }
 
 func TestArgvIsCaskUpgrade(t *testing.T) {
-	if got := strings.Join(Argv(), " "); got != "brew upgrade --cask nickreck/agentctl/agentctl" {
+	if got := strings.Join(Argv(), " "); got != "brew upgrade --cask nickreck/agentctl/aimessage" {
 		t.Fatal(got)
 	}
 }
@@ -40,7 +40,7 @@ func TestCheckReadsCaskVersion(t *testing.T) {
 	old := brewOutput
 	t.Cleanup(func() { brewOutput = old })
 	brewOutput = func(_ context.Context, args ...string) ([]byte, error) {
-		if strings.Join(args, " ") != "info --json=v2 --cask nickreck/agentctl/agentctl" {
+		if strings.Join(args, " ") != "info --json=v2 --cask nickreck/agentctl/aimessage" {
 			t.Errorf("unexpected brew call %v", args)
 		}
 		return []byte(`{"casks":[{"version":"99.0.0"}]}`), nil

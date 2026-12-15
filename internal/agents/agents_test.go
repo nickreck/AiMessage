@@ -39,7 +39,7 @@ func TestFindRejectsAgentName(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	t.Setenv("AGENTCTL_GROK_BIN", path)
+	t.Setenv("AIMESSAGE_GROK_BIN", path)
 	if _, err := Find(Grok, ""); err == nil {
 		t.Fatal("bare agent binary must be rejected")
 	}
@@ -179,8 +179,8 @@ func fakeGrokCLI(t *testing.T, dir, name, models string) string {
 func TestGrokBackendsPickByModel(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", t.TempDir()) // no real grok or cursor-agent found by name
-	t.Setenv("AGENTCTL_GROK_BIN", "")
-	t.Setenv("AGENTCTL_CURSOR_BIN", "")
+	t.Setenv("AIMESSAGE_GROK_BIN", "")
+	t.Setenv("AIMESSAGE_CURSOR_BIN", "")
 	grok := fakeGrokCLI(t, dir, "grok", "  * grok-4.7 (default)\\n")
 	cursor := fakeGrokCLI(t, dir, "cursor-agent", "  - grok-4.7\\n  - composer-2.5\\n")
 
@@ -208,9 +208,9 @@ func TestGrokBackendsPickByModel(t *testing.T) {
 func TestPickFollowsLiveModelLists(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", t.TempDir())
-	t.Setenv("AGENTCTL_CLAUDE_BIN", "")
-	t.Setenv("AGENTCTL_GROK_BIN", "")
-	t.Setenv("AGENTCTL_CURSOR_BIN", "")
+	t.Setenv("AIMESSAGE_CLAUDE_BIN", "")
+	t.Setenv("AIMESSAGE_GROK_BIN", "")
+	t.Setenv("AIMESSAGE_CURSOR_BIN", "")
 	ForgetCached()
 	claude := filepath.Join(dir, "claude")
 	if err := os.WriteFile(claude, []byte("#!/bin/sh\necho 'claude 9.9'\n"), 0o755); err != nil {

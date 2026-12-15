@@ -120,7 +120,7 @@ type term struct {
 	proc *engine.Proc
 }
 
-// New builds a manager. exe is the agentctl binary agents should call back.
+// New builds a manager. exe is the aimessage binary agents should call back.
 func New(st *store.Store, bus *events.Bus, exe string) *Manager {
 	if exe == "" {
 		exe, _ = os.Executable()
@@ -237,7 +237,7 @@ func (m *Manager) lookupRepo(cfg config.Config, name string) (config.Repo, error
 		return all[0], nil
 	}
 	if name == "" {
-		return config.Repo{}, fmt.Errorf("choose a repo (agentctl repo use NAME) or start without one")
+		return config.Repo{}, fmt.Errorf("choose a repo (aimessage repo use NAME) or start without one")
 	}
 	for _, r := range all {
 		if r.Name == name || r.Path == name {
@@ -405,9 +405,9 @@ func (m *Manager) launch(cfg config.Config, sess store.Session, dir, rules strin
 	}
 	env := childEnv()
 	env = append(env,
-		"AGENTCTL_SESSION="+sess.ID,
-		"AGENTCTL_SOCK="+paths.Socket(),
-		"AGENTCTL_HOME="+paths.Home(),
+		"AIMESSAGE_SESSION="+sess.ID,
+		"AIMESSAGE_SOCK="+paths.Socket(),
+		"AIMESSAGE_HOME="+paths.Home(),
 	)
 	if sess.Mode == ModeChat {
 		return m.launchChat(sess, launch, dir, env, resume)
@@ -514,7 +514,7 @@ func childEnv() []string {
 	var out []string
 	for _, e := range os.Environ() {
 		if strings.HasPrefix(e, "CLAUDECODE=") || strings.HasPrefix(e, "CLAUDE_CODE_") ||
-			strings.HasPrefix(e, "TERM=") || strings.HasPrefix(e, "COLORTERM=") || strings.HasPrefix(e, "AGENTCTL_SESSION=") {
+			strings.HasPrefix(e, "TERM=") || strings.HasPrefix(e, "COLORTERM=") || strings.HasPrefix(e, "AIMESSAGE_SESSION=") {
 			continue
 		}
 		out = append(out, e)

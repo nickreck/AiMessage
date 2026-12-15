@@ -1,15 +1,15 @@
 # Analytics
 
-Analytics answers "where did my time go, what did it cost, and what did it produce?" from four sources: activity agentctl recorded live, history it imports from before agentctl (including the tokens, tools and edits in Claude Code transcripts), the commits, pull requests and to-dos agentctl tracks, and meetings you import. Anything it collects can be sliced by anything else with [Explore](#explore).
+Analytics answers "where did my time go, what did it cost, and what did it produce?" from four sources: activity AiMessage recorded live, history it imports from before AiMessage (including the tokens, tools and edits in Claude Code transcripts), the commits, pull requests and to-dos AiMessage tracks, and meetings you import. Anything it collects can be sliced by anything else with [Explore](#explore).
 
 ```bash
-agentctl analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
+aimessage analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
                    [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
                    [--no-history] [--refresh] [--detail] [--csv|--json]
-agentctl analytics import
-agentctl analytics explore [DATASET] --by DIM[,DIM] --measure M[,M] [--where DIM=A,B] ...
-agentctl analytics schema [DATASET]
-agentctl timesheet            # same as analytics --view time
+aimessage analytics import
+aimessage analytics explore [DATASET] --by DIM[,DIM] --measure M[,M] [--where DIM=A,B] ...
+aimessage analytics schema [DATASET]
+aimessage timesheet            # same as analytics --view time
 ```
 
 ## Flags
@@ -54,12 +54,12 @@ In the Mac app (`t`) the same data is in tabs: Overview, Time, Repos, Branches, 
 `analytics explore` answers any question the other views do not. Pick a dataset (the rows), group by any dimensions, and choose the measures to add up. The Mac app's Explore tab does the same with pickers and charts.
 
 ```bash
-agentctl analytics schema                       # every dataset, dimension and measure
-agentctl analytics explore activity --by model --measure cost,output_tokens --month
-agentctl analytics explore activity --by tool_name --measure tool_calls,tool_error_rate --sort -tool_calls
-agentctl analytics explore activity --by day,agent --measure cost --where repo=api --csv
-agentctl analytics explore sessions --by repo --measure sessions,waiting_sec,cost_per_session
-agentctl analytics explore prs --by labels --measure prs,avg_time_to_merge_sec,merge_rate
+aimessage analytics schema                       # every dataset, dimension and measure
+aimessage analytics explore activity --by model --measure cost,output_tokens --month
+aimessage analytics explore activity --by tool_name --measure tool_calls,tool_error_rate --sort -tool_calls
+aimessage analytics explore activity --by day,agent --measure cost --where repo=api --csv
+aimessage analytics explore sessions --by repo --measure sessions,waiting_sec,cost_per_session
+aimessage analytics explore prs --by labels --measure prs,avg_time_to_merge_sec,merge_rate
 ```
 
 `--by` takes any number of dimensions, `--where DIM=A,B` keeps only those values and `--where DIM!=A` drops them (repeat it to combine), `--sort KEY` or `--sort -KEY` orders by a measure or dimension in the table, and `--limit N` caps the groups. An empty dimension value is `(none)`. The window flags are the same as above. `--csv` and `--json` print the table for other tools.
@@ -76,12 +76,12 @@ agentctl analytics explore prs --by labels --measure prs,avg_time_to_merge_sec,m
 
 Notes on the numbers:
 
-- Tokens, tool calls, prompts, thinking and edits come from Claude Code transcripts, so they cover every conversation in your known repos, not only ones agentctl started, and need history on. A message is counted once, although Claude Code writes one transcript line per content block.
-- Spend is priced per message. A rate in `~/.agentctl/pricing.json` wins; for any model without one, agentctl works out the rates (input, output, cache read, five-minute and one-hour cache writes) from the totals and costs Claude Code records in its own transcripts, which fit a price exactly. Spend worked out that way is listed in a note, and agrees with Claude Code's own figures to within a fraction of a percent. A model with neither is counted in tokens and listed in a note instead of costing nothing. Budgets still use only `pricing.json`.
+- Tokens, tool calls, prompts, thinking and edits come from Claude Code transcripts, so they cover every conversation in your known repos, not only ones AiMessage started, and need history on. A message is counted once, although Claude Code writes one transcript line per content block.
+- Spend is priced per message. A rate in `~/.aimessage/pricing.json` wins; for any model without one, AiMessage works out the rates (input, output, cache read, five-minute and one-hour cache writes) from the totals and costs Claude Code records in its own transcripts, which fit a price exactly. Spend worked out that way is listed in a note, and agrees with Claude Code's own figures to within a fraction of a percent. A model with neither is counted in tokens and listed in a note instead of costing nothing. Budgets still use only `pricing.json`.
 - Sub-agents (the Agent tool) keep their own transcripts, which are read too; group by `subagent` to see how much of your tokens and spend they take.
 - Lines written and replaced are estimated from the Edit, MultiEdit and Write tool calls (the new text's lines and the old text's lines). They are not a diff.
 - Time per model is the model that produced the most output in that minute; minutes with no transcript show `(none)`.
-- Session time spent working, waiting and waiting for approval comes from the status changes agentctl logs from now on, so older sessions show zero for it. Commit size and a pull request's time to merge, size and labels fill in the next time a session's activity refreshes.
+- Session time spent working, waiting and waiting for approval comes from the status changes AiMessage logs from now on, so older sessions show zero for it. Commit size and a pull request's time to merge, size and labels fill in the next time a session's activity refreshes.
 
 ## What is collected
 
@@ -93,18 +93,18 @@ Everything is stored on your machine in the daemon's database.
 | Tokens and spend | Transcripts, Grok snapshots | Per minute, model and effort: input, output, cache read and write, thinking, service tier, web searches |
 | Tool use | Transcripts | Per tool name: calls, errors, refusals, lines written and replaced |
 | Conversation shape | Transcripts | Prompts and their length, replies, turns and their duration, thinking time, compactions, API errors, entry point, permission mode, sub-agent work |
-| Session lifecycle | agentctl | Created, every status change, prompts sent, close, reopen, exit, model fallback |
+| Session lifecycle | AiMessage | Created, every status change, prompts sent, close, reopen, exit, model fallback |
 | Commits | git | Author, time, lines and files changed |
 | Pull requests | GitHub | State, draft, review decision, CI and failing checks, comments, size, author, labels, created, merged and closed times |
-| To-dos | agentctl | Created, finished, priority, tags, linked session |
+| To-dos | AiMessage | Created, finished, priority, tags, linked session |
 | Meetings | Your import | Time, repo, category, out of office |
-| Memory use | agentctl | Every recall a hook injected and every memory tool call: kind, session, repo, the prompt or query (first 200 characters), how many items came back and which ids |
+| Memory use | AiMessage | Every recall a hook injected and every memory tool call: kind, session, repo, the prompt or query (first 200 characters), how many items came back and which ids |
 
 Message text, code and file paths are never stored: transcripts are read for counts, names and lengths only.
 
 ## History import
 
-Before agentctl existed you still used the agents. The daemon reads that history at start and every 30 minutes, and `analytics import` or `--refresh` does it on demand. It is incremental and idempotent: a file is read only from where the last run stopped, and a minute is never counted twice.
+Before AiMessage existed you still used the agents. The daemon reads that history at start and every 30 minutes, and `analytics import` or `--refresh` does it on demand. It is incremental and idempotent: a file is read only from where the last run stopped, and a minute is never counted twice.
 
 | Source | Where | Counted as |
 | --- | --- | --- |
@@ -115,11 +115,11 @@ Before agentctl existed you still used the agents. The daemon reads that history
 Rules:
 
 - Each line is read for its time, folder, branch, session id, model, token usage, tool names, error flags and the length of what you typed or an edit wrote. What a message or file says is never stored.
-- Only repos in your saved list count (added with `repo add` or `repo clone`), including their linked worktrees and agentctl's own worktrees. Folders found through `repos_dir` alone are not imported until added.
+- Only repos in your saved list count (added with `repo add` or `repo clone`), including their linked worktrees and AiMessage's own worktrees. Folders found through `repos_dir` alone are not imported until added.
 - A prompt counts as one minute typing, the next 10 minutes as reading, and agent lines as agent minutes with gaps of up to 3 minutes bridged. Each counted minute is a flat 60 seconds because the sources have no finer clock.
 - A minute the live log already saw in a repo is never replaced by history; the history still contributes its prompt and tool-call counts.
 - A commit is dropped when an agent was active in the repo within 10 minutes, because the agent probably made it.
-- A conversation that agentctl ran is attached to its agentctl session. Others appear as history-only sessions.
+- A conversation that AiMessage ran is attached to its AiMessage session. Others appear as history-only sessions.
 - `--no-history` leaves all of this out. When history contributed, the report says how much.
 
 Cursor history and memory history are not imported.
@@ -134,9 +134,9 @@ Import meetings from a JSON file, a list of objects (or `{"meetings":[...]}`) wi
 ```
 
 ```bash
-agentctl meetings import meetings.json
-agentctl meetings ls [--json]
-agentctl meetings clear
+aimessage meetings import meetings.json
+aimessage meetings ls [--json]
+aimessage meetings clear
 ```
 
 A meeting is counted once, as the meeting, for exactly the seconds it covers. Your typing or watching inside it is counted as overlap and removed from repo hours; agent time is not touched. A meeting with a `repo` is attributed to it; without one it appears under `(meetings)`. Importing the same `id` again updates it. A meeting without an `id` gets a stable one made from its start, end and title (title compared without case or surrounding spaces), so importing the same file again replaces those meetings instead of duplicating them. A repo change on re-import updates the existing meeting.
@@ -150,7 +150,7 @@ A block with `"kind": "ooo"` is its own category, `Out of office`. If you worked
 `categories` in the JSON (and the "timesheet category" table in the Activity view) groups time by category: `{category, work_sec, meeting_sec, ooo_sec, total_sec}`, largest first. Map repos to categories with the `timesheet_categories` setting:
 
 ```bash
-agentctl config set timesheet_categories.my-repo "Pricing (1006802)"
+aimessage config set timesheet_categories.my-repo "Pricing (1006802)"
 ```
 
 A repo with no entry is its own category. A meeting uses its own `category`, else its repo's category, else `Meetings (no category)`. A repo's work excludes its meeting time, which is counted under the meeting's category.

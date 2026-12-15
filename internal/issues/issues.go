@@ -30,7 +30,7 @@ type ImageData struct {
 //
 // Images entries are local file paths or data: URIs. ImageData carries raw
 // base64 with a file name. Every image is validated (PNG, JPEG, GIF or WebP,
-// at most 10 MB, at most 5 per issue), copied under ~/.agentctl/issues/, and
+// at most 10 MB, at most 5 per issue), copied under ~/.aimessage/issues/, and
 // uploaded as an asset of the repo's "feedback-attachments" prerelease so the
 // issue body can show it. Nothing is uploaded unless the caller files an issue
 // with images; if the upload fails the issue is still filed and lists the
@@ -181,7 +181,7 @@ func upload(repo string, saved []string) ([]string, error) {
 			return nil, fmt.Errorf("%s", strings.TrimSpace(out))
 		}
 	}
-	tmp, err := os.MkdirTemp("", "agentctl-issue-")
+	tmp, err := os.MkdirTemp("", "aimessage-issue-")
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +316,7 @@ func decodeDataURI(uri string) ([]byte, string, error) {
 // with their paths and sign-in state. The home directory is redacted.
 func EnvBlock(cfg config.Config) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "agentctl: %s\nos: %s/%s\ngo: %s\n", version.Version, runtime.GOOS, runtime.GOARCH, runtime.Version())
+	fmt.Fprintf(&b, "aimessage: %s\nos: %s/%s\ngo: %s\n", version.Version, runtime.GOOS, runtime.GOARCH, runtime.Version())
 	if v := strings.TrimSpace(run("uname", "-sr")); v != "" {
 		fmt.Fprintf(&b, "kernel: %s\n", v)
 	}

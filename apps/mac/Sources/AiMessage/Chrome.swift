@@ -27,7 +27,7 @@ struct TitleBudgetBar: View {
 
     private var title: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text("agentctl").font(.system(size: 20, weight: .bold))
+            Text("AiMessage").font(.system(size: 20, weight: .bold))
             if !model.version.isEmpty {
                 Text(model.version).font(.system(size: 13).monospacedDigit()).foregroundStyle(.secondary)
             }
@@ -206,7 +206,7 @@ private final class PinnedTitleHost: NSHostingView<PinnedTitle> {
 
 @MainActor
 enum PinnedTitleBar {
-    static let identifier = NSUserInterfaceItemIdentifier("agentctl.pinnedTitle")
+    static let identifier = NSUserInterfaceItemIdentifier("aimessage.pinnedTitle")
 
     /// Pins the title to the centre of the whole titlebar, independent of the sidebar split.
     static func install(in window: NSWindow) {
@@ -317,7 +317,7 @@ private struct TitlebarIconStyle: ButtonStyle {
 
 @MainActor
 enum SidebarAccessory {
-    static let identifier = NSUserInterfaceItemIdentifier("agentctl.sessionControls")
+    static let identifier = NSUserInterfaceItemIdentifier("aimessage.sessionControls")
 
     static func install(in window: NSWindow) {
         if window.titlebarAccessoryViewControllers.contains(where: { $0.identifier == identifier }) { return }
@@ -421,7 +421,7 @@ struct UpdateBanner: View {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(.yellow)
                 let latest = info.str("latest")
-                Text("agentctl \(latest.isEmpty ? "update" : latest) is out.")
+                Text("AiMessage \(latest.isEmpty ? "update" : latest) is out.")
                 Spacer()
                 Button("Update") { model.openHelper(kind: "update", title: "Update") }
                 Button("Dismiss") { model.dismissUpdateBanner() }
@@ -450,7 +450,7 @@ struct EmptyHome: View {
     var body: some View {
         if model.loaded && model.status != "Ready" {
             ContentUnavailableView {
-                Label("Can't reach the agentctl daemon", systemImage: "exclamationmark.triangle")
+                Label("Can't reach the AiMessage daemon", systemImage: "exclamationmark.triangle")
             } description: {
                 Text(model.status)
             } actions: {

@@ -1,4 +1,4 @@
-// Package github runs the pull-request commands agentctl needs through gh.
+// Package github runs the pull-request commands aimessage needs through gh.
 package github
 
 import (

@@ -312,7 +312,7 @@ func printTrendBars(w io.Writer, rep analytics.Report) {
 	}
 }
 
-// analyticsImport reads history that predates agentctl now.
+// analyticsImport reads history that predates aimessage now.
 func analyticsImport() error {
 	var res analytics.ImportResult
 	if err := client.Do(http.MethodPost, "/v1/analytics/import", map[string]string{}, &res); err != nil {

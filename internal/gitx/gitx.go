@@ -1,4 +1,4 @@
-// Package gitx wraps the git commands agentctl needs.
+// Package gitx wraps the git commands aimessage needs.
 package gitx
 
 import (

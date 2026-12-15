@@ -4,6 +4,7 @@ import (
 	"os"
 
 	"github.com/nickreck/agentctl/internal/cli"
+	"github.com/nickreck/agentctl/internal/paths"
 	ver "github.com/nickreck/agentctl/internal/version"
 )
 
@@ -11,6 +12,7 @@ import (
 var version = "1.11.3"
 
 func main() {
+	paths.AdoptLegacyEnv()
 	if version != "" {
 		ver.Version = version
 	}

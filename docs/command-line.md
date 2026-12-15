@@ -1,60 +1,60 @@
 # Command line
 
-Every command talks to the daemon, which starts on demand. This block is the exact output of `agentctl --help`.
+Every command talks to the daemon, which starts on demand. This block is the exact output of `aimessage --help`.
 
 ```text
-agentctl runs Claude Code and Grok sessions from one Mac app.
+aimessage runs Claude Code and Grok sessions from one Mac app.
 
-  agentctl                         open the app
-  agentctl PROMPT                  ask the agent once in this terminal
+  aimessage                         open the app
+  aimessage PROMPT                  ask the agent once in this terminal
                                    (-t tool  -m model  -r repo  -c continue latest  -n new conversation)
-  agentctl shell                   keep asking, with conversation continuity per repo
+  aimessage shell                   keep asking, with conversation continuity per repo
                                    (/repo /model /models /tool /new /resume /open /status /doctor /exit)
-  agentctl setup                   sign in and wire memory (-y --tools --no-memory --dry-run)
+  aimessage setup                   sign in and wire memory (-y --tools --no-memory --dry-run)
 
 Sessions
-  agentctl new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
+  aimessage new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
                                    -t claude|grok|auto -n name --no-repo --no-worktree --compare
                                    --default -d to stay detached)
-  agentctl ls [--watch|--history|--json]
-  agentctl attach SESSION          Ctrl-\ detaches (or the ctrl+ key bound to "back")
-  agentctl rename SESSION NAME
-  agentctl pin|unpin SESSION
-  agentctl switch SESSION MODEL [tool]
-  agentctl kill|retry|close|rm|reopen SESSION
-  agentctl diff SESSION
-  agentctl ship SESSION [-m title] [--base branch] [--yes] [--merge merge|squash|rebase]
-  agentctl history [query]
+  aimessage ls [--watch|--history|--json]
+  aimessage attach SESSION          Ctrl-\ detaches (or the ctrl+ key bound to "back")
+  aimessage rename SESSION NAME
+  aimessage pin|unpin SESSION
+  aimessage switch SESSION MODEL [tool]
+  aimessage kill|retry|close|rm|reopen SESSION
+  aimessage diff SESSION
+  aimessage ship SESSION [-m title] [--base branch] [--yes] [--merge merge|squash|rebase]
+  aimessage history [query]
 
 Setup
-  agentctl repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
-  agentctl repo use NAME           set the current repo (checked against repo ls)
-  agentctl repo use --none         clear it; "repo use" alone prints it
-  agentctl worktrees ls|prune|rm PATH [--force]
-  agentctl models [--refresh] [filter]   agentctl model ID
-  agentctl tools [check|add|remove claude|grok]
-  agentctl config show|get KEY|set KEY VALUE|edit|path
-  agentctl status
+  aimessage repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
+  aimessage repo use NAME           set the current repo (checked against repo ls)
+  aimessage repo use --none         clear it; "repo use" alone prints it
+  aimessage worktrees ls|prune|rm PATH [--force]
+  aimessage models [--refresh] [filter]   aimessage model ID
+  aimessage tools [check|add|remove claude|grok]
+  aimessage config show|get KEY|set KEY VALUE|edit|path
+  aimessage status
 
 Insight
-  agentctl usage [--json]          monthly spend and token budgets
-  agentctl cost [--session ID] [--json]   last request and session total (default: the session that last had usage)
-  agentctl session ID [--json]     one session: tool, model, time, events, tokens by kind, cost
-  agentctl analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
+  aimessage usage [--json]          monthly spend and token budgets
+  aimessage cost [--session ID] [--json]   last request and session total (default: the session that last had usage)
+  aimessage session ID [--json]     one session: tool, model, time, events, tokens by kind, cost
+  aimessage analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
                      [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
                      [--no-history] [--refresh] [--detail] [--csv|--json]
-  agentctl analytics import        read Claude Code, grok and git history now
-  agentctl analytics explore [DATASET] --by DIM,DIM --measure M,M [--where DIM=A,B] [--sort -KEY] [--limit N] [window] [--csv|--json]
-  agentctl analytics schema [DATASET]   datasets, dimensions and measures explore accepts
-  agentctl timesheet               alias of analytics (Hours view)
-  agentctl meetings ls|import FILE|clear
-  agentctl memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
-  agentctl prompts ls|add NAME TEXT|rm ID
-  agentctl todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
+  aimessage analytics import        read Claude Code, grok and git history now
+  aimessage analytics explore [DATASET] --by DIM,DIM --measure M,M [--where DIM=A,B] [--sort -KEY] [--limit N] [window] [--csv|--json]
+  aimessage analytics schema [DATASET]   datasets, dimensions and measures explore accepts
+  aimessage timesheet               alias of analytics (Hours view)
+  aimessage meetings ls|import FILE|clear
+  aimessage memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
+  aimessage prompts ls|add NAME TEXT|rm ID
+  aimessage todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
 
 Other
-  agentctl doctor | update [--check] | quit [--when-idle|--cancel] | version
-  agentctl issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
+  aimessage doctor | update [--check] | quit [--when-idle|--cancel] | version
+  aimessage issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
                                    files a GitHub issue labelled bug or enhancement;
                                    feedback and bug are aliases
 
@@ -97,7 +97,7 @@ A first word that is not a command runs the prompt once in this terminal, in the
 
 `-c` and `-n` cannot be combined. If a run fails and you are at a terminal and the other tool is enabled, you are asked whether to try it.
 
-`agentctl shell` keeps asking; prompts in the same repo with the same tool share one conversation.
+`aimessage shell` keeps asking; prompts in the same repo with the same tool share one conversation.
 
 | Shell command | What it does |
 | --- | --- |
@@ -109,7 +109,7 @@ A first word that is not a command runs the prompt once in this terminal, in the
 | `/new`, `/resume`, `/open` | Fresh conversation, reopen the latest, or open the tool with no prompt |
 | `/session [prompt]` | Start a daemon session (same as `new`) |
 | `/status`, `/doctor`, `/exit` | Show repo and model, check the install, leave |
-| `/ls`, `/attach`, `/usage`, `/analytics`, `/memory`, `/todos`, `/prompts` | The agentctl commands of the same name |
+| `/ls`, `/attach`, `/usage`, `/analytics`, `/memory`, `/todos`, `/prompts` | The AiMessage commands of the same name |
 
 ## Repos, tools, settings
 
@@ -117,7 +117,7 @@ A first word that is not a command runs the prompt once in this terminal, in the
 
 ## Insight
 
-`usage` and its alias `budget` print the month. `analytics` and `timesheet` are in [Analytics](analytics.md); `--csv` prints the raw Hours CSV. `memory` is in [Memory](memory.md); `memory unwire` removes only agentctl's hooks. `prompts` keeps saved prompts (`add NAME TEXT`), and `todos` (alias `todo`) keeps to-dos for the current repo (`--repo NAME` picks another, `--all` lists every repo's, and linking a session to a to-do with no repo adopts the session's): open ones sort by priority (`pri ID 0-3`), finished ones sink to the bottom. `todos run ID` starts a session on the to-do's prompt (or its title and notes) and links it; `ls` then shows that session's status, last commit and pull request, and the to-do finishes itself when the pull request merges. `link` attaches an existing session. Tags categorize to-dos like PR labels: `add --tag NAME TEXT`, `tag ID NAME` (or `-NAME` to remove), `tags` lists the ones in use, and `--tag NAME ls` filters. `ls` lists pinned sessions first (`pin`/`unpin`), then sessions needing you (approval, waiting, working), each newest prompt first.
+`usage` and its alias `budget` print the month. `analytics` and `timesheet` are in [Analytics](analytics.md); `--csv` prints the raw Hours CSV. `memory` is in [Memory](memory.md); `memory unwire` removes only AiMessage's hooks. `prompts` keeps saved prompts (`add NAME TEXT`), and `todos` (alias `todo`) keeps to-dos for the current repo (`--repo NAME` picks another, `--all` lists every repo's, and linking a session to a to-do with no repo adopts the session's): open ones sort by priority (`pri ID 0-3`), finished ones sink to the bottom. `todos run ID` starts a session on the to-do's prompt (or its title and notes) and links it; `ls` then shows that session's status, last commit and pull request, and the to-do finishes itself when the pull request merges. `link` attaches an existing session. Tags categorize to-dos like PR labels: `add --tag NAME TEXT`, `tag ID NAME` (or `-NAME` to remove), `tags` lists the ones in use, and `--tag NAME ls` filters. `ls` lists pinned sessions first (`pin`/`unpin`), then sessions needing you (approval, waiting, working), each newest prompt first.
 
 ## Issues
 
@@ -125,7 +125,7 @@ See [Shipping](shipping.md). `issue`, `feedback` and `bug` are the same command;
 
 ## Other
 
-`update` runs `brew upgrade --cask nickreck/agentctl/agentctl`, re-wires memory and restarts the daemon; `update --check` only reports. `quit` stops the daemon (open sessions are resumed on the next start). `quit --when-idle` waits until no session is working or waiting for approval; `quit --cancel` drops that scheduled quit. `app` also opens the app.
+`update` runs `brew upgrade --cask nickreck/agentctl/aimessage`, re-wires memory and restarts the daemon; `update --check` only reports. `quit` stops the daemon (open sessions are resumed on the next start). `quit --when-idle` waits until no session is working or waiting for approval; `quit --cancel` drops that scheduled quit. `app` also opens the app.
 
 Plumbing commands, not for daily use: `daemon` (run the daemon in the foreground), `mcp` (MCP server on stdio), `hook EVENT` (called by agent hooks), `api-schema` (print the OpenAPI document).
 
@@ -133,7 +133,7 @@ Plumbing commands, not for daily use: `daemon` (run the daemon in the foreground
 
 | Variable | Effect |
 | --- | --- |
-| `AGENTCTL_HOME` | Data folder, default `~/.agentctl` |
-| `AGENTCTL_CLAUDE_BIN`, `AGENTCTL_GROK_BIN` | Agent binary to use |
-| `AGENTCTL_PROJECTS_FILE` | Location of `projects.toml` |
-| `AGENTCTL_EMBEDDER`, `AGENTCTL_ONNXRUNTIME`, `AGENTCTL_ONNX_MODEL_DIR`, `AGENTCTL_MODEL_BASE_URL`, `AGENTCTL_NO_MODEL_DOWNLOAD` | Memory embeddings, see [Memory](memory.md) |
+| `AIMESSAGE_HOME` | Data folder, default `~/.aimessage` |
+| `AIMESSAGE_CLAUDE_BIN`, `AIMESSAGE_GROK_BIN` | Agent binary to use |
+| `AIMESSAGE_PROJECTS_FILE` | Location of `projects.toml` |
+| `AIMESSAGE_EMBEDDER`, `AIMESSAGE_ONNXRUNTIME`, `AIMESSAGE_ONNX_MODEL_DIR`, `AIMESSAGE_MODEL_BASE_URL`, `AIMESSAGE_NO_MODEL_DOWNLOAD` | Memory embeddings, see [Memory](memory.md) |

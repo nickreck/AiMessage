@@ -1,4 +1,4 @@
-// Package cli is the agentctl command line.
+// Package cli is the aimessage command line.
 package cli
 
 import (
@@ -44,7 +44,7 @@ func Run(args []string) int {
 	firstRun(args)
 	switch args[0] {
 	case "version", "--version", "-V":
-		fmt.Println("agentctl " + version.Version)
+		fmt.Println("aimessage " + version.Version)
 		return 0
 	case "help", "--help", "-h":
 		fmt.Println(helpText)
@@ -149,7 +149,7 @@ func quitCmd(args []string) int {
 		case "--cancel":
 			when = "cancel"
 		default:
-			fmt.Fprintln(os.Stderr, "usage: agentctl quit [--when-idle|--cancel]")
+			fmt.Fprintln(os.Stderr, "usage: aimessage quit [--when-idle|--cancel]")
 			return 2
 		}
 	}
@@ -173,7 +173,7 @@ func quitCmd(args []string) int {
 		if reply.Busy == 1 {
 			what = "1 session finishes"
 		}
-		fmt.Printf("The daemon will quit when %s. Cancel with agentctl quit --cancel.\n", what)
+		fmt.Printf("The daemon will quit when %s. Cancel with aimessage quit --cancel.\n", what)
 	}
 	return 0
 }
@@ -216,7 +216,7 @@ func ensureDaemon() error {
 }
 
 func openApp() int {
-	candidates := []string{"/Applications/Agentctl.app"}
+	candidates := []string{"/Applications/AiMessage.app"}
 	if exe, err := os.Executable(); err == nil {
 		if app := bundleContaining(exe); app != "" {
 			candidates = append([]string{app}, candidates...)
@@ -231,16 +231,16 @@ func openApp() int {
 			}
 		}
 	}
-	fmt.Fprintln(os.Stderr, "Agentctl.app is not installed. Use agentctl setup, or brew install --cask nickreck/agentctl/agentctl.")
+	fmt.Fprintln(os.Stderr, "AiMessage.app is not installed. Use aimessage setup, or brew install --cask nickreck/agentctl/aimessage.")
 	return 1
 }
 
-const previewWireNote = "This is a preview build: it leaves the hooks and MCP entries in ~/.claude and ~/.grok to the installed agentctl, so nothing is left behind when the preview is removed."
+const previewWireNote = "This is a preview build: it leaves the hooks and MCP entries in ~/.claude and ~/.grok to the installed AiMessage, so nothing is left behind when the preview is removed."
 
 // wireGlobal installs the global hooks and MCP entries for exe. A preview
 // build installs nothing: its sessions get per-session hook settings, and the
 // installed app's global hooks already reach the preview's daemon through the
-// AGENTCTL_HOME its sessions inherit. wired is false when it skipped.
+// AIMESSAGE_HOME its sessions inherit. wired is false when it skipped.
 func wireGlobal(exe string) (wired bool, err error) {
 	if memory.IsPreview(exe) {
 		return false, nil
@@ -250,7 +250,7 @@ func wireGlobal(exe string) (wired bool, err error) {
 
 func bundleContaining(exe string) string {
 	lower := strings.ToLower(exe)
-	for _, suffix := range []string{"/contents/macos/agentctl-cli", "/contents/macos/agentctl"} {
+	for _, suffix := range []string{"/contents/macos/aimessage-cli", "/contents/macos/aimessage"} {
 		if strings.HasSuffix(lower, suffix) {
 			// The prefix already ends in the bundle's ".app" directory.
 			return exe[:len(exe)-len(suffix)]
@@ -283,7 +283,7 @@ func ls(args []string) int {
 			fmt.Print("\x1b[H\x1b[2J")
 		}
 		if len(body.Sessions) == 0 {
-			fmt.Println("No sessions yet. agentctl new starts one.")
+			fmt.Println("No sessions yet. aimessage new starts one.")
 			return nil
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
@@ -538,7 +538,7 @@ func shell() int {
 	conv := newConversation()
 	in := bufio.NewReader(os.Stdin)
 	for {
-		fmt.Print("agentctl> ")
+		fmt.Print("aimessage> ")
 		line, err := in.ReadString('\n')
 		if err == io.EOF {
 			fmt.Println()
@@ -604,55 +604,55 @@ const shellHelp = `  /repo              list repos            /repo NAME|PATH   
   /exit
 Prompts accept -c (continue latest conversation) and -n (new conversation).`
 
-const helpText = `agentctl runs Claude Code and Grok sessions from one Mac app.
+const helpText = `AiMessage runs Claude Code and Grok sessions from one Mac app.
 
-  agentctl                         open the app
-  agentctl PROMPT                  ask the agent once in this terminal
+  aimessage                         open the app
+  aimessage PROMPT                  ask the agent once in this terminal
                                    (-t tool  -m model  -r repo  -c continue latest  -n new conversation)
-  agentctl shell                   keep asking, with conversation continuity per repo
+  aimessage shell                   keep asking, with conversation continuity per repo
                                    (/repo /model /models /tool /new /resume /open /status /doctor /exit)
-  agentctl setup                   sign in, pick a default model, wire memory (-y --tools --model --no-memory --dry-run)
+  aimessage setup                   sign in, pick a default model, wire memory (-y --tools --model --no-memory --dry-run)
 
 Sessions
-  agentctl new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
+  aimessage new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
                                    -t claude|grok|auto -n name --no-repo --no-worktree --compare
                                    --default -d to stay detached)
-  agentctl ls [--watch|--history|--json]
-  agentctl attach SESSION          Ctrl-\ detaches (or the ctrl+ key bound to "back")
-  agentctl rename SESSION NAME
-  agentctl switch SESSION MODEL [tool]
-  agentctl kill|retry|close|rm|reopen SESSION
-  agentctl diff SESSION
-  agentctl ship SESSION [-m title] [--base branch] [--yes] [--merge merge|squash|rebase]
-  agentctl history [query]
+  aimessage ls [--watch|--history|--json]
+  aimessage attach SESSION          Ctrl-\ detaches (or the ctrl+ key bound to "back")
+  aimessage rename SESSION NAME
+  aimessage switch SESSION MODEL [tool]
+  aimessage kill|retry|close|rm|reopen SESSION
+  aimessage diff SESSION
+  aimessage ship SESSION [-m title] [--base branch] [--yes] [--merge merge|squash|rebase]
+  aimessage history [query]
 
 Setup
-  agentctl repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
-  agentctl repo use NAME           set the current repo (checked against repo ls)
-  agentctl repo use --none         clear it; "repo use" alone prints it
-  agentctl worktrees ls|prune|rm PATH [--force]
-  agentctl models [--refresh] [filter]   agentctl model ID [tool]
-  agentctl tool claude|grok|auto         agentctl tools [check|add|remove claude|grok]
-  agentctl config show|get KEY|set KEY VALUE|edit|path
-  agentctl status
+  aimessage repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
+  aimessage repo use NAME           set the current repo (checked against repo ls)
+  aimessage repo use --none         clear it; "repo use" alone prints it
+  aimessage worktrees ls|prune|rm PATH [--force]
+  aimessage models [--refresh] [filter]   aimessage model ID [tool]
+  aimessage tool claude|grok|auto         aimessage tools [check|add|remove claude|grok]
+  aimessage config show|get KEY|set KEY VALUE|edit|path
+  aimessage status
 
 Insight
-  agentctl usage [--json]          monthly spend and token budgets
-  agentctl cost [--session ID] [--json]   last request and session total (default: the session that last had usage)
-  agentctl session ID [--json]     one session: tool, model, time, events, tokens by kind, cost
-  agentctl analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
+  aimessage usage [--json]          monthly spend and token budgets
+  aimessage cost [--session ID] [--json]   last request and session total (default: the session that last had usage)
+  aimessage session ID [--json]     one session: tool, model, time, events, tokens by kind, cost
+  aimessage analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
                      [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
                      [--no-history] [--refresh] [--detail] [--csv|--json]
-  agentctl analytics import        read Claude Code, grok and git history now
-  agentctl timesheet               alias of analytics (Hours view)
-  agentctl meetings ls|import FILE|clear
-  agentctl memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
-  agentctl prompts ls|add NAME TEXT|rm ID
-  agentctl todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
+  aimessage analytics import        read Claude Code, grok and git history now
+  aimessage timesheet               alias of analytics (Hours view)
+  aimessage meetings ls|import FILE|clear
+  aimessage memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
+  aimessage prompts ls|add NAME TEXT|rm ID
+  aimessage todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
 
 Other
-  agentctl doctor | update [--check] | quit [--when-idle|--cancel] | version
-  agentctl issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
+  aimessage doctor | update [--check] | quit [--when-idle|--cancel] | version
+  aimessage issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
                                    files a GitHub issue labelled bug or enhancement;
                                    feedback and bug are aliases
 

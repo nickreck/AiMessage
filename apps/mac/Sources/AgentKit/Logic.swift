@@ -239,10 +239,10 @@ public enum QuitPolicy {
         var lines = items.prefix(3).map { "\($0.name) (\($0.status == "approval" ? "needs approval" : "working"))" }
         if items.count > 3 { lines.append("and \(items.count - 3) more") }
         var text = lines.joined(separator: "\n")
-        text += "\n\nQuit When Finished closes the window now and stops agentctl once every session is done or waiting for you. "
-        text += "Quit Now stops them; agentctl reopens them next time, but the step in progress is interrupted."
+        text += "\n\nQuit When Finished closes the window now and stops aimessage once every session is done or waiting for you. "
+        text += "Quit Now stops them; aimessage reopens them next time, but the step in progress is interrupted."
         if items.contains(where: { $0.status == "approval" }) {
-            text += "\n\nA session waiting for approval keeps agentctl running until you answer it."
+            text += "\n\nA session waiting for approval keeps aimessage running until you answer it."
         }
         return text
     }

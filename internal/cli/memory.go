@@ -43,7 +43,7 @@ func memoryCmd(args []string) error {
 		}
 		// Off stays off: the daemon only re-wires while memory_enabled is on.
 		setMemoryEnabled(false)
-		fmt.Println("Removed agentctl's memory hooks from Claude and Grok. Your other hooks were kept.")
+		fmt.Println("Removed aimessage's memory hooks from Claude and Grok. Your other hooks were kept.")
 		return nil
 	case "projects":
 		return memoryProjects(os.Stdout, args[1:])

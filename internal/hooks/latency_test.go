@@ -20,21 +20,21 @@ import (
 	"github.com/nickreck/agentctl/internal/paths"
 )
 
-// Budgets from the plan: a whole `agentctl hook prompt` process must answer
+// Budgets from the plan: a whole `aimessage hook prompt` process must answer
 // in under 500 ms, and a hook round trip to a running daemon in under 50 ms.
 const (
 	processBudget = 500 * time.Millisecond
 	pingBudget    = 50 * time.Millisecond
 )
 
-// buildAgentctl compiles the CLI once per test binary run.
-func buildAgentctl(t testing.TB) string {
+// buildAiMessage compiles the CLI once per test binary run.
+func buildAiMessage(t testing.TB) string {
 	t.Helper()
 	if testing.Short() {
 		t.Skip("latency test builds and runs the CLI")
 	}
-	out := filepath.Join(t.TempDir(), "agentctl")
-	cmd := exec.Command("go", "build", "-o", out, "github.com/nickreck/agentctl/cmd/agentctl")
+	out := filepath.Join(t.TempDir(), "aimessage")
+	cmd := exec.Command("go", "build", "-o", out, "github.com/nickreck/agentctl/cmd/aimessage")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if b, err := cmd.CombinedOutput(); err != nil {
 		t.Skipf("cannot build the CLI: %v\n%s", err, b)
@@ -42,7 +42,7 @@ func buildAgentctl(t testing.TB) string {
 	return out
 }
 
-// startRealDaemon runs `agentctl daemon` against a fresh AGENTCTL_HOME and
+// startRealDaemon runs `aimessage daemon` against a fresh AIMESSAGE_HOME and
 // returns once it answers health checks.
 func startRealDaemon(t *testing.T, bin string) []string {
 	t.Helper()
@@ -53,8 +53,8 @@ func startRealDaemon(t *testing.T, bin string) []string {
 	t.Cleanup(func() { os.RemoveAll(home) })
 	seedMemory(t, home)
 	// HOME too: the daemon wires memory into $HOME on start.
-	env := append(os.Environ(), "HOME="+home, "AGENTCTL_HOME="+home, "AGENTCTL_EMBEDDER=hash", "AGENTCTL_CAPTURE=", "AGENTCTL_SESSION=")
-	t.Setenv("AGENTCTL_HOME", home)
+	env := append(os.Environ(), "HOME="+home, "AIMESSAGE_HOME="+home, "AIMESSAGE_EMBEDDER=hash", "AIMESSAGE_CAPTURE=", "AIMESSAGE_SESSION=")
+	t.Setenv("AIMESSAGE_HOME", home)
 	ctx, cancel := context.WithCancel(context.Background())
 	cmd := exec.CommandContext(ctx, bin, "daemon")
 	cmd.Env = env
@@ -85,11 +85,11 @@ func repoRoot(t testing.TB) string {
 	return strings.TrimSpace(string(out))
 }
 
-// seedMemory fills a fresh AGENTCTL_HOME with records for the repo.
+// seedMemory fills a fresh AIMESSAGE_HOME with records for the repo.
 func seedMemory(t testing.TB, home string) {
 	t.Helper()
-	t.Setenv("AGENTCTL_HOME", home)
-	t.Setenv("AGENTCTL_EMBEDDER", "hash")
+	t.Setenv("AIMESSAGE_HOME", home)
+	t.Setenv("AIMESSAGE_EMBEDDER", "hash")
 	svc, err := memory.Open(paths.MemoryDB())
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +132,7 @@ func median(d []time.Duration) time.Duration {
 }
 
 func TestHookLatencyBudgets(t *testing.T) {
-	bin := buildAgentctl(t)
+	bin := buildAiMessage(t)
 
 	t.Run("process with daemon", func(t *testing.T) {
 		env := startRealDaemon(t, bin)
@@ -179,7 +179,7 @@ func TestHookLatencyBudgets(t *testing.T) {
 	t.Run("process without daemon", func(t *testing.T) {
 		home := t.TempDir()
 		seedMemory(t, home)
-		env := append(os.Environ(), "AGENTCTL_HOME="+home, "AGENTCTL_EMBEDDER=hash", "AGENTCTL_CAPTURE=", "AGENTCTL_SESSION=")
+		env := append(os.Environ(), "AIMESSAGE_HOME="+home, "AIMESSAGE_EMBEDDER=hash", "AIMESSAGE_CAPTURE=", "AIMESSAGE_SESSION=")
 		hookProcess(t, bin, env) // first run may migrate
 		var runs []time.Duration
 		for i := 0; i < 6; i++ {
@@ -196,13 +196,13 @@ func TestHookLatencyBudgets(t *testing.T) {
 // With the semantic embedder available a short-lived process also loads the
 // model; that must still fit the budget.
 func TestHookLatencyDirectWithONNX(t *testing.T) {
-	if os.Getenv("AGENTCTL_ONNXRUNTIME") == "" || os.Getenv("AGENTCTL_ONNX_MODEL_DIR") == "" {
-		t.Skip("AGENTCTL_ONNXRUNTIME and AGENTCTL_ONNX_MODEL_DIR not set")
+	if os.Getenv("AIMESSAGE_ONNXRUNTIME") == "" || os.Getenv("AIMESSAGE_ONNX_MODEL_DIR") == "" {
+		t.Skip("AIMESSAGE_ONNXRUNTIME and AIMESSAGE_ONNX_MODEL_DIR not set")
 	}
-	bin := buildAgentctl(t)
+	bin := buildAiMessage(t)
 	home := t.TempDir()
 	seedMemory(t, home)
-	env := append(os.Environ(), "AGENTCTL_HOME="+home, "AGENTCTL_EMBEDDER=", "AGENTCTL_CAPTURE=", "AGENTCTL_SESSION=")
+	env := append(os.Environ(), "AIMESSAGE_HOME="+home, "AIMESSAGE_EMBEDDER=", "AIMESSAGE_CAPTURE=", "AIMESSAGE_SESSION=")
 	hookProcess(t, bin, env)
 	var runs []time.Duration
 	for i := 0; i < 5; i++ {
@@ -216,10 +216,10 @@ func TestHookLatencyDirectWithONNX(t *testing.T) {
 }
 
 func BenchmarkHookProcess(b *testing.B) {
-	bin := buildAgentctl(b)
+	bin := buildAiMessage(b)
 	home := b.TempDir()
 	seedMemory(b, home)
-	env := append(os.Environ(), "AGENTCTL_HOME="+home, "AGENTCTL_EMBEDDER=hash", "AGENTCTL_CAPTURE=", "AGENTCTL_SESSION=")
+	env := append(os.Environ(), "AIMESSAGE_HOME="+home, "AIMESSAGE_EMBEDDER=hash", "AIMESSAGE_CAPTURE=", "AIMESSAGE_SESSION=")
 	hookProcess(b, bin, env)
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {

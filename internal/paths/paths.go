@@ -1,4 +1,4 @@
-// Package paths resolves agentctl's on-disk layout.
+// Package paths resolves aimessage's on-disk layout.
 package paths
 
 import (
@@ -8,20 +8,20 @@ import (
 )
 
 // Home is the configuration and data directory.
-// AGENTCTL_HOME overrides the default ~/.agentctl.
+// AIMESSAGE_HOME overrides the default ~/.aimessage.
 func Home() string {
-	if v := os.Getenv("AGENTCTL_HOME"); v != "" {
+	if v := os.Getenv("AIMESSAGE_HOME"); v != "" {
 		return v
 	}
 	dir, err := os.UserHomeDir()
 	if err != nil {
-		return ".agentctl"
+		return ".aimessage"
 	}
-	return filepath.Join(dir, ".agentctl")
+	return filepath.Join(dir, ".aimessage")
 }
 
 // DB is the application database (sessions, settings, usage).
-func DB() string { return filepath.Join(Home(), "agentctl.db") }
+func DB() string { return filepath.Join(Home(), "aimessage.db") }
 
 // MemoryDB is the memory graph database.
 func MemoryDB() string { return filepath.Join(Home(), "memory", "memory.db") }
@@ -54,8 +54,12 @@ func Pricing() string { return filepath.Join(Home(), "pricing.json") }
 // StateDir holds hook dedupe files and other runtime state.
 func StateDir() string { return filepath.Join(Home(), "state") }
 
-// Ensure creates the directories the daemon needs.
+// Ensure creates the directories the daemon needs, after moving the folder of the product's
+// earlier name into place if that is still where the data is.
 func Ensure() error {
+	if _, err := MigrateLegacyHome(); err != nil {
+		return err
+	}
 	for _, d := range []string{
 		Home(),
 		filepath.Join(Home(), "daemon"),

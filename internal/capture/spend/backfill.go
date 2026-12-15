@@ -11,7 +11,7 @@ import (
 )
 
 // Backfill reads every Claude Code transcript under a projects directory that
-// was written since a time, so spend counts what was used before agentctl
+// was written since a time, so spend counts what was used before aimessage
 // started (or outside it), back to the start of the period. It keeps its own
 // offsets: later passes read only what the transcripts gained.
 type Backfill struct {

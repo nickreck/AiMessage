@@ -71,7 +71,7 @@ const planPollEvery = 2 * time.Minute
 // either may be missing or unable to answer, so the first that answers wins.
 // It runs in the background and at most one poll is in flight.
 func (s *Server) collectPlanLimits() {
-	if os.Getenv("AGENTCTL_NO_PLAN_POLL") == "1" {
+	if os.Getenv("AIMESSAGE_NO_PLAN_POLL") == "1" {
 		return
 	}
 	s.limits.pollMu.Lock()

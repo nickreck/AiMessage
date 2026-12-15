@@ -1,4 +1,4 @@
-// Package store persists agentctl state in SQLite.
+// Package store persists aimessage state in SQLite.
 package store
 
 import (

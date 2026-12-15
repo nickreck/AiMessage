@@ -134,7 +134,7 @@ final class AppModel: ObservableObject {
         if !obj.str("version").isEmpty { version = obj.str("version") }
         if obj.bool("quit_pending") {
             _ = try? await client.post("/v1/quit", ["when": "cancel"])
-            toast = "Cancelled the scheduled quit; agentctl keeps running"
+            toast = "Cancelled the scheduled quit; AiMessage keeps running"
         }
     }
 
@@ -157,9 +157,9 @@ final class AppModel: ObservableObject {
     }
 
     private func daemonBinary() -> String {
-        let beside = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/agentctl-cli").path
+        let beside = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/aimessage-cli").path
         if FileManager.default.isExecutableFile(atPath: beside) { return beside }
-        for candidate in ["/opt/homebrew/bin/agentctl", "/usr/local/bin/agentctl"]
+        for candidate in ["/opt/homebrew/bin/aimessage", "/usr/local/bin/aimessage"]
         where FileManager.default.isExecutableFile(atPath: candidate) {
             return candidate
         }
@@ -342,7 +342,7 @@ final class AppModel: ObservableObject {
         }
         content.userInfo = ["session": id]
         content.sound = .default
-        let request = UNNotificationRequest(identifier: "agentctl-\(id)", content: content, trigger: nil)
+        let request = UNNotificationRequest(identifier: "aimessage-\(id)", content: content, trigger: nil)
         let center = UNUserNotificationCenter.current()
         Task {
             // While the app is connected the daemon stays quiet, so a notification the system
@@ -350,7 +350,7 @@ final class AppModel: ObservableObject {
             let settings = await center.notificationSettings()
             switch settings.authorizationStatus {
             case .denied:
-                toast = "Notifications are off for Agentctl. Turn them on in System Settings > Notifications."
+                toast = "Notifications are off for AiMessage. Turn them on in System Settings > Notifications."
                 return
             case .notDetermined:
                 _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])

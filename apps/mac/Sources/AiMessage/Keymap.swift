@@ -65,7 +65,7 @@ enum Keymap {
         "history": "Past and closed sessions.", "retry": "Restart a stopped session.",
         "budget": "Open spend and limits.", "usage": "Open usage.", "analytics": "Spend, usage and hours.",
         "settings": "Open Settings.", "refresh": "Reload everything from the daemon.", "help": "List the keys.",
-        "quit": "Quit agentctl.", "feedback": "Report an issue.", "memory": "Search shared memory.",
+        "quit": "Quit AiMessage.", "feedback": "Report an issue.", "memory": "Search shared memory.",
         "todos": "Open the to-do list.", "doctor": "Check the setup.", "palette": "Go to or do anything.",
         "sidebar": "Show or hide the session list.", "back": "Leave a terminal for the list. Also detaches the CLI.",
         "next": "Switch to the next open session.", "prev": "Switch to the previous open session.",

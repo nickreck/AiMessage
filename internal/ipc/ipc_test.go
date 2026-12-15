@@ -37,7 +37,7 @@ func TestListenPerms(t *testing.T) {
 func TestSocketPathTooLong(t *testing.T) {
 	long := filepath.Join(t.TempDir(), strings.Repeat("a", 120), "daemon.sock")
 	for name, err := range map[string]error{"check": CheckPath(long)} {
-		if err == nil || !strings.Contains(err.Error(), "AGENTCTL_HOME") || !strings.Contains(err.Error(), long) {
+		if err == nil || !strings.Contains(err.Error(), "AIMESSAGE_HOME") || !strings.Contains(err.Error(), long) {
 			t.Fatalf("%s: %v", name, err)
 		}
 	}
