@@ -493,7 +493,11 @@ func (s *Server) branches(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "repo not found")
 		return
 	}
-	list, err := gitx.Branches(path)
+	// Refresh origin first so the picker shows the latest branches (best effort).
+	if gitx.FetchOrigin(path) == nil {
+		_ = gitx.UpdateLocalBase(path, gitx.DefaultBranch(path))
+	}
+	list, err := gitx.BranchesWithOrigin(path)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

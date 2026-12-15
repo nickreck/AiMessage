@@ -478,7 +478,7 @@ struct NewSessionSheet: View {
     }
 
     private func loadBranches() async {
-        guard branches.isEmpty || defaultBranch.isEmpty else { return }
+        // Always reload: the daemon fetches origin first, so the list is current.
         busy = true
         defer { busy = false }
         do {

@@ -295,7 +295,16 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 				base = gitx.DefaultBranch(repo.Path)
 			}
 			sess.BaseBranch = base
-			if err := gitx.AddWorktree(repo.Path, pre.Worktree, pre.Branch, base, create); err != nil {
+			from := base
+			if create {
+				// Bring origin up to date so the new branch starts from current code.
+				if gitx.FetchOrigin(repo.Path) == nil {
+					_ = gitx.UpdateLocalBase(repo.Path, base)
+				}
+				// Also covers a base that exists only on origin.
+				from = gitx.FreshBase(repo.Path, base)
+			}
+			if err := gitx.AddWorktree(repo.Path, pre.Worktree, pre.Branch, from, create); err != nil {
 				return Row{}, err
 			}
 			_ = gitx.CopyIgnored(repo.Path, pre.Worktree, cfg.WorktreeCopy)
