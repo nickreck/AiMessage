@@ -102,8 +102,10 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: apps/mac/.build
-          key: swiftpm-test-${{ runner.os }}-${{ hashFiles('apps/mac/Package.resolved') }}-${{ hashFiles('apps/mac/Package.swift') }}
-          restore-keys: swiftpm-test-${{ runner.os }}-
+          # SwiftPM's module cache records absolute paths, so a cache built in another checkout folder
+          # (the folder is named after the repository) cannot be reused: key it by the repository name.
+          key: swiftpm-test-${{ github.event.repository.name }}-${{ runner.os }}-${{ hashFiles('apps/mac/Package.resolved') }}-${{ hashFiles('apps/mac/Package.swift') }}
+          restore-keys: swiftpm-test-${{ github.event.repository.name }}-${{ runner.os }}-
       # Builds the app in debug and includes the API contract drift test against api/openapi.json.
       - name: Swift tests
         run: swift test --package-path apps/mac
@@ -132,8 +134,10 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: apps/mac/.build
-          key: swiftpm-bundle-${{ runner.os }}-${{ hashFiles('apps/mac/Package.resolved') }}-${{ hashFiles('apps/mac/Package.swift') }}
-          restore-keys: swiftpm-bundle-${{ runner.os }}-
+          # SwiftPM's module cache records absolute paths, so a cache built in another checkout folder
+          # (the folder is named after the repository) cannot be reused: key it by the repository name.
+          key: swiftpm-bundle-${{ github.event.repository.name }}-${{ runner.os }}-${{ hashFiles('apps/mac/Package.resolved') }}-${{ hashFiles('apps/mac/Package.swift') }}
+          restore-keys: swiftpm-bundle-${{ github.event.repository.name }}-${{ runner.os }}-
       - uses: actions/cache@v6
         with:
           path: ~/.cache/aimessage
