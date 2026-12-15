@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -165,19 +164,6 @@ func tokenLine(k usage.Kinds) string {
 	s := fmt.Sprintf("in %s  out %s  cache read %s  cache write 5m %s / 1h %s", commas(k.Input), commas(k.Output), commas(k.CacheRead), commas(k.CacheWrite5m), commas(k.CacheWrite1h))
 	if k.CacheUnsplit > 0 {
 		s += fmt.Sprintf("  cached (kind unknown) %s", commas(k.CacheUnsplit))
-	}
-	return s
-}
-
-func commas(n int64) string {
-	s := strconv.FormatInt(n, 10)
-	neg := strings.HasPrefix(s, "-")
-	s = strings.TrimPrefix(s, "-")
-	for i := len(s) - 3; i > 0; i -= 3 {
-		s = s[:i] + "," + s[i:]
-	}
-	if neg {
-		return "-" + s
 	}
 	return s
 }

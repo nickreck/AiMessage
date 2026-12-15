@@ -189,6 +189,74 @@
         ],
         "type": "object"
       },
+      "AnalyticsResult": {
+        "properties": {
+          "by": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dataset": {
+            "type": "string"
+          },
+          "facets": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/FacetValue"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "group_count": {
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            },
+            "type": "array"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/Measure"
+            },
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "totals": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "by",
+          "dataset",
+          "from",
+          "group_count",
+          "groups",
+          "measures",
+          "to",
+          "totals"
+        ],
+        "type": "object"
+      },
       "BranchStat": {
         "properties": {
           "agent_sec": {
@@ -514,6 +582,39 @@
         ],
         "type": "object"
       },
+      "Dataset": {
+        "properties": {
+          "about": {
+            "type": "string"
+          },
+          "dims": {
+            "items": {
+              "$ref": "#/components/schemas/Dim"
+            },
+            "type": "array"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/Measure"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "about",
+          "dims",
+          "key",
+          "label",
+          "measures"
+        ],
+        "type": "object"
+      },
       "DayStat": {
         "properties": {
           "agent_sec": {
@@ -557,6 +658,24 @@
         },
         "required": [
           "model"
+        ],
+        "type": "object"
+      },
+      "Dim": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "time": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label"
         ],
         "type": "object"
       },
@@ -655,6 +774,21 @@
         ],
         "type": "object"
       },
+      "FacetValue": {
+        "properties": {
+          "rows": {
+            "type": "integer"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rows",
+          "value"
+        ],
+        "type": "object"
+      },
       "FileChange": {
         "properties": {
           "path": {
@@ -712,6 +846,27 @@
           "dirty",
           "summary",
           "tone"
+        ],
+        "type": "object"
+      },
+      "Group": {
+        "properties": {
+          "keys": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "keys",
+          "values"
         ],
         "type": "object"
       },
@@ -800,6 +955,27 @@
           "files_scanned",
           "minutes",
           "pruned"
+        ],
+        "type": "object"
+      },
+      "IssueSyncResult": {
+        "properties": {
+          "created": {
+            "type": "integer"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updated": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "created",
+          "updated"
         ],
         "type": "object"
       },
@@ -902,6 +1078,28 @@
           "input",
           "output",
           "total"
+        ],
+        "type": "object"
+      },
+      "Measure": {
+        "properties": {
+          "derived": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "unit"
         ],
         "type": "object"
       },
@@ -1350,6 +1548,20 @@
         ],
         "type": "object"
       },
+      "Schema": {
+        "properties": {
+          "datasets": {
+            "items": {
+              "$ref": "#/components/schemas/Dataset"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "datasets"
+        ],
+        "type": "object"
+      },
       "Scheme": {
         "properties": {
           "accent": {
@@ -1391,12 +1603,21 @@
       },
       "SessionCommit": {
         "properties": {
+          "additions": {
+            "type": "integer"
+          },
           "at": {
             "format": "date-time",
             "type": "string"
           },
           "author": {
             "type": "string"
+          },
+          "deletions": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer"
           },
           "sha": {
             "type": "string"
@@ -1491,8 +1712,17 @@
       },
       "SessionPR": {
         "properties": {
+          "additions": {
+            "type": "integer"
+          },
+          "author": {
+            "type": "string"
+          },
           "base": {
             "type": "string"
+          },
+          "changed_files": {
+            "type": "integer"
           },
           "checks": {
             "items": {
@@ -1503,16 +1733,40 @@
           "ci": {
             "type": "string"
           },
+          "closed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "comments": {
             "items": {
               "$ref": "#/components/schemas/PRComment"
             },
             "type": "array"
           },
+          "commit_count": {
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletions": {
+            "type": "integer"
+          },
           "draft": {
             "type": "boolean"
           },
           "head": {
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "merged_at": {
+            "format": "date-time",
             "type": "string"
           },
           "number": {
@@ -1538,7 +1792,10 @@
         "required": [
           "checks",
           "ci",
+          "closed_at",
           "comments",
+          "created_at",
+          "merged_at",
           "number",
           "state",
           "title",
@@ -1742,6 +1999,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "usage_mode": {
+            "type": "string"
           }
         },
         "required": [
@@ -2261,6 +2521,9 @@
           },
           "total_tokens": {
             "type": "integer"
+          },
+          "used_percent": {
+            "type": "number"
           }
         },
         "required": [
@@ -2463,6 +2726,139 @@
         "summary": "Time and spend report. csv=1 returns the Hours table as text/csv instead. no_history=1 leaves out time imported from Claude Code transcripts, grok logs and git; idle is the idle threshold in minutes; refresh=1 imports history first."
       }
     },
+    "/v1/analytics/explore": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dataset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "by",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "measures",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "where",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "facets",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "no_history",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsResult"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Slice any dataset by any dimensions. dataset picks the rows; by is a comma list of dimensions to group by; measures is a comma list of numbers to sum; where (repeatable) is dim=a,b or dim!=a to filter; sort is a measure or dimension, - for descending; limit caps the groups; facets lists dimensions whose values to return for filter pickers. The window is period/page or from/to as in GET /v1/analytics. no_history=1 leaves out imported history; refresh=1 imports it first."
+      }
+    },
     "/v1/analytics/import": {
       "post": {
         "responses": {
@@ -2488,6 +2884,33 @@
           }
         },
         "summary": "Import history that predates agentctl (Claude Code transcripts, grok prompt logs, git commits of known repos). Idempotent and incremental; also runs in the background."
+      }
+    },
+    "/v1/analytics/schema": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schema"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The datasets the explorer can slice (activity, sessions, commits, prs, todos, meetings), each with its dimensions and measures."
       }
     },
     "/v1/budget": {
@@ -2665,6 +3088,11 @@
           }
         },
         "summary": "File a GitHub issue through gh."
+      }
+    },
+    "/v1/limits": {
+      "post": {
+        "summary": "POST /v1/limits"
       }
     },
     "/v1/meetings": {
@@ -3737,7 +4165,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Save the wizard's choices (agents, repos folder, memory), wire memory and mark setup complete."
+        "summary": "Save the wizard's choices (agents, repos folder, default model, spend mode, memory), wire memory and mark setup complete."
       }
     },
     "/v1/setup/jobs": {
@@ -3848,6 +4276,33 @@
       },
       "post": {
         "summary": "POST /v1/todos"
+      }
+    },
+    "/v1/todos/sync": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueSyncResult"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Pull GitHub issues of every known repo into to-dos now (the daemon also does this every few minutes): open issues become to-dos, closing an issue finishes its to-do, reopening reopens it. Repos whose issues could not be read are listed in errors."
       }
     },
     "/v1/todos/tags": {

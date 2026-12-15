@@ -146,7 +146,16 @@ func DefaultKeymap() map[string][]string {
 		"back":           {"ctrl+\\"},
 		"next":           {"cmd+]"},
 		"prev":           {"cmd+["},
-		"search":         {"/"},
+		"search":         {"/", "i"},
+		"down":           {"j", "down"},
+		"up":             {"k", "up"},
+		"top":            {"gg", "home"},
+		"bottom":         {"G", "end"},
+		"half_down":      {"ctrl+d", "pgdown"},
+		"half_up":        {"ctrl+u", "pgup"},
+		"hints":          {";"},
+		"command":        {":"},
+		"text_normal":    {"esc", "ctrl+["},
 	}
 }
 

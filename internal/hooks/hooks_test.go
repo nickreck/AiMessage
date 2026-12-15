@@ -158,3 +158,37 @@ func TestFallsBackToDatabaseWithoutDaemon(t *testing.T) {
 		t.Fatalf("direct stop reminder missing: %q", out)
 	}
 }
+
+func TestStatuslineText(t *testing.T) {
+	got := StatuslineText([]byte(`{"rate_limits":{"five_hour":{"used_percentage":42},"seven_day":{"used_percentage":100.4}}}`))
+	if got != "5h 58% left · week 0% left" {
+		t.Fatalf("got %q", got)
+	}
+	if StatuslineText([]byte(`{}`)) != "" {
+		t.Fatal("no limits should print nothing")
+	}
+}
+
+func TestRecallOutputAnnouncesRecallToClaude(t *testing.T) {
+	text := "<memory>\n- [Decision #7] keep vim keys\n</memory>"
+	var got struct {
+		SystemMessage string `json:"systemMessage"`
+		Hook          struct {
+			Name    string `json:"hookEventName"`
+			Context string `json:"additionalContext"`
+		} `json:"hookSpecificOutput"`
+	}
+	out := recallOutput(text, []byte(`{"hook_event_name":"UserPromptSubmit","prompt":"hi there"}`))
+	if err := json.Unmarshal([]byte(out), &got); err != nil {
+		t.Fatalf("not JSON: %q", out)
+	}
+	if got.SystemMessage != "memory: 1 item recalled (#7)" || got.Hook.Name != "UserPromptSubmit" || got.Hook.Context != text {
+		t.Fatalf("%+v", got)
+	}
+	// Other agents, and payloads without an event name, keep the plain text.
+	for _, body := range []string{`{"prompt":"hi there"}`, `{"hook_event_name":"Stop"}`, ``} {
+		if out := recallOutput(text, []byte(body)); out != text {
+			t.Fatalf("%q changed the text: %q", body, out)
+		}
+	}
+}

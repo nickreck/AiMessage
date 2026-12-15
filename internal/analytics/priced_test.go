@@ -74,3 +74,25 @@ func TestBuildCollectsUnpricedModels(t *testing.T) {
 		t.Errorf("%+v", ag)
 	}
 }
+
+func TestPricerPricesFactsThroughCatalogCacheAware(t *testing.T) {
+	st, err := store.Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	p := newPricer(st, usage.Table{})
+	// sonnet 4.6: 1M cache read 0.30 + 1M 5-minute write 3.75 + 1M 1-hour write 6.00
+	got, ok := p.fact(store.Fact{Tool: "claude", Model: "claude-sonnet-4-6", CacheReadTokens: 1_000_000, CacheWriteTok: 2_000_000, CacheWrite1hTok: 1_000_000})
+	if !ok || got < 10.0499 || got > 10.0501 {
+		t.Errorf("got %v %v", got, ok)
+	}
+	// a model with no price is collected, not priced at zero
+	if _, ok := p.fact(store.Fact{Tool: "claude", Model: "mystery", InputTokens: 5}); ok || !p.missing["mystery"] {
+		t.Errorf("unpriced model must be collected: %v", p.missing)
+	}
+	// grok is not priced by the catalog
+	if _, ok := p.fact(store.Fact{Tool: "grok", Model: "claude-opus-5-5", InputTokens: 5}); ok {
+		t.Error("only claude and cursor are priced")
+	}
+}

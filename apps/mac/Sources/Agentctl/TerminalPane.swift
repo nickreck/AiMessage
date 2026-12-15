@@ -52,8 +52,14 @@ final class TerminalController: ObservableObject, TerminalViewDelegate {
         session?.close()
         session = s
         let feeder = view.feedSender
+        nonisolated(unsafe) let termView = view
         s.start(onFrame: { frame in
             switch frame {
+            case .other(let type, let data) where type == UInt8(ascii: "Z") && data.count == 4:
+                // The size the snapshot was drawn at: replay it at that size.
+                let cols = Int(data[data.startIndex]) << 8 | Int(data[data.startIndex + 1])
+                let rows = Int(data[data.startIndex + 2]) << 8 | Int(data[data.startIndex + 3])
+                DispatchQueue.main.sync { termView.resize(cols: cols, rows: rows) }
             case .snapshot(let data):
                 feeder.feed(text: "\u{1b}c")
                 feeder.feed(byteArray: ArraySlice(data))
@@ -65,10 +71,27 @@ final class TerminalController: ObservableObject, TerminalViewDelegate {
         }, onEnd: { [weak self] code in
             Task { @MainActor in self?.ended(s, code: code) }
         })
-        let size = view.terminalDimensions
-        s.resize(cols: size.cols, rows: size.rows)
+        // Report the size only once the view has been laid out: the daemon makes the
+        // app repaint on the first size it hears, and a pre-layout size would be wrong.
+        reportSize(to: s, tries: 0)
         attempts = 0
         phase = .live
+    }
+
+    private func reportSize(to s: TerminalSession, tries: Int) {
+        DispatchQueue.main.async { [weak self, weak s] in
+            guard let self, let s, !self.closed, s === self.session else { return }
+            self.view.layoutSubtreeIfNeeded()
+            let size = self.view.terminalDimensions
+            // Not in a window yet (or not laid out): try again shortly, then report anyway.
+            if (self.view.window == nil || self.view.bounds.width < 50) && tries < 20 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.reportSize(to: s, tries: tries + 1) }
+                return
+            }
+            // The replay ran at the PTY's size; now fit the emulator to the view.
+            if size.cols > 0, size.rows > 0 { self.view.resize(cols: size.cols, rows: size.rows) }
+            s.resize(cols: size.cols, rows: size.rows)
+        }
     }
 
     private func ended(_ s: TerminalSession, code: Int32?) {
@@ -163,7 +186,10 @@ struct TerminalHost: NSViewRepresentable {
 
     func makeNSView(context: Context) -> TerminalView {
         controller.apply(scheme: scheme)
-        DispatchQueue.main.async { [controller] in controller.focus() }
+        // Again after the wizard sheet has closed, which would otherwise take focus back.
+        for delay in [0.0, 0.3, 0.8] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [controller] in controller.focus() }
+        }
         return controller.view
     }
 

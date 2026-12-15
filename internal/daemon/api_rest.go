@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -62,8 +63,9 @@ func (s *Server) doctor(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"report": doctor.Report(cfg, s.mem)})
 }
 
-func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
+// analyticsWindow reads the period, page, from and to parameters. It writes
+// the error itself and reports false when they are not valid.
+func analyticsWindow(w http.ResponseWriter, q url.Values) (time.Time, time.Time, bool) {
 	page, _ := strconv.Atoi(q.Get("page"))
 	from, to := analytics.Range(q.Get("period"), page, time.Now())
 	if f, err := time.ParseInLocation("2006-01-02", q.Get("from"), time.Local); err == nil {
@@ -74,6 +76,72 @@ func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 		}
 	} else if q.Get("from") != "" {
 		writeErr(w, http.StatusBadRequest, "from must be YYYY-MM-DD")
+		return from, to, false
+	}
+	return from, to, true
+}
+
+func splitList(v string) []string {
+	var out []string
+	for _, p := range strings.Split(v, ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func (s *Server) analyticsSchema(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, analytics.DatasetSchema())
+}
+
+// analyticsExplore answers a free-form question: any dataset, grouped by any
+// dimensions, with any measures, filtered by where=dim=a,b or where=dim!=a.
+func (s *Server) analyticsExplore(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	from, to, ok := analyticsWindow(w, q)
+	if !ok {
+		return
+	}
+	query := analytics.Query{Dataset: q.Get("dataset"), By: splitList(q.Get("by")), Measures: splitList(q.Get("measures")),
+		Sort: q.Get("sort"), Facets: splitList(q.Get("facets")), From: from, To: to, NoHistory: q.Get("no_history") == "1"}
+	if query.Dataset == "" {
+		query.Dataset = "activity"
+	}
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			writeErr(w, http.StatusBadRequest, "limit must be a number")
+			return
+		}
+		query.Limit = n
+	}
+	for _, clause := range q["where"] {
+		dim, vals, found := strings.Cut(clause, "=")
+		if !found {
+			writeErr(w, http.StatusBadRequest, "where must be dim=value[,value] or dim!=value")
+			return
+		}
+		not := strings.HasSuffix(dim, "!")
+		query.Where = append(query.Where, analytics.Where{Dim: strings.TrimSuffix(dim, "!"), Values: splitList(vals), Not: not})
+	}
+	if q.Get("refresh") == "1" && !query.NoHistory {
+		_, _ = s.importHistory()
+	}
+	cfg, _ := s.store.LoadConfig()
+	prices, _ := usage.LoadTable(paths.Pricing())
+	res, err := analytics.Explore(s.store, cfg, prices, query)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, res)
+}
+
+func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	from, to, ok := analyticsWindow(w, q)
+	if !ok {
 		return
 	}
 	cfg, _ := s.store.LoadConfig()

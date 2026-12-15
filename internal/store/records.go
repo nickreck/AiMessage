@@ -85,10 +85,15 @@ type Todo struct {
 	Priority  int    `json:"priority,omitempty"`
 	SessionID string `json:"session_id,omitempty"`
 	// Tags are user-defined categories, like PR labels.
-	Tags      []string  `json:"tags,omitempty"`
-	Done      bool      `json:"done"`
-	CreatedAt time.Time `json:"created_at"`
-	DoneAt    time.Time `json:"done_at,omitzero"`
+	Tags []string `json:"tags,omitempty"`
+	// IssueNumber, IssueURL and IssueState tie the to-do to a GitHub issue in
+	// Repo (state is OPEN or CLOSED as of the last sync). Zero means no issue.
+	IssueNumber int       `json:"issue_number,omitempty"`
+	IssueURL    string    `json:"issue_url,omitempty"`
+	IssueState  string    `json:"issue_state,omitempty"`
+	Done        bool      `json:"done"`
+	CreatedAt   time.Time `json:"created_at"`
+	DoneAt      time.Time `json:"done_at,omitzero"`
 }
 
 // Prompt is a saved session prompt.
@@ -342,10 +347,12 @@ func (s *Store) SaveTodo(td Todo) error {
 		raw, _ := json.Marshal(tags)
 		tagsJSON = string(raw)
 	}
-	_, err := s.DB.Exec(`INSERT INTO todos(id, repo, title, notes, prompt, priority, session_id, done, done_at, created_at, tags) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+	_, err := s.DB.Exec(`INSERT INTO todos(id, repo, title, notes, prompt, priority, session_id, done, done_at, created_at, tags, issue_number, issue_url, issue_state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET repo=excluded.repo, title=excluded.title, notes=excluded.notes, prompt=excluded.prompt,
-		 priority=excluded.priority, session_id=excluded.session_id, done=excluded.done, done_at=excluded.done_at, tags=excluded.tags`,
-		td.ID, td.Repo, td.Title, td.Notes, td.Prompt, td.Priority, td.SessionID, done, doneAt, td.CreatedAt.Unix(), tagsJSON)
+		 priority=excluded.priority, session_id=excluded.session_id, done=excluded.done, done_at=excluded.done_at, tags=excluded.tags,
+		 issue_number=excluded.issue_number, issue_url=excluded.issue_url, issue_state=excluded.issue_state`,
+		td.ID, td.Repo, td.Title, td.Notes, td.Prompt, td.Priority, td.SessionID, done, doneAt, td.CreatedAt.Unix(), tagsJSON,
+		td.IssueNumber, td.IssueURL, td.IssueState)
 	return err
 }
 
@@ -353,7 +360,7 @@ func (s *Store) SaveTodo(td Todo) error {
 // priority, then oldest), finished ones last (most recently finished first).
 // An empty repo returns every todo.
 func (s *Store) ListTodos(repo string) ([]Todo, error) {
-	q := `SELECT id, repo, title, notes, prompt, priority, session_id, done, done_at, created_at, tags FROM todos`
+	q := `SELECT id, repo, title, notes, prompt, priority, session_id, done, done_at, created_at, tags, issue_number, issue_url, issue_state FROM todos`
 	var args []any
 	if repo != "" {
 		q += ` WHERE repo = ?`
@@ -371,7 +378,7 @@ func (s *Store) ListTodos(repo string) ([]Todo, error) {
 		var done int
 		var at, doneAt int64
 		var tags string
-		if err := rows.Scan(&td.ID, &td.Repo, &td.Title, &td.Notes, &td.Prompt, &td.Priority, &td.SessionID, &done, &doneAt, &at, &tags); err != nil {
+		if err := rows.Scan(&td.ID, &td.Repo, &td.Title, &td.Notes, &td.Prompt, &td.Priority, &td.SessionID, &done, &doneAt, &at, &tags, &td.IssueNumber, &td.IssueURL, &td.IssueState); err != nil {
 			return nil, err
 		}
 		if tags != "" {
@@ -390,10 +397,33 @@ func (s *Store) ListTodos(repo string) ([]Todo, error) {
 	return out, rows.Err()
 }
 
-// DeleteTodo removes a todo.
+// DeleteTodo removes a todo. One tied to a GitHub issue is remembered as
+// dismissed, so the next issue sync doesn't bring it back.
 func (s *Store) DeleteTodo(id string) error {
+	if _, err := s.DB.Exec(`INSERT OR IGNORE INTO dismissed_issues(repo, number)
+		SELECT repo, issue_number FROM todos WHERE id = ? AND issue_number > 0`, id); err != nil {
+		return err
+	}
 	_, err := s.DB.Exec(`DELETE FROM todos WHERE id = ?`, id)
 	return err
+}
+
+// DismissedIssues is the set of issue numbers in repo whose to-do was deleted.
+func (s *Store) DismissedIssues(repo string) (map[int]bool, error) {
+	rows, err := s.DB.Query(`SELECT number FROM dismissed_issues WHERE repo = ?`, repo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]bool{}
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out[n] = true
+	}
+	return out, rows.Err()
 }
 
 // SavePrompt inserts or updates a prompt.

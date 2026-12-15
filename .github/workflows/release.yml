@@ -46,18 +46,17 @@ jobs:
       # actions: read on this run) keeps github.token.
       - name: Check release app secrets
         env:
-          APP_ID: ${{ secrets.RELEASE_APP_ID }}
           APP_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
         run: |
-          if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
-            echo "::error::Secrets RELEASE_APP_ID and RELEASE_APP_PRIVATE_KEY are required to push to master (see docs/releasing.md). They are not available in forks."
+          if [ -z "$APP_KEY" ]; then
+            echo "::error::Secret RELEASE_APP_PRIVATE_KEY is required to push to master (see docs/releasing.md). It is not available in forks."
             exit 1
           fi
       - name: Mint release app token
         id: app-token
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
+          client-id: Iv23liRJvDpNLEYhmX3p
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
@@ -77,7 +76,7 @@ jobs:
   release:
     needs: decide
     if: needs.decide.outputs.action == 'release'
-    runs-on: macos-26
+    runs-on: macos-latest
     env:
       # The commit the release is built from (latest master); the release commit goes on top of it.
       HEAD_SHA: ${{ needs.decide.outputs.head_sha }}
@@ -90,18 +89,17 @@ jobs:
       # actions: read on this run) keeps github.token.
       - name: Check release app secrets
         env:
-          APP_ID: ${{ secrets.RELEASE_APP_ID }}
           APP_KEY: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
         run: |
-          if [ -z "$APP_ID" ] || [ -z "$APP_KEY" ]; then
-            echo "::error::Secrets RELEASE_APP_ID and RELEASE_APP_PRIVATE_KEY are required to push to master (see docs/releasing.md). They are not available in forks."
+          if [ -z "$APP_KEY" ]; then
+            echo "::error::Secret RELEASE_APP_PRIVATE_KEY is required to push to master (see docs/releasing.md). It is not available in forks."
             exit 1
           fi
       - name: Mint release app token
         id: app-token
         uses: actions/create-github-app-token@v3
         with:
-          app-id: ${{ secrets.RELEASE_APP_ID }}
+          client-id: Iv23liRJvDpNLEYhmX3p
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
           repositories: ${{ github.event.repository.name }}
@@ -197,6 +195,11 @@ jobs:
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
 
+      # continue-on-error shows a failed download as a green step, so say so.
+      - name: Note a missing CI bundle
+        if: steps.state.outputs.mode != 'reconcile' && github.event_name == 'workflow_run' && steps.download.outcome != 'success'
+        run: echo "::notice::No CI bundle to download from run ${{ github.event.workflow_run.id }}; building from source."
+
       - name: Use the CI bundle
         id: reuse
         if: steps.state.outputs.mode != 'reconcile' && steps.download.outcome == 'success'
@@ -265,6 +268,7 @@ jobs:
         run: |
           [ -n "$SHA" ]
           brew tap-new --no-git local/ci
+          brew trust local/ci
           dir="$(brew --repository local/ci)/Casks"
           mkdir -p "$dir"
           cp Casks/agentctl.rb "$dir/agentctl.rb"

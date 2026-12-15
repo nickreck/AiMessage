@@ -59,6 +59,9 @@ func Run(args []string) int {
 		return mcp()
 	case "hook":
 		return hook(args[1:])
+	case "statusline":
+		hooks.Statusline(os.Stdin, os.Stdout)
+		return 0
 	case "api-schema":
 		os.Stdout.Write(daemon.OpenAPI())
 		fmt.Println()

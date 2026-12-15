@@ -24,6 +24,8 @@ Wire keeps your own hooks: it first removes only the agentctl entries it wrote b
 
 The hooks: session start and each prompt add context from memory; a stop can ask the agent once per 20 minutes to save anything durable; compaction and session end queue the transcript for capture. The daemon turns queued transcripts into records with a headless agent run, after redacting secrets. Hooks only enqueue, so they return immediately. If the daemon is not running they use the database directly, and they never fail the agent. Agent runs that agentctl starts itself for drafting and capture never trigger hooks.
 
+In Claude Code, a recall also prints a line to you (`memory: 6 items recalled (#140 #183 ...)`, or that nothing relevant was found), so you can see memory was checked before the agent started. The repo's `CLAUDE.md` additionally asks the agent to run `memory_search` itself for non-trivial work and name the entries it used. Each recall and each memory tool call is logged by the daemon (kind, session, repo, query, hit count and ids; never the memory text), and the Mac app's Analytics > Memory tab and `agentctl analytics explore memory` show how often memory was recalled, searched and saved.
+
 Grok's prompt hook cannot inject context, so for a session started with a prompt, agentctl passes Grok the memory pack as a rules file (`--rules`). Set `grok_no_builtin_memory` to start Grok with `--no-memory`. Set `memory_enabled` to false to stop giving new sessions context.
 
 ## The command line

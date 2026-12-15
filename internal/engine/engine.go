@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"bytes"
 	"os"
 	"os/exec"
 	"sync"
@@ -68,23 +69,32 @@ func (p *Proc) readLoop() {
 	for {
 		n, err := p.ptmx.Read(buf)
 		if n > 0 {
-			chunk := append([]byte(nil), buf[:n]...)
-			p.mu.Lock()
-			p.ring = append(p.ring, chunk...)
-			if len(p.ring) > ringCap {
-				p.ring = append([]byte(nil), p.ring[len(p.ring)-ringCap:]...)
-			}
-			p.lastData = time.Now()
-			for ch := range p.subs {
-				select {
-				case ch <- chunk:
-				default:
-				}
-			}
-			p.mu.Unlock()
+			p.publish(append([]byte(nil), buf[:n]...))
 		}
 		if err != nil {
 			return
+		}
+	}
+}
+
+// publish appends a chunk to the ring and hands it to every subscriber.
+func (p *Proc) publish(chunk []byte) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.ring = append(p.ring, chunk...)
+	if len(p.ring) > ringCap {
+		p.ring = trimRing(p.ring)
+	}
+	p.lastData = time.Now()
+	for ch := range p.subs {
+		select {
+		case ch <- chunk:
+		default:
+			// A slow reader must not silently lose bytes: a missing chunk
+			// leaves the terminal drawing on a wrong screen. Detach it so
+			// it reconnects and replays from the ring instead.
+			delete(p.subs, ch)
+			close(ch)
 		}
 	}
 }
@@ -140,6 +150,29 @@ func (p *Proc) Resize(cols, rows int) error {
 	return pty.Setsize(p.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
 }
 
+// Size returns the PTY size.
+func (p *Proc) Size() (cols, rows int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.cols, p.rows
+}
+
+// Redraw asks the child to repaint by sending SIGWINCH to its process group.
+// A resize to the current size is a no-op for the kernel, so a client that
+// attaches at the size the PTY already has would otherwise keep a replay that
+// was drawn at the wrong size.
+func (p *Proc) Redraw() {
+	if p.cmd.Process == nil {
+		return
+	}
+	if ex, _ := p.Exited(); ex {
+		return
+	}
+	if err := syscall.Kill(-p.cmd.Process.Pid, syscall.SIGWINCH); err != nil {
+		_ = p.cmd.Process.Signal(syscall.SIGWINCH)
+	}
+}
+
 // Snapshot returns the retained scrollback.
 func (p *Proc) Snapshot() []byte {
 	p.mu.Lock()
@@ -164,12 +197,36 @@ func (p *Proc) Exited() (bool, int) {
 // Done is closed after the child exits.
 func (p *Proc) Done() <-chan struct{} { return p.done }
 
+// trimRing keeps the newest ringCap bytes, starting at a line boundary so the
+// replay never begins inside an escape sequence or a multi-byte character.
+func trimRing(ring []byte) []byte {
+	cut := len(ring) - ringCap
+	if i := bytes.IndexByte(ring[cut:], '\n'); i >= 0 && i < 8<<10 {
+		cut += i + 1
+	}
+	return append([]byte(nil), ring[cut:]...)
+}
+
+// Attach returns the retained output and a subscription to what follows, taken
+// under one lock so no output falls between the two.
+func (p *Proc) Attach() ([]byte, <-chan []byte, func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	snap := append([]byte(nil), p.ring...)
+	ch, unsub := p.subscribeLocked()
+	return snap, ch, unsub
+}
+
 // Subscribe receives subsequent output chunks. The returned function detaches.
 // The channel is closed when the process exits.
 func (p *Proc) Subscribe() (<-chan []byte, func()) {
-	ch := make(chan []byte, 32)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	return p.subscribeLocked()
+}
+
+func (p *Proc) subscribeLocked() (<-chan []byte, func()) {
+	ch := make(chan []byte, 256)
 	if p.exited {
 		close(ch)
 		return ch, func() {}

@@ -44,6 +44,8 @@ Insight
                      [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
                      [--no-history] [--refresh] [--detail] [--csv|--json]
   agentctl analytics import        read Claude Code, grok and git history now
+  agentctl analytics explore [DATASET] --by DIM,DIM --measure M,M [--where DIM=A,B] [--sort -KEY] [--limit N] [window] [--csv|--json]
+  agentctl analytics schema [DATASET]   datasets, dimensions and measures explore accepts
   agentctl timesheet               alias of analytics (Hours view)
   agentctl meetings ls|import FILE|clear
   agentctl memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire

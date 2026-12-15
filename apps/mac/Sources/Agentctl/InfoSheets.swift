@@ -4,273 +4,6 @@ import Charts
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: Analytics
-
-struct AnalyticsSheet: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    @State private var period = "week"
-    @State private var page = 0
-    @State private var tab = "Overview"
-    @State private var report: JSON = [:]
-    @State private var loading = true
-    @State private var error = ""
-    @State private var copied = false
-
-    private static let baseTabs = ["Overview", "Time", "Repos", "Agents", "Sessions", "Spend"]
-
-    /// Newer daemons add branch, pull request and hour/weekday breakdowns; older ones simply lack the keys.
-    private var tabs: [String] {
-        var t = Self.baseTabs
-        if report["branches"] is [Any] { t.insert("Branches", at: 3) }
-        if report["pull_requests"] is [Any] { t.insert("Pull requests", at: t.contains("Branches") ? 4 : 3) }
-        if report["hours"] is [Any] || report["weekdays"] is [Any] { t.insert("Trends", at: t.count - 1) }
-        if !report.list("categories").isEmpty { t.insert("Categories", at: t.count - 1) }
-        return t
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SheetHeader(title: "Analytics", subtitle: rangeText)
-            HStack {
-                Picker("Period", selection: $period) {
-                    Text("Day").tag("day")
-                    Text("Week").tag("week")
-                    Text("Month").tag("month")
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .fixedSize()
-                Button { page += 1 } label: { Image(systemName: "chevron.left") }.help("Earlier")
-                Button { page = max(0, page - 1) } label: { Image(systemName: "chevron.right") }
-                    .disabled(page == 0).help("Later")
-                Spacer()
-                if loading { ProgressView().controlSize(.small) }
-                Button(copied ? "Copied" : "Copy hours CSV") {
-                    copyToPasteboard(report.str("hours_csv"))
-                    copied = true
-                }
-                .disabled(report.str("hours_csv").isEmpty)
-            }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(tabs, id: \.self) { t in
-                        Button { tab = t } label: {
-                            Text(t).padding(.horizontal, 10).padding(.vertical, 4)
-                                .background(tab == t ? Color.accentColor.opacity(0.25) : Color.clear, in: Capsule())
-                                .foregroundStyle(tab == t ? Color.accentColor : Color.secondary)
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            }
-            ErrorLine(text: error)
-            ScrollView { content.frame(maxWidth: .infinity, alignment: .leading) }
-            HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
-        }
-        .padding(20)
-        .frame(minWidth: 760, idealWidth: 820, minHeight: 540, idealHeight: 600)
-        .task(id: "\(period)-\(page)") { await load() }
-    }
-
-    private var rangeText: String {
-        let from = String(report.str("from").prefix(10)), to = String(report.str("to").prefix(10))
-        return from.isEmpty ? "" : "\(from) to \(to)"
-    }
-
-    private func load() async {
-        loading = true; error = ""; copied = false
-        defer { loading = false }
-        do { report = try await model.getJSON("/v1/analytics?period=\(period)&page=\(page)") }
-        catch { self.error = errorText(error) }
-    }
-
-    @ViewBuilder private var content: some View {
-        switch tab {
-        case "Overview":
-            let o = report.obj("overview")
-            Grid(alignment: .leading, horizontalSpacing: 24, verticalSpacing: 10) {
-                stat("You typed", o.int("typed_sec"))
-                stat("You viewed sessions", o.int("viewed_sec"))
-                stat("Agents worked", o.int("agent_sec"))
-                stat("In meetings", o.int("meeting_sec"))
-                if (o.int("overlap_sec") ?? 0) > 0 { stat("Work inside meetings (counted as the meeting)", o.int("overlap_sec")) }
-                if (o.int("out_of_office_sec") ?? 0) > 0 { stat("Out of office", o.int("out_of_office_sec")) }
-                if (o.int("worked_out_of_office_sec") ?? 0) > 0 { stat("Worked while out of office", o.int("worked_out_of_office_sec")) }
-                if (o.int("history_sec") ?? 0) > 0 { stat("From imported history", o.int("history_sec")) }
-            }
-            .padding(.top, 8)
-            let days = points(report.list("time"), label: { String($0.str("day").suffix(5)) }, order: { _ in 0 })
-            if !days.isEmpty {
-                Text("Hours per day").font(.headline).padding(.top, 10)
-                stackedChart(days)
-            }
-            let split = [("Typed", o.int("typed_sec")), ("Viewed", o.int("viewed_sec")), ("Agents", o.int("agent_sec")), ("Meetings", o.int("meeting_sec"))]
-                .map { ($0.0, Double($0.1 ?? 0) / 3600) }
-            if split.contains(where: { $0.1 > 0 }) {
-                Text("Where the time went").font(.headline).padding(.top, 6)
-                barList(split, unit: "h")
-            }
-            if report.bool("history") {
-                Text("Includes time reconstructed from Claude Code transcripts, Grok logs and git history"
-                     + ((o.int("history_sec") ?? 0) > 0 ? " (already counted above)." : "."))
-                    .font(.caption).foregroundStyle(.secondary).padding(.top, 6)
-            }
-            if let idle = report.int("idle_min") {
-                Text("Typing stops counting after \(idle) idle minutes.").font(.caption).foregroundStyle(.secondary)
-            }
-        case "Time":
-            table(["Day", "Typed", "Viewed", "Agents", "Meetings"],
-                  report.list("time").map { [$0.str("day"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec"), dur($0, "meeting_sec")] })
-        case "Repos":
-            barList(report.list("repos").map { ($0.str("repo").isEmpty ? "(none)" : $0.str("repo"), hrs($0)) }, unit: "h")
-            table(["Repo", "Typed", "Viewed", "Agents", "Meetings"],
-                  report.list("repos").map { [$0.str("repo").isEmpty ? "(none)" : $0.str("repo"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec"), dur($0, "meeting_sec")] })
-        case "Branches":
-            table(["Repo", "Branch", "Typed", "Viewed", "Agents"],
-                  report.list("branches").map { [$0.str("repo"), $0.str("branch"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec")] })
-        case "Pull requests":
-            table(["Repo", "PR", "Branch", "Typed", "Viewed", "Agents"],
-                  report.list("pull_requests").map {
-                      [$0.str("repo"), "#" + $0.str("number"), $0.str("branch"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec")]
-                  })
-        case "Trends":
-            trends
-        case "Categories":
-            barList(report.list("categories").map { ($0.str("category"), Double($0.int("total_sec") ?? 0) / 3600) }, unit: "h")
-            table(["Category", "Work", "Meetings", "Out of office", "Total"],
-                  report.list("categories").map {
-                      [$0.str("category"), dur($0, "work_sec"), dur($0, "meeting_sec"), dur($0, "ooo_sec"), dur($0, "total_sec")]
-                  })
-        case "Agents":
-            barList(report.list("agents").map { ($0.str("tool"), Double($0.int("agent_sec") ?? 0) / 3600) }, unit: "h")
-            table(["Agent", "Time", "Tokens", "Spend"],
-                  report.list("agents").map { [$0.str("tool"), dur($0, "agent_sec"), Fmt.tokens($0.int("total_tokens") ?? 0), spendText($0.str("spend"))] })
-        case "Sessions":
-            barList(report.list("sessions").prefix(12).map { (model.session($0.str("session_id"))?.name ?? String($0.str("session_id").prefix(8)), Double($0.int("agent_sec") ?? 0) / 3600) }, unit: "h")
-            table(["Session", "Repo", "Agent", "Agent time", "Typed", "Viewed"],
-                  report.list("sessions").map {
-                      [model.session($0.str("session_id"))?.name ?? String($0.str("session_id").prefix(8)),
-                       $0.str("repo"), $0.str("tool"), dur($0, "agent_sec"), dur($0, "typed_sec"), dur($0, "viewed_sec")]
-                  })
-        default:
-            let spend = report.obj("spend")
-            barList(spend.list("tools").map { ($0.str("tool"), Double($0.str("spend")) ?? 0) }, unit: "$")
-            table(["Agent", "Spend", "Tokens", "Budget"],
-                  spend.list("tools").map { t in
-                      let cap = t.double("spend_budget").map { Fmt.dollars($0) } ?? "none"
-                      let tcap = t.int("token_budget").map { Fmt.tokens($0) } ?? "none"
-                      return [t.str("tool"), spendText(t.str("spend")), Fmt.tokens(t.int("total_tokens") ?? 0), "\(cap) / \(tcap) tokens"]
-                  })
-            if !spend.str("note").isEmpty {
-                Text(spend.str("note")).font(.caption).foregroundStyle(.secondary).padding(.top, 6)
-            }
-        }
-    }
-
-    private struct TrendPoint: Identifiable {
-        let id = UUID()
-        let label: String
-        let order: Int
-        let series: String
-        let hours: Double
-    }
-
-    private func points(_ rows: [JSON], label: (JSON) -> String, order: (JSON) -> Int) -> [TrendPoint] {
-        rows.flatMap { r in
-            [("Typed", "typed_sec"), ("Viewed", "viewed_sec"), ("Agents", "agent_sec")].map { name, key in
-                TrendPoint(label: label(r), order: order(r), series: name, hours: Double(r.int(key) ?? 0) / 3600)
-            }
-        }
-    }
-
-    @ViewBuilder private var trends: some View {
-        let hours = points(report.list("hours"), label: { String(format: "%02d", Int($0.int("hour") ?? 0)) }, order: { Int($0.int("hour") ?? 0) })
-        let days = points(report.list("weekdays"), label: { String($0.str("name").prefix(3)) }, order: { Int($0.int("weekday") ?? 0) })
-        VStack(alignment: .leading, spacing: 16) {
-            if hours.allSatisfy({ $0.hours == 0 }) && days.allSatisfy({ $0.hours == 0 }) {
-                Text("Nothing recorded in this period.").foregroundStyle(.secondary).padding(.top, 8)
-            }
-            if !hours.isEmpty {
-                Text("By hour of day").font(.headline)
-                trendChart(hours)
-            }
-            if !days.isEmpty {
-                Text("By day of week").font(.headline)
-                trendChart(days)
-            }
-        }
-        .padding(.top, 8)
-    }
-
-    private func trendChart(_ data: [TrendPoint]) -> some View {
-        Chart(data) { p in
-            BarMark(x: .value("When", p.label), y: .value("Hours", p.hours))
-                .foregroundStyle(by: .value("Kind", p.series))
-        }
-        .chartXScale(domain: Array(Dictionary(grouping: data, by: \.order).sorted { $0.key < $1.key }.compactMap { $0.value.first?.label }))
-        .chartYAxisLabel("hours")
-        .frame(height: 160)
-    }
-
-    private func hrs(_ r: JSON) -> Double {
-        Double((r.int("typed_sec") ?? 0) + (r.int("viewed_sec") ?? 0) + (r.int("agent_sec") ?? 0)) / 3600
-    }
-
-    private func stackedChart(_ data: [TrendPoint]) -> some View {
-        Chart(data) { p in
-            BarMark(x: .value("Day", p.label), y: .value("Hours", p.hours))
-                .foregroundStyle(by: .value("Kind", p.series))
-        }
-        .chartYAxisLabel("hours")
-        .frame(height: 180)
-    }
-
-    /// Horizontal bars for a ranked list; hidden when every value is zero.
-    @ViewBuilder
-    private func barList(_ rows: [(String, Double)], unit: String) -> some View {
-        let data = rows.filter { $0.1 > 0 }
-        if !data.isEmpty {
-            Chart(data.indices, id: \.self) { i in
-                BarMark(x: .value("Amount", data[i].1), y: .value("Name", data[i].0))
-                    .foregroundStyle(Color.accentColor)
-                    .annotation(position: .trailing) {
-                        Text(unit == "$" ? Fmt.dollars(data[i].1) : String(format: "%.1fh", data[i].1)).font(.caption2).foregroundStyle(.secondary)
-                    }
-            }
-            .chartYScale(domain: data.map { $0.0 })
-            .frame(height: CGFloat(max(60, data.count * 28 + 20)))
-            .padding(.vertical, 6)
-        }
-    }
-
-    private func dur(_ row: JSON, _ key: String) -> String { Fmt.duration(row.int(key) ?? 0) }
-
-    private func stat(_ label: String, _ seconds: Int64?) -> some View {
-        GridRow {
-            Text(label).foregroundStyle(.secondary)
-            Text(Fmt.duration(seconds ?? 0)).font(.title3.monospacedDigit())
-        }
-    }
-
-    @ViewBuilder
-    private func table(_ headers: [String], _ rows: [[String]]) -> some View {
-        if rows.isEmpty {
-            Text("Nothing recorded in this period.").foregroundStyle(.secondary).padding(.top, 8)
-        } else {
-            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 6) {
-                GridRow { ForEach(headers, id: \.self) { Text($0).font(.caption.weight(.semibold)).foregroundStyle(.secondary) } }
-                Divider()
-                ForEach(rows.indices, id: \.self) { r in
-                    GridRow { ForEach(rows[r].indices, id: \.self) { c in Text(rows[r][c]).monospacedDigit().textSelection(.enabled) } }
-                }
-            }
-            .padding(.top, 4)
-        }
-    }
-}
-
 // MARK: Memory
 
 /// Honest, human-readable lines for memory_status's embedder_detail.
@@ -445,6 +178,7 @@ struct TodoSheet: View {
     @State private var editing: JSON?
     @State private var budgetPrompt: (todo: JSON, warning: String)?
     @State private var showAllFinished = false
+    @State private var sel: String?
 
     /// Completed to-dos shown before "Show all"; keeps a long history from swamping the list.
     private static let finishedLimit = 10
@@ -453,10 +187,60 @@ struct TodoSheet: View {
 
     private var open: [JSON] { todos.filter { !$0.bool("done") } }
     private var finished: [JSON] { todos.filter { $0.bool("done") } }
+    private var shownFinished: [JSON] { showAllFinished ? finished : Array(finished.prefix(Self.finishedLimit)) }
+    private static let moreID = "\u{0}more"
+    private var rowIDs: [String] {
+        open.map(\.todoID) + shownFinished.map(\.todoID) + (finished.count > Self.finishedLimit ? [Self.moreID] : [])
+    }
+
+    private func searchText(_ id: String) -> String {
+        guard let t = todos.first(where: { $0.todoID == id }) else { return "" }
+        return ([t.str("title"), t.str("repo")] + t.strings("tags")).joined(separator: " ")
+    }
+
+    private func canRun(_ t: JSON) -> Bool {
+        let link = t.obj("link")
+        return !t.bool("done") && (link.isEmpty || model.session(link.str("session_id")) == nil)
+    }
+
+    /// Enter: run it, or open the session already on it, or edit it.
+    private func activate(_ id: String) {
+        if id == Self.moreID { showAllFinished.toggle(); return }
+        guard let t = todos.first(where: { $0.todoID == id }) else { return }
+        let session = t.obj("link").str("session_id")
+        if canRun(t) { Task { await run(t, confirm: false) } }
+        else if model.session(session) != nil { model.openSession(session); dismiss() }
+        else { editing = t }
+    }
+
+    private func cycle(_ options: [String], from current: String, by step: Int) -> String {
+        let i = options.firstIndex { $0.lowercased() == current.lowercased() } ?? 0
+        return options[(i + step + options.count) % options.count]
+    }
+
+    /// The sheet's own keys. Everything the row buttons do is here too.
+    private func handleKey(_ key: String, _ id: String?) -> Bool {
+        switch key {
+        case "n": wizard = true
+        case "t", "T": tagFilter = cycle([""] + knownTags, from: tagFilter, by: key == "t" ? 1 : -1)
+        case "o", "O": scope = cycle([""] + repos, from: scope, by: key == "o" ? 1 : -1)
+        default:
+            guard let id, id != Self.moreID, let t = todos.first(where: { $0.todoID == id }) else { return false }
+            switch key {
+            case " ", "x": Task { await change(t, ["done": !t.bool("done")]) }
+            case "e": editing = t
+            case "d": Task { await remove(t) }
+            case "r": guard canRun(t) else { return false }; Task { await run(t, confirm: false) }
+            case "p": Task { await change(t, ["priority": (Int(t.int("priority") ?? 0) + 1) % TodoStyle.priorities.count]) }
+            default: return false
+            }
+        }
+        return true
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SheetHeader(title: "To-dos", subtitle: "Run one to start a session on it. Merging its pull request finishes it.")
+            SheetHeader(title: "To-dos", subtitle: "Run one to start a session on it. Merging its pull request finishes it. GitHub issues in your repos appear here too.")
             HStack {
                 Picker("Repository", selection: $scope) {
                     Text("All").tag("")
@@ -478,27 +262,38 @@ struct TodoSheet: View {
             }
             ErrorLine(text: error)
             if todos.isEmpty { Text("Nothing to do.").foregroundStyle(.secondary) }
-            List {
-                // Keyed by to-do id: index keys repeat across sections, so a row moved between the lists kept its old view.
-                ForEach(open, id: \.todoID) { row($0) }
-                if !finished.isEmpty {
-                    let shown = showAllFinished ? finished : Array(finished.prefix(Self.finishedLimit))
-                    Section("Completed (\(finished.count))") {
-                        ForEach(shown, id: \.todoID) { row($0) }
-                        if finished.count > Self.finishedLimit {
-                            Button(showAllFinished ? "Show fewer" : "Show all \(finished.count)") { showAllFinished.toggle() }
-                                .buttonStyle(.plain).foregroundStyle(theme.accent)
+            // Keyed by to-do id: index keys repeat across sections, so a row moved between the lists kept its old view.
+            PickList(ids: rowIDs, selection: $sel, activate: activate, search: searchText, keys: handleKey) { id in
+                if id == Self.moreID {
+                    Text(showAllFinished ? "Show fewer" : "Show all \(finished.count)").foregroundStyle(theme.accent)
+                } else if let t = todos.first(where: { $0.todoID == id }) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if id == shownFinished.first?.todoID {
+                            Text("Completed (\(finished.count))").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                .padding(.top, 4)
                         }
+                        row(t)
                     }
                 }
             }
             .frame(minHeight: 240)
-            HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.cancelAction) }
+            HStack(spacing: 6) {
+                Text("j k move · / search · ⏎ run or open · space done · e edit · d delete · n new · t tag · o repo · p priority")
+                    .font(.caption).foregroundStyle(.tertiary).lineLimit(1).minimumScaleFactor(0.7)
+                Spacer()
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
         }
         .padding(20)
         .frame(width: 640, height: 580)
+        .onChange(of: rowIDs) { _, ids in if sel == nil || !ids.contains(sel!) { sel = ids.first } }
         .task {
             if let r = try? await model.getJSON("/v1/repos") { repos = r.list("repos").map { $0.str("name") } }
+        }
+        .task {
+            // Pull GitHub issues in as to-dos each time the sheet opens, then show them.
+            if let r = try? await model.postJSON("/v1/todos/sync", [:]),
+               r.int("created") ?? 0 > 0 || r.int("updated") ?? 0 > 0 { await load() }
         }
         .task(id: scope) {
             await load()
@@ -545,10 +340,17 @@ struct TodoSheet: View {
                     Text(t.str("title")).strikethrough(done).lineLimit(2)
                         .foregroundStyle(done ? .secondary : .primary)
                 }
-                if !t.str("repo").isEmpty {
-                    Button { scope = t.str("repo") } label: { Text(t.str("repo")) }
-                        .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
-                        .help("Show only \(t.str("repo")) to-dos")
+                HStack(spacing: 8) {
+                    if !t.str("repo").isEmpty {
+                        Button { scope = t.str("repo") } label: { Text(t.str("repo")) }
+                            .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                            .help("Show only \(t.str("repo")) to-dos")
+                    }
+                    if let n = t.int("issue_number"), n > 0, let url = URL(string: t.str("issue_url")) {
+                        Button { NSWorkspace.shared.open(url) } label: { Label("#\(n)", systemImage: "smallcircle.filled.circle") }
+                            .buttonStyle(.plain).font(.caption).foregroundStyle(theme.accent)
+                            .help("Open GitHub issue #\(n)")
+                    }
                 }
                 let tags = t.strings("tags")
                 if !tags.isEmpty {
@@ -656,13 +458,11 @@ struct TodoEditor: View {
             SheetHeader(title: "Edit to-do")
             TextField("Title", text: $title)
             Text("Prompt").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $prompt).font(.body).frame(minHeight: 90)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            NoteEditor(text: $prompt, minHeight: 90)
             Text("What Run sends to the agent. Leave empty to send the title and notes.")
                 .font(.caption).foregroundStyle(.secondary)
             Text("Notes").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $notes).font(.body).frame(minHeight: 60)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            NoteEditor(text: $notes, minHeight: 60)
             Picker("Priority", selection: $priority) {
                 ForEach(TodoStyle.priorities.indices, id: \.self) { Text(TodoStyle.priorities[$0]).tag($0) }
             }
@@ -876,11 +676,9 @@ struct TodoWizard: View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("What needs doing?", text: $title)
             Text("Notes").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $notes).frame(minHeight: 90)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            NoteEditor(text: $notes, minHeight: 90)
             Text("Prompt (optional)").font(.caption).foregroundStyle(.secondary)
-            TextEditor(text: $prompt).frame(minHeight: 90)
-                .overlay(RoundedRectangle(cornerRadius: 4).stroke(Color.secondary.opacity(0.3)))
+            NoteEditor(text: $prompt, minHeight: 90)
             Text("Run sends the prompt to an agent. Without one it sends the title and notes.")
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -1079,44 +877,32 @@ struct HistorySheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var rows: [Session] = []
-    @State private var query = ""
     @State private var forgetTarget: Session?
     @State private var loading = true
     @State private var error = ""
-
-    private var shown: [Session] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? rows : rows.filter { $0.searchText.contains(q) }
-    }
+    @State private var sel: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             SheetHeader(title: "History")
-            TextField("Filter", text: $query)
             ErrorLine(text: error)
             if loading { ProgressView() }
-            else if shown.isEmpty { Text("No past sessions.").foregroundStyle(.secondary) }
-            List(shown) { s in
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(s.name).font(.callout.weight(.medium))
-                        Text(s.subtitle + (s.startedAt.isEmpty ? "" : " · " + String(s.startedAt.prefix(10))))
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    if let path = Optional(s.workdir), !path.isEmpty {
-                        Button { model.revealInFinder(path: path) } label: { Image(systemName: "folder") }
-                            .buttonStyle(.borderless).help("Show in Finder")
-                    }
-                    Button("Reopen") { Task { await reopen(s) } }
-                    Button("Forget", role: .destructive) { forgetTarget = s }
-                        .help("Remove from history")
-                }
+            else if rows.isEmpty { Text("No past sessions.").foregroundStyle(.secondary) }
+            PickList(ids: rows.map(\.id), selection: $sel, activate: { id in
+                if let s = session(id) { Task { await reopen(s) } }
+            }, search: { id in session(id)?.searchText ?? "" }, keys: handleKey) { id in
+                if let s = session(id) { historyRow(s) }
             }
-            HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
+            HStack(spacing: 6) {
+                Text("j k move · / search · ⏎ reopen · f show in Finder · x forget")
+                    .font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                Spacer()
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
         }
         .padding(20)
         .frame(width: 560, height: 460)
+        .onChange(of: rows.count) { _, _ in if sel == nil || session(sel!) == nil { sel = rows.first?.id } }
         .confirmationDialog("Forget \"\(forgetTarget?.name ?? "")\"?", isPresented: Binding(
             get: { forgetTarget != nil }, set: { if !$0 { forgetTarget = nil } }), titleVisibility: .visible) {
             Button("Forget", role: .destructive) {
@@ -1132,6 +918,36 @@ struct HistorySheet: View {
             catch { self.error = errorText(error) }
             loading = false
         }
+    }
+
+    private func session(_ id: String) -> Session? { rows.first { $0.id == id } }
+
+    private func historyRow(_ s: Session) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(s.name).font(.callout.weight(.medium))
+                Text(s.subtitle + (s.startedAt.isEmpty ? "" : " · " + String(s.startedAt.prefix(10))))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if !s.workdir.isEmpty {
+                Button { model.revealInFinder(path: s.workdir) } label: { Image(systemName: "folder") }
+                    .buttonStyle(.borderless).help("Show in Finder (f)")
+            }
+            Button("Reopen") { Task { await reopen(s) } }
+            Button("Forget", role: .destructive) { forgetTarget = s }.help("Remove from history (x)")
+        }
+    }
+
+    private func handleKey(_ key: String, _ id: String?) -> Bool {
+        guard let id, let s = session(id) else { return false }
+        switch key {
+        case "r": Task { await reopen(s) }
+        case "f": if s.workdir.isEmpty { return false }; model.revealInFinder(path: s.workdir)
+        case "x", "d": forgetTarget = s
+        default: return false
+        }
+        return true
     }
 
     private func forget(_ s: Session) async {
@@ -1185,11 +1001,13 @@ struct HelpSheet: View {
             Row(key: "Side by side", text: "Toolbar or View menu toggles both lanes at once"),
             Row(key: "Lanes", text: "Click a lane's strip to focus that agent"),
         ]
+        let move = rows(["down", "up", "top", "bottom", "half_down", "half_up", "hints", "command"])
+            + [Row(key: "Text boxes", text: "Vim: Esc for normal mode, then h j k l w b e 0 $ gg G x dd cw yy p u v and more; i or a to type again")]
         let sections: [(String, [Row])] = model.open != nil
-            ? [("Inside a session", inside), ("In the session list", list), ("Anywhere", anywhere), ("Compare", cmp)]
-            : [("In the session list", list), ("Inside a session", inside), ("Anywhere", anywhere), ("Compare", cmp)]
+            ? [("Inside a session", inside), ("In the session list", list), ("Move and click", move), ("Anywhere", anywhere), ("Compare", cmp)]
+            : [("In the session list", list), ("Move and click", move), ("Inside a session", inside), ("Anywhere", anywhere), ("Compare", cmp)]
         VStack(alignment: .leading, spacing: 10) {
-            SheetHeader(title: "Keyboard help", subtitle: "Change them in Settings.")
+            SheetHeader(title: "Keyboard help", subtitle: "Change any of them in Settings, Keys.")
             Text(whereLine).foregroundStyle(.secondary)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {

@@ -65,3 +65,30 @@ func TestShellModelIsLocal(t *testing.T) {
 		}
 	}
 }
+
+func TestExploreFlagsValidateAndPrint(t *testing.T) {
+	for _, args := range [][]string{{"explore", "--by"}, {"explore", "--limit", "x"}, {"explore", "a", "b"}, {"explore", "--csv", "--json"}, {"explore", "--bogus"}} {
+		if err := analyticsCmd("analytics", args); err == nil {
+			t.Errorf("%v should be a usage error", args)
+		}
+	}
+	res := analytics.Result{
+		Dataset: "activity", From: time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC), To: time.Date(2026, 12, 14, 0, 0, 0, 0, time.UTC),
+		By:       []string{"model"},
+		Measures: []analytics.Measure{{Key: "cost", Label: "Estimated spend", Unit: "usd"}, {Key: "total_tokens", Label: "All tokens", Unit: "tokens"}, {Key: "active_sec", Label: "Active", Unit: "sec"}},
+		Groups:   []analytics.Group{{Keys: map[string]string{"model": "opus"}, Values: map[string]float64{"cost": 12.345, "total_tokens": 1234567, "active_sec": 3725}}},
+		Totals:   map[string]float64{"cost": 12.345, "total_tokens": 1234567, "active_sec": 3725},
+		Total:    1,
+	}
+	var b strings.Builder
+	printExplore(&b, res)
+	for _, want := range []string{"opus", "$12.35", "1,234,567", "1:02:05", "Total"} {
+		if !strings.Contains(b.String(), want) {
+			t.Errorf("explore output misses %q:\n%s", want, b.String())
+		}
+	}
+	b.Reset()
+	if err := writeExploreCSV(&b, res); err != nil || !strings.HasPrefix(b.String(), "model,cost,total_tokens,active_sec\nopus,12.345,1234567,3725") {
+		t.Errorf("csv %q %v", b.String(), err)
+	}
+}
