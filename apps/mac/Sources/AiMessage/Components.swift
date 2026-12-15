@@ -15,9 +15,8 @@ struct SheetHeader: View {
                 if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
             }
             Spacer()
-            Button { dismiss() } label: { Image(systemName: "xmark.circle.fill") }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+            Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").imageScale(.large) }
+                .buttonStyle(IconButtonStyle())
                 .help("Close")
                 .keyboardShortcut(.cancelAction)
         }
@@ -183,11 +182,53 @@ struct KeyButtonStyle: ButtonStyle {
 struct StatusDot: View {
     let status: String
     @Environment(\.appTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dim = false
+
+    /// A working session breathes gently, so a glance at the list shows what is alive.
+    private var pulses: Bool { status == "working" && !reduceMotion }
 
     var body: some View {
         Text(StatusGlyph.symbol(status))
             .foregroundStyle(theme.tone(StatusGlyph.tone(status)))
+            .opacity(pulses && dim ? 0.35 : 1)
+            .animation(pulses ? .easeInOut(duration: 1.0).repeatForever(autoreverses: true) : .default, value: dim)
+            .onAppear { dim = pulses }
+            .onChange(of: pulses) { _, on in dim = on }
+            .contentTransition(.symbolEffect(.replace))
             .accessibilityLabel(StatusGlyph.words(status))
+    }
+}
+
+/// An icon-only button that responds to the pointer: a soft round wash on hover and a small
+/// spring on press, like toolbar buttons in system apps. `tint` colours the glyph.
+struct IconButtonStyle: ButtonStyle {
+    var tint: Color? = nil
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        Inner(configuration: configuration, tint: tint, enabled: enabled, reduceMotion: reduceMotion)
+    }
+
+    private struct Inner: View {
+        let configuration: ButtonStyle.Configuration
+        let tint: Color?
+        let enabled: Bool
+        let reduceMotion: Bool
+        @State private var hover = false
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(tint ?? Color.secondary)
+                .padding(3)
+                .background(Circle().fill(Color.primary.opacity(hover && enabled ? (configuration.isPressed ? 0.14 : 0.08) : 0)))
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.88 : 1)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: configuration.isPressed)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hover)
+                .contentShape(Circle())
+                .onHover { hover = $0 }
+        }
     }
 }
 

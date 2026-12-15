@@ -295,7 +295,7 @@ struct ChatScreen: View {
             Button { add(DraftAttachment.choose()) } label: {
                 Image(systemName: "plus.circle.fill").font(.system(size: 26)).foregroundStyle(theme.text.opacity(0.3))
             }
-            .buttonStyle(.plain)
+            .buttonStyle(IconButtonStyle())
             .help("Attach photos or files, or paste or drop them here")
             VStack(alignment: .leading, spacing: 4) {
                 if !attachments.isEmpty {
@@ -341,7 +341,7 @@ struct ChatScreen: View {
                 Button { chat.interrupt() } label: {
                     Image(systemName: "stop.circle.fill").font(.system(size: 26)).foregroundStyle(theme.muted)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(IconButtonStyle())
                 .help(model.tip("Stop", "interrupt"))
                 .transition(.scale(scale: 0.4).combined(with: .opacity))
             }
@@ -351,7 +351,7 @@ struct ChatScreen: View {
                     .scaleEffect(canSend ? 1 : 0.9)
                     .symbolEffect(.bounce, value: reduceMotion ? 0 : sent)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(IconButtonStyle())
             .disabled(!canSend)
             .help("Send (Return)")
         }

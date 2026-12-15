@@ -104,13 +104,14 @@ struct SessionRow: View {
                 } label: {
                     Image(systemName: "xmark").font(.caption.weight(.semibold)).padding(4)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(secondary)
+                .buttonStyle(IconButtonStyle(tint: secondary))
+                .transition(.opacity.combined(with: .scale(scale: 0.8)))
                 .help(session.exited ? "Remove this session" : "Close this session")
             }
         }
         .padding(.vertical, 2)
         .padding(.horizontal, 6)
+        .animation(.easeOut(duration: 0.12), value: hover)
         .onHover { hover = $0 }
     }
 }
