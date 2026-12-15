@@ -63,3 +63,23 @@ func TestReplayRoundTripsAfterShrinkingAndGrowing(t *testing.T) {
 		dst.close()
 	}
 }
+
+// A viewer that is switched to the alternate screen after the rows were drawn
+// shows the blank alternate buffer, so the switch has to come first.
+func TestReplayEntersTheAlternateScreenBeforeDrawingRows(t *testing.T) {
+	s := newScreen(40, 10)
+	defer s.close()
+	s.write([]byte("\x1b[?1049h\x1b[H\x1b[2Jhello alt\r\nsecond row\x1b[?2004h"))
+	out := string(s.replay())
+	enter := strings.Index(out, "\x1b[?1049h")
+	text := strings.Index(out, "hello alt")
+	if enter < 0 || text < 0 || enter > text {
+		t.Fatalf("alt screen enabled at %d, rows drawn at %d: %q", enter, text, out)
+	}
+	if strings.Count(out, "\x1b[?1049h") != 1 {
+		t.Fatalf("alt screen enabled more than once: %q", out)
+	}
+	if !strings.Contains(out[text:], "\x1b[?2004h") {
+		t.Fatalf("other modes must still follow the rows: %q", out)
+	}
+}
