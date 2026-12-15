@@ -283,9 +283,11 @@ func TestSwitchingViewKeepsTheConversation(t *testing.T) {
 	if snap.Messages[0].Parts[0].Text != "hello from the terminal" || lastAssistantText(snap) != "hi there" {
 		t.Fatalf("%+v", snap.Messages)
 	}
-	if argv := h.argvLog(); !strings.Contains(argv, "-p") || !strings.Contains(argv, "--resume "+row.ProviderSession) {
-		t.Errorf("chat launch must resume the conversation:\n%s", argv)
-	}
+	// the fake agent writes its launch line when its script starts, which can be just after the thread shows
+	waitFor(t, "the chat launch to resume the conversation", func() bool {
+		line := lastLine(h.argvLog())
+		return strings.Contains(line, "-p") && strings.Contains(line, "stream-json") && strings.Contains(line, "--resume "+row.ProviderSession)
+	})
 	// switching to the mode it is already in changes nothing
 	if got := h.setMode(row.ID, "chat"); got.Mode != "chat" {
 		t.Fatalf("%+v", got)
@@ -295,10 +297,10 @@ func TestSwitchingViewKeepsTheConversation(t *testing.T) {
 	if got := h.setMode(row.ID, "terminal"); got.Mode != "" {
 		t.Fatalf("%+v", got)
 	}
-	lines := strings.Split(strings.TrimSpace(h.argvLog()), "\n")
-	if last := lines[len(lines)-1]; strings.Contains(last, "stream-json") || !strings.Contains(last, "--resume "+row.ProviderSession) {
-		t.Errorf("terminal launch: %q", last)
-	}
+	waitFor(t, "the terminal launch to resume the conversation", func() bool {
+		last := lastLine(h.argvLog())
+		return !strings.Contains(last, "stream-json") && strings.Contains(last, "--resume "+row.ProviderSession)
+	})
 	h.want(404, "GET", "/v1/sessions/"+row.ID+"/chat", nil, nil)
 
 	h.want(400, "POST", "/v1/sessions/"+row.ID+"/mode", ModeRequest{Mode: "hologram"}, nil)
@@ -386,9 +388,10 @@ func TestGrokRunsAsAChatOverACP(t *testing.T) {
 	if got := h.setMode(row.ID, "terminal"); got.Mode != "" {
 		t.Fatalf("%+v", got)
 	}
-	if last := lastLine(h.argvLog()); !strings.Contains(last, "--resume sess-new") || strings.Contains(last, "stdio") {
-		t.Errorf("terminal launch: %q", last)
-	}
+	waitFor(t, "the terminal launch to resume by the agent's id", func() bool {
+		last := lastLine(h.argvLog())
+		return strings.Contains(last, "--resume sess-new") && !strings.Contains(last, "stdio")
+	})
 	if got := h.setMode(row.ID, "chat"); got.Mode != "chat" {
 		t.Fatalf("%+v", got)
 	}
