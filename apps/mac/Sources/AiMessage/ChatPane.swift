@@ -410,10 +410,13 @@ private struct MessageRow: View {
             .fill(mine ? senderBlue : theme.text.opacity(0.1))
     }
 
-    static func markdown(_ text: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
-    }
+    static func markdown(_ text: String) -> AttributedString { inlineMarkdown(text) }
+}
+
+/// Inline markdown (bold, italics, code, links) with line breaks kept; falls back to plain text.
+func inlineMarkdown(_ text: String) -> AttributedString {
+    let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+    return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
 }
 
 private struct ToolRow: View {

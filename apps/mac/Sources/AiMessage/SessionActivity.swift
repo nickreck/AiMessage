@@ -224,7 +224,7 @@ private struct PRRow: View {
                 }
             }
             .font(.caption)
-            Text(c.str("body")).font(.callout).textSelection(.enabled).lineLimit(12)
+            Text(inlineMarkdown(c.str("body"))).font(.callout).textSelection(.enabled).lineLimit(12)
         }
     }
 
