@@ -1,5 +1,24 @@
 import Foundation
 
+/// Tokens by kind.
+public struct ChatUsage: Equatable, Sendable {
+    public var input: Int64 = 0
+    public var output: Int64 = 0
+    public var cacheRead: Int64 = 0
+    public var cacheCreate: Int64 = 0
+
+    public init() {}
+
+    init(_ j: JSON) {
+        input = j.int("input") ?? 0
+        output = j.int("output") ?? 0
+        cacheRead = j.int("cache_read") ?? 0
+        cacheCreate = j.int("cache_create") ?? 0
+    }
+
+    public var total: Int64 { input + output + cacheRead + cacheCreate }
+}
+
 /// One block of a chat message: words, hidden reasoning, or a tool call with its result.
 public struct ChatPart: Equatable, Sendable {
     public enum Kind: String, Sendable { case text, thinking, tool }
@@ -59,11 +78,39 @@ public struct ChatMessage: Identifiable, Equatable, Sendable {
     }
 }
 
-/// A tool call waiting for the user to allow or deny it.
+/// One choice of a question an agent asks.
+public struct ChatOption: Equatable, Sendable {
+    public var label: String
+    public var detail: String
+
+    init(_ j: JSON) {
+        label = j.str("label")
+        detail = j.str("description")
+    }
+}
+
+/// One question an agent asks the user, with options to pick from.
+public struct ChatQuestion: Equatable, Sendable {
+    public var question: String
+    public var header: String
+    public var options: [ChatOption]
+    public var multiSelect: Bool
+
+    init(_ j: JSON) {
+        question = j.str("question")
+        header = j.str("header")
+        options = j.list("options").map(ChatOption.init)
+        multiSelect = j.bool("multi_select")
+    }
+}
+
+/// A tool call waiting for the user to allow or deny it, or, when `questions` is not empty,
+/// an agent asking the user something and waiting for the answers.
 public struct ChatPermission: Identifiable, Equatable, Sendable {
     public let id: String
     public var tool: String
     public var summary: String
+    public var questions: [ChatQuestion]
 
     init?(_ j: JSON) {
         let id = j.str("id")
@@ -71,6 +118,54 @@ public struct ChatPermission: Identifiable, Equatable, Sendable {
         self.id = id
         tool = j.str("tool")
         summary = j.str("summary")
+        questions = j.list("questions").map(ChatQuestion.init)
+    }
+
+    public var isQuestion: Bool { !questions.isEmpty }
+}
+
+/// What the user has picked so far for a set of questions, and when it can be sent.
+public struct ChatAnswers: Equatable, Sendable {
+    public private(set) var picked: [String: [String]] = [:]
+    public private(set) var other: [String: String] = [:]
+
+    public init() {}
+
+    /// Chooses an option. A single-choice question keeps one; a multi-choice one toggles.
+    public mutating func pick(_ q: ChatQuestion, _ label: String) {
+        var now = picked[q.question] ?? []
+        if q.multiSelect {
+            if let i = now.firstIndex(of: label) { now.remove(at: i) } else { now.append(label) }
+        } else {
+            now = now == [label] ? [] : [label]
+            other[q.question] = nil // choosing an option replaces typing your own
+        }
+        picked[q.question] = now
+    }
+
+    /// Types an answer of one's own, which stands in for the options on a single-choice question.
+    public mutating func write(_ q: ChatQuestion, _ text: String) {
+        other[q.question] = text
+        if !q.multiSelect, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { picked[q.question] = [] }
+    }
+
+    public func isPicked(_ q: ChatQuestion, _ label: String) -> Bool { picked[q.question]?.contains(label) == true }
+
+    /// The answer to one question: the chosen labels joined by commas, plus anything typed.
+    public func answer(_ q: ChatQuestion) -> String {
+        var parts = picked[q.question] ?? []
+        let typed = (other[q.question] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !typed.isEmpty { parts.append(typed) }
+        return parts.joined(separator: ", ")
+    }
+
+    public func complete(for questions: [ChatQuestion]) -> Bool {
+        !questions.isEmpty && questions.allSatisfy { !answer($0).isEmpty }
+    }
+
+    /// The reply the daemon expects: the answer to each question, keyed by the question's text.
+    public func reply(for questions: [ChatQuestion]) -> [String: String] {
+        Dictionary(uniqueKeysWithValues: questions.map { ($0.question, answer($0)) })
     }
 }
 
@@ -84,6 +179,13 @@ public struct ChatState: Equatable, Sendable {
     public private(set) var working = false
     public private(set) var permissions: [ChatPermission] = []
     public private(set) var costUSD = 0.0
+    /// Tokens used so far, by kind, over the whole conversation.
+    public private(set) var usage = ChatUsage()
+    /// Tokens the latest request carried, and how many the model can take: how full the conversation is.
+    public private(set) var context: Int64 = 0
+    public private(set) var contextWindow: Int64 = 0
+    /// How the agent decides whether to ask before a tool runs (default, acceptEdits, plan, ...).
+    public private(set) var permissionMode = ""
     public private(set) var model = ""
     public private(set) var exited = false
     public private(set) var exitCode = 0
@@ -114,6 +216,10 @@ public struct ChatState: Equatable, Sendable {
         permissions = snap.list("permissions").compactMap(ChatPermission.init)
         working = snap.str("status") == "working"
         costUSD = snap.double("cost_usd") ?? 0
+        usage = ChatUsage(snap.obj("usage"))
+        context = snap.int("context") ?? 0
+        contextWindow = snap.int("context_window") ?? 0
+        permissionMode = snap.str("permission_mode")
         model = snap.str("model")
         exited = snap.bool("exited")
         exitCode = Int(snap.int("code") ?? 0)
@@ -143,7 +249,16 @@ public struct ChatState: Equatable, Sendable {
             if let m = ChatMessage(event.obj("message")) { put(m) }
         case "status":
             working = event.str("status") == "working"
-            costUSD += event.obj("result").double("cost_usd") ?? 0
+            // The daemon sends the running totals with the change that ends a turn.
+            if let totals = event["totals"] as? JSON {
+                costUSD = totals.double("cost_usd") ?? costUSD
+                usage = ChatUsage(totals.obj("usage"))
+                context = totals.int("context") ?? context
+                contextWindow = totals.int("context_window") ?? contextWindow
+            }
+        case "info":
+            if !event.str("model").isEmpty { model = event.str("model") }
+            if !event.str("permission_mode").isEmpty { permissionMode = event.str("permission_mode") }
         case "permission":
             if let p = ChatPermission(event.obj("permission")), !permissions.contains(where: { $0.id == p.id }) {
                 permissions.append(p)
@@ -220,5 +335,43 @@ public enum ChatText {
         }
         flush()
         return out
+    }
+}
+
+/// How the status strip words things, kept apart from the view so it can be tested.
+public enum ChatFormat {
+    /// A real small cost never shows as $0.00.
+    public static func cost(_ usd: Double) -> String {
+        if usd <= 0 { return "$0.00" }
+        if usd < 0.005 { return "<$0.01" }
+        return String(format: "$%.2f", usd)
+    }
+
+    /// 950 -> "950", 12_400 -> "12.4k", 1_250_000 -> "1.3M".
+    public static func tokens(_ n: Int64) -> String {
+        let v = Double(n)
+        if n < 1_000 { return "\(n)" }
+        if n < 100_000 { return String(format: "%.1fk", v / 1_000).replacingOccurrences(of: ".0k", with: "k") }
+        if n < 1_000_000 { return "\(Int((v / 1_000).rounded()))k" }
+        return String(format: "%.1fM", v / 1_000_000).replacingOccurrences(of: ".0M", with: "M")
+    }
+
+    /// The share of the model's context window in use, 0 to 1, or nil when the window is not known.
+    public static func contextFraction(used: Int64, window: Int64) -> Double? {
+        window > 0 ? min(1, max(0, Double(used) / Double(window))) : nil
+    }
+
+    /// The agent's permission mode as a person would say it.
+    public static func mode(_ raw: String) -> String {
+        switch raw {
+        case "": return ""
+        case "default": return "Asks first"
+        case "acceptEdits": return "Auto-edits"
+        case "plan": return "Plan only"
+        case "bypassPermissions": return "No prompts"
+        case "dontAsk": return "Never asks"
+        case "auto": return "Auto"
+        default: return raw
+        }
     }
 }

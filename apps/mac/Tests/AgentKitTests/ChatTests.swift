@@ -34,9 +34,13 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(s.messages.map(\.id), ["u1", "a1", "a2"])
         XCTAssertEqual(s.messages[2].text, "pong")
         XCTAssertFalse(s.messages[2].streaming)
-        XCTAssertEqual(s.apply(event(8, "status", #""status":"idle","result":{"cost_usd":0.25}"#)), .applied)
+        XCTAssertEqual(s.apply(event(8, "status", #""status":"idle","result":{"cost_usd":0.25},"totals":{"cost_usd":0.75,"usage":{"input":3,"output":40,"cache_read":900,"cache_create":10},"context":953,"context_window":200000}"#)), .applied)
         XCTAssertFalse(s.working)
-        XCTAssertEqual(s.costUSD, 0.75)
+        XCTAssertEqual(s.costUSD, 0.75, "the totals replace the cost, they are not added to it")
+        XCTAssertEqual(s.usage.total, 953)
+        XCTAssertEqual(s.usage.output, 40)
+        XCTAssertEqual(s.context, 953)
+        XCTAssertEqual(s.contextWindow, 200000)
         XCTAssertEqual(s.seq, 8)
     }
 
@@ -116,6 +120,95 @@ final class ChatTests: XCTestCase {
         s.apply(event(5, "message", #""message":\#(message("a1", "assistant", "Hi", streaming: true))"#))
         XCTAssertFalse(s.typing)
         XCTAssertNil(s.deliveredID)
+    }
+
+    func testInfoAndSnapshotCarryModeAndUsage() {
+        var s = ChatState()
+        s.load(json(#"{"seq":0,"epoch":"e1","status":"idle","messages":[],"cost_usd":0.2,"usage":{"output":5},"context":10,"context_window":100,"permission_mode":"plan","model":"m1"}"#))
+        XCTAssertEqual(s.permissionMode, "plan")
+        XCTAssertEqual(s.model, "m1")
+        XCTAssertEqual(s.usage.output, 5)
+        s.apply(event(1, "info", #""model":"m2","permission_mode":"acceptEdits""#))
+        XCTAssertEqual(s.model, "m2")
+        XCTAssertEqual(s.permissionMode, "acceptEdits")
+        // an info event without a field leaves it as it was
+        s.apply(event(2, "info", #""model":"m3""#))
+        XCTAssertEqual(s.model, "m3")
+        XCTAssertEqual(s.permissionMode, "acceptEdits")
+    }
+
+    func testStatusStripWording() {
+        XCTAssertEqual(ChatFormat.cost(0), "$0.00")
+        XCTAssertEqual(ChatFormat.cost(0.0042), "<$0.01")
+        XCTAssertEqual(ChatFormat.cost(0.0123), "$0.01")
+        XCTAssertEqual(ChatFormat.cost(12.5), "$12.50")
+        XCTAssertEqual(ChatFormat.tokens(950), "950")
+        XCTAssertEqual(ChatFormat.tokens(1_000), "1k")
+        XCTAssertEqual(ChatFormat.tokens(12_400), "12.4k")
+        XCTAssertEqual(ChatFormat.tokens(250_000), "250k")
+        XCTAssertEqual(ChatFormat.tokens(1_260_000), "1.3M")
+        XCTAssertEqual(ChatFormat.tokens(2_000_000), "2M")
+        XCTAssertEqual(ChatFormat.contextFraction(used: 50, window: 200), 0.25)
+        XCTAssertEqual(ChatFormat.contextFraction(used: 500, window: 200), 1)
+        XCTAssertNil(ChatFormat.contextFraction(used: 5, window: 0))
+        XCTAssertEqual(ChatFormat.mode("default"), "Asks first")
+        XCTAssertEqual(ChatFormat.mode("acceptEdits"), "Auto-edits")
+        XCTAssertEqual(ChatFormat.mode(""), "")
+        XCTAssertEqual(ChatFormat.mode("something new"), "something new")
+    }
+
+    func testQuestionsAreParsedAndAnswered() {
+        var s = ChatState()
+        s.load(json(#"{"seq":0,"epoch":"e1","status":"working","messages":[],"permissions":[]}"#))
+        s.apply(event(1, "permission", #""permission":{"id":"q1","tool":"AskUserQuestion","questions":[{"question":"Which color?","header":"Color","options":[{"label":"Red","description":"warm"},{"label":"Blue"}]},{"question":"Toppings?","multi_select":true,"options":[{"label":"Cheese"},{"label":"Onion"}]}]}"#))
+        let p = s.permissions[0]
+        XCTAssertTrue(p.isQuestion)
+        XCTAssertEqual(p.questions.map(\.question), ["Which color?", "Toppings?"])
+        XCTAssertEqual(p.questions[0].header, "Color")
+        XCTAssertEqual(p.questions[0].options.map(\.label), ["Red", "Blue"])
+        XCTAssertEqual(p.questions[0].options[0].detail, "warm")
+        XCTAssertFalse(p.questions[0].multiSelect)
+        XCTAssertTrue(p.questions[1].multiSelect)
+        // an ordinary tool request is not a question
+        s.apply(event(2, "permission", #""permission":{"id":"p2","tool":"Bash","summary":"ls"}"#))
+        XCTAssertFalse(s.permissions[1].isQuestion)
+
+        let color = p.questions[0], toppings = p.questions[1]
+        var a = ChatAnswers()
+        XCTAssertFalse(a.complete(for: p.questions))
+        a.pick(color, "Red")
+        a.pick(color, "Blue") // single choice: the last pick wins
+        XCTAssertEqual(a.answer(color), "Blue")
+        XCTAssertTrue(a.isPicked(color, "Blue"))
+        XCTAssertFalse(a.isPicked(color, "Red"))
+        a.pick(color, "Blue") // picking it again clears it
+        XCTAssertEqual(a.answer(color), "")
+        a.pick(color, "Blue")
+        a.pick(toppings, "Cheese")
+        a.pick(toppings, "Onion")
+        a.pick(toppings, "Cheese") // multiple choice toggles
+        XCTAssertEqual(a.answer(toppings), "Onion")
+        a.pick(toppings, "Cheese")
+        XCTAssertTrue(a.complete(for: p.questions))
+        XCTAssertEqual(a.reply(for: p.questions), ["Which color?": "Blue", "Toppings?": "Onion, Cheese"])
+    }
+
+    func testTypingYourOwnAnswer() {
+        let q = ChatQuestion(try! JSONSerialization.jsonObject(with: Data(#"{"question":"Name?","options":[{"label":"Ann"},{"label":"Bo"}]}"#.utf8)) as! JSON)
+        var a = ChatAnswers()
+        a.pick(q, "Ann")
+        a.write(q, "  Cy ")
+        XCTAssertEqual(a.answer(q), "Cy", "typing replaces the pick on a single-choice question")
+        a.pick(q, "Bo")
+        XCTAssertEqual(a.answer(q), "Bo", "picking replaces what was typed")
+        a.write(q, "   ")
+        XCTAssertEqual(a.answer(q), "Bo")
+        let many = ChatQuestion(try! JSONSerialization.jsonObject(with: Data(#"{"question":"Pick","multi_select":true,"options":[{"label":"A"}]}"#.utf8)) as! JSON)
+        var b = ChatAnswers()
+        b.pick(many, "A")
+        b.write(many, "plus B")
+        XCTAssertEqual(b.answer(many), "A, plus B", "on a multiple-choice question typed text is added")
+        XCTAssertFalse(ChatAnswers().complete(for: []))
     }
 
     func testLoadResetsAndEmptyIDsAreIgnored() {

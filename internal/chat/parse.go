@@ -14,8 +14,14 @@ type convo struct {
 	byID     map[string]int
 	status   string
 	model    string
-	cost     float64
-	perms    []Permission
+	// What was used before this run of the agent (from saved history), and what this run has
+	// used so far: Claude reports running totals for the run, not per turn.
+	base            Totals
+	procCost        float64
+	procUsage       Usage
+	context, window int64
+	permMode        string
+	perms           []Permission
 	// permInput keeps each request's full input to send back; the wire copy is clipped.
 	permInput map[string]json.RawMessage
 	// streaming is the message being written and the partial tool input of its blocks.
@@ -32,7 +38,9 @@ func newConvo() *convo {
 }
 
 func (c *convo) snapshot() Snapshot {
-	s := Snapshot{Status: c.status, Model: c.model, CostUSD: c.cost,
+	t := c.totals()
+	s := Snapshot{Status: c.status, Model: c.model, CostUSD: t.CostUSD, Usage: t.Usage, Context: t.Context,
+		ContextWindow: t.ContextWindow, PermissionMode: c.permMode,
 		Messages: make([]Message, len(c.messages)), Permissions: append([]Permission{}, c.perms...)}
 	for i, m := range c.messages {
 		s.Messages[i] = m.clone()
@@ -41,12 +49,19 @@ func (c *convo) snapshot() Snapshot {
 }
 
 // load restores saved history. Anything that was mid-write is finished.
-func (c *convo) load(msgs []Message, cost float64) {
+func (c *convo) load(msgs []Message, t Totals) {
 	for _, m := range msgs {
 		m.Streaming = false
 		c.put(m)
 	}
-	c.cost = cost
+	c.base = t
+	c.context, c.window = t.Context, t.ContextWindow
+}
+
+// totals is everything used so far: the saved base plus this run.
+func (c *convo) totals() Totals {
+	return Totals{CostUSD: c.base.CostUSD + c.procCost, Usage: c.base.Usage.plus(c.procUsage),
+		Context: c.context, ContextWindow: c.window}
 }
 
 func (c *convo) put(m Message) {
@@ -97,17 +112,26 @@ func (c *convo) delivered() []Event {
 }
 
 type streamLine struct {
-	Type    string          `json:"type"`
-	Subtype string          `json:"subtype"`
-	Status  string          `json:"status"`
-	Model   string          `json:"model"`
-	Event   json.RawMessage `json:"event"`
-	Message json.RawMessage `json:"message"`
+	Type    string `json:"type"`
+	Subtype string `json:"subtype"`
+	Status  string `json:"status"`
+	Model   string `json:"model"`
+	// system init
+	PermissionMode string          `json:"permissionMode"`
+	Event          json.RawMessage `json:"event"`
+	Message        json.RawMessage `json:"message"`
 	// result
 	IsError    bool    `json:"is_error"`
 	Result     string  `json:"result"`
 	CostUSD    float64 `json:"total_cost_usd"`
 	DurationMS int64   `json:"duration_ms"`
+	ModelUsage map[string]struct {
+		InputTokens              int64 `json:"inputTokens"`
+		OutputTokens             int64 `json:"outputTokens"`
+		CacheReadInputTokens     int64 `json:"cacheReadInputTokens"`
+		CacheCreationInputTokens int64 `json:"cacheCreationInputTokens"`
+		ContextWindow            int64 `json:"contextWindow"`
+	} `json:"modelUsage"`
 	// control_request / control_cancel_request
 	RequestID string `json:"request_id"`
 	Request   struct {
@@ -121,6 +145,11 @@ type apiMessage struct {
 	ID      string     `json:"id"`
 	Role    string     `json:"role"`
 	Content []apiBlock `json:"content"`
+	Usage   struct {
+		Input       int64 `json:"input_tokens"`
+		CacheRead   int64 `json:"cache_read_input_tokens"`
+		CacheCreate int64 `json:"cache_creation_input_tokens"`
+	} `json:"usage"`
 }
 
 type apiBlock struct {
@@ -149,6 +178,10 @@ func (c *convo) apply(line []byte) []Event {
 			if l.Model != "" {
 				c.model = l.Model
 			}
+			if l.PermissionMode != "" {
+				c.permMode = l.PermissionMode
+			}
+			return []Event{{Type: EventInfo, Model: c.model, PermissionMode: c.permMode}}
 		case "status":
 			if l.Status == "requesting" {
 				return append(c.delivered(), c.setStatus(StatusWorking, nil)...)
@@ -161,8 +194,23 @@ func (c *convo) apply(line []byte) []Event {
 	case "user":
 		return c.toolResults(l.Message)
 	case "result":
-		c.cost += l.CostUSD
-		r := &Result{CostUSD: l.CostUSD, DurationMS: l.DurationMS, IsError: l.IsError}
+		// total_cost_usd and modelUsage are running totals for this run of the agent.
+		turn := l.CostUSD - c.procCost
+		if turn < 0 {
+			turn = l.CostUSD
+		}
+		c.procCost = l.CostUSD
+		var used Usage
+		for _, mu := range l.ModelUsage {
+			used = used.plus(Usage{mu.InputTokens, mu.OutputTokens, mu.CacheReadInputTokens, mu.CacheCreationInputTokens})
+			if mu.ContextWindow > c.window {
+				c.window = mu.ContextWindow
+			}
+		}
+		if len(l.ModelUsage) > 0 {
+			c.procUsage = used
+		}
+		r := &Result{CostUSD: turn, DurationMS: l.DurationMS, IsError: l.IsError}
 		var out []Event
 		if l.IsError && l.Result != "" {
 			c.n++
@@ -170,13 +218,22 @@ func (c *convo) apply(line []byte) []Event {
 				Parts: []Part{{Type: PartText, Text: l.Result}}, At: c.now()}))
 		}
 		c.streaming = ""
-		return append(out, c.setStatus(StatusIdle, r)...)
+		evs := c.setStatus(StatusIdle, r)
+		if len(evs) > 0 {
+			t := c.totals()
+			evs[0].Totals = &t
+		}
+		return append(out, evs...)
 	case "control_request":
 		if l.Request.Subtype != "can_use_tool" {
 			return nil
 		}
 		p := Permission{ID: l.RequestID, Tool: l.Request.ToolName,
 			Summary: summarize(l.Request.ToolName, l.Request.Input), Input: clip(string(l.Request.Input), maxInputBytes)}
+		if l.Request.ToolName == askTool {
+			p.Questions = parseQuestions(l.Request.Input)
+			p.Summary = ""
+		}
 		c.perms = append(c.perms, p)
 		c.permInput[l.RequestID] = append(json.RawMessage(nil), l.Request.Input...)
 		return []Event{{Type: EventPermission, Permission: &p}}
@@ -331,6 +388,9 @@ func (c *convo) assistant(raw json.RawMessage) []Event {
 	} else {
 		m = Message{ID: a.ID, Role: RoleAssistant, At: c.now()}
 	}
+	if n := a.Usage.Input + a.Usage.CacheRead + a.Usage.CacheCreate; n > 0 {
+		c.context = n // what this request carried: how full the conversation is
+	}
 	next := c.seen[a.ID]
 	for _, b := range a.Content {
 		var p Part
@@ -393,4 +453,38 @@ func toolIndex(m Message, toolID string) int {
 		}
 	}
 	return -1
+}
+
+// askTool is the tool Claude uses to put questions to the user.
+const askTool = "AskUserQuestion"
+
+func parseQuestions(input json.RawMessage) []Question {
+	var in struct {
+		Questions []struct {
+			Question    string `json:"question"`
+			Header      string `json:"header"`
+			MultiSelect bool   `json:"multiSelect"`
+			Options     []struct {
+				Label       string `json:"label"`
+				Description string `json:"description"`
+			} `json:"options"`
+		} `json:"questions"`
+	}
+	if json.Unmarshal(input, &in) != nil {
+		return nil
+	}
+	var out []Question
+	for _, q := range in.Questions {
+		if strings.TrimSpace(q.Question) == "" {
+			continue
+		}
+		item := Question{Question: q.Question, Header: q.Header, MultiSelect: q.MultiSelect}
+		for _, o := range q.Options {
+			if o.Label != "" {
+				item.Options = append(item.Options, Option{Label: o.Label, Description: o.Description})
+			}
+		}
+		out = append(out, item)
+	}
+	return out
 }

@@ -1086,7 +1086,7 @@ func seedHistory(sess store.Session, history string) {
 	}
 	defer f.Close()
 	if msgs := chat.FromClaudeTranscript(f); len(msgs) > 0 {
-		chat.SaveHistory(history, msgs, 0)
+		chat.SaveHistory(history, msgs, chat.Totals{})
 	}
 }
 

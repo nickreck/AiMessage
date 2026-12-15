@@ -3,6 +3,7 @@ package chat
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -204,6 +205,7 @@ func start(t *testing.T, argv []string, o Options) *Chat {
 }
 
 const echoAgent = `
+n=0
 while IFS= read -r line; do
   case "$line" in *'"type":"user"'*) ;; *) continue;; esac
   echo '{"type":"system","subtype":"status","status":"requesting"}'
@@ -211,7 +213,8 @@ while IFS= read -r line; do
   echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}'
   echo '{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"pong"}}}'
   echo '{"type":"stream_event","event":{"type":"message_stop"}}'
-  echo '{"type":"result","is_error":false,"total_cost_usd":0.25}'
+  n=$((n+1))
+  echo '{"type":"result","is_error":false,"total_cost_usd":'$(printf '%d.%02d' $((n/4)) $(((n%4)*25)))'}'
 done
 `
 
@@ -246,7 +249,7 @@ func TestSendRoundTripAndHistoryPersists(t *testing.T) {
 		t.Fatalf("%+v", s.Messages)
 	}
 	// a new conversation on the same history file starts with the old thread
-	waitFor(t, "history on disk", func() bool { m, _ := loadHistory(hist); return len(m) == 4 })
+	waitFor(t, "history on disk", func() bool { m, tot := loadHistory(hist); return len(m) == 4 && tot.CostUSD == 0.5 })
 	again := start(t, fakeAgent(t, echoAgent), Options{HistoryPath: hist})
 	if got := again.Snapshot(); len(got.Messages) != 4 || got.CostUSD != 0.5 {
 		t.Fatalf("%+v", got)
@@ -370,21 +373,31 @@ func TestSlowSubscriberIsDroppedNotBlocking(t *testing.T) {
 	ch := start(t, fakeAgent(t, echoAgent), Options{})
 	_, events, unsub := ch.Attach()
 	defer unsub()
-	for i := 0; i < 400; i++ { // never read: the buffer overflows
-		_ = ch.Send("x")
+	// more events than the subscriber's buffer holds, none of them read
+	burst := make([]Event, 600)
+	for i := range burst {
+		burst[i] = Event{Type: EventStatus, Status: StatusWorking}
 	}
-	waitFor(t, "subscriber dropped", func() bool {
-		for {
-			select {
-			case _, ok := <-events:
-				if !ok {
-					return true
-				}
-			default:
-				return false
-			}
-		}
-	})
+	done := make(chan struct{})
+	go func() {
+		ch.mu.Lock()
+		ch.publishLocked(burst)
+		ch.mu.Unlock()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(20 * time.Second):
+		t.Fatal("publishing blocked on a subscriber that does not read")
+	}
+	// it got what fit, then the stream ended, so it will reattach for a fresh snapshot
+	got := 0
+	for range events {
+		got++
+	}
+	if got == 0 || got >= len(burst) {
+		t.Errorf("a dropped subscriber keeps what fitted and no more: got %d of %d", got, len(burst))
+	}
 }
 
 func TestEventsAreNumberedAndTheSnapshotSaysWhereItIs(t *testing.T) {
@@ -426,3 +439,150 @@ func TestEventsAreNumberedAndTheSnapshotSaysWhereItIs(t *testing.T) {
 		t.Error("a second conversation must not share an epoch")
 	}
 }
+
+func TestAskUserQuestionBecomesQuestionsToAnswer(t *testing.T) {
+	c := newConvo()
+	evs := feed(c, `{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","requires_user_interaction":true,"input":{"questions":[`+
+		`{"question":"Which color?","header":"Color","multiSelect":false,"options":[{"label":"Red","description":"warm"},{"label":"Blue"}]},`+
+		`{"question":"Toppings?","header":"Top","multiSelect":true,"options":[{"label":"Cheese"},{"label":""},{"label":"Olives"}]},`+
+		`{"question":"  ","options":[{"label":"x"}]}]}}}`)
+	if len(evs) != 1 || evs[0].Type != EventPermission {
+		t.Fatalf("%+v", evs)
+	}
+	p := evs[0].Permission
+	if p.Tool != "AskUserQuestion" || len(p.Questions) != 2 {
+		t.Fatalf("%+v", p)
+	}
+	q := p.Questions[0]
+	if q.Question != "Which color?" || q.Header != "Color" || q.MultiSelect || len(q.Options) != 2 || q.Options[0].Description != "warm" {
+		t.Errorf("%+v", q)
+	}
+	if q2 := p.Questions[1]; !q2.MultiSelect || len(q2.Options) != 2 {
+		t.Errorf("empty option labels are dropped: %+v", q2)
+	}
+	// an ordinary tool request carries no questions
+	evs = feed(c, `{"type":"control_request","request_id":"p","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}`)
+	if len(evs[0].Permission.Questions) != 0 {
+		t.Errorf("%+v", evs[0].Permission)
+	}
+}
+
+func TestAnswerSendsTheAnswersBackInTheToolInput(t *testing.T) {
+	// The agent asks, and reports what it was given.
+	agent := fakeAgent(t, `
+read -r first
+echo '{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which color?","options":[{"label":"Red"},{"label":"Blue"}]},{"question":"Toppings?","multiSelect":true,"options":[{"label":"Cheese"},{"label":"Onion"}]}]}}}'
+read -r answer
+if [[ "$answer" == *'"behavior":"allow"'* && "$answer" == *'"Which color?":"Blue"'* && "$answer" == *'"Toppings?":"Cheese, Onion"'* && "$answer" == *'"questions":['* ]]; then
+  word=got-answers
+else
+  word="garbled:$answer"
+fi
+echo '{"type":"assistant","message":{"id":"m1","content":[{"type":"text","text":"'"$word"'"}]}}'
+echo '{"type":"result","is_error":false}'
+`)
+	ch := start(t, agent, Options{})
+	if err := ch.Send("ask me"); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "question", ch.Waiting)
+	if err := ch.Answer("nope", map[string]string{"a": "b"}); err == nil {
+		t.Error("an unknown request must fail")
+	}
+	if err := ch.Answer("q1", nil); err == nil {
+		t.Error("no answers must fail")
+	}
+	if err := ch.Answer("q1", map[string]string{"Which color?": "Blue"}); err == nil {
+		t.Error("every question needs an answer")
+	}
+	if !ch.Waiting() {
+		t.Fatal("a refused answer must leave the question open")
+	}
+	if err := ch.Answer("q1", map[string]string{"Which color?": "Blue", "Toppings?": "Cheese, Onion"}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "agent saw the answers", func() bool { return lastText(ch) == "got-answers" })
+	if ch.Waiting() {
+		t.Error("answered")
+	}
+}
+
+func TestAnswerRefusesAPlainToolRequest(t *testing.T) {
+	ch := start(t, fakeAgent(t, `
+read -r first
+echo '{"type":"control_request","request_id":"p1","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"ls"}}}'
+read -r never
+`), Options{})
+	_ = ch.Send("go")
+	waitFor(t, "permission", ch.Waiting)
+	if err := ch.Answer("p1", map[string]string{"x": "y"}); err == nil {
+		t.Error("a tool request is not a question")
+	}
+}
+
+func TestCostAndTokensAreRunningTotalsNotPerTurn(t *testing.T) {
+	c := newConvo()
+	init := `{"type":"system","subtype":"init","model":"claude-haiku-5-5","permissionMode":"default"}`
+	evs := feed(c, init)
+	if len(evs) != 1 || evs[0].Type != EventInfo || evs[0].Model != "claude-haiku-5-5" || evs[0].PermissionMode != "default" {
+		t.Fatalf("%+v", evs)
+	}
+	turn := func(cost string, in, out, read, create, window int) []Event {
+		return feed(c,
+			`{"type":"assistant","message":{"id":"m`+cost+`","usage":{"input_tokens":2,"cache_read_input_tokens":`+itoa(read)+`,"cache_creation_input_tokens":`+itoa(create)+`},"content":[{"type":"text","text":"x"}]}}`,
+			`{"type":"result","total_cost_usd":`+cost+`,"modelUsage":{"claude-haiku-5-5":{"inputTokens":`+itoa(in)+`,"outputTokens":`+itoa(out)+`,"cacheReadInputTokens":`+itoa(read)+`,"cacheCreationInputTokens":`+itoa(create)+`,"contextWindow":`+itoa(window)+`}}}`)
+	}
+	evs = turn("0.5", 4, 100, 1000, 200, 1000000)
+	st := evs[len(evs)-1]
+	if st.Type != EventStatus || st.Result.CostUSD != 0.5 || st.Totals == nil || st.Totals.CostUSD != 0.5 {
+		t.Fatalf("%+v %+v", st, st.Totals)
+	}
+	// the second turn reports 0.75 for the whole run: the turn cost 0.25, not 0.75
+	evs = turn("0.75", 6, 160, 2000, 300, 1000000)
+	st = evs[len(evs)-1]
+	if st.Result.CostUSD != 0.25 || st.Totals.CostUSD != 0.75 {
+		t.Fatalf("turn %v total %v", st.Result.CostUSD, st.Totals.CostUSD)
+	}
+	s := c.snapshot()
+	want := Usage{Input: 6, Output: 160, CacheRead: 2000, CacheCreate: 300}
+	if s.CostUSD != 0.75 || s.Usage != want || s.Usage.Total() != 2466 {
+		t.Errorf("%+v", s)
+	}
+	// the context is what the latest request carried, out of what the model can take
+	if s.Context != 2302 || s.ContextWindow != 1000000 || s.PermissionMode != "default" {
+		t.Errorf("context %d window %d mode %q", s.Context, s.ContextWindow, s.PermissionMode)
+	}
+	if st.Totals.Context != 2302 || st.Totals.ContextWindow != 1000000 || st.Totals.Usage != want {
+		t.Errorf("%+v", st.Totals)
+	}
+}
+
+func TestARestartedAgentAddsToWhatCameBefore(t *testing.T) {
+	c := newConvo()
+	c.load(nil, Totals{CostUSD: 1.0, Usage: Usage{Output: 500}, Context: 9000, ContextWindow: 200000})
+	if s := c.snapshot(); s.CostUSD != 1.0 || s.Usage.Output != 500 || s.Context != 9000 || s.ContextWindow != 200000 {
+		t.Fatalf("%+v", s)
+	}
+	// the new run starts its own totals from zero
+	feed(c, `{"type":"result","total_cost_usd":0.2,"modelUsage":{"m":{"outputTokens":40,"contextWindow":200000}}}`)
+	if s := c.snapshot(); s.CostUSD != 1.2 || s.Usage.Output != 540 {
+		t.Fatalf("%+v", s)
+	}
+}
+
+func TestOldHistoryFilesWithOnlyACostStillLoad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "chat.json")
+	if err := os.WriteFile(path, []byte(`{"messages":[{"id":"u","role":"user","parts":[{"type":"text","text":"hi"}],"at":"2026-12-15T10:00:00Z"}],"cost_usd":0.4}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	msgs, tot := loadHistory(path)
+	if len(msgs) != 1 || tot.CostUSD != 0.4 {
+		t.Fatalf("%+v %+v", msgs, tot)
+	}
+	SaveHistory(path, msgs, Totals{CostUSD: 0.9, Usage: Usage{Output: 7}, Context: 5, ContextWindow: 100})
+	if _, tot = loadHistory(path); tot.CostUSD != 0.9 || tot.Usage.Output != 7 || tot.Context != 5 || tot.ContextWindow != 100 {
+		t.Fatalf("%+v", tot)
+	}
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }

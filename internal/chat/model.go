@@ -69,12 +69,55 @@ type Message struct {
 	At        time.Time `json:"at"`
 }
 
-// Permission is a tool call waiting for the user to allow or deny it.
+// Permission is a tool call waiting for the user to allow or deny it. When the
+// agent is asking the user something (Claude's AskUserQuestion), Questions holds
+// what it asks and the reply is a set of answers instead of a yes or no.
 type Permission struct {
-	ID      string `json:"id"`
-	Tool    string `json:"tool"`
-	Summary string `json:"summary,omitempty"`
-	Input   string `json:"input,omitempty"`
+	ID        string     `json:"id"`
+	Tool      string     `json:"tool"`
+	Summary   string     `json:"summary,omitempty"`
+	Input     string     `json:"input,omitempty"`
+	Questions []Question `json:"questions,omitempty"`
+}
+
+// Question is one thing an agent asks the user, with options to pick from.
+type Question struct {
+	Question    string   `json:"question"`
+	Header      string   `json:"header,omitempty"`
+	Options     []Option `json:"options"`
+	MultiSelect bool     `json:"multi_select,omitempty"`
+}
+
+// Option is one choice of a Question.
+type Option struct {
+	Label       string `json:"label"`
+	Description string `json:"description,omitempty"`
+}
+
+// Usage counts tokens by kind.
+type Usage struct {
+	Input       int64 `json:"input,omitempty"`
+	Output      int64 `json:"output,omitempty"`
+	CacheRead   int64 `json:"cache_read,omitempty"`
+	CacheCreate int64 `json:"cache_create,omitempty"`
+}
+
+// Total is every token counted, whatever its kind.
+func (u Usage) Total() int64 { return u.Input + u.Output + u.CacheRead + u.CacheCreate }
+
+func (u Usage) plus(o Usage) Usage {
+	return Usage{u.Input + o.Input, u.Output + o.Output, u.CacheRead + o.CacheRead, u.CacheCreate + o.CacheCreate}
+}
+
+// Totals is what a conversation has used so far, all of it, including what an
+// earlier run of the agent used before a restart.
+type Totals struct {
+	CostUSD float64 `json:"cost_usd,omitempty"`
+	Usage   Usage   `json:"usage"`
+	// Context is how many tokens the latest request carried, and ContextWindow how many
+	// the model can take: how full the conversation is.
+	Context       int64 `json:"context,omitempty"`
+	ContextWindow int64 `json:"context_window,omitempty"`
 }
 
 // Result is what a finished turn cost.
@@ -91,6 +134,7 @@ const (
 	EventPermission = "permission" // a tool call needs an answer
 	EventResolved   = "resolved"   // that permission was answered or withdrawn
 	EventExit       = "exit"       // the agent process ended
+	EventInfo       = "info"       // the agent told us its model or permission mode
 )
 
 // Event is one change to a conversation.
@@ -98,12 +142,17 @@ type Event struct {
 	// Seq numbers events in order, so a client can tell it missed one.
 	Seq int `json:"seq"`
 	// Epoch names the conversation process these events belong to; a restarted agent has a new one.
-	Epoch      string      `json:"epoch"`
-	Type       string      `json:"type"`
-	Message    *Message    `json:"message,omitempty"`
-	Status     string      `json:"status,omitempty"`
-	Result     *Result     `json:"result,omitempty"`
-	Permission *Permission `json:"permission,omitempty"`
+	Epoch   string   `json:"epoch"`
+	Type    string   `json:"type"`
+	Message *Message `json:"message,omitempty"`
+	Status  string   `json:"status,omitempty"`
+	Result  *Result  `json:"result,omitempty"`
+	// Totals comes with the status change that ends a turn.
+	Totals *Totals `json:"totals,omitempty"`
+	// Model and PermissionMode come with an info event.
+	Model          string      `json:"model,omitempty"`
+	PermissionMode string      `json:"permission_mode,omitempty"`
+	Permission     *Permission `json:"permission,omitempty"`
 	// ID names the permission an EventResolved is about.
 	ID   string `json:"id,omitempty"`
 	Code int    `json:"code,omitempty"`
@@ -121,7 +170,12 @@ type Snapshot struct {
 	Exited      bool         `json:"exited"`
 	Code        int          `json:"code,omitempty"`
 	// CostUSD adds up every finished turn.
-	CostUSD float64 `json:"cost_usd,omitempty"`
+	CostUSD       float64 `json:"cost_usd,omitempty"`
+	Usage         Usage   `json:"usage"`
+	Context       int64   `json:"context,omitempty"`
+	ContextWindow int64   `json:"context_window,omitempty"`
+	// PermissionMode is how the agent decides whether to ask before a tool runs.
+	PermissionMode string `json:"permission_mode,omitempty"`
 }
 
 func (m Message) clone() Message {

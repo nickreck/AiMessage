@@ -51,6 +51,15 @@ final class ChatController: ObservableObject {
         }
     }
 
+    /// Replies to the questions an agent asked, keyed by each question's text.
+    func answer(_ p: ChatPermission, answers: [String: String]) {
+        Task {
+            do {
+                _ = try await client.post("/v1/sessions/\(sessionID)/chat/permission", ["id": p.id, "answers": answers])
+            } catch { AppModel.shared.showError(error) }
+        }
+    }
+
     func answer(_ p: ChatPermission, allow: Bool) {
         Task {
             do {
@@ -108,6 +117,8 @@ struct ChatScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            ChatStatusBar(state: state, session: model.session(sessionID))
+            Divider().opacity(0.4)
             thread
             Divider().opacity(0.4)
             footer
@@ -202,8 +213,14 @@ struct ChatScreen: View {
     private var footer: some View {
         VStack(spacing: 8) {
             ForEach(state.permissions) { p in
-                PermissionCard(permission: p, allow: { chat.answer(p, allow: true) }, deny: { chat.answer(p, allow: false) })
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                Group {
+                    if p.isQuestion {
+                        QuestionCard(permission: p, submit: { chat.answer(p, answers: $0) }, skip: { chat.answer(p, allow: false) })
+                    } else {
+                        PermissionCard(permission: p, allow: { chat.answer(p, allow: true) }, deny: { chat.answer(p, allow: false) })
+                    }
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if state.exited {
                 exitedBar.transition(.opacity)
@@ -499,5 +516,188 @@ private struct PermissionCard: View {
         }
         .padding(10)
         .background(theme.wait.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+// MARK: - Questions from the agent
+
+/// An agent asking the user something: each question with its options to pick from, and a field
+/// for an answer of one's own. Sending is possible once every question has an answer.
+private struct QuestionCard: View {
+    @Environment(\.appTheme) private var theme
+    let permission: ChatPermission
+    let submit: ([String: String]) -> Void
+    let skip: () -> Void
+    @State private var answers = ChatAnswers()
+    @State private var typed: [String: String] = [:]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                Image(systemName: "questionmark.bubble.fill").foregroundStyle(senderBlue)
+                Text(permission.questions.count > 1 ? "A few questions" : "A question").fontWeight(.semibold)
+                Spacer()
+                Button("Skip", action: skip).buttonStyle(.borderless).foregroundStyle(theme.muted)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    ForEach(permission.questions, id: \.question) { q in question(q) }
+                }
+            }
+            .frame(maxHeight: 340)
+            HStack {
+                Spacer()
+                Button("Send answers") { submit(answers.reply(for: permission.questions)) }
+                    .buttonStyle(.borderedProminent)
+                    .tint(senderBlue)
+                    .disabled(!answers.complete(for: permission.questions))
+            }
+        }
+        .padding(12)
+        .background(senderBlue.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .animation(.easeOut(duration: 0.15), value: answers)
+    }
+
+    private func question(_ q: ChatQuestion) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                if !q.header.isEmpty {
+                    Text(q.header).font(.caption2.weight(.semibold)).foregroundStyle(senderBlue)
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(senderBlue.opacity(0.15), in: Capsule())
+                }
+                Text(q.question).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
+            }
+            if q.multiSelect { Text("Pick any that apply").font(.caption).foregroundStyle(theme.muted) }
+            VStack(alignment: .leading, spacing: 5) {
+                ForEach(q.options, id: \.label) { o in option(q, o) }
+            }
+            TextField(q.options.isEmpty ? "Your answer" : "Something else", text: Binding(
+                get: { typed[q.question] ?? "" },
+                set: { typed[q.question] = $0; answers.write(q, $0) }))
+                .textFieldStyle(.plain)
+                .padding(.horizontal, 10).padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(theme.text.opacity(0.2), lineWidth: 1))
+        }
+    }
+
+    private func option(_ q: ChatQuestion, _ o: ChatOption) -> some View {
+        let on = answers.isPicked(q, o.label)
+        return Button {
+            answers.pick(q, o.label)
+            if !q.multiSelect { typed[q.question] = "" }
+        } label: {
+            HStack(alignment: .top, spacing: 8) {
+                Image(systemName: on ? (q.multiSelect ? "checkmark.square.fill" : "largecircle.fill.circle") : (q.multiSelect ? "square" : "circle"))
+                    .foregroundStyle(on ? senderBlue : theme.muted)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(o.label)
+                    if !o.detail.isEmpty && o.detail != o.label {
+                        Text(o.detail).font(.caption).foregroundStyle(theme.muted).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(on ? senderBlue.opacity(0.18) : theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - Status strip
+
+/// What is worth knowing about the conversation at a glance: the agent's model and permission
+/// mode, what it has cost and used, how full its context is, and where the work stands in git.
+/// The plan's 5 hour and weekly limits stay in the window's title area.
+private struct ChatStatusBar: View {
+    @Environment(\.appTheme) private var theme
+    let state: ChatState
+    let session: Session?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 8) {
+                modelChip
+                if !state.permissionMode.isEmpty { chip("hand.raised", ChatFormat.mode(state.permissionMode), help: "Permission mode: \(state.permissionMode)") }
+                Spacer(minLength: 8)
+                numbers
+            }
+            if let s = session, hasGit(s) { gitRow(s) }
+        }
+        .font(.caption)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.text.opacity(0.04))
+    }
+
+    private var modelName: String { state.model.isEmpty ? (session?.model ?? "") : state.model }
+
+    @ViewBuilder
+    private var modelChip: some View {
+        if !modelName.isEmpty {
+            HStack(spacing: 5) {
+                if let s = session { StatusDot(status: s.status) }
+                Text(modelName).fontWeight(.medium).lineLimit(1)
+            }
+            .help("Model: \(modelName)")
+        }
+    }
+
+    private var numbers: some View {
+        HStack(spacing: 12) {
+            Text(ChatFormat.cost(state.costUSD)).help("Cost of this conversation at list prices")
+            if state.usage.total > 0 {
+                Text("\(ChatFormat.tokens(state.usage.total)) tokens").help(usageHelp)
+            }
+            if let f = ChatFormat.contextFraction(used: state.context, window: state.contextWindow), state.context > 0 {
+                HStack(spacing: 5) {
+                    Capsule().fill(theme.text.opacity(0.12)).frame(width: 46, height: 5)
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(f > 0.85 ? theme.bad : (f > 0.6 ? theme.wait : theme.accent))
+                                .frame(width: max(3, 46 * f), height: 5)
+                        }
+                    Text("\(Int(((1 - f) * 100).rounded()))% context left")
+                }
+                .help("\(ChatFormat.tokens(state.context)) of \(ChatFormat.tokens(state.contextWindow)) tokens in the context window")
+            }
+        }
+        .foregroundStyle(theme.muted)
+        .monospacedDigit()
+    }
+
+    private var usageHelp: String {
+        let u = state.usage
+        return "Input \(ChatFormat.tokens(u.input)) · output \(ChatFormat.tokens(u.output)) · cache read \(ChatFormat.tokens(u.cacheRead)) · cache write \(ChatFormat.tokens(u.cacheCreate))"
+    }
+
+    private func hasGit(_ s: Session) -> Bool { !s.branch.isEmpty || !s.gitSummary.isEmpty || s.prNumber > 0 }
+
+    private func gitRow(_ s: Session) -> some View {
+        HStack(spacing: 10) {
+            if !s.branch.isEmpty {
+                Label(s.branch + (s.baseBranch.isEmpty ? "" : " ← " + s.baseBranch), systemImage: "arrow.triangle.branch").lineLimit(1)
+            }
+            if !s.gitSummary.isEmpty {
+                Text(s.gitSummary).foregroundStyle(StatusStyle.tone(s.gitTone)).lineLimit(1)
+            }
+            if s.prNumber > 0, let url = URL(string: s.prURL) {
+                Link(destination: url) {
+                    Label("#\(s.prNumber)\(s.prState.isEmpty ? "" : " " + s.prState.lowercased())", systemImage: "arrow.triangle.pull")
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(theme.muted)
+    }
+
+    private func chip(_ symbol: String, _ text: String, help: String) -> some View {
+        Label(text, systemImage: symbol)
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .background(theme.text.opacity(0.08), in: Capsule())
+            .help(help)
     }
 }

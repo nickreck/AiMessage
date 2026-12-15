@@ -32,6 +32,11 @@ while IFS= read -r line; do
     read -r answer
     case "$answer" in *'"behavior":"allow"'*) text="$text allowed";; *) text="$text denied";; esac;;
   esac
+  case "$text" in *QUIZ*)
+    echo '{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which color?","header":"Color","options":[{"label":"Red"},{"label":"Blue"}]}]}}}'
+    read -r answer
+    case "$answer" in *'"Which color?":"Blue"'*) text="$text blue";; *) text="$text nope";; esac;;
+  esac
   echo '{"type":"assistant","message":{"id":"msg_'$RANDOM$RANDOM'","content":[{"type":"text","text":"pong: '"$text"'"}]}}'
   echo '{"type":"result","is_error":false,"total_cost_usd":0.01}'
 done
@@ -304,4 +309,26 @@ func TestSwitchingViewKeepsTheConversation(t *testing.T) {
 	h.want(400, "POST", "/v1/sessions/missing/mode", ModeRequest{Mode: "chat"}, nil)
 	grok := h.create(sessions.CreateRequest{NoRepo: true, Tool: "grok", Model: "grok-4", Name: "g"})
 	h.want(400, "POST", "/v1/sessions/"+grok.ID+"/mode", ModeRequest{Mode: "chat"}, nil)
+}
+
+func TestAgentQuestionsCanBeAnsweredThroughTheAPI(t *testing.T) {
+	h := newHarness(t)
+	useChatAgent(t, h)
+	row := h.newChat("hello")
+	waitFor(t, "first answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: hello" })
+
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/chat/send", ChatSendRequest{Text: "QUIZ"}, nil)
+	waitFor(t, "question", func() bool { return len(h.chatSnapshot(row.ID).Permissions) == 1 })
+	p := h.chatSnapshot(row.ID).Permissions[0]
+	if p.Tool != "AskUserQuestion" || len(p.Questions) != 1 || p.Questions[0].Question != "Which color?" ||
+		p.Questions[0].Header != "Color" || len(p.Questions[0].Options) != 2 || p.Questions[0].Options[1].Label != "Blue" {
+		t.Fatalf("%+v", p)
+	}
+	h.want(409, "POST", "/v1/sessions/"+row.ID+"/chat/permission", ChatPermissionRequest{ID: "q1", Answers: map[string]string{"something else": "x"}}, nil)
+	h.want(409, "POST", "/v1/sessions/"+row.ID+"/chat/permission", ChatPermissionRequest{ID: "nope", Answers: map[string]string{"Which color?": "Blue"}}, nil)
+	if len(h.chatSnapshot(row.ID).Permissions) != 1 {
+		t.Fatal("a refused answer must leave the question open")
+	}
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/chat/permission", ChatPermissionRequest{ID: "q1", Answers: map[string]string{"Which color?": "Blue"}}, nil)
+	waitFor(t, "the agent used the answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: QUIZ blue" })
 }

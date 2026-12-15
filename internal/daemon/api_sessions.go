@@ -757,7 +757,12 @@ func (s *Server) chatPermission(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
-	if err := ch.Respond(body.ID, body.Allow, body.Reason); err != nil {
+	if len(body.Answers) > 0 {
+		err = ch.Answer(body.ID, body.Answers)
+	} else {
+		err = ch.Respond(body.ID, body.Allow, body.Reason)
+	}
+	if err != nil {
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}

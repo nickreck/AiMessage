@@ -77,8 +77,8 @@ func Start(argv []string, dir string, env []string, opts Options) (*Chat, error)
 		lastData: time.Now(), epoch: strconv.FormatInt(time.Now().UnixNano(), 36), done: make(chan struct{}), drained: make(chan struct{})}
 	cmd.Stderr = &lockedWriter{ch: ch}
 	if opts.HistoryPath != "" {
-		if msgs, cost := loadHistory(opts.HistoryPath); len(msgs) > 0 {
-			ch.c.load(msgs, cost)
+		if msgs, totals := loadHistory(opts.HistoryPath); len(msgs) > 0 {
+			ch.c.load(msgs, totals)
 		}
 	}
 	if err := cmd.Start(); err != nil {
@@ -119,13 +119,13 @@ func (ch *Chat) readLoop(r io.Reader) {
 		}
 		ch.publishLocked(evs)
 		var save []Message
-		var cost float64
+		var totals Totals
 		if turnOver && ch.opts.HistoryPath != "" {
-			save, cost = ch.c.snapshot().Messages, ch.c.cost
+			save, totals = ch.c.snapshot().Messages, ch.c.totals()
 		}
 		ch.mu.Unlock()
 		if save != nil {
-			SaveHistory(ch.opts.HistoryPath, save, cost)
+			SaveHistory(ch.opts.HistoryPath, save, totals)
 		}
 	}
 }
@@ -180,13 +180,13 @@ func (ch *Chat) wait() {
 	}
 	ch.subs = map[chan Event]struct{}{}
 	var save []Message
-	var cost float64
+	var totals Totals
 	if ch.opts.HistoryPath != "" {
-		save, cost = ch.c.snapshot().Messages, ch.c.cost
+		save, totals = ch.c.snapshot().Messages, ch.c.totals()
 	}
 	ch.mu.Unlock()
 	if save != nil {
-		SaveHistory(ch.opts.HistoryPath, save, cost)
+		SaveHistory(ch.opts.HistoryPath, save, totals)
 	}
 	close(ch.done)
 }
@@ -255,6 +255,56 @@ func (ch *Chat) Respond(id string, allow bool, reason string) error {
 	}
 	err := ch.write(map[string]any{"type": "control_response", "response": map[string]any{
 		"subtype": "success", "request_id": id, "response": reply}})
+	ch.mu.Lock()
+	ch.publishLocked(ch.c.resolve(id))
+	ch.mu.Unlock()
+	return err
+}
+
+// Answer replies to a question the agent asked (see Permission.Questions) with
+// the user's answers, keyed by the question's text. A question with several
+// choices takes them joined with a comma, as Claude expects.
+func (ch *Chat) Answer(id string, answers map[string]string) error {
+	if len(answers) == 0 {
+		return errors.New("no answers")
+	}
+	ch.mu.Lock()
+	var pending *Permission
+	for i := range ch.c.perms {
+		if ch.c.perms[i].ID == id {
+			p := ch.c.perms[i]
+			pending = &p
+		}
+	}
+	input := ch.c.permInput[id]
+	ch.mu.Unlock()
+	if pending == nil {
+		return fmt.Errorf("no pending request %q", id)
+	}
+	if len(pending.Questions) == 0 {
+		return fmt.Errorf("request %q is not a question", id)
+	}
+	for _, q := range pending.Questions {
+		if strings.TrimSpace(answers[q.Question]) == "" {
+			return fmt.Errorf("no answer to %q", q.Question)
+		}
+	}
+	fields := map[string]json.RawMessage{}
+	if json.Unmarshal(input, &fields) != nil {
+		fields = map[string]json.RawMessage{}
+	}
+	raw, err := json.Marshal(answers)
+	if err != nil {
+		return err
+	}
+	fields["answers"] = raw
+	updated, err := json.Marshal(fields)
+	if err != nil {
+		return err
+	}
+	err = ch.write(map[string]any{"type": "control_response", "response": map[string]any{
+		"subtype": "success", "request_id": id, "response": map[string]any{
+			"behavior": "allow", "updatedInput": json.RawMessage(updated)}}})
 	ch.mu.Lock()
 	ch.publishLocked(ch.c.resolve(id))
 	ch.mu.Unlock()
@@ -371,24 +421,25 @@ func (ch *Chat) Kill() error {
 
 type history struct {
 	Messages []Message `json:"messages"`
-	CostUSD  float64   `json:"cost_usd"`
+	// Totals is flattened into the file so older files, which only had cost_usd, still load.
+	Totals
 }
 
-func loadHistory(path string) ([]Message, float64) {
+func loadHistory(path string) ([]Message, Totals) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
-		return nil, 0
+		return nil, Totals{}
 	}
 	var h history
 	if json.Unmarshal(raw, &h) != nil {
-		return nil, 0
+		return nil, Totals{}
 	}
-	return h.Messages, h.CostUSD
+	return h.Messages, h.Totals
 }
 
 // SaveHistory writes a thread to path through a temporary file so a crash never leaves half a conversation.
-func SaveHistory(path string, msgs []Message, cost float64) {
-	raw, err := json.Marshal(history{Messages: msgs, CostUSD: cost})
+func SaveHistory(path string, msgs []Message, totals Totals) {
+	raw, err := json.Marshal(history{Messages: msgs, Totals: totals})
 	if err != nil {
 		return
 	}

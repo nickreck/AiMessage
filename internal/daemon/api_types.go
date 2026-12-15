@@ -163,9 +163,13 @@ type ChatSendRequest struct {
 }
 
 // ChatPermissionRequest is POST /v1/sessions/{id}/chat/permission: allow or deny
-// the tool call a permission request in the conversation is asking about.
+// the tool call a permission request in the conversation is asking about, or
+// answer the questions an agent put to the user.
 type ChatPermissionRequest struct {
 	ID     string `json:"id"`
 	Allow  bool   `json:"allow"`
 	Reason string `json:"reason,omitempty"`
+	// Answers replies to a question the agent asked (the request's questions), keyed by the
+	// question's text; allow is ignored when it is set.
+	Answers map[string]string `json:"answers,omitempty"`
 }

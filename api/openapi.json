@@ -316,6 +316,12 @@
           "allow": {
             "type": "boolean"
           },
+          "answers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
           "id": {
             "type": "string"
           },
@@ -1270,6 +1276,20 @@
         ],
         "type": "object"
       },
+      "Option": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "type": "object"
+      },
       "Overview": {
         "properties": {
           "agent_sec": {
@@ -1458,6 +1478,12 @@
           "input": {
             "type": "string"
           },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/Question"
+            },
+            "type": "array"
+          },
           "summary": {
             "type": "string"
           },
@@ -1524,6 +1550,30 @@
           "ok",
           "tool",
           "worktree"
+        ],
+        "type": "object"
+      },
+      "Question": {
+        "properties": {
+          "header": {
+            "type": "string"
+          },
+          "multi_select": {
+            "type": "boolean"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/Option"
+            },
+            "type": "array"
+          },
+          "question": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "options",
+          "question"
         ],
         "type": "object"
       },
@@ -2293,6 +2343,12 @@
           "code": {
             "type": "integer"
           },
+          "context": {
+            "type": "integer"
+          },
+          "context_window": {
+            "type": "integer"
+          },
           "cost_usd": {
             "type": "number"
           },
@@ -2311,6 +2367,9 @@
           "model": {
             "type": "string"
           },
+          "permission_mode": {
+            "type": "string"
+          },
           "permissions": {
             "items": {
               "$ref": "#/components/schemas/Permission"
@@ -2322,6 +2381,9 @@
           },
           "status": {
             "type": "string"
+          },
+          "usage": {
+            "$ref": "#/components/schemas/Usage"
           }
         },
         "required": [
@@ -2330,7 +2392,8 @@
           "messages",
           "permissions",
           "seq",
-          "status"
+          "status",
+          "usage"
         ],
         "type": "object"
       },
@@ -2582,6 +2645,23 @@
           "field",
           "value"
         ],
+        "type": "object"
+      },
+      "Usage": {
+        "properties": {
+          "cache_create": {
+            "type": "integer"
+          },
+          "cache_read": {
+            "type": "integer"
+          },
+          "input": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "integer"
+          }
+        },
         "type": "object"
       },
       "UsageIngestReply": {
