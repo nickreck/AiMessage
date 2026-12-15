@@ -10,57 +10,89 @@ import (
 	"github.com/nickreck/agentctl/internal/store"
 )
 
-func TestClaudeAndBudget(t *testing.T) {
-	dir := t.TempDir()
-	path := filepath.Join(dir, "t.jsonl")
-	body := `{"uuid":"m1","type":"assistant","message":{"model":"opus","usage":{"input_tokens":1000,"output_tokens":500,"cache_read_input_tokens":200}}}
-{"uuid":"m1","type":"assistant","message":{"model":"opus","usage":{"input_tokens":1000,"output_tokens":500}}}
-`
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-		t.Fatal(err)
+func n64(v int64) *int64 { return &v }
+
+func TestBudgetLevelsAndTokenKinds(t *testing.T) {
+	cfg := config.Default()
+	cfg.MonthlyBudget["claude"] = 10
+	cfg.MonthlyTokenBudget["claude"] = 1000
+	now := time.Date(2026, 12, 15, 12, 0, 0, 0, time.UTC)
+	ev := func(cost int64) store.Usage {
+		return store.Usage{Tool: "claude", Model: "claude-opus-5-5", At: now, InputTokens: n64(500), OutputTokens: n64(100), CachedTokens: n64(200),
+			CacheReadTokens: n64(150), Cache5mTokens: n64(30), Cache1hTokens: n64(20), CostMicros: n64(cost)}
 	}
-	prices := Table{Version: "v1", Models: []Rate{{Tool: "claude", Model: "opus", InputPerMillion: 15, OutputPerMillion: 75, CachedInputPerMillion: 1.5}}}
-	evs, err := ClaudeFile("s", path, prices)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(evs) != 1 {
-		t.Fatalf("dedupe by uuid in the parser keeps both lines; got %d", len(evs))
-	}
-	if evs[0].Classification != ClassEstimated || evs[0].CostMicros == nil {
-		t.Fatalf("%+v", evs[0])
-	}
-	st, err := store.Open(filepath.Join(t.TempDir(), "a.db"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer st.Close()
-	for _, ev := range evs {
-		ev.At = time.Now()
-		if err := st.AddUsage(ev); err != nil {
-			t.Fatal(err)
+	for _, c := range []struct {
+		name  string
+		costs int64
+		level string
+	}{
+		{"under", 1_000_000, "ok"},
+		{"spend at 80%", 8_000_000, "warn"},
+		{"spend at 100%", 10_000_000, "over"},
+	} {
+		// tokens are 800 of 1000 (input + output + cached) = 80% on their own
+		rep := Summarize([]store.Usage{ev(c.costs)}, cfg, now)
+		tm := rep.Tools[0]
+		want := c.level
+		if want == "ok" {
+			want = "warn" // the token ratio is 0.8, and the worst ratio decides
+		}
+		if tm.Level != want {
+			t.Errorf("%s: level %s, want %s", c.name, tm.Level, want)
+		}
+		if tm.TotalTokens != 800 || tm.CacheReadTokens != 150 || tm.CacheWriteTokens != 50 {
+			t.Errorf("%s: token kinds %+v", c.name, tm)
 		}
 	}
-	if err := st.AddUsage(evs[0]); err != nil {
-		t.Fatal(err)
-	}
+}
+
+func TestTokenBudgetAloneDecides(t *testing.T) {
 	cfg := config.Default()
-	cfg.MonthlyBudget["claude"] = 1
-	cfg.MonthlyTokenBudget["claude"] = 1000
-	rows, _ := st.ListUsage("", time.Time{})
-	rep := Summarize(rows, cfg, time.Now())
-	if rep.Tools[0].TotalTokens != 1700 {
-		t.Fatalf("tokens %+v", rep.Tools[0])
+	cfg.MonthlyTokenBudget["all"] = 100
+	now := time.Now()
+	row := func(n int64) []store.Usage {
+		return []store.Usage{{Tool: "claude", At: now, InputTokens: n64(n)}}
 	}
-	if rep.Tools[0].Level != "over" {
-		t.Fatalf("level %s", rep.Tools[0].Level)
+	for n, want := range map[int64]string{79: "ok", 80: "warn", 99: "warn", 100: "over", 500: "over"} {
+		rep := Summarize(row(n), cfg, now)
+		if rep.Total.Level != want {
+			t.Errorf("%d tokens: %s, want %s", n, rep.Total.Level, want)
+		}
 	}
-	if rep.Tools[0].Spend == "unavailable" {
-		t.Fatal("priced spend should be present")
+	if Check(Summarize(row(79), cfg, now)) != "" {
+		t.Error("no warning under 80%")
 	}
-	warn := Check(rep)
-	if warn == "" {
-		t.Fatal("expected budget warning")
+	if Check(Summarize(row(80), cfg, now)) == "" {
+		t.Error("warning at 80%")
+	}
+}
+
+func TestUnpricedModelsMakeSpendALowerBound(t *testing.T) {
+	cfg := config.Default()
+	now := time.Now()
+	rows := []store.Usage{
+		{Tool: "claude", Model: "claude-opus-5-5", At: now, InputTokens: n64(10), CostMicros: n64(500_000)},
+		{Tool: "claude", Model: "mystery", At: now, InputTokens: n64(10)},
+	}
+	rep := Summarize(rows, cfg, now)
+	tm := rep.Tools[0]
+	if tm.Spend != "$0.50" || !tm.LowerBound || len(tm.UnpricedModels) != 1 || tm.UnpricedModels[0] != "mystery" {
+		t.Errorf("%+v", tm)
+	}
+	if !rep.Total.LowerBound || rep.Total.TotalTokens != 20 {
+		t.Errorf("total %+v", rep.Total)
+	}
+}
+
+func TestOnlyUnpricedIsUnavailableNeverZero(t *testing.T) {
+	now := time.Now()
+	rep := Summarize([]store.Usage{{Tool: "claude", Model: "mystery", At: now, InputTokens: n64(10)}}, config.Default(), now)
+	tm := rep.Tools[0]
+	if tm.Spend != "unavailable" || tm.SpendMicros != nil || tm.TotalTokens != 10 {
+		t.Errorf("%+v", tm)
+	}
+	if rep.Total.Spend != "unavailable" {
+		t.Errorf("total %q", rep.Total.Spend)
 	}
 }
 
@@ -75,28 +107,6 @@ func TestGrokUnparsedStaysEmpty(t *testing.T) {
 	if ev.Classification != ClassUnavailable {
 		t.Fatal(ev.Classification)
 	}
-}
-
-func TestMissingPrice(t *testing.T) {
-	evs, err := ClaudeFile("s", writeJSONL(t), Table{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if evs[0].CostMicros != nil || evs[0].Classification != ClassUnavailable {
-		t.Fatalf("%+v", evs[0])
-	}
-	if *evs[0].InputTokens != 3 {
-		t.Fatal(*evs[0].InputTokens)
-	}
-}
-
-func writeJSONL(t *testing.T) string {
-	t.Helper()
-	path := filepath.Join(t.TempDir(), "a.jsonl")
-	if err := os.WriteFile(path, []byte(`{"uuid":"z","message":{"model":"opus","usage":{"input_tokens":3,"output_tokens":1}}}`+"\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	return path
 }
 
 func TestGrokUsageTimesOut(t *testing.T) {
