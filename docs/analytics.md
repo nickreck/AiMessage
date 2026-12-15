@@ -157,4 +157,4 @@ A repo with no entry is its own category. A meeting uses its own `category`, els
 
 ## Known gaps
 
-Cursor and memory history are not imported. See [Parity](parity.md).
+Cursor and memory history are not imported: AiMessage runs only Claude Code and Grok, so history comes from Claude Code transcripts, Grok prompt logs and git, and only for repos you added with `repo add` or `repo clone`.

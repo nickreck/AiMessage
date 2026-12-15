@@ -193,3 +193,26 @@ func TestPutUsageReplacesAndKeepsCacheKinds(t *testing.T) {
 		t.Errorf("not deleted: %v", got)
 	}
 }
+
+func TestDeleteUsageSourceSince(t *testing.T) {
+	st := openTest(t)
+	now := time.Now()
+	one := int64(1)
+	put := func(key, source string, at time.Time) {
+		t.Helper()
+		if err := st.PutUsage(Usage{SessionID: "s", Tool: "claude", InputTokens: &one, Classification: "estimated", Source: source, DedupeKey: key, At: at}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("old-new", "claude-jsonl", now)
+	put("old-old", "claude-jsonl", now.Add(-72*time.Hour))
+	put("cap-new", "capture", now)
+	n, err := st.DeleteUsageSourceSince("claude-jsonl", now.Add(-time.Hour))
+	if err != nil || n != 1 {
+		t.Fatalf("deleted %d, err %v; want 1", n, err)
+	}
+	rows, _ := st.ListUsage("", now.Add(-96*time.Hour))
+	if len(rows) != 2 {
+		t.Fatalf("want the older legacy row and the capture row kept, got %d", len(rows))
+	}
+}

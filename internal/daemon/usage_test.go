@@ -4,7 +4,20 @@ import (
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/nickreck/aimessage/internal/store"
 )
+
+func TestGrewSince(t *testing.T) {
+	n := func(v int64) *int64 { return &v }
+	old := store.Usage{OutputTokens: n(5), CostMicros: n(100)}
+	if grewSince(old, store.Usage{OutputTokens: n(5), CostMicros: n(100)}) {
+		t.Fatal("an identical row is not newer")
+	}
+	if !grewSince(old, store.Usage{OutputTokens: n(900), CostMicros: n(4000)}) {
+		t.Fatal("a message that finished streaming after the first read must update")
+	}
+}
 
 func TestUsageAcquire(t *testing.T) {
 	var p usagePoller

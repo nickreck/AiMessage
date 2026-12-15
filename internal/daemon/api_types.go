@@ -165,6 +165,22 @@ type ModeRequest struct {
 // ChatSendRequest is POST /v1/sessions/{id}/chat/send.
 type ChatSendRequest struct {
 	Text string `json:"text"`
+	// Attachments are images and files that go with the message.
+	Attachments []ChatAttachment `json:"attachments,omitempty"`
+}
+
+// ChatAttachment is one file on a message: its name, its type and its bytes, base64 encoded.
+type ChatAttachment struct {
+	Name string `json:"name"`
+	// MediaType is the MIME type, such as image/png.
+	MediaType string `json:"media_type,omitempty"`
+	Data      string `json:"data"`
+}
+
+// ChatPermissionModeRequest is POST /v1/sessions/{id}/chat/permission-mode: how Claude decides
+// whether to ask before a tool runs (default, acceptEdits, plan or auto).
+type ChatPermissionModeRequest struct {
+	Mode string `json:"mode"`
 }
 
 // ChatPermissionRequest is POST /v1/sessions/{id}/chat/permission: allow or deny

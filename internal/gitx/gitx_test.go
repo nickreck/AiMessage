@@ -74,3 +74,10 @@ func run(t *testing.T, dir, name string, args ...string) {
 		t.Fatalf("%s %v: %s", name, args, out)
 	}
 }
+
+func TestShortIDIsShortHexAndVaries(t *testing.T) {
+	a, b := ShortID(), ShortID()
+	if len(a) != 6 || a == b {
+		t.Fatalf("ShortID gave %q and %q, want two different 6-character values", a, b)
+	}
+}

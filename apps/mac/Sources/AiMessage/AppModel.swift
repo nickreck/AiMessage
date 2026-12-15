@@ -686,6 +686,41 @@ final class AppModel: ObservableObject {
 
     func dismissUpdateBanner() { update = nil }
 
+    /// Upgrades the cask in the daemon's background, then polls until it is ready to load or has failed.
+    func installUpdate() {
+        guard update?.str("state") != "installing" else { return }
+        Task {
+            guard let info = try? await client.json("POST", "/v1/update/install", [:]) as? JSON else {
+                toast = "Could not start the update"
+                return
+            }
+            update = info
+            sheet = nil
+            var state = info.str("state")
+            while state == "installing" {
+                try? await Task.sleep(for: .seconds(2))
+                guard let next = try? await client.json("GET", "/v1/update") as? JSON else { continue }
+                update = next
+                state = next.str("state")
+            }
+        }
+    }
+
+    /// Quits (asking first if sessions are busy) and opens the freshly installed build from the same path.
+    func restartForUpdate() {
+        let pid = ProcessInfo.processInfo.processIdentifier
+        let path = Bundle.main.bundlePath
+        let script = "while kill -0 \(pid) 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$1\""
+        let relauncher = Process()
+        relauncher.executableURL = URL(fileURLWithPath: "/bin/sh")
+        relauncher.arguments = ["-c", script, "sh", path]
+        relauncher.standardInput = FileHandle.nullDevice
+        relauncher.standardOutput = FileHandle.nullDevice
+        relauncher.standardError = FileHandle.nullDevice
+        do { try relauncher.run() } catch { showError(error); return }
+        NSApp.terminate(nil)
+    }
+
     private func checkOnboarding() async {
         guard let obj = try? await client.json("GET", "/v1/tools") as? JSON else { return }
         let ready = obj.list("tools").contains { !$0.str("path").isEmpty && $0.bool("authenticated") }

@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,7 +20,7 @@ func feed(c *convo, lines ...string) []Event {
 
 func TestStreamedTextBuildsOneAssistantMessage(t *testing.T) {
 	c := newConvo()
-	c.userSent("hi")
+	c.userSent("hi", nil)
 	feed(c,
 		`{"type":"system","subtype":"init","model":"claude-haiku-5-5"}`,
 		`{"type":"system","subtype":"status","status":"requesting"}`,
@@ -586,3 +587,24 @@ func TestOldHistoryFilesWithOnlyACostStillLoad(t *testing.T) {
 }
 
 func itoa(n int) string { return strconv.Itoa(n) }
+
+func TestAttachmentsAndBackgroundFinish(t *testing.T) {
+	c := newConvo()
+	ev := c.userSent("look", []Attachment{{Name: "a.png", Mime: "image/png", Path: "/tmp/a.png"}, {Name: "b.txt", Mime: "text/plain", Path: "/tmp/b.txt"}})
+	parts := ev.Message.Parts
+	if len(parts) != 3 || parts[0].Type != PartImage || parts[1].Type != PartFile || parts[2].Text != "look" {
+		t.Fatalf("parts = %+v", parts)
+	}
+	_, lines := claudeWire{}.promptAttached(c, "look", []Attachment{{Name: "a.png", Mime: "image/png", Path: "/tmp/a.png", Data: []byte("x")}})
+	raw, _ := json.Marshal(lines[0])
+	if !strings.Contains(string(raw), `"type":"image"`) || !strings.Contains(string(raw), "/tmp/a.png") {
+		t.Fatalf("line = %s", raw)
+	}
+
+	c.put(Message{ID: "m", Role: RoleAssistant, Parts: []Part{{Type: PartTool, ToolID: "t", Tool: "Bash", Done: true,
+		Result: "Command running in background with ID: bx1. Output is being written"}}})
+	c.apply([]byte(`{"type":"user","message":{"role":"user","content":"<task-notification><task-id>bx1</task-id><status>completed</status></task-notification>"}}`))
+	if !c.messages[c.byID["m"]].Parts[0].Finished {
+		t.Fatal("background command not marked finished")
+	}
+}

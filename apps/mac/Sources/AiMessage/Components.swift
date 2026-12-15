@@ -15,12 +15,46 @@ struct SheetHeader: View {
                 if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
             }
             Spacer()
-            Button { dismiss() } label: { Image(systemName: "xmark.circle.fill") }
-                .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+            Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").imageScale(.large) }
+                .buttonStyle(IconButtonStyle())
                 .help("Close")
                 .keyboardShortcut(.cancelAction)
         }
+    }
+}
+
+/// Wizard progress: a capsule per step (filled up to the current one), then "Step 2 of 5 · Model"
+/// with what was chosen so far underneath.
+struct StepProgress: View {
+    let names: [String]
+    let index: Int
+    /// What was chosen at each earlier step, shown small under the capsules; empty entries are left out.
+    var chosen: [String] = []
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 4) {
+                ForEach(names.indices, id: \.self) { i in
+                    Capsule()
+                        .fill(i <= index ? theme.accent : Color.primary.opacity(0.12))
+                        .frame(height: 4)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: index)
+            HStack(spacing: 6) {
+                Text("Step \(index + 1) of \(names.count)").foregroundStyle(.secondary)
+                if index < names.count { Text("·").foregroundStyle(.tertiary); Text(names[index]).fontWeight(.semibold) }
+                Spacer()
+            }
+            .font(.caption)
+            let done = chosen.filter { !$0.isEmpty }
+            if !done.isEmpty {
+                Text(done.joined(separator: "  ·  ")).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Step \(index + 1) of \(names.count): \(index < names.count ? names[index] : "")")
     }
 }
 
@@ -121,19 +155,25 @@ struct KeyButtonStyle: ButtonStyle {
                 }
             }
             .foregroundStyle(prominent ? theme.onAccent : Color.primary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(fill, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).stroke(prominent ? Color.clear : Color(nsColor: .separatorColor)))
-            .opacity(enabled ? (configuration.isPressed ? 0.8 : 1) : 0.5)
+            .font(.body.weight(prominent ? .medium : .regular))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 5)
+            .background(fill, in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(prominent ? Color.clear : Color(nsColor: .separatorColor)))
+            .shadow(color: .black.opacity(prominent || !enabled ? 0 : 0.06), radius: 0.5, y: 0.5)
+            .opacity(enabled ? 1 : 0.45)
             .onHover { hover = $0 }
-            .animation(.easeOut(duration: 0.12), value: hover)
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .animation(.easeOut(duration: 0.1), value: hover)
+            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+            .contentShape(RoundedRectangle(cornerRadius: 7))
         }
 
+        // Pressed buttons darken, as in AppKit; hovering alone changes nothing on the default button.
         private var fill: Color {
-            if prominent { return theme.accent.opacity(hover ? 0.85 : 1) }
-            return hover ? Color.accentColor.opacity(0.25) : Color(nsColor: .controlBackgroundColor)
+            let pressed = configuration.isPressed
+            if prominent { return theme.accent.opacity(pressed ? 0.72 : 1) }
+            if pressed { return Color.primary.opacity(0.14) }
+            return hover ? Color.primary.opacity(0.07) : Color(nsColor: .controlBackgroundColor)
         }
     }
 }
@@ -142,11 +182,53 @@ struct KeyButtonStyle: ButtonStyle {
 struct StatusDot: View {
     let status: String
     @Environment(\.appTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var dim = false
+
+    /// A working session breathes gently, so a glance at the list shows what is alive.
+    private var pulses: Bool { status == "working" && !reduceMotion }
 
     var body: some View {
         Text(StatusGlyph.symbol(status))
             .foregroundStyle(theme.tone(StatusGlyph.tone(status)))
+            .opacity(pulses && dim ? 0.35 : 1)
+            .animation(pulses ? .easeInOut(duration: 1.0).repeatForever(autoreverses: true) : .default, value: dim)
+            .onAppear { dim = pulses }
+            .onChange(of: pulses) { _, on in dim = on }
+            .contentTransition(.symbolEffect(.replace))
             .accessibilityLabel(StatusGlyph.words(status))
+    }
+}
+
+/// An icon-only button that responds to the pointer: a soft round wash on hover and a small
+/// spring on press, like toolbar buttons in system apps. `tint` colours the glyph.
+struct IconButtonStyle: ButtonStyle {
+    var tint: Color? = nil
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        Inner(configuration: configuration, tint: tint, enabled: enabled, reduceMotion: reduceMotion)
+    }
+
+    private struct Inner: View {
+        let configuration: ButtonStyle.Configuration
+        let tint: Color?
+        let enabled: Bool
+        let reduceMotion: Bool
+        @State private var hover = false
+
+        var body: some View {
+            configuration.label
+                .foregroundStyle(tint ?? Color.secondary)
+                .padding(3)
+                .background(Circle().fill(Color.primary.opacity(hover && enabled ? (configuration.isPressed ? 0.14 : 0.08) : 0)))
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.88 : 1)
+                .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: configuration.isPressed)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hover)
+                .contentShape(Circle())
+                .onHover { hover = $0 }
+        }
     }
 }
 

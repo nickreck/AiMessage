@@ -37,11 +37,30 @@ final class ChatController: ObservableObject {
         if state.apply(change) == .gap, !loading { Task { await load() } }
     }
 
-    func send(_ text: String) {
+    func send(_ text: String, attachments: [DraftAttachment] = []) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
+        guard !t.isEmpty || !attachments.isEmpty else { return }
+        let files: [[String: String]] = attachments.map { ["name": $0.name, "media_type": $0.mime, "data": $0.data.base64EncodedString()] }
         Task {
-            do { _ = try await client.post("/v1/sessions/\(sessionID)/chat/send", ["text": t]) } catch { AppModel.shared.showError(error) }
+            do { _ = try await client.post("/v1/sessions/\(sessionID)/chat/send", ["text": t, "attachments": files] as [String: Any]) } catch { AppModel.shared.showError(error) }
+        }
+    }
+
+    /// Switches how the agent decides whether to ask before a tool runs.
+    func setMode(_ mode: String) {
+        Task {
+            do { _ = try await client.post("/v1/sessions/\(sessionID)/chat/permission-mode", ["mode": mode]) } catch { AppModel.shared.showError(error) }
+        }
+    }
+
+    /// Stops something the agent has running. A command in the foreground and a subagent end with
+    /// the turn, so those interrupt it; a command in the background is stopped by asking the agent to.
+    func stop(_ a: ChatActivity) {
+        if a.background {
+            let target = a.shellID.isEmpty ? "the background command \"\(a.title)\"" : "the background command \(a.shellID) (\(a.title))"
+            send("Please stop \(target) now.")
+        } else {
+            interrupt()
         }
     }
 
@@ -107,6 +126,8 @@ struct ChatScreen: View {
     @ObservedObject var chat: ChatController
     let sessionID: String
     @State private var draft = ""
+    @State private var attachments: [DraftAttachment] = []
+    @State private var dropTargeted = false
     @FocusState private var composing: Bool
     @State private var position = ScrollPosition(edge: .bottom)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -114,10 +135,18 @@ struct ChatScreen: View {
     @State private var animated = false
     /// Counts sends, to bounce the send arrow.
     @State private var sent = 0
+    /// True when the reader has scrolled well above the newest message.
+    @State private var awayFromBottom = false
 
     var body: some View {
         VStack(spacing: 0) {
-            ChatStatusBar(state: state, session: model.session(sessionID))
+            ChatStatusBar(state: state, session: model.session(sessionID), setMode: { chat.setMode($0) })
+            if !activity.isEmpty {
+                PinnedActivity(items: activity, stop: { chat.stop($0) }) { a in
+                    withAnimation(motion(ChatMotion.soft)) { position.scrollTo(id: a.messageID, anchor: .center) }
+                }
+                .transition(.move(edge: .top).combined(with: .opacity))
+            }
             Divider().opacity(0.4)
             thread
             Divider().opacity(0.4)
@@ -135,6 +164,7 @@ struct ChatScreen: View {
     private var threadMotion: Animation? { animated ? motion(ChatMotion.pop) : nil }
 
     private var state: ChatState { chat.state }
+    private var activity: [ChatActivity] { state.exited ? [] : ChatActivity.running(in: state.messages, working: state.working) }
 
     // MARK: Thread
 
@@ -149,6 +179,7 @@ struct ChatScreen: View {
                 ForEach(Array(state.messages.enumerated()), id: \.element.id) { i, m in
                     MessageRow(message: m, first: isFirstOfRun(i), last: isLastOfRun(i),
                                showDelivered: state.deliveredID == m.id)
+                        .equatable()
                         .padding(.top, isFirstOfRun(i) ? 10 : 2)
                         // Yours floats up from the input box; theirs pops in at the left.
                         .transition(m.role == .user
@@ -161,6 +192,7 @@ struct ChatScreen: View {
                         .transition(PopTransition(anchor: .bottomLeading, scale: 0.2))
                 }
             }
+            .scrollTargetLayout()
             .animation(threadMotion, value: state.messages.map(\.id))
             .animation(threadMotion, value: state.typing)
             .padding(.horizontal, 18)
@@ -170,6 +202,30 @@ struct ChatScreen: View {
         // reader who is already at the bottom: scrolling up to read is never undone.
         .defaultScrollAnchor(.bottom)
         .scrollPosition($position)
+        // A real scroll bar, and no rubber-banding when the thread is shorter than the pane.
+        .scrollIndicators(.visible)
+        .scrollBounceBehavior(.basedOnSize)
+        .onScrollGeometryChange(for: Bool.self) { g in
+            g.contentSize.height - (g.contentOffset.y + g.containerSize.height) > 160
+        } action: { _, away in
+            if away != awayFromBottom { withAnimation(motion(ChatMotion.quick)) { awayFromBottom = away } }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if awayFromBottom {
+                Button {
+                    withAnimation(motion(ChatMotion.soft)) { position.scrollTo(edge: .bottom) }
+                } label: {
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 13, weight: .semibold))
+                        .frame(width: 32, height: 32)
+                        .glassEffect(.regular.interactive(), in: .circle)
+                }
+                .buttonStyle(.plain)
+                .padding(16)
+                .help("Jump to the latest message")
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+        }
     }
 
     private func isFirstOfRun(_ i: Int) -> Bool {
@@ -194,14 +250,18 @@ struct ChatScreen: View {
             }
             .padding(40)
         } else {
-            ProgressView().padding(40)
+            ChatSpinner(color: .secondary, size: 18).padding(40)
         }
     }
 
     private var emptyThread: some View {
         VStack(spacing: 6) {
-            Image(systemName: "bubble.left.and.bubble.right").font(.largeTitle).foregroundStyle(.tertiary)
-            Text("Say something to start").foregroundStyle(.secondary)
+            Image(systemName: "bubble.left.and.bubble.right")
+                .font(.system(size: 44, weight: .light)).foregroundStyle(.tertiary)
+                .symbolEffect(.pulse, options: .repeat(2), isActive: !reduceMotion)
+            Text("Say something to start").font(.title3.weight(.semibold))
+            Text("Return sends. Shift-Return adds a line. Drop in files or images to attach them.")
+                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 60)
@@ -236,28 +296,59 @@ struct ChatScreen: View {
 
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
-            TextField("Message", text: $draft, axis: .vertical)
-                .textFieldStyle(.plain)
-                .lineLimit(1...8)
-                .focused($composing)
-                .focusEffectDisabled()
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(theme.text.opacity(0.22), lineWidth: 1)
-                )
-                // Return sends; Shift-Return adds a line.
-                .onKeyPress(.return, phases: .down) { press in
-                    if press.modifiers.contains(.shift) { return .ignored }
-                    submit()
-                    return .handled
+            Button { add(DraftAttachment.choose()) } label: {
+                Image(systemName: "plus.circle.fill").font(.system(size: 26)).foregroundStyle(theme.text.opacity(0.3))
+            }
+            .buttonStyle(IconButtonStyle())
+            .help("Attach photos or files, or paste or drop them here")
+            VStack(alignment: .leading, spacing: 4) {
+                if !attachments.isEmpty {
+                    AttachmentStrip(items: attachments) { a in attachments.removeAll { $0.id == a.id } }
+                        .padding(.top, 4)
                 }
+                TextField(attachments.isEmpty ? "Message" : "Add a comment or send", text: $draft, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .lineLimit(1...8)
+                    .focused($composing)
+                    .focusEffectDisabled()
+                    // Return sends; Shift-Return adds a line.
+                    .onKeyPress(.return, phases: .down) { press in
+                        if press.modifiers.contains(.shift) {
+                            // Do not rely on the field's default, which sends or drops a shifted Return:
+                            // put the newline in at the cursor ourselves.
+                            if let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
+                                editor.insertNewlineIgnoringFieldEditor(nil)
+                            } else {
+                                draft += "\n"
+                            }
+                            return .handled
+                        }
+                        submit()
+                        return .handled
+                    }
+                    // A paste of a picture or a file becomes an attachment; a paste of words is left alone.
+                    .onKeyPress(characters: ["v"], phases: .down) { press in
+                        guard press.modifiers == .command else { return .ignored }
+                        let pasted = DraftAttachment.fromPasteboard()
+                        guard !pasted.isEmpty else { return .ignored }
+                        add(pasted)
+                        return .handled
+                    }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(dropTargeted ? senderBlue : theme.text.opacity(composing ? 0.3 : 0.12), lineWidth: dropTargeted ? 2 : 1)
+            )
+            .animation(motion(ChatMotion.quick), value: composing)
+            .animation(motion(ChatMotion.quick), value: dropTargeted)
             if state.working {
                 Button { chat.interrupt() } label: {
                     Image(systemName: "stop.circle.fill").font(.system(size: 26)).foregroundStyle(theme.muted)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(IconButtonStyle())
                 .help(model.tip("Stop", "interrupt"))
                 .transition(.scale(scale: 0.4).combined(with: .opacity))
             }
@@ -267,20 +358,30 @@ struct ChatScreen: View {
                     .scaleEffect(canSend ? 1 : 0.9)
                     .symbolEffect(.bounce, value: reduceMotion ? 0 : sent)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(IconButtonStyle())
             .disabled(!canSend)
             .help("Send (Return)")
+        }
+        .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted) { providers in
+            DraftAttachment.load(providers) { add($0) }
+            return true
         }
         .animation(motion(ChatMotion.quick), value: state.working)
         .animation(motion(ChatMotion.quick), value: canSend)
     }
 
-    private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
+
+    private func add(_ more: [DraftAttachment]) {
+        attachments.append(contentsOf: more)
+        composing = true
+    }
 
     private func submit() {
         guard canSend else { return }
-        chat.send(draft)
+        chat.send(draft, attachments: attachments)
         draft = ""
+        attachments = []
         sent += 1
         // Sending is a request to see the answer, wherever the thread was scrolled to.
         withAnimation(motion(ChatMotion.soft)) { position.scrollTo(edge: .bottom) }
@@ -318,7 +419,7 @@ struct ChatScreen: View {
 
 // MARK: - Rows
 
-private struct MessageRow: View {
+private struct MessageRow: View, Equatable {
     @Environment(\.appTheme) private var theme
     let message: ChatMessage
     let first: Bool
@@ -328,10 +429,16 @@ private struct MessageRow: View {
 
     private var mine: Bool { message.role == .user }
 
+    /// A row redraws only when its own message changes, so a streaming reply does not re-parse and
+    /// re-measure every bubble above it on each update. That is what keeps scrolling smooth.
+    nonisolated static func == (a: MessageRow, b: MessageRow) -> Bool {
+        a.message == b.message && a.first == b.first && a.last == b.last && a.showDelivered == b.showDelivered
+    }
+
     /// Which parts have something to show. When it changes a bubble has just appeared (a reply's first
     /// words, a tool call), so the parts animate in even though the message itself was already there.
     private var shown: [Bool] {
-        message.parts.map { $0.kind == .text ? !$0.text.isEmpty : $0.kind == .tool }
+        message.parts.map { $0.kind == .text ? !$0.text.isEmpty : $0.kind != .thinking }
     }
 
     var body: some View {
@@ -355,6 +462,11 @@ private struct MessageRow: View {
             .animation(ChatMotion.play(ChatMotion.pop, reduceMotion), value: shown)
             .animation(ChatMotion.play(ChatMotion.quick, reduceMotion), value: showDelivered)
             .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+            .contextMenu {
+                if !message.text.isEmpty {
+                    Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(message.text) }
+                }
+            }
         }
     }
 
@@ -374,6 +486,12 @@ private struct MessageRow: View {
         case .tool:
             ToolRow(part: part)
                 .transition(PopTransition(anchor: .bottomLeading, scale: 0.85, rise: 8))
+        case .image:
+            ImageBubble(part: part)
+                .transition(PopTransition(anchor: .bottomTrailing, scale: 0.8, rise: 10))
+        case .file:
+            FileBubble(part: part)
+                .transition(PopTransition(anchor: .bottomTrailing, scale: 0.8, rise: 10))
         case .thinking:
             EmptyView()
         }
@@ -390,7 +508,7 @@ private struct MessageRow: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background((mine ? Color.white : theme.text).opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 } else {
-                    Text(Self.markdown(seg.text)).textSelection(.enabled)
+                    MarkdownText(text: seg.text).textSelection(.enabled)
                 }
             }
         }
@@ -398,7 +516,7 @@ private struct MessageRow: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
         .background(bubble(tail: tail))
-        .frame(maxWidth: 560, alignment: mine ? .trailing : .leading)
+        .modifier(BubbleWidth(max: 560, trailing: mine))
     }
 
     private func bubble(tail: Bool) -> some View {
@@ -410,9 +528,48 @@ private struct MessageRow: View {
             .fill(mine ? senderBlue : theme.text.opacity(0.1))
     }
 
-    static func markdown(_ text: String) -> AttributedString {
-        let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-        return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+}
+
+/// Inline markdown (bold, italics, code, links) with line breaks kept; falls back to plain text.
+func inlineMarkdown(_ text: String) -> AttributedString {
+    let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+    return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+}
+
+/// Sizes a bubble to its content: as wide as the text wants, never wider than `max` or the room
+/// there is. Text that fits on one line gives a snug bubble; longer text widens it up to the cap and
+/// then wraps. A fixed frame can't do this, because a block inside (code) that asks for all the
+/// width would pull the whole bubble out to the cap.
+private struct BubbleWidth: ViewModifier {
+    let max: CGFloat
+    let trailing: Bool
+
+    func body(content: Content) -> some View {
+        BubbleLayout(max: max, trailing: trailing) { content }
+    }
+}
+
+private struct BubbleLayout: Layout {
+    let max: CGFloat
+    let trailing: Bool
+
+    private func width(_ subviews: Subviews, _ proposal: ProposedViewSize) -> CGFloat {
+        let ideal = subviews.first?.sizeThatFits(.unspecified).width ?? 0
+        return Swift.min(ideal, max, proposal.width ?? max)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let sub = subviews.first else { return .zero }
+        let w = width(subviews, proposal)
+        return CGSize(width: w, height: sub.sizeThatFits(ProposedViewSize(width: w, height: nil)).height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let sub = subviews.first else { return }
+        let w = Swift.min(width(subviews, proposal), bounds.width)
+        let size = sub.sizeThatFits(ProposedViewSize(width: w, height: nil))
+        sub.place(at: CGPoint(x: trailing ? bounds.maxX - w : bounds.minX, y: bounds.minY),
+                  proposal: ProposedViewSize(width: w, height: size.height))
     }
 }
 
@@ -432,7 +589,7 @@ private struct ToolRow: View {
                                 .foregroundStyle(part.isError ? theme.bad : theme.good)
                                 .transition(.scale(scale: 0.3).combined(with: .opacity))
                         } else {
-                            ProgressView().controlSize(.mini)
+                            ChatSpinner(color: theme.muted)
                                 .transition(.opacity)
                         }
                     }
@@ -450,12 +607,22 @@ private struct ToolRow: View {
             }
             .buttonStyle(.plain)
             if open {
-                VStack(alignment: .leading, spacing: 6) {
-                    if !part.input.isEmpty { detail("Input", part.input) }
-                    if !part.result.isEmpty { detail("Result", part.result) }
-                    if part.input.isEmpty && part.result.isEmpty { Text("Nothing to show yet").font(.caption).foregroundStyle(.secondary) }
+                VStack(alignment: .leading, spacing: 10) {
+                    if let fields = ToolDetail.fields(part.input) {
+                        ForEach(Array(fields.enumerated()), id: \.offset) { _, f in field(f.label, f.value, mono: f.mono) }
+                    } else if !part.input.isEmpty {
+                        field("Input", part.input, mono: true)
+                    }
+                    if !part.result.isEmpty {
+                        field(part.isError ? "Error" : "Result", ToolDetail.result(part.result), mono: true, error: part.isError)
+                    } else if !part.done {
+                        Label("Running…", systemImage: "ellipsis").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if part.input.isEmpty && part.result.isEmpty && part.done {
+                        Text("Nothing to show").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-                .padding(8)
+                .padding(10)
                 .frame(maxWidth: 560, alignment: .leading)
                 .background(theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
@@ -463,12 +630,51 @@ private struct ToolRow: View {
         }
     }
 
-    private func detail(_ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
-            ScrollView { Text(text).font(.system(.caption, design: .monospaced)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }
-                .frame(maxHeight: 160)
+    /// A small caption over a value; code-like values sit in a scrollable monospaced box with a copy button.
+    private func field(_ title: String, _ text: String, mono: Bool, error: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(title.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(error ? theme.bad : theme.muted)
+                Spacer()
+                if mono {
+                    Button { copyToPasteboard(text) } label: { Image(systemName: "doc.on.doc") }
+                        .buttonStyle(.plain).foregroundStyle(.tertiary).font(.caption2).help("Copy")
+                }
+            }
+            if mono {
+                ScrollView {
+                    Text(text).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                        .foregroundStyle(error ? theme.bad : theme.text)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                }
+                .frame(maxHeight: 180)
+                .fixedSize(horizontal: false, vertical: text.count < 400 && text.filter { $0 == "\n" }.count < 8)
+                .background(theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+            } else {
+                Text(text).font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
+    }
+}
+
+/// A small spinner drawn in SwiftUI. The system `ProgressView` is an AppKit progress indicator, and
+/// inside a bubble that is scaling in (or a row that is being laid out) it can render at a wildly wrong
+/// size, blowing up over the thread. A plain rotating arc has no such view to misbehave.
+private struct ChatSpinner: View {
+    var color: Color
+    var size: CGFloat = 10
+
+    var body: some View {
+        TimelineView(.animation) { context in
+            let t = context.date.timeIntervalSinceReferenceDate
+            Circle()
+                .trim(from: 0.0, to: 0.75)
+                .stroke(color, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                .rotationEffect(.degrees((t * 360).truncatingRemainder(dividingBy: 360)))
+                .frame(width: size, height: size)
+        }
+        .frame(width: size + 2, height: size + 2)
+        .fixedSize()
     }
 }
 
@@ -607,32 +813,59 @@ private struct QuestionCard: View {
     }
 }
 
-// MARK: - Status strip
+// MARK: - Header
 
-/// What is worth knowing about the conversation at a glance: the agent's model and permission
-/// mode, what it has cost and used, how full its context is, and where the work stands in git.
-/// The plan's 5 hour and weekly limits stay in the window's title area.
+/// The top of the conversation, like the header of a Messages thread: who this is and what it is
+/// doing, how it decides whether to ask, and what the conversation has cost and filled so far.
 private struct ChatStatusBar: View {
     @Environment(\.appTheme) private var theme
     let state: ChatState
     let session: Session?
+    let setMode: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 8) {
-                modelChip
-                if !state.permissionMode.isEmpty { chip("hand.raised", ChatFormat.mode(state.permissionMode), help: "Permission mode: \(state.permissionMode)") }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                avatar
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.title3.weight(.semibold)).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Circle().fill(tone).frame(width: 7, height: 7)
+                        Text(statusText).foregroundStyle(theme.muted)
+                        if !modelName.isEmpty {
+                            Text("·").foregroundStyle(.tertiary)
+                            Text(modelName).foregroundStyle(theme.muted).lineLimit(1)
+                        }
+                    }
+                    .font(.subheadline)
+                }
+                Spacer(minLength: 12)
                 chromeChip
-                Spacer(minLength: 8)
-                numbers
+                if !state.permissionMode.isEmpty { modeMenu }
+            }
+            HStack(spacing: 8) {
+                stat("dollarsign.circle.fill", ChatFormat.cost(state.costUSD), help: "Cost of this conversation at list prices")
+                if state.usage.total > 0 {
+                    stat("number.circle.fill", "\(ChatFormat.tokens(state.usage.total)) tokens", help: usageHelp)
+                }
+                if let f = ChatFormat.contextFraction(used: state.context, window: state.contextWindow), state.context > 0 {
+                    contextGauge(f)
+                }
+                Spacer(minLength: 0)
             }
             if let s = session, hasGit(s) { gitRow(s) }
         }
-        .font(.caption)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 7)
+        .padding(.horizontal, 16)
+        .padding(.top, 12)
+        .padding(.bottom, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.text.opacity(0.04))
+        .animation(.easeOut(duration: 0.2), value: state.working)
+    }
+
+    private var title: String {
+        guard let s = session else { return "Conversation" }
+        return s.name.isEmpty ? s.repo : s.name
     }
 
     /// Claude in Chrome: lets Claude drive the browser. Only Claude has it. Switching restarts
@@ -641,11 +874,14 @@ private struct ChatStatusBar: View {
     private var chromeChip: some View {
         if let s = session, s.tool == "claude" {
             Button { AppModel.shared.setChrome(s.id, on: !s.chrome) } label: {
-                Label("Chrome", systemImage: "globe")
-                    .labelStyle(.titleAndIcon)
-                    .foregroundStyle(s.chrome ? senderBlue : theme.muted)
-                    .padding(.horizontal, 8).padding(.vertical, 2)
-                    .background((s.chrome ? senderBlue : theme.text).opacity(s.chrome ? 0.16 : 0.08), in: Capsule())
+                HStack(spacing: 6) {
+                    Image(systemName: "globe")
+                    Text("Chrome").fontWeight(.medium)
+                }
+                .font(.callout)
+                .foregroundStyle(s.chrome ? senderBlue : theme.text)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background((s.chrome ? senderBlue : theme.text).opacity(s.chrome ? 0.16 : 0.1), in: Capsule())
                     .animation(.easeOut(duration: 0.15), value: s.chrome)
             }
             .buttonStyle(.plain)
@@ -658,37 +894,86 @@ private struct ChatStatusBar: View {
 
     private var modelName: String { state.model.isEmpty ? (session?.model ?? "") : state.model }
 
-    @ViewBuilder
-    private var modelChip: some View {
-        if !modelName.isEmpty {
-            HStack(spacing: 5) {
-                if let s = session { StatusDot(status: s.status) }
-                Text(modelName).fontWeight(.medium).lineLimit(1)
+    private var statusText: String {
+        if state.exited { return "Exited" }
+        if !state.permissions.isEmpty { return "Waiting for you" }
+        return state.working ? "Working…" : "Ready"
+    }
+
+    private var tone: Color {
+        if state.exited { return theme.muted }
+        if !state.permissions.isEmpty { return theme.wait }
+        return state.working ? theme.accent : theme.good
+    }
+
+    private var avatar: some View {
+        ZStack {
+            Circle().fill(LinearGradient(colors: [tone.opacity(0.85), tone.opacity(0.55)], startPoint: .top, endPoint: .bottom))
+            Text(String(title.prefix(1)).uppercased())
+                .font(.system(size: 20, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+        }
+        .frame(width: 44, height: 44)
+        .overlay(alignment: .bottomTrailing) {
+            if state.working {
+                ChatSpinner(color: theme.muted, size: 10).padding(3)
+                    .background(.regularMaterial, in: Circle())
+                    .offset(x: 3, y: 3)
+                    .transition(.scale.combined(with: .opacity))
             }
-            .help("Model: \(modelName)")
         }
     }
 
-    private var numbers: some View {
-        HStack(spacing: 12) {
-            Text(ChatFormat.cost(state.costUSD)).help("Cost of this conversation at list prices")
-            if state.usage.total > 0 {
-                Text("\(ChatFormat.tokens(state.usage.total)) tokens").help(usageHelp)
-            }
-            if let f = ChatFormat.contextFraction(used: state.context, window: state.contextWindow), state.context > 0 {
-                HStack(spacing: 5) {
-                    Capsule().fill(theme.text.opacity(0.12)).frame(width: 46, height: 5)
-                        .overlay(alignment: .leading) {
-                            Capsule().fill(f > 0.85 ? theme.bad : (f > 0.6 ? theme.wait : theme.accent))
-                                .frame(width: max(3, 46 * f), height: 5)
-                        }
-                    Text("\(Int(((1 - f) * 100).rounded()))% context left")
+    /// How the agent decides whether to ask before a tool runs, changeable on the spot.
+    private var modeMenu: some View {
+        Menu {
+            ForEach(ChatFormat.modes, id: \.id) { m in
+                Button { setMode(m.id) } label: {
+                    Label {
+                        Text("\(ChatFormat.mode(m.id)) — \(m.detail)")
+                    } icon: {
+                        if m.id == state.permissionMode { Image(systemName: "checkmark") }
+                    }
                 }
-                .help("\(ChatFormat.tokens(state.context)) of \(ChatFormat.tokens(state.contextWindow)) tokens in the context window")
             }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "hand.raised.fill")
+                Text(ChatFormat.mode(state.permissionMode)).fontWeight(.medium)
+            }
+            .font(.callout)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(theme.text.opacity(0.1), in: Capsule())
         }
-        .foregroundStyle(theme.muted)
-        .monospacedDigit()
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.visible)
+        .fixedSize()
+        .help("Permission mode: \(ChatFormat.mode(state.permissionMode)). Click to change how it decides whether to ask.")
+    }
+
+    private func stat(_ symbol: String, _ text: String, help: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: symbol).foregroundStyle(theme.muted)
+            Text(text).fontWeight(.medium)
+        }
+        .font(.callout).monospacedDigit()
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(theme.text.opacity(0.07), in: Capsule())
+        .help(help)
+    }
+
+    private func contextGauge(_ f: Double) -> some View {
+        HStack(spacing: 7) {
+            Capsule().fill(theme.text.opacity(0.12)).frame(width: 60, height: 6)
+                .overlay(alignment: .leading) {
+                    Capsule().fill(f > 0.85 ? theme.bad : (f > 0.6 ? theme.wait : theme.accent))
+                        .frame(width: max(4, 60 * f), height: 6)
+                }
+            Text("\(Int(((1 - f) * 100).rounded()))% context left").fontWeight(.medium)
+        }
+        .font(.callout).monospacedDigit()
+        .padding(.horizontal, 10).padding(.vertical, 5)
+        .background(theme.text.opacity(0.07), in: Capsule())
+        .help("\(ChatFormat.tokens(state.context)) of \(ChatFormat.tokens(state.contextWindow)) tokens in the context window")
     }
 
     private var usageHelp: String {
@@ -699,7 +984,7 @@ private struct ChatStatusBar: View {
     private func hasGit(_ s: Session) -> Bool { !s.branch.isEmpty || !s.gitSummary.isEmpty || s.prNumber > 0 }
 
     private func gitRow(_ s: Session) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             if !s.branch.isEmpty {
                 Label(s.branch + (s.baseBranch.isEmpty ? "" : " ← " + s.baseBranch), systemImage: "arrow.triangle.branch").lineLimit(1)
             }
@@ -713,13 +998,111 @@ private struct ChatStatusBar: View {
             }
             Spacer(minLength: 0)
         }
+        .font(.callout)
         .foregroundStyle(theme.muted)
     }
+}
 
-    private func chip(_ symbol: String, _ text: String, help: String) -> some View {
-        Label(text, systemImage: symbol)
-            .padding(.horizontal, 8).padding(.vertical, 2)
-            .background(theme.text.opacity(0.08), in: Capsule())
-            .help(help)
+// MARK: - Pinned activity
+
+/// Subagents and commands that are running, pinned under the header like Messages pins
+/// conversations: small capsules that appear while there is something going and leave when
+/// it is done. Click one for its details and to stop it, or to jump to where it started.
+private struct PinnedActivity: View {
+    @Environment(\.appTheme) private var theme
+    let items: [ChatActivity]
+    let stop: (ChatActivity) -> Void
+    let open: (ChatActivity) -> Void
+    @State private var shown: String?
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(items) { a in capsule(a).transition(.scale(scale: 0.8).combined(with: .opacity)) }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 6)
+        }
+        .background(theme.text.opacity(0.04))
+        .animation(.snappy, value: items.map(\.id))
+    }
+
+    private func label(_ a: ChatActivity) -> String {
+        a.kind == .subagent ? "Subagent" : (a.background ? "Background command" : "Command")
+    }
+
+    private func capsule(_ a: ChatActivity) -> some View {
+        HStack(spacing: 0) {
+            Button { shown = a.id } label: {
+                HStack(spacing: 6) {
+                    ChatSpinner(color: theme.muted, size: 9)
+                    Image(systemName: a.kind == .subagent ? "person.2.fill" : "terminal.fill")
+                        .font(.caption2).foregroundStyle(theme.muted)
+                    Text(a.title).lineLimit(1).truncationMode(.tail).frame(maxWidth: 220, alignment: .leading)
+                }
+                .padding(.leading, 10).padding(.vertical, 5)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("\(label(a)): \(a.title). Click for details.")
+            .accessibilityLabel("\(label(a)) running: \(a.title)")
+            Button { stop(a) } label: {
+                Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(theme.muted)
+                    .padding(.horizontal, 8).padding(.vertical, 5).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(a.background ? "Ask the agent to stop this command" : "Stop")
+            .accessibilityLabel("Stop \(a.title)")
+        }
+        .font(.caption)
+        .background(.regularMaterial, in: Capsule())
+        .overlay(Capsule().strokeBorder(theme.text.opacity(0.12), lineWidth: 0.5))
+        .popover(isPresented: Binding(get: { shown == a.id }, set: { if !$0 { shown = nil } }), arrowEdge: .bottom) {
+            ProcessDetail(activity: a, kind: label(a),
+                          stop: { stop(a); shown = nil },
+                          reveal: { shown = nil; open(a) })
+        }
+    }
+}
+
+/// What one running subagent or command is: what it was given, with buttons to stop it or to
+/// find it in the thread.
+private struct ProcessDetail: View {
+    @Environment(\.appTheme) private var theme
+    let activity: ChatActivity
+    let kind: String
+    let stop: () -> Void
+    let reveal: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                ChatSpinner(color: theme.muted, size: 14)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(activity.title).font(.headline).lineLimit(2)
+                    Text("\(kind) · running").font(.caption).foregroundStyle(theme.muted)
+                }
+            }
+            if let fields = ToolDetail.fields(activity.input), !fields.isEmpty {
+                ForEach(Array(fields.enumerated()), id: \.offset) { _, f in
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(f.label.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(theme.muted)
+                        Text(f.value).font(f.mono ? .system(.caption, design: .monospaced) : .callout)
+                            .textSelection(.enabled).lineLimit(8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+            if !activity.shellID.isEmpty {
+                Text("ID \(activity.shellID)").font(.caption.monospaced()).foregroundStyle(theme.muted)
+            }
+            HStack {
+                Button("Show in thread", action: reveal)
+                Spacer()
+                Button(activity.background ? "Ask to stop" : "Stop", role: .destructive, action: stop)
+                    .buttonStyle(.borderedProminent).tint(theme.bad)
+            }
+        }
+        .padding(14)
+        .frame(width: 340)
     }
 }

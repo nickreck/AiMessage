@@ -1,0 +1,72 @@
+import Foundation
+
+/// Something the agent has going besides the reply itself: a subagent it started, or a
+/// command it is running. Worked out from the tool calls in the thread, so it needs nothing
+/// from the daemon and survives a reload.
+public struct ChatActivity: Identifiable, Equatable, Sendable {
+    public enum Kind: Sendable { case subagent, process }
+    /// The tool call's id.
+    public let id: String
+    /// The message holding the call, so a click can scroll to it.
+    public let messageID: String
+    public let kind: Kind
+    public let title: String
+    /// Set for a command started in the background, which outlives its tool call.
+    public let background: Bool
+    /// What it was given and what came back, for showing it.
+    public let input: String
+    public let result: String
+    /// The id of a background command, which is what the agent stops it by.
+    public let shellID: String
+
+    /// What is running now, oldest first. A command or subagent the agent is waiting on can only
+    /// be running while it works, so once it is idle they are gone, whatever their calls say.
+    /// A background command outlives the turn, and stays until the agent has been told it ended.
+    public static func running(in messages: [ChatMessage], working: Bool) -> [ChatActivity] {
+        var out: [ChatActivity] = []
+        var stopped = Set<String>()
+        for m in messages {
+            for p in m.parts where p.kind == .tool {
+                let args = fields(p.input)
+                switch p.tool {
+                case "Agent", "Task":
+                    if !p.done && working { out.append(make(p, m, .subagent, pick(args, ["description", "subagent_type"], p.summary), background: false)) }
+                case "Bash":
+                    let bg = (args["run_in_background"] as? Bool) == true
+                    let title = pick(args, ["description", "command"], p.summary)
+                    if bg && !p.finished { out.append(make(p, m, .process, title, background: true)) }
+                    else if !bg && !p.done && working { out.append(make(p, m, .process, title, background: false)) }
+                case "KillShell", "TaskStop":
+                    if let s = (args["shell_id"] ?? args["task_id"]) as? String { stopped.insert(s) }
+                default: break
+                }
+            }
+        }
+        // A background command ends when the agent stops it; its result names the id it was given.
+        return out.filter { a in
+            guard a.background else { return true }
+            return !stopped.contains { a.result.contains($0) }
+        }
+    }
+
+    private static func make(_ p: ChatPart, _ m: ChatMessage, _ kind: Kind, _ title: String, background: Bool) -> ChatActivity {
+        ChatActivity(id: p.toolID, messageID: m.id, kind: kind, title: title, background: background,
+                     input: p.input, result: p.result, shellID: shell(p.result))
+    }
+
+    /// The id in "Command running in background with ID: abc123."
+    private static func shell(_ result: String) -> String {
+        guard let r = result.range(of: "ID: ") else { return "" }
+        let word = result[r.upperBound...].split(whereSeparator: { $0.isWhitespace }).first ?? ""
+        return String(word).trimmingCharacters(in: CharacterSet(charactersIn: ".,;"))
+    }
+
+    private static func fields(_ input: String) -> [String: Any] {
+        (try? JSONSerialization.jsonObject(with: Data(input.utf8))) as? [String: Any] ?? [:]
+    }
+
+    private static func pick(_ args: [String: Any], _ keys: [String], _ fallback: String) -> String {
+        for k in keys { if let v = args[k] as? String, !v.isEmpty { return v } }
+        return fallback
+    }
+}

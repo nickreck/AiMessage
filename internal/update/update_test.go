@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nickreck/aimessage/internal/version"
 )
@@ -52,5 +53,52 @@ func TestCheckReadsCaskVersion(t *testing.T) {
 	brewOutput = func(context.Context, ...string) ([]byte, error) { return nil, errors.New("offline") }
 	if info := check(); info.Available || info.Latest != "" {
 		t.Fatalf("%+v", info)
+	}
+}
+
+func TestInstallRunsInBackgroundThenReady(t *testing.T) {
+	Reset()
+	oldBrew, oldRun := brewOutput, runUpgrade
+	t.Cleanup(func() { brewOutput, runUpgrade = oldBrew, oldRun; Reset() })
+	brewOutput = func(context.Context, ...string) ([]byte, error) { return nil, errors.New("offline") }
+	release := make(chan struct{})
+	runUpgrade = func(_ context.Context, argv []string) ([]byte, error) {
+		if strings.Join(argv, " ") != strings.Join(Argv(), " ") {
+			t.Errorf("unexpected argv %v", argv)
+		}
+		<-release
+		return nil, nil
+	}
+	if info := Install(); info.State != "installing" {
+		t.Fatalf("state %q", info.State)
+	}
+	close(release)
+	deadline := time.Now().Add(15 * time.Second)
+	for Check().State != "ready" {
+		if time.Now().After(deadline) {
+			t.Fatalf("never ready: %+v", Check())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestInstallFailureKeepsBrewOutput(t *testing.T) {
+	Reset()
+	oldBrew, oldRun := brewOutput, runUpgrade
+	t.Cleanup(func() { brewOutput, runUpgrade = oldBrew, oldRun; Reset() })
+	brewOutput = func(context.Context, ...string) ([]byte, error) { return nil, errors.New("offline") }
+	runUpgrade = func(context.Context, []string) ([]byte, error) {
+		return []byte("Error: app is in use"), errors.New("exit 1")
+	}
+	Install()
+	deadline := time.Now().Add(15 * time.Second)
+	for Check().State != "failed" {
+		if time.Now().After(deadline) {
+			t.Fatalf("never failed: %+v", Check())
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := Check().Error; got != "Error: app is in use" {
+		t.Fatal(got)
 	}
 }
