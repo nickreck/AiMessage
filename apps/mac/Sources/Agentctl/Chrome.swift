@@ -165,9 +165,22 @@ private struct PinnedTitle: View {
     }
 }
 
+extension NSView {
+    /// Hosted titlebar content swallows the system's double-click-to-zoom; restore it for
+    /// clicks the content itself didn't handle (buttons take theirs first).
+    fileprivate func titlebarMouseDown(_ event: NSEvent, _ passOn: (NSEvent) -> Void) {
+        if event.clickCount == 2 { window?.performZoom(nil) } else { passOn(event) }
+    }
+}
+
+private final class TitlebarHostingView<Content: View>: NSHostingView<Content> {
+    override func mouseDown(with event: NSEvent) { titlebarMouseDown(event, super.mouseDown) }
+}
+
 /// Hosts the title; ignores clicks outside the content and hides itself when the
 /// titlebar is too narrow to fit it clear of the toolbar items on both sides.
 private final class PinnedTitleHost: NSHostingView<PinnedTitle> {
+    override func mouseDown(with event: NSEvent) { titlebarMouseDown(event, super.mouseDown) }
     /// Space reserved on each side for the sidebar button / traffic lights and toolbar buttons.
     static let sideReserve: CGFloat = 330
     static let minTitleWidth: CGFloat = 130
@@ -287,7 +300,7 @@ enum SidebarAccessory {
 
     static func install(in window: NSWindow) {
         if window.titlebarAccessoryViewControllers.contains(where: { $0.identifier == identifier }) { return }
-        let host = NSHostingView(rootView: SessionControls().environmentObject(AppModel.shared).themedClear(AppModel.shared.theme))
+        let host = TitlebarHostingView(rootView: SessionControls().environmentObject(AppModel.shared).themedClear(AppModel.shared.theme))
         host.frame.size = host.fittingSize
         let vc = NSTitlebarAccessoryViewController()
         vc.identifier = identifier
