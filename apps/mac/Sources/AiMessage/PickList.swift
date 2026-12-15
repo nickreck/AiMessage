@@ -19,6 +19,7 @@ struct PickList<ID: Hashable, Row: View>: View {
 
     @Environment(\.appTheme) private var theme
     @State private var query = ""
+    @State private var hovered: ID?
     @FocusState private var searching: Bool
 
     private var shown: [ID] {
@@ -32,15 +33,19 @@ struct PickList<ID: Hashable, Row: View>: View {
             if search != nil {
                 // Always there, so pressing / has a box to put the cursor in.
                 HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Press / to search", text: $query).textFieldStyle(.plain).focused($searching)
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(.callout)
+                    TextField("Search", text: $query).textFieldStyle(.plain).focused($searching)
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
-                            .buttonStyle(.plain).foregroundStyle(.secondary)
+                            .buttonStyle(.plain).foregroundStyle(.tertiary)
+                    } else if !searching {
+                        KeyChip(text: "/")
                     }
                 }
-                .padding(.horizontal, 8).padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(0.06)))
+                .padding(.horizontal, 9).padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(searching ? 0.09 : 0.06)))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(theme.accent.opacity(searching ? 0.6 : 0), lineWidth: 2))
+                .animation(.easeOut(duration: 0.12), value: searching)
                 .onChange(of: query) { _, _ in
                     if let first = shown.first, !shown.contains(where: { $0 == selection }) { selection = first }
                 }
@@ -53,28 +58,35 @@ struct PickList<ID: Hashable, Row: View>: View {
     private var list: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 0) {
-                    if shown.isEmpty { Text("Nothing matches").foregroundStyle(.secondary).padding(10) }
+                LazyVStack(spacing: 2) {
+                    if shown.isEmpty { Text("No results").foregroundStyle(.secondary).padding(14).frame(maxWidth: .infinity) }
                     ForEach(shown, id: \.self) { id in
                         row(id)
-                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(selection == id ? theme.accent.opacity(0.30) : Color.clear)
+                            .background(RoundedRectangle(cornerRadius: 7).fill(fill(id)))
                             .contentShape(Rectangle())
+                            .onHover { inside in hovered = inside ? id : (hovered == id ? nil : hovered) }
                             .onTapGesture(count: 2) { selection = id; activate?(id) }
                             .onTapGesture { selection = id }
                             .id(id)
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(6)
             }
             .id(query)  // a new search starts at the top; the old scroll position could be past the end
             .onChange(of: selection) { _, s in if let s { proxy.scrollTo(s) } }
             .onAppear { if let s = selection { proxy.scrollTo(s, anchor: .center) } }
         }
-        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
-        .clipShape(RoundedRectangle(cornerRadius: 8))  // the highlight of the first and last rows stays inside the corners
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.35)))
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor)))
+    }
+
+    /// Selected rows get the accent; the row under the pointer a faint wash.
+    private func fill(_ id: ID) -> Color {
+        if selection == id { return theme.accent.opacity(0.28) }
+        return hovered == id ? Color.primary.opacity(0.06) : Color.clear
     }
 
     private func move(_ by: Int) {

@@ -6,6 +6,8 @@ import SwiftUI
 struct Rail: View {
     @EnvironmentObject var model: AppModel
     @FocusState private var searchFocused: Bool
+    @State private var hoveredID: String?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let theme = model.theme
@@ -16,11 +18,14 @@ struct Rail: View {
                     .tag(session.id)
                     .contentShape(Rectangle())
                     .onTapGesture { model.openSession(session.id) }
+                    .onHover { inside in hoveredID = inside ? session.id : (hoveredID == session.id ? nil : hoveredID) }
                     .contextMenu { SessionMenu(session: session) }
                     .listRowBackground(
-                        RoundedRectangle(cornerRadius: 6)
-                            .fill(selected ? theme.accent : Color.clear)
+                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                            .fill(selected ? theme.accent : (hoveredID == session.id ? Color.primary.opacity(0.07) : Color.clear))
                             .padding(.horizontal, 6)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: hoveredID)
                     )
             }
         }
@@ -104,13 +109,14 @@ struct SessionRow: View {
                 } label: {
                     Image(systemName: "xmark").font(.caption.weight(.semibold)).padding(4)
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(secondary)
+                .buttonStyle(IconButtonStyle(tint: secondary))
+                .transition(.opacity.combined(with: .scale(scale: 0.8)))
                 .help(session.exited ? "Remove this session" : "Close this session")
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 3)
         .padding(.horizontal, 6)
+        .animation(.easeOut(duration: 0.12), value: hover)
         .onHover { hover = $0 }
     }
 }

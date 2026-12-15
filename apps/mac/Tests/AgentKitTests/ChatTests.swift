@@ -246,4 +246,65 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(ChatText.segments("   \n"), [])
         XCTAssertEqual(ChatText.segments("```\n```"), [.init(code: true, text: "", language: "")])
     }
+
+    func testMarkdownBlocks() {
+        let text = "# Title\nsome *text*\nmore\n\n- one\n  - nested\n2. two\n> quoted\n> again\n---\n#nothash"
+        XCTAssertEqual(MarkdownBlock.parse(text), [
+            .heading(level: 1, text: "Title"),
+            .paragraph("some *text*\nmore"),
+            .item(marker: "\u{2022}", indent: 0, text: "one"),
+            .item(marker: "\u{2022}", indent: 1, text: "nested"),
+            .item(marker: "2.", indent: 0, text: "two"),
+            .quote("quoted\nagain"),
+            .rule,
+            .paragraph("#nothash"),
+        ])
+        XCTAssertEqual(MarkdownBlock.parse("plain"), [.paragraph("plain")])
+        XCTAssertEqual(MarkdownBlock.parse("-not a list"), [.paragraph("-not a list")])
+    }
+}
+
+final class ChatActivityTests: XCTestCase {
+    private func state(_ parts: String) -> ChatState {
+        var s = ChatState()
+        let snap = #"{"seq":1,"epoch":"e","status":"working","permissions":[],"messages":[{"id":"a1","role":"assistant","at":"2026-12-15T10:00:00Z","parts":\#(parts)}]}"#
+        s.load(try! JSONSerialization.jsonObject(with: Data(snap.utf8)) as! JSON)
+        return s
+    }
+
+    func testRunningSubagentsAndCommandsArePinnedUntilTheyFinish() {
+        let s = state(#"""
+        [{"type":"tool","tool_id":"t1","tool":"Agent","input":"{\"description\":\"Audit the API\"}"},
+         {"type":"tool","tool_id":"t2","tool":"Agent","input":"{\"description\":\"Old\"}","done":true},
+         {"type":"tool","tool_id":"t3","tool":"Bash","input":"{\"command\":\"make test\"}"},
+         {"type":"tool","tool_id":"t4","tool":"Bash","input":"{\"command\":\"npm run dev\",\"run_in_background\":true}","result":"Command running in background with ID: bash_7","done":true},
+         {"type":"tool","tool_id":"t5","tool":"Bash","input":"{\"command\":\"ls\"}","done":true}]
+        """#)
+        let a = ChatActivity.running(in: s.messages, working: s.working)
+        XCTAssertEqual(a.map(\.id), ["t1", "t3", "t4"])
+        XCTAssertEqual(a[0].title, "Audit the API")
+        XCTAssertEqual(a[0].kind, .subagent)
+        XCTAssertEqual(a[2].messageID, "a1")
+    }
+
+    func testNothingForegroundIsRunningWhileTheAgentIsIdle() {
+        var s = state(#"""
+        [{"type":"tool","tool_id":"t1","tool":"Agent","input":"{}"},
+         {"type":"tool","tool_id":"t3","tool":"Bash","input":"{\"command\":\"make\"}"},
+         {"type":"tool","tool_id":"t4","tool":"Bash","input":"{\"command\":\"dev\",\"run_in_background\":true}","result":"Command running in background with ID: bx1. Out","done":true},
+         {"type":"tool","tool_id":"t5","tool":"Bash","input":"{\"command\":\"dev2\",\"run_in_background\":true}","result":"Command running in background with ID: bx2. Out","done":true,"finished":true}]
+        """#)
+        s.apply(["type": "status", "status": "idle", "epoch": "e", "seq": 2])
+        let a = ChatActivity.running(in: s.messages, working: s.working)
+        XCTAssertEqual(a.map(\.id), ["t4"])
+        XCTAssertEqual(a[0].shellID, "bx1")
+    }
+
+    func testStoppingABackgroundCommandUnpinsIt() {
+        let s = state(#"""
+        [{"type":"tool","tool_id":"t4","tool":"Bash","input":"{\"command\":\"npm run dev\",\"run_in_background\":true}","result":"started with ID: bash_7","done":true},
+         {"type":"tool","tool_id":"t6","tool":"KillShell","input":"{\"shell_id\":\"bash_7\"}","done":true}]
+        """#)
+        XCTAssertTrue(ChatActivity.running(in: s.messages, working: s.working).isEmpty)
+    }
 }

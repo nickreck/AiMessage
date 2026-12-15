@@ -17,21 +17,20 @@ struct TitleBudgetBar: View {
                 content(lines, resets: resets, showResets: false).fixedSize()
                 title.fixedSize()
             }
-            .padding(.horizontal, 8)
+            .padding(.horizontal, 12)
             .padding(.vertical, 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help(model.tip(lines.isEmpty ? "Analytics" : "Spend this month: open analytics", "analytics"))
+        .help(model.tip((lines.isEmpty ? "Analytics" : "Spend this month: open analytics")
+            + (model.version.isEmpty ? "" : " · AiMessage \(model.version)"), "analytics"))
     }
 
     private var title: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text("AiMessage").font(.system(size: 20, weight: .bold))
-            if !model.version.isEmpty {
-                Text(model.version).font(.system(size: 13).monospacedDigit()).foregroundStyle(.secondary)
-            }
-        }
+        let name = model.open?.sessionID.flatMap { model.session($0)?.name } ?? ""
+        return Text(name.isEmpty ? "AiMessage" : name)
+            .font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+            .frame(maxWidth: 220)
     }
 
     @ViewBuilder
@@ -39,11 +38,13 @@ struct TitleBudgetBar: View {
         if lines.isEmpty {
             title
         } else {
-            VStack(spacing: 2) {
-                title
-                HStack(spacing: 14) {
+            HStack(spacing: 12) {
+                if model.open?.sessionID != nil { title }
+                HStack(spacing: 16) {
                     ForEach(lines.indices, id: \.self) { i in line(lines[i], resets: resets, showResets: showResets) }
                 }
+                .padding(.horizontal, 12).padding(.vertical, 3)
+                .background(Capsule().fill(Color.primary.opacity(0.06)))
             }
         }
     }
@@ -52,7 +53,7 @@ struct TitleBudgetBar: View {
         let tokenMode = model.budget.str("mode") == "tokens"
         let windows = l.windows
         return HStack(spacing: 6) {
-            Text(l.name).font(.system(size: 12, weight: .medium))
+            Text(l.name).font(.system(size: 12, weight: .semibold))
             if windows.isEmpty {
                 Text("\(l.spendDisplay) · \(Fmt.tokens(l.tokens)) tok")
                     .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
@@ -73,11 +74,11 @@ struct TitleBudgetBar: View {
             if !monthly { Text(w.label).font(.system(size: 12)).foregroundStyle(.secondary) }
             if tokenMode, w.tokenBudget == nil, let left = w.percentLeft, let ratio = w.ratio(tokenMode: true) {
                 ProgressView(value: min(max(ratio, 0), 1))
-                    .progressViewStyle(.linear).tint(tint).frame(width: 64)
+                    .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
                 Text("\(left)% left").font(.system(size: 12).monospacedDigit()).foregroundStyle(tint)
             } else if let ratio = w.ratio(tokenMode: tokenMode), let cap {
                 ProgressView(value: min(max(ratio, 0), 1))
-                    .progressViewStyle(.linear).tint(tint).frame(width: 64)
+                    .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
                 Text("\(used) of \(cap)").font(.system(size: 12).monospacedDigit()).foregroundStyle(tint)
             } else {
                 Text(cap == nil ? (tokenMode ? "\(used) tokens · limit unknown" : "\(used) · no limit") : used)
@@ -200,7 +201,15 @@ private final class PinnedTitleHost: NSHostingView<PinnedTitle> {
         // The host is width-capped to the space between the sides, so ViewThatFits drops
         // the budget lines first; only hide when even the bare name and version won't fit.
         let fits = bar.bounds.width - 2 * Self.sideReserve >= Self.minTitleWidth
-        if isHidden == fits { isHidden = !fits }
+        // Changing visibility inside layout asks the window for a constraint update, which
+        // AppKit rejects mid-pass (NSInternalInconsistencyException); do it after the pass.
+        if isHidden == fits {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let bar = self.superview else { return }
+                let fits = bar.bounds.width - 2 * Self.sideReserve >= Self.minTitleWidth
+                if self.isHidden == fits { self.isHidden = !fits }
+            }
+        }
     }
 }
 
@@ -214,6 +223,9 @@ enum PinnedTitleBar {
         if bar.subviews.contains(where: { $0.identifier == identifier }) { return }
         let host = PinnedTitleHost(rootView: PinnedTitle(model: AppModel.shared))
         host.identifier = identifier
+        // The default min/max-size options make SwiftUI request constraint updates from
+        // inside layout; only the intrinsic size is needed here.
+        host.sizingOptions = [.intrinsicContentSize]
         host.translatesAutoresizingMaskIntoConstraints = false
         host.wantsLayer = true
         host.layer?.backgroundColor = NSColor.clear.cgColor
@@ -322,6 +334,7 @@ enum SidebarAccessory {
     static func install(in window: NSWindow) {
         if window.titlebarAccessoryViewControllers.contains(where: { $0.identifier == identifier }) { return }
         let host = TitlebarHostingView(rootView: SessionControls().environmentObject(AppModel.shared).themedClear(AppModel.shared.theme))
+        host.sizingOptions = [.intrinsicContentSize]
         host.frame.size = host.fittingSize
         let vc = NSTitlebarAccessoryViewController()
         vc.identifier = identifier
@@ -386,6 +399,11 @@ struct HintBar: View {
                 if model.status != "Ready" {
                     Text(model.status).foregroundStyle(.secondary)
                 }
+                if !model.version.isEmpty {
+                    Text("v\(model.version.hasPrefix("v") ? String(model.version.dropFirst()) : model.version)")
+                        .monospacedDigit().foregroundStyle(.tertiary)
+                }
+                GitHubLink()
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -410,6 +428,31 @@ struct HintBar: View {
     }
 }
 
+/// The GitHub mark (Octicons mark-github) as a template image, linking to the repo.
+private struct GitHubLink: View {
+    private static let svg = """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path fill="#000" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+    """
+    private static let mark: NSImage? = {
+        guard let img = NSImage(data: Data(svg.utf8)) else { return nil }
+        img.isTemplate = true
+        return img
+    }()
+
+    var body: some View {
+        Link(destination: URL(string: "https://github.com/nickreck/AiMessage")!) {
+            if let mark = Self.mark {
+                Image(nsImage: mark).renderingMode(.template).resizable().frame(width: 13, height: 13)
+            } else {
+                Text("GitHub")
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .help("AiMessage on GitHub")
+    }
+}
+
 // MARK: Update banner
 
 struct UpdateBanner: View {
@@ -421,10 +464,27 @@ struct UpdateBanner: View {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(.yellow)
                 let latest = info.str("latest")
-                Text("AiMessage \(latest.isEmpty ? "update" : latest) is out.")
-                Spacer()
-                Button("Update") { model.openHelper(kind: "update", title: "Update") }
-                Button("Dismiss") { model.dismissUpdateBanner() }
+                switch info.str("state") {
+                case "installing":
+                    Text("Updating AiMessage in the background…")
+                    Spacer()
+                    ProgressView().controlSize(.small)
+                case "ready":
+                    Text("AiMessage \(latest.isEmpty ? "update" : latest) is installed. Restart to use it.")
+                    Spacer()
+                    Button("Restart") { model.restartForUpdate() }
+                    Button("Later") { model.dismissUpdateBanner() }
+                case "failed":
+                    Text("The update failed. \(info.str("error"))").lineLimit(2)
+                    Spacer()
+                    Button("Try again") { model.installUpdate() }
+                    Button("Dismiss") { model.dismissUpdateBanner() }
+                default:
+                    Text("AiMessage \(latest.isEmpty ? "update" : latest) is out.")
+                    Spacer()
+                    Button("Update") { model.installUpdate() }
+                    Button("Dismiss") { model.dismissUpdateBanner() }
+                }
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 6)

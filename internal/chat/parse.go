@@ -84,10 +84,20 @@ func (c *convo) msg(m Message) Event {
 }
 
 // userSent adds the user's own bubble; Claude does not echo it back.
-func (c *convo) userSent(text string) Event {
+func (c *convo) userSent(text string, atts []Attachment) Event {
 	c.n++
-	return c.msg(Message{ID: fmt.Sprintf("u-%d-%d", c.now().UnixNano(), c.n), Role: RoleUser,
-		Parts: []Part{{Type: PartText, Text: text}}, At: c.now()})
+	var parts []Part
+	for _, a := range atts {
+		t := PartFile
+		if a.IsImage() {
+			t = PartImage
+		}
+		parts = append(parts, Part{Type: t, Name: a.Name, Path: a.Path, Mime: a.Mime})
+	}
+	if text != "" {
+		parts = append(parts, Part{Type: PartText, Text: text})
+	}
+	return c.msg(Message{ID: fmt.Sprintf("u-%d-%d", c.now().UnixNano(), c.n), Role: RoleUser, Parts: parts, At: c.now()})
 }
 
 func (c *convo) setStatus(s string, r *Result) []Event {
@@ -425,13 +435,24 @@ func (c *convo) assistant(raw json.RawMessage) []Event {
 // lines (hook feedback and the like) are not part of the visible thread.
 func (c *convo) toolResults(raw json.RawMessage) []Event {
 	var u struct {
-		Content []apiBlock `json:"content"`
+		Content json.RawMessage `json:"content"`
 	}
 	if json.Unmarshal(raw, &u) != nil {
 		return nil
 	}
 	var out []Event
-	for _, b := range u.Content {
+	var plain string
+	if json.Unmarshal(u.Content, &plain) == nil {
+		return c.finishBackground(plain)
+	}
+	var blocks []apiBlock
+	if json.Unmarshal(u.Content, &blocks) != nil {
+		return nil
+	}
+	for _, b := range blocks {
+		if b.Type == "text" {
+			out = append(out, c.finishBackground(b.Text)...)
+		}
 		if b.Type != "tool_result" || b.ToolUseID == "" {
 			continue
 		}
@@ -448,6 +469,49 @@ func (c *convo) toolResults(raw json.RawMessage) []Event {
 		}
 	}
 	return out
+}
+
+// finishBackground marks the commands a task notification says have ended. Claude tells the agent
+// about them in a user turn, as `<task-notification>` with the task's id.
+func (c *convo) finishBackground(text string) []Event {
+	if !strings.Contains(text, "<task-notification>") {
+		return nil
+	}
+	var out []Event
+	for i := range c.messages {
+		m := c.messages[i]
+		changed := false
+		for j, p := range m.Parts {
+			if p.Type != PartTool || p.Finished || !p.Done {
+				continue
+			}
+			if id := backgroundID(p.Result); id != "" && strings.Contains(text, id) {
+				if !changed {
+					m = m.clone()
+					changed = true
+				}
+				m.Parts[j].Finished = true
+			}
+		}
+		if changed {
+			out = append(out, c.msg(m))
+		}
+	}
+	return out
+}
+
+// backgroundID is the id Claude gave a command it started in the background, from the result of
+// the call that started it.
+func backgroundID(result string) string {
+	const marker = "background with ID: "
+	i := strings.Index(result, marker)
+	if i < 0 {
+		return ""
+	}
+	if f := strings.Fields(result[i+len(marker):]); len(f) > 0 {
+		return strings.TrimRight(f[0], ".,;")
+	}
+	return ""
 }
 
 func toolIndex(m Message, toolID string) int {

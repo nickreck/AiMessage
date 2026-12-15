@@ -47,6 +47,11 @@ struct RootView: View {
             HintBar()
         }
         .themed(theme)
+        // Every scrolling area gets the same behaviour: a real scroll bar, no bounce when the
+        // content fits, and a soft fade where content slides under a bar.
+        .scrollIndicators(.visible)
+        .scrollBounceBehavior(.basedOnSize)
+        .scrollEdgeEffectStyle(.soft, for: .vertical)
         .navigationTitle("")
         .toolbarBackground(theme.isSystem ? AnyShapeStyle(.bar) : AnyShapeStyle(theme.surface), for: .windowToolbar)
         .toolbarBackgroundVisibility(.visible, for: .windowToolbar)

@@ -96,7 +96,7 @@ Everything is under `~/.aimessage` (override the whole folder with `AIMESSAGE_HO
 
 Settings are stored in `aimessage.db`. `aimessage config path` prints that file.
 
-Under its earlier name, agentctl, this lived in `~/.agentctl`. The first start of AiMessage moves that folder to `~/.aimessage` and leaves `~/.agentctl` as a link to it; see [Upgrading from agentctl](../README.md#upgrading-from-agentctl).
+Under its earlier name, agentctl, this lived in `~/.agentctl`. The first start of AiMessage moves that folder to `~/.aimessage` and leaves `~/.agentctl` as a link to it; see [Upgrading from agentctl](upgrading.md).
 
 ## Next
 

@@ -718,7 +718,7 @@ func (s *Server) chatSend(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	text := strings.TrimSpace(body.Text)
-	if text == "" {
+	if text == "" && len(body.Attachments) == 0 {
 		writeErr(w, http.StatusBadRequest, "message is empty")
 		return
 	}
@@ -728,12 +728,35 @@ func (s *Server) chatSend(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
-	if err := ch.Send(text); err != nil {
+	atts, err := saveAttachments(id, body.Attachments)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := ch.SendAttached(text, atts); err != nil {
 		writeErr(w, http.StatusConflict, err.Error())
 		return
 	}
 	s.sess.NoteInput(id)
 	_ = s.sess.NotePrompt(id)
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) chatPermissionMode(w http.ResponseWriter, r *http.Request) {
+	var body ChatPermissionModeRequest
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ch, err := s.sess.Chat(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if err := ch.SetPermissionMode(body.Mode); err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
@@ -771,6 +794,20 @@ func (s *Server) chatPermission(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) setChrome(w http.ResponseWriter, r *http.Request) {
+	var body ChromeRequest
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	row, err := s.sess.SetChrome(r.PathValue("id"), body.On)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, row)
 }
 
 func (s *Server) setMode(w http.ResponseWriter, r *http.Request) {

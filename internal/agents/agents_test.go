@@ -242,7 +242,7 @@ func TestChatCommandRunsClaudeAsAConversation(t *testing.T) {
 	}
 	got := strings.Join(argv, " ")
 	for _, want := range []string{"/bin/claude -p", "--input-format stream-json", "--output-format stream-json", "--include-partial-messages",
-		"--permission-prompt-tool stdio", "--model opus", "--effort high", "--settings /h.json", "--session-id abc", "--add-dir /x"} {
+		"--permission-mode auto", "--permission-prompt-tool stdio", "--model opus", "--effort high", "--settings /h.json", "--session-id abc", "--add-dir /x"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("%q lacks %q", got, want)
 		}
@@ -273,5 +273,22 @@ func TestChatCommandRunsClaudeAsAConversation(t *testing.T) {
 	}
 	if _, err := ChatCommand(Claude, Launch{}); err == nil {
 		t.Error("a missing binary must fail")
+	}
+}
+
+func TestClaudeChromeFlag(t *testing.T) {
+	on, _ := Command(Claude, Launch{Bin: "claude", Chrome: true})
+	off, _ := Command(Claude, Launch{Bin: "claude"})
+	chat, _ := ChatCommand(Claude, Launch{Bin: "claude", Chrome: true})
+	has := func(a []string) bool {
+		for _, x := range a {
+			if x == "--chrome" {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(on) || has(off) || !has(chat) {
+		t.Fatalf("--chrome: on=%v off=%v chat=%v", on, off, chat)
 	}
 }

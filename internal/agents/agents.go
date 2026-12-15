@@ -47,6 +47,8 @@ type Launch struct {
 	RulesFile string
 	NoMemory  bool
 	Effort    string
+	// Chrome turns on Claude in Chrome (--chrome). Claude only.
+	Chrome bool
 }
 
 // Info describes a resolved binary.
@@ -206,7 +208,9 @@ func ChatCommand(tool string, l Launch) ([]string, error) {
 	args := []string{l.Bin, "-p",
 		"--input-format", "stream-json", "--output-format", "stream-json",
 		"--verbose", "--include-partial-messages",
-		// Ask the host (the chat view) before a tool runs, instead of refusing it.
+		// Let the user's auto mode settings decide most tool calls, and ask the host
+		// (the chat view) about the rest instead of refusing them.
+		"--permission-mode", "auto",
 		"--permission-prompt-tool", "stdio"}
 	l.Prompt = ""
 	return append(args, claudeArgs(l)[1:]...), nil
@@ -241,6 +245,9 @@ func claudeArgs(l Launch) []string {
 	}
 	if l.HooksFile != "" {
 		args = append(args, "--settings", l.HooksFile)
+	}
+	if l.Chrome {
+		args = append(args, "--chrome")
 	}
 	if l.Resume && l.SessionID != "" {
 		args = append(args, "--resume", l.SessionID)
@@ -287,7 +294,7 @@ func grokArgs(l Launch) []string {
 var modelAlias = regexp.MustCompile(`['"]([a-zA-Z0-9._:-]+)['"]`)
 
 // claudeAliases are Claude Code's own model aliases with their picker labels, listed
-// first. They match promptctl's catalog.
+// first.
 var claudeAliases = []Model{
 	{ID: "opus", Name: "Opus (latest)", Tool: Claude},
 	{ID: "sonnet", Name: "Sonnet (latest)", Tool: Claude},

@@ -195,3 +195,10 @@ func TestBranchesWithOrigin(t *testing.T) {
 		t.Fatal("origin-only base should resolve to origin/feature")
 	}
 }
+
+func TestShortIDIsShortHexAndVaries(t *testing.T) {
+	a, b := ShortID(), ShortID()
+	if len(a) != 6 || a == b {
+		t.Fatalf("ShortID gave %q and %q, want two different 6-character values", a, b)
+	}
+}

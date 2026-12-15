@@ -139,6 +139,9 @@ final class LogicTests: XCTestCase {
     func testResetsText() {
         XCTAssertEqual(resetsText(to: "2026-12-31T23:59:59Z"), "resets Jan 1")
         XCTAssertEqual(resetsText(to: "2026-03-15"), "resets Apr 1")
+        XCTAssertEqual(resetsText(to: "2027-01-01T00:00:00-05:00"), "resets Jan 1")
+        XCTAssertEqual(resetsText(to: "2027-01-01T00:00:00Z"), "resets Jan 1")
+        XCTAssertEqual(resetsText(to: "2026-07-01"), "resets Jul 1")
         XCTAssertEqual(resetsText(to: "garbage"), "")
     }
 

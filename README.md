@@ -7,20 +7,53 @@
 </p>
 
 <p align="center">
-  <img src="assets/walkthrough.gif" alt="Walkthrough: switching between sessions with the keyboard, then opening Analytics, To-dos and History" width="100%">
+  <img src="assets/chat.gif" alt="Chatting with a Claude session: tool calls and a formatted reply" width="100%">
 </p>
 
-<p align="center"><sub>Switch sessions from the keyboard, then check spend and active time in Analytics, your To-dos, and the History of closed sessions.</sub></p>
+<p align="center"><sub>Every session is a conversation, drawn like a text thread.</sub></p>
 
-<p align="center">
-  <img src="assets/wizard.gif" alt="The new-session wizard: pick a repo, branch, model, effort and how it runs" width="100%">
-</p>
+## Quick start
 
-<p align="center"><sub>Starting a session takes a few keystrokes: repo, branch, model, effort, then open it now or run it in the background.</sub></p>
+```bash
+brew tap nickreck/aimessage https://github.com/nickreck/AiMessage
+brew install --cask nickreck/aimessage/aimessage claude-code
+aimessage setup        # sign in, pick a model, wire memory. Then:
+aimessage              # open the app, press n, and you are working
+```
 
----
+Needs macOS 26 or later. Add `grok-build` to the install line if you use Grok. Check everything with `aimessage doctor`.
 
-Coding agents are good enough now that the bottleneck is you: five terminals, three branches, a half-remembered decision from last Tuesday, and no idea what this month's spend looks like. AiMessage is the layer that sits above the agents and handles that. It does not replace Claude Code or Grok. It runs them, keeps them apart, keeps them informed, and shows you what they cost.
+**Never opened it before?** Watch the [tour of the app](docs/tour.md), then keep the [keyboard cheat sheet](docs/keyboard.md) handy.
+
+## What you get
+
+| | |
+| --- | --- |
+| **Sessions that do not collide** | One branch and one git worktree per task, so five agents work in one repo at once. |
+| **Chat or terminal** | Talk to an agent as a conversation, or flip to its real terminal with `shift+cmd+e`. |
+| **To-dos that start agents** | Press **Create & Run** on a to-do to start a session on it. [To-dos](docs/todos.md) |
+| **Prompt to pull request** | Show the diff, then ship: commit, push and open a PR with an AI-drafted description. [Shipping](docs/shipping.md) |
+| **Claude and Grok together** | Run one prompt on both with `--compare`, or pick the right agent per task. |
+| **Shared memory** | Decisions and lessons are captured and fed back into the next session. Local only. [Memory](docs/memory.md) |
+| **Spend you can see and cap** | Monthly dollar and token budgets, priced from real transcripts. [Budgets](docs/models-and-budget.md) |
+| **Know where the time went** | Hours by repo and day, ready for a timesheet. [Analytics](docs/analytics.md) |
+| **Keyboard first** | `cmd+k` goes to anything, `;` clicks anything. [Cheat sheet](docs/keyboard.md) |
+| **Survives everything** | Sessions run under a daemon. Quit the app or lose SSH and they come back. |
+
+## Everyday commands
+
+```bash
+aimessage                                          # open the Mac app
+aimessage new -r my-repo "fix the login timeout"   # session in a new worktree, attached
+aimessage ls                                       # sessions and their status
+aimessage "why is the login test flaky?"           # one shot in this terminal, no session
+aimessage ship fix-login                           # commit, push, open a pull request
+aimessage todos add "retry flaky login test"       # add a to-do (then: todos run ID)
+aimessage usage                                    # this month's spend vs budgets
+aimessage memory search "retry policy"             # what past sessions learned
+```
+
+Detach from an attached session with `ctrl+\`. It keeps running. All commands: [command line](docs/command-line.md).
 
 ## Why AiMessage
 
@@ -44,7 +77,7 @@ Coding agents are good enough now that the bottleneck is you: five terminals, th
 
 The Mac app and the command line are two front ends over one local daemon, one SQLite database and one memory store under `~/.aimessage`. Agents attach through hooks and an MCP server, so they use AiMessage without you wiring anything per project.
 
-## Install
+## Install in detail
 
 The repository is a Homebrew tap and AiMessage ships as a cask. There is no formula.
 
@@ -62,44 +95,9 @@ Install the agents separately. AiMessage finds them by name and checks that each
 brew install --cask claude-code grok-build
 ```
 
-### Upgrading from agentctl
-
-AiMessage is the new name of agentctl. Nothing needs to be done by hand:
-
-- Replace the old cask with the new one. Quit the old daemon first: the new app moves `~/.agentctl` to `~/.aimessage` on its first start (the database becomes `aimessage.db`, and `~/.agentctl` is left as a link to the new folder), and asks a still-running old daemon to quit before it does.
-
-  ```bash
-  agentctl quit                    # the old command; stops the old daemon
-  brew uninstall --cask agentctl   # removes the old app, keeps your data
-  brew untap nickreck/agentctl     # the tap had the old repository's name
-  brew tap nickreck/aimessage https://github.com/nickreck/AiMessage
-  brew install --cask nickreck/aimessage/aimessage
-  aimessage setup
-  ```
-
-  From then on `aimessage update` upgrades it.
-- Memory wiring is redone: the old hooks, status line, Grok hook file and `agentctl-memory` server in `~/.claude` and `~/.grok` are replaced by the new ones. Other hooks and servers are left alone.
-- The command is now `aimessage`. The environment variables are `AIMESSAGE_*`; the old `AGENTCTL_*` names are still read.
-- Not carried over: macOS permissions granted to the old app (Screen Recording, Accessibility, notifications) and the app's own window preferences, because the app has a new identity.
-
-## First run
+Coming from agentctl? See [Upgrading from agentctl](docs/upgrading.md).
 
 `aimessage setup` asks which agents to enable (`claude`, `grok` or both), offers to sign in to any that are signed out, asks for a folder that holds your git repositories, and installs memory hooks and the MCP server for both agents. Use `-y` for no questions, `--tools claude,grok` to choose, `--no-memory` to skip the memory wiring and `--dry-run` to change nothing. `aimessage doctor` then reports what is ready.
-
-## Quick tour
-
-```bash
-aimessage                                   # open the Mac app
-aimessage new -r my-repo "fix the login timeout"   # session in a new worktree, attached
-aimessage ls                                # sessions and their status
-aimessage "why is the login test flaky?"    # one shot in this terminal, no session
-aimessage ship fix-login                    # commit, push, open a pull request
-aimessage usage                             # monthly spend and tokens vs budgets
-aimessage analytics --week --view time      # hours table
-aimessage memory search "retry policy"      # search what past sessions learned
-```
-
-Detach from an attached session with Ctrl-\ (or your keymap's `back` key). The session keeps running. The Mac app and the command line share one daemon, one database and one memory store under `~/.aimessage`.
 
 ## Themes
 
@@ -113,23 +111,13 @@ To make your own, tweak any scheme with the color pickers (six colors, with live
 
 ## Documentation
 
-| Guide | What it covers |
+Start at the [docs index](docs/README.md). The short version:
+
+| If you want to | Read |
 | --- | --- |
-| [Getting started](docs/getting-started.md) | Install, setup, first session, where data lives |
-| [Sessions](docs/sessions.md) | Starting, comparing, attaching, statuses, worktrees, retry, model changes, history |
-| [Settings](docs/settings.md) | Every setting, color schemes, keymap, tools |
-| [Models and budget](docs/models-and-budget.md) | Choosing models, monthly spend and token budgets, pricing |
-| [Shipping](docs/shipping.md) | Commit, push, pull requests, merge, issue reports |
-| [Analytics](docs/analytics.md) | Time reports, tokens and spend, tool use, an explorer for any split, history import, meetings |
-| [Memory](docs/memory.md) | What is stored, MCP tools, search, projects, embeddings |
-| [Troubleshooting](docs/troubleshooting.md) | Doctor, sockets, hooks, embeddings, budgets |
-| [Command line](docs/command-line.md) | Every command and flag |
-| [Events](docs/events.md) | Hook events, token enrichment fields |
-| [Daemon API](docs/api.md) | Socket, events, attach frames, routes, OpenAPI |
-| [Development](docs/development.md) | Layout, build and test, CI |
-| [Releasing](docs/releasing.md) | Version files, automated releases, cask |
-| [Parity](docs/parity.md) | How AiMessage compares with promptctl, and what is not done |
-
-## Status
-
-AiMessage is a clean-room rewrite of promptctl. See [docs/parity.md](docs/parity.md) for what carries over, what changed on purpose and the known gaps.
+| Get going | [Getting started](docs/getting-started.md), [Tour of the app](docs/tour.md) |
+| Go faster | [Keyboard cheat sheet](docs/keyboard.md), [To-dos](docs/todos.md) |
+| Ship work | [Shipping](docs/shipping.md) |
+| Understand a feature | [Sessions](docs/sessions.md), [Models and budget](docs/models-and-budget.md), [Analytics](docs/analytics.md), [Memory](docs/memory.md), [Settings](docs/settings.md) |
+| Look something up | [Command line](docs/command-line.md), [Troubleshooting](docs/troubleshooting.md) |
+| Build on it | [Daemon API](docs/api.md), [Events](docs/events.md), [Development](docs/development.md), [Releasing](docs/releasing.md) |

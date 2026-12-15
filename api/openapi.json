@@ -311,6 +311,35 @@
         ],
         "type": "object"
       },
+      "ChatAttachment": {
+        "properties": {
+          "data": {
+            "type": "string"
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ChatPermissionModeRequest": {
+        "properties": {
+          "mode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "mode"
+        ],
+        "type": "object"
+      },
       "ChatPermissionRequest": {
         "properties": {
           "allow": {
@@ -337,6 +366,12 @@
       },
       "ChatSendRequest": {
         "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/ChatAttachment"
+            },
+            "type": "array"
+          },
           "text": {
             "type": "string"
           }
@@ -361,6 +396,17 @@
         "required": [
           "name",
           "state"
+        ],
+        "type": "object"
+      },
+      "ChromeRequest": {
+        "properties": {
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "on"
         ],
         "type": "object"
       },
@@ -1440,11 +1486,23 @@
           "done": {
             "type": "boolean"
           },
+          "finished": {
+            "type": "boolean"
+          },
           "input": {
             "type": "string"
           },
           "is_error": {
             "type": "boolean"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
           },
           "result": {
             "type": "string"
@@ -2055,6 +2113,9 @@
           },
           "branch": {
             "type": "string"
+          },
+          "chrome": {
+            "type": "boolean"
           },
           "closed": {
             "type": "boolean"
@@ -2885,7 +2946,7 @@
     }
   },
   "info": {
-    "description": "Local daemon API over ~/.aimessage/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/parity.md.",
+    "description": "Local daemon API over ~/.aimessage/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/api.md.",
     "title": "aimessage",
     "version": "1"
   },
@@ -4070,6 +4131,46 @@
         "summary": "Allow or deny the tool call a chat session's permission request asks about."
       }
     },
+    "/v1/sessions/{id}/chat/permission-mode": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatPermissionModeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Change how a Claude chat session decides whether to ask before a tool runs."
+      }
+    },
     "/v1/sessions/{id}/chat/send": {
       "post": {
         "parameters": [
@@ -4108,6 +4209,53 @@
           }
         },
         "summary": "Send a message to a chat session. A message sent while the agent is working is queued."
+      }
+    },
+    "/v1/sessions/{id}/chrome": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChromeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsRow"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Turn Claude in Chrome on or off for a Claude session. The agent restarts on the same conversation, so a turn in progress is cut short. 400 for other agents."
       }
     },
     "/v1/sessions/{id}/close": {
@@ -5041,6 +5189,11 @@
     "/v1/update": {
       "get": {
         "summary": "GET /v1/update"
+      }
+    },
+    "/v1/update/install": {
+      "post": {
+        "summary": "POST /v1/update/install"
       }
     },
     "/v1/usage": {

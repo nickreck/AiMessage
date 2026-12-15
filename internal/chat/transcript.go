@@ -37,7 +37,7 @@ func FromClaudeTranscript(r io.Reader) []Message {
 		case "user":
 			c.toolResults(l.Message)
 			if text := userText(l.Message); text != "" {
-				c.userSent(text)
+				c.userSent(text, nil)
 			}
 		}
 	}

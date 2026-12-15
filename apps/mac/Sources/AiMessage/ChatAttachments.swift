@@ -1,0 +1,173 @@
+import AgentKit
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// A file waiting in the message box to go with the next message.
+struct DraftAttachment: Identifiable {
+    let id = UUID()
+    let name: String
+    let mime: String
+    let data: Data
+    /// A picture of it, for an image.
+    let image: NSImage?
+
+    static let maxBytes = 25 << 20
+
+    var isImage: Bool { image != nil }
+
+    init?(name: String, mime: String, data: Data) {
+        guard !data.isEmpty else { return nil }
+        self.name = name
+        self.mime = mime
+        self.data = data
+        image = mime.hasPrefix("image/") ? NSImage(data: data) : nil
+    }
+
+    /// A file on disk, or nil when it is a folder, unreadable or too big.
+    static func file(_ url: URL) -> DraftAttachment? {
+        guard url.isFileURL,
+              let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .fileSizeKey, .contentTypeKey]),
+              values.isDirectory != true, (values.fileSize ?? 0) <= maxBytes,
+              let data = try? Data(contentsOf: url) else { return nil }
+        let mime = values.contentType?.preferredMIMEType ?? "application/octet-stream"
+        return DraftAttachment(name: url.lastPathComponent, mime: mime, data: data)
+    }
+
+    /// A picture held as pixels (a screenshot, an image copied from a page), kept as PNG.
+    static func picture(_ image: NSImage, name: String = "Pasted image.png") -> DraftAttachment? {
+        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+              let png = rep.representation(using: .png, properties: [:]) else { return nil }
+        return DraftAttachment(name: name, mime: "image/png", data: png)
+    }
+
+    /// What is on the pasteboard that can be attached: files copied in Finder, or an image.
+    /// Plain text is not, so a paste of words goes to the text field as usual.
+    static func fromPasteboard(_ pb: NSPasteboard = .general) -> [DraftAttachment] {
+        if let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL], !urls.isEmpty {
+            return urls.compactMap(file)
+        }
+        if pb.string(forType: .string) != nil, pb.data(forType: .png) == nil, pb.data(forType: .tiff) == nil { return [] }
+        if let images = pb.readObjects(forClasses: [NSImage.self]) as? [NSImage] {
+            return images.compactMap { picture($0) }
+        }
+        return []
+    }
+
+    /// Reads what was dropped on the message box.
+    static func load(_ providers: [NSItemProvider], into add: @escaping @MainActor ([DraftAttachment]) -> Void) {
+        for provider in providers {
+            if provider.canLoadObject(ofClass: URL.self) {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    if let url, url.isFileURL, let a = file(url) { Task { @MainActor in add([a]) } }
+                }
+            } else if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                    if let data, let image = NSImage(data: data), let a = picture(image, name: "Dropped image.png") {
+                        Task { @MainActor in add([a]) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Opens the system's file picker.
+    @MainActor static func choose() -> [DraftAttachment] {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.message = "Choose files to attach"
+        guard panel.runModal() == .OK else { return [] }
+        return panel.urls.compactMap(file)
+    }
+}
+
+/// The attachments waiting in the message box: pictures as thumbnails, other files as small
+/// chips, each with a button to take it off again, like Messages.
+struct AttachmentStrip: View {
+    @Environment(\.appTheme) private var theme
+    let items: [DraftAttachment]
+    let remove: (DraftAttachment) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(items) { a in
+                    ZStack(alignment: .topTrailing) {
+                        if let image = a.image {
+                            Image(nsImage: image).resizable().scaledToFill()
+                                .frame(width: 64, height: 64)
+                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        } else {
+                            VStack(spacing: 4) {
+                                Image(systemName: "doc.fill").font(.title3).foregroundStyle(theme.muted)
+                                Text(a.name).font(.caption2).lineLimit(2).multilineTextAlignment(.center)
+                            }
+                            .padding(6)
+                            .frame(width: 84, height: 64)
+                            .background(theme.text.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        Button { remove(a) } label: {
+                            Image(systemName: "xmark.circle.fill").font(.system(size: 17))
+                                .symbolRenderingMode(.palette).foregroundStyle(.white, Color.black.opacity(0.6))
+                        }
+                        .buttonStyle(.plain)
+                        .offset(x: 6, y: -6)
+                        .help("Remove \(a.name)")
+                        .accessibilityLabel("Remove \(a.name)")
+                    }
+                    .padding(.top, 6).padding(.trailing, 6)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+                }
+            }
+        }
+        .animation(.snappy, value: items.map(\.id))
+    }
+}
+
+/// A picture someone sent, drawn as itself in the thread. Click to open it.
+struct ImageBubble: View {
+    let part: ChatPart
+    @State private var image: NSImage?
+    @State private var missing = false
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(nsImage: image).resizable().scaledToFit()
+                    .frame(maxWidth: 280, maxHeight: 280)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .onTapGesture { NSWorkspace.shared.open(URL(fileURLWithPath: part.path)) }
+                    .help("\(part.name). Click to open.")
+            } else {
+                FileBubble(part: part, symbol: missing ? "photo.badge.exclamationmark" : "photo")
+            }
+        }
+        .task(id: part.path) {
+            let path = part.path
+            let loaded = await Task.detached { NSImage(contentsOfFile: path) }.value
+            image = loaded
+            missing = loaded == nil
+        }
+    }
+}
+
+/// A file someone sent: its name on a small card; click to open it.
+struct FileBubble: View {
+    @Environment(\.appTheme) private var theme
+    let part: ChatPart
+    var symbol = "doc.fill"
+
+    var body: some View {
+        Button { NSWorkspace.shared.open(URL(fileURLWithPath: part.path)) } label: {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).font(.title3).foregroundStyle(theme.muted)
+                Text(part.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220, alignment: .leading)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 9)
+            .background(theme.text.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .help("Open \(part.name)")
+    }
+}

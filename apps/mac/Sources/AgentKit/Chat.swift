@@ -21,7 +21,7 @@ public struct ChatUsage: Equatable, Sendable {
 
 /// One block of a chat message: words, hidden reasoning, or a tool call with its result.
 public struct ChatPart: Equatable, Sendable {
-    public enum Kind: String, Sendable { case text, thinking, tool }
+    public enum Kind: String, Sendable { case text, thinking, tool, image, file }
     public var kind: Kind
     public var text: String
     public var toolID: String
@@ -31,6 +31,12 @@ public struct ChatPart: Equatable, Sendable {
     public var result: String
     public var done: Bool
     public var isError: Bool
+    /// A background command the agent has been told ended.
+    public var finished: Bool
+    /// An attachment: what it is called, where the daemon keeps it and its type.
+    public var name: String
+    public var path: String
+    public var mime: String
 
     init(_ j: JSON) {
         kind = Kind(rawValue: j.str("type")) ?? .text
@@ -42,6 +48,10 @@ public struct ChatPart: Equatable, Sendable {
         result = j.str("result")
         done = j.bool("done")
         isError = j.bool("is_error")
+        finished = j.bool("finished")
+        name = j.str("name")
+        path = j.str("path")
+        mime = j.str("mime")
     }
 }
 
@@ -74,7 +84,7 @@ public struct ChatMessage: Identifiable, Equatable, Sendable {
 
     /// True once there is something to show besides an empty reasoning block.
     public var hasContent: Bool {
-        parts.contains { ($0.kind == .text && !$0.text.isEmpty) || $0.kind == .tool }
+        parts.contains { ($0.kind == .text && !$0.text.isEmpty) || $0.kind != .thinking }
     }
 }
 
@@ -338,6 +348,70 @@ public enum ChatText {
     }
 }
 
+/// Block-level markdown for prose (fenced code is split off first by `ChatText.segments`).
+public enum MarkdownBlock: Equatable, Sendable {
+    case paragraph(String)
+    case heading(level: Int, text: String)
+    case item(marker: String, indent: Int, text: String)
+    case quote(String)
+    case rule
+
+    /// Reads headings, bullet and numbered lists, block quotes and rules; other lines gather into paragraphs.
+    public static func parse(_ text: String) -> [MarkdownBlock] {
+        var out: [MarkdownBlock] = []
+        var para: [String] = []
+        var quote: [String] = []
+        func flushPara() {
+            if !para.isEmpty { out.append(.paragraph(para.joined(separator: "\n"))); para = [] }
+        }
+        func flushQuote() {
+            if !quote.isEmpty { out.append(.quote(quote.joined(separator: "\n"))); quote = [] }
+        }
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = String(raw)
+            let t = line.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty { flushPara(); flushQuote(); continue }
+            if t.hasPrefix(">") {
+                flushPara()
+                quote.append(String(t.dropFirst()).trimmingCharacters(in: .whitespaces))
+                continue
+            }
+            flushQuote()
+            if let h = heading(t) { flushPara(); out.append(h); continue }
+            if t.count >= 3, t.allSatisfy({ $0 == "-" || $0 == "*" || $0 == "_" }), Set(t).count == 1 {
+                flushPara(); out.append(.rule); continue
+            }
+            if let i = item(line) { flushPara(); out.append(i); continue }
+            para.append(line)
+        }
+        flushPara(); flushQuote()
+        return out
+    }
+
+    private static func heading(_ t: String) -> MarkdownBlock? {
+        let hashes = t.prefix { $0 == "#" }.count
+        guard (1...6).contains(hashes), t.dropFirst(hashes).first == " " else { return nil }
+        return .heading(level: hashes, text: t.dropFirst(hashes).trimmingCharacters(in: .whitespaces))
+    }
+
+    private static func item(_ line: String) -> MarkdownBlock? {
+        let lead = line.prefix { $0 == " " || $0 == "\t" }
+        let indent = lead.reduce(0) { $0 + ($1 == "\t" ? 4 : 1) } / 2
+        let rest = line.dropFirst(lead.count)
+        if let f = rest.first, "-*+".contains(f), rest.dropFirst().first == " " {
+            return .item(marker: "\u{2022}", indent: indent, text: rest.dropFirst(2).trimmingCharacters(in: .whitespaces))
+        }
+        let digits = rest.prefix { $0.isNumber }
+        if !digits.isEmpty, digits.count <= 9 {
+            let after = rest.dropFirst(digits.count)
+            if let d = after.first, d == "." || d == ")", after.dropFirst().first == " " {
+                return .item(marker: "\(digits).", indent: indent, text: after.dropFirst(2).trimmingCharacters(in: .whitespaces))
+            }
+        }
+        return nil
+    }
+}
+
 /// How the status strip words things, kept apart from the view so it can be tested.
 public enum ChatFormat {
     /// A real small cost never shows as $0.00.
@@ -362,6 +436,14 @@ public enum ChatFormat {
     }
 
     /// The agent's permission mode as a person would say it.
+    /// The modes a person can switch a conversation between, with what each one means.
+    public static let modes: [(id: String, detail: String)] = [
+        ("default", "Asks before edits and commands"),
+        ("acceptEdits", "Edits files without asking"),
+        ("plan", "Plans only, changes nothing"),
+        ("auto", "Your auto-mode rules decide"),
+    ]
+
     public static func mode(_ raw: String) -> String {
         switch raw {
         case "": return ""

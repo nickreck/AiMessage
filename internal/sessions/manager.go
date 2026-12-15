@@ -162,7 +162,7 @@ func (m *Manager) Preflight(req CreateRequest) (Preflight, error) {
 			if name == "" {
 				name = req.Prompt
 			}
-			branch = "agent/" + gitx.Slug(name)
+			branch = "agent/" + gitx.Slug(name) + "-" + gitx.ShortID()
 		}
 		out.Alternatives = append(out.Alternatives, "new branch "+branch+" from "+base)
 	}
@@ -407,7 +407,7 @@ func (m *Manager) launch(cfg config.Config, sess store.Session, dir, rules strin
 		}
 	}
 	launch := agents.Launch{
-		Bin: info.Path, Model: sess.Model, Effort: sess.Effort, WorkDir: dir, Prompt: prompt,
+		Bin: info.Path, Model: sess.Model, Effort: sess.Effort, Chrome: sess.Chrome && sess.Tool == agents.Claude, WorkDir: dir, Prompt: prompt,
 		SessionID: sess.ProviderSession, Resume: resume, Extra: extra,
 		HooksFile: hooksPath, RulesFile: rulesPath,
 		NoMemory: sess.Tool == agents.Grok && cfg.GrokNoBuiltinMemory,
@@ -1137,6 +1137,30 @@ func seedHistory(sess store.Session, history string) {
 	if msgs := chat.FromClaudeTranscript(f); len(msgs) > 0 {
 		chat.SaveHistory(history, msgs, chat.Totals{})
 	}
+}
+
+// SetChrome turns Claude in Chrome on or off for a Claude session. The agent is restarted on
+// the same conversation (--resume), since the flag only applies at launch; a turn in progress
+// is cut short.
+func (m *Manager) SetChrome(id string, on bool) (Row, error) {
+	row, err := m.Get(id)
+	if err != nil {
+		return Row{}, err
+	}
+	if row.Tool != agents.Claude {
+		return Row{}, fmt.Errorf("Claude in Chrome needs a Claude session, not %s", row.Tool)
+	}
+	if row.Chrome == on {
+		return row, nil
+	}
+	rec := row.Session
+	rec.Chrome = on
+	state := "off"
+	if on {
+		state = "on"
+	}
+	m.event(id, "chrome", "", state, "")
+	return m.relaunch(rec, "", true)
 }
 
 // SetMode switches a session between its terminal and the chat view. The agent
