@@ -117,7 +117,7 @@ struct AnalyticsSheet: View {
     @State private var error = ""
     @State private var copied = false
 
-    private static let tabs = ["Overview", "Explore", "Tokens", "Tools", "Models", "Workflow", "Memory", "Time", "Repos", "Branches",
+    private static let tabs = ["Overview", "Explore", "Tokens", "Tools", "Models", "Workflow", "Git", "Memory", "Time", "Repos", "Branches",
                                "Pull requests", "Agents", "Sessions", "Trends", "Categories", "Spend"]
 
     /// Older daemons lack some keys; tabs that need them are left out.
@@ -198,6 +198,7 @@ struct AnalyticsSheet: View {
         case "Tools": ToolsPanel(period: period, page: page)
         case "Models": ModelsPanel(period: period, page: page)
         case "Workflow": WorkflowPanel(period: period, page: page)
+        case "Git": GitPanel(period: period, page: page)
         case "Memory": MemoryPanel(period: period, page: page)
         case "Time":
             table(["Day", "Typed", "Viewed", "Agents", "Meetings"],
@@ -768,6 +769,60 @@ struct WorkflowPanel: View {
                 Card(title: "Pull requests by state") { AnswerTable(answer: a[4], dimLabels: ["state": "State"]) }
                 Card(title: "To-dos") { AnswerTable(answer: a[6], dimLabels: ["state": "State"]) }
             }
+            noteLines(a)
+        }
+        .padding(.top, 8)
+    }
+}
+
+// MARK: Git
+
+/// Commits, pull requests, comments and issues, per repo and per day.
+struct GitPanel: View {
+    let period: String
+    let page: Int
+
+    private static let all = ["commits", "additions", "deletions", "prs_opened", "prs_merged", "prs_closed", "comments", "reviews", "inline_comments", "issues_opened", "issues_closed"]
+    private static let queries = [
+        ExploreQuery(dataset: "git", measures: all + ["files", "net_lines", "avg_commit_size"]),
+        ExploreQuery(dataset: "git", by: ["day", "kind"], measures: ["events"]),
+        ExploreQuery(dataset: "git", by: ["day", "repo"], measures: ["commits", "additions", "deletions"],
+                     wheres: [.init(dim: "repo", values: ["(none)"], not: true)]),
+        ExploreQuery(dataset: "git", by: ["repo"], measures: all, sort: "-commits", limit: 25),
+        ExploreQuery(dataset: "git", by: ["repo", "day"], measures: all, limit: 400),
+        ExploreQuery(dataset: "git", by: ["kind"], measures: ["events"], sort: "-events"),
+        ExploreQuery(dataset: "git", by: ["author"], measures: ["commits", "additions", "deletions", "prs_opened", "comments", "reviews"],
+                     wheres: [.init(dim: "author", values: ["(none)"], not: true)], sort: "-commits", limit: 15),
+    ]
+
+    var body: some View {
+        Loader(queries: Self.queries, period: period, page: page) { a in
+            let t = a[0]
+            TileGrid {
+                Tile(label: "Commits", value: formatMeasure("count", t.total("commits")), note: "\(formatMeasure("lines", t.total("net_lines"))) net lines")
+                Tile(label: "Lines changed", value: formatMeasure("lines", t.total("additions") + t.total("deletions")),
+                     note: "+\(formatMeasure("lines", t.total("additions"))) / -\(formatMeasure("lines", t.total("deletions")))")
+                Tile(label: "PRs opened", value: formatMeasure("count", t.total("prs_opened")))
+                Tile(label: "PRs merged", value: formatMeasure("count", t.total("prs_merged")), note: "\(formatMeasure("count", t.total("prs_closed"))) closed unmerged")
+                Tile(label: "Comments", value: formatMeasure("count", t.total("comments")), note: "\(formatMeasure("count", t.total("inline_comments"))) inline")
+                Tile(label: "Reviews", value: formatMeasure("count", t.total("reviews")))
+                Tile(label: "Issues opened", value: formatMeasure("count", t.total("issues_opened")))
+                Tile(label: "Issues closed", value: formatMeasure("count", t.total("issues_closed")))
+            }
+            Card(title: "Git activity per day", subtitle: "Commits, pull request steps, comments and issues") {
+                AnswerChart(answer: a[1], measure: "events", height: 170)
+            }
+            Card(title: "Commits per day, by repo") { AnswerChart(answer: a[2], measure: "commits", height: 170) }
+            Card(title: "By repo") { AnswerTable(answer: a[3], dimLabels: ["repo": "Repo"]) }
+            Card(title: "By repo and day", subtitle: "Every number for every repo on every day") {
+                AnswerTable(answer: a[4], dimLabels: ["repo": "Repo", "day": "Day"])
+            }
+            HStack(alignment: .top, spacing: 12) {
+                Card(title: "By kind of event") { AnswerTable(answer: a[5], dimLabels: ["kind": "Kind"]) }
+                Card(title: "By author") { AnswerTable(answer: a[6], dimLabels: ["author": "Author"]) }
+            }
+            Text("Commits and pull requests are the ones recorded against agentctl sessions. Issues are the ones synced into to-dos, counted as opened when they first synced.")
+                .font(.caption).foregroundStyle(.secondary)
             noteLines(a)
         }
         .padding(.top, 8)
