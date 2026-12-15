@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 410" width="1280" height="410" role="img" aria-labelledby="t d" font-family="-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif">
+<title id="t">agentctl color schemes</title>
+<desc id="d">Five built-in color schemes: Day, Night, Auburn, Atlanta Falcons and Nordic. Pick one in Settings, Appearance, or make your own.</desc>
+<rect width="1280" height="410" rx="28" fill="#1b1f3a"/>
+<text x="640" y="62" text-anchor="middle" font-size="26" font-weight="700" fill="#e8ebff">Pick a theme, or make your own</text>
+<text x="640" y="92" text-anchor="middle" font-size="15" fill="#9aa3d0">Settings, Appearance. Describe a palette to Claude and save it as a scheme.</text>
+<g transform="translate(62,124)">
+<rect width="212" height="170" rx="12" fill="#F7F5F2" stroke="#ffffff" stroke-opacity="0.18"/>
+<rect x="0" y="28" width="62" height="142" fill="#1C1B19" fill-opacity="0.06"/>
+<path d="M0 28h212" stroke="#1C1B19" stroke-opacity="0.2"/>
+<circle cx="14" cy="14" r="4" fill="#ff5f57"/>
+<circle cx="27" cy="14" r="4" fill="#febc2e"/>
+<circle cx="40" cy="14" r="4" fill="#28c840"/>
+<rect x="8" y="40" width="46" height="14" rx="4" fill="#2F6FED"/>
+<rect x="8" y="62" width="46" height="8" rx="4" fill="#6B6560" fill-opacity="0.5"/>
+<rect x="8" y="80" width="46" height="8" rx="4" fill="#6B6560" fill-opacity="0.5"/>
+<text x="76" y="58" font-size="13" font-weight="700" fill="#1C1B19">Aa</text>
+<rect x="76" y="68" width="110" height="5" rx="2.5" fill="#6B6560"/>
+<rect x="76" y="82" width="80" height="5" rx="2.5" fill="#6B6560" fill-opacity="0.6"/>
+<rect x="112" y="142" width="16" height="16" rx="3" fill="#2F6FED"/>
+<rect x="134" y="142" width="16" height="16" rx="3" fill="#A15C07"/>
+<rect x="156" y="142" width="16" height="16" rx="3" fill="#C2413B"/>
+<rect x="178" y="142" width="16" height="16" rx="3" fill="#6B6560"/>
+<text x="106" y="198" text-anchor="middle" font-size="15" font-weight="600" fill="#dfe3ff">Day</text>
+</g>
+<g transform="translate(298,124)">
+<rect width="212" height="170" rx="12" fill="#16181D" stroke="#ffffff" stroke-opacity="0.18"/>
+<rect x="0" y="28" width="62" height="142" fill="#E7E4DF" fill-opacity="0.06"/>
+<path d="M0 28h212" stroke="#E7E4DF" stroke-opacity="0.2"/>
+<circle cx="14" cy="14" r="4" fill="#ff5f57"/>
+<circle cx="27" cy="14" r="4" fill="#febc2e"/>
+<circle cx="40" cy="14" r="4" fill="#28c840"/>
+<rect x="8" y="40" width="46" height="14" rx="4" fill="#7AA2F7"/>
+<rect x="8" y="62" width="46" height="8" rx="4" fill="#8B909A" fill-opacity="0.5"/>
+<rect x="8" y="80" width="46" height="8" rx="4" fill="#8B909A" fill-opacity="0.5"/>
+<text x="76" y="58" font-size="13" font-weight="700" fill="#E7E4DF">Aa</text>
+<rect x="76" y="68" width="110" height="5" rx="2.5" fill="#8B909A"/>
+<rect x="76" y="82" width="80" height="5" rx="2.5" fill="#8B909A" fill-opacity="0.6"/>
+<rect x="112" y="142" width="16" height="16" rx="3" fill="#7AA2F7"/>
+<rect x="134" y="142" width="16" height="16" rx="3" fill="#E6A817"/>
+<rect x="156" y="142" width="16" height="16" rx="3" fill="#F07178"/>
+<rect x="178" y="142" width="16" height="16" rx="3" fill="#8B909A"/>
+<text x="106" y="198" text-anchor="middle" font-size="15" font-weight="600" fill="#dfe3ff">Night</text>
+</g>
+<g transform="translate(534,124)">
+<rect width="212" height="170" rx="12" fill="#0C2340" stroke="#ffffff" stroke-opacity="0.18"/>
+<rect x="0" y="28" width="62" height="142" fill="#F5F3EF" fill-opacity="0.06"/>
+<path d="M0 28h212" stroke="#F5F3EF" stroke-opacity="0.2"/>
+<circle cx="14" cy="14" r="4" fill="#ff5f57"/>
+<circle cx="27" cy="14" r="4" fill="#febc2e"/>
+<circle cx="40" cy="14" r="4" fill="#28c840"/>
+<rect x="8" y="40" width="46" height="14" rx="4" fill="#E87722"/>
+<rect x="8" y="62" width="46" height="8" rx="4" fill="#A7B4C8" fill-opacity="0.5"/>
+<rect x="8" y="80" width="46" height="8" rx="4" fill="#A7B4C8" fill-opacity="0.5"/>
+<text x="76" y="58" font-size="13" font-weight="700" fill="#F5F3EF">Aa</text>
+<rect x="76" y="68" width="110" height="5" rx="2.5" fill="#A7B4C8"/>
+<rect x="76" y="82" width="80" height="5" rx="2.5" fill="#A7B4C8" fill-opacity="0.6"/>
+<rect x="112" y="142" width="16" height="16" rx="3" fill="#E87722"/>
+<rect x="134" y="142" width="16" height="16" rx="3" fill="#F2C14E"/>
+<rect x="156" y="142" width="16" height="16" rx="3" fill="#FF6F7D"/>
+<rect x="178" y="142" width="16" height="16" rx="3" fill="#A7B4C8"/>
+<text x="106" y="198" text-anchor="middle" font-size="15" font-weight="600" fill="#dfe3ff">Auburn</text>
+</g>
+<g transform="translate(770,124)">
+<rect width="212" height="170" rx="12" fill="#121212" stroke="#ffffff" stroke-opacity="0.18"/>
+<rect x="0" y="28" width="62" height="142" fill="#ECEEEF" fill-opacity="0.06"/>
+<path d="M0 28h212" stroke="#ECEEEF" stroke-opacity="0.2"/>
+<circle cx="14" cy="14" r="4" fill="#ff5f57"/>
+<circle cx="27" cy="14" r="4" fill="#febc2e"/>
+<circle cx="40" cy="14" r="4" fill="#28c840"/>
+<rect x="8" y="40" width="46" height="14" rx="4" fill="#A71930"/>
+<rect x="8" y="62" width="46" height="8" rx="4" fill="#A5ACAF" fill-opacity="0.5"/>
+<rect x="8" y="80" width="46" height="8" rx="4" fill="#A5ACAF" fill-opacity="0.5"/>
+<text x="76" y="58" font-size="13" font-weight="700" fill="#ECEEEF">Aa</text>
+<rect x="76" y="68" width="110" height="5" rx="2.5" fill="#A5ACAF"/>
+<rect x="76" y="82" width="80" height="5" rx="2.5" fill="#A5ACAF" fill-opacity="0.6"/>
+<rect x="112" y="142" width="16" height="16" rx="3" fill="#A71930"/>
+<rect x="134" y="142" width="16" height="16" rx="3" fill="#E9B949"/>
+<rect x="156" y="142" width="16" height="16" rx="3" fill="#FF6B6B"/>
+<rect x="178" y="142" width="16" height="16" rx="3" fill="#A5ACAF"/>
+<text x="106" y="198" text-anchor="middle" font-size="15" font-weight="600" fill="#dfe3ff">Atlanta Falcons</text>
+</g>
+<g transform="translate(1006,124)">
+<rect width="212" height="170" rx="12" fill="#2E3440" stroke="#ffffff" stroke-opacity="0.18"/>
+<rect x="0" y="28" width="62" height="142" fill="#ECEFF4" fill-opacity="0.06"/>
+<path d="M0 28h212" stroke="#ECEFF4" stroke-opacity="0.2"/>
+<circle cx="14" cy="14" r="4" fill="#ff5f57"/>
+<circle cx="27" cy="14" r="4" fill="#febc2e"/>
+<circle cx="40" cy="14" r="4" fill="#28c840"/>
+<rect x="8" y="40" width="46" height="14" rx="4" fill="#88C0D0"/>
+<rect x="8" y="62" width="46" height="8" rx="4" fill="#A9B2C3" fill-opacity="0.5"/>
+<rect x="8" y="80" width="46" height="8" rx="4" fill="#A9B2C3" fill-opacity="0.5"/>
+<text x="76" y="58" font-size="13" font-weight="700" fill="#ECEFF4">Aa</text>
+<rect x="76" y="68" width="110" height="5" rx="2.5" fill="#A9B2C3"/>
+<rect x="76" y="82" width="80" height="5" rx="2.5" fill="#A9B2C3" fill-opacity="0.6"/>
+<rect x="112" y="142" width="16" height="16" rx="3" fill="#88C0D0"/>
+<rect x="134" y="142" width="16" height="16" rx="3" fill="#EBCB8B"/>
+<rect x="156" y="142" width="16" height="16" rx="3" fill="#E0868F"/>
+<rect x="178" y="142" width="16" height="16" rx="3" fill="#A9B2C3"/>
+<text x="106" y="198" text-anchor="middle" font-size="15" font-weight="600" fill="#dfe3ff">Nordic</text>
+</g>
+<text x="640" y="378" text-anchor="middle" font-size="14" fill="#9aa3d0">System follows macOS light or dark. Switch from the CLI: agentctl config set active_scheme nordic</text>
+</svg>

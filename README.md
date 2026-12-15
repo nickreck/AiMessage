@@ -7,16 +7,16 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshot-session.png" alt="agentctl with three sessions in the sidebar, one open showing the agent's work" width="100%">
-</p>
-
-<p align="center"><sub>Three sessions in three repos, each in its own worktree. Open one to see the agent work; the sidebar shows which are waiting on you.</sub></p>
-
-<p align="center">
   <img src="assets/walkthrough.gif" alt="Walkthrough: switching between sessions with the keyboard, then opening Analytics, To-dos and History" width="100%">
 </p>
 
 <p align="center"><sub>Switch sessions from the keyboard, then check spend and active time in Analytics, your To-dos, and the History of closed sessions.</sub></p>
+
+<p align="center">
+  <img src="assets/wizard.gif" alt="The new-session wizard: pick a repo, branch, model, effort and how it runs" width="100%">
+</p>
+
+<p align="center"><sub>Starting a session takes a few keystrokes: repo, branch, model, effort, then open it now or run it in the background.</sub></p>
 
 ---
 
@@ -80,6 +80,16 @@ agentctl memory search "retry policy"      # search what past sessions learned
 ```
 
 Detach from an attached session with Ctrl-\ (or your keymap's `back` key). The session keeps running. The Mac app and the command line share one daemon, one database and one memory store under `~/.agentctl`.
+
+## Themes
+
+<p align="center">
+  <img src="assets/themes.svg" alt="The built-in color schemes: Day, Night, Auburn, Atlanta Falcons and Nordic" width="100%">
+</p>
+
+The Mac app colors the whole window and every terminal from a color scheme. Choose a built-in one (`system`, `day`, `night`, `auburn`, `falcons`, `nordic`) in Settings, Appearance, or with `agentctl config set active_scheme nordic`. `system` follows macOS light and dark.
+
+To make your own, tweak any scheme with the color pickers (six colors, with live contrast checks) and save it under a new name, or let AI do it: type a description such as "warm dusk" and press Generate, and Claude fills in a palette for you to adjust and save. See [Settings](docs/settings.md#color-schemes).
 
 ## Documentation
 
