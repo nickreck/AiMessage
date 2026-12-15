@@ -446,6 +446,11 @@ func (s *Server) updateInfo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, update.Check())
 }
 
+// updateInstall upgrades the cask in the background; poll GET /v1/update.
+func (s *Server) updateInstall(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, update.Install())
+}
+
 type worktreeRow struct {
 	Path    string `json:"path"`
 	Repo    string `json:"repo"`

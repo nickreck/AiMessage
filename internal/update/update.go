@@ -23,25 +23,84 @@ type Info struct {
 	Command   string `json:"command"`
 	Installed string `json:"installed"`
 	Message   string `json:"message"`
+	// State is "" (idle), "installing", "ready" (the new build is on disk and
+	// needs an app restart) or "failed".
+	State string `json:"state,omitempty"`
+	Error string `json:"error,omitempty"`
 }
 
 var (
 	mu       sync.Mutex
 	cached   Info
 	cachedAt time.Time
+
+	// state and stateErr describe the background install; guarded by mu.
+	state    string
+	stateErr string
 )
+
+// runUpgrade runs the upgrade command; tests replace it.
+var runUpgrade = func(ctx context.Context, argv []string) ([]byte, error) {
+	return exec.CommandContext(ctx, argv[0], argv[1:]...).CombinedOutput()
+}
+
+// Reset forgets the cache and the install state. Tests call it.
+func Reset() {
+	mu.Lock()
+	defer mu.Unlock()
+	cached, cachedAt, state, stateErr = Info{}, time.Time{}, "", ""
+}
+
+// Install upgrades the cask in the background and returns at once. Progress
+// shows in Check's State: installing, then ready (restart the app to load the
+// build) or failed. It does nothing while an install runs or after one is ready.
+func Install() Info {
+	mu.Lock()
+	if state == "installing" || state == "ready" {
+		mu.Unlock()
+		return Check()
+	}
+	state, stateErr = "installing", ""
+	mu.Unlock()
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+		defer cancel()
+		out, err := runUpgrade(ctx, Argv())
+		mu.Lock()
+		defer mu.Unlock()
+		if err != nil {
+			state, stateErr = "failed", failure(out, err)
+			return
+		}
+		state = "ready"
+	}()
+	return Check()
+}
+
+// failure keeps the last lines of brew's output, which say what went wrong.
+func failure(out []byte, err error) string {
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	if len(lines) > 6 {
+		lines = lines[len(lines)-6:]
+	}
+	if msg := strings.TrimSpace(strings.Join(lines, "\n")); msg != "" {
+		return msg
+	}
+	return err.Error()
+}
 
 // Check compares the running version with the tap. Homebrew is slow, so the
 // answer is cached for an hour.
 func Check() Info {
 	mu.Lock()
 	defer mu.Unlock()
-	if !cachedAt.IsZero() && time.Since(cachedAt) < time.Hour {
-		return cached
+	if cachedAt.IsZero() || time.Since(cachedAt) >= time.Hour {
+		cached = check()
+		cachedAt = time.Now()
 	}
-	cached = check()
-	cachedAt = time.Now()
-	return cached
+	info := cached
+	info.State, info.Error = state, stateErr
+	return info
 }
 
 func check() Info {

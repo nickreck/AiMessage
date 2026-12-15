@@ -290,6 +290,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/terminals", s.terminal},
 		{"GET /v1/terminals/{id}/attach", s.attachTerminal},
 		{"GET /v1/update", s.updateInfo},
+		{"POST /v1/update/install", s.updateInstall},
 		{"GET /v1/worktrees", s.worktrees},
 		{"POST /v1/worktrees/prune", s.pruneWorktrees},
 		{"POST /v1/worktrees/remove", s.removeWorktree},

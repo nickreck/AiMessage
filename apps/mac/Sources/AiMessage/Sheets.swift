@@ -368,7 +368,7 @@ struct UpdateSheet: View {
             HStack {
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Run update") { model.openHelper(kind: "update", title: "Update") }
+                Button("Update") { model.installUpdate() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!available)
             }
