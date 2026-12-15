@@ -123,6 +123,7 @@ final class AppModel: ObservableObject {
         await reload()
         await checkHealth()
         listen()
+        startBudgetPoll()
         startViewingLoop()
         await checkUpdate(userInitiated: false)
         await checkOnboarding()
@@ -198,6 +199,18 @@ final class AppModel: ObservableObject {
 
     func reloadSettings() async {
         if let obj = try? await client.json("GET", "/v1/settings") as? JSON { settings = obj }
+    }
+
+    /// Spend changes while a chat runs, and chat events do not reload the
+    /// budget, so the title bar would freeze. Poll it while the app lives.
+    private func startBudgetPoll() {
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15))
+                guard let self else { return }
+                await self.reloadBudget()
+            }
+        }
     }
 
     private func scheduleReload() {
