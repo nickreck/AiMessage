@@ -19,8 +19,7 @@ struct TitleBudgetBar: View {
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 4)
-            .background(Capsule().fill(Color.primary.opacity(lines.isEmpty ? 0 : 0.06)))
-            .contentShape(Capsule())
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(model.tip((lines.isEmpty ? "Analytics" : "Spend this month: open analytics")
@@ -28,7 +27,10 @@ struct TitleBudgetBar: View {
     }
 
     private var title: some View {
-        Text("AiMessage").font(.system(size: 13, weight: .semibold)).foregroundStyle(.secondary)
+        let name = model.open?.sessionID.flatMap { model.session($0)?.name } ?? ""
+        return Text(name.isEmpty ? "AiMessage" : name)
+            .font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+            .frame(maxWidth: 220)
     }
 
     @ViewBuilder
@@ -36,8 +38,13 @@ struct TitleBudgetBar: View {
         if lines.isEmpty {
             title
         } else {
-            HStack(spacing: 16) {
-                ForEach(lines.indices, id: \.self) { i in line(lines[i], resets: resets, showResets: showResets) }
+            HStack(spacing: 12) {
+                if model.open?.sessionID != nil { title }
+                HStack(spacing: 16) {
+                    ForEach(lines.indices, id: \.self) { i in line(lines[i], resets: resets, showResets: showResets) }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 3)
+                .background(Capsule().fill(Color.primary.opacity(0.06)))
             }
         }
     }
@@ -380,6 +387,11 @@ struct HintBar: View {
                 if model.status != "Ready" {
                     Text(model.status).foregroundStyle(.secondary)
                 }
+                if !model.version.isEmpty {
+                    Text("v\(model.version.hasPrefix("v") ? String(model.version.dropFirst()) : model.version)")
+                        .monospacedDigit().foregroundStyle(.tertiary)
+                }
+                GitHubLink()
             }
             .font(.caption)
             .foregroundStyle(.secondary)
@@ -401,6 +413,31 @@ struct HintBar: View {
                 Text(word)
             }
         }
+    }
+}
+
+/// The GitHub mark (Octicons mark-github) as a template image, linking to the repo.
+private struct GitHubLink: View {
+    private static let svg = """
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path fill="#000" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+    """
+    private static let mark: NSImage? = {
+        guard let img = NSImage(data: Data(svg.utf8)) else { return nil }
+        img.isTemplate = true
+        return img
+    }()
+
+    var body: some View {
+        Link(destination: URL(string: "https://github.com/nickreck/AiMessage")!) {
+            if let mark = Self.mark {
+                Image(nsImage: mark).renderingMode(.template).resizable().frame(width: 13, height: 13)
+            } else {
+                Text("GitHub")
+            }
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.secondary)
+        .help("AiMessage on GitHub")
     }
 }
 
