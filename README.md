@@ -7,16 +7,52 @@
 </p>
 
 <p align="center">
-  <img src="assets/walkthrough.gif" alt="Walkthrough: switching between sessions with the keyboard, then opening Analytics, To-dos and History" width="100%">
+  <img src="assets/chat.gif" alt="Chatting with a Claude session: tool calls and a formatted reply" width="100%">
 </p>
 
-<p align="center"><sub>Switch sessions from the keyboard, then check spend and active time in Analytics, your To-dos, and the History of closed sessions.</sub></p>
+<p align="center"><sub>Every session is a conversation, drawn like a text thread: your prompt, the agent's tool calls, then its answer.</sub></p>
 
 <p align="center">
-  <img src="assets/wizard.gif" alt="The new-session wizard: pick a repo, branch, model, effort and how it runs" width="100%">
+  <img src="assets/wizard.gif" alt="The new-session wizard: repo, branch, model, effort, how it runs, name" width="100%">
 </p>
 
-<p align="center"><sub>Starting a session takes a few keystrokes: repo, branch, model, effort, then open it now or run it in the background.</sub></p>
+<p align="center"><sub>Starting a session takes a few keystrokes: repo, branch, model, effort, open it now or run it in the background, then a name.</sub></p>
+
+<p align="center">
+  <img src="assets/sessions.gif" alt="Switching between sessions with the keyboard" width="100%">
+</p>
+
+<p align="center"><sub>Run several agents at once and hop between them with the keyboard. Each has its own branch and worktree.</sub></p>
+
+<p align="center">
+  <img src="assets/terminal.gif" alt="Switching a session between chat and terminal" width="100%">
+</p>
+
+<p align="center"><sub>Flip any session between the chat view and the real terminal at any time.</sub></p>
+
+<p align="center">
+  <img src="assets/git.gif" alt="Show changes and the Ship sheet" width="100%">
+</p>
+
+<p align="center"><sub>See what an agent changed, then commit, push and open a pull request from one sheet.</sub></p>
+
+<p align="center">
+  <img src="assets/todos.gif" alt="Filtering to-dos, the new to-do wizard, and running one as a session" width="100%">
+</p>
+
+<p align="center"><sub>Keep a to-do list per repo, tag and prioritise it, and press Create &amp; Run to start a session on one.</sub></p>
+
+<p align="center">
+  <img src="assets/analytics.gif" alt="Analytics: spend, tokens, tools, models, git, memory, time, repos and pull requests" width="100%">
+</p>
+
+<p align="center"><sub>Analytics: spend, tokens, tools, models, workflow, git, memory, time, repos, branches and pull requests.</sub></p>
+
+<p align="center">
+  <img src="assets/more.gif" alt="History, the command palette, Memory and Doctor" width="100%">
+</p>
+
+<p align="center"><sub>History of closed sessions, the Go-to palette, shared Memory and Doctor.</sub></p>
 
 ---
 
