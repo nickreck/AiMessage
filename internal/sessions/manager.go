@@ -162,7 +162,7 @@ func (m *Manager) Preflight(req CreateRequest) (Preflight, error) {
 			if name == "" {
 				name = req.Prompt
 			}
-			branch = "agent/" + gitx.Slug(name)
+			branch = "agent/" + gitx.Slug(name) + "-" + gitx.ShortID()
 		}
 		out.Alternatives = append(out.Alternatives, "new branch "+branch+" from "+base)
 	}
