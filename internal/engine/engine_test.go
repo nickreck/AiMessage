@@ -2,6 +2,7 @@ package engine
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 
 	"github.com/charmbracelet/x/ansi"
@@ -100,5 +101,21 @@ func TestReplayKeepsHistoryCursorAndModes(t *testing.T) {
 	}
 	if want, have := p.scr.em.Render(), got.em.Render(); want != have {
 		t.Fatalf("styled screen differs:\nwant %q\nhave %q", want, have)
+	}
+}
+
+func TestReplayAfterResizeIsDrawnAtTheNewSize(t *testing.T) {
+	s := newScreen(80, 24)
+	defer s.close()
+	s.write([]byte("hello\r\nworld"))
+	s.resize(40, 10)
+	em := newScreen(40, 10)
+	defer em.close()
+	em.write(s.replay())
+	if got := s.em.Height(); got != 10 {
+		t.Fatalf("height = %d, want 10", got)
+	}
+	if !strings.Contains(em.em.Render(), "world") {
+		t.Fatalf("replayed screen lost its text: %q", em.em.Render())
 	}
 }
