@@ -63,6 +63,34 @@ final class ChatController: ObservableObject {
 /// iMessage's own blue: the person typing is always the blue sender, whatever the theme.
 private let senderBlue = Color(red: 0.04, green: 0.52, blue: 1.0)
 
+/// The motion of the thread, in one place so it can be tuned. Everything is short, and a reader who
+/// has asked the system to reduce motion gets no movement at all.
+private enum ChatMotion {
+    /// A bubble landing in its spot: a quick spring with a little give, like Messages.
+    static let pop = Animation.spring(response: 0.42, dampingFraction: 0.72)
+    /// Things that change in place: a caption, a status icon, the Stop button.
+    static let quick = Animation.easeOut(duration: 0.18)
+    /// Things that open and close: a details panel, scrolling to the newest message.
+    static let soft = Animation.smooth(duration: 0.3)
+
+    static func play(_ a: Animation, _ reduce: Bool) -> Animation? { reduce ? nil : a }
+}
+
+/// Scales (and optionally lifts) a view from a corner as it appears, and back into it as it goes.
+private struct PopTransition: Transition {
+    var anchor: UnitPoint
+    var scale: CGFloat
+    /// How far below its place it starts, in points: a sent message rises from the input box.
+    var rise: CGFloat = 0
+
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .scaleEffect(phase.isIdentity ? 1 : scale, anchor: anchor)
+            .offset(y: phase == .willAppear ? rise : 0)
+            .opacity(phase.isIdentity ? 1 : 0)
+    }
+}
+
 /// A conversation drawn like a text thread: you in blue on the right, the model on the left.
 struct ChatScreen: View {
     @EnvironmentObject var model: AppModel
@@ -72,6 +100,11 @@ struct ChatScreen: View {
     @State private var draft = ""
     @FocusState private var composing: Bool
     @State private var position = ScrollPosition(edge: .bottom)
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Off while the thread first loads, so an old conversation does not animate in all at once.
+    @State private var animated = false
+    /// Counts sends, to bounce the send arrow.
+    @State private var sent = 0
 
     var body: some View {
         VStack(spacing: 0) {
@@ -79,9 +112,16 @@ struct ChatScreen: View {
             Divider().opacity(0.4)
             footer
         }
-        .task(id: sessionID) { await chat.load() }
+        .task(id: sessionID) {
+            await chat.load()
+            try? await Task.sleep(for: .milliseconds(400))
+            animated = true
+        }
         .onAppear { focusSoon() }
     }
+
+    private func motion(_ a: Animation) -> Animation? { ChatMotion.play(a, reduceMotion) }
+    private var threadMotion: Animation? { animated ? motion(ChatMotion.pop) : nil }
 
     private var state: ChatState { chat.state }
 
@@ -99,11 +139,19 @@ struct ChatScreen: View {
                     MessageRow(message: m, first: isFirstOfRun(i), last: isLastOfRun(i),
                                showDelivered: state.deliveredID == m.id)
                         .padding(.top, isFirstOfRun(i) ? 10 : 2)
+                        // Yours floats up from the input box; theirs pops in at the left.
+                        .transition(m.role == .user
+                            ? PopTransition(anchor: .bottomTrailing, scale: 0.5, rise: 64)
+                            : PopTransition(anchor: .bottomLeading, scale: 0.8, rise: 12))
                 }
                 if state.typing {
+                    // The typing bubble opens from its corner, and closes back into it.
                     TypingBubble().padding(.top, 10)
+                        .transition(PopTransition(anchor: .bottomLeading, scale: 0.2))
                 }
             }
+            .animation(threadMotion, value: state.messages.map(\.id))
+            .animation(threadMotion, value: state.typing)
             .padding(.horizontal, 18)
             .padding(.vertical, 12)
         }
@@ -155,13 +203,16 @@ struct ChatScreen: View {
         VStack(spacing: 8) {
             ForEach(state.permissions) { p in
                 PermissionCard(permission: p, allow: { chat.answer(p, allow: true) }, deny: { chat.answer(p, allow: false) })
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             if state.exited {
-                exitedBar
+                exitedBar.transition(.opacity)
             } else {
-                composer
+                composer.transition(.opacity)
             }
         }
+        .animation(motion(ChatMotion.pop), value: state.permissions.map(\.id))
+        .animation(motion(ChatMotion.quick), value: state.exited)
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
     }
@@ -191,15 +242,20 @@ struct ChatScreen: View {
                 }
                 .buttonStyle(.plain)
                 .help(model.tip("Stop", "interrupt"))
+                .transition(.scale(scale: 0.4).combined(with: .opacity))
             }
             Button { submit() } label: {
                 Image(systemName: "arrow.up.circle.fill").font(.system(size: 26))
                     .foregroundStyle(canSend ? senderBlue : theme.text.opacity(0.25))
+                    .scaleEffect(canSend ? 1 : 0.9)
+                    .symbolEffect(.bounce, value: reduceMotion ? 0 : sent)
             }
             .buttonStyle(.plain)
             .disabled(!canSend)
             .help("Send (Return)")
         }
+        .animation(motion(ChatMotion.quick), value: state.working)
+        .animation(motion(ChatMotion.quick), value: canSend)
     }
 
     private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -208,8 +264,9 @@ struct ChatScreen: View {
         guard canSend else { return }
         chat.send(draft)
         draft = ""
+        sent += 1
         // Sending is a request to see the answer, wherever the thread was scrolled to.
-        position.scrollTo(edge: .bottom)
+        withAnimation(motion(ChatMotion.soft)) { position.scrollTo(edge: .bottom) }
     }
 
     private func focusSoon() {
@@ -250,8 +307,15 @@ private struct MessageRow: View {
     let first: Bool
     let last: Bool
     let showDelivered: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var mine: Bool { message.role == .user }
+
+    /// Which parts have something to show. When it changes a bubble has just appeared (a reply's first
+    /// words, a tool call), so the parts animate in even though the message itself was already there.
+    private var shown: [Bool] {
+        message.parts.map { $0.kind == .text ? !$0.text.isEmpty : $0.kind == .tool }
+    }
 
     var body: some View {
         if message.role == .system {
@@ -268,8 +332,11 @@ private struct MessageRow: View {
                 }
                 if showDelivered {
                     Text("Delivered").font(.caption2).foregroundStyle(.secondary).padding(.trailing, 4)
+                        .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
+            .animation(ChatMotion.play(ChatMotion.pop, reduceMotion), value: shown)
+            .animation(ChatMotion.play(ChatMotion.quick, reduceMotion), value: showDelivered)
             .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
         }
     }
@@ -283,9 +350,13 @@ private struct MessageRow: View {
     private func partView(_ part: ChatPart, tail: Bool) -> some View {
         switch part.kind {
         case .text:
-            if !part.text.isEmpty { textView(part.text, tail: tail) }
+            if !part.text.isEmpty {
+                textView(part.text, tail: tail)
+                    .transition(PopTransition(anchor: mine ? .bottomTrailing : .bottomLeading, scale: 0.8, rise: 10))
+            }
         case .tool:
             ToolRow(part: part)
+                .transition(PopTransition(anchor: .bottomLeading, scale: 0.85, rise: 8))
         case .thinking:
             EmptyView()
         }
@@ -332,17 +403,23 @@ private struct ToolRow: View {
     @Environment(\.appTheme) private var theme
     let part: ChatPart
     @State private var open = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Button { withAnimation(.easeOut(duration: 0.12)) { open.toggle() } } label: {
+            Button { withAnimation(ChatMotion.play(ChatMotion.soft, reduceMotion)) { open.toggle() } } label: {
                 HStack(spacing: 6) {
-                    if part.done {
-                        Image(systemName: part.isError ? "xmark.circle.fill" : "checkmark.circle.fill")
-                            .foregroundStyle(part.isError ? theme.bad : theme.good)
-                    } else {
-                        ProgressView().controlSize(.mini)
+                    ZStack {
+                        if part.done {
+                            Image(systemName: part.isError ? "xmark.circle.fill" : "checkmark.circle.fill")
+                                .foregroundStyle(part.isError ? theme.bad : theme.good)
+                                .transition(.scale(scale: 0.3).combined(with: .opacity))
+                        } else {
+                            ProgressView().controlSize(.mini)
+                                .transition(.opacity)
+                        }
                     }
+                    .animation(ChatMotion.play(ChatMotion.pop, reduceMotion), value: part.done)
                     Text(part.tool).fontWeight(.semibold)
                     if !part.summary.isEmpty {
                         Text(part.summary).font(.system(.caption, design: .monospaced)).foregroundStyle(theme.muted).lineLimit(1)
@@ -364,6 +441,7 @@ private struct ToolRow: View {
                 .padding(8)
                 .frame(maxWidth: 560, alignment: .leading)
                 .background(theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             }
         }
     }
