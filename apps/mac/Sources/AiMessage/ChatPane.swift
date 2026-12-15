@@ -256,8 +256,12 @@ struct ChatScreen: View {
 
     private var emptyThread: some View {
         VStack(spacing: 6) {
-            Image(systemName: "bubble.left.and.bubble.right").font(.largeTitle).foregroundStyle(.tertiary)
-            Text("Say something to start").foregroundStyle(.secondary)
+            Image(systemName: "bubble.left.and.bubble.right")
+                .font(.system(size: 44, weight: .light)).foregroundStyle(.tertiary)
+                .symbolEffect(.pulse, options: .repeat(2), isActive: !reduceMotion)
+            Text("Say something to start").font(.title3.weight(.semibold))
+            Text("Return sends. Shift-Return adds a line. Drop in files or images to attach them.")
+                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 60)
@@ -333,10 +337,13 @@ struct ChatScreen: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
-            .background(
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(dropTargeted ? senderBlue : theme.text.opacity(0.22), lineWidth: dropTargeted ? 2 : 1)
+                    .strokeBorder(dropTargeted ? senderBlue : theme.text.opacity(composing ? 0.3 : 0.12), lineWidth: dropTargeted ? 2 : 1)
             )
+            .animation(motion(ChatMotion.quick), value: composing)
+            .animation(motion(ChatMotion.quick), value: dropTargeted)
             if state.working {
                 Button { chat.interrupt() } label: {
                     Image(systemName: "stop.circle.fill").font(.system(size: 26)).foregroundStyle(theme.muted)
@@ -455,6 +462,11 @@ private struct MessageRow: View, Equatable {
             .animation(ChatMotion.play(ChatMotion.pop, reduceMotion), value: shown)
             .animation(ChatMotion.play(ChatMotion.quick, reduceMotion), value: showDelivered)
             .frame(maxWidth: .infinity, alignment: mine ? .trailing : .leading)
+            .contextMenu {
+                if !message.text.isEmpty {
+                    Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(message.text) }
+                }
+            }
         }
     }
 
