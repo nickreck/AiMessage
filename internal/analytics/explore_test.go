@@ -217,3 +217,37 @@ func TestExploreMemoryDataset(t *testing.T) {
 		t.Fatalf("by source %v", got)
 	}
 }
+
+func TestExploreGitEventsByRepoAndDay(t *testing.T) {
+	e := newEnv(t)
+	start := day.Add(10 * time.Hour)
+	next := start.Add(24 * time.Hour)
+	if err := e.st.SaveSession(store.Session{ID: "sess1234", Name: "fix", Repo: "api", Tool: "claude", Status: "working", StartedAt: start, StateAt: start, Branch: "b"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.SaveCommits("sess1234", []store.SessionCommit{
+		{SHA: "a", At: start, Additions: 10, Deletions: 4, Files: 2},
+		{SHA: "b", At: next, Additions: 6, Deletions: 0, Files: 1},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.SavePR("sess1234", store.SessionPR{Number: 7, State: "MERGED", Author: "me", Additions: 16, Deletions: 4, CreatedAt: start, MergedAt: next},
+		[]store.PRComment{{ID: "c1", Kind: "comment", At: start}, {ID: "c2", Kind: "review", At: next}, {ID: "c3", Kind: "inline", At: next}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.st.SaveTodo(store.Todo{ID: "i1", Repo: "api", Title: "bug", IssueNumber: 3, IssueState: "CLOSED", Done: true, CreatedAt: start, DoneAt: next}); err != nil {
+		t.Fatal(err)
+	}
+	res := e.explore(t, Query{Dataset: "git", By: []string{"repo", "day"},
+		Measures: []string{"commits", "net_lines", "prs_opened", "prs_merged", "comments", "reviews", "inline_comments", "issues_opened", "issues_closed"}})
+	if len(res.Groups) != 2 {
+		t.Fatalf("want one group per day: %+v", res.Groups)
+	}
+	d1, d2 := res.Groups[0].Values, res.Groups[1].Values
+	if res.Groups[0].Keys["repo"] != "api" || d1["commits"] != 1 || d1["net_lines"] != 6 || d1["prs_opened"] != 1 || d1["comments"] != 1 || d1["issues_opened"] != 1 {
+		t.Fatalf("day one %v", d1)
+	}
+	if d2["commits"] != 1 || d2["prs_merged"] != 1 || d2["reviews"] != 1 || d2["inline_comments"] != 1 || d2["comments"] != 1 || d2["issues_closed"] != 1 {
+		t.Fatalf("day two %v", d2)
+	}
+}

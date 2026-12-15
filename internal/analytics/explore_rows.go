@@ -99,6 +99,8 @@ func buildRows(st *store.Store, cfg config.Config, prices usage.Table, dataset s
 		return commitRows(st, q)
 	case "prs":
 		return prRows(st, q)
+	case "git":
+		return gitRows(st, q)
 	case "todos":
 		return todoRows(st, q)
 	case "meetings":
