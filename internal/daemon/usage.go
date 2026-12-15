@@ -171,6 +171,14 @@ func (s *Server) backfillUsage(b *spend.Backfill, projectsDir string) {
 	if len(rows) == 0 {
 		return
 	}
+	// The transcripts were just read, so they replace what the older reader
+	// stored for the same period: that had no cost and would count the same
+	// messages a second time.
+	if n, err := s.store.DeleteUsageSourceSince("claude-jsonl", since); err != nil {
+		slog.Warn("retire legacy usage", "err", err)
+	} else if n > 0 {
+		slog.Info("usage backfill replaced legacy rows", "rows", n)
+	}
 	have := map[string]store.Usage{}
 	if stored, err := s.store.ListUsage("", since); err == nil {
 		for _, u := range stored {
