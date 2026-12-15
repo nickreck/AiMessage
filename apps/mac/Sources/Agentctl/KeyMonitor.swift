@@ -19,6 +19,7 @@ final class ListKeyMonitor {
     }
 
     private func handle(_ event: NSEvent, model: AppModel) -> Bool {
+        if KeyGate.route(event) { return true }
         guard let window, event.window === window, window.attachedSheet == nil, model.sheet == nil else { return false }
         guard let key = Self.name(event) else { return false }
         let map = model.keymap
@@ -36,27 +37,45 @@ final class ListKeyMonitor {
                     window.makeFirstResponder(nil)
                     return true
                 }
-                if key == "down" || key == "up" {
-                    model.move(key == "down" ? 1 : -1)
-                    return true
-                }
+                if map["down"]?.contains(key) == true && !Keymap.isPlainLetter(key) || key == "down" { model.move(1); return true }
+                if map["up"]?.contains(key) == true && !Keymap.isPlainLetter(key) || key == "up" { model.move(-1); return true }
                 return false
             }
             window.makeFirstResponder(nil)
         }
 
-        switch key {
-        case "j", "down": model.move(1); return true
-        case "k", "up": model.move(-1); return true
-        case "esc":
+        if key == "esc" {
             guard !model.query.isEmpty else { return false }
             model.query = ""
             return true
-        default:
-            break
         }
+        if let moved = move(key, model: model, map: map) { return moved }
         guard let action = map.first(where: { Keymap.isListKey(key) && $0.value.contains(key) })?.key else { return false }
         return perform(action, model: model)
+    }
+
+    private var pendingKeys = ""
+
+    /// Row movement from the keymap: down, up, top, bottom and the half pages. nil when the key is none of them.
+    private func move(_ key: String, model: AppModel, map: [String: [String]]) -> Bool? {
+        let typed = pendingKeys
+        pendingKeys = ""
+        for action in ["top", "bottom", "half_down", "half_up", "down", "up"] {
+            let s = Keymap.step(action, key: key, pending: typed, in: map)
+            if s.hit {
+                switch action {
+                case "top": model.selectEdge(first: true)
+                case "bottom": model.selectEdge(first: false)
+                case "half_down": model.move(6)
+                case "half_up": model.move(-6)
+                case "down": model.move(1)
+                default: model.move(-1)
+                }
+                return true
+            }
+            if !s.pending.isEmpty { pendingKeys = s.pending; return true }
+        }
+        return nil
     }
 
     private func perform(_ action: String, model: AppModel) -> Bool {
@@ -100,6 +119,9 @@ final class ListKeyMonitor {
         case 53: return "esc"
         case 125: return "down"
         case 126: return "up"
+        case 123: return mods.isEmpty ? "left" : nil
+        case 124: return mods.isEmpty ? "right" : nil
+        case 51: return mods.isEmpty ? "backspace" : nil
         default: break
         }
         if mods.contains(.control) {

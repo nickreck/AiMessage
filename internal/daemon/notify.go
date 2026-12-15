@@ -86,6 +86,10 @@ func appNotify(title, body string) error {
 	if err != nil {
 		return err
 	}
+	// The daemon is usually started through the symlink Homebrew puts on the path; follow it into the bundle.
+	if real, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = real
+	}
 	app := filepath.Join(filepath.Dir(exe), "Agentctl")
 	if _, err := os.Stat(app); err != nil || !strings.Contains(app, ".app/Contents/MacOS/") {
 		return errors.New("not running from an app bundle")

@@ -51,6 +51,9 @@
           "agent_sec": {
             "type": "integer"
           },
+          "lower_bound": {
+            "type": "boolean"
+          },
           "prompts": {
             "type": "integer"
           },
@@ -65,6 +68,12 @@
           },
           "total_tokens": {
             "type": "integer"
+          },
+          "unpriced_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -177,6 +186,74 @@
           "time",
           "to",
           "weekdays"
+        ],
+        "type": "object"
+      },
+      "AnalyticsResult": {
+        "properties": {
+          "by": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "dataset": {
+            "type": "string"
+          },
+          "facets": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/FacetValue"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "from": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "group_count": {
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/Group"
+            },
+            "type": "array"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/Measure"
+            },
+            "type": "array"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "to": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "totals": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "by",
+          "dataset",
+          "from",
+          "group_count",
+          "groups",
+          "measures",
+          "to",
+          "totals"
         ],
         "type": "object"
       },
@@ -505,6 +582,39 @@
         ],
         "type": "object"
       },
+      "Dataset": {
+        "properties": {
+          "about": {
+            "type": "string"
+          },
+          "dims": {
+            "items": {
+              "$ref": "#/components/schemas/Dim"
+            },
+            "type": "array"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "measures": {
+            "items": {
+              "$ref": "#/components/schemas/Measure"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "about",
+          "dims",
+          "key",
+          "label",
+          "measures"
+        ],
+        "type": "object"
+      },
       "DayStat": {
         "properties": {
           "agent_sec": {
@@ -551,6 +661,105 @@
         ],
         "type": "object"
       },
+      "Dim": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "time": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "key",
+          "label"
+        ],
+        "type": "object"
+      },
+      "Enrichment": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "basis": {
+            "type": "string"
+          },
+          "cache_creation_1h_tokens": {
+            "type": "integer"
+          },
+          "cache_creation_5m_tokens": {
+            "type": "integer"
+          },
+          "cache_creation_tokens": {
+            "type": "integer"
+          },
+          "cache_read_tokens": {
+            "type": "integer"
+          },
+          "context_window": {
+            "type": "integer"
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "generation_id": {
+            "type": "string"
+          },
+          "input_tokens": {
+            "type": "integer"
+          },
+          "max_mode": {
+            "type": "boolean"
+          },
+          "method": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "output_tokens": {
+            "type": "integer"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "reported_cost_usd": {
+            "type": "number"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "unpriced_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "at",
+          "cache_creation_1h_tokens",
+          "cache_creation_5m_tokens",
+          "cache_creation_tokens",
+          "cache_read_tokens",
+          "input_tokens",
+          "method",
+          "output_tokens",
+          "scope",
+          "source"
+        ],
+        "type": "object"
+      },
       "ErrorBody": {
         "properties": {
           "budget_warning": {
@@ -562,6 +771,21 @@
         },
         "required": [
           "error"
+        ],
+        "type": "object"
+      },
+      "FacetValue": {
+        "properties": {
+          "rows": {
+            "type": "integer"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rows",
+          "value"
         ],
         "type": "object"
       },
@@ -622,6 +846,27 @@
           "dirty",
           "summary",
           "tone"
+        ],
+        "type": "object"
+      },
+      "Group": {
+        "properties": {
+          "keys": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "values": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "keys",
+          "values"
         ],
         "type": "object"
       },
@@ -713,6 +958,27 @@
         ],
         "type": "object"
       },
+      "IssueSyncResult": {
+        "properties": {
+          "created": {
+            "type": "integer"
+          },
+          "errors": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "updated": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "created",
+          "updated"
+        ],
+        "type": "object"
+      },
       "IssuesRequest": {
         "properties": {
           "body": {
@@ -778,6 +1044,62 @@
         "required": [
           "label",
           "url"
+        ],
+        "type": "object"
+      },
+      "Kinds": {
+        "properties": {
+          "cache_read": {
+            "type": "integer"
+          },
+          "cache_unsplit": {
+            "type": "integer"
+          },
+          "cache_write_1h": {
+            "type": "integer"
+          },
+          "cache_write_5m": {
+            "type": "integer"
+          },
+          "input": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cache_read",
+          "cache_write_1h",
+          "cache_write_5m",
+          "input",
+          "output",
+          "total"
+        ],
+        "type": "object"
+      },
+      "Measure": {
+        "properties": {
+          "derived": {
+            "type": "boolean"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "unit"
         ],
         "type": "object"
       },
@@ -1226,6 +1548,20 @@
         ],
         "type": "object"
       },
+      "Schema": {
+        "properties": {
+          "datasets": {
+            "items": {
+              "$ref": "#/components/schemas/Dataset"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "datasets"
+        ],
+        "type": "object"
+      },
       "Scheme": {
         "properties": {
           "accent": {
@@ -1267,12 +1603,21 @@
       },
       "SessionCommit": {
         "properties": {
+          "additions": {
+            "type": "integer"
+          },
           "at": {
             "format": "date-time",
             "type": "string"
           },
           "author": {
             "type": "string"
+          },
+          "deletions": {
+            "type": "integer"
+          },
+          "files": {
+            "type": "integer"
           },
           "sha": {
             "type": "string"
@@ -1285,6 +1630,69 @@
           "at",
           "sha",
           "subject"
+        ],
+        "type": "object"
+      },
+      "SessionCost": {
+        "properties": {
+          "cost": {
+            "type": "string"
+          },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "events": {
+            "type": "integer"
+          },
+          "first_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "last_request": {
+            "$ref": "#/components/schemas/UsageRequest"
+          },
+          "lower_bound": {
+            "type": "boolean"
+          },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "note": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/Kinds"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "unpriced_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "cost",
+          "events",
+          "first_at",
+          "last_at",
+          "models",
+          "note",
+          "session_id",
+          "tokens",
+          "unpriced_models"
         ],
         "type": "object"
       },
@@ -1304,8 +1712,17 @@
       },
       "SessionPR": {
         "properties": {
+          "additions": {
+            "type": "integer"
+          },
+          "author": {
+            "type": "string"
+          },
           "base": {
             "type": "string"
+          },
+          "changed_files": {
+            "type": "integer"
           },
           "checks": {
             "items": {
@@ -1316,16 +1733,40 @@
           "ci": {
             "type": "string"
           },
+          "closed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "comments": {
             "items": {
               "$ref": "#/components/schemas/PRComment"
             },
             "type": "array"
           },
+          "commit_count": {
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletions": {
+            "type": "integer"
+          },
           "draft": {
             "type": "boolean"
           },
           "head": {
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "merged_at": {
+            "format": "date-time",
             "type": "string"
           },
           "number": {
@@ -1351,7 +1792,10 @@
         "required": [
           "checks",
           "ci",
+          "closed_at",
           "comments",
+          "created_at",
+          "merged_at",
           "number",
           "state",
           "title",
@@ -1555,6 +1999,9 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "usage_mode": {
+            "type": "string"
           }
         },
         "required": [
@@ -1864,6 +2311,12 @@
       },
       "ToolMonth": {
         "properties": {
+          "cache_read_tokens": {
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "type": "integer"
+          },
           "cached_tokens": {
             "type": "integer"
           },
@@ -1872,6 +2325,9 @@
           },
           "level": {
             "type": "string"
+          },
+          "lower_bound": {
+            "type": "boolean"
           },
           "output_tokens": {
             "type": "integer"
@@ -1900,6 +2356,12 @@
           "total_tokens": {
             "type": "integer"
           },
+          "unpriced_models": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "windows": {
             "items": {
               "$ref": "#/components/schemas/Window"
@@ -1908,6 +2370,8 @@
           }
         },
         "required": [
+          "cache_read_tokens",
+          "cache_write_tokens",
           "cached_tokens",
           "input_tokens",
           "level",
@@ -1931,6 +2395,70 @@
         "required": [
           "field",
           "value"
+        ],
+        "type": "object"
+      },
+      "UsageIngestReply": {
+        "properties": {
+          "stored": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "stored"
+        ],
+        "type": "object"
+      },
+      "UsageIngestRequest": {
+        "properties": {
+          "enrichment": {
+            "$ref": "#/components/schemas/Enrichment"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session_id"
+        ],
+        "type": "object"
+      },
+      "UsageRequest": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "basis": {
+            "type": "string"
+          },
+          "cost": {
+            "type": "string"
+          },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "plan": {
+            "type": "string"
+          },
+          "pricing_note": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "tokens": {
+            "$ref": "#/components/schemas/Kinds"
+          }
+        },
+        "required": [
+          "at",
+          "cost",
+          "model",
+          "tokens"
         ],
         "type": "object"
       },
@@ -1993,6 +2521,9 @@
           },
           "total_tokens": {
             "type": "integer"
+          },
+          "used_percent": {
+            "type": "number"
           }
         },
         "required": [
@@ -2195,6 +2726,139 @@
         "summary": "Time and spend report. csv=1 returns the Hours table as text/csv instead. no_history=1 leaves out time imported from Claude Code transcripts, grok logs and git; idle is the idle threshold in minutes; refresh=1 imports history first."
       }
     },
+    "/v1/analytics/explore": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "dataset",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "by",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "measures",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "where",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "facets",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "from",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "to",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "no_history",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AnalyticsResult"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Slice any dataset by any dimensions. dataset picks the rows; by is a comma list of dimensions to group by; measures is a comma list of numbers to sum; where (repeatable) is dim=a,b or dim!=a to filter; sort is a measure or dimension, - for descending; limit caps the groups; facets lists dimensions whose values to return for filter pickers. The window is period/page or from/to as in GET /v1/analytics. no_history=1 leaves out imported history; refresh=1 imports it first."
+      }
+    },
     "/v1/analytics/import": {
       "post": {
         "responses": {
@@ -2222,6 +2886,33 @@
         "summary": "Import history that predates agentctl (Claude Code transcripts, grok prompt logs, git commits of known repos). Idempotent and incremental; also runs in the background."
       }
     },
+    "/v1/analytics/schema": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Schema"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The datasets the explorer can slice (activity, sessions, commits, prs, todos, meetings), each with its dimensions and measures."
+      }
+    },
     "/v1/budget": {
       "get": {
         "summary": "GET /v1/budget"
@@ -2230,6 +2921,33 @@
     "/v1/budget/check": {
       "post": {
         "summary": "POST /v1/budget/check"
+      }
+    },
+    "/v1/cost": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionCost"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "One session's tokens by kind and list-price cost; query session picks it, default is the session that last had usage. Cost is unavailable, never $0.00, when nothing is priced; unpriced_models lists what was left out."
       }
     },
     "/v1/doctor": {
@@ -2370,6 +3088,11 @@
           }
         },
         "summary": "File a GitHub issue through gh."
+      }
+    },
+    "/v1/limits": {
+      "post": {
+        "summary": "POST /v1/limits"
       }
     },
     "/v1/meetings": {
@@ -3442,7 +4165,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Save the wizard's choices (agents, repos folder, memory), wire memory and mark setup complete."
+        "summary": "Save the wizard's choices (agents, repos folder, default model, spend mode, memory), wire memory and mark setup complete."
       }
     },
     "/v1/setup/jobs": {
@@ -3553,6 +4276,33 @@
       },
       "post": {
         "summary": "POST /v1/todos"
+      }
+    },
+    "/v1/todos/sync": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueSyncResult"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Pull GitHub issues of every known repo into to-dos now (the daemon also does this every few minutes): open issues become to-dos, closing an issue finishes its to-do, reopening reopens it. Repos whose issues could not be read are listed in errors."
       }
     },
     "/v1/todos/tags": {
@@ -3836,6 +4586,43 @@
     "/v1/usage": {
       "get": {
         "summary": "GET /v1/usage"
+      }
+    },
+    "/v1/usage/ingest": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UsageIngestRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UsageIngestReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The tokens hook reports a finished turn: a Cursor turn is stored as one row per generation id; a Claude session total only refreshes the transcript read."
       }
     },
     "/v1/viewing": {

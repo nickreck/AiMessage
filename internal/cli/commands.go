@@ -41,6 +41,10 @@ func dispatch(cmd string, args []string) int {
 	switch cmd {
 	case "usage", "budget":
 		err = withDaemonErr(func() error { return usageCmd(args) })
+	case "cost":
+		err = withDaemonErr(func() error { return costCmd(args) })
+	case "session":
+		err = withDaemonErr(func() error { return sessionCmd(args) })
 	case "analytics", "timesheet":
 		err = withDaemonErr(func() error { return analyticsCmd(cmd, args) })
 	case "config":
@@ -451,32 +455,7 @@ func usageCmd(args []string) error {
 	if err := client.Do(http.MethodGet, "/v1/budget", nil, &rep); err != nil {
 		return err
 	}
-	if hasFlag(args, "--json") {
-		return dumpJSON(rep)
-	}
-	fmt.Printf("%s\n\n", rep.From.Format("January 2006"))
-	w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(w, "tool\tspend\tbudget\ttokens\ttoken budget\t")
-	for _, tm := range append(rep.Tools, rep.Total) {
-		budget, tokBudget := "-", "-"
-		if tm.SpendBudget != nil {
-			budget = fmt.Sprintf("$%.0f", *tm.SpendBudget)
-		}
-		if tm.TokenBudget != nil {
-			tokBudget = humanTokens(*tm.TokenBudget)
-		}
-		flag := ""
-		switch tm.Level {
-		case "warn":
-			flag = "  near limit"
-		case "over":
-			flag = "  over"
-		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", tm.Tool, tm.Spend, budget, humanTokens(tm.TotalTokens), tokBudget, flag)
-	}
-	_ = w.Flush()
-	fmt.Println("\n" + rep.Note)
-	return nil
+	return renderUsage(os.Stdout, rep, hasFlag(args, "--json"))
 }
 
 func humanTokens(n int64) string {

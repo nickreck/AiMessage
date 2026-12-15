@@ -38,10 +38,14 @@ Setup
 
 Insight
   agentctl usage [--json]          monthly spend and token budgets
+  agentctl cost [--session ID] [--json]   last request and session total (default: the session that last had usage)
+  agentctl session ID [--json]     one session: tool, model, time, events, tokens by kind, cost
   agentctl analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
                      [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
                      [--no-history] [--refresh] [--detail] [--csv|--json]
   agentctl analytics import        read Claude Code, grok and git history now
+  agentctl analytics explore [DATASET] --by DIM,DIM --measure M,M [--where DIM=A,B] [--sort -KEY] [--limit N] [window] [--csv|--json]
+  agentctl analytics schema [DATASET]   datasets, dimensions and measures explore accepts
   agentctl timesheet               alias of analytics (Hours view)
   agentctl meetings ls|import FILE|clear
   agentctl memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire

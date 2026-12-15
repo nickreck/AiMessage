@@ -15,6 +15,7 @@ import (
 	"github.com/nickreck/agentctl/internal/client"
 	"github.com/nickreck/agentctl/internal/memory"
 	"github.com/nickreck/agentctl/internal/paths"
+	"github.com/nickreck/agentctl/internal/usage"
 )
 
 // State events the session daemon understands.
@@ -67,6 +68,12 @@ func Run(args []string, stdin io.Reader) error {
 		if !printMemory(event, session, payload.SessionID, payload.Cwd, body) {
 			postState(session, Waiting)
 		}
+		runTokens("claude_code", event, session, body)
+	case "session-end":
+		runTokens("claude_code", event, session, body)
+	case "cursor-stop", "cursor-response":
+		runTokens("cursor", event, session, body)
+
 	case "context", "capture", "session-start", "memory-context", "memory-prompt", "memory-stop", "memory-capture":
 		printMemory(event, session, payload.SessionID, payload.Cwd, body)
 	}
@@ -111,9 +118,30 @@ func printMemory(event, session, payloadSession, payloadCwd string, body []byte)
 		return true
 	}
 	if resp.Text != "" {
-		fmt.Fprintln(os.Stdout, resp.Text)
+		fmt.Fprintln(os.Stdout, recallOutput(resp.Text, body))
 	}
 	return false
+}
+
+// recallOutput is what a recall hook prints. Claude Code accepts JSON with a
+// systemMessage, which it shows the user, so there the recall is announced on
+// screen as well as given to the agent. Other agents get the plain text.
+func recallOutput(text string, body []byte) string {
+	var p struct {
+		Name string `json:"hook_event_name"`
+	}
+	_ = json.Unmarshal(body, &p)
+	if (p.Name != "UserPromptSubmit" && p.Name != "SessionStart") || strings.HasPrefix(text, "{") {
+		return text
+	}
+	out, err := json.Marshal(map[string]any{
+		"systemMessage":      memory.Summary(text),
+		"hookSpecificOutput": map[string]any{"hookEventName": p.Name, "additionalContext": text},
+	})
+	if err != nil {
+		return text
+	}
+	return string(out)
 }
 
 // directMemory opens the memory database in-process. Writes are queued for
@@ -178,16 +206,85 @@ func ClaudeSettings(exe string) map[string]any {
 	hook := func(event string) []any {
 		return []any{map[string]any{"hooks": []any{map[string]any{"type": "command", "command": cmd(event)}}}}
 	}
-	return map[string]any{"hooks": map[string]any{
+	settings := map[string]any{"hooks": map[string]any{
 		"UserPromptSubmit": hook("prompt"),
 		"PreToolUse":       hook(Working),
 		"PostToolUse":      hook(Working),
 		"Stop":             hook("stop"),
+		"SessionEnd":       hook("session-end"),
 		"Notification":     hook(Approval),
 	}}
+	// Claude only tells its status line command how much of the 5 hour and
+	// weekly limits is used, so every session carries agentctl's, unless the
+	// user has a status line of their own (there is one slot). This is here and
+	// not only in the global wiring because a preview build never wires global
+	// config.
+	if !userHasOwnStatusLine() {
+		settings["statusLine"] = map[string]any{"type": "command", "command": fmt.Sprintf("%q statusline", exe)}
+	}
+	return settings
+}
+
+// userHasOwnStatusLine reports whether ~/.claude/settings.json sets a status
+// line that is not agentctl's.
+func userHasOwnStatusLine() bool {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return false
+	}
+	raw, err := os.ReadFile(filepath.Join(home, ".claude", "settings.json"))
+	if err != nil {
+		return false
+	}
+	var root map[string]any
+	if json.Unmarshal(raw, &root) != nil {
+		return false
+	}
+	cur, ok := root["statusLine"]
+	if !ok || cur == nil {
+		return false
+	}
+	if m, ok := cur.(map[string]any); ok {
+		if c, _ := m["command"].(string); memory.OurStatusLine(c) {
+			return false
+		}
+	}
+	return true
 }
 
 // GrokFile is the global hook file. Handlers no-op without AGENTCTL_SESSION.
 func GrokFile(exe string) map[string]any {
 	return ClaudeSettings(exe)
+}
+
+// Statusline handles `agentctl statusline`, which Claude Code runs to draw its
+// status line. It forwards the rate limits Claude reports to the daemon and
+// prints a short "5h 58% left · week 40% left · $1.23" line (the cost is the
+// session's, and is left out outside an agentctl session). It fails open like the hooks.
+func Statusline(stdin io.Reader, out io.Writer) {
+	if os.Getenv(CaptureEnv) != "" {
+		return
+	}
+	body, _ := io.ReadAll(io.LimitReader(stdin, 1<<20))
+	_ = client.DoWithin(3*time.Second, http.MethodPost, "/v1/limits", json.RawMessage(body), nil)
+	line := StatuslineText(body)
+	if c := costSegment(); c != "" {
+		if line != "" {
+			line += " · "
+		}
+		line += c
+	}
+	fmt.Fprintln(out, line)
+}
+
+// StatuslineText is the status line for Claude's statusline JSON.
+func StatuslineText(body []byte) string {
+	lim := usage.ParseClaudeLimits(body, time.Now())
+	var parts []string
+	for _, w := range []struct{ id, label string }{{"claude/5h", "5h"}, {"claude/week", "week"}} {
+		if l, ok := lim[w.id]; ok {
+			parts = append(parts, fmt.Sprintf("%s %.0f%% left", w.label, max(0, 100-l.UsedPercent)))
+		}
+	}
+	return strings.Join(parts, " · ")
 }

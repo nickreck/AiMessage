@@ -15,6 +15,11 @@ import (
 // socket path stays below the sun_path limit, plus a stub gh on PATH.
 func shortHarness(t *testing.T) (*harness, string) {
 	t.Helper()
+	// The daemon runs `git commit` itself; a clean CI runner has no global identity.
+	t.Setenv("GIT_AUTHOR_NAME", "t")
+	t.Setenv("GIT_AUTHOR_EMAIL", "t@x")
+	t.Setenv("GIT_COMMITTER_NAME", "t")
+	t.Setenv("GIT_COMMITTER_EMAIL", "t@x")
 	home, err := os.MkdirTemp("/tmp", "ac")
 	if err != nil {
 		t.Fatal(err)

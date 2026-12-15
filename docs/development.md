@@ -105,8 +105,9 @@ The command list lives in the `helpText` constant in `internal/cli/cli.go`; [Com
 | --- | --- | --- |
 | `version` | ubuntu | `scripts/check-versions.sh --cask`: `version.go` and `main.go` agree, and the cask is not ahead |
 | `vuln` | ubuntu | `govulncheck` |
-| `test` | macos-26 | `gofmt`, OpenAPI drift, `go vet`, build with `CGO_ENABLED=0`, then `go test` and `swift test` (includes the contract test) at the same time |
-| `bundle` | macos-26, in parallel with `test` | On a push, `release-decide.sh` plans the version (no commit). Builds the bundle once (with ONNX), verifies it and runs `scripts/smoke-test.sh`. On `master` it uploads `release-bundle`; on a PR it builds the preview and uploads `Agentctl-Preview-pr<N>` |
+| `test` | ubuntu | `gofmt`, OpenAPI drift, `go vet`, build with `CGO_ENABLED=0`, a darwin vet and build, then `go test` |
+| `swift-test` | macos-latest | `swift test` (includes the contract test). On a PR it runs only if `apps/mac/`, `api/` or `ci.yml` changed (decided by the `changes` job); always on `master` |
+| `bundle` | macos-latest, in parallel with `test` | On a push, `release-decide.sh` plans the version (no commit). Builds the bundle once (with ONNX), verifies it and runs `scripts/smoke-test.sh`. On `master` it uploads `release-bundle`; on a PR it builds the preview and uploads `Agentctl-Preview-pr<N>` |
 | `preview-comment` | ubuntu, same-repo PRs, after `bundle` | Posts or updates the sticky preview comment (`pull-requests: write`) |
 
 Go modules (setup-go), SwiftPM's `.build` (keyed on `Package.resolved`) and the ONNX download are cached. Pull requests do not bump the version. The `release.yml` workflow bumps it, then publishes the release using the bundle CI built, after CI passes on `master`; see [Releasing](releasing.md).

@@ -27,10 +27,11 @@ func TestDaemonSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin)
+	isolateAgents(t)
 	t.Setenv("AGENTCTL_EMBEDDER", "hash")
 	errc := make(chan error, 1)
 	go func() { errc <- Run() }()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) && !client.Healthy() {
 		time.Sleep(50 * time.Millisecond)
 	}
@@ -60,8 +61,10 @@ func TestDaemonSession(t *testing.T) {
 	if err := client.Do(http.MethodPost, "/v1/quit", map[string]any{}, nil); err != nil {
 		t.Fatal(err)
 	}
+	// Shutdown may wait up to 2s for app streams and 3s for agents to exit
+	// (SIGHUP, then SIGKILL after 2s), so a loaded runner needs far more than 3s.
 	select {
-	case <-time.After(3 * time.Second):
+	case <-time.After(20 * time.Second):
 		t.Fatal("daemon did not exit")
 	case <-errc:
 	}

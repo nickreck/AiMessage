@@ -14,13 +14,26 @@ import (
 // Usage is one deduplicated usage observation.
 // Nil token or cost pointers mean the figure was not reported.
 type Usage struct {
-	SessionID      string
-	Tool           string
-	Model          string
-	InputTokens    *int64
-	OutputTokens   *int64
-	CachedTokens   *int64
-	CostMicros     *int64
+	SessionID    string
+	Tool         string
+	Model        string
+	InputTokens  *int64
+	OutputTokens *int64
+	CachedTokens *int64
+	CostMicros   *int64
+	// CacheReadTokens, Cache5mTokens and Cache1hTokens split CachedTokens
+	// (reads plus writes) by the kinds that are priced differently.
+	CacheReadTokens *int64
+	Cache5mTokens   *int64
+	Cache1hTokens   *int64
+	// Scope is what the row covers ("message", "turn", "session_total") and
+	// Method how it was read ("claude-transcript-v1", "cursor-native-v2").
+	Scope  string
+	Method string
+	// Plan, Basis and Tier say how the price was reached.
+	Plan           string
+	Basis          string
+	Tier           string
 	Classification string
 	PricingVersion string
 	Source         string
@@ -72,10 +85,15 @@ type Todo struct {
 	Priority  int    `json:"priority,omitempty"`
 	SessionID string `json:"session_id,omitempty"`
 	// Tags are user-defined categories, like PR labels.
-	Tags      []string  `json:"tags,omitempty"`
-	Done      bool      `json:"done"`
-	CreatedAt time.Time `json:"created_at"`
-	DoneAt    time.Time `json:"done_at,omitzero"`
+	Tags []string `json:"tags,omitempty"`
+	// IssueNumber, IssueURL and IssueState tie the to-do to a GitHub issue in
+	// Repo (state is OPEN or CLOSED as of the last sync). Zero means no issue.
+	IssueNumber int       `json:"issue_number,omitempty"`
+	IssueURL    string    `json:"issue_url,omitempty"`
+	IssueState  string    `json:"issue_state,omitempty"`
+	Done        bool      `json:"done"`
+	CreatedAt   time.Time `json:"created_at"`
+	DoneAt      time.Time `json:"done_at,omitzero"`
 }
 
 // Prompt is a saved session prompt.
@@ -87,16 +105,37 @@ type Prompt struct {
 }
 
 // AddUsage inserts a usage event. Duplicate dedupe keys are ignored.
-func (s *Store) AddUsage(u Usage) error {
+func (s *Store) AddUsage(u Usage) error { return s.writeUsage(u, false) }
+
+// PutUsage inserts a usage event or, when its dedupe key exists, replaces that
+// row's figures. Readers use it so that re-reading a source, or reading a
+// message whose usage grew, is harmless and never double counts.
+func (s *Store) PutUsage(u Usage) error { return s.writeUsage(u, true) }
+
+func (s *Store) writeUsage(u Usage, replace bool) error {
 	if u.At.IsZero() {
 		u.At = time.Now()
 	}
-	_, err := s.DB.Exec(`INSERT OR IGNORE INTO usage_events(
+	verb := "INSERT OR IGNORE"
+	if replace {
+		verb = "INSERT OR REPLACE"
+	}
+	_, err := s.DB.Exec(verb+` INTO usage_events(
 		session_id, tool, model, input_tokens, output_tokens, cached_tokens, cost_micros,
-		classification, pricing_version, source, dedupe_key, at)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+		classification, pricing_version, source, dedupe_key, at,
+		cache_read_tokens, cache_5m_tokens, cache_1h_tokens, scope, method, plan, basis, tier)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		u.SessionID, u.Tool, u.Model, nullInt(u.InputTokens), nullInt(u.OutputTokens), nullInt(u.CachedTokens),
-		nullInt(u.CostMicros), u.Classification, u.PricingVersion, u.Source, u.DedupeKey, u.At.Unix())
+		nullInt(u.CostMicros), u.Classification, u.PricingVersion, u.Source, u.DedupeKey, u.At.Unix(),
+		nullInt(u.CacheReadTokens), nullInt(u.Cache5mTokens), nullInt(u.Cache1hTokens), u.Scope, u.Method, u.Plan, u.Basis, u.Tier)
+	return err
+}
+
+// DeleteUsageSource removes one session's rows from a source. The Claude
+// reader uses it once per session to replace rows written by the older
+// transcript reader, which kept no timestamps or cache kinds.
+func (s *Store) DeleteUsageSource(sessionID, source string) error {
+	_, err := s.DB.Exec(`DELETE FROM usage_events WHERE session_id = ? AND source = ?`, sessionID, source)
 	return err
 }
 
@@ -110,13 +149,15 @@ func nullInt(p *int64) any {
 // ListUsage returns usage events since a time, optionally for one session.
 func (s *Store) ListUsage(sessionID string, since time.Time) ([]Usage, error) {
 	q := `SELECT session_id, tool, model, input_tokens, output_tokens, cached_tokens, cost_micros,
-		classification, pricing_version, source, dedupe_key, at FROM usage_events WHERE at >= ?`
+		classification, pricing_version, source, dedupe_key, at,
+		cache_read_tokens, cache_5m_tokens, cache_1h_tokens, scope, method, plan, basis, tier
+		FROM usage_events WHERE at >= ?`
 	args := []any{since.Unix()}
 	if sessionID != "" {
 		q += ` AND session_id = ?`
 		args = append(args, sessionID)
 	}
-	q += ` ORDER BY at`
+	q += ` ORDER BY at, id`
 	rows, err := s.DB.Query(q, args...)
 	if err != nil {
 		return nil, err
@@ -125,15 +166,17 @@ func (s *Store) ListUsage(sessionID string, since time.Time) ([]Usage, error) {
 	var out []Usage
 	for rows.Next() {
 		var u Usage
-		var in, outT, cached, cost sql.NullInt64
+		var in, outT, cached, cost, cRead, c5, c1 sql.NullInt64
 		var at int64
-		if err := rows.Scan(&u.SessionID, &u.Tool, &u.Model, &in, &outT, &cached, &cost, &u.Classification, &u.PricingVersion, &u.Source, &u.DedupeKey, &at); err != nil {
+		if err := rows.Scan(&u.SessionID, &u.Tool, &u.Model, &in, &outT, &cached, &cost, &u.Classification, &u.PricingVersion, &u.Source, &u.DedupeKey, &at,
+			&cRead, &c5, &c1, &u.Scope, &u.Method, &u.Plan, &u.Basis, &u.Tier); err != nil {
 			return nil, err
 		}
 		u.InputTokens = ptrNull(in)
 		u.OutputTokens = ptrNull(outT)
 		u.CachedTokens = ptrNull(cached)
 		u.CostMicros = ptrNull(cost)
+		u.CacheReadTokens, u.Cache5mTokens, u.Cache1hTokens = ptrNull(cRead), ptrNull(c5), ptrNull(c1)
 		u.At = time.Unix(at, 0)
 		out = append(out, u)
 	}
@@ -304,10 +347,12 @@ func (s *Store) SaveTodo(td Todo) error {
 		raw, _ := json.Marshal(tags)
 		tagsJSON = string(raw)
 	}
-	_, err := s.DB.Exec(`INSERT INTO todos(id, repo, title, notes, prompt, priority, session_id, done, done_at, created_at, tags) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+	_, err := s.DB.Exec(`INSERT INTO todos(id, repo, title, notes, prompt, priority, session_id, done, done_at, created_at, tags, issue_number, issue_url, issue_state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET repo=excluded.repo, title=excluded.title, notes=excluded.notes, prompt=excluded.prompt,
-		 priority=excluded.priority, session_id=excluded.session_id, done=excluded.done, done_at=excluded.done_at, tags=excluded.tags`,
-		td.ID, td.Repo, td.Title, td.Notes, td.Prompt, td.Priority, td.SessionID, done, doneAt, td.CreatedAt.Unix(), tagsJSON)
+		 priority=excluded.priority, session_id=excluded.session_id, done=excluded.done, done_at=excluded.done_at, tags=excluded.tags,
+		 issue_number=excluded.issue_number, issue_url=excluded.issue_url, issue_state=excluded.issue_state`,
+		td.ID, td.Repo, td.Title, td.Notes, td.Prompt, td.Priority, td.SessionID, done, doneAt, td.CreatedAt.Unix(), tagsJSON,
+		td.IssueNumber, td.IssueURL, td.IssueState)
 	return err
 }
 
@@ -315,7 +360,7 @@ func (s *Store) SaveTodo(td Todo) error {
 // priority, then oldest), finished ones last (most recently finished first).
 // An empty repo returns every todo.
 func (s *Store) ListTodos(repo string) ([]Todo, error) {
-	q := `SELECT id, repo, title, notes, prompt, priority, session_id, done, done_at, created_at, tags FROM todos`
+	q := `SELECT id, repo, title, notes, prompt, priority, session_id, done, done_at, created_at, tags, issue_number, issue_url, issue_state FROM todos`
 	var args []any
 	if repo != "" {
 		q += ` WHERE repo = ?`
@@ -333,7 +378,7 @@ func (s *Store) ListTodos(repo string) ([]Todo, error) {
 		var done int
 		var at, doneAt int64
 		var tags string
-		if err := rows.Scan(&td.ID, &td.Repo, &td.Title, &td.Notes, &td.Prompt, &td.Priority, &td.SessionID, &done, &doneAt, &at, &tags); err != nil {
+		if err := rows.Scan(&td.ID, &td.Repo, &td.Title, &td.Notes, &td.Prompt, &td.Priority, &td.SessionID, &done, &doneAt, &at, &tags, &td.IssueNumber, &td.IssueURL, &td.IssueState); err != nil {
 			return nil, err
 		}
 		if tags != "" {
@@ -352,10 +397,33 @@ func (s *Store) ListTodos(repo string) ([]Todo, error) {
 	return out, rows.Err()
 }
 
-// DeleteTodo removes a todo.
+// DeleteTodo removes a todo. One tied to a GitHub issue is remembered as
+// dismissed, so the next issue sync doesn't bring it back.
 func (s *Store) DeleteTodo(id string) error {
+	if _, err := s.DB.Exec(`INSERT OR IGNORE INTO dismissed_issues(repo, number)
+		SELECT repo, issue_number FROM todos WHERE id = ? AND issue_number > 0`, id); err != nil {
+		return err
+	}
 	_, err := s.DB.Exec(`DELETE FROM todos WHERE id = ?`, id)
 	return err
+}
+
+// DismissedIssues is the set of issue numbers in repo whose to-do was deleted.
+func (s *Store) DismissedIssues(repo string) (map[int]bool, error) {
+	rows, err := s.DB.Query(`SELECT number FROM dismissed_issues WHERE repo = ?`, repo)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int]bool{}
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out[n] = true
+	}
+	return out, rows.Err()
 }
 
 // SavePrompt inserts or updates a prompt.

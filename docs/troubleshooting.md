@@ -47,7 +47,7 @@ Hooks always fail open: a missing daemon never blocks the agent.
 
 ## The daemon is still running after I closed the app
 
-If "Closing the window quits agentctl" is off in Settings, the daemon keeps running on purpose. Otherwise you probably chose Quit When Finished: agentctl stops once every session is done or waiting for you, and a session waiting for approval keeps it running until you answer. Run `agentctl quit --cancel` to keep it running, or `agentctl quit` to stop it now.
+You probably chose Quit When Finished: agentctl stops once every session is done or waiting for you, and a session waiting for approval keeps it running until you answer. Run `agentctl quit --cancel` to keep it running, or `agentctl quit` to stop it now.
 
 ## Notifications do not appear
 
@@ -63,7 +63,7 @@ Check `notify` is true, that the app is allowed to notify in System Settings, an
 
 ## Budgets and spend
 
-- Spend shows `unavailable`: no cost was reported and no rate in `~/.agentctl/pricing.json` matches. This is deliberate; it is never $0. Add a rate, see [Models and budget](models-and-budget.md). Token budgets work without prices.
+- Spend shows `unavailable`, or a total ends in `+`: a model has no price in the built-in list (`agentctl cost` names it). This is deliberate; it is never $0, and the tokens are still counted. For Grok, add a rate to `~/.agentctl/pricing.json`, see [Models and budget](models-and-budget.md). Token budgets work without prices.
 - A budget never triggers: a value of 0 means no limit; keys must be `claude`, `grok` or `all`; only sessions started by agentctl are counted.
 - Starting a session says over budget: confirm to continue, or raise the limit with `agentctl config set monthly_budget.claude 100`.
 

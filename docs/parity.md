@@ -10,7 +10,7 @@ agentctl is a clean-room rewrite of the promptctl product: the behavior was rebu
 - Worktrees with ignored-file copy, branch conflict preflight, compare mode, diff.
 - Ship: commit, push, pull request against the session's base branch with AI-drafted text (`pr_summary`), merge. Issue reports with labels and optional image upload. See [Shipping](shipping.md).
 - Monthly spend and token budgets; missing cost is shown as unavailable. See [Models and budget](models-and-budget.md).
-- Analytics: hours table and CSV, activity, sessions, trends, branches and pull requests, prompt and tool-call counts, meeting import with overlap, out of office and timesheet categories, history import from Claude Code, Grok and git, `--idle`, `--no-history`, `--refresh`. See [Analytics](analytics.md).
+- Analytics: hours table and CSV, activity, sessions, trends, branches and pull requests, prompt and tool-call counts, meeting import with overlap, out of office and timesheet categories, history import from Claude Code, Grok and git, token, tool and edit detail from transcripts, `analytics explore` over any dataset and dimension, `--idle`, `--no-history`, `--refresh`. See [Analytics](analytics.md).
 - Settings, color schemes with a contrast check, one keymap, saved prompts and to-dos. See [Settings](settings.md).
 - Memory: 18 MCP tools, hybrid search, ingest with redaction, project identity by git remote, `projects.toml` and `.memoryignore`, tidy, read-only mode with a spool, ONNX embeddings, wire and unwire for Claude and Grok (other MCP servers are kept). See [Memory](memory.md).
 - A rotating daemon log at `~/.agentctl/logs/daemon.log`.

@@ -151,6 +151,12 @@ type Detail struct {
 	CI       string
 	Checks   []Check
 	Comments []Comment
+	// Lifecycle and size; zero when GitHub did not say.
+	CreatedAt, MergedAt, ClosedAt time.Time
+	Additions, Deletions          int
+	ChangedFiles, CommitCount     int
+	Author                        string
+	Labels                        []string
 }
 
 // Check is one CI check. State is passing, failing, pending or skipped.
@@ -203,20 +209,32 @@ func FindAll(dir, branch string) ([]PR, error) {
 // and the inline review comments (a second gh call whose failure is ignored).
 func ViewDetail(dir string, number int) (Detail, error) {
 	out, err := gh(dir, "pr", "view", strconv.Itoa(number), "--json",
-		"number,url,state,title,baseRefName,headRefName,isDraft,reviewDecision,statusCheckRollup,comments,reviews")
+		"number,url,state,title,baseRefName,headRefName,isDraft,reviewDecision,statusCheckRollup,comments,reviews,"+
+			"createdAt,closedAt,mergedAt,additions,deletions,changedFiles,commits,author,labels")
 	if err != nil {
 		return Detail{}, err
 	}
 	var raw struct {
-		Number         int    `json:"number"`
-		URL            string `json:"url"`
-		State          string `json:"state"`
-		Title          string `json:"title"`
-		Base           string `json:"baseRefName"`
-		Head           string `json:"headRefName"`
-		IsDraft        bool   `json:"isDraft"`
-		ReviewDecision string `json:"reviewDecision"`
-		Rollup         []struct {
+		Number         int        `json:"number"`
+		URL            string     `json:"url"`
+		State          string     `json:"state"`
+		Title          string     `json:"title"`
+		Base           string     `json:"baseRefName"`
+		Head           string     `json:"headRefName"`
+		IsDraft        bool       `json:"isDraft"`
+		ReviewDecision string     `json:"reviewDecision"`
+		CreatedAt      time.Time  `json:"createdAt"`
+		ClosedAt       time.Time  `json:"closedAt"`
+		MergedAt       time.Time  `json:"mergedAt"`
+		Additions      int        `json:"additions"`
+		Deletions      int        `json:"deletions"`
+		ChangedFiles   int        `json:"changedFiles"`
+		Commits        []struct{} `json:"commits"`
+		Author         rawAuthor  `json:"author"`
+		Labels         []struct {
+			Name string `json:"name"`
+		} `json:"labels"`
+		Rollup []struct {
 			Type       string `json:"__typename"`
 			Name       string `json:"name"`
 			Status     string `json:"status"`
@@ -245,9 +263,15 @@ func ViewDetail(dir string, number int) (Detail, error) {
 		return Detail{}, err
 	}
 	d := Detail{
-		PR:     PR{Number: raw.Number, URL: raw.URL, State: raw.State, Title: raw.Title, Base: raw.Base, Head: raw.Head},
-		Draft:  raw.IsDraft,
-		Review: raw.ReviewDecision,
+		PR:        PR{Number: raw.Number, URL: raw.URL, State: raw.State, Title: raw.Title, Base: raw.Base, Head: raw.Head},
+		Draft:     raw.IsDraft,
+		Review:    raw.ReviewDecision,
+		CreatedAt: raw.CreatedAt, MergedAt: raw.MergedAt, ClosedAt: raw.ClosedAt,
+		Additions: raw.Additions, Deletions: raw.Deletions, ChangedFiles: raw.ChangedFiles,
+		CommitCount: len(raw.Commits), Author: raw.Author.Login,
+	}
+	for _, l := range raw.Labels {
+		d.Labels = append(d.Labels, l.Name)
 	}
 	for _, c := range raw.Rollup {
 		ck := Check{Name: c.Name, URL: c.DetailsURL}
@@ -338,4 +362,47 @@ func Rollup(checks []Check) string {
 		}
 	}
 	return state
+}
+
+// Issue is a GitHub issue.
+type Issue struct {
+	Number int
+	Title  string
+	Body   string
+	URL    string
+	State  string // OPEN or CLOSED
+	Labels []string
+}
+
+// Issues lists the repository's issues, open and closed, newest first. Pull
+// requests are not issues here. It needs gh signed in; a repo without a GitHub
+// remote returns an error.
+func Issues(dir string) ([]Issue, error) {
+	out, err := gh(dir, "issue", "list", "--state", "all", "--limit", "200",
+		"--json", "number,title,body,url,state,labels")
+	if err != nil {
+		return nil, err
+	}
+	var raw []struct {
+		Number int    `json:"number"`
+		Title  string `json:"title"`
+		Body   string `json:"body"`
+		URL    string `json:"url"`
+		State  string `json:"state"`
+		Labels []struct {
+			Name string `json:"name"`
+		} `json:"labels"`
+	}
+	if err := json.Unmarshal([]byte(out), &raw); err != nil {
+		return nil, err
+	}
+	list := make([]Issue, 0, len(raw))
+	for _, it := range raw {
+		is := Issue{Number: it.Number, Title: it.Title, Body: it.Body, URL: it.URL, State: strings.ToUpper(it.State)}
+		for _, l := range it.Labels {
+			is.Labels = append(is.Labels, l.Name)
+		}
+		list = append(list, is)
+	}
+	return list, nil
 }

@@ -1,5 +1,7 @@
 # Getting started
 
+agentctl is mission control for coding agents: a Mac app and a command line over one local daemon that runs Claude Code and Grok sessions in separate git worktrees, gives them shared memory, tracks spend against budgets, and ships their work as pull requests. This page takes you from install to your first session.
+
 ## What you need
 
 - macOS 26 or later (the app and the cask require it).
@@ -20,7 +22,7 @@ For each tool it tries, in order: the path in settings (`claude_path` or `grok_p
 
 ## Run setup
 
-The first time you run any agentctl command in a terminal, it offers to run setup (once; say no and it won't ask again). The Mac app shows a welcome wizard on first launch instead, with no terminal: panes for agents (install and sign in with buttons; progress and any sign-in link show in the pane), your repositories folder, and memory. Under the hood it uses `GET /v1/setup`, background jobs on `/v1/setup/jobs` and `POST /v1/setup/finish`.
+The first time you run any agentctl command in a terminal, it offers to run setup (once; say no and it won't ask again). The Mac app shows a welcome wizard on first launch instead, with no terminal: panes for agents (install and sign in with buttons; progress and any sign-in link show in the pane), your repositories folder, default model, how to track spend (money or tokens), and memory. Under the hood it uses `GET /v1/setup`, background jobs on `/v1/setup/jobs` and `POST /v1/setup/finish`.
 
 Every daemon start checks the memory wiring and repairs it: if the hooks or the MCP server are missing, or point at an old binary after a move or upgrade, it reinstalls them (unless memory is turned off). Opening the app or running any command starts the daemon, so memory works after the first launch even before you run setup. Setup is still where you pick agents and sign in.
 
@@ -90,7 +92,7 @@ Everything is under `~/.agentctl` (override the whole folder with `AGENTCTL_HOME
 | `logs/daemon.log` | The daemon's log (rotates at 2 MB, keeps `.1` and `.2`) |
 | `state/` | Per-session hook settings, rules files and hook de-duplication marks |
 | `issues/` | Copies of images attached to issue reports |
-| `pricing.json` | Optional price table, see [Models and budget](models-and-budget.md) |
+| `pricing.json` | Optional Grok price table, see [Models and budget](models-and-budget.md) |
 
 Settings are stored in `agentctl.db`. `agentctl config path` prints that file.
 

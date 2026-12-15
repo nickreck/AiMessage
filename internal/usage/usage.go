@@ -5,14 +5,11 @@
 package usage
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -72,21 +69,40 @@ func (t Table) Price(tool, model string, in, out, cached int64) (micros int64, v
 
 // ToolMonth is one tool's calendar-month totals against its budgets.
 type ToolMonth struct {
-	Tool         string   `json:"tool"`
-	InputTokens  int64    `json:"input_tokens"`
-	OutputTokens int64    `json:"output_tokens"`
-	CachedTokens int64    `json:"cached_tokens"`
-	TotalTokens  int64    `json:"total_tokens"`
-	SpendMicros  *int64   `json:"spend_micros,omitempty"`
-	Spend        string   `json:"spend"`
-	SpendBudget  *float64 `json:"spend_budget,omitempty"`
-	TokenBudget  *int64   `json:"token_budget,omitempty"`
-	SpendRatio   *float64 `json:"spend_ratio,omitempty"`
-	TokenRatio   *float64 `json:"token_ratio,omitempty"`
-	Level        string   `json:"level"`
+	Tool         string `json:"tool"`
+	InputTokens  int64  `json:"input_tokens"`
+	OutputTokens int64  `json:"output_tokens"`
+	CachedTokens int64  `json:"cached_tokens"`
+	// CacheReadTokens and CacheWriteTokens split CachedTokens where the
+	// source reported the kinds (Claude and Cursor do).
+	CacheReadTokens  int64  `json:"cache_read_tokens"`
+	CacheWriteTokens int64  `json:"cache_write_tokens"`
+	TotalTokens      int64  `json:"total_tokens"`
+	SpendMicros      *int64 `json:"spend_micros,omitempty"`
+	Spend            string `json:"spend"`
+	// UnpricedModels are models whose tokens are counted but have no price.
+	// Spend then leaves them out and is a lower bound (LowerBound).
+	UnpricedModels []string `json:"unpriced_models,omitempty"`
+	LowerBound     bool     `json:"lower_bound,omitempty"`
+	SpendBudget    *float64 `json:"spend_budget,omitempty"`
+	TokenBudget    *int64   `json:"token_budget,omitempty"`
+	SpendRatio     *float64 `json:"spend_ratio,omitempty"`
+	TokenRatio     *float64 `json:"token_ratio,omitempty"`
+	Level          string   `json:"level"`
 	// Windows are the periods this tool's limit is counted over: a rolling
 	// 5-hour and weekly window for Claude, the calendar month for the others.
 	Windows []Window `json:"windows"`
+
+	unpriced map[string]bool
+}
+
+func hasTokens(e store.Usage) bool {
+	for _, n := range []*int64{e.InputTokens, e.OutputTokens, e.CachedTokens} {
+		if n != nil && *n > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // Window is usage inside one limit period, with that period's budgets.
@@ -101,6 +117,9 @@ type Window struct {
 	SpendRatio  *float64   `json:"spend_ratio,omitempty"`
 	TokenRatio  *float64   `json:"token_ratio,omitempty"`
 	ResetsAt    *time.Time `json:"resets_at,omitempty"`
+	// UsedPercent is the share of the provider's own limit used (0-100), as
+	// the provider itself reports it. It is set only when a report is known.
+	UsedPercent *float64 `json:"used_percent,omitempty"`
 }
 
 // MonthReport is the budget bar and the usage screen.
@@ -138,6 +157,25 @@ func Summarize(events []store.Usage, cfg config.Config, now time.Time) MonthRepo
 		if e.CachedTokens != nil {
 			tm.CachedTokens += *e.CachedTokens
 		}
+		if e.CacheReadTokens != nil {
+			tm.CacheReadTokens += *e.CacheReadTokens
+		}
+		if e.Cache5mTokens != nil {
+			tm.CacheWriteTokens += *e.Cache5mTokens
+		}
+		if e.Cache1hTokens != nil {
+			tm.CacheWriteTokens += *e.Cache1hTokens
+		}
+		if e.CostMicros == nil && hasTokens(e) {
+			if tm.unpriced == nil {
+				tm.unpriced = map[string]bool{}
+			}
+			name := e.Model
+			if name == "" {
+				name = "unknown"
+			}
+			tm.unpriced[name] = true
+		}
 		if e.CostMicros != nil {
 			if tm.SpendMicros == nil {
 				z := int64(0)
@@ -146,7 +184,7 @@ func Summarize(events []store.Usage, cfg config.Config, now time.Time) MonthRepo
 			*tm.SpendMicros += *e.CostMicros
 		}
 	}
-	rep := MonthReport{From: from, To: to, Mode: cfg.UsageMode, Note: "Spend is estimated from provider usage or pricing.json. Unpriced usage stays unavailable."}
+	rep := MonthReport{From: from, To: to, Mode: cfg.UsageMode, Note: "Spend is an estimate at list price from real token usage. A model with no price is counted in tokens only, and a total that leaves one out is a lower bound (+). Unpriced usage stays unavailable."}
 	var names []string
 	for name := range by {
 		names = append(names, name)
@@ -167,6 +205,14 @@ func Summarize(events []store.Usage, cfg config.Config, now time.Time) MonthRepo
 		rep.Total.InputTokens += tm.InputTokens
 		rep.Total.OutputTokens += tm.OutputTokens
 		rep.Total.CachedTokens += tm.CachedTokens
+		rep.Total.CacheReadTokens += tm.CacheReadTokens
+		rep.Total.CacheWriteTokens += tm.CacheWriteTokens
+		for _, m := range tm.UnpricedModels {
+			if rep.Total.unpriced == nil {
+				rep.Total.unpriced = map[string]bool{}
+			}
+			rep.Total.unpriced[m] = true
+		}
 		if tm.SpendMicros != nil {
 			if rep.Total.SpendMicros == nil {
 				z := int64(0)
@@ -196,11 +242,12 @@ var claudeWindows = []struct {
 	{"week", "Weekly", 7 * 24 * time.Hour},
 }
 
-// windows builds a tool's limit windows. Claude counts its limits over a
-// rolling 5 hours and a rolling week; everything else resets monthly, so its
-// month totals are its one window.
+// windows builds a tool's limit windows. Claude's token limits count over a
+// rolling 5 hours and a rolling week, so those show in tokens mode. Money is
+// billed monthly for every tool, so in cost mode (and for other tools) the
+// month totals are the one window.
 func windows(tool string, month ToolMonth, events []store.Usage, cfg config.Config, now, monthEnd time.Time) []Window {
-	if tool != "claude" {
+	if tool != "claude" || cfg.UsageMode != "tokens" {
 		return []Window{{
 			ID: "month", Label: "Monthly",
 			SpendMicros: month.SpendMicros, Spend: month.Spend, TotalTokens: month.TotalTokens,
@@ -234,7 +281,7 @@ func windows(tool string, month ToolMonth, events []store.Usage, cfg config.Conf
 			}
 		}
 		if w.SpendMicros != nil {
-			w.Spend = fmt.Sprintf("$%.2f", float64(*w.SpendMicros)/1_000_000)
+			w.Spend = Dollars(*w.SpendMicros)
 		}
 		if !first.IsZero() {
 			r := first.Add(def.span)
@@ -260,8 +307,13 @@ func windows(tool string, month ToolMonth, events []store.Usage, cfg config.Conf
 
 func finish(tm ToolMonth, cfg config.Config) ToolMonth {
 	tm.TotalTokens = tm.InputTokens + tm.OutputTokens + tm.CachedTokens
+	for m := range tm.unpriced {
+		tm.UnpricedModels = append(tm.UnpricedModels, m)
+	}
+	sortStrings(tm.UnpricedModels)
+	tm.LowerBound = tm.SpendMicros != nil && len(tm.UnpricedModels) > 0
 	if tm.SpendMicros != nil {
-		tm.Spend = fmt.Sprintf("$%.2f", float64(*tm.SpendMicros)/1_000_000)
+		tm.Spend = Dollars(*tm.SpendMicros)
 	} else if tm.Spend == "" {
 		tm.Spend = "unavailable"
 	}
@@ -325,59 +377,6 @@ func sortStrings(s []string) {
 			j--
 		}
 	}
-}
-
-// ClaudeFile reads a Claude Code transcript and returns delta usage events.
-// Message UUIDs are the dedupe keys, so scanning the file again is safe.
-func ClaudeFile(sessionID, path string, prices Table) ([]store.Usage, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	var out []store.Usage
-	seen := map[string]bool{}
-	sc := bufio.NewScanner(f)
-	sc.Buffer(make([]byte, 64<<10), 8<<20)
-	for sc.Scan() {
-		line := bytes.TrimSpace(sc.Bytes())
-		if len(line) == 0 || line[0] != '{' {
-			continue
-		}
-		var row struct {
-			UUID    string `json:"uuid"`
-			Type    string `json:"type"`
-			Message struct {
-				Model string `json:"model"`
-				Usage struct {
-					Input       int64 `json:"input_tokens"`
-					Output      int64 `json:"output_tokens"`
-					CacheRead   int64 `json:"cache_read_input_tokens"`
-					CacheCreate int64 `json:"cache_creation_input_tokens"`
-				} `json:"usage"`
-			} `json:"message"`
-		}
-		if json.Unmarshal(line, &row) != nil || row.UUID == "" || seen[row.UUID] || row.Message.Usage.Input+row.Message.Usage.Output+row.Message.Usage.CacheRead+row.Message.Usage.CacheCreate == 0 {
-			continue
-		}
-		seen[row.UUID] = true
-		in := row.Message.Usage.Input
-		outT := row.Message.Usage.Output
-		cached := row.Message.Usage.CacheRead + row.Message.Usage.CacheCreate
-		ev := store.Usage{
-			SessionID: sessionID, Tool: "claude", Model: row.Message.Model,
-			InputTokens: &in, OutputTokens: &outT, CachedTokens: &cached,
-			Classification: ClassUnavailable, Source: "claude-jsonl",
-			DedupeKey: "claude:" + row.UUID,
-		}
-		if micros, ver, ok := prices.Price("claude", row.Message.Model, in, outT, cached); ok {
-			ev.CostMicros = &micros
-			ev.PricingVersion = ver
-			ev.Classification = ClassEstimated
-		}
-		out = append(out, ev)
-	}
-	return out, sc.Err()
 }
 
 var (
@@ -506,21 +505,4 @@ func IngestGrokSnapshot(st *store.Store, ev store.Usage) error {
 		return err
 	}
 	return st.AddUsage(ev)
-}
-
-// ClaudeDir scans a directory of jsonl transcripts.
-func ClaudeDir(sessionID, dir string, prices Table) ([]store.Usage, error) {
-	matches, err := filepath.Glob(filepath.Join(dir, "*.jsonl"))
-	if err != nil {
-		return nil, err
-	}
-	var all []store.Usage
-	for _, m := range matches {
-		evs, err := ClaudeFile(sessionID, m, prices)
-		if err != nil {
-			return nil, err
-		}
-		all = append(all, evs...)
-	}
-	return all, nil
 }

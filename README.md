@@ -1,6 +1,36 @@
-# agentctl
+<p align="center">
+  <img src="assets/header.svg" alt="agentctl: mission control for your coding agents" width="100%">
+</p>
 
-One screen for Claude Code and Grok. agentctl is a Mac app and a command line over one local daemon. Each session runs in its own git worktree, is quit by closing the window (it asks first if an agent is still working, and open sessions resume next start), and counts spend and tokens against monthly budgets you set. A memory service remembers decisions and lessons across sessions and across both agents.
+<p align="center">
+  <b>Run Claude Code and Grok side by side, each task in its own git worktree, with memory that outlives every session and budgets that keep the bill honest.</b>
+</p>
+
+---
+
+Coding agents are good enough now that the bottleneck is you: five terminals, three branches, a half-remembered decision from last Tuesday, and no idea what this month's spend looks like. agentctl is the layer that sits above the agents and handles that. It does not replace Claude Code or Grok. It runs them, keeps them apart, keeps them informed, and shows you what they cost.
+
+## Why agentctl
+
+- **Parallel work without collisions.** Every session gets its own branch and git worktree, so five agents can work on five tasks in one repo at once. Ignored files such as `.env` are copied in, so each worktree runs.
+- **Claude and Grok in one place.** Start the same prompt on both with `--compare` and diff the results, or pick the right agent per task. Switch models mid-session and agentctl hands over a summary.
+- **Memory shared across sessions and agents.** Decisions, lessons and preferences are captured from your sessions into a local graph and fed back into the next one, for Claude and Grok alike. Say it once. Nothing leaves your machine.
+- **Spend you can see and cap.** Monthly dollar and token budgets per agent, priced from real transcripts, shown live in the app header.
+- **From prompt to pull request.** `agentctl ship` commits, pushes and opens a PR with a description drafted from the diff. Sessions track their PRs, CI and review comments, and close when the PR merges.
+- **Know where the time went.** Hours by repo and day, built from what you and your agents actually did, ready for a timesheet.
+- **Survives everything.** Sessions run under a daemon, not your terminal. Close the window, quit the app, lose the SSH connection: open sessions come back on the next start.
+
+## How it fits together
+
+```
+   you ── Mac app ─┐                        ┌─ Claude Code ─ worktree ─ branch
+                   ├─ agentctl daemon ──────┼─ Grok ──────── worktree ─ branch
+   you ── CLI ─────┘   (one local socket)   └─ ...
+                              │
+              memory graph · budgets · analytics · git and GitHub
+```
+
+The Mac app and the command line are two front ends over one local daemon, one SQLite database and one memory store under `~/.agentctl`. Agents attach through hooks and an MCP server, so they use agentctl without you wiring anything per project.
 
 ## Install
 
@@ -48,10 +78,11 @@ Detach from an attached session with Ctrl-\ (or your keymap's `back` key). The s
 | [Settings](docs/settings.md) | Every setting, color schemes, keymap, tools |
 | [Models and budget](docs/models-and-budget.md) | Choosing models, monthly spend and token budgets, pricing |
 | [Shipping](docs/shipping.md) | Commit, push, pull requests, merge, issue reports |
-| [Analytics](docs/analytics.md) | Time reports, history import, meetings, branches and pull requests |
+| [Analytics](docs/analytics.md) | Time reports, tokens and spend, tool use, an explorer for any split, history import, meetings |
 | [Memory](docs/memory.md) | What is stored, MCP tools, search, projects, embeddings |
 | [Troubleshooting](docs/troubleshooting.md) | Doctor, sockets, hooks, embeddings, budgets |
 | [Command line](docs/command-line.md) | Every command and flag |
+| [Events](docs/events.md) | Hook events, token enrichment fields |
 | [Daemon API](docs/api.md) | Socket, events, attach frames, routes, OpenAPI |
 | [Development](docs/development.md) | Layout, build and test, CI |
 | [Releasing](docs/releasing.md) | Version files, automated releases, cask |

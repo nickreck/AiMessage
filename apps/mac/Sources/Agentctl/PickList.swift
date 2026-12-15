@@ -12,6 +12,9 @@ struct PickList<ID: Hashable, Row: View>: View {
     var activate: ((ID) -> Void)?
     /// The text a row is found by. Without it the list has no search.
     var search: ((ID) -> String)?
+    /// Extra keys for the sheet that owns the list (x, e, d ...), tried before the list's own and only
+    /// when no text field has the keyboard. Gets the key and the highlighted row; true means handled.
+    var keys: ((String, ID?) -> Bool)?
     @ViewBuilder var row: (ID) -> Row
 
     @Environment(\.appTheme) private var theme
@@ -70,6 +73,7 @@ struct PickList<ID: Hashable, Row: View>: View {
             .onAppear { if let s = selection { proxy.scrollTo(s, anchor: .center) } }
         }
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.04)))
+        .clipShape(RoundedRectangle(cornerRadius: 8))  // the highlight of the first and last rows stays inside the corners
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.35)))
     }
 
@@ -82,7 +86,10 @@ struct PickList<ID: Hashable, Row: View>: View {
 
     /// `typing` is true while a text field has the keyboard (the search box, or another field in
     /// the window): then only the keys that leave it are ours. `pending` is the first g of gg.
-    private func handle(_ key: String, _ typing: Bool, _ pending: inout String, _ window: NSWindow?) -> Bool {
+    private func handle(_ key: String, _ typing: Bool, _ pending: inout String, _ window: NSWindow?, _ event: NSEvent) -> Bool {
+        if KeyGate.route(event) { return true }
+        let map = AppModel.shared.keymap
+        func hit(_ action: String) -> Bool { map[action]?.contains(key) == true }
         if typing {
             guard searching else { return false }  // some other field: leave it alone
             switch key {
@@ -97,30 +104,38 @@ struct PickList<ID: Hashable, Row: View>: View {
             }
             return true
         }
-        let first = pending
+        let typedBefore = pending
         pending = ""
-        switch key {
-        case "/", "i": guard search != nil else { return false }; searching = true
-        case "esc": guard !query.isEmpty else { return false }; query = ""
-        case "j", "down": move(1)
-        case "k", "up": move(-1)
-        case "g" where first == "g": selection = shown.first
-        case "g": pending = "g"
-        case "G", "end": selection = shown.last
-        case "home": selection = shown.first
-        case "ctrl+d", "ctrl+f", "pgdown": move(6)
-        case "ctrl+u", "ctrl+b", "pgup": move(-6)
-        case "enter", "l", " ": if let s = selection, let activate { activate(s) } else { return false }
-        default: return false
+        if typedBefore.isEmpty, let keys, keys(key, selection) { return true }
+        if hit("search") && typedBefore.isEmpty { guard search != nil else { return false }; searching = true; return true }
+        if key == "esc" { guard !query.isEmpty else { return false }; query = ""; return true }
+        for action in ["top", "bottom", "half_down", "half_up", "down", "up"] {
+            let s = Keymap.step(action, key: key, pending: typedBefore, in: map)
+            if s.hit {
+                switch action {
+                case "top": selection = shown.first
+                case "bottom": selection = shown.last
+                case "half_down": move(6)
+                case "half_up": move(-6)
+                case "down": move(1)
+                default: move(-1)
+                }
+                return true
+            }
+            if !s.pending.isEmpty { pending = s.pending; return true }
         }
-        return true
+        if hit("open") || key == " " {
+            if let s = selection, let activate { activate(s) } else { return false }
+            return true
+        }
+        return false
     }
 }
 
 /// Installs a key monitor for as long as it is on screen, in its own window only. The global list
 /// monitor stands down while a sheet is up, so the two never both see a key.
 struct ListKeys: NSViewRepresentable {
-    let onKey: (String, Bool, inout String, NSWindow?) -> Bool
+    let onKey: (String, Bool, inout String, NSWindow?, NSEvent) -> Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
     func makeNSView(context: Context) -> NSView {
@@ -128,11 +143,18 @@ struct ListKeys: NSViewRepresentable {
         context.coordinator.view = v
         context.coordinator.onKey = onKey
         context.coordinator.install()
+        DispatchQueue.main.async { [weak v] in
+            context.coordinator.window = v?.window
+            KeyGate.listAppeared(v?.window)
+        }
         context.coordinator.releaseSearchFocus()
         return v
     }
     func updateNSView(_ v: NSView, context: Context) { context.coordinator.onKey = onKey }
-    static func dismantleNSView(_ v: NSView, coordinator: Coordinator) { coordinator.remove() }
+    static func dismantleNSView(_ v: NSView, coordinator: Coordinator) {
+        coordinator.remove()
+        KeyGate.listGone(coordinator.window)
+    }
 
     /// Key names in keymap notation, plus the navigation keys a list uses.
     static func name(_ event: NSEvent) -> String? {
@@ -149,7 +171,8 @@ struct ListKeys: NSViewRepresentable {
     @MainActor
     final class Coordinator {
         weak var view: NSView?
-        var onKey: ((String, Bool, inout String, NSWindow?) -> Bool)?
+        weak var window: NSWindow?
+        var onKey: ((String, Bool, inout String, NSWindow?, NSEvent) -> Bool)?
         private var token: Any?
         private var pending = ""
         private var typedYet = false
@@ -161,7 +184,7 @@ struct ListKeys: NSViewRepresentable {
                           let key = ListKeys.name(event) else { return false }
                     let typing = w.firstResponder.map { $0 is NSText || $0 is NSTextField } ?? false
                     if typing { self.typedYet = true }
-                    return self.onKey?(key, typing, &self.pending, w) ?? false
+                    return self.onKey?(key, typing, &self.pending, w, event) ?? false
                 }
                 return consumed ? nil : event
             }

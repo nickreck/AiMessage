@@ -59,6 +59,9 @@ func Run(args []string) int {
 		return mcp()
 	case "hook":
 		return hook(args[1:])
+	case "statusline":
+		hooks.Statusline(os.Stdin, os.Stdout)
+		return 0
 	case "api-schema":
 		os.Stdout.Write(daemon.OpenAPI())
 		fmt.Println()
@@ -101,7 +104,7 @@ func isCommand(name string) bool {
 	case "usage", "budget", "analytics", "timesheet", "config", "models", "model", "status",
 		"repo", "worktrees", "tools", "meetings", "memory", "issue", "feedback", "bug", "prompts",
 		"todos", "todo", "attach", "open", "kill", "close", "rm", "retry", "reopen", "rename", "pin", "unpin",
-		"switch", "diff", "ship", "history":
+		"switch", "diff", "ship", "history", "cost", "session":
 		return true
 	}
 	return false
@@ -634,6 +637,8 @@ Setup
 
 Insight
   agentctl usage [--json]          monthly spend and token budgets
+  agentctl cost [--session ID] [--json]   last request and session total (default: the session that last had usage)
+  agentctl session ID [--json]     one session: tool, model, time, events, tokens by kind, cost
   agentctl analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
                      [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
                      [--no-history] [--refresh] [--detail] [--csv|--json]
