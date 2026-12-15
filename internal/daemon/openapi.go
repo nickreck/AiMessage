@@ -246,7 +246,7 @@ func OpenAPI() []byte {
 		"info": map[string]string{
 			"title":       "aimessage",
 			"version":     "1",
-			"description": "Local daemon API over ~/.aimessage/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/parity.md.",
+			"description": "Local daemon API over ~/.aimessage/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/api.md.",
 		},
 		"paths":      pm,
 		"components": map[string]any{"schemas": gen.defs},

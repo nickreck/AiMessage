@@ -287,7 +287,7 @@ func grokArgs(l Launch) []string {
 var modelAlias = regexp.MustCompile(`['"]([a-zA-Z0-9._:-]+)['"]`)
 
 // claudeAliases are Claude Code's own model aliases with their picker labels, listed
-// first. They match promptctl's catalog.
+// first.
 var claudeAliases = []Model{
 	{ID: "opus", Name: "Opus (latest)", Tool: Claude},
 	{ID: "sonnet", Name: "Sonnet (latest)", Tool: Claude},
