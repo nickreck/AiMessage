@@ -267,6 +267,77 @@ func WorktreePath(dir, branch string) (string, error) {
 	return "", nil
 }
 
+// FetchOrigin updates the origin remote-tracking branches. It is best effort:
+// offline, no origin or a slow remote just leave the refs as they were.
+func FetchOrigin(repo string) error {
+	if _, err := Run(repo, "remote", "get-url", "origin"); err != nil {
+		return err
+	}
+	cmd := exec.Command("git", "fetch", "--quiet", "--prune", "origin")
+	cmd.Dir = repo
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0")
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(fetchTimeout):
+		_ = cmd.Process.Kill()
+		<-done
+		return fmt.Errorf("git fetch origin: timed out after %s", fetchTimeout)
+	}
+}
+
+const fetchTimeout = 20 * time.Second
+
+// UpdateLocalBase fast-forwards the local branch base to origin/base. It never
+// rewrites history or touches a dirty tree: a diverged base, or one checked out
+// with uncommitted changes, is left alone.
+func UpdateLocalBase(repo, base string) error {
+	remote := "refs/remotes/origin/" + base
+	if _, err := Run(repo, "rev-parse", "--verify", "--quiet", remote); err != nil {
+		return err
+	}
+	if cur, err := Run(repo, "symbolic-ref", "--short", "-q", "HEAD"); err == nil && cur == base {
+		if out, _ := Run(repo, "status", "--porcelain", "--untracked-files=no"); out != "" {
+			return fmt.Errorf("%s has uncommitted changes", base)
+		}
+		_, err := Run(repo, "merge", "--ff-only", "--quiet", remote)
+		return err
+	}
+	if _, err := Run(repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+base); err != nil {
+		return err
+	}
+	if _, err := Run(repo, "merge-base", "--is-ancestor", "refs/heads/"+base, remote); err != nil {
+		return fmt.Errorf("%s has diverged from origin", base)
+	}
+	// Not checked out here; another worktree may have it, which update-ref would corrupt.
+	if path, _ := WorktreePath(repo, base); path != "" {
+		return fmt.Errorf("%s is checked out at %s", base, path)
+	}
+	_, err := Run(repo, "update-ref", "refs/heads/"+base, remote)
+	return err
+}
+
+// FreshBase returns origin/<base> when that ref exists and is at or ahead of the
+// local base (so no local-only commits are skipped); otherwise it returns base.
+func FreshBase(repo, base string) string {
+	remote := "origin/" + base
+	if _, err := Run(repo, "rev-parse", "--verify", "--quiet", "refs/remotes/"+remote); err != nil {
+		return base
+	}
+	if _, err := Run(repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+base); err != nil {
+		return remote
+	}
+	if _, err := Run(repo, "merge-base", "--is-ancestor", "refs/heads/"+base, "refs/remotes/"+remote); err != nil {
+		return base
+	}
+	return remote
+}
+
 // AddWorktree creates a worktree. When create is true, branch is created from base.
 func AddWorktree(repo, dest, branch, base string, create bool) error {
 	if existing, err := WorktreePath(repo, branch); err == nil && existing != "" {

@@ -74,3 +74,99 @@ func run(t *testing.T, dir, name string, args ...string) {
 		t.Fatalf("%s %v: %s", name, args, out)
 	}
 }
+
+func TestFetchOriginAndFreshBase(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	remote := t.TempDir()
+	run(t, remote, "git", "init", "-b", "main")
+	run(t, remote, "git", "config", "user.email", "t@example.com")
+	run(t, remote, "git", "config", "user.name", "Test")
+	run(t, remote, "git", "commit", "--allow-empty", "-m", "one")
+	clone := filepath.Join(t.TempDir(), "clone")
+	run(t, filepath.Dir(clone), "git", "clone", remote, clone)
+	if got := FreshBase(clone, "main"); got != "origin/main" {
+		t.Fatalf("up-to-date base: got %q", got)
+	}
+	run(t, remote, "git", "commit", "--allow-empty", "-m", "two")
+	if err := FetchOrigin(clone); err != nil {
+		t.Fatal(err)
+	}
+	want, _ := Run(remote, "rev-parse", "main")
+	if got, _ := Run(clone, "rev-parse", "origin/main"); got != want {
+		t.Fatalf("origin/main not updated: %s != %s", got, want)
+	}
+	if got := FreshBase(clone, "main"); got != "origin/main" {
+		t.Fatalf("behind base: got %q", got)
+	}
+	run(t, clone, "git", "config", "user.email", "t@example.com")
+	run(t, clone, "git", "config", "user.name", "Test")
+	run(t, clone, "git", "reset", "--hard", "origin/main")
+	run(t, clone, "git", "commit", "--allow-empty", "-m", "local only")
+	if got := FreshBase(clone, "main"); got != "main" {
+		t.Fatalf("local-ahead base: got %q", got)
+	}
+	if err := FetchOrigin(t.TempDir()); err == nil {
+		t.Fatal("expected error without origin")
+	}
+}
+
+func TestUpdateLocalBase(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not installed")
+	}
+	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
+	remote := t.TempDir()
+	run(t, remote, "git", "init", "-b", "main")
+	run(t, remote, "git", "config", "user.email", "t@example.com")
+	run(t, remote, "git", "config", "user.name", "Test")
+	run(t, remote, "git", "commit", "--allow-empty", "-m", "one")
+	clone := filepath.Join(t.TempDir(), "clone")
+	run(t, filepath.Dir(clone), "git", "clone", remote, clone)
+	run(t, clone, "git", "config", "user.email", "t@example.com")
+	run(t, clone, "git", "config", "user.name", "Test")
+
+	// Checked out and clean: fast-forwards.
+	run(t, remote, "git", "commit", "--allow-empty", "-m", "two")
+	if err := FetchOrigin(clone); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpdateLocalBase(clone, "main"); err != nil {
+		t.Fatal(err)
+	}
+	want, _ := Run(remote, "rev-parse", "main")
+	if got, _ := Run(clone, "rev-parse", "main"); got != want {
+		t.Fatalf("checked-out main not updated")
+	}
+
+	// Not checked out: moves the ref.
+	run(t, clone, "git", "checkout", "-b", "work")
+	run(t, remote, "git", "commit", "--allow-empty", "-m", "three")
+	if err := FetchOrigin(clone); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpdateLocalBase(clone, "main"); err != nil {
+		t.Fatal(err)
+	}
+	want, _ = Run(remote, "rev-parse", "main")
+	if got, _ := Run(clone, "rev-parse", "main"); got != want {
+		t.Fatalf("idle main not updated")
+	}
+
+	// Diverged: left alone.
+	run(t, clone, "git", "checkout", "main")
+	run(t, clone, "git", "commit", "--allow-empty", "-m", "local")
+	run(t, remote, "git", "commit", "--allow-empty", "-m", "four")
+	if err := FetchOrigin(clone); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := Run(clone, "rev-parse", "main")
+	if err := UpdateLocalBase(clone, "main"); err == nil {
+		t.Fatal("expected diverged error")
+	}
+	if got, _ := Run(clone, "rev-parse", "main"); got != before {
+		t.Fatal("diverged main was moved")
+	}
+}
