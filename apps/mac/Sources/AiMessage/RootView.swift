@@ -19,6 +19,7 @@ struct RootView: View {
             window?.alphaValue = model.themeReady ? 1 : 0
             if let window {
                 CloseGuard.install(on: window)
+                TitlebarZoom.shared.install(on: window)
                 SidebarAccessory.install(in: window)
                 PinnedTitleBar.install(in: window)
                 SidebarAccessory.hideSystemToggle(in: window)
