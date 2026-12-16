@@ -254,6 +254,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/repos", s.addRepo},
 		{"DELETE /v1/repos/{name}", s.removeRepo},
 		{"GET /v1/repos/{name}/branches", s.branches},
+		{"GET /v1/repos/{name}/prs", s.repoPRs},
 		{"GET /v1/models", s.models},
 		{"POST /v1/models/refresh", s.models},
 		{"GET /v1/prompts", s.prompts},

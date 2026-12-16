@@ -6,7 +6,7 @@ import SwiftUI
 /// a breadcrumb on top, Back and Next below. Compare mode asks for a Claude model and then a Grok
 /// model. Enter goes on, Esc goes back (and closes on the first question).
 struct NewSessionSheet: View {
-    enum Step: Hashable { case repo, branch, model, second, run, prompt, name }
+    enum Step: Hashable { case repo, start, model, second, run, prompt, name }
     enum Stage: Hashable { case pick, other, effort, clone }
 
     /// What was chosen for one model question.
@@ -41,9 +41,11 @@ struct NewSessionSheet: View {
 
     @State private var repo = ""
     @State private var repoChosen = false
-    @State private var branches: [String] = []
-    @State private var defaultBranch = ""
+    @State private var prs: [JSON] = []
+    /// The open PR the session attaches to; empty to start from scratch.
+    @State private var prNumber = ""
     @State private var base = ""
+    @State private var prBranch = ""
     @State private var first = Lane()
     @State private var second = Lane()
     @State private var runInBackground: Bool
@@ -60,7 +62,7 @@ struct NewSessionSheet: View {
     private static let none = "@none"
 
     private var steps: [Step] {
-        let branch: [Step] = (repoChosen && repo.isEmpty) ? [] : [.branch]
+        let branch: [Step] = (repoChosen && repo.isEmpty) ? [] : [.start]
         return compare ? [.repo] + branch + [.model, .second, .prompt, .name]
             : [.repo] + branch + [.model, .run] + (runInBackground ? [.prompt] : []) + [.name]
     }
@@ -136,7 +138,7 @@ struct NewSessionSheet: View {
     private func stepName(_ s: Step) -> String {
         switch s {
         case .repo: return "Repo"
-        case .branch: return "Branch"
+        case .start: return "Start"
         case .model: return compare ? "Claude" : "Model"
         case .second: return "Grok"
         case .run: return "Run"
@@ -148,7 +150,7 @@ struct NewSessionSheet: View {
     private func chosen(_ s: Step) -> String {
         switch s {
         case .repo: return repoChosen ? (repo.isEmpty ? "No repo" : repo) : ""
-        case .branch: return base.isEmpty ? "default" : base
+        case .start: return prNumber.isEmpty ? "from scratch" : "PR #\(prNumber)"
         case .model: return describe(first)
         case .second: return describe(second)
         case .run: return runInBackground ? "Background" : "Open"
@@ -167,7 +169,7 @@ struct NewSessionSheet: View {
         switch (step, stage) {
         case (.repo, .clone): return "Which URL should it clone?"
         case (.repo, _): return "Which repo should it work in?"
-        case (.branch, _): return "Which branch should it start from?"
+        case (.start, _): return "Starting from scratch, or attaching a PR?"
         case (.model, .effort), (.second, .effort): return "\(modelName(lane)): how much effort?"
         case (.model, _): return compare ? "Which Claude model?" : "Which model should it use?"
         case (.second, _): return "Which Grok model?"
@@ -186,7 +188,7 @@ struct NewSessionSheet: View {
         switch (step, stage) {
         case (.repo, .clone): return "A git URL. It is cloned into your repos folder and added to the list."
         case (.repo, _): return "Pick a repo, or none to start in an empty scratch folder."
-        case (.branch, _): return "The session gets its own new branch, created from this one."
+        case (.start, _): return "Attaching a PR opens the session on that PR's branch."
         case (.model, .other), (.second, .other): return "Type a model id. Leave it empty to use the default."
         case (.model, .effort), (.second, .effort):
             return "More effort means more thinking: better on hard work, slower, and it costs more."
@@ -229,16 +231,19 @@ struct NewSessionSheet: View {
                         .buttonStyle(.bordered)
                 }
             }
-        case (.branch, _):
-            PickList(ids: branchIDs, selection: $sel, activate: { _ in Task { await submit() } },
-                     search: { $0 == Self.none ? "default" : $0 }) { id in
+        case (.start, _):
+            PickList(ids: startIDs, selection: $sel, activate: { _ in Task { await submit() } },
+                     search: { id in id == Self.none ? "scratch new" : (prFor(id).map { "#\($0.str("number")) \($0.str("title")) \($0.str("head"))" } ?? id) }) { id in
                 if id == Self.none {
                     VStack(alignment: .leading) {
-                        Text(defaultBranch.isEmpty ? "Repository default" : defaultBranch)
-                        Text("The repo's default branch").font(.caption).foregroundStyle(.secondary)
+                        Text("Start from scratch")
+                        Text("A new branch off the repo's default branch").font(.caption).foregroundStyle(.secondary)
                     }
-                } else {
-                    Text(id)
+                } else if let pr = prFor(id) {
+                    VStack(alignment: .leading) {
+                        Text("#\(pr.str("number")) \(pr.str("title"))")
+                        Text(pr.str("head")).font(.caption).foregroundStyle(.secondary)
+                    }
                 }
             }
         case (.model, .effort), (.second, .effort):
@@ -288,7 +293,9 @@ struct NewSessionSheet: View {
         }
     }
 
-    private var branchIDs: [String] { [Self.none] + branches.filter { $0 != defaultBranch } }
+    private var startIDs: [String] { [Self.none] + prs.map { $0.str("number") } }
+
+    private func prFor(_ id: String) -> JSON? { prs.first { $0.str("number") == id } }
 
     private var repoIDs: [String] { repos.map { $0.str("name") } + [Self.none] }
 
@@ -310,7 +317,7 @@ struct NewSessionSheet: View {
         if !modelsLoaded, step == .model || step == .second, stage == .pick { return false }
         switch (step, stage) {
         case (.repo, .clone): return !text.trimmingCharacters(in: .whitespaces).isEmpty
-        case (.repo, _), (.branch, _), (.model, .pick), (.second, .pick), (.model, .effort), (.second, .effort): return sel != nil
+        case (.repo, _), (.start, _), (.model, .pick), (.second, .pick), (.model, .effort), (.second, .effort): return sel != nil
         case (.run, _): return sel != nil
         case (.prompt, _): return !(compare || runInBackground) || !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         default: return true
@@ -332,8 +339,8 @@ struct NewSessionSheet: View {
             sel = repoChosen ? (repo.isEmpty ? Self.none : repo) : (repos.contains { $0.str("name") == activeRepo } ? activeRepo : repos.first?.str("name") ?? Self.none)
         case (.repo, .clone):
             focusText()
-        case (.branch, _):
-            sel = (base.isEmpty || !branches.contains(base)) ? Self.none : base
+        case (.start, _):
+            sel = prNumber.isEmpty || prFor(prNumber) == nil ? Self.none : prNumber
         case (.model, .pick), (.second, .pick):
             let l = lane
             sel = l.typed ? ModelChoice.other
@@ -386,14 +393,18 @@ struct NewSessionSheet: View {
             await addRepo(url: text.trimmingCharacters(in: .whitespaces))
         case (.repo, _):
             let picked = (sel == Self.none || sel == nil) ? "" : sel!
-            if picked != repo || !repoChosen { base = ""; branches = [] }
+            if picked != repo || !repoChosen { base = ""; prBranch = ""; prNumber = ""; prs = [] }
             repo = picked
             repoChosen = true
-            if !repo.isEmpty { await loadBranches() }
+            if !repo.isEmpty { await loadPRs() }
             if !error.isEmpty { return }
             advance()
-        case (.branch, _):
-            base = (sel == Self.none || sel == nil || sel == defaultBranch) ? "" : sel!
+        case (.start, _):
+            if let id = sel, let pr = prFor(id) {
+                prNumber = id; prBranch = pr.str("head"); base = pr.str("base")
+            } else {
+                prNumber = ""; prBranch = ""; base = ""
+            }
             advance()
         case (.model, .pick), (.second, .pick):
             guard let id = sel else { return }
@@ -477,15 +488,14 @@ struct NewSessionSheet: View {
         if (step == .model || step == .second), stage == .pick { enter(step, .pick) }
     }
 
-    private func loadBranches() async {
+    private func loadPRs() async {
         // Always reload: the daemon fetches origin first, so the list is current.
         busy = true
         defer { busy = false }
         do {
-            let r = try await model.getJSON("/v1/repos/\(repo)/branches")
-            branches = r.strings("branches")
-            defaultBranch = r.str("default")
-        } catch { self.error = "Could not load branches: \(errorText(error))" }
+            let r = try await model.getJSON("/v1/repos/\(repo)/prs")
+            prs = r.list("prs")
+        } catch { self.error = "Could not load pull requests: \(errorText(error))" }
     }
 
     private func chooseRepoFolder() {
@@ -523,7 +533,7 @@ struct NewSessionSheet: View {
         defer { busy = false }
         let outcome = await model.create(
             repo: repo, model: first.model, tool: first.tool.isEmpty ? "auto" : first.tool,
-            name: name, prompt: prompt, base: base, background: runInBackground && !compare, compare: compare,
+            name: name, prompt: prompt, base: base, branch: prBranch, background: runInBackground && !compare, compare: compare,
             compareModels: compare ? ["claude": first.model, "grok": second.model] : nil,
             effort: first.effort,
             compareEfforts: compare ? ["claude": first.effort, "grok": second.effort] : nil,

@@ -505,6 +505,30 @@ func (s *Server) branches(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"branches": list, "default": gitx.DefaultBranch(path)})
 }
 
+// repoPRs lists a repo's open pull requests for the new-session wizard. A repo gh
+// cannot read (no remote, not signed in) gives an empty list, not an error.
+func (s *Server) repoPRs(w http.ResponseWriter, r *http.Request) {
+	cfg, _ := s.store.LoadConfig()
+	var path string
+	for _, repo := range sessions.Repos(cfg) {
+		if repo.Name == r.PathValue("name") {
+			path = repo.Path
+			break
+		}
+	}
+	if path == "" {
+		writeErr(w, http.StatusNotFound, "repo not found")
+		return
+	}
+	// Fetch first so a PR's branch can be checked out locally (best effort).
+	_ = gitx.FetchOrigin(path)
+	prs, err := github.ListOpen(path)
+	if err != nil {
+		prs = []github.PR{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"prs": prs})
+}
+
 // allModels is the models of every installed agent CLI.
 func (s *Server) allModels(cfg config.Config) []agents.Model {
 	var models []agents.Model
