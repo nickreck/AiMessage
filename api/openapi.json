@@ -2051,49 +2051,46 @@
       },
       "SessionStat": {
         "properties": {
-          "agent_sec": {
+          "checks_passed": {
             "type": "integer"
           },
-          "branch": {
+          "checks_total": {
+            "type": "integer"
+          },
+          "ci": {
             "type": "string"
           },
-          "history": {
-            "type": "boolean"
+          "cost_micros": {
+            "type": "integer"
           },
           "pr_number": {
             "type": "integer"
           },
-          "prompts": {
-            "type": "integer"
-          },
-          "repo": {
+          "pr_state": {
             "type": "string"
           },
-          "session_id": {
-            "type": "string"
-          },
-          "tool": {
-            "type": "string"
-          },
-          "tool_calls": {
-            "type": "integer"
-          },
-          "typed_sec": {
-            "type": "integer"
-          },
-          "viewed_sec": {
+          "tokens": {
             "type": "integer"
           }
         },
         "required": [
-          "agent_sec",
-          "prompts",
-          "repo",
-          "session_id",
-          "tool",
-          "tool_calls",
-          "typed_sec",
-          "viewed_sec"
+          "checks_passed",
+          "checks_total",
+          "tokens"
+        ],
+        "type": "object"
+      },
+      "SessionStats": {
+        "properties": {
+          "sessions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SessionStat"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "sessions"
         ],
         "type": "object"
       },
@@ -3912,6 +3909,33 @@
           }
         },
         "summary": "Check a create request: branch and worktree conflicts, alternatives, budget warning."
+      }
+    },
+    "/v1/sessions/stats": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionStats"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Per session, keyed by id: the current pull request (open, else newest) with its CI state and checks passed of total, and the session cost at list price and total tokens. For the session list."
       }
     },
     "/v1/sessions/{id}": {
