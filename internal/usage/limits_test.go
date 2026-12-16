@@ -70,3 +70,26 @@ func TestApplyLimitsGrokMonth(t *testing.T) {
 		t.Fatalf("got %+v", rep.Tools[0].Windows[0])
 	}
 }
+
+func TestParseClaudeRateLimitEvent(t *testing.T) {
+	ev := `{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","resetsAt":1797699600,"rateLimitType":"seven_day","utilization":0.89,"unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":1797474000},"seven_day":{"utilization":0.89,"resetsAt":1797699600}}}}`
+	lim := ParseClaudeRateLimitEvent([]byte(ev))
+	if got := lim["claude/5h"]; got.UsedPercent < 19.9 || got.UsedPercent > 20.1 || !got.ResetsAt.Equal(time.Unix(1797474000, 0)) {
+		t.Fatalf("5h = %+v", got)
+	}
+	if got := lim["claude/week"]; got.UsedPercent < 88.9 || got.UsedPercent > 89.1 || got.ResetsAt.IsZero() {
+		t.Fatalf("week = %+v", got)
+	}
+
+	// Without the unified windows, the event's own window stands in.
+	one := ParseClaudeRateLimitEvent([]byte(`{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"five_hour","utilization":0.5,"resetsAt":1797474000}}`))
+	if len(one) != 1 || one["claude/5h"].UsedPercent != 50 {
+		t.Fatalf("single window = %+v", one)
+	}
+
+	for _, none := range []string{`{}`, `not json`, `{"type":"result"}`, `{"type":"rate_limit_event","rate_limit_info":{}}`} {
+		if ParseClaudeRateLimitEvent([]byte(none)) != nil {
+			t.Fatalf("%q should have no limits", none)
+		}
+	}
+}

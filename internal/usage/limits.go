@@ -58,6 +58,53 @@ func ParseClaudeLimits(raw []byte, now time.Time) Limits {
 	return out
 }
 
+// ParseClaudeRateLimitEvent reads the rate_limit_event line Claude Code prints
+// in its stream-json output. A chat session runs Claude headless, which never
+// runs the statusline, so this is where its 5 hour and weekly usage comes from.
+// Utilization there is a fraction (0.89), where the statusline has a percent.
+// It returns nil when the line has no usable window.
+func ParseClaudeRateLimitEvent(raw []byte) Limits {
+	type window struct {
+		Utilization *float64 `json:"utilization"`
+		ResetsAt    *float64 `json:"resetsAt"`
+	}
+	var in struct {
+		Type string `json:"type"`
+		Info struct {
+			window
+			RateLimitType string            `json:"rateLimitType"`
+			Windows       map[string]window `json:"unifiedWindows"`
+		} `json:"rate_limit_info"`
+	}
+	if json.Unmarshal(raw, &in) != nil || in.Type != "rate_limit_event" {
+		return nil
+	}
+	wins := in.Info.Windows
+	if len(wins) == 0 && in.Info.RateLimitType != "" {
+		wins = map[string]window{in.Info.RateLimitType: in.Info.window}
+	}
+	out := Limits{}
+	for key, id := range map[string]string{"five_hour": "claude/5h", "seven_day": "claude/week"} {
+		w, ok := wins[key]
+		if !ok || w.Utilization == nil {
+			continue
+		}
+		l := Limit{UsedPercent: *w.Utilization * 100, At: time.Now()}
+		if w.ResetsAt != nil {
+			v := *w.ResetsAt
+			if v > 1e11 { // milliseconds
+				v /= 1000
+			}
+			l.ResetsAt = time.Unix(int64(v), 0)
+		}
+		out[id] = l
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 // usable reports whether a limit report still describes the current window.
 func (l Limit) usable(now time.Time) bool {
 	if !l.ResetsAt.IsZero() {

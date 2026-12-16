@@ -36,6 +36,9 @@ type Options struct {
 	// caller can keep it for next time.
 	Session   string
 	OnSession func(id string)
+	// OnRateLimit is given each rate_limit_event line Claude prints: the plan's
+	// 5 hour and weekly usage.
+	OnRateLimit func(line []byte)
 }
 
 // Chat is one running agent conversation.
@@ -137,6 +140,9 @@ func (ch *Chat) readLoop(r io.Reader) {
 	sc.Buffer(make([]byte, 64<<10), maxLine)
 	for sc.Scan() {
 		line := sc.Bytes()
+		if ch.opts.OnRateLimit != nil && bytes.Contains(line, []byte(`"rate_limit_event"`)) {
+			ch.opts.OnRateLimit(append([]byte(nil), line...))
+		}
 		ch.mu.Lock()
 		ch.lastData = time.Now()
 		evs, replies := ch.w.apply(ch.c, line)
