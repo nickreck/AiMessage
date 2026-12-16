@@ -301,3 +301,41 @@ struct PathField: View {
         }
     }
 }
+
+/// Puts a "copy the whole thing" button in the top-right corner of a block (code, table), shown
+/// while the pointer is over it, like the code blocks in other apps.
+struct CopyCorner: ViewModifier {
+    let text: String
+    @State private var hovering = false
+    @State private var copied = false
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(alignment: .topTrailing) {
+                if hovering || copied {
+                    Button {
+                        copyToPasteboard(text)
+                        copied = true
+                        Task {
+                            try? await Task.sleep(for: .seconds(1.5))
+                            copied = false
+                        }
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .font(.caption.weight(.semibold))
+                            .padding(5)
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .help(copied ? "Copied" : "Copy")
+                    .padding(4)
+                    .transition(.opacity)
+                }
+            }
+            .onHover { hovering = $0 }
+    }
+}
+
+extension View {
+    func copyCorner(_ text: String) -> some View { modifier(CopyCorner(text: text)) }
+}
