@@ -171,3 +171,35 @@ struct FileBubble: View {
         .help("Open \(part.name)")
     }
 }
+
+/// Turns a paste of a picture or a file into an attachment. Cmd-V is the Edit menu's key
+/// equivalent, so the text box never sees it as a key press; this watches for it first and
+/// leaves a paste of words to the text box.
+@MainActor
+final class PasteMonitor {
+    private var token: Any?
+
+    func start(add: @escaping @MainActor ([DraftAttachment]) -> Void) {
+        stop()
+        token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            MainActor.assumeIsolated { Self.handle(event, add) } ? nil : event
+        }
+    }
+
+    /// True when the key was a paste of attachments and has been taken.
+    private static func handle(_ event: NSEvent, _ add: @MainActor ([DraftAttachment]) -> Void) -> Bool {
+        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+              event.charactersIgnoringModifiers?.lowercased() == "v",
+              let w = event.window, w.isKeyWindow, w.firstResponder is NSTextView else { return false }
+        let pasted = DraftAttachment.fromPasteboard()
+        guard !pasted.isEmpty else { return false }
+        add(pasted)
+        return true
+    }
+
+    func stop() {
+        if let token { NSEvent.removeMonitor(token) }
+        token = nil
+    }
+
+}
