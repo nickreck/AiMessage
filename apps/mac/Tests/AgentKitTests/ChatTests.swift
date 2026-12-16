@@ -87,6 +87,13 @@ final class ChatTests: XCTestCase {
         XCTAssertFalse(s.working)
     }
 
+    func testResetEventAsksForAFreshSnapshot() {
+        var s = ChatState()
+        s.load(json(#"{"seq":0,"epoch":"e1","status":"idle","messages":[]}"#))
+        XCTAssertEqual(s.apply(json(#"{"type":"reset"}"#)), .gap)
+        XCTAssertFalse(s.exited)
+    }
+
     func testToolPartsKeepTheirResult() {
         var s = ChatState()
         s.load(json(#"{"seq":0,"epoch":"e1","status":"working","messages":[{"id":"a","role":"assistant","parts":[{"type":"thinking","text":""},{"type":"tool","tool_id":"t","tool":"Bash","summary":"ls","input":"{}","result":"total 0","done":true,"is_error":true}]}]}"#))
