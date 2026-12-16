@@ -122,7 +122,7 @@ func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request) {
 		MemoryEnabled: cfg.MemoryEnabled,
 		MemoryWired:   memory.Wired(exe),
 		Brew:          brewErr == nil,
-		Chrome:        chromeStatus(cfg.ChromeDefault),
+		Chrome:        chromeStatus(cfg.ChromeDefault || memory.ClaudeChrome()),
 		Tools:         toolList(cfg).Tools,
 	})
 }
@@ -240,6 +240,14 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.Chrome != nil {
 		cfg.ChromeDefault = *req.Chrome
+		// Always on: Claude Code's own settings turn it on too, so a plain `claude` in a
+		// terminal can use the browser. A preview build leaves the user's global files alone.
+		if exe, _ := wireExe(); !memory.IsPreview(exe) && memory.ClaudeChrome() != *req.Chrome {
+			if err := memory.SetClaudeChrome(*req.Chrome); err != nil {
+				writeErr(w, http.StatusInternalServerError, "claude chrome setting: "+err.Error())
+				return
+			}
+		}
 	}
 	if model := strings.TrimSpace(req.Model); model != "" {
 		cfg.Model = model

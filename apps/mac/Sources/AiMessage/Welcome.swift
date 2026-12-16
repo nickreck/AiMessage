@@ -298,9 +298,9 @@ struct OnboardingSheet: View {
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
-            Toggle("Start new Claude sessions with Chrome on", isOn: $chrome).disabled(!claudeOn)
+            Toggle("Always turn Chrome on for Claude", isOn: $chrome).disabled(!claudeOn)
             Text(claudeOn
-                 ? "You can still switch Chrome on or off in any chat from its header. Turning it on restarts Claude on the same conversation."
+                 ? "Every Claude session starts with Chrome on, here and in a plain `claude` in Terminal, so you can just ask it to open a page. This sets CLAUDE_CODE_ENABLE_CFC in ~/.claude/settings.json; turning it off removes that line. You can still switch it per chat from the header."
                  : "Turn on Claude Code in the first step to use this.")
                 .font(.caption).foregroundStyle(.secondary)
         }
@@ -334,7 +334,7 @@ struct OnboardingSheet: View {
             summary("Repositories", reposDir.isEmpty ? "not set" : reposDir)
             summary("Model", defaultModel.isEmpty ? "agent's own default" : defaultModel)
             summary("Spend", usageMode == "tokens" ? "tokens" : "money (dollars)")
-            summary("Chrome", chrome && claudeOn ? "on for new Claude sessions" : "off")
+            summary("Chrome", chrome && claudeOn ? "always on, including in Terminal" : "off")
             summary("Memory", memory ? "on" : "off")
             Text(rerun ? "Save applies these choices. Anything you turned off is removed; what is already installed stays as it is."
                        : "Finish saves these choices. You can change any of them later in Settings.")
@@ -365,7 +365,8 @@ struct OnboardingSheet: View {
                 usageMode = model.settings.str("usage_mode") == "tokens" ? "tokens" : "cost"
                 reposDir = status.str("repos_dir")
                 memory = status["memory_enabled"] == nil ? true : status.bool("memory_enabled")
-                chrome = chromeStatus.bool("enabled")
+                // Always on is the starting point; a repeat run shows what is set now.
+                chrome = rerun ? chromeStatus.bool("enabled") : true
                 if rerun { step = firstUnfinished }
             }
         } catch {

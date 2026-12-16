@@ -364,3 +364,31 @@ func TestWireStatusLine(t *testing.T) {
 		t.Fatalf("user statusLine changed: %v", got)
 	}
 }
+
+func TestSetClaudeChromeKeepsOtherSettings(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	path := filepath.Join(home, ".claude", "settings.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"theme":"dark","env":{"KEEP":"1"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ClaudeChrome() {
+		t.Fatal("not on yet")
+	}
+	if err := SetClaudeChrome(true); err != nil || !ClaudeChrome() {
+		t.Fatalf("on: %v %v", err, ClaudeChrome())
+	}
+	root := readSettings(t, home)
+	if root["theme"] != "dark" || root["env"].(map[string]any)["KEEP"] != "1" {
+		t.Fatalf("other settings lost: %v", root)
+	}
+	if err := SetClaudeChrome(false); err != nil || ClaudeChrome() {
+		t.Fatalf("off: %v %v", err, ClaudeChrome())
+	}
+	if env := readSettings(t, home)["env"].(map[string]any); env["KEEP"] != "1" || len(env) != 1 {
+		t.Fatalf("off should only remove its own key: %v", env)
+	}
+}

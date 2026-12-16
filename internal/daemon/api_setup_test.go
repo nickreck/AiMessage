@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"github.com/nickreck/aimessage/internal/memory"
 	"os"
 	"path/filepath"
 	"strings"
@@ -87,6 +88,9 @@ func TestSetupWizardAPI(t *testing.T) {
 	if !cfg.ChromeDefault || cfg.ReposDir != "/tmp/repos" {
 		t.Fatalf("chrome on: %+v", cfg)
 	}
+	if !memory.ClaudeChrome() {
+		t.Fatal("Claude Code's own settings should turn Chrome on for a plain `claude`")
+	}
 	h.want(200, "POST", "/v1/setup/finish", SetupFinish{Tools: []string{"claude"}, Memory: true}, &cfg)
 	if !cfg.ChromeDefault {
 		t.Fatal("a nil chrome should leave the setting alone")
@@ -97,6 +101,9 @@ func TestSetupWizardAPI(t *testing.T) {
 		t.Fatalf("removal: %+v", cfg)
 	}
 	h.want(200, "GET", "/v1/setup", nil, &st)
+	if memory.ClaudeChrome() {
+		t.Fatal("turning Chrome off should remove the Claude Code setting")
+	}
 	if st.MemoryWired || st.Chrome.Enabled {
 		t.Fatalf("status after removal: %+v", st)
 	}
