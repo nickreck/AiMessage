@@ -326,7 +326,6 @@ private struct ToolsPane: View {
     @EnvironmentObject var model: AppModel
     @State private var claudePath = ""
     @State private var grokPath = ""
-    @State private var cursorPath = ""
     @State private var claudeArgs = ""
     @State private var grokArgs = ""
     @State private var copyGlobs = ""
@@ -351,8 +350,7 @@ private struct ToolsPane: View {
                     }
                 }
                 toolSection("Claude Code", id: "claude", path: $claudePath, args: $claudeArgs)
-                toolSection("Grok", id: "grok", path: $grokPath, args: $grokArgs)
-                toolSection("Cursor Agent (Grok models)", id: "cursor", path: $cursorPath, args: nil)
+                toolSection("Grok Build", id: "grok", path: $grokPath, args: $grokArgs)
                 Section {
                     TextField("Files copied into new worktrees (comma separated)", text: $copyGlobs)
                 } header: { Text("Worktrees") } footer: { Text("Glob patterns such as .env, .env.*") }
@@ -365,7 +363,6 @@ private struct ToolsPane: View {
         .onAppear {
             claudePath = model.settings.str("claude_path")
             grokPath = model.settings.str("grok_path")
-            cursorPath = model.settings.str("cursor_path")
             claudeArgs = model.settings.strings("claude_args").joined(separator: ", ")
             grokArgs = model.settings.strings("grok_args").joined(separator: ", ")
             copyGlobs = model.settings.strings("worktree_copy").joined(separator: ", ")
@@ -392,7 +389,7 @@ private struct ToolsPane: View {
     private func save() async {
         saved = false
         error = await saveSettings(model, [
-            ("claude_path", claudePath), ("grok_path", grokPath), ("cursor_path", cursorPath),
+            ("claude_path", claudePath), ("grok_path", grokPath),
             ("claude_args", splitBindings(claudeArgs)), ("grok_args", splitBindings(grokArgs)),
             ("worktree_copy", splitBindings(copyGlobs)),
         ])
@@ -404,7 +401,7 @@ private struct ToolsPane: View {
         checking.insert(tool)
         defer { checking.remove(tool) }
         // Save the path first so the daemon checks what is typed here.
-        let path = tool == "claude" ? claudePath : (tool == "cursor" ? cursorPath : grokPath)
+        let path = tool == "claude" ? claudePath : grokPath
         _ = await saveSettings(model, [("\(tool)_path", path)])
         do {
             let r = try await model.postJSON("/v1/tools/check", ["tool": tool])

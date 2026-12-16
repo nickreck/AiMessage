@@ -87,7 +87,7 @@ func (m *Manager) handoffSummary(cfg config.Config, rec store.Session) string {
 	if strings.TrimSpace(tail) == "" {
 		return rec.Prompt
 	}
-	info, err := agents.FindAny(rec.Tool, cfg.ClaudePath, cfg.GrokPath, cfg.CursorPath)
+	info, err := agents.FindAny(rec.Tool, cfg.ClaudePath, cfg.GrokPath)
 	if err != nil {
 		return tail
 	}

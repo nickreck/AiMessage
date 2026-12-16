@@ -36,20 +36,16 @@ func Report(cfg config.Config, mem *memory.Service) string {
 		err        error
 	}
 	var clis []cli
-	ci, cerr := agents.FindAny(agents.Claude, cfg.ClaudePath, "", "")
+	ci, cerr := agents.FindAny(agents.Claude, cfg.ClaudePath, "")
 	clis = append(clis, cli{agents.Claude, agents.Claude, ci, cerr})
-	grok, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
-	switch {
-	case grok == nil && cursor == nil:
-		clis = append(clis, cli{agents.Grok, agents.Grok, agents.Info{}, fmt.Errorf("neither grok nor cursor-agent found (%s)", agents.InstallCommand(agents.Grok))})
-	default:
-		if grok != nil {
-			clis = append(clis, cli{agents.Grok, agents.Grok, *grok, nil})
-		}
-		if cursor != nil {
-			clis = append(clis, cli{agents.CursorBin, agents.Grok, *cursor, nil})
+	grok, gerr := agents.FindAny(agents.Grok, "", cfg.GrokPath)
+	if gerr != nil {
+		gerr = fmt.Errorf("Grok Build not found (%s)", agents.InstallCommand(agents.Grok))
+		if agents.CursorAgent() != "" {
+			gerr = fmt.Errorf("Grok Build not found; Cursor Agent is installed, run `aimessage setup` to upgrade it")
 		}
 	}
+	clis = append(clis, cli{agents.Grok, agents.Grok, grok, gerr})
 	for _, c := range clis {
 		if c.err != nil {
 			line(false, c.name, c.err.Error())

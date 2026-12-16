@@ -1,7 +1,10 @@
 package setup
 
 import (
+	"bufio"
 	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -68,5 +71,53 @@ func TestPickModel(t *testing.T) {
 		if got := pickModel(in, list); got != want {
 			t.Errorf("pickModel(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestSetupPortsCursorAgentToGrokBuild(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("PATH", t.TempDir())
+	t.Setenv("AIMESSAGE_GROK_BIN", "")
+	cursor := filepath.Join(dir, "cursor-agent")
+	if err := os.WriteFile(cursor, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AIMESSAGE_CURSOR_BIN", cursor)
+	grok := filepath.Join(dir, "grok")
+	agents.ForgetCached()
+	t.Cleanup(agents.ForgetCached)
+	var upgraded string
+	var installed []string
+	var out bytes.Buffer
+	opt := Options{Out: &out, Yes: true,
+		Install: func(c string) error { installed = append(installed, c); return nil },
+		Upgrade: func(bin string) error {
+			upgraded = bin
+			return os.WriteFile(grok, []byte("#!/bin/sh\necho grok 9.9\n"), 0o755)
+		}}
+	info, err := EnsureGrokBuild(bufio.NewReader(strings.NewReader("")), opt, grok)
+	if err != nil || info.Path != grok || upgraded != cursor || len(installed) != 0 {
+		t.Fatalf("info=%+v err=%v upgraded=%q installed=%v\n%s", info, err, upgraded, installed, out.String())
+	}
+}
+
+func TestSetupInstallsGrokBuildWhenNoCursorAgent(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "brew"), []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("AIMESSAGE_GROK_BIN", "")
+	t.Setenv("AIMESSAGE_CURSOR_BIN", "")
+	agents.ForgetCached()
+	t.Cleanup(agents.ForgetCached)
+	var installed []string
+	var out bytes.Buffer
+	opt := Options{Out: &out, Yes: true, Install: func(c string) error { installed = append(installed, c); return nil },
+		Upgrade: func(string) error { t.Error("no Cursor Agent to upgrade"); return nil }}
+	_, _ = EnsureGrokBuild(bufio.NewReader(strings.NewReader("")), opt, "")
+	if len(installed) != 1 || !strings.Contains(installed[0], "brew install --cask grok-build") || !strings.Contains(out.String(), "Grok Build is not installed") {
+		t.Fatalf("installed=%v\n%s", installed, out.String())
 	}
 }

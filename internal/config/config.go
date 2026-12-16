@@ -44,25 +44,23 @@ type Config struct {
 	WindowBudget      map[string]float64 `json:"window_budget"`
 	WindowTokenBudget map[string]int64   `json:"window_token_budget"`
 	// UsageMode is what the toolbar budget bar measures: "cost" or "tokens".
-	UsageMode    string              `json:"usage_mode"`
-	Notify       bool                `json:"notify"`
-	ActivityLog  bool                `json:"activity_log"`
-	Keymap       map[string][]string `json:"keymap"`
-	Schemes      []Scheme            `json:"schemes"`
-	ActiveScheme string              `json:"active_scheme"`
-	ClaudePath   string              `json:"claude_path"`
-	GrokPath     string              `json:"grok_path"`
-	// CursorPath is the Cursor Agent CLI, a second way to run Grok models.
-	CursorPath       string   `json:"cursor_path"`
-	ClaudeArgs       []string `json:"claude_args"`
-	GrokArgs         []string `json:"grok_args"`
-	ClaudeFallback   string   `json:"claude_fallback"`
-	GrokFallback     string   `json:"grok_fallback"`
-	AutoFallback     bool     `json:"auto_fallback"`
-	WorktreeCopy     []string `json:"worktree_copy"`
-	PrSummary        bool     `json:"pr_summary"`
-	SwitchSummary    bool     `json:"switch_summary"`
-	TimesheetIdleMin int      `json:"timesheet_idle_min"`
+	UsageMode        string              `json:"usage_mode"`
+	Notify           bool                `json:"notify"`
+	ActivityLog      bool                `json:"activity_log"`
+	Keymap           map[string][]string `json:"keymap"`
+	Schemes          []Scheme            `json:"schemes"`
+	ActiveScheme     string              `json:"active_scheme"`
+	ClaudePath       string              `json:"claude_path"`
+	GrokPath         string              `json:"grok_path"`
+	ClaudeArgs       []string            `json:"claude_args"`
+	GrokArgs         []string            `json:"grok_args"`
+	ClaudeFallback   string              `json:"claude_fallback"`
+	GrokFallback     string              `json:"grok_fallback"`
+	AutoFallback     bool                `json:"auto_fallback"`
+	WorktreeCopy     []string            `json:"worktree_copy"`
+	PrSummary        bool                `json:"pr_summary"`
+	SwitchSummary    bool                `json:"switch_summary"`
+	TimesheetIdleMin int                 `json:"timesheet_idle_min"`
 	// TimesheetCategories maps a repo name to its timesheet category.
 	TimesheetCategories map[string]string `json:"timesheet_categories"`
 	IssueRepo           string            `json:"issue_repo"`
@@ -77,7 +75,7 @@ type Config struct {
 
 // AgentPaths are the configured CLI locations.
 func (c Config) AgentPaths() agents.Paths {
-	return agents.Paths{Claude: c.ClaudePath, Grok: c.GrokPath, Cursor: c.CursorPath}
+	return agents.Paths{Claude: c.ClaudePath, Grok: c.GrokPath}
 }
 
 // DefaultTool is the agent for a session with no model: the first enabled one,
@@ -255,7 +253,7 @@ func SetKey(c *Config, key, value string) error {
 				parsed = value
 			}
 		}
-		if s, isString := parsed.(string); isString && (field == "repos_dir" || field == "claude_path" || field == "grok_path" || field == "cursor_path") {
+		if s, isString := parsed.(string); isString && (field == "repos_dir" || field == "claude_path" || field == "grok_path") {
 			parsed = expandHome(s)
 		}
 		m[field] = parsed

@@ -329,7 +329,7 @@ func EnvBlock(cfg config.Config) string {
 		fmt.Fprintf(&b, "%s: %s\n", t.name, redact(p))
 	}
 	for _, tool := range []string{agents.Claude, agents.Grok} {
-		info, err := agents.FindAny(tool, cfg.ClaudePath, cfg.GrokPath, cfg.CursorPath)
+		info, err := agents.FindAny(tool, cfg.ClaudePath, cfg.GrokPath)
 		if err != nil {
 			fmt.Fprintf(&b, "%s: not found\n", tool)
 			continue

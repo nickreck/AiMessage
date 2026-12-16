@@ -55,7 +55,12 @@ type SetupFinish struct {
 }
 
 // installCommand is a variable so tests never run a real installer.
-var installCommand = agents.InstallCommand
+var installCommand = func(tool string) string {
+	if tool == agents.Grok {
+		return agents.GrokSetupCommand()
+	}
+	return agents.InstallCommand(tool)
+}
 
 const jobOutputMax = 8 << 10
 
@@ -124,8 +129,7 @@ func (s *Server) setupStartJob(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	// "cursor" is only a sign-in: Cursor Agent runs the grok agent's models.
-	if !(req.Tool == CursorTool && req.Kind == "login") && !validTool(w, req.Tool) {
+	if !validTool(w, req.Tool) {
 		return
 	}
 	cfg, _ := s.store.LoadConfig()
@@ -144,19 +148,7 @@ func (s *Server) setupStartJob(w http.ResponseWriter, r *http.Request) {
 		var err error
 		switch req.Tool {
 		case agents.Grok:
-			grok, _ := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
-			if grok == nil {
-				writeErr(w, http.StatusBadRequest, "grok not found")
-				return
-			}
-			info = *grok
-		case CursorTool:
-			_, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
-			if cursor == nil {
-				writeErr(w, http.StatusBadRequest, "cursor-agent not found")
-				return
-			}
-			info = *cursor
+			info, err = agents.GrokBin(cfg.GrokPath)
 		default:
 			info, err = agents.Find(req.Tool, cfg.ClaudePath)
 		}

@@ -157,7 +157,7 @@ func runAgent(cfg config.Config, tool, model, dir, prompt string, conv *conversa
 	}
 	info, err := agents.FindCached(tool, configured)
 	if tool == agents.Grok {
-		info, err = agents.GrokBin(cfg.GrokPath, cfg.CursorPath, model)
+		info, err = agents.GrokBin(cfg.GrokPath)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)

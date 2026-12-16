@@ -2,7 +2,6 @@ package daemon
 
 import (
 	"context"
-	"fmt"
 	"os/exec"
 	"strings"
 	"sync"
@@ -44,9 +43,15 @@ type ToolInstallReply struct {
 	Command string `json:"command"`
 }
 
-// CursorTool names the Cursor Agent CLI in GET /v1/tools. It is a second sign-in
-// for the grok agent, not a separate agent.
-const CursorTool = "cursor"
+// grokUpgradeAware swaps Grok Build's default install command for the one that
+// upgrades Cursor Agent first when it is installed. Any other command (a test's
+// stub, a different tool) is kept.
+func grokUpgradeAware(tool, command string) string {
+	if tool == agents.Grok && command == agents.InstallCommand(agents.Grok) {
+		return agents.GrokSetupCommand()
+	}
+	return command
+}
 
 type installSpec struct{ hint, command, login string }
 
@@ -100,19 +105,13 @@ func toolList(cfg config.Config) ToolList {
 					item.Enabled = true
 				}
 			}
-			info, err := agents.Find(tool, configured)
 			if tool == agents.Grok {
-				// The grok entry is the Grok CLI itself; Cursor Agent has its own row.
-				grok, _ := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath)
-				if grok == nil {
-					info, err = agents.Info{}, fmt.Errorf("grok not found")
-					if _, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath); cursor != nil {
-						item.InstallHint = "Optional: Cursor Agent already runs Grok models. " + item.InstallHint
-					}
-				} else {
-					info, err = *grok, nil
+				item.InstallCommand = grokUpgradeAware(tool, item.InstallCommand)
+				if agents.CursorAgent() != "" {
+					item.InstallHint = "Cursor Agent is installed; installing upgrades it to Grok Build."
 				}
 			}
+			info, err := agents.Find(tool, configured)
 			if err != nil {
 				item.Err = err.Error()
 			} else {
@@ -125,15 +124,6 @@ func toolList(cfg config.Config) ToolList {
 		}()
 	}
 	wg.Wait()
-	if _, cursor := agents.GrokCLIs(cfg.GrokPath, cfg.CursorPath); cursor != nil {
-		item := ToolInfo{Name: CursorTool, Found: true, Path: cursor.Path, Version: toolVersion(cursor.Path),
-			InstallHint: "Cursor Agent runs Grok models listed for a Cursor account.", LoginCommand: "cursor-agent login"}
-		item.Auth, _ = agents.Authenticated(agents.Grok, cursor.Path)
-		for _, e := range cfg.Tools {
-			item.Enabled = item.Enabled || e == agents.Grok
-		}
-		out = append(out, item)
-	}
 	enabled := cfg.Tools
 	if enabled == nil {
 		enabled = []string{}
@@ -149,6 +139,7 @@ func (s *Server) installTool(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	spec := toolInstall[tool]
+	spec.command = grokUpgradeAware(tool, spec.command)
 	if spec.command == "" {
 		writeErr(w, http.StatusBadRequest, "no automatic installer for "+tool+". "+spec.hint)
 		return

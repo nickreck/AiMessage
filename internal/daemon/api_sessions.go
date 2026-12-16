@@ -366,7 +366,7 @@ func (s *Server) bin(tool string) string {
 	if err != nil {
 		return ""
 	}
-	info, err := agents.FindAny(tool, cfg.ClaudePath, cfg.GrokPath, cfg.CursorPath)
+	info, err := agents.FindAny(tool, cfg.ClaudePath, cfg.GrokPath)
 	if err != nil {
 		return ""
 	}
@@ -513,7 +513,7 @@ func (s *Server) allModels(cfg config.Config) []agents.Model {
 			models = append(models, list...)
 		}
 	}
-	models = append(models, agents.GrokModelList(cfg.GrokPath, cfg.CursorPath)...)
+	models = append(models, agents.GrokModelList(cfg.GrokPath)...)
 	if models == nil {
 		models = []agents.Model{}
 	}
