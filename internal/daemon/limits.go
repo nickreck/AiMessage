@@ -55,6 +55,34 @@ func (l *limitStore) set(tool string, fresh usage.Limits) {
 	}
 }
 
+// merge adds reported limits to the stored ones, replacing only the windows
+// named in fresh, so a report of one window leaves the other as it was.
+func (l *limitStore) merge(fresh usage.Limits) {
+	l.get()
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := usage.Limits{}
+	for k, v := range l.lim {
+		out[k] = v
+	}
+	for k, v := range fresh {
+		out[k] = v
+	}
+	l.lim = out
+	if b, err := json.Marshal(l.lim); err == nil {
+		_ = os.MkdirAll(filepath.Dir(limitsFile()), 0o700)
+		_ = os.WriteFile(limitsFile(), b, 0o600)
+	}
+}
+
+// reportRateLimitEvent records the limits in a rate_limit_event line a Claude
+// chat session printed.
+func (s *Server) reportRateLimitEvent(raw []byte) {
+	if lim := usage.ParseClaudeRateLimitEvent(raw); lim != nil {
+		s.limits.merge(lim)
+	}
+}
+
 // reportLimits takes Claude Code's statusline JSON and records its rate limits.
 func (s *Server) reportLimits(w http.ResponseWriter, r *http.Request) {
 	raw, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))

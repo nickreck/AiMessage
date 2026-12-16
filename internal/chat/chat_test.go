@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -606,5 +607,29 @@ func TestAttachmentsAndBackgroundFinish(t *testing.T) {
 	c.apply([]byte(`{"type":"user","message":{"role":"user","content":"<task-notification><task-id>bx1</task-id><status>completed</status></task-notification>"}}`))
 	if !c.messages[c.byID["m"]].Parts[0].Finished {
 		t.Fatal("background command not marked finished")
+	}
+}
+
+func TestRateLimitEventsReachTheCallback(t *testing.T) {
+	var mu sync.Mutex
+	var got []string
+	argv := fakeAgent(t, `echo '{"type":"system","subtype":"init","model":"m"}'
+echo '{"type":"rate_limit_event","rate_limit_info":{"rateLimitType":"five_hour","utilization":0.2}}'
+cat >/dev/null
+`)
+	start(t, argv, Options{OnRateLimit: func(line []byte) {
+		mu.Lock()
+		got = append(got, string(line))
+		mu.Unlock()
+	}})
+	waitFor(t, "the rate limit line", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(got) == 1
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if !strings.Contains(got[0], `"utilization":0.2`) {
+		t.Fatalf("line = %q", got[0])
 	}
 }

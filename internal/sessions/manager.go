@@ -92,6 +92,9 @@ type Manager struct {
 	viewing  map[string]time.Time
 	typed    map[string]time.Time
 	stopping bool
+	// OnRateLimit, when set, is given every rate_limit_event line a Claude
+	// chat prints. Set it before sessions start.
+	OnRateLimit func(line []byte)
 }
 
 // runner is what a session needs from the thing it runs: a terminal
@@ -452,6 +455,7 @@ func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, en
 		seedHistory(sess, history) // a conversation that began in the terminal is already a thread
 	}
 	opts := chat.Options{HistoryPath: history, Protocol: agents.ChatProtocol(sess.Tool)}
+	opts.OnRateLimit = m.OnRateLimit
 	if opts.Protocol == "acp" {
 		// The agent names its own conversations. Pick the saved one up again, and keep whichever
 		// it ends up with, so the next run finds it.
