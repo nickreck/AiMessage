@@ -4,7 +4,7 @@ import SwiftUI
 
 // MARK: Title budget bar
 
-/// The centre of the toolbar: app name, version, and one line per tool's monthly budget.
+/// The centre of the toolbar: spend capsule (or the app name when there is none), with one line per tool's monthly budget.
 struct TitleBudgetBar: View {
     @EnvironmentObject var model: AppModel
 
@@ -26,9 +26,9 @@ struct TitleBudgetBar: View {
             + (model.version.isEmpty ? "" : " · AiMessage \(model.version)"), "analytics"))
     }
 
+    /// Shown only when there is no spend to show; the open session's name lives in the sidebar.
     private var title: some View {
-        let name = model.open?.sessionID.flatMap { model.session($0)?.name } ?? ""
-        return Text(name.isEmpty ? "AiMessage" : name)
+        Text("AiMessage")
             .font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.tail)
             .frame(maxWidth: 220)
     }
@@ -39,7 +39,6 @@ struct TitleBudgetBar: View {
             title
         } else {
             HStack(spacing: 12) {
-                if model.open?.sessionID != nil { title }
                 HStack(spacing: 16) {
                     ForEach(lines.indices, id: \.self) { i in line(lines[i], resets: resets, showResets: showResets) }
                 }
