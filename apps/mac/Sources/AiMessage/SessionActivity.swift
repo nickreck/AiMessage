@@ -224,7 +224,7 @@ private struct PRRow: View {
                 }
             }
             .font(.caption)
-            MarkdownText(text: c.str("body")).font(.callout).textSelection(.enabled).lineLimit(12)
+            FencedMarkdownText(text: c.str("body")).font(.callout).textSelection(.enabled)
         }
     }
 
