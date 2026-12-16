@@ -784,9 +784,14 @@ func TestViewingReplacesTheSet(t *testing.T) {
 	defer unsub()
 	notified := func() []string {
 		var got []string
-		deadline := time.After(250 * time.Millisecond)
+		// Waiting only shows after the settle delay, which Tick applies.
+		deadline := time.After(3 * time.Second)
+		tick := time.NewTicker(100 * time.Millisecond)
+		defer tick.Stop()
 		for {
 			select {
+			case <-tick.C:
+				h.srv.sess.Tick()
 			case ev := <-ch:
 				if ev.Type == "notify" {
 					got = append(got, ev.Data.(map[string]string)["id"])

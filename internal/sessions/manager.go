@@ -110,9 +110,17 @@ type live struct {
 	chat  *chat.Chat // set when proc is a conversation
 	git   gitx.Summary
 	gitAt time.Time
+	// quietSince is when the agent first looked finished while the status
+	// still said working; zero when it is not holding back a change.
+	quietSince time.Time
 }
 
 const gitEvery = 3 * time.Second
+
+// settleAfter is how long an agent must stay finished (turn over, stop hooks
+// done) before a working session flips to waiting. A pause between two
+// responses of the same job must not notify the user.
+const settleAfter = 2 * time.Second
 
 type term struct {
 	id   string
@@ -708,6 +716,12 @@ func (m *Manager) SetState(id, state string) error {
 	}
 	prev := lv.rec.Status
 	lv.rec.HookState = state
+	if state == StatusWaiting && prev == StatusWorking {
+		// The turn looks over, but more hooks or a follow-up response may
+		// still come. Tick flips the status once it has stayed quiet.
+		m.mu.Unlock()
+		return nil
+	}
 	lv.rec.Status = state
 	lv.rec.StatusSource = "hook"
 	lv.rec.StateAt = time.Now()
@@ -848,6 +862,16 @@ func (m *Manager) Tick() {
 		}
 		prev := lv.rec.Status
 		next, source := effective(lv)
+		if next == StatusWaiting && prev == StatusWorking {
+			if lv.quietSince.IsZero() {
+				lv.quietSince = time.Now()
+			}
+			if time.Since(lv.quietSince) < settleAfter {
+				next, source = prev, lv.rec.StatusSource
+			}
+		} else {
+			lv.quietSince = time.Time{}
+		}
 		changed := next != prev
 		if changed {
 			lv.rec.Status = next
