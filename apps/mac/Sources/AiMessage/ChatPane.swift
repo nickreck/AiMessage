@@ -142,14 +142,17 @@ struct ChatScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             ChatStatusBar(state: state, session: model.session(sessionID), setMode: { chat.setMode($0) })
-            if !activity.isEmpty {
-                PinnedActivity(items: activity, stop: { chat.stop($0) }) { a in
-                    withAnimation(motion(ChatMotion.soft)) { position.scrollTo(id: a.messageID, anchor: .center) }
-                }
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
             Rectangle().fill(theme.border).frame(height: 1)
             thread
+                // Pinned over the top of the thread, so it never makes the header or the thread grow.
+                .overlay(alignment: .top) {
+                    if !activity.isEmpty {
+                        PinnedActivity(items: activity, stop: { chat.stop($0) }) { a in
+                            withAnimation(motion(ChatMotion.soft)) { position.scrollTo(id: a.messageID, anchor: .center) }
+                        }
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
             Rectangle().fill(theme.border).frame(height: 1)
             footer
         }
@@ -1038,7 +1041,8 @@ private struct PinnedActivity: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 6)
         }
-        .background(theme.text.opacity(0.04))
+        .background(.regularMaterial)
+        .overlay(alignment: .bottom) { Rectangle().fill(theme.border).frame(height: 1) }
         .animation(.snappy, value: items.map(\.id))
     }
 
