@@ -4,6 +4,8 @@ import AgentKit
 /// Prose drawn block by block: headings, lists, quotes and paragraphs, with inline markdown inside.
 struct MarkdownText: View {
     let text: String
+    /// Text color for blocks AppKit draws (tables); nil follows the system label color.
+    var color: Color? = nil
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(MarkdownBlock.parse(text).enumerated()), id: \.offset) { _, block in
@@ -37,22 +39,11 @@ struct MarkdownText: View {
             Divider()
         case .table(let header, let rows):
             ScrollView(.horizontal, showsIndicators: false) {
-                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
-                    GridRow {
-                        ForEach(Array(header.enumerated()), id: \.offset) { _, h in
-                            Text(inlineMarkdown(h)).bold()
-                        }
-                    }
-                    Divider().gridCellUnsizedAxes(.horizontal)
-                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
-                        GridRow {
-                            ForEach(Array(row.enumerated()), id: \.offset) { _, c in
-                                Text(inlineMarkdown(c))
-                            }
-                        }
-                    }
-                }
-                .padding(.vertical, 2)
+                SelectableText(
+                    text: tableText(header: header, rows: rows, font: .preferredFont(forTextStyle: .body),
+                                    color: color.map(NSColor.init) ?? .labelColor),
+                    wraps: false)
+                    .padding(.vertical, 2)
             }
         }
     }
