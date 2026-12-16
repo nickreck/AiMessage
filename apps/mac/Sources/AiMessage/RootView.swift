@@ -43,6 +43,9 @@ struct RootView: View {
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .background(theme.isSystem ? Color(nsColor: .windowBackgroundColor) : theme.background)
+                    // Hairlines under the toolbar and beside the sidebar, so the panes read as separate.
+                    .overlay(alignment: .top) { Rectangle().fill(theme.border).frame(height: 1) }
+                    .overlay(alignment: .leading) { Rectangle().fill(theme.border).frame(width: 1) }
             }
             .toolbar(removing: .sidebarToggle)
             HintBar()

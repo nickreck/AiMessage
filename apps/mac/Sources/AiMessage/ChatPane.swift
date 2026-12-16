@@ -142,15 +142,18 @@ struct ChatScreen: View {
     var body: some View {
         VStack(spacing: 0) {
             ChatStatusBar(state: state, session: model.session(sessionID), setMode: { chat.setMode($0) })
-            if !activity.isEmpty {
-                PinnedActivity(items: activity, stop: { chat.stop($0) }) { a in
-                    withAnimation(motion(ChatMotion.soft)) { position.scrollTo(id: a.messageID, anchor: .center) }
-                }
-                .transition(.move(edge: .top).combined(with: .opacity))
-            }
-            Divider().opacity(0.4)
+            Rectangle().fill(theme.border).frame(height: 1)
             thread
-            Divider().opacity(0.4)
+                // Pinned over the top of the thread, so it never makes the header or the thread grow.
+                .overlay(alignment: .top) {
+                    if !activity.isEmpty {
+                        PinnedActivity(items: activity, stop: { chat.stop($0) }) { a in
+                            withAnimation(motion(ChatMotion.soft)) { position.scrollTo(id: a.messageID, anchor: .center) }
+                        }
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
+            Rectangle().fill(theme.border).frame(height: 1)
             footer
         }
         .task(id: sessionID) {
@@ -830,25 +833,10 @@ private struct ChatStatusBar: View {
     @State private var models: [JSON] = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
-                avatar
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.title3.weight(.semibold)).lineLimit(1)
-                    HStack(spacing: 6) {
-                        Circle().fill(tone).frame(width: 7, height: 7)
-                        Text(statusText).foregroundStyle(theme.muted)
-                    }
-                    .font(.subheadline)
-                }
-                Spacer(minLength: 12)
-                HStack(spacing: 8) {
-                    chromeChip
-                    overviewButton
-                    if !state.permissionMode.isEmpty { modeMenu }
-                }
-            }
-            HStack(spacing: 8) {
+        // Like a Messages thread: spend and context on the left, who this is in the middle (icon
+        // over name), and the controls on the right.
+        HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 5) {
                 stat("dollarsign.circle.fill", ChatFormat.cost(state.costUSD), help: "Cost of this conversation at list prices")
                 if state.usage.total > 0 {
                     stat("number.circle.fill", "\(ChatFormat.tokens(state.usage.total)) tokens", help: usageHelp)
@@ -856,8 +844,24 @@ private struct ChatStatusBar: View {
                 if let f = ChatFormat.contextFraction(used: state.context, window: state.contextWindow), state.context > 0 {
                     contextGauge(f)
                 }
-                Spacer(minLength: 0)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(spacing: 4) {
+                avatar
+                Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
+                HStack(spacing: 5) {
+                    Circle().fill(tone).frame(width: 6, height: 6)
+                    Text(statusText).foregroundStyle(theme.muted)
+                }
+                .font(.caption)
+            }
+            .fixedSize()
+            HStack(spacing: 8) {
+                chromeChip
+                overviewButton
+                if !state.permissionMode.isEmpty { modeMenu }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
         .task { models = (try? await AppModel.shared.getJSON("/v1/models").list("models")) ?? [] }
         .padding(.horizontal, 16)
@@ -1037,7 +1041,8 @@ private struct PinnedActivity: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 6)
         }
-        .background(theme.text.opacity(0.04))
+        .background(.regularMaterial)
+        .overlay(alignment: .bottom) { Rectangle().fill(theme.border).frame(height: 1) }
         .animation(.snappy, value: items.map(\.id))
     }
 
