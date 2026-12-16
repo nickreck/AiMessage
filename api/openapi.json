@@ -390,9 +390,6 @@
           "claude_path": {
             "type": "string"
           },
-          "cursor_path": {
-            "type": "string"
-          },
           "embedder": {
             "type": "string"
           },
@@ -519,7 +516,6 @@
           "claude_args",
           "claude_fallback",
           "claude_path",
-          "cursor_path",
           "embedder",
           "grok_args",
           "grok_fallback",
