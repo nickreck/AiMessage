@@ -495,14 +495,14 @@ private struct MessageRow: View, Equatable {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(ChatText.segments(text).enumerated()), id: \.offset) { _, seg in
                 if seg.code {
-                    SelectableText(text: NSAttributedString(string: seg.text, attributes: [
-                        .font: NSFont.monospacedSystemFont(ofSize: NSFont.preferredFont(forTextStyle: .callout).pointSize, weight: .regular),
-                        .foregroundColor: NSColor(mine ? Color.white : theme.text)]))
+                    Text(seg.text)
+                        .font(.system(.callout, design: .monospaced))
+                        .textSelection(.enabled)
                         .padding(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background((mine ? Color.white : theme.text).opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 } else {
-                    MarkdownText(text: seg.text, color: mine ? .white : theme.text).textSelection(.enabled)
+                    MarkdownText(text: seg.text).textSelection(.enabled)
                 }
             }
         }
