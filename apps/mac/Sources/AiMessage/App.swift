@@ -115,6 +115,7 @@ struct AppCommands: Commands {
         }
         CommandGroup(replacing: .help) {
             Button("Keyboard Shortcuts") { model.present(.help) }.shortcut("help", in: km)
+            Button("Set Up Again…") { model.present(.setup) }
             Button("Report an Issue…") { model.present(.issue) }
             Button("Check for Updates…") { Task { await model.checkUpdate(userInitiated: true) } }
         }

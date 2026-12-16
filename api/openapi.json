@@ -410,6 +410,29 @@
         ],
         "type": "object"
       },
+      "ChromeStatus": {
+        "properties": {
+          "browser": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "host_ready": {
+            "type": "boolean"
+          },
+          "store_url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "browser",
+          "enabled",
+          "host_ready",
+          "store_url"
+        ],
+        "type": "object"
+      },
       "Config": {
         "properties": {
           "active_repo": {
@@ -422,6 +445,9 @@
             "type": "boolean"
           },
           "auto_fallback": {
+            "type": "boolean"
+          },
+          "chrome_default": {
             "type": "boolean"
           },
           "claude_args": {
@@ -559,6 +585,7 @@
           "active_scheme",
           "activity_log",
           "auto_fallback",
+          "chrome_default",
           "claude_args",
           "claude_fallback",
           "claude_path",
@@ -2277,6 +2304,12 @@
       },
       "SetupFinish": {
         "properties": {
+          "chrome": {
+            "type": "boolean"
+          },
+          "clear_repos_dir": {
+            "type": "boolean"
+          },
           "memory": {
             "type": "boolean"
           },
@@ -2357,6 +2390,9 @@
           "brew": {
             "type": "boolean"
           },
+          "chrome": {
+            "$ref": "#/components/schemas/ChromeStatus"
+          },
           "complete": {
             "type": "boolean"
           },
@@ -2378,6 +2414,7 @@
         },
         "required": [
           "brew",
+          "chrome",
           "complete",
           "memory_enabled",
           "memory_wired",

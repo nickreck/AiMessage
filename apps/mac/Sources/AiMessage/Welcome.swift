@@ -6,7 +6,10 @@ import SwiftUI
 /// the folder that holds your repositories, and memory. Installs and sign-ins run in the daemon as
 /// background jobs this view polls; Finish saves the choices and wires memory.
 struct OnboardingSheet: View {
-    enum Step: Int, CaseIterable { case agents, folder, model, spend, memory, done }
+    enum Step: Int, CaseIterable { case agents, folder, model, spend, chrome, memory, done }
+
+    /// True when opened again from a running app: it starts at what is not set up yet and can turn pieces off.
+    var rerun = false
 
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -21,12 +24,22 @@ struct OnboardingSheet: View {
     @State private var defaultModel = ""
     @State private var usageMode = "cost"
     @State private var memory = true
+    @State private var chrome = false
+    @State private var clearRepos = false
     @State private var error = ""
     @State private var saving = false
 
     private var tools: [JSON] { status.list("tools") }
     private var anyUsable: Bool {
         tools.contains { enabled.contains($0.str("name")) && $0.bool("found") && $0.bool("authenticated") }
+    }
+    /// Where a repeat run starts: the first piece that is not set up yet, or the first step.
+    private var firstUnfinished: Step {
+        if !anyUsable { return .agents }
+        if reposDir.isEmpty { return .folder }
+        if enabled.contains("claude") && !chromeStatus.bool("host_ready") && !chrome { return .chrome }
+        if !status.bool("memory_wired") && memory { return .memory }
+        return .agents
     }
     private var busy: Bool { jobs.values.contains { $0.str("state") == "running" } }
 
@@ -63,6 +76,7 @@ struct OnboardingSheet: View {
         case .folder: return "Repositories"
         case .model: return "Model"
         case .spend: return "Spend"
+        case .chrome: return "Chrome"
         case .memory: return "Memory"
         case .done: return "Done"
         }
@@ -71,19 +85,20 @@ struct OnboardingSheet: View {
     private var footer: some View {
         HStack {
             // Esc goes back, and on the first step skips the wizard.
+            let leave = rerun ? "Cancel" : "Skip for now"
             if step == .agents {
-                Button("Skip for now") { markSeen(); dismiss() }.disabled(saving).keyboardShortcut(.cancelAction)
+                Button(leave) { markSeen(); dismiss() }.disabled(saving).keyboardShortcut(.cancelAction)
             } else {
-                Button("Skip for now") { markSeen(); dismiss() }.disabled(saving)
+                Button(leave) { markSeen(); dismiss() }.disabled(saving)
             }
-            Text(step == .agents ? "esc skips" : "esc goes back").font(.caption).foregroundStyle(.tertiary)
+            Text(step == .agents ? (rerun ? "esc cancels" : "esc skips") : "esc goes back").font(.caption).foregroundStyle(.tertiary)
             Spacer()
             if saving || busy { ProgressView().controlSize(.small) }
             if step != .agents {
                 Button("Back") { go(-1) }.disabled(saving).keyboardShortcut(.cancelAction)
             }
             if step == .done {
-                Button("Finish") { Task { await finish() } }
+                Button(rerun ? "Save" : "Finish") { Task { await finish() } }
                     .buttonStyle(KeyButtonStyle(key: "⏎", prominent: true))
                     .keyboardShortcut(.defaultAction).disabled(saving || busy)
             } else {
@@ -107,6 +122,7 @@ struct OnboardingSheet: View {
         case .folder: folderPane
         case .model: modelPane
         case .spend: spendPane
+        case .chrome: chromePane
         case .memory: memoryPane
         case .done: donePane
         }
@@ -209,6 +225,14 @@ struct OnboardingSheet: View {
                 .font(.callout).foregroundStyle(.secondary)
             PathField(label: "Repositories folder", text: $reposDir, prompt: "optional", kind: .folder,
                       panelMessage: "Choose the folder that holds your git repositories")
+                .onChange(of: reposDir) { _, new in if !new.isEmpty { clearRepos = false } }
+            if rerun && !reposDir.isEmpty {
+                Button("Forget this folder") { reposDir = ""; clearRepos = true }
+                    .help("Clears the setting. Your repositories are not touched.")
+            } else if clearRepos {
+                Text("The folder is forgotten when you save. Your repositories are not touched.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 
@@ -247,6 +271,46 @@ struct OnboardingSheet: View {
         }
     }
 
+    private var chromeStatus: JSON { status.obj("chrome") }
+    private var claudeOn: Bool { enabled.contains("claude") }
+
+    private var chromePane: some View {
+        let browser = chromeStatus.str("browser")
+        let hostReady = chromeStatus.bool("host_ready")
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Let Claude use your browser?").font(.title3.bold())
+            Text("Claude in Chrome lets Claude open pages, click, fill in forms and read what is on screen in your own Chrome, signed in as you. It needs Chrome (or Edge or Brave), the Claude extension, and Claude Code signed in with a Claude account, not an API key.")
+                .font(.callout).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 8) {
+                chromeRow(browser.isEmpty ? "No Chromium browser found" : "\(browser) is installed",
+                          ok: !browser.isEmpty)
+                chromeRow(hostReady ? "Claude has connected to your browser before" : "The extension has not been connected yet",
+                          ok: hostReady)
+                if !hostReady {
+                    HStack {
+                        if let url = URL(string: chromeStatus.str("store_url")) {
+                            Link("Get the Claude extension", destination: url)
+                        }
+                        Text("Then turn Chrome on below, and start a session.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+            Toggle("Always turn Chrome on for Claude", isOn: $chrome).disabled(!claudeOn)
+            Text(claudeOn
+                 ? "Every Claude session starts with Chrome on, here and in a plain `claude` in Terminal, so you can just ask it to open a page. This sets CLAUDE_CODE_ENABLE_CFC in ~/.claude/settings.json; turning it off removes that line. You can still switch it per chat from the header."
+                 : "Turn on Claude Code in the first step to use this.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private func chromeRow(_ text: String, ok: Bool) -> some View {
+        Label(text, systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.circle")
+            .font(.callout).foregroundStyle(ok ? .green : .orange)
+    }
+
     private var memoryPane: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Remember across sessions?").font(.title3.bold())
@@ -255,6 +319,10 @@ struct OnboardingSheet: View {
             Toggle("Turn on memory", isOn: $memory)
             if status.bool("memory_wired") && memory {
                 Label("Already installed for this app.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+            }
+            if rerun && status.bool("memory_wired") && !memory {
+                Text("Saving removes the hooks and the memory server AiMessage added to Claude and Grok. Your other settings there are kept.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -266,8 +334,10 @@ struct OnboardingSheet: View {
             summary("Repositories", reposDir.isEmpty ? "not set" : reposDir)
             summary("Model", defaultModel.isEmpty ? "agent's own default" : defaultModel)
             summary("Spend", usageMode == "tokens" ? "tokens" : "money (dollars)")
+            summary("Chrome", chrome && claudeOn ? "always on, including in Terminal" : "off")
             summary("Memory", memory ? "on" : "off")
-            Text("Finish saves these choices. You can change any of them later in Settings.")
+            Text(rerun ? "Save applies these choices. Anything you turned off is removed; what is already installed stays as it is."
+                       : "Finish saves these choices. You can change any of them later in Settings.")
                 .font(.callout).foregroundStyle(.secondary)
         }
     }
@@ -295,6 +365,9 @@ struct OnboardingSheet: View {
                 usageMode = model.settings.str("usage_mode") == "tokens" ? "tokens" : "cost"
                 reposDir = status.str("repos_dir")
                 memory = status["memory_enabled"] == nil ? true : status.bool("memory_enabled")
+                // Always on is the starting point; a repeat run shows what is set now.
+                chrome = rerun ? chromeStatus.bool("enabled") : true
+                if rerun { step = firstUnfinished }
             }
         } catch {
             self.error = errorText(error)
@@ -329,8 +402,8 @@ struct OnboardingSheet: View {
         do {
             _ = try await model.postJSON("/v1/setup/finish", [
                 "tools": enabled.sorted(), "repos_dir": reposDir, "memory": memory, "model": defaultModel,
-                "usage_mode": usageMode,
-            ])
+                "usage_mode": usageMode, "chrome": chrome && claudeOn, "clear_repos_dir": clearRepos && reposDir.isEmpty,
+            ] as [String: Any])
             markSeen()
             await model.reload()
             dismiss()
