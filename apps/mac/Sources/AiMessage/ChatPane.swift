@@ -826,34 +826,40 @@ private struct ChatStatusBar: View {
     let state: ChatState
     let session: Session?
     let setMode: (String) -> Void
+    /// The daemon's model list, so the title can show a model's name rather than its id.
+    @State private var models: [JSON] = []
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            avatar
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.title3.weight(.semibold)).lineLimit(1)
-                HStack(spacing: 6) {
-                    Circle().fill(tone).frame(width: 7, height: 7)
-                    Text(statusText).foregroundStyle(theme.muted)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                avatar
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.title3.weight(.semibold)).lineLimit(1)
+                    HStack(spacing: 6) {
+                        Circle().fill(tone).frame(width: 7, height: 7)
+                        Text(statusText).foregroundStyle(theme.muted)
+                    }
+                    .font(.subheadline)
                 }
-                .font(.subheadline)
+                Spacer(minLength: 12)
                 HStack(spacing: 8) {
-                    stat("dollarsign.circle.fill", ChatFormat.cost(state.costUSD), help: "Cost of this conversation at list prices")
-                    if state.usage.total > 0 {
-                        stat("number.circle.fill", "\(ChatFormat.tokens(state.usage.total)) tokens", help: usageHelp)
-                    }
-                    if let f = ChatFormat.contextFraction(used: state.context, window: state.contextWindow), state.context > 0 {
-                        contextGauge(f)
-                    }
+                    chromeChip
+                    overviewButton
+                    if !state.permissionMode.isEmpty { modeMenu }
                 }
             }
-            Spacer(minLength: 12)
             HStack(spacing: 8) {
-                chromeChip
-                overviewButton
-                if !state.permissionMode.isEmpty { modeMenu }
+                stat("dollarsign.circle.fill", ChatFormat.cost(state.costUSD), help: "Cost of this conversation at list prices")
+                if state.usage.total > 0 {
+                    stat("number.circle.fill", "\(ChatFormat.tokens(state.usage.total)) tokens", help: usageHelp)
+                }
+                if let f = ChatFormat.contextFraction(used: state.context, window: state.contextWindow), state.context > 0 {
+                    contextGauge(f)
+                }
+                Spacer(minLength: 0)
             }
         }
+        .task { models = (try? await AppModel.shared.getJSON("/v1/models").list("models")) ?? [] }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -861,10 +867,14 @@ private struct ChatStatusBar: View {
         .animation(.easeOut(duration: 0.2), value: state.working)
     }
 
-    /// The model is what the conversation is with; the repo and branch live on the overview.
+    /// The model is what the conversation is with, shown by the name the model picker uses; the
+    /// repo and branch live on the overview.
     private var title: String {
-        let name = modelName
-        if !name.isEmpty { return name }
+        let id = modelName
+        if !id.isEmpty {
+            if let m = models.first(where: { $0.str("id") == id }) { return ModelChoice.label(m) }
+            return id
+        }
         guard let s = session else { return "Conversation" }
         return s.tool.isEmpty ? "Conversation" : s.tool.capitalized
     }
@@ -930,8 +940,13 @@ private struct ChatStatusBar: View {
     private var avatar: some View {
         ZStack {
             Circle().fill(LinearGradient(colors: [tone.opacity(0.85), tone.opacity(0.55)], startPoint: .top, endPoint: .bottom))
-            Text(String(title.prefix(1)).uppercased())
-                .font(.system(size: 20, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+            if let logo = AgentLogo.image(for: session?.tool ?? "") {
+                Image(nsImage: logo).renderingMode(.template).resizable().scaledToFit()
+                    .frame(width: 24, height: 24).foregroundStyle(.white)
+            } else {
+                Text(String(title.prefix(1)).uppercased())
+                    .font(.system(size: 20, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+            }
         }
         .frame(width: 44, height: 44)
         .overlay(alignment: .bottomTrailing) {
