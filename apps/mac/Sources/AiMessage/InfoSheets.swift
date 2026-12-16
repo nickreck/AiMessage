@@ -177,7 +177,7 @@ struct TodoSheet: View {
     @State private var error = ""
     @State private var editing: JSON?
     @State private var budgetPrompt: (todo: JSON, warning: String)?
-    @State private var showAllFinished = false
+    @State private var expanded: Set<String> = []
     @State private var sel: String?
 
     /// Completed to-dos shown before "Show all"; keeps a long history from swamping the list.
@@ -185,12 +185,29 @@ struct TodoSheet: View {
     /// Tags shown on a row before "+N"; keeps a to-do with many tags one compact row.
     private static let rowTagLimit = 5
 
-    private var open: [JSON] { todos.filter { !$0.bool("done") } }
-    private var finished: [JSON] { todos.filter { $0.bool("done") } }
-    private var shownFinished: [JSON] { showAllFinished ? finished : Array(finished.prefix(Self.finishedLimit)) }
-    private static let moreID = "\u{0}more"
+    private struct Group {
+        let key: String, title: String, icon: String
+        let items: [JSON]
+        /// Rows shown before "Show all"; nil shows everything.
+        let limit: Int?
+    }
+
+    private var isIssue: (JSON) -> Bool { { ($0.int("issue_number") ?? 0) > 0 } }
+    /// To-dos you made, then GitHub issues, then completed (issues included) at the bottom.
+    private var groups: [Group] {
+        [Group(key: "open", title: "To-dos", icon: "checklist", items: todos.filter { !$0.bool("done") && !isIssue($0) }, limit: nil),
+         Group(key: "issues", title: "GitHub Issues", icon: "smallcircle.filled.circle", items: todos.filter { !$0.bool("done") && isIssue($0) }, limit: Self.finishedLimit),
+         Group(key: "done", title: "Completed", icon: "checkmark.circle", items: todos.filter { $0.bool("done") }, limit: Self.finishedLimit)]
+    }
+    private func shown(_ g: Group) -> [JSON] {
+        guard let limit = g.limit, !expanded.contains(g.key) else { return g.items }
+        return Array(g.items.prefix(limit))
+    }
+    private static func moreID(_ key: String) -> String { "\u{0}more-" + key }
     private var rowIDs: [String] {
-        open.map(\.todoID) + shownFinished.map(\.todoID) + (finished.count > Self.finishedLimit ? [Self.moreID] : [])
+        groups.flatMap { g in
+            shown(g).map(\.todoID) + ((g.limit.map { g.items.count > $0 } ?? false) ? [Self.moreID(g.key)] : [])
+        }
     }
 
     private func searchText(_ id: String) -> String {
@@ -205,7 +222,10 @@ struct TodoSheet: View {
 
     /// Enter: run it, or open the session already on it, or edit it.
     private func activate(_ id: String) {
-        if id == Self.moreID { showAllFinished.toggle(); return }
+        if let g = groups.first(where: { Self.moreID($0.key) == id }) {
+            if expanded.contains(g.key) { expanded.remove(g.key) } else { expanded.insert(g.key) }
+            return
+        }
         guard let t = todos.first(where: { $0.todoID == id }) else { return }
         let session = t.obj("link").str("session_id")
         if canRun(t) { Task { await run(t, confirm: false) } }
@@ -225,7 +245,7 @@ struct TodoSheet: View {
         case "t", "T": tagFilter = cycle([""] + knownTags, from: tagFilter, by: key == "t" ? 1 : -1)
         case "o", "O": scope = cycle([""] + repos, from: scope, by: key == "o" ? 1 : -1)
         default:
-            guard let id, id != Self.moreID, let t = todos.first(where: { $0.todoID == id }) else { return false }
+            guard let id, !id.hasPrefix("\u{0}more"), let t = todos.first(where: { $0.todoID == id }) else { return false }
             switch key {
             case " ", "x": Task { await change(t, ["done": !t.bool("done")]) }
             case "e": editing = t
@@ -264,14 +284,11 @@ struct TodoSheet: View {
             if todos.isEmpty { Text("Nothing to do.").foregroundStyle(.secondary) }
             // Keyed by to-do id: index keys repeat across sections, so a row moved between the lists kept its old view.
             PickList(ids: rowIDs, selection: $sel, activate: activate, search: searchText, keys: handleKey) { id in
-                if id == Self.moreID {
-                    Text(showAllFinished ? "Show fewer" : "Show all \(finished.count)").foregroundStyle(theme.accent)
+                if let g = groups.first(where: { Self.moreID($0.key) == id }) {
+                    Text(expanded.contains(g.key) ? "Show fewer" : "Show all \(g.items.count)").foregroundStyle(theme.accent)
                 } else if let t = todos.first(where: { $0.todoID == id }) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        if id == shownFinished.first?.todoID {
-                            Text("Completed (\(finished.count))").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                                .padding(.top, 4)
-                        }
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let g = groups.first(where: { shown($0).first?.todoID == id }) { sectionHeader(g) }
                         row(t)
                     }
                 }
@@ -319,6 +336,22 @@ struct TodoSheet: View {
     private struct EditTarget: Identifiable {
         let todo: JSON
         var id: String { todo.str("id") }
+    }
+
+    /// A section's title bar: a rule above, then icon, name and count on a tinted band.
+    private func sectionHeader(_ g: Group) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if g.key != groups.first(where: { !$0.items.isEmpty })?.key { Divider().padding(.top, 10) }
+            HStack(spacing: 6) {
+                Image(systemName: g.icon).foregroundStyle(g.key == "issues" ? theme.accent : .secondary)
+                Text(g.title).font(.subheadline.weight(.semibold))
+                Text("\(g.items.count)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .background(Capsule().fill(.quaternary))
+                Spacer()
+            }
+            .padding(.bottom, 2)
+        }
     }
 
     private func row(_ t: JSON) -> some View {
