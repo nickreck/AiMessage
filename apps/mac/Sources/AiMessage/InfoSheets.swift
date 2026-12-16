@@ -418,13 +418,12 @@ struct TodoSheet: View {
         do { _ = try await model.client.delete("/v1/todos/\(t.str("id"))"); await load() } catch { self.error = errorText(error) }
     }
 
-    /// Starts a session on the to-do, links it, and shows it.
+    /// Starts a session on the to-do and links it. It runs in the background; the list stays open.
     private func run(_ t: JSON, confirm: Bool) async {
         do {
-            let row = try await model.postJSON("/v1/todos/\(t.str("id"))/run", confirm ? ["confirm_budget": true] : [:])
+            _ = try await model.postJSON("/v1/todos/\(t.str("id"))/run", confirm ? ["confirm_budget": true] : [:])
             await model.reloadSessions()
-            if !row.str("id").isEmpty { model.openSession(row.str("id")) }
-            dismiss()
+            await load()
         } catch {
             let e = error as? DaemonError
             if e?.status == 409, let warning = e?.payload.str("budget_warning"), !warning.isEmpty, !confirm {
