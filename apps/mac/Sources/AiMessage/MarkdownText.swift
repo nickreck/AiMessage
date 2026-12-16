@@ -58,3 +58,24 @@ struct MarkdownText: View {
         }
     }
 }
+
+/// Markdown with fenced code split out into boxes, for text that isn't in a chat bubble (PR comments).
+struct FencedMarkdownText: View {
+    let text: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(ChatText.segments(text).enumerated()), id: \.offset) { _, seg in
+                if seg.code {
+                    Text(seg.text)
+                        .font(.system(.callout, design: .monospaced))
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .copyCorner(seg.text)
+                } else {
+                    MarkdownText(text: seg.text)
+                }
+            }
+        }
+    }
+}
