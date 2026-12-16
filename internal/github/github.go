@@ -164,6 +164,30 @@ type Check struct {
 	Name  string
 	State string
 	URL   string
+
+	key string    // workflow and name, to tell reruns of one check apart
+	at  time.Time // when this run started
+}
+
+// latestChecks keeps only the newest run of each check. GitHub's rollup lists
+// every run, so a check that was rerun or re-triggered by a later push would
+// otherwise show once per attempt, old failures included. Order of first
+// appearance is kept.
+func latestChecks(in []Check) []Check {
+	idx := map[string]int{}
+	var out []Check
+	for _, c := range in {
+		i, seen := idx[c.key]
+		if !seen {
+			idx[c.key] = len(out)
+			out = append(out, c)
+			continue
+		}
+		if !c.at.Before(out[i].at) {
+			out[i] = c
+		}
+	}
+	return out
 }
 
 // Comment is a PR comment, a review, or an inline review comment.
@@ -235,14 +259,16 @@ func ViewDetail(dir string, number int) (Detail, error) {
 			Name string `json:"name"`
 		} `json:"labels"`
 		Rollup []struct {
-			Type       string `json:"__typename"`
-			Name       string `json:"name"`
-			Status     string `json:"status"`
-			Conclusion string `json:"conclusion"`
-			DetailsURL string `json:"detailsUrl"`
-			Context    string `json:"context"`
-			State      string `json:"state"`
-			TargetURL  string `json:"targetUrl"`
+			Type       string    `json:"__typename"`
+			Name       string    `json:"name"`
+			Status     string    `json:"status"`
+			Conclusion string    `json:"conclusion"`
+			DetailsURL string    `json:"detailsUrl"`
+			Context    string    `json:"context"`
+			State      string    `json:"state"`
+			TargetURL  string    `json:"targetUrl"`
+			Workflow   string    `json:"workflowName"`
+			StartedAt  time.Time `json:"startedAt"`
 		} `json:"statusCheckRollup"`
 		Comments []struct {
 			ID        string    `json:"id"`
@@ -274,15 +300,17 @@ func ViewDetail(dir string, number int) (Detail, error) {
 		d.Labels = append(d.Labels, l.Name)
 	}
 	for _, c := range raw.Rollup {
-		ck := Check{Name: c.Name, URL: c.DetailsURL}
+		ck := Check{Name: c.Name, URL: c.DetailsURL, key: c.Workflow + "\x00" + c.Name, at: c.StartedAt}
 		if c.Type == "StatusContext" || (c.Name == "" && c.Context != "") {
 			ck.Name, ck.URL = c.Context, c.TargetURL
+			ck.key, ck.at = "ctx\x00"+c.Context, time.Time{}
 			ck.State = contextState(c.State)
 		} else {
 			ck.State = checkRunState(c.Status, c.Conclusion)
 		}
 		d.Checks = append(d.Checks, ck)
 	}
+	d.Checks = latestChecks(d.Checks)
 	d.CI = Rollup(d.Checks)
 	for _, c := range raw.Comments {
 		d.Comments = append(d.Comments, Comment{ID: c.ID, Author: c.Author.Login, Kind: "comment", Body: c.Body, URL: c.URL, At: c.CreatedAt})
