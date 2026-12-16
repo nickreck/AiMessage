@@ -510,6 +510,7 @@ private struct MessageRow: View, Equatable {
                         .padding(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background((mine ? Color.white : theme.text).opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .copyCorner(seg.text)
                 } else {
                     MarkdownText(text: seg.text).textSelection(.enabled)
                 }

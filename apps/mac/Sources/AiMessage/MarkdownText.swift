@@ -54,6 +54,7 @@ struct MarkdownText: View {
                 }
                 .padding(.vertical, 2)
             }
+            .copyCorner(([header] + rows).map { $0.joined(separator: "\t") }.joined(separator: "\n"))
         }
     }
 }
