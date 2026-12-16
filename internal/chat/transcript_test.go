@@ -43,3 +43,26 @@ func TestFromClaudeTranscriptEmpty(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+func TestTranscriptOfLabelsWhoSaidWhat(t *testing.T) {
+	msgs := []Message{
+		{ID: "1", Role: RoleUser, Parts: []Part{{Type: PartText, Text: "fix the bug"}}},
+		{ID: "2", Role: RoleAssistant, Parts: []Part{
+			{Type: PartText, Text: "On it."},
+			{Type: PartTool, Tool: "Edit", Summary: "main.go"},
+		}},
+		{ID: "3", Role: RoleSystem, Parts: []Part{{Type: PartText, Text: "hidden"}}},
+	}
+	got := TranscriptOf(msgs, 1000)
+	for _, want := range []string{"User: fix the bug", "Agent: On it.", "[tool Edit: main.go]"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("transcript missing %q:\n%s", want, got)
+		}
+	}
+	if strings.Contains(got, "hidden") {
+		t.Errorf("system messages must not be in the transcript:\n%s", got)
+	}
+	if short := TranscriptOf(msgs, 10); len(short) > 20 || !strings.HasPrefix(short, "…") {
+		t.Errorf("transcript not clipped to the end: %q", short)
+	}
+}

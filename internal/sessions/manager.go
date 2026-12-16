@@ -88,6 +88,7 @@ type Manager struct {
 	exe      string
 	mu       sync.Mutex
 	live     map[string]*live
+	retired  map[*chat.Chat]bool // chats a relaunch ended on purpose
 	terms    map[string]*term
 	viewing  map[string]time.Time
 	typed    map[string]time.Time
@@ -515,9 +516,31 @@ func chatHistoryPath(id string) string {
 func (m *Manager) pumpChat(id string, ch *chat.Chat) {
 	_, stream, unsub := ch.Attach()
 	defer unsub()
+	defer func() {
+		m.mu.Lock()
+		delete(m.retired, ch)
+		m.mu.Unlock()
+	}()
 	for e := range stream {
+		if e.Type == chat.EventExit && m.isRetired(ch) {
+			// A relaunch (model change, retry) ended this agent on purpose; its
+			// exit code is not news. The new agent's thread replaces it.
+			continue
+		}
 		m.bus.Publish(events.Event{Type: "chat", Data: ChatEvent{Session: id, Event: e}})
 	}
+}
+
+func (m *Manager) isRetired(ch *chat.Chat) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.retired[ch]
+}
+
+// resetChat tells every app to fetch the session's thread again, because a
+// new agent process has replaced the one they were following.
+func (m *Manager) resetChat(id string) {
+	m.bus.Publish(events.Event{Type: "chat", Data: ChatEvent{Session: id, Event: chat.Event{Type: "reset"}}})
 }
 
 // ChatEvent is one change to a session's conversation, as sent on the bus.

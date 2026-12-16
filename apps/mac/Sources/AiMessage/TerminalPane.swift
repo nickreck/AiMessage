@@ -96,6 +96,7 @@ final class TerminalController: ObservableObject, TerminalViewDelegate {
                 feeder.feed(text: "\u{1b}c")
                 feeder.feed(byteArray: ArraySlice(data))
             case .output(let data):
+                DispatchQueue.main.async { [weak self] in self?.relaunchRetried = false }
                 feeder.feed(byteArray: ArraySlice(data))
             default:
                 break
@@ -126,11 +127,22 @@ final class TerminalController: ObservableObject, TerminalViewDelegate {
         }
     }
 
+    private var relaunchRetried = false
+
     private func ended(_ s: TerminalSession, code: Int32?) {
         guard s === session, !closed else { return }
         s.close()
         session = nil
-        if let code {
+        // SIGTERM (143) or SIGKILL (137) is how the daemon ends an agent it is replacing
+        // (model change). Look once for the new one before calling it an exit.
+        if let code, (code == 143 || code == 137), !relaunchRetried {
+            relaunchRetried = true
+            phase = .reconnecting(attempt: 1)
+            Task {
+                try? await Task.sleep(for: .milliseconds(700))
+                connect()
+            }
+        } else if let code {
             phase = .exited(code)
         } else {
             dropped(error: DaemonError.connect("The terminal connection dropped."))

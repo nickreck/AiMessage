@@ -494,6 +494,57 @@ func (ch *Chat) Tail(n int) string {
 	return s
 }
 
+// Transcript is the thread as plain text for handing the work to another agent:
+// who said what, with each tool call as one line. It keeps the last n bytes.
+func (ch *Chat) Transcript(n int) string {
+	ch.mu.Lock()
+	defer ch.mu.Unlock()
+	return transcriptOf(ch.c.messages, n)
+}
+
+// TranscriptOf is Transcript for a thread read back from disk.
+func TranscriptOf(msgs []Message, n int) string { return transcriptOf(msgs, n) }
+
+func transcriptOf(msgs []Message, n int) string {
+	var sb strings.Builder
+	for _, m := range msgs {
+		who := "Agent"
+		switch m.Role {
+		case RoleUser:
+			who = "User"
+		case RoleSystem:
+			continue
+		}
+		for _, p := range m.Parts {
+			switch p.Type {
+			case PartText:
+				if strings.TrimSpace(p.Text) != "" {
+					sb.WriteString(who + ": " + strings.TrimSpace(p.Text) + "\n\n")
+				}
+			case PartImage, PartFile:
+				sb.WriteString(who + " attached " + p.Name + "\n\n")
+			case PartTool:
+				line := p.Tool
+				if p.Summary != "" {
+					line += ": " + p.Summary
+				}
+				sb.WriteString("[tool " + oneLine(line, 200) + "]\n")
+			}
+		}
+	}
+	s := sb.String()
+	if len(s) > n {
+		s = "…" + s[len(s)-n:]
+	}
+	return s
+}
+
+// LoadThread reads a saved thread.
+func LoadThread(path string) []Message {
+	msgs, _ := loadHistory(path)
+	return msgs
+}
+
 // AgentSession is the id the agent gave its conversation, or "" before it has one or for an agent that
 // keeps the id it was told.
 func (ch *Chat) AgentSession() string {

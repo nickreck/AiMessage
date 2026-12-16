@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/chat"
 	"github.com/nickreck/aimessage/internal/config"
 	"github.com/nickreck/aimessage/internal/github"
 	"github.com/nickreck/aimessage/internal/headless"
@@ -63,15 +64,18 @@ func (m *Manager) ChangeModel(id, model, tool string, confirm bool, summary stri
 	if cfg.SwitchSummary && !confirm {
 		return Row{}, &SummaryNeeded{Preview: m.handoffSummary(cfg, row.Session)}
 	}
+	prevTool := row.Tool
 	row.Model = model
 	row.Tool = tool
-	if tool != agents.Claude {
-		row.Mode = "" // only Claude has a chat view
+	if !agents.HasChat(tool) {
+		row.Mode = "" // this agent has no chat view
 	}
 	row.ProviderSession = ""
 	row.Prompt = ""
 	if strings.TrimSpace(summary) != "" {
-		row.Prompt = "You are taking over this task from another coding agent. Here is where it left off:\n\n" + summary + "\n\nContinue from here."
+		row.Prompt = "You are taking over this task from another coding agent (" + prevTool + "). " +
+			"The working folder and any files it changed are already in place. Here is where it left off:\n\n" +
+			summary + "\n\nContinue from here."
 	}
 	return m.relaunch(row.Session, "", false)
 }
@@ -80,9 +84,16 @@ func (m *Manager) handoffSummary(cfg config.Config, rec store.Session) string {
 	tail := ""
 	m.mu.Lock()
 	if lv := m.live[rec.ID]; lv != nil && lv.proc != nil {
-		tail = lv.proc.Tail(12000)
+		if lv.chat != nil {
+			tail = lv.chat.Transcript(16000)
+		} else {
+			tail = lv.proc.Tail(12000)
+		}
 	}
 	m.mu.Unlock()
+	if strings.TrimSpace(tail) == "" && rec.Mode == ModeChat {
+		tail = chat.TranscriptOf(chat.LoadThread(chatHistoryPath(rec.ID)), 16000)
+	}
 	tail = stripANSI(tail)
 	if strings.TrimSpace(tail) == "" {
 		return rec.Prompt
@@ -92,8 +103,8 @@ func (m *Manager) handoffSummary(cfg config.Config, rec store.Session) string {
 		return tail
 	}
 	prompt := "Summarize this coding session for another agent who will continue it. " +
-		"Include the goal, what was done, files touched, and next steps. Be brief.\n\n" +
-		"Original task: " + rec.Prompt + "\n\nTerminal transcript:\n" + tail
+		"Include the goal, what was done, files touched, decisions made, open problems and next steps. Be brief.\n\n" +
+		"Original task: " + rec.Prompt + "\n\nTranscript:\n" + tail
 	out, err := headless.Run(rec.Tool, info.Path, prompt, 60*time.Second)
 	if err != nil || strings.TrimSpace(out) == "" {
 		return tail
@@ -126,6 +137,12 @@ func (m *Manager) relaunch(rec store.Session, rules string, resume bool) (Row, e
 	var old runner
 	if lv := m.live[rec.ID]; lv != nil && lv.proc != nil {
 		old = lv.proc
+		if ch, ok := old.(*chat.Chat); ok {
+			if m.retired == nil {
+				m.retired = map[*chat.Chat]bool{}
+			}
+			m.retired[ch] = true
+		}
 		_ = old.Kill()
 	}
 	delete(m.live, rec.ID)
@@ -168,6 +185,9 @@ func (m *Manager) relaunch(rec store.Session, rules string, resume bool) (Row, e
 	m.noteAgentSession(rec.ID)
 	go m.watchExit(rec.ID, proc)
 	m.publish(rec, false)
+	if old != nil {
+		m.resetChat(rec.ID)
+	}
 	return Row{Session: rec, Actions: actionsFor(rec)}, nil
 }
 

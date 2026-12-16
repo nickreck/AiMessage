@@ -249,6 +249,8 @@ public struct ChatState: Equatable, Sendable {
             if queued.count > 2000 { queued.removeFirst(queued.count - 2000) }
             return .skipped
         }
+        // The daemon starts a new agent in place of the one being followed: fetch its thread.
+        if event.str("type") == "reset" { return .gap }
         if event.str("epoch") != epoch { return .gap }
         let n = Int(event.int("seq") ?? 0)
         if n <= seq { return .skipped }
