@@ -240,7 +240,7 @@ enum PinnedTitleBar {
 
 // MARK: Pinned session controls
 
-/// Sidebar toggle, back and side-by-side. Hosted as a titlebar accessory next to the
+/// Sidebar toggle, view switch and side-by-side. Hosted as a titlebar accessory next to the
 /// traffic lights, because toolbar items in a split view slide with the sidebar divider.
 struct SessionControls: View {
     @EnvironmentObject var model: AppModel
@@ -259,8 +259,6 @@ struct SessionControls: View {
     var body: some View {
         HStack(spacing: 2) {
             control("sidebar.leading", model.tip("Show or hide sessions", "sidebar")) { model.toggleSidebar() }
-            control("chevron.backward", model.tip("Back to session list", "back")) { model.back() }
-                .disabled(model.open == nil)
             control(switchable?.isChat == false ? "bubble.left.and.bubble.right" : "terminal",
                     model.tip(switchable?.isChat == false ? "Switch to the chat view" : "Switch to the terminal", "view")) {
                 if let s = switchable { model.toggleView(s.id) }
@@ -362,7 +360,7 @@ struct HintBar: View {
             Divider()
             HStack(spacing: 14) {
                 if let id = model.open?.sessionID {
-                    hint("back", "session list")
+                    hint("back", "overview")
                     hint("palette", "go to…")
                     hint("new", "new")
                     if model.session(id)?.canSwitchView == true { hint("view", "chat / terminal") }
@@ -375,7 +373,7 @@ struct HintBar: View {
                         Text(model.splitCompare ? "side by side" : "one at a time")
                     }
                 } else if model.open != nil {
-                    hint("back", "session list")
+                    hint("back", "overview")
                     hint("palette", "go to…")
                 } else {
                     HStack(spacing: 4) {

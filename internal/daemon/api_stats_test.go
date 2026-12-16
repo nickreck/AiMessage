@@ -26,7 +26,7 @@ func TestSessionStatsRollsUpPRAndCost(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	var out SessionStats
+	var out SessionListStats
 	h.want(200, "GET", "/v1/sessions/stats", nil, &out)
 	st, ok := out.Sessions[row.ID]
 	if !ok {

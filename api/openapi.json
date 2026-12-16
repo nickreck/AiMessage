@@ -1955,6 +1955,51 @@
         ],
         "type": "object"
       },
+      "SessionListStat": {
+        "properties": {
+          "checks_passed": {
+            "type": "integer"
+          },
+          "checks_total": {
+            "type": "integer"
+          },
+          "ci": {
+            "type": "string"
+          },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "pr_number": {
+            "type": "integer"
+          },
+          "pr_state": {
+            "type": "string"
+          },
+          "tokens": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checks_passed",
+          "checks_total",
+          "tokens"
+        ],
+        "type": "object"
+      },
+      "SessionListStats": {
+        "properties": {
+          "sessions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SessionListStat"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "type": "object"
+      },
       "SessionPR": {
         "properties": {
           "additions": {
@@ -2051,46 +2096,49 @@
       },
       "SessionStat": {
         "properties": {
-          "checks_passed": {
+          "agent_sec": {
             "type": "integer"
           },
-          "checks_total": {
-            "type": "integer"
-          },
-          "ci": {
+          "branch": {
             "type": "string"
           },
-          "cost_micros": {
-            "type": "integer"
+          "history": {
+            "type": "boolean"
           },
           "pr_number": {
             "type": "integer"
           },
-          "pr_state": {
+          "prompts": {
+            "type": "integer"
+          },
+          "repo": {
             "type": "string"
           },
-          "tokens": {
+          "session_id": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "tool_calls": {
+            "type": "integer"
+          },
+          "typed_sec": {
+            "type": "integer"
+          },
+          "viewed_sec": {
             "type": "integer"
           }
         },
         "required": [
-          "checks_passed",
-          "checks_total",
-          "tokens"
-        ],
-        "type": "object"
-      },
-      "SessionStats": {
-        "properties": {
-          "sessions": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/SessionStat"
-            },
-            "type": "object"
-          }
-        },
-        "required": [
-          "sessions"
+          "agent_sec",
+          "prompts",
+          "repo",
+          "session_id",
+          "tool",
+          "tool_calls",
+          "typed_sec",
+          "viewed_sec"
         ],
         "type": "object"
       },
@@ -3918,7 +3966,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SessionStats"
+                  "$ref": "#/components/schemas/SessionListStats"
                 }
               }
             },

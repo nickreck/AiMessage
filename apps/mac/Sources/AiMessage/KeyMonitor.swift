@@ -24,8 +24,8 @@ final class ListKeyMonitor {
         guard let key = Self.name(event) else { return false }
         let map = model.keymap
 
-        if map["back"]?.contains(key) == true, model.open != nil {
-            model.back()
+        if map["back"]?.contains(key) == true, model.open != nil || model.selectedID != nil {
+            model.toggleOverview()
             return true
         }
         guard model.open == nil else { return false }

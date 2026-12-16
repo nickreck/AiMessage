@@ -824,9 +824,9 @@ func (s *Server) setMode(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, row)
 }
 
-// SessionStat is what the session list shows under a name: the session's
+// SessionListStat is what the session list shows under a name: the session's
 // current pull request with its CI roll-up, and what the session has cost.
-type SessionStat struct {
+type SessionListStat struct {
 	PRNumber int    `json:"pr_number,omitempty"`
 	PRState  string `json:"pr_state,omitempty"`
 	// CI is passing, failing, pending, none or empty when unknown.
@@ -838,9 +838,9 @@ type SessionStat struct {
 	Tokens     int64  `json:"tokens"`
 }
 
-// SessionStats is GET /v1/sessions/stats, keyed by session id.
-type SessionStats struct {
-	Sessions map[string]SessionStat `json:"sessions"`
+// SessionListStats is GET /v1/sessions/stats, keyed by session id.
+type SessionListStats struct {
+	Sessions map[string]SessionListStat `json:"sessions"`
 }
 
 // currentPR picks the PR a session is about: the newest open one, else the newest.
@@ -856,7 +856,7 @@ func currentPR(prs []store.SessionPR) (store.SessionPR, bool) {
 	return store.SessionPR{}, false
 }
 
-func (s *Server) sessionStats(w http.ResponseWriter, r *http.Request) {
+func (s *Server) sessionListStats(w http.ResponseWriter, r *http.Request) {
 	rows, err := s.sess.List()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -871,9 +871,9 @@ func (s *Server) sessionStats(w http.ResponseWriter, r *http.Request) {
 	for _, e := range events {
 		byID[e.SessionID] = append(byID[e.SessionID], e)
 	}
-	out := SessionStats{Sessions: map[string]SessionStat{}}
+	out := SessionListStats{Sessions: map[string]SessionListStat{}}
 	for _, row := range rows {
-		var st SessionStat
+		var st SessionListStat
 		if prs, err := s.store.ListPRs(row.ID); err == nil {
 			if pr, ok := currentPR(prs); ok {
 				st.PRNumber, st.PRState, st.CI, st.ChecksTotal = pr.Number, pr.State, pr.CI, len(pr.Checks)

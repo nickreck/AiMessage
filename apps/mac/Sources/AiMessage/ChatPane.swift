@@ -824,48 +824,65 @@ private struct ChatStatusBar: View {
     let setMode: (String) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                avatar
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.title3.weight(.semibold)).lineLimit(1)
-                    HStack(spacing: 6) {
-                        Circle().fill(tone).frame(width: 7, height: 7)
-                        Text(statusText).foregroundStyle(theme.muted)
-                        if !modelName.isEmpty {
-                            Text("·").foregroundStyle(.tertiary)
-                            Text(modelName).foregroundStyle(theme.muted).lineLimit(1)
-                        }
-                    }
-                    .font(.subheadline)
+        HStack(alignment: .top, spacing: 12) {
+            avatar
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.title3.weight(.semibold)).lineLimit(1)
+                HStack(spacing: 6) {
+                    Circle().fill(tone).frame(width: 7, height: 7)
+                    Text(statusText).foregroundStyle(theme.muted)
                 }
-                Spacer(minLength: 12)
+                .font(.subheadline)
+                HStack(spacing: 8) {
+                    stat("dollarsign.circle.fill", ChatFormat.cost(state.costUSD), help: "Cost of this conversation at list prices")
+                    if state.usage.total > 0 {
+                        stat("number.circle.fill", "\(ChatFormat.tokens(state.usage.total)) tokens", help: usageHelp)
+                    }
+                    if let f = ChatFormat.contextFraction(used: state.context, window: state.contextWindow), state.context > 0 {
+                        contextGauge(f)
+                    }
+                }
+            }
+            Spacer(minLength: 12)
+            HStack(spacing: 8) {
                 chromeChip
+                overviewButton
                 if !state.permissionMode.isEmpty { modeMenu }
             }
-            HStack(spacing: 8) {
-                stat("dollarsign.circle.fill", ChatFormat.cost(state.costUSD), help: "Cost of this conversation at list prices")
-                if state.usage.total > 0 {
-                    stat("number.circle.fill", "\(ChatFormat.tokens(state.usage.total)) tokens", help: usageHelp)
-                }
-                if let f = ChatFormat.contextFraction(used: state.context, window: state.contextWindow), state.context > 0 {
-                    contextGauge(f)
-                }
-                Spacer(minLength: 0)
-            }
-            if let s = session, hasGit(s) { gitRow(s) }
         }
         .padding(.horizontal, 16)
-        .padding(.top, 12)
-        .padding(.bottom, 12)
+        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.text.opacity(0.04))
         .animation(.easeOut(duration: 0.2), value: state.working)
     }
 
+    /// The model is what the conversation is with; the repo and branch live on the overview.
     private var title: String {
+        let name = modelName
+        if !name.isEmpty { return name }
         guard let s = session else { return "Conversation" }
-        return s.name.isEmpty ? s.repo : s.name
+        return s.tool.isEmpty ? "Conversation" : s.tool.capitalized
+    }
+
+    /// Opens the session overview: git status, pull requests, CI, worktree and this session's analytics.
+    @ViewBuilder
+    private var overviewButton: some View {
+        if session != nil {
+            Button { AppModel.shared.back() } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "rectangle.grid.1x2")
+                    Text("Overview").fontWeight(.medium)
+                }
+                .font(.callout)
+                .foregroundStyle(theme.text)
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(theme.text.opacity(0.1), in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .help(AppModel.shared.tip("Session overview: git status, pull requests, CI, worktree and analytics", "back"))
+            .accessibilityLabel("Session overview")
+        }
     }
 
     /// Claude in Chrome: lets Claude drive the browser. Only Claude has it. Switching restarts
@@ -979,27 +996,6 @@ private struct ChatStatusBar: View {
     private var usageHelp: String {
         let u = state.usage
         return "Input \(ChatFormat.tokens(u.input)) · output \(ChatFormat.tokens(u.output)) · cache read \(ChatFormat.tokens(u.cacheRead)) · cache write \(ChatFormat.tokens(u.cacheCreate))"
-    }
-
-    private func hasGit(_ s: Session) -> Bool { !s.branch.isEmpty || !s.gitSummary.isEmpty || s.prNumber > 0 }
-
-    private func gitRow(_ s: Session) -> some View {
-        HStack(spacing: 12) {
-            if !s.branch.isEmpty {
-                Label(s.branch + (s.baseBranch.isEmpty ? "" : " ← " + s.baseBranch), systemImage: "arrow.triangle.branch").lineLimit(1)
-            }
-            if !s.gitSummary.isEmpty {
-                Text(s.gitSummary).foregroundStyle(StatusStyle.tone(s.gitTone)).lineLimit(1)
-            }
-            if s.prNumber > 0, let url = URL(string: s.prURL) {
-                Link(destination: url) {
-                    Label("#\(s.prNumber)\(s.prState.isEmpty ? "" : " " + s.prState.lowercased())", systemImage: "arrow.triangle.pull")
-                }
-            }
-            Spacer(minLength: 0)
-        }
-        .font(.callout)
-        .foregroundStyle(theme.muted)
     }
 }
 

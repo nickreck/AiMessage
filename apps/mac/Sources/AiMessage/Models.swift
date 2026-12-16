@@ -80,6 +80,29 @@ struct Session: Identifiable, Hashable {
     func can(_ action: String) -> Bool { actions.isEmpty || actions.contains(action) }
 }
 
+/// What the session list shows under a name, from GET /v1/sessions/stats.
+struct SessionStat: Hashable {
+    let prNumber: Int64
+    let prState: String
+    /// passing, failing, pending, none or empty when unknown.
+    let ci: String
+    let checksPassed: Int64
+    let checksTotal: Int64
+    /// Nil when nothing was priced.
+    let costUSD: Double?
+    let tokens: Int64
+
+    init(_ row: JSON) {
+        prNumber = row.int("pr_number") ?? 0
+        prState = row.str("pr_state")
+        ci = row.str("ci")
+        checksPassed = row.int("checks_passed") ?? 0
+        checksTotal = row.int("checks_total") ?? 0
+        costUSD = row.int("cost_micros").map { Double($0) / 1_000_000 }
+        tokens = row.int("tokens") ?? 0
+    }
+}
+
 enum StatusStyle {
     static func glyph(_ status: String) -> String {
         switch status {

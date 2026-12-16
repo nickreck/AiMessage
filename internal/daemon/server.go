@@ -204,7 +204,7 @@ func (s *Server) routeTable() []route {
 		{"GET /v1/sessions", s.listSessions},
 		{"POST /v1/sessions", s.createSession},
 		{"POST /v1/sessions/preflight", s.preflight},
-		{"GET /v1/sessions/stats", s.sessionStats},
+		{"GET /v1/sessions/stats", s.sessionListStats},
 		{"GET /v1/sessions/{id}", s.getSession},
 		{"POST /v1/sessions/{id}/state", s.sessionState},
 		{"POST /v1/sessions/{id}/rename", s.rename},
