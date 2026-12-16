@@ -209,7 +209,7 @@ func TestMigrateCursorUpgradesThenFindsGrokBuild(t *testing.T) {
 	grok := filepath.Join(dir, "grok")
 	// The fake cursor-agent installs grok when asked to upgrade.
 	cursor := filepath.Join(dir, "cursor-agent")
-	script := "#!/bin/sh\n[ \"$1\" = upgrade ] || exit 1\nprintf '#!/bin/sh\\necho grok 9.9\\n' > " + grok + "\nchmod +x " + grok + "\n"
+	script := "#!/bin/sh\n[ \"$1\" = upgrade ] || exit 1\nprintf '#!/bin/sh\\necho grok 9.9\\n' > " + grok + "\n/bin/chmod +x " + grok + "\n"
 	if err := os.WriteFile(cursor, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
