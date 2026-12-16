@@ -129,6 +129,7 @@ struct ChatScreen: View {
     @State private var attachments: [DraftAttachment] = []
     @State private var dropTargeted = false
     @FocusState private var composing: Bool
+    @State private var pasteMonitor = PasteMonitor()
     @State private var position = ScrollPosition(edge: .bottom)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Off while the thread first loads, so an old conversation does not animate in all at once.
@@ -157,7 +158,8 @@ struct ChatScreen: View {
             try? await Task.sleep(for: .milliseconds(400))
             animated = true
         }
-        .onAppear { focusSoon() }
+        .onAppear { focusSoon(); pasteMonitor.start { add($0) } }
+        .onDisappear { pasteMonitor.stop() }
     }
 
     private func motion(_ a: Animation) -> Animation? { ChatMotion.play(a, reduceMotion) }
@@ -324,14 +326,6 @@ struct ChatScreen: View {
                             return .handled
                         }
                         submit()
-                        return .handled
-                    }
-                    // A paste of a picture or a file becomes an attachment; a paste of words is left alone.
-                    .onKeyPress(characters: ["v"], phases: .down) { press in
-                        guard press.modifiers == .command else { return .ignored }
-                        let pasted = DraftAttachment.fromPasteboard()
-                        guard !pasted.isEmpty else { return .ignored }
-                        add(pasted)
                         return .handled
                     }
             }
