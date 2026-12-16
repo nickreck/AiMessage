@@ -1,11 +1,11 @@
 import SwiftUI
 import AppKit
 
-/// A read-only text view where a triple-click selects the whole block (a code block, a table), so
-/// copying a block is one gesture. Double-click still picks a word and drag selects a range.
+/// A read-only text view where a double-click selects the whole block (a code block, a table), not
+/// one word, so copying a block is one gesture. Triple-click and drag keep their usual meaning.
 final class BlockTextView: NSTextView {
     override func mouseDown(with event: NSEvent) {
-        if event.clickCount == 3 {
+        if event.clickCount == 2 {
             window?.makeFirstResponder(self)
             setSelectedRange(NSRange(location: 0, length: (string as NSString).length))
             return
