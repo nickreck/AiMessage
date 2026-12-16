@@ -35,6 +35,25 @@ struct MarkdownText: View {
             .fixedSize(horizontal: false, vertical: true)
         case .rule:
             Divider()
+        case .table(let header, let rows):
+            ScrollView(.horizontal, showsIndicators: false) {
+                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 5) {
+                    GridRow {
+                        ForEach(Array(header.enumerated()), id: \.offset) { _, h in
+                            Text(inlineMarkdown(h)).bold()
+                        }
+                    }
+                    Divider().gridCellUnsizedAxes(.horizontal)
+                    ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                        GridRow {
+                            ForEach(Array(row.enumerated()), id: \.offset) { _, c in
+                                Text(inlineMarkdown(c))
+                            }
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+            }
         }
     }
 }

@@ -355,6 +355,7 @@ public enum MarkdownBlock: Equatable, Sendable {
     case item(marker: String, indent: Int, text: String)
     case quote(String)
     case rule
+    case table(header: [String], rows: [[String]])
 
     /// Reads headings, bullet and numbered lists, block quotes and rules; other lines gather into paragraphs.
     public static func parse(_ text: String) -> [MarkdownBlock] {
@@ -367,10 +368,31 @@ public enum MarkdownBlock: Equatable, Sendable {
         func flushQuote() {
             if !quote.isEmpty { out.append(.quote(quote.joined(separator: "\n"))); quote = [] }
         }
-        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = String(raw)
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var idx = 0
+        while idx < lines.count {
+            let line = lines[idx]
+            idx += 1
             let t = line.trimmingCharacters(in: .whitespaces)
             if t.isEmpty { flushPara(); flushQuote(); continue }
+            if t.contains("|"), idx < lines.count, isTableSeparator(lines[idx]) {
+                let header = cells(t)
+                if header.count >= 2 {
+                    flushPara(); flushQuote()
+                    idx += 1
+                    var rows: [[String]] = []
+                    while idx < lines.count {
+                        let r = lines[idx].trimmingCharacters(in: .whitespaces)
+                        if r.isEmpty || !r.contains("|") { break }
+                        var c = cells(r)
+                        if c.count < header.count { c += Array(repeating: "", count: header.count - c.count) }
+                        rows.append(Array(c.prefix(header.count)))
+                        idx += 1
+                    }
+                    out.append(.table(header: header, rows: rows))
+                    continue
+                }
+            }
             if t.hasPrefix(">") {
                 flushPara()
                 quote.append(String(t.dropFirst()).trimmingCharacters(in: .whitespaces))
@@ -386,6 +408,29 @@ public enum MarkdownBlock: Equatable, Sendable {
         }
         flushPara(); flushQuote()
         return out
+    }
+
+    private static func cells(_ line: String) -> [String] {
+        var t = line.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("|") { t.removeFirst() }
+        if t.hasSuffix("|") && !t.hasSuffix("\\|") { t.removeLast() }
+        var out: [String] = [], cur = ""
+        var prev: Character = " "
+        for ch in t {
+            if ch == "|" && prev != "\\" { out.append(cur.trimmingCharacters(in: .whitespaces)); cur = "" }
+            else if ch == "|" { cur.removeLast(); cur.append(ch) }
+            else { cur.append(ch) }
+            prev = ch
+        }
+        out.append(cur.trimmingCharacters(in: .whitespaces))
+        return out
+    }
+
+    private static func isTableSeparator(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard t.contains("-"), t.contains("|") else { return false }
+        let c = cells(t)
+        return c.count >= 2 && c.allSatisfy { !$0.isEmpty && $0.allSatisfy { "-: ".contains($0) } && $0.contains("-") }
     }
 
     private static func heading(_ t: String) -> MarkdownBlock? {
