@@ -13,6 +13,7 @@ import (
 
 	"github.com/nickreck/aimessage/internal/analytics"
 	"github.com/nickreck/aimessage/internal/client"
+	"github.com/nickreck/aimessage/internal/usage"
 )
 
 const exploreUsage = `explore [DATASET] --by DIM[,DIM] --measure M[,M] [--where DIM=A,B | --where DIM!=A] [--sort [-]KEY] [--limit N]
@@ -106,7 +107,7 @@ func formatMeasure(unit string, v float64) string {
 		if v != 0 && v < 0.01 {
 			return fmt.Sprintf("$%.4f", v)
 		}
-		return fmt.Sprintf("$%.2f", v)
+		return usage.USD(v, 2)
 	case "pct":
 		return fmt.Sprintf("%.1f%%", v)
 	case "tokens", "count", "chars", "lines":

@@ -199,7 +199,7 @@ enum Fmt {
         return h > 0 ? "\(h)h \(m)m" : "\(m)m"
     }
 
-    static func dollars(_ value: Double) -> String { String(format: "$%.2f", value) }
+    static func dollars(_ value: Double) -> String { Money.usd(value) }
 }
 
 extension NSColor {

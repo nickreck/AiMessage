@@ -459,13 +459,29 @@ public enum MarkdownBlock: Equatable, Sendable {
     }
 }
 
+/// Dollar text with thousands commas, e.g. "$1,234.50".
+public enum Money {
+    public static func usd(_ value: Double, digits: Int = 2) -> String {
+        let fixed = String(format: "%.\(digits)f", abs(value))
+        let parts = fixed.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+        var whole = ""
+        for (i, c) in String(parts[0]).enumerated() {
+            if i > 0, (parts[0].count - i) % 3 == 0 { whole.append(",") }
+            whole.append(c)
+        }
+        var out = (value < 0 ? "-$" : "$") + whole
+        if parts.count > 1 { out += "." + parts[1] }
+        return out
+    }
+}
+
 /// How the status strip words things, kept apart from the view so it can be tested.
 public enum ChatFormat {
     /// A real small cost never shows as $0.00.
     public static func cost(_ usd: Double) -> String {
         if usd <= 0 { return "$0.00" }
         if usd < 0.005 { return "<$0.01" }
-        return String(format: "$%.2f", usd)
+        return Money.usd(usd)
     }
 
     /// 950 -> "950", 12_400 -> "12.4k", 1_250_000 -> "1.3M".
