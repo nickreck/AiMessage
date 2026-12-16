@@ -271,3 +271,81 @@ private struct PRRow: View {
         }
     }
 }
+
+/// What this one session has used and cost, from GET /v1/cost.
+struct SessionAnalyticsSection: View {
+    @EnvironmentObject var model: AppModel
+    let session: Session
+    @State private var cost: JSON = [:]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Analytics").font(.headline)
+            if cost.int("events") ?? 0 == 0 {
+                Text("No usage recorded yet.").font(.callout).foregroundStyle(.secondary)
+            } else {
+                let tokens = cost.obj("tokens")
+                HStack(spacing: 10) {
+                    tile("Cost", cost.str("cost"), "dollarsign.circle.fill")
+                    tile("Tokens", Fmt.tokens(tokens.int("total") ?? 0), "number.circle.fill")
+                    tile("Requests", "\(cost.int("events") ?? 0)", "arrow.up.arrow.down.circle.fill")
+                    if let span = span { tile("Active", span, "clock.fill") }
+                }
+                kinds(tokens)
+                if !cost.strings("models").isEmpty {
+                    Text("Models: " + cost.strings("models").joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                }
+                if !cost.strings("unpriced_models").isEmpty {
+                    Text("No price for \(cost.strings("unpriced_models").joined(separator: ", ")); the cost leaves it out.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: session.id) {
+            while !Task.isCancelled {
+                if let obj = try? await model.getJSON("/v1/cost?session=\(session.id)") { cost = obj }
+                try? await Task.sleep(for: .seconds(15))
+            }
+        }
+    }
+
+    private var span: String? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let g = ISO8601DateFormatter()
+        func date(_ s: String) -> Date? { f.date(from: s) ?? g.date(from: s) }
+        guard let a = date(cost.str("first_at")), let b = date(cost.str("last_at")), b > a else { return nil }
+        return Fmt.duration(Int64(b.timeIntervalSince(a)))
+    }
+
+    private func kinds(_ t: JSON) -> some View {
+        let rows: [(String, Int64)] = [("Input", t.int("input") ?? 0), ("Output", t.int("output") ?? 0),
+                                       ("Cache read", t.int("cache_read") ?? 0),
+                                       ("Cache write", (t.int("cache_write_5m") ?? 0) + (t.int("cache_write_1h") ?? 0))]
+        let top = Double(max(rows.map(\.1).max() ?? 1, 1))
+        return VStack(alignment: .leading, spacing: 4) {
+            ForEach(rows, id: \.0) { row in
+                HStack(spacing: 8) {
+                    Text(row.0).font(.caption).foregroundStyle(.secondary).frame(width: 80, alignment: .leading)
+                    GeometryReader { g in
+                        Capsule().fill(model.theme.accent.opacity(0.7))
+                            .frame(width: max(row.1 > 0 ? 3 : 0, g.size.width * Double(row.1) / top))
+                    }
+                    .frame(height: 6)
+                    Text(Fmt.tokens(row.1)).font(.caption.monospacedDigit()).frame(width: 56, alignment: .trailing)
+                }
+            }
+        }
+    }
+
+    private func tile(_ title: String, _ value: String, _ symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Label(title, systemImage: symbol).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.title3.weight(.semibold).monospacedDigit())
+        }
+        .padding(10)
+        .frame(minWidth: 90, alignment: .leading)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+    }
+}

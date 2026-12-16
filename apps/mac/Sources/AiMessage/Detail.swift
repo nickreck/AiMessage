@@ -13,6 +13,7 @@ struct DetailView: View {
                 actions
                 gitSection
                 ActivitySection(session: session)
+                SessionAnalyticsSection(session: session)
                 if model.isCompare(session.id), let other = model.comparePartner(of: session.id) {
                     compareSection(other)
                 }
@@ -42,9 +43,6 @@ struct DetailView: View {
             .foregroundStyle(model.theme.tone(StatusGlyph.tone(session.status)))
             Text("\(session.tool.isEmpty ? "unknown agent" : session.tool.capitalized) · \(session.model.isEmpty ? "default model" : session.model)")
                 .foregroundStyle(.secondary)
-            if !session.workdir.isEmpty {
-                Text(session.workdir).font(.caption.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
-            }
         }
     }
 
@@ -55,16 +53,24 @@ struct DetailView: View {
         return text
     }
 
-    @ViewBuilder
     private var gitSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if !session.branch.isEmpty || !session.gitSummary.isEmpty {
-                let branch = session.branch + (session.baseBranch.isEmpty ? "" : " (from \(session.baseBranch))")
-                let text = [branch, session.gitSummary].filter { !$0.isEmpty }.joined(separator: " · ")
-                Label(text, systemImage: "arrow.triangle.branch")
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Git").font(.headline)
+            if !session.gitSummary.isEmpty {
+                Label(session.gitSummary, systemImage: "checkmark.seal")
                     .foregroundStyle(StatusStyle.tone(session.gitTone))
-                    .textSelection(.enabled)
             }
+            if !session.branch.isEmpty {
+                fact("Branch", session.branch + (session.baseBranch.isEmpty ? "" : "  ←  " + session.baseBranch), "arrow.triangle.branch")
+            }
+            if !session.repo.isEmpty { fact("Repo", session.repo, "shippingbox") }
+            if !session.worktree.isEmpty {
+                HStack(spacing: 8) {
+                    fact("Worktree", session.worktree, "folder", mono: true)
+                    Button("Show in Finder") { model.revealInFinder(session) }.buttonStyle(.link).font(.caption)
+                }
+            }
+            if !session.startedAt.isEmpty { fact("Started", session.startedAt, "clock") }
             if let url = URL(string: session.prURL), !session.prURL.isEmpty {
                 Label {
                     Link("#\(session.prNumber)\(session.prState.isEmpty ? "" : " · " + session.prState.lowercased())", destination: url)
@@ -72,9 +78,16 @@ struct DetailView: View {
                     Image(systemName: "arrow.triangle.pull")
                 }
             }
-            if !session.repo.isEmpty {
-                Label(session.repo, systemImage: "shippingbox").foregroundStyle(.secondary)
-            }
+        }
+        .font(.callout)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func fact(_ title: String, _ value: String, _ symbol: String, mono: Bool = false) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 16)
+            Text(title).foregroundStyle(.secondary).frame(width: 70, alignment: .leading)
+            Text(value).font(mono ? .callout.monospaced() : .callout).textSelection(.enabled).lineLimit(2)
         }
     }
 

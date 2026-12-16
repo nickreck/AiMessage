@@ -69,6 +69,45 @@ struct SessionRow: View {
     @State private var hover = false
 
     private var secondary: Color { selected ? theme.onAccent.opacity(0.8) : .secondary }
+    private var stat: SessionStat? { model.stats[session.id] }
+
+    /// Repo and model: what the session is, without the branch and git noise.
+    private var detail: String { [session.repo, session.model].filter { !$0.isEmpty }.joined(separator: " · ") }
+
+    /// CI icon, checks passed of total, and the PR number.
+    private func prLine(_ s: SessionStat) -> some View {
+        let (symbol, tone) = ciLook(s)
+        let color: Color = selected ? theme.onAccent : theme.tone(tone)
+        return HStack(spacing: 4) {
+            Image(systemName: symbol).foregroundStyle(color)
+            if s.checksTotal > 0 { Text("\(s.checksPassed)/\(s.checksTotal) checks") }
+            Text("#\(s.prNumber)")
+            if s.prState.uppercased() == "MERGED" { Text("merged") }
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(secondary)
+        .lineLimit(1)
+        .help("Pull request #\(s.prNumber): \(s.checksPassed) of \(s.checksTotal) checks passing")
+    }
+
+    private func ciLook(_ s: SessionStat) -> (String, Tone) {
+        switch s.ci {
+        case "passing": return ("checkmark.circle.fill", .good)
+        case "failing": return ("xmark.circle.fill", .bad)
+        case "pending": return ("clock.fill", .wait)
+        default: return ("arrow.triangle.pull", .quiet)
+        }
+    }
+
+    private func spendLine(_ s: SessionStat) -> some View {
+        HStack(spacing: 6) {
+            if let cost = s.costUSD { Text(Fmt.dollars(cost)) }
+            if s.tokens > 0 { Text("\(Fmt.tokens(s.tokens)) tokens") }
+        }
+        .font(.caption.monospacedDigit())
+        .foregroundStyle(secondary)
+        .lineLimit(1)
+    }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -93,14 +132,11 @@ struct SessionRow: View {
                         .help("Part of a compare pair")
                     }
                 }
-                if !session.subtitle.isEmpty {
-                    Text(session.subtitle).font(.caption).foregroundStyle(secondary).lineLimit(1)
+                if !detail.isEmpty {
+                    Text(detail).font(.caption).foregroundStyle(secondary).lineLimit(1)
                 }
-                if !session.gitSummary.isEmpty {
-                    Text(session.gitSummary).font(.caption)
-                        .foregroundStyle(selected ? theme.onAccent.opacity(0.8) : StatusStyle.tone(session.gitTone))
-                        .lineLimit(1)
-                }
+                if let stat, stat.prNumber > 0 { prLine(stat) }
+                if let stat, stat.costUSD != nil || stat.tokens > 0 { spendLine(stat) }
             }
             Spacer(minLength: 0)
             if hover {

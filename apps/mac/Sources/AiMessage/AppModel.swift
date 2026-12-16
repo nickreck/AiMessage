@@ -12,6 +12,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var settings: JSON = [:] {
         didSet { syncAppAppearance() }
     }
+    /// Per-session PR/CI and cost figures for the session list.
+    @Published private(set) var stats: [String: SessionStat] = [:]
     @Published var selectedID: String?
     @Published var open: OpenTarget? {
         didSet { if open != oldValue { Task { await reportViewing() } } }
@@ -169,6 +171,7 @@ final class AppModel: ObservableObject {
 
     func reload() async {
         await reloadSessions()
+        await reloadStats()
         await reloadBudget()
         await reloadSettings()
     }
@@ -197,6 +200,13 @@ final class AppModel: ObservableObject {
         if let obj = try? await client.json("GET", "/v1/budget") as? JSON { budget = obj }
     }
 
+    func reloadStats() async {
+        guard let obj = try? await client.json("GET", "/v1/sessions/stats") as? JSON else { return }
+        var next: [String: SessionStat] = [:]
+        for (id, value) in obj.obj("sessions") { if let row = value as? JSON { next[id] = SessionStat(row) } }
+        if next != stats { stats = next }
+    }
+
     func reloadSettings() async {
         if let obj = try? await client.json("GET", "/v1/settings") as? JSON { settings = obj }
     }
@@ -209,6 +219,7 @@ final class AppModel: ObservableObject {
                 try? await Task.sleep(for: .seconds(15))
                 guard let self else { return }
                 await self.reloadBudget()
+                await self.reloadStats()
             }
         }
     }
@@ -415,6 +426,11 @@ final class AppModel: ObservableObject {
 
     func back() {
         open = nil
+    }
+
+    /// Flips between the open session and its overview page.
+    func toggleOverview() {
+        if open != nil { open = nil } else if let id = selectedID { openSession(id) }
     }
 
     func move(_ delta: Int) {

@@ -1951,6 +1951,51 @@
         ],
         "type": "object"
       },
+      "SessionListStat": {
+        "properties": {
+          "checks_passed": {
+            "type": "integer"
+          },
+          "checks_total": {
+            "type": "integer"
+          },
+          "ci": {
+            "type": "string"
+          },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "pr_number": {
+            "type": "integer"
+          },
+          "pr_state": {
+            "type": "string"
+          },
+          "tokens": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "checks_passed",
+          "checks_total",
+          "tokens"
+        ],
+        "type": "object"
+      },
+      "SessionListStats": {
+        "properties": {
+          "sessions": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/SessionListStat"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "sessions"
+        ],
+        "type": "object"
+      },
       "SessionPR": {
         "properties": {
           "additions": {
@@ -3908,6 +3953,33 @@
           }
         },
         "summary": "Check a create request: branch and worktree conflicts, alternatives, budget warning."
+      }
+    },
+    "/v1/sessions/stats": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionListStats"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Per session, keyed by id: the current pull request (open, else newest) with its CI state and checks passed of total, and the session cost at list price and total tokens. For the session list."
       }
     },
     "/v1/sessions/{id}": {

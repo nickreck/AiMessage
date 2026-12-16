@@ -47,6 +47,7 @@ func shapes() map[string]shape {
 		"POST /v1/quit":                               {summary: "Stop the daemon. when is now (default), idle (wait until no session is working or waiting for approval; pending is true while waiting) or cancel (drop a scheduled idle quit).", req: QuitRequest{}, res: QuitReply{}},
 		"GET /v1/health":                              {summary: "Liveness, version, API version, and whether an idle quit is scheduled.", res: HealthReply{}},
 		"GET /v1/sessions":                            {summary: "List open sessions.", res: SessionList{}},
+		"GET /v1/sessions/stats":                      {summary: "Per session, keyed by id: the current pull request (open, else newest) with its CI state and checks passed of total, and the session cost at list price and total tokens. For the session list.", res: SessionListStats{}},
 		"GET /v1/sessions/{id}":                       {summary: "One session.", res: sessions.Row{}},
 		"GET /v1/cost":                                {summary: "One session's tokens by kind and list-price cost; query session picks it, default is the session that last had usage. Cost is unavailable, never $0.00, when nothing is priced; unpriced_models lists what was left out.", res: usage.SessionCost{}},
 		"POST /v1/usage/ingest":                       {summary: "The tokens hook reports a finished turn: a Cursor turn is stored as one row per generation id; a Claude session total only refreshes the transcript read.", req: UsageIngestRequest{}, res: UsageIngestReply{}},

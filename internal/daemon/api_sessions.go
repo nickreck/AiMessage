@@ -823,3 +823,72 @@ func (s *Server) setMode(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, row)
 }
+
+// SessionListStat is what the session list shows under a name: the session's
+// current pull request with its CI roll-up, and what the session has cost.
+type SessionListStat struct {
+	PRNumber int    `json:"pr_number,omitempty"`
+	PRState  string `json:"pr_state,omitempty"`
+	// CI is passing, failing, pending, none or empty when unknown.
+	CI           string `json:"ci,omitempty"`
+	ChecksPassed int    `json:"checks_passed"`
+	ChecksTotal  int    `json:"checks_total"`
+	// CostMicros is nil when nothing was priced.
+	CostMicros *int64 `json:"cost_micros,omitempty"`
+	Tokens     int64  `json:"tokens"`
+}
+
+// SessionListStats is GET /v1/sessions/stats, keyed by session id.
+type SessionListStats struct {
+	Sessions map[string]SessionListStat `json:"sessions"`
+}
+
+// currentPR picks the PR a session is about: the newest open one, else the newest.
+func currentPR(prs []store.SessionPR) (store.SessionPR, bool) {
+	for _, p := range prs {
+		if strings.EqualFold(p.State, "OPEN") {
+			return p, true
+		}
+	}
+	if len(prs) > 0 {
+		return prs[0], true
+	}
+	return store.SessionPR{}, false
+}
+
+func (s *Server) sessionListStats(w http.ResponseWriter, r *http.Request) {
+	rows, err := s.sess.List()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	events, err := s.store.ListUsage("", time.Time{})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	byID := map[string][]store.Usage{}
+	for _, e := range events {
+		byID[e.SessionID] = append(byID[e.SessionID], e)
+	}
+	out := SessionListStats{Sessions: map[string]SessionListStat{}}
+	for _, row := range rows {
+		var st SessionListStat
+		if prs, err := s.store.ListPRs(row.ID); err == nil {
+			if pr, ok := currentPR(prs); ok {
+				st.PRNumber, st.PRState, st.CI, st.ChecksTotal = pr.Number, pr.State, pr.CI, len(pr.Checks)
+				for _, c := range pr.Checks {
+					if c.State == "passing" {
+						st.ChecksPassed++
+					}
+				}
+			}
+		}
+		if ev := byID[row.ID]; len(ev) > 0 {
+			c := usage.Session(row.ID, ev)
+			st.CostMicros, st.Tokens = c.CostMicros, c.Tokens.Total
+		}
+		out.Sessions[row.ID] = st
+	}
+	writeJSON(w, http.StatusOK, out)
+}

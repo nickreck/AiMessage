@@ -4,7 +4,7 @@ import SwiftUI
 
 // MARK: Title budget bar
 
-/// The centre of the toolbar: app name, version, and one line per tool's monthly budget.
+/// The centre of the toolbar: spend capsule (or the app name when there is none), with one line per tool's monthly budget.
 struct TitleBudgetBar: View {
     @EnvironmentObject var model: AppModel
 
@@ -26,9 +26,9 @@ struct TitleBudgetBar: View {
             + (model.version.isEmpty ? "" : " · AiMessage \(model.version)"), "analytics"))
     }
 
+    /// Shown only when there is no spend to show; the open session's name lives in the sidebar.
     private var title: some View {
-        let name = model.open?.sessionID.flatMap { model.session($0)?.name } ?? ""
-        return Text(name.isEmpty ? "AiMessage" : name)
+        Text("AiMessage")
             .font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.tail)
             .frame(maxWidth: 220)
     }
@@ -39,7 +39,6 @@ struct TitleBudgetBar: View {
             title
         } else {
             HStack(spacing: 12) {
-                if model.open?.sessionID != nil { title }
                 HStack(spacing: 16) {
                     ForEach(lines.indices, id: \.self) { i in line(lines[i], resets: resets, showResets: showResets) }
                 }
@@ -240,7 +239,7 @@ enum PinnedTitleBar {
 
 // MARK: Pinned session controls
 
-/// Sidebar toggle, back and side-by-side. Hosted as a titlebar accessory next to the
+/// Sidebar toggle, view switch and side-by-side. Hosted as a titlebar accessory next to the
 /// traffic lights, because toolbar items in a split view slide with the sidebar divider.
 struct SessionControls: View {
     @EnvironmentObject var model: AppModel
@@ -259,8 +258,6 @@ struct SessionControls: View {
     var body: some View {
         HStack(spacing: 2) {
             control("sidebar.leading", model.tip("Show or hide sessions", "sidebar")) { model.toggleSidebar() }
-            control("chevron.backward", model.tip("Back to session list", "back")) { model.back() }
-                .disabled(model.open == nil)
             control(switchable?.isChat == false ? "bubble.left.and.bubble.right" : "terminal",
                     model.tip(switchable?.isChat == false ? "Switch to the chat view" : "Switch to the terminal", "view")) {
                 if let s = switchable { model.toggleView(s.id) }
@@ -362,7 +359,7 @@ struct HintBar: View {
             Divider()
             HStack(spacing: 14) {
                 if let id = model.open?.sessionID {
-                    hint("back", "session list")
+                    hint("back", "overview")
                     hint("palette", "go to…")
                     hint("new", "new")
                     if model.session(id)?.canSwitchView == true { hint("view", "chat / terminal") }
@@ -375,7 +372,7 @@ struct HintBar: View {
                         Text(model.splitCompare ? "side by side" : "one at a time")
                     }
                 } else if model.open != nil {
-                    hint("back", "session list")
+                    hint("back", "overview")
                     hint("palette", "go to…")
                 } else {
                     HStack(spacing: 4) {
