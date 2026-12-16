@@ -65,9 +65,11 @@ type Config struct {
 	TimesheetCategories map[string]string `json:"timesheet_categories"`
 	IssueRepo           string            `json:"issue_repo"`
 	MemoryEnabled       bool              `json:"memory_enabled"`
-	GrokNoBuiltinMemory bool              `json:"grok_no_builtin_memory"`
-	Embedder            string            `json:"embedder"`
-	ActiveRepo          string            `json:"active_repo"`
+	// ChromeDefault starts new Claude sessions with Claude in Chrome on.
+	ChromeDefault       bool   `json:"chrome_default"`
+	GrokNoBuiltinMemory bool   `json:"grok_no_builtin_memory"`
+	Embedder            string `json:"embedder"`
+	ActiveRepo          string `json:"active_repo"`
 	// SessionView is how a new session opens: "chat" (the default when empty) or "terminal".
 	// An agent without a chat view always opens in its terminal.
 	SessionView string `json:"session_view"`

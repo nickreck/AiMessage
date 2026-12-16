@@ -789,6 +789,7 @@ struct PaletteSheet: View {
             Item(id: "analytics", group: "Reports", icon: "chart.xyaxis.line", title: "Analytics", hint: m.keys("analytics")) { m.present(.analytics) },
             Item(id: "memory", group: "Reports", icon: "brain", title: "Memory", hint: m.keys("memory")) { m.present(.memory) },
             Item(id: "doctor", group: "Reports", icon: "stethoscope", title: "Doctor", hint: m.keys("doctor")) { m.present(.doctor) },
+            Item(id: "setup", group: "Reports", icon: "checklist", title: "Set up again…", hint: "") { m.present(.setup) },
             Item(id: "issue", group: "Reports", icon: "ladybug", title: "Report an issue", hint: m.keys("feedback")) { m.present(.issue) },
             Item(id: "refresh", group: "Reports", icon: "arrow.clockwise", title: "Refresh", hint: m.keys("refresh")) { m.sheet = nil; Task { await m.reload() } },
             Item(id: "help", group: "Help", icon: "questionmark.circle", title: "Keyboard help", hint: m.keys("help")) { m.present(.help) },

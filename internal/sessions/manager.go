@@ -279,7 +279,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		return Row{}, err
 	}
 	now := time.Now()
-	sess := store.Session{Mode: mode,
+	sess := store.Session{Mode: mode, Chrome: cfg.ChromeDefault && pre.Tool == agents.Claude,
 		ID: id.New(), Name: req.Name, Tool: pre.Tool, Model: pre.Model, Effort: req.Effort, Prompt: req.Prompt,
 		Status: StatusWorking, StartedAt: now, StateAt: now, StatusSource: "launch",
 		Branch: pre.Branch, BaseBranch: req.Base, ProviderSession: req.ProviderSession,

@@ -124,6 +124,7 @@ struct RootView: View {
         case .issue: IssueSheet()
         case .update: UpdateSheet()
         case .onboarding: OnboardingSheet()
+        case .setup: OnboardingSheet(rerun: true)
         }
     }
 }

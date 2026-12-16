@@ -16,12 +16,13 @@ import (
 
 // SetupStatus is GET /v1/setup: everything the Mac app's welcome wizard shows.
 type SetupStatus struct {
-	Complete      bool       `json:"complete"`
-	ReposDir      string     `json:"repos_dir"`
-	MemoryEnabled bool       `json:"memory_enabled"`
-	MemoryWired   bool       `json:"memory_wired"`
-	Brew          bool       `json:"brew"`
-	Tools         []ToolInfo `json:"tools"`
+	Complete      bool         `json:"complete"`
+	ReposDir      string       `json:"repos_dir"`
+	MemoryEnabled bool         `json:"memory_enabled"`
+	MemoryWired   bool         `json:"memory_wired"`
+	Brew          bool         `json:"brew"`
+	Chrome        ChromeStatus `json:"chrome"`
+	Tools         []ToolInfo   `json:"tools"`
 }
 
 // SetupJobRequest is POST /v1/setup/jobs. Kind is install or login.
@@ -52,6 +53,10 @@ type SetupFinish struct {
 	Model string `json:"model,omitempty"`
 	// UsageMode is how spend is tracked, "cost" (dollars) or "tokens"; empty leaves it alone.
 	UsageMode string `json:"usage_mode,omitempty"`
+	// Chrome turns Claude in Chrome on or off for new Claude sessions; nil leaves it alone.
+	Chrome *bool `json:"chrome,omitempty"`
+	// ClearReposDir forgets the repositories folder (a blank repos_dir leaves it alone).
+	ClearReposDir bool `json:"clear_repos_dir,omitempty"`
 }
 
 // installCommand is a variable so tests never run a real installer.
@@ -117,6 +122,7 @@ func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request) {
 		MemoryEnabled: cfg.MemoryEnabled,
 		MemoryWired:   memory.Wired(exe),
 		Brew:          brewErr == nil,
+		Chrome:        chromeStatus(cfg.ChromeDefault),
 		Tools:         toolList(cfg).Tools,
 	})
 }
@@ -227,8 +233,13 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 	if cfg.Tools == nil {
 		cfg.Tools = []string{}
 	}
-	if dir := strings.TrimSpace(req.ReposDir); dir != "" {
+	if req.ClearReposDir {
+		cfg.ReposDir = ""
+	} else if dir := strings.TrimSpace(req.ReposDir); dir != "" {
 		cfg.ReposDir = dir
+	}
+	if req.Chrome != nil {
+		cfg.ChromeDefault = *req.Chrome
 	}
 	if model := strings.TrimSpace(req.Model); model != "" {
 		cfg.Model = model
@@ -238,10 +249,19 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 	}
 	cfg.MemoryEnabled = req.Memory
 	cfg.SetupComplete = true
+	exe, _ := wireExe()
 	if req.Memory {
-		exe, _ := wireExe()
-		if err := memory.Wire(exe); err != nil {
-			writeErr(w, http.StatusInternalServerError, "memory wiring: "+err.Error())
+		// Leave an existing, working wiring alone when the wizard is run again.
+		if !memory.Wired(exe) {
+			if err := memory.Wire(exe); err != nil {
+				writeErr(w, http.StatusInternalServerError, "memory wiring: "+err.Error())
+				return
+			}
+		}
+	} else if memory.Wired(exe) {
+		// Turning memory off in a repeat run removes the hooks and MCP entries.
+		if err := memory.Unwire(); err != nil {
+			writeErr(w, http.StatusInternalServerError, "memory unwiring: "+err.Error())
 			return
 		}
 	}

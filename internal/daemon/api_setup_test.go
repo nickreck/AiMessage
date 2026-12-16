@@ -1,12 +1,14 @@
 package daemon
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/memory"
+	"github.com/nickreck/aimessage/internal/sessions"
 )
 
 func waitJob(t *testing.T, h *harness, id string) SetupJob {
@@ -59,6 +61,10 @@ func TestSetupWizardAPI(t *testing.T) {
 	if !cfg.SetupComplete || cfg.ReposDir != "/tmp/repos" || len(cfg.Tools) != 1 || !cfg.MemoryEnabled {
 		t.Fatalf("finish saved %+v", cfg)
 	}
+	h.want(200, "GET", "/v1/setup", nil, &st)
+	if !st.Complete || !st.MemoryWired {
+		t.Fatalf("status after finish: %+v", st)
+	}
 	h.want(200, "POST", "/v1/setup/finish", SetupFinish{Tools: []string{"claude"}, Model: "sonnet"}, &cfg)
 	if cfg.Model != "sonnet" {
 		t.Fatalf("finish model: %q", cfg.Model)
@@ -72,10 +78,70 @@ func TestSetupWizardAPI(t *testing.T) {
 		t.Fatalf("empty usage mode should leave it alone: %q", cfg.UsageMode)
 	}
 	h.want(400, "POST", "/v1/setup/finish", SetupFinish{Tools: []string{"claude"}, UsageMode: "bogus"}, nil)
-	h.want(200, "GET", "/v1/setup", nil, &st)
-	if !st.Complete || !st.MemoryWired {
-		t.Fatalf("status after finish: %+v", st)
-	}
-	_ = memory.Unwire()
 	h.want(400, "POST", "/v1/setup/finish", SetupFinish{Tools: []string{"emacs"}}, nil)
+
+	// Running the wizard again: Chrome and the folder can be set and cleared, and turning
+	// memory off removes its wiring.
+	on := true
+	h.want(200, "POST", "/v1/setup/finish", SetupFinish{Tools: []string{"claude"}, ReposDir: "/tmp/repos", Memory: true, Chrome: &on}, &cfg)
+	if !cfg.ChromeDefault || cfg.ReposDir != "/tmp/repos" {
+		t.Fatalf("chrome on: %+v", cfg)
+	}
+	h.want(200, "POST", "/v1/setup/finish", SetupFinish{Tools: []string{"claude"}, Memory: true}, &cfg)
+	if !cfg.ChromeDefault {
+		t.Fatal("a nil chrome should leave the setting alone")
+	}
+	off := false
+	h.want(200, "POST", "/v1/setup/finish", SetupFinish{Tools: []string{"claude"}, Chrome: &off, ClearReposDir: true}, &cfg)
+	if cfg.ChromeDefault || cfg.ReposDir != "" || cfg.MemoryEnabled {
+		t.Fatalf("removal: %+v", cfg)
+	}
+	h.want(200, "GET", "/v1/setup", nil, &st)
+	if st.MemoryWired || st.Chrome.Enabled {
+		t.Fatalf("status after removal: %+v", st)
+	}
+}
+
+func TestChromeStatusFindsBrowserAndHost(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	orig := systemApps
+	systemApps = filepath.Join(home, "System")
+	defer func() { systemApps = orig }()
+
+	if st := chromeStatus(false); st.Browser != "" || st.HostReady || st.StoreURL == "" {
+		t.Fatalf("empty machine: %+v", st)
+	}
+	if err := os.MkdirAll(filepath.Join(systemApps, "Google Chrome.app"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if st := chromeStatus(true); st.Browser != "Google Chrome" || st.HostReady || !st.Enabled {
+		t.Fatalf("chrome installed: %+v", st)
+	}
+	host := filepath.Join(home, "Library", "Application Support", "Google", "Chrome", "NativeMessagingHosts")
+	if err := os.MkdirAll(host, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(host, "com.anthropic.claude_code_browser_extension.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if st := chromeStatus(false); !st.HostReady {
+		t.Fatalf("host file missed: %+v", st)
+	}
+}
+
+func TestChromeDefaultStartsNewClaudeSessionsWithChrome(t *testing.T) {
+	h := newHarness(t)
+	on := true
+	h.want(200, "POST", "/v1/setup/finish", SetupFinish{Tools: []string{"claude"}, Chrome: &on}, nil)
+	row := h.create(sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Prompt: "hi", Name: "c", Mode: "chat"})
+	if !row.Chrome {
+		t.Fatalf("a new Claude session should start with Chrome on: %+v", row.Session)
+	}
+	off := false
+	h.want(200, "POST", "/v1/setup/finish", SetupFinish{Tools: []string{"claude"}, Chrome: &off}, nil)
+	row = h.create(sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Prompt: "hi", Name: "d", Mode: "chat"})
+	if row.Chrome {
+		t.Fatalf("Chrome should be off again: %+v", row.Session)
+	}
 }

@@ -354,6 +354,14 @@ private struct ToolsPane: View {
                 Section {
                     TextField("Files copied into new worktrees (comma separated)", text: $copyGlobs)
                 } header: { Text("Worktrees") } footer: { Text("Glob patterns such as .env, .env.*") }
+                Section {
+                    Button("Set up again…") {
+                        NSApp.windows.first(where: { $0.canBecomeMain })?.makeKeyAndOrderFront(nil)
+                        model.present(.setup)
+                    }
+                } header: { Text("Setup") } footer: {
+                    Text("Reopens the welcome wizard. What is already installed is left as it is; you can set up what was skipped, or turn pieces off to remove them.")
+                }
             }
             .formStyle(.grouped)
             StatusRow(error: error, saved: $saved) { Task { await save() } }

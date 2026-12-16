@@ -170,6 +170,8 @@ enum SheetKind: Identifiable, Hashable {
     case issue
     case update
     case onboarding
+    /// The setup wizard again, from a running app: it shows what is already set up and lets you add or remove pieces.
+    case setup
 
     var id: String {
         switch self {
