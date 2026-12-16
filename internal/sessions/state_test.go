@@ -46,3 +46,20 @@ func TestSetStateTransitions(t *testing.T) {
 		t.Fatal("expected error for unknown state")
 	}
 }
+
+func TestWorkingHoldsBackWaitingUntilSettled(t *testing.T) {
+	lv := &live{rec: store.Session{Status: StatusWorking, HookState: StatusWaiting}}
+	m := &Manager{live: map[string]*live{"s": lv}}
+	st, err := store.Open(t.TempDir() + "/a.db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	m.store = st
+	if err := m.SetState("s", StatusWaiting); err != nil {
+		t.Fatal(err)
+	}
+	if lv.rec.Status != StatusWorking {
+		t.Fatalf("hook must not flip working to waiting at once, got %s", lv.rec.Status)
+	}
+}
