@@ -1,8 +1,9 @@
 package usage
 
 import (
-	"fmt"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/nickreck/aimessage/internal/store"
@@ -87,7 +88,30 @@ func Dollars(micros int64) string {
 	if micros > 0 && micros < 5_000 {
 		return "<$0.01"
 	}
-	return fmt.Sprintf("$%.2f", float64(micros)/1_000_000)
+	return USD(float64(micros)/1_000_000, 2)
+}
+
+// USD formats a dollar amount with the given decimals and thousands commas,
+// e.g. USD(1234.5, 2) is "$1,234.50".
+func USD(v float64, decimals int) string {
+	s := strconv.FormatFloat(v, 'f', decimals, 64)
+	sign := ""
+	if strings.HasPrefix(s, "-") {
+		sign, s = "-", s[1:]
+	}
+	whole, frac, hasFrac := strings.Cut(s, ".")
+	var b strings.Builder
+	for i, c := range whole {
+		if i > 0 && (len(whole)-i)%3 == 0 {
+			b.WriteByte(',')
+		}
+		b.WriteRune(c)
+	}
+	out := sign + "$" + b.String()
+	if hasFrac {
+		out += "." + frac
+	}
+	return out
 }
 
 // LastSession is the session that most recently had usage, or "".

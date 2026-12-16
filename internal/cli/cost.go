@@ -195,7 +195,7 @@ func renderUsage(w io.Writer, rep usage.MonthReport, asJSON bool) error {
 	for _, tm := range append(append([]usage.ToolMonth{}, rep.Tools...), rep.Total) {
 		budget, tokBudget := "-", "-"
 		if tm.SpendBudget != nil {
-			budget = fmt.Sprintf("$%.0f", *tm.SpendBudget)
+			budget = usage.USD(*tm.SpendBudget, 0)
 		}
 		if tm.TokenBudget != nil {
 			tokBudget = humanTokens(*tm.TokenBudget)
