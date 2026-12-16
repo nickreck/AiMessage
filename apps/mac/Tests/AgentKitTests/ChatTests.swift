@@ -247,6 +247,16 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(ChatText.segments("```\n```"), [.init(code: true, text: "", language: "")])
     }
 
+    func testMarkdownTable() {
+        let text = "Intro\n| Name | Qty |\n|---|:-:|\n| a | 1 |\n| b |\n\nafter"
+        XCTAssertEqual(MarkdownBlock.parse(text), [
+            .paragraph("Intro"),
+            .table(header: ["Name", "Qty"], rows: [["a", "1"], ["b", ""]]),
+            .paragraph("after"),
+        ])
+        XCTAssertEqual(MarkdownBlock.parse("a | b"), [.paragraph("a | b")])
+    }
+
     func testMarkdownBlocks() {
         let text = "# Title\nsome *text*\nmore\n\n- one\n  - nested\n2. two\n> quoted\n> again\n---\n#nothash"
         XCTAssertEqual(MarkdownBlock.parse(text), [
