@@ -406,3 +406,28 @@ func Issues(dir string) ([]Issue, error) {
 	}
 	return list, nil
 }
+
+// ListOpen returns the repository's open pull requests, newest first.
+func ListOpen(dir string) ([]PR, error) {
+	out, err := gh(dir, "pr", "list", "--state", "open", "--json", "number,url,state,title,baseRefName,headRefName", "--limit", "100")
+	if err != nil {
+		return nil, err
+	}
+	var list []struct {
+		Number int    `json:"number"`
+		URL    string `json:"url"`
+		State  string `json:"state"`
+		Title  string `json:"title"`
+		Base   string `json:"baseRefName"`
+		Head   string `json:"headRefName"`
+	}
+	if err := json.Unmarshal([]byte(out), &list); err != nil {
+		return nil, err
+	}
+	prs := make([]PR, 0, len(list))
+	for _, item := range list {
+		prs = append(prs, PR{Number: item.Number, URL: item.URL, State: item.State, Title: item.Title, Base: item.Base, Head: item.Head})
+	}
+	sort.SliceStable(prs, func(i, j int) bool { return prs[i].Number > prs[j].Number })
+	return prs, nil
+}

@@ -622,7 +622,7 @@ final class AppModel: ObservableObject {
     /// Preflights, then creates a session (or one per tool in compare mode).
     /// Conflicts and budget warnings come back to the caller so the sheet can show them; errors also toast.
     @discardableResult
-    func create(repo: String, model: String, tool: String, name: String, prompt: String, base: String = "",
+    func create(repo: String, model: String, tool: String, name: String, prompt: String, base: String = "", branch: String = "",
                 background: Bool, compare: Bool, compareModels: [String: String]? = nil,
                 effort: String = "", compareEfforts: [String: String]? = nil,
                 confirmBudget: Bool = false) async -> CreateOutcome {
@@ -640,8 +640,10 @@ final class AppModel: ObservableObject {
                 "effort": compare ? (compareEfforts?[t] ?? "") : effort,
                 "name": compare ? Compare.name(name, tool: t) : name,
                 "prompt": trimmedPrompt,
-                "base": base,
-                "new_branch": true,
+                "base": compare && !branch.isEmpty ? branch : base,
+                // Two compared agents cannot share a branch, so each gets its own, starting from the PR's.
+                "branch": compare ? "" : branch,
+                "new_branch": compare || branch.isEmpty,
                 "no_repo": repo.isEmpty,
                 // Compare shows both agents side by side as terminals; otherwise the daemon's default view applies.
                 "mode": compare ? "terminal" : "",

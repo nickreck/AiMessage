@@ -3818,6 +3818,21 @@
         "summary": "GET /v1/repos/{name}/branches"
       }
     },
+    "/v1/repos/{name}/prs": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "GET /v1/repos/{name}/prs"
+      }
+    },
     "/v1/schemes": {
       "get": {
         "summary": "GET /v1/schemes"
