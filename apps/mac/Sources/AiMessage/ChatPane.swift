@@ -331,7 +331,11 @@ struct ChatScreen: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            // The whole pill is a click target, not just the text line inside it.
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .onTapGesture { composing = true }
             .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .strokeBorder(dropTargeted ? senderBlue : theme.text.opacity(composing ? 0.3 : 0.12), lineWidth: dropTargeted ? 2 : 1)
@@ -359,6 +363,11 @@ struct ChatScreen: View {
         .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted) { providers in
             DraftAttachment.load(providers) { add($0) }
             return true
+        }
+        .onChange(of: composing) { _, on in
+            // The text box's editor takes dropped files itself (it types their path); leave it
+            // only text so a file dropped on the pill reaches the drop handler above.
+            if on, let editor = NSApp.keyWindow?.firstResponder as? NSTextView { editor.registerForDraggedTypes([.string]) }
         }
         .animation(motion(ChatMotion.quick), value: state.working)
         .animation(motion(ChatMotion.quick), value: canSend)
