@@ -48,7 +48,7 @@ struct StatusRow: View {
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(!canSave)
         }
-        .animation(.easeOut(duration: 0.3), value: saved)
+        .appAnimation(AppMotion.select, value: saved)
         .task(id: saved) {
             guard saved else { return }
             try? await Task.sleep(for: .seconds(2))

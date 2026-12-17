@@ -170,7 +170,7 @@ struct SessionRow: View {
         }
         .padding(.vertical, 3)
         .padding(.horizontal, AppSpacing.sm)
-        .animation(.easeOut(duration: 0.12), value: hover)
+        .appAnimation(AppMotion.hover, value: hover)
         .onHover { hover = $0 }
     }
 }

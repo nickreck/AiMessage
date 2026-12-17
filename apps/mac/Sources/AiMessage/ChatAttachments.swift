@@ -121,7 +121,7 @@ struct AttachmentStrip: View {
                 }
             }
         }
-        .animation(.snappy, value: items.map(\.id))
+        .appAnimation(AppMotion.expand, value: items.map(\.id))
     }
 }
 

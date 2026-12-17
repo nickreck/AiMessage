@@ -292,7 +292,7 @@ final class AppModel: ObservableObject {
     }
 
     func toggleSidebar() {
-        withAnimation { columns = columns == .detailOnly ? .all : .detailOnly }
+        withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { columns = columns == .detailOnly ? .all : .detailOnly }
     }
 
     // MARK: Viewing, badge, notifications

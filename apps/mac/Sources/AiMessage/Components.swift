@@ -41,7 +41,7 @@ struct StepProgress: View {
                         .frame(height: 4)
                 }
             }
-            .animation(.easeInOut(duration: 0.2), value: index)
+            .appAnimation(AppMotion.expand, value: index)
             HStack(spacing: AppSpacing.sm) {
                 Text("Step \(index + 1) of \(names.count)").foregroundStyle(.secondary)
                 if index < names.count { Text("·").foregroundStyle(.tertiary); Text(names[index]).fontWeight(.semibold) }
@@ -163,8 +163,8 @@ struct KeyButtonStyle: ButtonStyle {
             .shadow(color: .black.opacity(prominent || !enabled ? 0 : 0.06), radius: 0.5, y: 0.5)
             .opacity(enabled ? 1 : 0.45)
             .onHover { hover = $0 }
-            .animation(.easeOut(duration: 0.1), value: hover)
-            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
+            .appAnimation(AppMotion.hover, value: hover)
+            .appAnimation(AppMotion.press, value: configuration.isPressed)
             .contentShape(RoundedRectangle(cornerRadius: AppRadius.control))
         }
 

@@ -874,7 +874,7 @@ private struct QuestionCard: View {
         }
         .padding(AppSpacing.xl)
         .background(senderBlue.opacity(0.1), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
-        .animation(.easeOut(duration: 0.15), value: answers)
+        .appAnimation(AppMotion.select, value: answers)
     }
 
     private func question(_ q: ChatQuestion) -> some View {
@@ -951,7 +951,7 @@ private struct ChatStatusBar: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.text.opacity(0.04))
         .overlay(alignment: .bottom) { Rectangle().fill(theme.border).frame(height: 1) }
-        .animation(.easeOut(duration: 0.2), value: state.working)
+        .appAnimation(AppMotion.expand, value: state.working)
     }
 
     // MARK: Row one: identity and resource metrics
@@ -1282,7 +1282,7 @@ private struct HeaderControl<Content: View>: View {
             )
             .contentShape(RoundedRectangle(cornerRadius: AppRadius.control, style: .continuous))
             .onHover { hovering = $0 }
-            .animation(.easeOut(duration: 0.15), value: hovering)
+            .appAnimation(AppMotion.hover, value: hovering)
     }
 }
 
@@ -1307,7 +1307,7 @@ private struct PinnedActivity: View {
         }
         .background(.regularMaterial)
         .overlay(alignment: .bottom) { Rectangle().fill(theme.border).frame(height: 1) }
-        .animation(.snappy, value: items.map(\.id))
+        .appAnimation(AppMotion.expand, value: items.map(\.id))
     }
 
     private func label(_ a: ChatActivity) -> String {

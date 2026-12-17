@@ -13,6 +13,7 @@ struct OnboardingSheet: View {
 
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @State private var step: Step = .agents
     @State private var status: JSON = [:]
@@ -111,7 +112,7 @@ struct OnboardingSheet: View {
 
     private func go(_ delta: Int) {
         error = ""
-        withAnimation(.easeInOut(duration: 0.18)) {
+        withAnimation(AppMotion.play(AppMotion.expand, reduce: reduceMotion)) {
             step = Step(rawValue: min(max(step.rawValue + delta, 0), Step.allCases.count - 1)) ?? step
         }
     }

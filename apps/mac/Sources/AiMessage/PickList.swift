@@ -45,7 +45,7 @@ struct PickList<ID: Hashable, Row: View>: View {
                 .padding(.horizontal, 9).padding(.vertical, 5)
                 .background(RoundedRectangle(cornerRadius: AppRadius.control).fill(Color.primary.opacity(searching ? 0.09 : 0.06)))
                 .overlay(RoundedRectangle(cornerRadius: AppRadius.control).strokeBorder(theme.accent.opacity(searching ? 0.6 : 0), lineWidth: 2))
-                .animation(.easeOut(duration: 0.12), value: searching)
+                .appAnimation(AppMotion.select, value: searching)
                 .onChange(of: query) { _, _ in
                     if let first = shown.first, !shown.contains(where: { $0 == selection }) { selection = first }
                 }
