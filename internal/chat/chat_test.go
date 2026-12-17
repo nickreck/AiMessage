@@ -666,8 +666,6 @@ func TestSendAsTagsAndStampsTheSource(t *testing.T) {
 		t.Errorf("owner message must omit source: %s", raw)
 	}
 }
-<<<<<<< HEAD
-=======
 
 func TestLaunchPermissionMode(t *testing.T) {
 	cases := []struct {
@@ -685,4 +683,3 @@ func TestLaunchPermissionMode(t *testing.T) {
 		}
 	}
 }
->>>>>>> origin/master
