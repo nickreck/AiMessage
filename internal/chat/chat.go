@@ -39,6 +39,11 @@ type Options struct {
 	// OnRateLimit is given each rate_limit_event line Claude prints: the plan's
 	// 5 hour and weekly usage.
 	OnRateLimit func(line []byte)
+	// QuestionCap, when above zero, is how many questions (AskUserQuestion requests) the agent
+	// may put to the user over the life of the conversation, restarts included. Each one past
+	// it is denied at once with QuestionDenied, and the user never sees it.
+	QuestionCap    int
+	QuestionDenied string
 }
 
 // Chat is one running agent conversation.
@@ -60,6 +65,8 @@ type Chat struct {
 	epoch    string
 	// agentSession is the id the agent gave its conversation, once it has.
 	agentSession string
+	// asked counts the questions the agent has put to the user, for Options.QuestionCap.
+	asked int
 
 	wmu     sync.Mutex // serializes writes to stdin
 	done    chan struct{}
@@ -105,6 +112,8 @@ func Start(argv []string, dir string, env []string, opts Options) (*Chat, error)
 	if opts.HistoryPath != "" {
 		if msgs, totals := loadHistory(opts.HistoryPath); len(msgs) > 0 {
 			ch.c.load(msgs, totals)
+			// A restart must not hand the agent a new allowance.
+			ch.asked = countAsked(msgs)
 		}
 	}
 	if err := cmd.Start(); err != nil {
@@ -146,6 +155,7 @@ func (ch *Chat) readLoop(r io.Reader) {
 		ch.mu.Lock()
 		ch.lastData = time.Now()
 		evs, replies := ch.w.apply(ch.c, line)
+		evs, replies = ch.capQuestions(evs, replies)
 		turnOver := false
 		for _, e := range evs {
 			if e.Type == EventStatus && e.Status == StatusIdle {
@@ -166,6 +176,50 @@ func (ch *Chat) readLoop(r io.Reader) {
 			SaveHistory(ch.opts.HistoryPath, save, totals)
 		}
 	}
+}
+
+// countAsked is how many AskUserQuestion calls a thread already holds.
+func countAsked(msgs []Message) int {
+	n := 0
+	for _, m := range msgs {
+		for _, p := range m.Parts {
+			if p.Type == PartTool && p.Tool == askTool {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// capQuestions enforces Options.QuestionCap where the request is recorded, with ch.mu held: a
+// question past the cap is answered with a denial, dropped from the pending list and never
+// published. It is a synchronous check, not an event subscriber, because subscribers can miss events.
+func (ch *Chat) capQuestions(evs []Event, replies []any) ([]Event, []any) {
+	if ch.opts.QuestionCap <= 0 {
+		return evs, replies
+	}
+	var out []Event
+	for _, e := range evs {
+		if e.Type != EventPermission || e.Permission == nil || e.Permission.Tool != askTool {
+			out = append(out, e)
+			continue
+		}
+		ch.asked++
+		if ch.asked <= ch.opts.QuestionCap {
+			out = append(out, e)
+			continue
+		}
+		reason := ch.opts.QuestionDenied
+		if reason == "" {
+			reason = "No more questions: decide yourself."
+		}
+		lines, err := ch.w.permission(ch.c, e.Permission.ID, false, reason)
+		if err == nil {
+			replies = append(replies, lines...)
+		}
+		ch.c.resolve(e.Permission.ID)
+	}
+	return out, replies
 }
 
 // publishLocked hands events to every subscriber. A subscriber that cannot keep

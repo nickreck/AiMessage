@@ -38,9 +38,10 @@ while IFS= read -r line; do
     case "$answer" in *'"behavior":"allow"'*) text="$text allowed";; *) text="$text denied";; esac;;
   esac
   case "$text" in *QUIZ*)
-    echo '{"type":"control_request","request_id":"q1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which color?","header":"Color","options":[{"label":"Red"},{"label":"Blue"}]}]}}}'
+    qid=q1; case "$text" in *QUIZ2*) qid=q2;; *QUIZ3*) qid=q3;; esac
+    echo '{"type":"control_request","request_id":"'$qid'","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which color?","header":"Color","options":[{"label":"Red"},{"label":"Blue"}]}]}}}'
     read -r answer
-    case "$answer" in *'"Which color?":"Blue"'*) text="$text blue";; *) text="$text nope";; esac;;
+    case "$answer" in *'"Which color?":"Blue"'*) text="$text blue";; *'Decide yourself'*) text="$text decided";; *) text="$text nope";; esac;;
   esac
   echo '{"type":"assistant","message":{"id":"msg_'$RANDOM$RANDOM'","content":[{"type":"text","text":"pong: '"$text"'"}]}}'
   echo '{"type":"result","is_error":false,"total_cost_usd":0.01}'

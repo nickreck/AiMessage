@@ -94,6 +94,7 @@ The keymap maps an action to a list of bindings. A binding is a single key (`n`,
 | --- | --- |
 | `new` | `n`, `cmd+n` |
 | `new_background` | `N`, `shift+cmd+n` |
+| `quick` | `a`, `shift+cmd+k` |
 | `compare` | `v` |
 | `open` | `enter`, `l` |
 | `ship` | `p`, `shift+cmd+g` |

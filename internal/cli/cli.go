@@ -4,10 +4,12 @@ package cli
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"os"
 	"os/exec"
@@ -322,11 +324,22 @@ func mark(status string) string {
 	}
 }
 
-func newSession(args []string) int {
+// newArgs is what `aimessage new` was asked for.
+type newArgs struct {
+	req             sessions.CreateRequest
+	detach, compare bool
+	quick           bool
+	attach          []string
+}
+
+const newUsage = "new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto] [-n name] [--no-repo] [--no-worktree] [--compare] [--default] [-d] [--quick [--attach file ...]] [prompt]"
+
+// parseNewArgs reads the arguments of `aimessage new`. A quick session is a background chat session
+// with the quick role; its attachments are files named with --attach.
+func parseNewArgs(args []string) (newArgs, error) {
 	// The command line attaches the agent's own terminal, so it never gets the chat view.
-	req := sessions.CreateRequest{NewBranch: true, Mode: sessions.ModeTerminal}
-	detach, compare := false, false
-	const line = "new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto] [-n name] [--no-repo] [--no-worktree] [--compare] [--default] [-d] [prompt]"
+	out := newArgs{req: sessions.CreateRequest{NewBranch: true, Mode: sessions.ModeTerminal}}
+	req := &out.req
 	for i := 0; i < len(args); i++ {
 		flag := args[i]
 		take := func() (string, bool) {
@@ -361,20 +374,67 @@ func newSession(args []string) int {
 		case "--default":
 			req.SetDefault = true
 		case "-d", "--detach":
-			detach = true
+			out.detach = true
 		case "--compare":
-			compare = true
+			out.compare = true
+		case "--quick":
+			out.quick = true
+		case "--attach":
+			var p string
+			if p, ok = take(); ok {
+				out.attach = append(out.attach, p)
+			}
 		case "--":
 			req.Prompt = strings.TrimSpace(req.Prompt + " " + strings.Join(args[i+1:], " "))
 			i = len(args)
 		default:
 			if strings.HasPrefix(flag, "-") {
-				return exitFor(usageErr(line))
+				return out, usageErr(newUsage)
 			}
 			req.Prompt = strings.TrimSpace(req.Prompt + " " + flag)
 		}
 		if !ok {
-			return exitFor(usageErr(line))
+			return out, usageErr(newUsage)
+		}
+	}
+	if len(out.attach) > 0 && !out.quick {
+		return out, newErr("--attach needs --quick")
+	}
+	if out.quick {
+		if out.compare {
+			return out, newErr("--quick cannot be combined with --compare")
+		}
+		if strings.TrimSpace(req.Prompt) == "" {
+			return out, newErr("--quick needs a description of the problem")
+		}
+		req.Role, req.Mode, out.detach = sessions.RoleQuick, sessions.ModeChat, true
+	}
+	return out, nil
+}
+
+// quickAttachments reads the files named with --attach as create attachments.
+func quickAttachments(files []string) ([]sessions.CreateAttachment, error) {
+	var out []sessions.CreateAttachment
+	for _, p := range files {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return nil, err
+		}
+		mt := mime.TypeByExtension(strings.ToLower(filepath.Ext(p)))
+		out = append(out, sessions.CreateAttachment{Name: filepath.Base(p), MediaType: mt, Data: base64.StdEncoding.EncodeToString(b)})
+	}
+	return out, nil
+}
+
+func newSession(args []string) int {
+	na, err := parseNewArgs(args)
+	if err != nil {
+		return exitFor(err)
+	}
+	req, detach, compare := na.req, na.detach, na.compare
+	if req.Role == sessions.RoleQuick {
+		if req.Attachments, err = quickAttachments(na.attach); err != nil {
+			return exitFor(err)
 		}
 	}
 	if req.Repo == "" && !req.NoRepo {
@@ -617,6 +677,7 @@ Sessions
   aimessage new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
                                    -t claude|grok|auto -n name --no-repo --no-worktree --compare
                                    --default -d to stay detached)
+                                   --quick starts a background quick session (--attach FILE, repeatable)
   aimessage ls [--watch|--history|--json]
   aimessage attach SESSION          Ctrl-\ detaches (or the ctrl+ key bound to "back")
   aimessage rename SESSION NAME
