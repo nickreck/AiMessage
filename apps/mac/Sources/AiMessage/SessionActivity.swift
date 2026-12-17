@@ -8,6 +8,7 @@ struct ActivitySection: View {
     let session: Session
 
     @State private var activity: JSON = [:]
+    @State private var loaded = false
     @State private var refreshing = false
     @State private var summarizing = false
     @State private var summary: JSON?
@@ -16,39 +17,56 @@ struct ActivitySection: View {
 
     private var prs: [JSON] { activity.list("prs") }
     private var commits: [JSON] { activity.list("commits") }
+    private var commentCount: Int { prs.reduce(0) { $0 + $1.list("comments").count } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             header
             if let summary { summaryBox(summary) }
             if !failure.isEmpty { WarningLine(text: failure) }
-            ForEach(prs.indices, id: \.self) { i in
-                PRRow(pr: prs[i]).environmentObject(model)
+            if prs.isEmpty && commits.isEmpty && loaded && failure.isEmpty {
+                Text("No pull requests or commits recorded for this session yet.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
             }
+            if !prs.isEmpty { pullRequestList }
             if !commits.isEmpty { commitList }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: session.id) { await load(refresh: true) }
     }
 
     private var header: some View {
-        HStack(spacing: 10) {
-            Text("Pull requests & commits").font(.headline)
-            Spacer()
-            if refreshing || summarizing { ProgressView().controlSize(.small) }
-            Button {
-                Task { await load(refresh: true) }
-            } label: {
-                Image(systemName: "arrow.clockwise")
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 10) {
+                Text("Pull requests & commits").font(.headline)
+                Spacer()
+                if refreshing || summarizing { ProgressView().controlSize(.small) }
+                Button {
+                    Task { await load(refresh: true) }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(IconButtonStyle())
+                .help("Re-read commits, PRs, CI and comments")
+                .accessibilityLabel("Re-read commits, PRs, CI and comments")
+                .disabled(refreshing || summarizing)
+                Button("Summarize") { Task { await summarize() } }
+                    .controlSize(.small)
+                    .help("Sum the session up with the cheapest model; free when nothing changed")
+                    .disabled(summarizing)
             }
-            .buttonStyle(.borderless)
-            .help("Re-read commits, PRs, CI and comments")
-            .disabled(refreshing || summarizing)
-            Button("Summarize") { Task { await summarize() } }
-                .help("Sum the session up with the cheapest model; free when nothing changed")
-                .disabled(summarizing)
+            Text(OverviewFormat.activityCounts(commits: commits.count, prs: prs.count, comments: commentCount))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            // The free roll-up sits under the counts so status reads at a glance.
+            if !activity.str("line").isEmpty {
+                Text(activity.str("line"))
+                    .font(.callout)
+                    .foregroundStyle(model.theme.tone(rollupTone))
+                    .padding(.top, 2)
+            }
         }
-        // The free roll-up sits under the title so status reads at a glance.
-        .modifier(RollupLine(text: activity.str("line"), tone: rollupTone))
     }
 
     private var rollupTone: Tone {
@@ -80,19 +98,39 @@ struct ActivitySection: View {
         return parts.joined(separator: " · ")
     }
 
+    /// Pull requests as a hairline-separated list rather than a box per PR, so the section reads as one unit.
+    private var pullRequestList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(prs.indices, id: \.self) { i in
+                if i > 0 { Divider() }
+                PRRow(pr: prs[i]).environmentObject(model)
+                    .padding(.vertical, 10)
+            }
+        }
+    }
+
     private var commitList: some View {
-        DisclosureGroup("\(commits.count) commit\(commits.count == 1 ? "" : "s")") {
-            VStack(alignment: .leading, spacing: 3) {
+        DisclosureGroup {
+            VStack(alignment: .leading, spacing: 0) {
                 ForEach(commits.indices, id: \.self) { i in
-                    HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(String(commits[i].str("sha").prefix(7))).font(.caption.monospaced()).foregroundStyle(.secondary)
-                        Text(commits[i].str("subject")).lineLimit(2).textSelection(.enabled)
-                    }
-                    .font(.callout)
+                    if i > 0 { Divider() }
+                    CommitRow(commit: commits[i])
+                        .padding(.vertical, 7)
                 }
             }
             .padding(.top, 4)
             .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            HStack(spacing: 6) {
+                Text("\(commits.count) commit\(commits.count == 1 ? "" : "s")")
+                if !session.branch.isEmpty {
+                    Text("on \(session.branch)")
+                        .font(.callout.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .font(.callout)
         }
     }
 
@@ -101,6 +139,7 @@ struct ActivitySection: View {
         failure = obj.str("error")
         summary = obj["summary"] as? JSON
         summaryStale = obj.bool("summary_stale")
+        loaded = true
     }
 
     private func load(refresh: Bool) async {
@@ -131,22 +170,43 @@ struct ActivitySection: View {
     }
 }
 
-/// The one-line roll-up shown under the section title.
-private struct RollupLine: ViewModifier {
-    @EnvironmentObject var model: AppModel
-    let text: String
-    let tone: Tone
+/// One commit: the subject is primary; hash, author and time are secondary.
+private struct CommitRow: View {
+    let commit: JSON
 
-    func body(content: Content) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            content
-            if !text.isEmpty {
-                Text(text).font(.callout).foregroundStyle(model.theme.tone(tone))
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Text(String(commit.str("sha").prefix(7)))
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .frame(width: 56, alignment: .leading)
+                .help(commit.str("sha"))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(commit.str("subject"))
+                    .font(.callout)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+                if !meta.isEmpty {
+                    Text(meta)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            CopyIconButton(text: commit.str("sha"), help: "Copy commit hash")
         }
+    }
+
+    private var meta: String {
+        [commit.str("author"), OverviewFormat.started(commit.str("at")) ?? ""]
+            .filter { !$0.isEmpty }
+            .joined(separator: " · ")
     }
 }
 
+/// One pull request. Row one: number, title and state. Row two: review and change size. Checks and
+/// comments stay behind disclosure so the collapsed row remains compact.
 private struct PRRow: View {
     @EnvironmentObject var model: AppModel
     let pr: JSON
@@ -155,24 +215,26 @@ private struct PRRow: View {
     private var comments: [JSON] { pr.list("comments") }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Image(systemName: "arrow.triangle.pull").foregroundStyle(model.theme.tone(stateTone))
-                if let url = URL(string: pr.str("url")), !pr.str("url").isEmpty {
-                    Link("#\(pr.int("number") ?? 0) \(pr.str("title"))", destination: url).lineLimit(1)
-                } else {
-                    Text("#\(pr.int("number") ?? 0) \(pr.str("title"))").lineLimit(1)
-                }
-                Spacer(minLength: 8)
-                pill(stateWords, stateTone)
-                if let ci = ciWords { pill(ci.0, ci.1) }
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("#\(pr.int("number") ?? 0)")
+                    .font(.callout.monospaced())
+                    .foregroundStyle(.secondary)
+                titleView
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                TonePill(text: stateWords, tone: stateTone)
+                if let ci = ciWords { TonePill(text: ci.0, tone: ci.1) }
             }
-            if !pr.str("review").isEmpty {
-                Text(reviewWords).font(.caption).foregroundStyle(.secondary)
+            let detail = detailLine
+            if !detail.isEmpty {
+                Text(detail)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
             }
             if !checks.isEmpty {
                 DisclosureGroup("\(checks.count) check\(checks.count == 1 ? "" : "s")") {
-                    VStack(alignment: .leading, spacing: 3) {
+                    VStack(alignment: .leading, spacing: 4) {
                         ForEach(sortedChecks.indices, id: \.self) { i in checkRow(sortedChecks[i]) }
                     }
                     .padding(.top, 4)
@@ -191,9 +253,35 @@ private struct PRRow: View {
                 .font(.callout)
             }
         }
-        .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    @ViewBuilder
+    private var titleView: some View {
+        if let url = URL(string: pr.str("url")), !pr.str("url").isEmpty {
+            Link(pr.str("title"), destination: url)
+                .font(.body.weight(.medium))
+                .lineLimit(1)
+                .help(pr.str("title"))
+        } else {
+            Text(pr.str("title"))
+                .font(.body.weight(.medium))
+                .lineLimit(1)
+                .help(pr.str("title"))
+        }
+    }
+
+    /// Review, then the size of the change and a tally of the checks, joined with separators.
+    private var detailLine: String {
+        var parts: [String] = []
+        if !pr.str("review").isEmpty { parts.append(reviewWords) }
+        if let size = OverviewFormat.changeSize(additions: Int(pr.int("additions") ?? 0),
+                                                deletions: Int(pr.int("deletions") ?? 0),
+                                                files: Int(pr.int("changed_files") ?? 0)) {
+            parts.append(size)
+        }
+        if let tally = OverviewFormat.checkTally(states: checks.map { $0.str("state") }) { parts.append(tally) }
+        return parts.joined(separator: " · ")
     }
 
     private var sortedChecks: [JSON] {
@@ -226,14 +314,6 @@ private struct PRRow: View {
             .font(.caption)
             FencedMarkdownText(text: c.str("body")).font(.callout).textSelection(.enabled)
         }
-    }
-
-    private func pill(_ text: String, _ tone: Tone) -> some View {
-        Text(text)
-            .font(.caption.weight(.medium))
-            .padding(.horizontal, 7).padding(.vertical, 2)
-            .foregroundStyle(model.theme.tone(tone))
-            .background(model.theme.tone(tone).opacity(0.15), in: Capsule())
     }
 
     private var stateWords: String {
@@ -279,18 +359,13 @@ struct SessionAnalyticsSection: View {
     @State private var cost: JSON = [:]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Text("Analytics").font(.headline)
             if cost.int("events") ?? 0 == 0 {
                 Text("No usage recorded yet.").font(.callout).foregroundStyle(.secondary)
             } else {
                 let tokens = cost.obj("tokens")
-                HStack(spacing: 10) {
-                    tile("Cost", cost.str("cost"), "dollarsign.circle.fill")
-                    tile("Tokens", Fmt.tokens(tokens.int("total") ?? 0), "number.circle.fill")
-                    tile("Requests", "\(cost.int("events") ?? 0)", "arrow.up.arrow.down.circle.fill")
-                    if let span = span { tile("Active", span, "clock.fill") }
-                }
+                metricStrip(tokens)
                 kinds(tokens)
                 if !cost.strings("models").isEmpty {
                     Text("Models: " + cost.strings("models").joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
@@ -310,12 +385,41 @@ struct SessionAnalyticsSection: View {
         }
     }
 
+    /// The four headline numbers in one strip, separated by hairlines, instead of four separate cards.
+    private func metricStrip(_ tokens: JSON) -> some View {
+        HStack(spacing: 0) {
+            metric("Cost", cost.str("cost"), "dollarsign.circle")
+            Divider()
+            metric("Tokens", Fmt.tokens(tokens.int("total") ?? 0), "number.circle")
+            Divider()
+            metric("Requests", "\(cost.int("events") ?? 0)", "arrow.up.arrow.down.circle")
+            if let span {
+                Divider()
+                metric("Active", span, "clock")
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func metric(_ title: String, _ value: String, _ symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Label(title, systemImage: symbol)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Text(value)
+                .font(.title3.weight(.semibold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var span: String? {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let g = ISO8601DateFormatter()
-        func date(_ s: String) -> Date? { f.date(from: s) ?? g.date(from: s) }
-        guard let a = date(cost.str("first_at")), let b = date(cost.str("last_at")), b > a else { return nil }
+        guard let a = SessionOrder.date(cost.str("first_at")), let b = SessionOrder.date(cost.str("last_at")), b > a else { return nil }
         return Fmt.duration(Int64(b.timeIntervalSince(a)))
     }
 
@@ -337,15 +441,5 @@ struct SessionAnalyticsSection: View {
                 }
             }
         }
-    }
-
-    private func tile(_ title: String, _ value: String, _ symbol: String) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Label(title, systemImage: symbol).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title3.weight(.semibold).monospacedDigit())
-        }
-        .padding(10)
-        .frame(minWidth: 90, alignment: .leading)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
     }
 }

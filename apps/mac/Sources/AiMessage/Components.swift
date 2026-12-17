@@ -200,6 +200,37 @@ struct StatusDot: View {
     }
 }
 
+/// A compact status word on a tinted capsule, for PR state, CI and review. Kept small so it never outweighs a title.
+struct TonePill: View {
+    let text: String
+    let tone: Tone
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        Text(text)
+            .font(.caption.weight(.medium))
+            .lineLimit(1)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .foregroundStyle(theme.tone(tone))
+            .background(theme.tone(tone).opacity(0.15), in: Capsule())
+            .fixedSize()
+    }
+}
+
+/// A small copy button for a value shown in a details row.
+struct CopyIconButton: View {
+    let text: String
+    let help: String
+
+    var body: some View {
+        Button { copyToPasteboard(text) } label: { Image(systemName: "doc.on.doc") }
+            .buttonStyle(IconButtonStyle())
+            .font(.caption)
+            .help(help)
+            .accessibilityLabel(help)
+    }
+}
+
 /// An icon-only button that responds to the pointer: a soft round wash on hover and a small
 /// spring on press, like toolbar buttons in system apps. `tint` colours the glyph.
 struct IconButtonStyle: ButtonStyle {

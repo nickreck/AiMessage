@@ -2,48 +2,58 @@ import AgentKit
 import AppKit
 import SwiftUI
 
+/// The session overview: identity and status, actions, the repository and worktree, pull requests and
+/// commits, then analytics. Reached from the Overview button in the session toolbar.
 struct DetailView: View {
     @EnvironmentObject var model: AppModel
     let session: Session
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                header
+            VStack(alignment: .leading, spacing: 26) {
+                identity
                 actions
-                gitSection
+                repositorySection
                 ActivitySection(session: session)
                 SessionAnalyticsSection(session: session)
                 if model.isCompare(session.id), let other = model.comparePartner(of: session.id) {
                     compareSection(other)
                 }
-                if !session.prompt.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("Prompt").font(.caption).foregroundStyle(.secondary)
-                        Text(session.prompt)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                            .lineLimit(8)
-                    }
-                }
+                if !session.prompt.isEmpty { promptSection }
             }
             .padding(24)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
+            // A readable column: centred and capped, so wide windows don't stretch every row.
+            .frame(maxWidth: 760, alignment: .topLeading)
+            .frame(maxWidth: .infinity, alignment: .top)
         }
     }
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(session.name).font(.title2.bold()).textSelection(.enabled)
+    // MARK: Identity
+
+    private var identity: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(session.name)
+                .font(.title2.bold())
+                .lineLimit(2)
+                .textSelection(.enabled)
+                .help(session.name)
             HStack(spacing: 6) {
                 StatusDot(status: session.status)
-                Text(statusText)
+                Text(statusText).lineLimit(1)
             }
+            .font(.callout.weight(.medium))
             .foregroundStyle(model.theme.tone(StatusGlyph.tone(session.status)))
-            Text("\(session.tool.isEmpty ? "unknown agent" : session.tool.capitalized) · \(session.model.isEmpty ? "default model" : session.model)")
+            Text(providerLine)
+                .font(.callout)
                 .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .textSelection(.enabled)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var providerLine: String {
+        "\(session.tool.isEmpty ? "unknown agent" : session.tool.capitalized) · \(session.model.isEmpty ? "default model" : session.model)"
     }
 
     private var statusText: String {
@@ -53,46 +63,11 @@ struct DetailView: View {
         return text
     }
 
-    private var gitSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Git").font(.headline)
-            if !session.gitSummary.isEmpty {
-                Label(session.gitSummary, systemImage: "checkmark.seal")
-                    .foregroundStyle(StatusStyle.tone(session.gitTone))
-            }
-            if !session.branch.isEmpty {
-                fact("Branch", session.branch + (session.baseBranch.isEmpty ? "" : "  ←  " + session.baseBranch), "arrow.triangle.branch")
-            }
-            if !session.repo.isEmpty { fact("Repo", session.repo, "shippingbox") }
-            if !session.worktree.isEmpty {
-                HStack(spacing: 8) {
-                    fact("Worktree", session.worktree, "folder", mono: true)
-                    Button("Show in Finder") { model.revealInFinder(session) }.buttonStyle(.link).font(.caption)
-                }
-            }
-            if !session.startedAt.isEmpty { fact("Started", session.startedAt, "clock") }
-            if let url = URL(string: session.prURL), !session.prURL.isEmpty {
-                Label {
-                    Link("#\(session.prNumber)\(session.prState.isEmpty ? "" : " · " + session.prState.lowercased())", destination: url)
-                } icon: {
-                    Image(systemName: "arrow.triangle.pull")
-                }
-            }
-        }
-        .font(.callout)
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
+    // MARK: Actions
 
-    private func fact(_ title: String, _ value: String, _ symbol: String, mono: Bool = false) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 16)
-            Text(title).foregroundStyle(.secondary).frame(width: 70, alignment: .leading)
-            Text(value).font(mono ? .callout.monospaced() : .callout).textSelection(.enabled).lineLimit(2)
-        }
-    }
-
+    /// Open is the one primary action; Ship, Retry and the overflow menu keep their existing behaviour.
     private var actions: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Button("Open") { model.selectedID = session.id; model.openSession(session.id) }
                 .buttonStyle(KeyButtonStyle(key: "↩", prominent: true))
                 .keyboardShortcut(.defaultAction)
@@ -106,6 +81,129 @@ struct DetailView: View {
                 .menuStyle(.borderlessButton)
                 .fixedSize()
         }
+    }
+
+    // MARK: Repository and worktree
+
+    private var repositorySection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Repository").font(.headline)
+            if !session.gitSummary.isEmpty {
+                Label(session.gitSummary, systemImage: "checkmark.seal")
+                    .font(.callout)
+                    .foregroundStyle(StatusStyle.tone(session.gitTone))
+            }
+            if hasRepositoryDetails {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 9) {
+                    if !session.repo.isEmpty {
+                        detailRow("Repository", "shippingbox") {
+                            Text(session.repo)
+                                .lineLimit(1).truncationMode(.middle)
+                                .textSelection(.enabled)
+                                .help(session.repoPath.isEmpty ? session.repo : session.repoPath)
+                        }
+                    }
+                    if !session.branch.isEmpty {
+                        detailRow("Branch", "arrow.triangle.branch") { branchValue }
+                    }
+                    if !session.worktree.isEmpty {
+                        detailRow("Worktree", "folder") { worktreeValue }
+                    }
+                    if !session.startedAt.isEmpty {
+                        detailRow("Started", "clock") {
+                            Text(OverviewFormat.started(session.startedAt) ?? session.startedAt)
+                                .textSelection(.enabled)
+                                .help(session.startedAt)
+                        }
+                    }
+                    if let url = URL(string: session.prURL), !session.prURL.isEmpty {
+                        detailRow("Pull request", "arrow.triangle.pull") {
+                            Link("#\(session.prNumber)\(session.prState.isEmpty ? "" : " · " + session.prState.lowercased())", destination: url)
+                        }
+                    }
+                }
+                .font(.callout)
+            } else {
+                Text("Not in a git repository.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var hasRepositoryDetails: Bool {
+        !session.repo.isEmpty || !session.branch.isEmpty || !session.worktree.isEmpty
+            || !session.startedAt.isEmpty || !session.prURL.isEmpty
+    }
+
+    /// One row of the repository grid: a secondary label with its icon, then the value.
+    private func detailRow<Value: View>(_ title: String, _ symbol: String, @ViewBuilder value: () -> Value) -> some View {
+        GridRow(alignment: .firstTextBaseline) {
+            Label {
+                Text(title)
+            } icon: {
+                Image(systemName: symbol).frame(width: 14)
+            }
+            .foregroundStyle(.secondary)
+            .labelStyle(.titleAndIcon)
+            .frame(width: 118, alignment: .leading)
+            value()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    /// Branch, then the base it was cut from, joined by the existing "←" relationship arrow.
+    private var branchValue: some View {
+        HStack(spacing: 6) {
+            Text(session.branch)
+                .font(.callout.monospaced())
+                .lineLimit(1).truncationMode(.middle)
+                .textSelection(.enabled)
+                .help(session.branch)
+            if !session.baseBranch.isEmpty {
+                Text("←").foregroundStyle(.secondary)
+                Text(session.baseBranch)
+                    .font(.callout.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .help("Base branch: " + session.baseBranch)
+            }
+            Spacer(minLength: 0)
+            CopyIconButton(text: session.branch, help: "Copy branch name")
+        }
+    }
+
+    private var worktreeValue: some View {
+        HStack(spacing: 6) {
+            Text(session.worktree)
+                .font(.callout.monospaced())
+                .lineLimit(1).truncationMode(.middle)
+                .textSelection(.enabled)
+                .help(session.worktree)
+            Spacer(minLength: 0)
+            Button { model.revealInFinder(session) } label: { Image(systemName: "folder") }
+                .buttonStyle(IconButtonStyle())
+                .font(.caption)
+                .help("Show in Finder")
+                .accessibilityLabel("Show in Finder")
+            CopyIconButton(text: session.worktree, help: "Copy worktree path")
+        }
+    }
+
+    // MARK: Prompt and compare
+
+    private var promptSection: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Prompt").font(.headline)
+            Text(session.prompt)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .lineLimit(8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func compareSection(_ other: Session) -> some View {
