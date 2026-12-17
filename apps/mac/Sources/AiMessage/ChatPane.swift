@@ -629,7 +629,7 @@ private struct ToolRow: View {
                         }
                     }
                     .animation(ChatMotion.play(ChatMotion.pop, reduceMotion), value: part.done)
-                    Text(part.tool).fontWeight(.semibold)
+                    Text(part.tool).fontWeight(.semibold).foregroundStyle(part.done && part.isError ? theme.bad : theme.text)
                     if !part.summary.isEmpty {
                         Text(part.summary).font(.system(.caption, design: .monospaced)).foregroundStyle(theme.muted).lineLimit(1)
                     }
@@ -655,6 +655,9 @@ private struct ToolRow: View {
                     }
                     if part.input.isEmpty && part.result.isEmpty && part.done {
                         Text("Nothing to show").font(.caption).foregroundStyle(.secondary)
+                    }
+                    if !part.toolID.isEmpty {
+                        Text("ID \(part.toolID)").font(.caption2.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
                     }
                 }
                 .padding(10)
@@ -725,6 +728,9 @@ private struct ToolGroupView: View {
                 Text(group.summary).fontWeight(.semibold).lineLimit(1)
                 Text("\(group.calls.count) operations").font(.caption).foregroundStyle(theme.muted)
                     .lineLimit(1)
+                if group.runningCount > 0 {
+                    Text("\(group.runningCount) running").font(.caption).foregroundStyle(theme.muted)
+                }
                 if group.failedCount > 0 {
                     Text("\(group.failedCount) failed").font(.caption).foregroundStyle(theme.bad)
                 }
