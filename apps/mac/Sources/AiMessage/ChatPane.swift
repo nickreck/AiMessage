@@ -1088,6 +1088,8 @@ private struct ChatStatusBar: View {
                 if !state.permissionMode.isEmpty { modeMenu }
             }
             .fixedSize(horizontal: true, vertical: false)
+            // The controls keep their width; the model name and status give way first.
+            .layoutPriority(1)
         }
         .padding(.horizontal, AppSpacing.page)
         .padding(.bottom, AppSpacing.md)
