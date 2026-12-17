@@ -53,6 +53,9 @@ type Launch struct {
 	// PermissionMode is Claude's --permission-mode. A chat launch defaults to "auto"; a
 	// terminal launch passes no flag when it is empty.
 	PermissionMode string
+	// PermissionPrompts is Claude's --permission-prompts. "none" denies whatever would prompt
+	// instead of asking the host, so a chat launch with it also drops the stdio permission tool.
+	PermissionPrompts string
 	// AllowedTools and DisallowedTools are Claude's --allowedTools and --disallowedTools rules.
 	AllowedTools    []string
 	DisallowedTools []string
@@ -69,7 +72,14 @@ type Launch struct {
 // Profile is what a session's role or policy adds to its launch. The zero value changes nothing.
 // Manager.Profile returns one per session; Manager.launch merges it into the Launch.
 type Profile struct {
-	PermissionMode     string
+	PermissionMode    string
+	PermissionPrompts string
+	// SettingsExtra is merged into the session's --settings file (hooks are added to the
+	// built-in ones, other keys such as permissions and sandbox are set).
+	SettingsExtra map[string]any
+	// Err, when set, stops the launch: a profile that cannot be built safely (no sandbox could
+	// be configured) must not start the session without it.
+	Err                error
 	AllowedTools       []string
 	DisallowedTools    []string
 	AppendSystemPrompt string
@@ -82,6 +92,9 @@ type Profile struct {
 func (p Profile) Apply(l Launch) Launch {
 	if p.PermissionMode != "" {
 		l.PermissionMode = p.PermissionMode
+	}
+	if p.PermissionPrompts != "" {
+		l.PermissionPrompts = p.PermissionPrompts
 	}
 	l.AllowedTools = append(append([]string(nil), l.AllowedTools...), p.AllowedTools...)
 	l.DisallowedTools = append(append([]string(nil), l.DisallowedTools...), p.DisallowedTools...)
@@ -310,8 +323,10 @@ func ChatCommand(tool string, l Launch) ([]string, error) {
 		"--verbose", "--include-partial-messages",
 		// Let the user's auto mode settings decide most tool calls, and ask the host
 		// (the chat view) about the rest instead of refusing them.
-		"--permission-mode", mode,
-		"--permission-prompt-tool", "stdio"}
+		"--permission-mode", mode}
+	if l.PermissionPrompts != "none" {
+		args = append(args, "--permission-prompt-tool", "stdio")
+	}
 	l.Prompt = ""
 	l.PermissionMode = ""
 	return append(args, claudeArgs(l)[1:]...), nil
@@ -352,6 +367,9 @@ func claudeArgs(l Launch) []string {
 	}
 	if l.PermissionMode != "" {
 		args = append(args, "--permission-mode", l.PermissionMode)
+	}
+	if l.PermissionPrompts != "" {
+		args = append(args, "--permission-prompts", l.PermissionPrompts)
 	}
 	if len(l.AllowedTools) > 0 {
 		args = append(args, "--allowedTools", strings.Join(l.AllowedTools, ","))

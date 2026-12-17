@@ -175,6 +175,10 @@ func (m *Manager) relaunch(rec store.Session, rules string, resume bool) (Row, e
 			}
 		}
 	}
+	// A read-only session's scratch tree has no branch to bring back; make a fresh one.
+	if err := m.ensureScratch(rec); err != nil {
+		return Row{}, err
+	}
 	dir := Workdir(rec)
 	if dir == "" {
 		dir = paths.ChatDir()
