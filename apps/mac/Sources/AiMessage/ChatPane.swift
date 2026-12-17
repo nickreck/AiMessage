@@ -507,13 +507,7 @@ private struct MessageRow: View, Equatable {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(ChatText.segments(text).enumerated()), id: \.offset) { _, seg in
                 if seg.code {
-                    Text(seg.text)
-                        .font(.system(.callout, design: .monospaced))
-                        .textSelection(.enabled)
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background((mine ? Color.white : theme.text).opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .copyCorner(seg.text)
+                    CodeBlock(text: seg.text, fill: (mine ? Color.white : theme.text).opacity(0.14))
                 } else {
                     MarkdownText(text: seg.text).textSelection(.enabled)
                 }
@@ -521,17 +515,18 @@ private struct MessageRow: View, Equatable {
         }
         .foregroundStyle(mine ? Color.white : theme.text)
         .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .padding(.vertical, 9)
         .background(bubble(tail: tail))
-        .modifier(BubbleWidth(max: 560, trailing: mine))
+        .modifier(BubbleWidth(max: ChatMetrics.maxWidth, trailing: mine))
     }
 
     private func bubble(tail: Bool) -> some View {
         // The bubble that ends a run squares off the corner next to its sender, like a speech tail.
-        let small: CGFloat = tail ? 4 : 18
+        let r = ChatMetrics.radius
+        let small: CGFloat = tail ? 4 : r
         return UnevenRoundedRectangle(
-            topLeadingRadius: 18, bottomLeadingRadius: mine ? 18 : small,
-            bottomTrailingRadius: mine ? small : 18, topTrailingRadius: 18, style: .continuous)
+            topLeadingRadius: r, bottomLeadingRadius: mine ? r : small,
+            bottomTrailingRadius: mine ? small : r, topTrailingRadius: r, style: .continuous)
             .fill(mine ? senderBlue : theme.text.opacity(0.1))
     }
 
@@ -553,6 +548,16 @@ func inlineMarkdown(_ text: String) -> AttributedString {
         }
     }
     return out
+}
+
+/// The chat's shared shape and width: every bubble, picture and code box uses these, so the thread has one radius and one line length.
+enum ChatMetrics {
+    /// Bubbles, pictures and file cards.
+    static let radius: CGFloat = 18
+    /// Boxes inside a bubble or card: code, tool details, pasted-in drafts.
+    static let inset: CGFloat = 10
+    /// The widest a bubble or detail box gets, about 70 characters of body text. Wider is harder to read.
+    static let maxWidth: CGFloat = 560
 }
 
 /// Sizes a bubble to its content: as wide as the text wants, never wider than `max` or the room
@@ -642,8 +647,8 @@ private struct ToolRow: View {
                     }
                 }
                 .padding(10)
-                .frame(maxWidth: 560, alignment: .leading)
-                .background(theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .frame(maxWidth: ChatMetrics.maxWidth, alignment: .leading)
+                .background(theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: ChatMetrics.inset, style: .continuous))
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             }
         }
@@ -668,7 +673,7 @@ private struct ToolRow: View {
                 }
                 .frame(maxHeight: 180)
                 .fixedSize(horizontal: false, vertical: text.count < 400 && text.filter { $0 == "\n" }.count < 8)
-                .background(theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .background(theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: ChatMetrics.inset, style: .continuous))
             } else {
                 Text(text).font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -713,7 +718,7 @@ private struct TypingBubble: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
             .background(
-                UnevenRoundedRectangle(topLeadingRadius: 18, bottomLeadingRadius: 4, bottomTrailingRadius: 18, topTrailingRadius: 18, style: .continuous)
+                UnevenRoundedRectangle(topLeadingRadius: ChatMetrics.radius, bottomLeadingRadius: 4, bottomTrailingRadius: ChatMetrics.radius, topTrailingRadius: ChatMetrics.radius, style: .continuous)
                     .fill(theme.text.opacity(0.1)))
         }
         .frame(maxWidth: .infinity, alignment: .leading)

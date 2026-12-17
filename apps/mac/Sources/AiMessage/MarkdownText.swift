@@ -68,16 +68,28 @@ struct FencedMarkdownText: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(ChatText.segments(text).enumerated()), id: \.offset) { _, seg in
                 if seg.code {
-                    Text(seg.text)
-                        .font(.system(.callout, design: .monospaced))
-                        .padding(8)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                        .copyCorner(seg.text)
+                    CodeBlock(text: seg.text, fill: Color.primary.opacity(0.08))
                 } else {
                     MarkdownText(text: seg.text)
                 }
             }
         }
+    }
+}
+
+/// A fenced code block: monospaced, selectable, on its own box with a copy button in the corner.
+/// Used by chat bubbles and by plain markdown alike, so code looks the same in both.
+struct CodeBlock: View {
+    let text: String
+    let fill: Color
+
+    var body: some View {
+        Text(text)
+            .font(.system(.callout, design: .monospaced))
+            .textSelection(.enabled)
+            .padding(ChatMetrics.inset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(fill, in: RoundedRectangle(cornerRadius: ChatMetrics.inset, style: .continuous))
+            .copyCorner(text)
     }
 }
