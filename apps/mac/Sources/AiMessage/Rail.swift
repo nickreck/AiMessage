@@ -14,7 +14,7 @@ struct Rail: View {
         List(selection: $model.selectedID) {
             ForEach(model.visible) { session in
                 let selected = model.selectedID == session.id
-                SessionRow(session: session, isOpen: model.open?.sessionID == session.id, selected: selected)
+                SessionRow(session: session, isOpen: model.open?.sessionID == session.id)
                     .tag(session.id)
                     .contentShape(Rectangle())
                     .onTapGesture { model.openSession(session.id) }
@@ -22,7 +22,7 @@ struct Rail: View {
                     .contextMenu { SessionMenu(session: session) }
                     .listRowBackground(
                         RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(selected ? theme.accent : (hoveredID == session.id ? Color.primary.opacity(0.07) : Color.clear))
+                            .fill(selected ? theme.accent.opacity(0.28) : (hoveredID == session.id ? Color.primary.opacity(0.06) : Color.clear))
                             .padding(.horizontal, 6)
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: hoveredID)
@@ -65,10 +65,10 @@ struct SessionRow: View {
     @Environment(\.appTheme) private var theme
     let session: Session
     let isOpen: Bool
-    var selected = false
     @State private var hover = false
 
-    private var secondary: Color { selected ? theme.onAccent.opacity(0.8) : .secondary }
+    /// Selection is a light accent tint (as in PickList), so text stays in the normal primary and secondary colours.
+    private var secondary: Color { .secondary }
     private var stat: SessionStat? { model.stats[session.id] }
 
     /// Repo and model: what the session is, without the branch and git noise.
@@ -77,7 +77,7 @@ struct SessionRow: View {
     /// CI icon, checks passed of total, and the PR number.
     private func prLine(_ s: SessionStat) -> some View {
         let (symbol, tone) = ciLook(s)
-        let color: Color = selected ? theme.onAccent : theme.tone(tone)
+        let color: Color = theme.tone(tone)
         return HStack(spacing: 4) {
             Image(systemName: symbol).foregroundStyle(color)
             if s.checksTotal > 0 { Text("\(s.checksPassed)/\(s.checksTotal) checks") }
@@ -137,7 +137,7 @@ struct SessionRow: View {
                 HStack(spacing: 6) {
                     Text(session.name)
                         .fontWeight(isOpen ? .semibold : .medium)
-                        .foregroundStyle(selected ? theme.onAccent : Color.primary)
+                        .foregroundStyle(Color.primary)
                         .lineLimit(1)
                     if session.pinned {
                         Image(systemName: "pin.fill").font(.caption2).foregroundStyle(secondary).help("Pinned")
