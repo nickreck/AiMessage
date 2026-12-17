@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"os"
 	"regexp"
 	"strings"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/nickreck/aimessage/internal/chat"
 	"github.com/nickreck/aimessage/internal/config"
 	"github.com/nickreck/aimessage/internal/github"
+	"github.com/nickreck/aimessage/internal/gitx"
 	"github.com/nickreck/aimessage/internal/headless"
 	"github.com/nickreck/aimessage/internal/id"
 	"github.com/nickreck/aimessage/internal/paths"
@@ -156,6 +158,20 @@ func (m *Manager) relaunch(rec store.Session, rules string, resume bool) (Row, e
 	}
 	rec.ExitCode = nil
 	rec.HookState = ""
+	// Closing a session removes its worktree; bring it back from the branch.
+	if rec.Worktree != "" && rec.RepoPath != "" && rec.Branch != "" {
+		if _, err := os.Stat(rec.Worktree); err != nil {
+			create := gitx.BranchTip(rec.RepoPath, rec.Branch) == ""
+			from := rec.BaseBranch
+			if create {
+				from = gitx.FreshBase(rec.RepoPath, from)
+			}
+			_ = gitx.PruneWorktrees(rec.RepoPath)
+			if err := gitx.AddWorktree(rec.RepoPath, rec.Worktree, rec.Branch, from, create); err != nil {
+				return Row{}, err
+			}
+		}
+	}
 	dir := Workdir(rec)
 	if dir == "" {
 		dir = paths.ChatDir()

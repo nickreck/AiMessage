@@ -19,6 +19,7 @@ import (
 	"github.com/nickreck/aimessage/internal/config"
 	"github.com/nickreck/aimessage/internal/events"
 	"github.com/nickreck/aimessage/internal/github"
+	"github.com/nickreck/aimessage/internal/gitx"
 	"github.com/nickreck/aimessage/internal/memory"
 	"github.com/nickreck/aimessage/internal/paths"
 	"github.com/nickreck/aimessage/internal/recap"
@@ -681,10 +682,17 @@ func TestWorktreeCopiesIgnoredFiles(t *testing.T) {
 	// In use: refuse to remove.
 	h.want(409, "POST", "/v1/worktrees/remove", map[string]any{"path": row.Worktree, "force": true}, nil)
 	h.want(200, "POST", "/v1/sessions/"+row.ID+"/close", nil, nil)
-	h.want(200, "POST", "/v1/worktrees/remove", map[string]any{"path": row.Worktree, "force": true}, nil)
+	// Closing removes the session's worktree.
 	if _, err := os.Stat(row.Worktree); err == nil {
-		t.Fatal("worktree still on disk")
+		t.Fatal("worktree still on disk after the session closed")
 	}
+	h.want(404, "POST", "/v1/worktrees/remove", map[string]any{"path": row.Worktree, "force": true}, nil)
+	// Reopening brings the worktree back from the branch.
+	h.want(200, "POST", "/v1/history/"+row.ID+"/reopen", nil, nil)
+	if _, err := os.Stat(filepath.Join(row.Worktree, ".git")); err != nil {
+		t.Fatalf("reopen should recreate the worktree: %v", err)
+	}
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/close", nil, nil)
 	h.want(404, "POST", "/v1/worktrees/remove", map[string]any{"path": "/nope"}, nil)
 	h.want(200, "POST", "/v1/worktrees/prune", nil, nil)
 }
@@ -1293,5 +1301,49 @@ func TestIssueSyncCreatesAndTracksTodos(t *testing.T) {
 	h.want(200, "GET", "/v1/todos", nil, &list)
 	if len(list.Todos) != 0 {
 		t.Fatalf("deleted to-do came back: %+v", list.Todos)
+	}
+}
+
+// A closed session loses its worktree, and its branch too once the PR merged;
+// one with uncommitted work keeps both.
+func TestCleanupMergedRemovesWorktreeAndBranch(t *testing.T) {
+	h := newHarness(t)
+	repo := gitRepo(t)
+	mk := func(name, state string) store.Session {
+		wt := filepath.Join(paths.Worktrees(), "proj", name)
+		branch := "agent/" + name
+		if err := gitx.AddWorktree(repo, wt, branch, "HEAD", true); err != nil {
+			t.Fatal(err)
+		}
+		sess := store.Session{ID: name, RepoPath: repo, Worktree: wt, Branch: branch, BaseBranch: "master", Closed: true}
+		if err := h.srv.store.SaveSession(sess); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.srv.store.SavePR(name, store.SessionPR{Number: 1, State: state}, nil); err != nil {
+			t.Fatal(err)
+		}
+		return sess
+	}
+	exists := func(p string) bool { _, err := os.Stat(p); return err == nil }
+
+	done := mk("done", "MERGED")
+	h.srv.cleanupClosed(done)
+	if exists(done.Worktree) || gitx.BranchTip(repo, done.Branch) != "" {
+		t.Fatal("merged session's worktree and branch should be gone")
+	}
+
+	open := mk("open", "OPEN")
+	h.srv.cleanupClosed(open)
+	if exists(open.Worktree) || gitx.BranchTip(repo, open.Branch) == "" {
+		t.Fatal("closing removes the worktree but an unmerged branch must stay")
+	}
+
+	dirty := mk("dirty", "MERGED")
+	if err := os.WriteFile(filepath.Join(dirty.Worktree, "new.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h.srv.cleanupClosed(dirty)
+	if !exists(dirty.Worktree) || gitx.BranchTip(repo, dirty.Branch) == "" {
+		t.Fatal("uncommitted work must not be deleted")
 	}
 }
