@@ -54,12 +54,12 @@ private struct SchemeCard: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            VStack(spacing: AppSpacing.sm) {
                 swatch
                     .frame(width: 140, height: 88)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: AppRadius.field))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: AppRadius.field)
                             .strokeBorder(isActive ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: isActive ? 2 : 1)
                     }
                     .overlay(alignment: .topTrailing) {
@@ -71,12 +71,12 @@ private struct SchemeCard: View {
                     }
                     .overlay(alignment: .topLeading) {
                         if scheme.bool("builtin") && !isSystem {
-                            Image(systemName: "lock.fill").font(.caption2)
-                                .foregroundStyle(color(scheme.str("muted"))).padding(6)
+                            Image(systemName: "lock.fill").font(AppFont.note)
+                                .foregroundStyle(color(scheme.str("muted"))).padding(AppSpacing.sm)
                         }
                     }
-                HStack(spacing: 4) {
-                    Text(Palette.title(forScheme: name)).font(.callout)
+                HStack(spacing: AppSpacing.xs) {
+                    Text(Palette.title(forScheme: name)).font(AppFont.body)
                 }
             }
         }
@@ -102,20 +102,20 @@ private struct SchemeCard: View {
             let bgHex = Palette.normalizedHex(scheme.str("background")) ?? "#000000"
             ZStack {
                 color(bgHex)
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
                     Text("Aa").font(.title2.weight(.semibold)).foregroundStyle(color(scheme.str("foreground")))
                     Capsule().fill(color(scheme.str("muted"))).frame(width: 70, height: 4)
-                    HStack(spacing: 6) {
+                    HStack(spacing: AppSpacing.sm) {
                         Text("Button").font(.caption2.weight(.medium))
                             .foregroundStyle(color(Palette.labelHex(onAccent: accentHex, background: bgHex)))
-                            .padding(.horizontal, 8).padding(.vertical, 2)
+                            .padding(.horizontal, AppSpacing.md).padding(.vertical, AppSpacing.hairline)
                             .background(color(accentHex), in: Capsule())
                         Circle().fill(color(scheme.str("warning"))).frame(width: 8, height: 8)
                         Circle().fill(color(scheme.str("danger"))).frame(width: 8, height: 8)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, AppSpacing.xl)
             }
         }
     }
@@ -130,7 +130,7 @@ private struct ColorRow: View {
     @State private var invalid = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: AppSpacing.hairline) {
             HStack {
                 Text(label)
                 Spacer()
@@ -143,7 +143,7 @@ private struct ColorRow: View {
                     .accessibilityLabel("\(label) hex")
             }
             if invalid {
-                Text("Not a valid color. Use #RGB or #RRGGBB.").font(.caption).foregroundStyle(.red)
+                Text("Not a valid color. Use #RGB or #RRGGBB.").font(AppFont.meta).foregroundStyle(.red)
             }
         }
         .onAppear { text = hex }
@@ -191,13 +191,13 @@ struct AppearancePane: View {
     var body: some View {
         Form {
             Section {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 12)], spacing: 12) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: AppSpacing.xl)], spacing: AppSpacing.xl) {
                     ForEach(schemes.indices, id: \.self) { i in
                         let s = schemes[i]
                         SchemeCard(scheme: s, isActive: active == s.str("name")) { choose(s) }
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, AppSpacing.xs)
                 HStack {
                     Button("Use System") { choose(schemes.first { $0.str("name") == "system" }) }
                         .disabled(active == "system")
@@ -212,7 +212,7 @@ struct AppearancePane: View {
                 TextField("Name", text: $draft.name)
                 if nameIsBuiltin {
                     Label("That name belongs to a built-in scheme. Choose another name.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption).foregroundStyle(.orange)
+                        .font(AppFont.meta).foregroundStyle(.orange)
                 }
                 ColorRow(label: "Background", hex: $draft.background)
                 ColorRow(label: "Text", hex: $draft.foreground)
@@ -257,30 +257,30 @@ struct AppearancePane: View {
 
     private var preview: some View {
         let label = color(draft.labelHex)
-        return HStack(spacing: 12) {
+        return HStack(spacing: AppSpacing.xl) {
             Text("Sample text").foregroundStyle(color(draft.foreground))
             Text("muted").foregroundStyle(color(draft.muted))
-            Text("Button").font(.callout.weight(.medium)).foregroundStyle(label)
-                .padding(.horizontal, 10).padding(.vertical, 3).background(color(draft.accent), in: Capsule())
+            Text("Button").font(AppFont.label).foregroundStyle(label)
+                .padding(.horizontal, AppSpacing.lg).padding(.vertical, 3).background(color(draft.accent), in: Capsule())
             Circle().fill(color(draft.warning)).frame(width: 10, height: 10)
             Circle().fill(color(draft.danger)).frame(width: 10, height: 10)
             Spacer()
         }
-        .padding(10)
-        .background(color(draft.background), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
+        .padding(AppSpacing.lg)
+        .background(color(draft.background), in: RoundedRectangle(cornerRadius: AppRadius.field))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.field).strokeBorder(Color(nsColor: .separatorColor)))
         .accessibilityHidden(true)
     }
 
     private var badges: some View {
         let text = Palette.contrast(draft.foreground, draft.background)
         let button = Palette.contrast(draft.labelHex, draft.accent)
-        return HStack(spacing: 8) {
+        return HStack(spacing: AppSpacing.md) {
             badge("Text", text)
             Text("·").foregroundStyle(.secondary)
             badge("Button text", button)
         }
-        .font(.callout)
+        .font(AppFont.body)
     }
 
     private func badge(_ title: String, _ ratio: Double) -> some View {

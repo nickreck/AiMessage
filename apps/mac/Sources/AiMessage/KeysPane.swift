@@ -15,7 +15,7 @@ struct KeysPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: AppSpacing.md) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Filter keys", text: $filter).textFieldStyle(.plain)
                 if !filter.isEmpty {
@@ -26,7 +26,7 @@ struct KeysPane: View {
                 Button("Reset all", role: .destructive) { Task { await resetAll() } }
                     .disabled(customized.isEmpty)
             }
-            .padding(.horizontal, 12).padding(.vertical, 8)
+            .padding(.horizontal, AppSpacing.xl).padding(.vertical, AppSpacing.md)
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 18, pinnedViews: []) {
@@ -39,9 +39,9 @@ struct KeysPane: View {
                     if filter.isEmpty || "vim typing text remap".contains(filter.lowercased()) { vimSection }
                     footnote
                 }
-                .padding(16)
+                .padding(AppSpacing.page)
             }
-            if !error.isEmpty { ErrorLine(text: error).padding(10) }
+            if !error.isEmpty { ErrorLine(text: error).padding(AppSpacing.lg) }
         }
         .onDisappear { stopRecording() }
     }
@@ -61,38 +61,38 @@ struct KeysPane: View {
 
     private func section(_ title: String, icon: String, actions: [String]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Label(title, systemImage: icon).font(.headline).padding(.bottom, 6)
+            Label(title, systemImage: icon).font(AppFont.section).padding(.bottom, AppSpacing.sm)
             VStack(spacing: 0) {
                 ForEach(Array(actions.enumerated()), id: \.element) { i, action in
                     if i > 0 { Divider() }
                     row(action)
                 }
             }
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.2)))
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: AppRadius.field))
+            .overlay(RoundedRectangle(cornerRadius: AppRadius.field).strokeBorder(Color.secondary.opacity(0.2)))
         }
     }
 
     private func row(_ action: String) -> some View {
         let bindings = keymap[action] ?? []
         let isDefault = bindings == Keymap.defaults[action]
-        return HStack(alignment: .center, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
+        return HStack(alignment: .center, spacing: AppSpacing.lg) {
+            VStack(alignment: .leading, spacing: AppSpacing.hairline) {
                 Text(Keymap.titles[action] ?? action)
                 if let d = Keymap.details[action] {
-                    Text(d).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(d).font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(conflicts(action, bindings), id: \.self) { c in
-                    Label(c, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
+                    Label(c, systemImage: "exclamationmark.triangle.fill").font(AppFont.meta).foregroundStyle(.orange)
                 }
             }
             Spacer(minLength: 8)
-            HStack(spacing: 6) {
+            HStack(spacing: AppSpacing.sm) {
                 ForEach(bindings, id: \.self) { b in chip(action, b) }
                 if recording == action {
                     Text("Press keys… ⌫ cancels")
-                        .font(.caption.monospaced())
-                        .padding(.horizontal, 8).padding(.vertical, 3)
+                        .font(AppFont.codeMeta)
+                        .padding(.horizontal, AppSpacing.md).padding(.vertical, 3)
                         .background(Color.accentColor.opacity(0.25), in: Capsule())
                 } else {
                     Button { startRecording(action) } label: { Image(systemName: "plus") }
@@ -105,12 +105,12 @@ struct KeysPane: View {
                 .opacity(isDefault ? 0 : 1).disabled(isDefault)
             }
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
+        .padding(.horizontal, AppSpacing.xl).padding(.vertical, AppSpacing.md)
     }
 
     private func chip(_ action: String, _ binding: String) -> some View {
-        HStack(spacing: 4) {
-            Text(Keymap.label(binding)).font(.callout.monospaced())
+        HStack(spacing: AppSpacing.xs) {
+            Text(Keymap.label(binding)).font(AppFont.code)
             Button {
                 var list = keymap[action] ?? []
                 list.removeAll { $0 == binding }
@@ -120,7 +120,7 @@ struct KeysPane: View {
                 .buttonStyle(.plain).foregroundStyle(.secondary).help("Remove this key")
         }
         .padding(.horizontal, 7).padding(.vertical, 3)
-        .background(Color.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 5))
+        .background(Color.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: AppRadius.control))
     }
 
     /// Other actions that use the same key. Plain keys clash only with plain keys; combos only with combos.
@@ -137,29 +137,29 @@ struct KeysPane: View {
     // MARK: Typing
 
     private var vimSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Label("Vim in text boxes", systemImage: "character.cursor.ibeam").font(.headline)
-            VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            Label("Vim in text boxes", systemImage: "character.cursor.ibeam").font(AppFont.section)
+            VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 Toggle("Use Vim keys in every text box", isOn: $vimOn)
                 Text("A box opens ready to type. Esc (or the key above) goes to normal mode: h j k l w b e 0 ^ $ gg G f t % { } move, x dd D cc cw C s r J ~ . edit, d c y with a motion or iw aw i\" i( work, v and V select, y p yank and paste, u and ⌃R undo and redo. In a one-line box Return still submits.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Text("Remap normal-mode keys")
                     TextField("H=^, L=$", text: $remap).textFieldStyle(.roundedBorder).font(.body.monospaced())
                 }
                 .disabled(!vimOn)
                 Text("Pairs like H=^ make H act as ^ in normal mode. Separate pairs with commas.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(AppFont.meta).foregroundStyle(.secondary)
             }
-            .padding(12)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.2)))
+            .padding(AppSpacing.xl)
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: AppRadius.field))
+            .overlay(RoundedRectangle(cornerRadius: AppRadius.field).strokeBorder(Color.secondary.opacity(0.2)))
         }
     }
 
     private var footnote: some View {
         Text("Return, Tab, Esc to cancel and the usual ⌘C ⌘V ⌘X ⌘Z ⌘A stay as macOS has them. Single keys work where no text box has the keyboard; shortcuts with ⌘ or ⌃ work everywhere. Two plain keys in a row, like gg, make a sequence.")
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Saving

@@ -29,17 +29,17 @@ struct ShipSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             SheetHeader(title: "Ship", subtitle: session.map { "\($0.name) · \($0.branch)" } ?? "")
             Form {
                 TextField("Commit message", text: $message)
                 TextField("Pull request title", text: $title)
                 TextField("Base branch", text: $base, prompt: Text(basePlaceholder))
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
                     Text("Pull request body")
                     TextEditor(text: $bodyText)
                         .frame(minHeight: 100)
-                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
+                        .overlay(RoundedRectangle(cornerRadius: AppRadius.control).stroke(.separator))
                 }
                 HStack {
                     Toggle("Commit", isOn: $commit)
@@ -57,7 +57,7 @@ struct ShipSheet: View {
             }
             .formStyle(.columns)
             ErrorLine(text: error)
-            if !result.isEmpty { Text(result).font(.callout).textSelection(.enabled) }
+            if !result.isEmpty { Text(result).font(AppFont.body).textSelection(.enabled) }
             HStack {
                 if !busy.isEmpty { ProgressView().controlSize(.small); Text(busy).foregroundStyle(.secondary) }
                 Spacer()
@@ -70,7 +70,7 @@ struct ShipSheet: View {
                     .disabled(!busy.isEmpty || (commit && message.trimmingCharacters(in: .whitespaces).isEmpty))
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(width: 560)
     }
 
@@ -138,20 +138,20 @@ struct ChangeModelSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
             SheetHeader(title: "Change model", subtitle: session.map { "\($0.name) · now \($0.tool) \($0.model.isEmpty ? "default" : $0.model)" } ?? "")
             if needsConfirm {
                 Text("Switching agents starts a new conversation. This summary carries the work over; edit it if needed.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(AppFont.body).foregroundStyle(.secondary)
                 TextEditor(text: $summary)
-                    .font(.system(.callout, design: .monospaced))
+                    .font(AppFont.code)
                     .frame(minHeight: 180)
-                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
+                    .overlay(RoundedRectangle(cornerRadius: AppRadius.control).stroke(.separator))
             } else if typing {
-                Text("Type a model id.").font(.callout).foregroundStyle(.secondary)
+                Text("Type a model id.").font(AppFont.body).foregroundStyle(.secondary)
                 ModelOtherField(text: $typed) { Task { await change(confirm: false) } }
             } else {
-                Text("Which model should it use? Press / to search.").font(.callout).foregroundStyle(.secondary)
+                Text("Which model should it use? Press / to search.").font(AppFont.body).foregroundStyle(.secondary)
                 ModelPickList(models: ModelChoice.ordered(models), current: session?.model ?? "",
                               configured: model.settings.str("model"), selection: $sel) { id in
                     if id == ModelChoice.other { typing = true } else { Task { await change(confirm: false) } }
@@ -181,7 +181,7 @@ struct ChangeModelSheet: View {
                 }
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(width: 520)
         .task {
             do { models = try await model.getJSON("/v1/models").list("models") }
@@ -218,8 +218,8 @@ struct RenameSheet: View {
     @State private var busy = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Rename session").font(.title3.bold())
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            Text("Rename session").font(AppFont.title)
             TextField("Name", text: $name)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit { Task { await save() } }
@@ -233,7 +233,7 @@ struct RenameSheet: View {
                     .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(width: 420)
         .onAppear { name = model.session(sessionID)?.name ?? "" }
     }
@@ -259,7 +259,7 @@ struct DiffSheet: View {
     @State private var error = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
             SheetHeader(title: "Changes", subtitle: model.session(sessionID)?.name ?? "")
             if loading { ProgressView() }
             ErrorLine(text: error)
@@ -270,22 +270,22 @@ struct DiffSheet: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(lines.indices, id: \.self) { i in
                         Text(lines[i].isEmpty ? " " : lines[i])
-                            .font(.system(.callout, design: .monospaced))
+                            .font(AppFont.code)
                             .foregroundStyle(color(lines[i]))
                             .textSelection(.enabled)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
+                .padding(AppSpacing.md)
             }
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: AppRadius.control))
             HStack {
                 Button("Copy") { copyToPasteboard(lines.joined(separator: "\n")) }.disabled(lines.isEmpty)
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(minWidth: 760, minHeight: 520)
         .task {
             do {
@@ -316,7 +316,7 @@ struct DoctorSheet: View {
     @State private var error = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
             SheetHeader(title: "Doctor")
             if loading { ProgressView() }
             ErrorLine(text: error)
@@ -328,7 +328,7 @@ struct DoctorSheet: View {
                 Button("Close") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(minWidth: 640, minHeight: 420)
         .task { await run() }
     }
@@ -351,7 +351,7 @@ struct UpdateSheet: View {
         let info = model.update ?? [:]
         let latest = info.str("latest")
         let available = info.bool("available") || (!latest.isEmpty && latest != info.str("version"))
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             SheetHeader(title: "Updates")
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                 GridRow { Text("Installed").foregroundStyle(.secondary); Text(info.str("version").isEmpty ? "unknown" : info.str("version")) }
@@ -361,9 +361,9 @@ struct UpdateSheet: View {
                 }
             }
             if !info.str("message").isEmpty { Text(info.str("message")).foregroundStyle(.secondary) }
-            Text(available ? "An update is available." : "You are up to date.").font(.headline)
+            Text(available ? "An update is available." : "You are up to date.").font(AppFont.section)
             if !info.str("command").isEmpty {
-                Text(info.str("command")).font(.callout.monospaced()).textSelection(.enabled)
+                Text(info.str("command")).font(AppFont.code).textSelection(.enabled)
             }
             HStack {
                 Spacer()
@@ -373,7 +373,7 @@ struct UpdateSheet: View {
                     .disabled(!available)
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(width: 480)
     }
 }
@@ -394,7 +394,7 @@ struct IssueSheet: View {
     @State private var dropTargeted = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             SheetHeader(title: "Report an issue")
             Picker("Kind", selection: $kind) {
                 Text("Bug").tag("bug")
@@ -402,14 +402,14 @@ struct IssueSheet: View {
             }
             .pickerStyle(.segmented)
             TextField("Title", text: $title)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text("Details")
                 TextEditor(text: $bodyText)
                     .frame(minHeight: 120)
-                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
+                    .overlay(RoundedRectangle(cornerRadius: AppRadius.control).stroke(.separator))
             }
             Toggle("Include version and environment info", isOn: $includeEnv)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: AppSpacing.sm) {
                 HStack {
                     Text("Screenshots")
                     Spacer()
@@ -418,7 +418,7 @@ struct IssueSheet: View {
                 }
                 if images.isEmpty {
                     Text("Drop images here or paste one.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(AppFont.body).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 40)
                 } else {
                     ForEach(images, id: \.self) { url in
@@ -428,13 +428,14 @@ struct IssueSheet: View {
                             Spacer()
                             Button { images.removeAll { $0 == url } } label: { Image(systemName: "xmark") }
                                 .buttonStyle(.plain)
+                                .help("Remove image").accessibilityLabel("Remove \(url.lastPathComponent)")
                         }
                     }
                 }
             }
-            .padding(8)
-            .background(dropTargeted ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator, style: StrokeStyle(lineWidth: 1, dash: [4])))
+            .padding(AppSpacing.md)
+            .background(dropTargeted ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: AppRadius.control))
+            .overlay(RoundedRectangle(cornerRadius: AppRadius.control).strokeBorder(.separator, style: StrokeStyle(lineWidth: 1, dash: [4])))
             .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
                 for p in providers {
                     _ = p.loadObject(ofClass: URL.self) { url, _ in
@@ -464,7 +465,7 @@ struct IssueSheet: View {
                 }
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(width: 540)
     }
 

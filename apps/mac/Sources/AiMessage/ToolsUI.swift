@@ -32,28 +32,28 @@ struct ToolStatusRow: View {
     private var installCommand: String { tool.str("install_command") }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: AppSpacing.lg) {
             Image(systemName: signedIn ? "checkmark.circle.fill" : (found ? "exclamationmark.circle" : "xmark.circle"))
                 .foregroundStyle(signedIn ? .green : .orange)
                 .font(.title3)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
-                    Text(title).font(.headline)
+                HStack(spacing: AppSpacing.sm) {
+                    Text(title).font(AppFont.section)
                     if !tool.str("version").isEmpty {
-                        Text(tool.str("version")).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text(tool.str("version")).font(AppFont.codeMeta).foregroundStyle(.secondary)
                     }
                 }
                 if found {
-                    Text(path).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                    Text(signedIn ? "Signed in" : "Installed, but not signed in").font(.callout)
+                    Text(path).font(AppFont.codeMeta).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text(signedIn ? "Signed in" : "Installed, but not signed in").font(AppFont.body)
                 } else {
-                    Text("Not installed").font(.callout)
+                    Text("Not installed").font(AppFont.body)
                     let hint = tool.str("install_hint")
-                    if !hint.isEmpty { Text(hint).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                    if !hint.isEmpty { Text(hint).font(AppFont.meta).foregroundStyle(.secondary).textSelection(.enabled) }
                 }
             }
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 6) {
+            VStack(alignment: .trailing, spacing: AppSpacing.sm) {
                 if !found && !installCommand.isEmpty {
                     Button("Install") { Task { await model.installTool(name); refresh() } }
                         .help("Runs: \(installCommand)")
@@ -63,6 +63,6 @@ struct ToolStatusRow: View {
                 }
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, AppSpacing.hairline)
     }
 }

@@ -10,9 +10,9 @@ struct SheetHeader: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.title3.bold())
-                if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
+            VStack(alignment: .leading, spacing: AppSpacing.hairline) {
+                Text(title).font(AppFont.title)
+                if !subtitle.isEmpty { Text(subtitle).font(AppFont.meta).foregroundStyle(.secondary) }
             }
             Spacer()
             Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").imageScale(.large) }
@@ -33,24 +33,24 @@ struct StepProgress: View {
     @Environment(\.appTheme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            HStack(spacing: AppSpacing.xs) {
                 ForEach(names.indices, id: \.self) { i in
                     Capsule()
                         .fill(i <= index ? theme.accent : Color.primary.opacity(0.12))
                         .frame(height: 4)
                 }
             }
-            .animation(.easeInOut(duration: 0.2), value: index)
-            HStack(spacing: 6) {
+            .appAnimation(AppMotion.expand, value: index)
+            HStack(spacing: AppSpacing.sm) {
                 Text("Step \(index + 1) of \(names.count)").foregroundStyle(.secondary)
                 if index < names.count { Text("·").foregroundStyle(.tertiary); Text(names[index]).fontWeight(.semibold) }
                 Spacer()
             }
-            .font(.caption)
+            .font(AppFont.meta)
             let done = chosen.filter { !$0.isEmpty }
             if !done.isEmpty {
-                Text(done.joined(separator: "  ·  ")).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                Text(done.joined(separator: "  ·  ")).font(AppFont.note).foregroundStyle(.tertiary).lineLimit(1)
             }
         }
         .accessibilityElement(children: .combine)
@@ -65,7 +65,7 @@ struct ErrorLine: View {
         if !text.isEmpty {
             Label(text, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
-                .font(.callout)
+                .font(AppFont.body)
                 .textSelection(.enabled)
         }
     }
@@ -77,7 +77,7 @@ struct WarningLine: View {
         if !text.isEmpty {
             Label(text, systemImage: "exclamationmark.circle")
                 .foregroundStyle(.orange)
-                .font(.callout)
+                .font(AppFont.body)
                 .textSelection(.enabled)
         }
     }
@@ -89,13 +89,13 @@ struct MonoText: View {
     var body: some View {
         ScrollView([.vertical, .horizontal]) {
             Text(text)
-                .font(.system(.callout, design: .monospaced))
+                .font(AppFont.code)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
-                .padding(8)
+                .padding(AppSpacing.md)
         }
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: AppRadius.control))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.control).stroke(.separator))
     }
 }
 
@@ -113,10 +113,10 @@ struct KeyChip: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.caption.monospaced())
+            .font(AppFont.codeMeta)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: AppRadius.small))
             .foregroundStyle(.secondary)
     }
 }
@@ -140,15 +140,15 @@ struct KeyButtonStyle: ButtonStyle {
         @Environment(\.appTheme) private var theme
 
         var body: some View {
-            HStack(spacing: 8) {
+            HStack(spacing: AppSpacing.md) {
                 configuration.label
                 if !key.isEmpty {
                     if prominent {
                         Text(key)
-                            .font(.caption.monospaced())
+                            .font(AppFont.codeMeta)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(theme.onAccent.opacity(0.2), in: RoundedRectangle(cornerRadius: 4))
+                            .background(theme.onAccent.opacity(0.2), in: RoundedRectangle(cornerRadius: AppRadius.small))
                     } else {
                         KeyChip(text: key)
                     }
@@ -156,16 +156,16 @@ struct KeyButtonStyle: ButtonStyle {
             }
             .foregroundStyle(prominent ? theme.onAccent : Color.primary)
             .font(.body.weight(prominent ? .medium : .regular))
-            .padding(.horizontal, 14)
+            .padding(.horizontal, AppSpacing.xxl)
             .padding(.vertical, 5)
-            .background(fill, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(prominent ? Color.clear : Color(nsColor: .separatorColor)))
+            .background(fill, in: RoundedRectangle(cornerRadius: AppRadius.control))
+            .overlay(RoundedRectangle(cornerRadius: AppRadius.control).strokeBorder(prominent ? Color.clear : Color(nsColor: .separatorColor)))
             .shadow(color: .black.opacity(prominent || !enabled ? 0 : 0.06), radius: 0.5, y: 0.5)
             .opacity(enabled ? 1 : 0.45)
             .onHover { hover = $0 }
-            .animation(.easeOut(duration: 0.1), value: hover)
-            .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
-            .contentShape(RoundedRectangle(cornerRadius: 7))
+            .appAnimation(AppMotion.hover, value: hover)
+            .appAnimation(AppMotion.press, value: configuration.isPressed)
+            .contentShape(RoundedRectangle(cornerRadius: AppRadius.control))
         }
 
         // Pressed buttons darken, as in AppKit; hovering alone changes nothing on the default button.
@@ -232,19 +232,22 @@ struct CopyIconButton: View {
 }
 
 /// An icon-only button that responds to the pointer: a soft round wash on hover and a small
-/// spring on press, like toolbar buttons in system apps. `tint` colours the glyph.
+/// spring on press, like toolbar buttons in system apps. `tint` colours the glyph. `fill` makes
+/// the circle solid instead, for a primary action; it darkens a little on hover and press.
 struct IconButtonStyle: ButtonStyle {
     var tint: Color? = nil
+    var fill: Color? = nil
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        Inner(configuration: configuration, tint: tint, enabled: enabled, reduceMotion: reduceMotion)
+        Inner(configuration: configuration, tint: tint, fill: fill, enabled: enabled, reduceMotion: reduceMotion)
     }
 
     private struct Inner: View {
         let configuration: ButtonStyle.Configuration
         let tint: Color?
+        let fill: Color?
         let enabled: Bool
         let reduceMotion: Bool
         @State private var hover = false
@@ -253,12 +256,21 @@ struct IconButtonStyle: ButtonStyle {
             configuration.label
                 .foregroundStyle(tint ?? Color.secondary)
                 .padding(3)
-                .background(Circle().fill(Color.primary.opacity(hover && enabled ? (configuration.isPressed ? 0.14 : 0.08) : 0)))
+                .background(background)
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.88 : 1)
-                .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: configuration.isPressed)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hover)
+                .appAnimation(AppMotion.press, value: configuration.isPressed)
+                .appAnimation(AppMotion.hover, value: hover)
                 .contentShape(Circle())
                 .onHover { hover = $0 }
+        }
+
+        @ViewBuilder
+        private var background: some View {
+            if let fill {
+                Circle().fill(fill.opacity(enabled && configuration.isPressed ? 0.75 : (enabled && hover ? 0.88 : 1)))
+            } else {
+                Circle().fill(Color.primary.opacity(hover && enabled ? (configuration.isPressed ? 0.14 : 0.08) : 0))
+            }
         }
     }
 }
@@ -355,11 +367,11 @@ struct CopyCorner: ViewModifier {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
                             .font(.caption.weight(.semibold))
                             .padding(5)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: AppRadius.control, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .help(copied ? "Copied" : "Copy")
-                    .padding(4)
+                    .padding(AppSpacing.xs)
                     .transition(.opacity)
                 }
             }

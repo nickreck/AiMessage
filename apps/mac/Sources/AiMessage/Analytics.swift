@@ -135,7 +135,7 @@ struct AnalyticsSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
             SheetHeader(title: "Analytics", subtitle: rangeText)
             HStack {
                 Picker("Period", selection: $period) {
@@ -158,10 +158,10 @@ struct AnalyticsSheet: View {
                 .disabled(report.str("hours_csv").isEmpty)
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
+                HStack(spacing: AppSpacing.xs) {
                     ForEach(visibleTabs, id: \.self) { t in
                         Button { tab = t } label: {
-                            Text(t).padding(.horizontal, 10).padding(.vertical, 4)
+                            Text(t).padding(.horizontal, AppSpacing.lg).padding(.vertical, AppSpacing.xs)
                                 .background(tab == t ? Color.accentColor.opacity(0.25) : Color.clear, in: Capsule())
                                 .foregroundStyle(tab == t ? Color.accentColor : Color.secondary)
                                 .contentShape(Capsule())
@@ -174,7 +174,7 @@ struct AnalyticsSheet: View {
             ScrollView { content.frame(maxWidth: .infinity, alignment: .leading) }
             HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(minWidth: 860, idealWidth: 980, minHeight: 580, idealHeight: 680)
         .task(id: "\(period)-\(page)") { await load() }
     }
@@ -240,7 +240,7 @@ struct AnalyticsSheet: View {
                       return [t.str("tool"), spendText(t.str("spend")), Fmt.tokens(t.int("total_tokens") ?? 0), "\(cap) / \(tcap) tokens"]
                   })
             if !spend.str("note").isEmpty {
-                Text(spend.str("note")).font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+                Text(spend.str("note")).font(AppFont.meta).foregroundStyle(.secondary).padding(.top, AppSpacing.sm)
             }
         }
     }
@@ -248,14 +248,14 @@ struct AnalyticsSheet: View {
     @ViewBuilder private var trends: some View {
         let hours = timePoints(report.list("hours"), label: { String(format: "%02d", Int($0.int("hour") ?? 0)) })
         let days = timePoints(report.list("weekdays"), label: { String($0.str("name").prefix(3)) })
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: AppSpacing.page) {
             if hours.allSatisfy({ $0.hours == 0 }) && days.allSatisfy({ $0.hours == 0 }) {
-                Text("Nothing recorded in this period.").foregroundStyle(.secondary).padding(.top, 8)
+                Text("Nothing recorded in this period.").foregroundStyle(.secondary).padding(.top, AppSpacing.md)
             }
-            if !hours.isEmpty { Text("By hour of day").font(.headline); trendChart(hours) }
-            if !days.isEmpty { Text("By day of week").font(.headline); trendChart(days) }
+            if !hours.isEmpty { Text("By hour of day").font(AppFont.section); trendChart(hours) }
+            if !days.isEmpty { Text("By day of week").font(AppFont.section); trendChart(days) }
         }
-        .padding(.top, 8)
+        .padding(.top, AppSpacing.md)
     }
 
     private func trendChart(_ data: [TimePoint]) -> some View {
@@ -348,17 +348,17 @@ struct Card<Content: View>: View {
     @ViewBuilder var content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.headline)
-                if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
+                Text(title).font(AppFont.section)
+                if !subtitle.isEmpty { Text(subtitle).font(AppFont.meta).foregroundStyle(.secondary) }
             }
             content
         }
-        .padding(14)
+        .padding(AppSpacing.xxl)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.isSystem ? Color.primary.opacity(0.08) : theme.muted.opacity(0.25)))
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.card).stroke(theme.isSystem ? Color.primary.opacity(0.08) : theme.muted.opacity(0.25)))
     }
 }
 
@@ -371,21 +371,21 @@ struct Tile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(label).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
             Text(value).font(.title2.weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-            Text(note.isEmpty ? " " : note).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            Text(note.isEmpty ? " " : note).font(AppFont.note).foregroundStyle(.secondary).lineLimit(1)
         }
-        .padding(12)
+        .padding(AppSpacing.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.isSystem ? Color.primary.opacity(0.08) : theme.muted.opacity(0.25)))
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.card).stroke(theme.isSystem ? Color.primary.opacity(0.08) : theme.muted.opacity(0.25)))
     }
 }
 
 struct TileGrid<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], spacing: 10) { content }
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: AppSpacing.lg)], spacing: AppSpacing.lg) { content }
     }
 }
 
@@ -404,7 +404,7 @@ struct RankedBars: View {
                     .foregroundStyle(Color.accentColor.gradient)
                     .cornerRadius(3)
                     .annotation(position: .trailing) {
-                        Text(format(data[i].1)).font(.caption2).foregroundStyle(.secondary)
+                        Text(format(data[i].1)).font(AppFont.note).foregroundStyle(.secondary)
                     }
             }
             .chartYScale(domain: data.map { $0.0 })
@@ -441,7 +441,7 @@ struct DataTable: View {
 
     var body: some View {
         if rows.isEmpty {
-            Text("Nothing recorded in this period.").foregroundStyle(.secondary).padding(.top, 8)
+            Text("Nothing recorded in this period.").foregroundStyle(.secondary).padding(.top, AppSpacing.md)
         } else {
             let numeric = headers.indices.map { c in c > 0 && isNumericColumn(rows.map { c < $0.count ? $0[c] : "" }) }
             ViewThatFits(in: .horizontal) {
@@ -449,7 +449,7 @@ struct DataTable: View {
                 ScrollView(.horizontal) { grid(numeric) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 4)
+            .padding(.top, AppSpacing.xs)
         }
     }
 
@@ -488,7 +488,7 @@ struct DataTable: View {
             .help(text)
             .frame(maxWidth: 260, alignment: numeric ? .trailing : .leading)
             .frame(minWidth: numeric ? 40 : 60, alignment: numeric ? .trailing : .leading)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, AppSpacing.lg)
             .padding(.vertical, header ? 6 : 4)
             .background(header ? band.opacity(theme.isSystem ? 0.06 : 0.14) : (zebra ? band.opacity(theme.isSystem ? 0.04 : 0.08) : Color.clear))
             .overlay(alignment: .bottom) {
@@ -531,7 +531,7 @@ struct AnswerChart: View {
         let unit = answer.unit(measure)
         let names = series.isEmpty ? [answer.label(measure)] : series.map { $0.isEmpty ? answer.label(measure) : $0 }
         if data.allSatisfy({ $0.y == 0 }) {
-            Text("Nothing recorded in this period.").foregroundStyle(.secondary).padding(.vertical, 8)
+            Text("Nothing recorded in this period.").foregroundStyle(.secondary).padding(.vertical, AppSpacing.md)
         } else {
             Chart(data) { p in
                 if kind == "lines" {
@@ -586,9 +586,9 @@ struct Loader<Content: View>: View {
     @State private var loaded = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             ErrorLine(text: error)
-            if loaded { content(answers) } else { ProgressView().controlSize(.small).padding(.top, 20) }
+            if loaded { content(answers) } else { ProgressView().controlSize(.small).padding(.top, AppSpacing.section) }
         }
         .task(id: "\(period)-\(page)-\(queries.map { $0.path(period: period, page: page) }.joined())") { await load() }
     }
@@ -607,9 +607,9 @@ struct Loader<Content: View>: View {
 }
 
 func noteLines(_ answers: [Answer]) -> some View {
-    VStack(alignment: .leading, spacing: 2) {
+    VStack(alignment: .leading, spacing: AppSpacing.hairline) {
         ForEach(Array(Set(answers.flatMap { $0.notes })).sorted(), id: \.self) {
-            Text($0).font(.caption).foregroundStyle(.secondary)
+            Text($0).font(AppFont.meta).foregroundStyle(.secondary)
         }
     }
 }
@@ -627,7 +627,7 @@ struct OverviewPanel: View {
 
     var body: some View {
         let o = report.obj("overview")
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: AppSpacing.xxl) {
             Loader(queries: [Self.totals, Self.heat, Self.daily], period: period, page: page) { a in
                 let t = a[0]
                 TileGrid {
@@ -643,7 +643,7 @@ struct OverviewPanel: View {
                 Card(title: "Hours per day", subtitle: "Typed, viewed and agent time overlap, so the bars show each kind") {
                     daysChart
                 }
-                HStack(alignment: .top, spacing: 12) {
+                HStack(alignment: .top, spacing: AppSpacing.xl) {
                     Card(title: "Spend per day") { AnswerChart(answer: a[2], measure: "cost", height: 150) }
                     Card(title: "Prompts per day") { AnswerChart(answer: a[2], measure: "prompts", height: 150) }
                 }
@@ -653,13 +653,13 @@ struct OverviewPanel: View {
             if report.bool("history") {
                 Text("Includes time reconstructed from Claude Code transcripts, Grok logs and git history"
                      + ((o.int("history_sec") ?? 0) > 0 ? " (already counted)." : "."))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(AppFont.meta).foregroundStyle(.secondary)
             }
             if let idle = report.int("idle_min") {
-                Text("Typing stops counting after \(idle) idle minutes.").font(.caption).foregroundStyle(.secondary)
+                Text("Typing stops counting after \(idle) idle minutes.").font(AppFont.meta).foregroundStyle(.secondary)
             }
         }
-        .padding(.top, 8)
+        .padding(.top, AppSpacing.md)
     }
 
     @ViewBuilder private var daysChart: some View {
@@ -741,14 +741,14 @@ struct TokensPanel: View {
                                   ("Cache read", t.total("cache_read_tokens")), ("Cache write", t.total("cache_write_tokens"))],
                            format: { formatMeasure("tokens", $0) })
             }
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .top, spacing: AppSpacing.xl) {
                 Card(title: "Spend by session") { AnswerBars(answer: a[3], measure: "cost", limit: 10) }
                 Card(title: "Spend by repo") { AnswerBars(answer: a[4], measure: "cost", limit: 10) }
             }
             Card(title: "By model") { AnswerTable(answer: a[2]) }
             noteLines(a)
         }
-        .padding(.top, 8)
+        .padding(.top, AppSpacing.md)
     }
 }
 
@@ -780,13 +780,13 @@ struct ToolsPanel: View {
             Card(title: "Most used tools") { AnswerBars(answer: a[1], measure: "tool_calls", limit: 15) }
             Card(title: "Tool calls per day", subtitle: "Split by tool") { AnswerChart(answer: topSeries(a[2]), measure: "tool_calls", height: 190) }
             Card(title: "Reliability by tool") { AnswerTable(answer: a[1], dimLabels: ["tool_name": "Tool"]) }
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 Card(title: "Sub-agents") { AnswerTable(answer: a[3], dimLabels: ["subagent": "Sub-agent"]) }
                 Card(title: "Permission mode") { AnswerTable(answer: a[4], dimLabels: ["permission_mode": "Mode"]) }
             }
             noteLines(a)
         }
-        .padding(.top, 8)
+        .padding(.top, AppSpacing.md)
     }
 
     /// Keeps the six busiest series so the legend stays readable.
@@ -820,14 +820,14 @@ struct ModelsPanel: View {
             Card(title: "Spend by model") { AnswerBars(answer: a[0], measure: "cost") }
             Card(title: "Replies per day", subtitle: "Which model did the work") { AnswerChart(answer: a[2], measure: "messages", height: 180) }
             Card(title: "Models") { AnswerTable(answer: a[0], dimLabels: ["model": "Model"]) }
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 Card(title: "Effort") { AnswerTable(answer: a[1], dimLabels: ["effort": "Effort"]) }
                 Card(title: "Agents") { AnswerTable(answer: a[3], dimLabels: ["agent": "Agent"]) }
             }
             Card(title: "Entry point", subtitle: "Terminal sessions against SDK and headless runs") { AnswerTable(answer: a[4], dimLabels: ["entrypoint": "Entry point"]) }
             noteLines(a)
         }
-        .padding(.top, 8)
+        .padding(.top, AppSpacing.md)
     }
 }
 
@@ -867,13 +867,13 @@ struct WorkflowPanel: View {
             Card(title: "Where sessions spend their time", subtitle: "Waiting on you is time an agent sat idle until you answered") {
                 AnswerTable(answer: a[2], dimLabels: ["repo": "Repo"])
             }
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 Card(title: "Pull requests by state") { AnswerTable(answer: a[4], dimLabels: ["state": "State"]) }
                 Card(title: "To-dos") { AnswerTable(answer: a[6], dimLabels: ["state": "State"]) }
             }
             noteLines(a)
         }
-        .padding(.top, 8)
+        .padding(.top, AppSpacing.md)
     }
 }
 
@@ -919,15 +919,15 @@ struct GitPanel: View {
             Card(title: "By repo and day", subtitle: "Every number for every repo on every day") {
                 AnswerTable(answer: a[4], dimLabels: ["repo": "Repo", "day": "Day"])
             }
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 Card(title: "By kind of event") { AnswerTable(answer: a[5], dimLabels: ["kind": "Kind"]) }
                 Card(title: "By author") { AnswerTable(answer: a[6], dimLabels: ["author": "Author"]) }
             }
             Text("Commits and pull requests are the ones recorded against AiMessage sessions. Issues are the ones synced into to-dos, counted as opened when they first synced.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(AppFont.meta).foregroundStyle(.secondary)
             noteLines(a)
         }
-        .padding(.top, 8)
+        .padding(.top, AppSpacing.md)
     }
 }
 
@@ -962,7 +962,7 @@ struct MemoryPanel: View {
             Card(title: "Memory use per day", subtitle: "Hook recall against lookups the agent made itself") {
                 AnswerChart(answer: a[1], measure: "events", height: 170)
             }
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 Card(title: "By repo") { AnswerTable(answer: a[2], dimLabels: ["repo": "Repo"]) }
                 Card(title: "By session") { AnswerTable(answer: a[3], dimLabels: ["session": "Session"]) }
             }
@@ -970,7 +970,7 @@ struct MemoryPanel: View {
             Card(title: "Prompts that recalled nothing", subtitle: "Gaps worth recording") { AnswerTable(answer: a[5], dimLabels: ["query": "Prompt"]) }
             noteLines(a)
         }
-        .padding(.top, 8)
+        .padding(.top, AppSpacing.md)
     }
 }
 
@@ -1009,11 +1009,11 @@ struct ExplorePanel: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             ErrorLine(text: error)
             Card(title: "Question", subtitle: dataset.str("about")) {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 14) {
+                VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                    HStack(spacing: AppSpacing.xxl) {
                         labeled("Rows") {
                             Picker("", selection: Binding(get: { query.dataset }, set: { setDataset($0) })) {
                                 ForEach(keyed(schema, "key")) { Text($0.json.str("label")).tag($0.id) }
@@ -1032,7 +1032,7 @@ struct ExplorePanel: View {
                             }.labelsHidden().fixedSize().disabled(query.by.isEmpty)
                         }
                     }
-                    HStack(spacing: 14) {
+                    HStack(spacing: AppSpacing.xxl) {
                         labeled("Measure") {
                             Picker("", selection: Binding(get: { query.measures.first ?? "" }, set: { query.measures = [$0]; extra.remove($0) })) {
                                 ForEach(keyed(measures, "key")) { Text($0.json.str("label")).tag($0.id) }
@@ -1068,7 +1068,7 @@ struct ExplorePanel: View {
                         }
                         AnswerTable(answer: a, dimLabels: Dictionary(uniqueKeysWithValues: dims.map { ($0.str("key"), $0.str("label")) }))
                         HStack {
-                            Text(a.raw.int("group_count").map { "\($0) groups" } ?? "").font(.caption).foregroundStyle(.secondary)
+                            Text(a.raw.int("group_count").map { "\($0) groups" } ?? "").font(AppFont.meta).foregroundStyle(.secondary)
                             Spacer()
                             Button(copied ? "Copied" : "Copy CSV") { copyToPasteboard(csv(a)); copied = true }.controlSize(.small)
                         }
@@ -1077,7 +1077,7 @@ struct ExplorePanel: View {
                 noteLines([a])
             }
         }
-        .padding(.top, 8)
+        .padding(.top, AppSpacing.md)
         .task { await loadSchema() }
         .task(id: "\(period)-\(page)-\(effective.path(period: period, page: page))-\(chart == "table")") { await run() }
     }
@@ -1088,19 +1088,19 @@ struct ExplorePanel: View {
     }
 
     private func labeled<V: View>(_ label: String, @ViewBuilder _ v: () -> V) -> some View {
-        HStack(spacing: 6) { Text(label).font(.caption).foregroundStyle(.secondary); v() }
+        HStack(spacing: AppSpacing.sm) { Text(label).font(AppFont.meta).foregroundStyle(.secondary); v() }
     }
 
     @ViewBuilder private var filterRow: some View {
-        HStack(spacing: 6) {
-            Text("Only").font(.caption).foregroundStyle(.secondary)
+        HStack(spacing: AppSpacing.sm) {
+            Text("Only").font(AppFont.meta).foregroundStyle(.secondary)
             ForEach(Array(query.wheres.enumerated()), id: \.offset) { i, w in
                 Button { query.wheres.remove(at: i) } label: {
-                    HStack(spacing: 4) {
+                    HStack(spacing: AppSpacing.xs) {
                         Text("\(dimLabel(w.dim)) \(w.not ? "is not" : "is") \(w.values.joined(separator: " or "))").lineLimit(1)
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .padding(.horizontal, AppSpacing.md).padding(.vertical, 3)
                     .background(Color.accentColor.opacity(0.18), in: Capsule())
                 }.buttonStyle(.plain)
             }

@@ -12,8 +12,8 @@ struct NoteEditor: View {
     var body: some View {
         NoteTextView(text: $text, monospaced: monospaced, autofocus: autofocus)
             .frame(minHeight: minHeight)
-            .background(RoundedRectangle(cornerRadius: 6).fill(Color(nsColor: .textBackgroundColor)))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.35)))
+            .background(RoundedRectangle(cornerRadius: AppRadius.control).fill(Color(nsColor: .textBackgroundColor)))
+            .overlay(RoundedRectangle(cornerRadius: AppRadius.control).stroke(Color.secondary.opacity(0.35)))
     }
 }
 

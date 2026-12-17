@@ -21,7 +21,7 @@ struct DetailView: View {
                 }
                 if !session.prompt.isEmpty { promptSection }
             }
-            .padding(24)
+            .padding(AppSpacing.wide)
             // A readable column: centred and capped, so wide windows don't stretch every row.
             .frame(maxWidth: 760, alignment: .topLeading)
             .frame(maxWidth: .infinity, alignment: .top)
@@ -37,14 +37,14 @@ struct DetailView: View {
                 .lineLimit(2)
                 .textSelection(.enabled)
                 .help(session.name)
-            HStack(spacing: 6) {
+            HStack(spacing: AppSpacing.sm) {
                 StatusDot(status: session.status)
                 Text(statusText).lineLimit(1)
             }
-            .font(.callout.weight(.medium))
+            .font(AppFont.label)
             .foregroundStyle(model.theme.tone(StatusGlyph.tone(session.status)))
             Text(providerLine)
-                .font(.callout)
+                .font(AppFont.body)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .textSelection(.enabled)
@@ -67,7 +67,7 @@ struct DetailView: View {
 
     /// Open is the one primary action; Ship, Retry and the overflow menu keep their existing behaviour.
     private var actions: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: AppSpacing.md) {
             Button("Open") { model.selectedID = session.id; model.openSession(session.id) }
                 .buttonStyle(KeyButtonStyle(key: "↩", prominent: true))
                 .keyboardShortcut(.defaultAction)
@@ -86,15 +86,15 @@ struct DetailView: View {
     // MARK: Repository and worktree
 
     private var repositorySection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Repository").font(.headline)
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
+            Text("Repository").font(AppFont.section)
             if !session.gitSummary.isEmpty {
                 Label(session.gitSummary, systemImage: "checkmark.seal")
-                    .font(.callout)
+                    .font(AppFont.body)
                     .foregroundStyle(StatusStyle.tone(session.gitTone))
             }
             if hasRepositoryDetails {
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 16, verticalSpacing: 9) {
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: AppSpacing.page, verticalSpacing: 9) {
                     if !session.repo.isEmpty {
                         detailRow("Repository", "shippingbox") {
                             Text(session.repo)
@@ -122,10 +122,10 @@ struct DetailView: View {
                         }
                     }
                 }
-                .font(.callout)
+                .font(AppFont.body)
             } else {
                 Text("Not in a git repository.")
-                    .font(.callout)
+                    .font(AppFont.body)
                     .foregroundStyle(.secondary)
             }
         }
@@ -155,16 +155,16 @@ struct DetailView: View {
 
     /// Branch, then the base it was cut from, joined by the existing "←" relationship arrow.
     private var branchValue: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: AppSpacing.sm) {
             Text(session.branch)
-                .font(.callout.monospaced())
+                .font(AppFont.code)
                 .lineLimit(1).truncationMode(.middle)
                 .textSelection(.enabled)
                 .help(session.branch)
             if !session.baseBranch.isEmpty {
                 Text("←").foregroundStyle(.secondary)
                 Text(session.baseBranch)
-                    .font(.callout.monospaced())
+                    .font(AppFont.code)
                     .foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
                     .textSelection(.enabled)
@@ -176,16 +176,16 @@ struct DetailView: View {
     }
 
     private var worktreeValue: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: AppSpacing.sm) {
             Text(session.worktree)
-                .font(.callout.monospaced())
+                .font(AppFont.code)
                 .lineLimit(1).truncationMode(.middle)
                 .textSelection(.enabled)
                 .help(session.worktree)
             Spacer(minLength: 0)
             Button { model.revealInFinder(session) } label: { Image(systemName: "folder") }
                 .buttonStyle(IconButtonStyle())
-                .font(.caption)
+                .font(AppFont.meta)
                 .help("Show in Finder")
                 .accessibilityLabel("Show in Finder")
             CopyIconButton(text: session.worktree, help: "Copy worktree path")
@@ -195,10 +195,10 @@ struct DetailView: View {
     // MARK: Prompt and compare
 
     private var promptSection: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Prompt").font(.headline)
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            Text("Prompt").font(AppFont.section)
             Text(session.prompt)
-                .font(.callout)
+                .font(AppFont.body)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
                 .lineLimit(8)
@@ -208,10 +208,10 @@ struct DetailView: View {
 
     private func compareSection(_ other: Session) -> some View {
         let pair = [session, other].sorted { ($0.tool == "claude" ? 0 : 1) < ($1.tool == "claude" ? 0 : 1) }
-        return VStack(alignment: .leading, spacing: 8) {
-            Text("Compare · " + pair.map { $0.tool.capitalized }.joined(separator: " vs ")).font(.headline)
+        return VStack(alignment: .leading, spacing: AppSpacing.md) {
+            Text("Compare · " + pair.map { $0.tool.capitalized }.joined(separator: " vs ")).font(AppFont.section)
             ForEach(pair) { s in
-                HStack(spacing: 8) {
+                HStack(spacing: AppSpacing.md) {
                     StatusDot(status: s.status)
                     Text(s.tool.capitalized).fontWeight(.medium)
                     Text(s.model.isEmpty ? "default model" : s.model).foregroundStyle(.secondary)
@@ -219,14 +219,14 @@ struct DetailView: View {
                         Text(s.gitSummary).foregroundStyle(StatusStyle.tone(s.gitTone))
                     }
                 }
-                .font(.callout)
+                .font(AppFont.body)
                 .lineLimit(1)
             }
             Button("Open side by side") { model.openSideBySide(session.id) }
                 .buttonStyle(KeyButtonStyle(key: "", prominent: true))
         }
-        .padding(12)
+        .padding(AppSpacing.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: AppRadius.field))
     }
 }

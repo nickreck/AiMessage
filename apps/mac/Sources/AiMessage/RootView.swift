@@ -38,7 +38,7 @@ struct RootView: View {
             if let info = model.update { UpdateBanner(info: info) }
             NavigationSplitView(columnVisibility: $model.columns) {
                 Rail()
-                    .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 440)
+                    .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
             } detail: {
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -98,7 +98,7 @@ struct RootView: View {
     private var toastView: some View {
         if let toast = model.toast {
             Text(toast)
-                .padding(10)
+                .padding(AppSpacing.lg)
                 .background(.regularMaterial, in: Capsule())
                 .padding(.bottom, 52)
                 .onTapGesture { model.toast = nil }

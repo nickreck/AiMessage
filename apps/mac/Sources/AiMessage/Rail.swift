@@ -7,25 +7,24 @@ struct Rail: View {
     @EnvironmentObject var model: AppModel
     @FocusState private var searchFocused: Bool
     @State private var hoveredID: String?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let theme = model.theme
         List(selection: $model.selectedID) {
             ForEach(model.visible) { session in
                 let selected = model.selectedID == session.id
-                SessionRow(session: session, isOpen: model.open?.sessionID == session.id, selected: selected)
+                SessionRow(session: session, isOpen: model.open?.sessionID == session.id)
                     .tag(session.id)
                     .contentShape(Rectangle())
                     .onTapGesture { model.openSession(session.id) }
                     .onHover { inside in hoveredID = inside ? session.id : (hoveredID == session.id ? nil : hoveredID) }
                     .contextMenu { SessionMenu(session: session) }
                     .listRowBackground(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
-                            .fill(selected ? theme.accent : (hoveredID == session.id ? Color.primary.opacity(0.07) : Color.clear))
-                            .padding(.horizontal, 6)
-                            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
-                            .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: hoveredID)
+                        RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
+                            .fill(selected ? theme.accent.opacity(0.28) : (hoveredID == session.id ? Color.primary.opacity(0.06) : Color.clear))
+                            .padding(.horizontal, AppSpacing.sm)
+                            .appAnimation(AppMotion.select, value: selected)
+                            .appAnimation(AppMotion.hover, value: hoveredID)
                     )
             }
         }
@@ -65,10 +64,10 @@ struct SessionRow: View {
     @Environment(\.appTheme) private var theme
     let session: Session
     let isOpen: Bool
-    var selected = false
     @State private var hover = false
 
-    private var secondary: Color { selected ? theme.onAccent.opacity(0.8) : .secondary }
+    /// Selection is a light accent tint (as in PickList), so text stays in the normal primary and secondary colours.
+    private var secondary: Color { .secondary }
     private var stat: SessionStat? { model.stats[session.id] }
 
     /// Repo and model: what the session is, without the branch and git noise.
@@ -77,8 +76,8 @@ struct SessionRow: View {
     /// CI icon, checks passed of total, and the PR number.
     private func prLine(_ s: SessionStat) -> some View {
         let (symbol, tone) = ciLook(s)
-        let color: Color = selected ? theme.onAccent : theme.tone(tone)
-        return HStack(spacing: 4) {
+        let color: Color = theme.tone(tone)
+        return HStack(spacing: AppSpacing.xs) {
             Image(systemName: symbol).foregroundStyle(color)
             if s.checksTotal > 0 { Text("\(s.checksPassed)/\(s.checksTotal) checks") }
             Text("#\(s.prNumber)")
@@ -100,50 +99,71 @@ struct SessionRow: View {
     }
 
     private func spendLine(_ s: SessionStat) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: AppSpacing.sm) {
             if let cost = s.costUSD { Text(Fmt.dollars(cost)) }
             if s.tokens > 0 { Text("\(Fmt.tokens(s.tokens)) tokens") }
         }
         .font(.caption.monospacedDigit())
         .foregroundStyle(secondary)
         .lineLimit(1)
+        // Cost and tokens keep their width; a long branch name truncates before they do.
+        .layoutPriority(1)
+    }
+
+    /// Tertiary line, always one row tall: the pull request (or the branch when there is none)
+    /// on the left, cost and tokens on the right.
+    private var metaLine: some View {
+        HStack(spacing: AppSpacing.sm) {
+            if let stat, stat.prNumber > 0 {
+                prLine(stat)
+            } else if !session.branch.isEmpty {
+                Text(session.branch)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            } else {
+                Text(" ").font(AppFont.meta)
+            }
+            Spacer(minLength: 0)
+            if let stat, stat.costUSD != nil || stat.tokens > 0 { spendLine(stat) }
+        }
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: AppSpacing.md) {
             StatusDot(status: session.status)
                 .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: AppSpacing.sm) {
                     Text(session.name)
                         .fontWeight(isOpen ? .semibold : .medium)
-                        .foregroundStyle(selected ? theme.onAccent : Color.primary)
+                        .foregroundStyle(Color.primary)
                         .lineLimit(1)
+                        .help(session.name)
                     if session.pinned {
-                        Image(systemName: "pin.fill").font(.caption2).foregroundStyle(secondary).help("Pinned")
+                        Image(systemName: "pin.fill").font(AppFont.note).foregroundStyle(secondary).help("Pinned")
                     }
                     if model.isCompare(session.id) {
-                        HStack(spacing: 2) {
+                        HStack(spacing: AppSpacing.hairline) {
                             Image(systemName: "square.split.2x1")
                             Text(session.tool.capitalized)
                         }
-                        .font(.caption2)
+                        .font(AppFont.note)
                         .foregroundStyle(secondary)
                         .help("Part of a compare pair")
                     }
                 }
-                if !detail.isEmpty {
-                    Text(detail).font(.caption).foregroundStyle(secondary).lineLimit(1)
-                }
-                if let stat, stat.prNumber > 0 { prLine(stat) }
-                if let stat, stat.costUSD != nil || stat.tokens > 0 { spendLine(stat) }
+                // A blank placeholder keeps every row the same height when a line has no text.
+                Text(detail.isEmpty ? " " : detail).font(AppFont.meta).foregroundStyle(secondary).lineLimit(1)
+                metaLine
             }
             Spacer(minLength: 0)
             if hover {
                 Button {
                     if session.exited { model.remove(session.id) } else { model.close(session.id) }
                 } label: {
-                    Image(systemName: "xmark").font(.caption.weight(.semibold)).padding(4)
+                    Image(systemName: "xmark").font(.caption.weight(.semibold)).padding(AppSpacing.xs)
                 }
                 .buttonStyle(IconButtonStyle(tint: secondary))
                 .transition(.opacity.combined(with: .scale(scale: 0.8)))
@@ -151,8 +171,8 @@ struct SessionRow: View {
             }
         }
         .padding(.vertical, 3)
-        .padding(.horizontal, 6)
-        .animation(.easeOut(duration: 0.12), value: hover)
+        .padding(.horizontal, AppSpacing.sm)
+        .appAnimation(AppMotion.hover, value: hover)
         .onHover { hover = $0 }
     }
 }

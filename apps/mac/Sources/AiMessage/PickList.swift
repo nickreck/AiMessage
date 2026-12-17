@@ -29,23 +29,24 @@ struct PickList<ID: Hashable, Row: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
             if search != nil {
                 // Always there, so pressing / has a box to put the cursor in.
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(.callout)
+                HStack(spacing: AppSpacing.sm) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(AppFont.body)
                     TextField("Search", text: $query).textFieldStyle(.plain).focused($searching)
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.plain).foregroundStyle(.tertiary)
+                            .help("Clear search").accessibilityLabel("Clear search")
                     } else if !searching {
                         KeyChip(text: "/")
                     }
                 }
                 .padding(.horizontal, 9).padding(.vertical, 5)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(searching ? 0.09 : 0.06)))
-                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(theme.accent.opacity(searching ? 0.6 : 0), lineWidth: 2))
-                .animation(.easeOut(duration: 0.12), value: searching)
+                .background(RoundedRectangle(cornerRadius: AppRadius.control).fill(Color.primary.opacity(searching ? 0.09 : 0.06)))
+                .overlay(RoundedRectangle(cornerRadius: AppRadius.control).strokeBorder(theme.accent.opacity(searching ? 0.6 : 0), lineWidth: 2))
+                .appAnimation(AppMotion.select, value: searching)
                 .onChange(of: query) { _, _ in
                     if let first = shown.first, !shown.contains(where: { $0 == selection }) { selection = first }
                 }
@@ -58,13 +59,15 @@ struct PickList<ID: Hashable, Row: View>: View {
     private var list: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 2) {
-                    if shown.isEmpty { Text("No results").foregroundStyle(.secondary).padding(14).frame(maxWidth: .infinity) }
+                LazyVStack(spacing: AppSpacing.hairline) {
+                    if shown.isEmpty { Text("No results").foregroundStyle(.secondary).padding(AppSpacing.xxl).frame(maxWidth: .infinity) }
                     ForEach(shown, id: \.self) { id in
                         row(id)
-                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .padding(.horizontal, AppSpacing.lg).padding(.vertical, AppSpacing.sm)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(RoundedRectangle(cornerRadius: 7).fill(fill(id)))
+                            .background(RoundedRectangle(cornerRadius: AppRadius.control).fill(fill(id)))
+                            .appAnimation(AppMotion.hover, value: hovered)
+                            .appAnimation(AppMotion.select, value: selection)
                             .contentShape(Rectangle())
                             .onHover { inside in hovered = inside ? id : (hovered == id ? nil : hovered) }
                             .onTapGesture(count: 2) { selection = id; activate?(id) }
@@ -72,15 +75,15 @@ struct PickList<ID: Hashable, Row: View>: View {
                             .id(id)
                     }
                 }
-                .padding(6)
+                .padding(AppSpacing.sm)
             }
             .id(query)  // a new search starts at the top; the old scroll position could be past the end
             .onChange(of: selection) { _, s in if let s { proxy.scrollTo(s) } }
             .onAppear { if let s = selection { proxy.scrollTo(s, anchor: .center) } }
         }
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Color(nsColor: .separatorColor)))
+        .background(RoundedRectangle(cornerRadius: AppRadius.card).fill(Color.primary.opacity(0.04)))
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.card))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.card).strokeBorder(Color(nsColor: .separatorColor)))
     }
 
     /// Selected rows get the accent; the row under the pointer a faint wash.

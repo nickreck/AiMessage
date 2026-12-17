@@ -17,8 +17,8 @@ struct TitleBudgetBar: View {
                 content(lines, resets: resets, showResets: false).fixedSize()
                 title.fixedSize()
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 4)
+            .padding(.horizontal, AppSpacing.xl)
+            .padding(.vertical, AppSpacing.xs)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -38,11 +38,11 @@ struct TitleBudgetBar: View {
         if lines.isEmpty {
             title
         } else {
-            HStack(spacing: 12) {
-                HStack(spacing: 16) {
+            HStack(spacing: AppSpacing.xl) {
+                HStack(spacing: AppSpacing.page) {
                     ForEach(lines.indices, id: \.self) { i in line(lines[i], resets: resets, showResets: showResets) }
                 }
-                .padding(.horizontal, 12).padding(.vertical, 3)
+                .padding(.horizontal, AppSpacing.xl).padding(.vertical, 3)
                 .background(Capsule().fill(Color.primary.opacity(0.06)))
             }
         }
@@ -51,11 +51,11 @@ struct TitleBudgetBar: View {
     private func line(_ l: BudgetLine, resets: String, showResets: Bool) -> some View {
         let tokenMode = model.budget.str("mode") == "tokens"
         let windows = l.windows
-        return HStack(spacing: 6) {
+        return HStack(spacing: AppSpacing.sm) {
             Text(l.name).font(.system(size: 12, weight: .semibold))
             if windows.isEmpty {
                 Text("\(l.spendDisplay) · \(Fmt.tokens(l.tokens)) tok")
-                    .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
+                    .font(AppFont.body.monospacedDigit()).foregroundStyle(.secondary)
             }
             ForEach(windows.indices, id: \.self) { i in
                 window(windows[i], tokenMode: tokenMode, showResets: showResets, monthly: windows.count == 1, resets: resets)
@@ -69,24 +69,24 @@ struct TitleBudgetBar: View {
         let tint = model.theme.tone(w.tone(tokenMode: tokenMode))
         let used = tokenMode ? "\(Fmt.tokens(w.tokens))" : (w.spendLabel == "unavailable" ? "spend unavailable" : w.spendLabel)
         let cap = tokenMode ? w.tokenBudget.map { Fmt.tokens($0) } : w.spendBudget.map { Fmt.dollars($0) }
-        return HStack(spacing: 6) {
-            if !monthly { Text(w.label).font(.system(size: 12)).foregroundStyle(.secondary) }
+        return HStack(spacing: AppSpacing.sm) {
+            if !monthly { Text(w.label).font(AppFont.body).foregroundStyle(.secondary) }
             if tokenMode, w.tokenBudget == nil, let left = w.percentLeft, let ratio = w.ratio(tokenMode: true) {
                 ProgressView(value: min(max(ratio, 0), 1))
                     .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
-                Text("\(left)% left").font(.system(size: 12).monospacedDigit()).foregroundStyle(tint)
+                Text("\(left)% left").font(AppFont.body.monospacedDigit()).foregroundStyle(tint)
             } else if let ratio = w.ratio(tokenMode: tokenMode), let cap {
                 ProgressView(value: min(max(ratio, 0), 1))
                     .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
-                Text("\(used) of \(cap)").font(.system(size: 12).monospacedDigit()).foregroundStyle(tint)
+                Text("\(used) of \(cap)").font(AppFont.body.monospacedDigit()).foregroundStyle(tint)
             } else {
                 Text(cap == nil ? (tokenMode ? "\(used) tokens · limit unknown" : "\(used) · no limit") : used)
-                    .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
+                    .font(AppFont.body.monospacedDigit()).foregroundStyle(.secondary)
             }
             // A reset time the provider reported beats the calendar-month guess.
             let reported = !w.resetsAt.isEmpty && w.usedPercent != nil
             if showResets, (monthly && !reported) ? !resets.isEmpty : !w.resetsAt.isEmpty {
-                Text((monthly && !reported) ? resets : windowReset(w)).font(.system(size: 12)).foregroundStyle(.tertiary)
+                Text((monthly && !reported) ? resets : windowReset(w)).font(AppFont.body).foregroundStyle(.tertiary)
             }
         }
     }
@@ -125,25 +125,29 @@ struct MainToolbar: ToolbarContent {
     @ObservedObject var model: AppModel
 
     var body: some ToolbarContent {
+        // Three bubbles, one job each: start sessions, watch and find them, configure the app.
+        // Fewer bubbles keeps the bar narrow enough for the centred title to clear it.
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.newSession(background: false, compare: false)) } label: {
-                Label("New", systemImage: "plus")
+                Label("New Session", systemImage: "plus")
             }
             .help(model.tip("New session", "new"))
             Button { model.present(.newSession(background: false, compare: true)) } label: {
                 Label("Compare Claude and Grok", systemImage: "square.split.2x1")
             }
             .help(model.tip("Compare Claude and Grok", "compare"))
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.analytics) } label: { Label("Analytics", systemImage: "chart.xyaxis.line") }
                 .help(model.tip("Analytics", "analytics"))
             Button { model.present(.todos) } label: { Label("To-dos", systemImage: "checklist") }
                 .help(model.tip("To-dos", "todos"))
             Button { model.present(.history) } label: { Label("History", systemImage: "clock.arrow.circlepath") }
                 .help(model.tip("History", "history"))
+            Button { model.present(.palette) } label: { Label("Command palette", systemImage: "magnifyingglass") }
+                .help(model.tip("Command palette", "palette"))
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button { model.present(.palette) } label: { Label("Go to or do anything", systemImage: "magnifyingglass") }
-                .help(model.tip("Command palette", "palette"))
             Button { model.openSettings?() } label: { Label("Settings", systemImage: "gearshape") }
                 .help(model.tip("Settings", "settings"))
             Menu {
@@ -256,7 +260,7 @@ struct SessionControls: View {
     }
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: AppSpacing.hairline) {
             control("sidebar.leading", model.tip("Show or hide sessions", "sidebar")) { model.toggleSidebar() }
             control(switchable?.isChat == false ? "bubble.left.and.bubble.right" : "terminal",
                     model.tip(switchable?.isChat == false ? "Switch to the chat view" : "Switch to the terminal", "view")) {
@@ -272,7 +276,7 @@ struct SessionControls: View {
         .padding(.horizontal, 3)
         .padding(.vertical, 3)
         .modifier(ToolbarBubble())
-        .padding(.horizontal, 6)
+        .padding(.horizontal, AppSpacing.sm)
         .frame(maxHeight: .infinity)
     }
 
@@ -320,6 +324,8 @@ private struct TitlebarIconStyle: ButtonStyle {
                 )
                 .contentShape(Rectangle())
                 .onHover { hover = $0 }
+                .appAnimation(AppMotion.hover, value: hover)
+                .appAnimation(AppMotion.press, value: configuration.isPressed)
         }
     }
 }
@@ -357,13 +363,13 @@ struct HintBar: View {
     var body: some View {
         VStack(spacing: 0) {
             Divider()
-            HStack(spacing: 14) {
+            HStack(spacing: AppSpacing.xxl) {
                 if let id = model.open?.sessionID {
                     hint("back", "overview")
                     hint("palette", "go to…")
                     hint("new", "new")
                     if model.session(id)?.canSwitchView == true { hint("view", "chat / terminal") }
-                    HStack(spacing: 4) {
+                    HStack(spacing: AppSpacing.xs) {
                         KeyChip(text: "⌘[")
                         KeyChip(text: "⌘]")
                         Text("previous · next")
@@ -375,7 +381,7 @@ struct HintBar: View {
                     hint("back", "overview")
                     hint("palette", "go to…")
                 } else {
-                    HStack(spacing: 4) {
+                    HStack(spacing: AppSpacing.xs) {
                         KeyChip(text: model.firstKey("down"))
                         KeyChip(text: model.firstKey("up"))
                         Text("move")
@@ -402,10 +408,10 @@ struct HintBar: View {
                 }
                 GitHubLink()
             }
-            .font(.caption)
+            .font(AppFont.meta)
             .foregroundStyle(.secondary)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
+            .padding(.horizontal, AppSpacing.xxl)
+            .padding(.vertical, AppSpacing.sm)
             .lineLimit(1)
         }
         .background(model.theme.isSystem ? AnyShapeStyle(.bar) : AnyShapeStyle(model.theme.surface))
@@ -417,7 +423,7 @@ struct HintBar: View {
     private func hint(_ action: String, _ word: String) -> some View {
         let key = model.firstKey(action)
         if !key.isEmpty {
-            HStack(spacing: 4) {
+            HStack(spacing: AppSpacing.xs) {
                 KeyChip(text: key)
                 Text(word)
             }
@@ -458,7 +464,7 @@ struct UpdateBanner: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: AppSpacing.md) {
                 Image(systemName: "arrow.down.circle.fill").foregroundStyle(.yellow)
                 let latest = info.str("latest")
                 switch info.str("state") {
@@ -483,8 +489,8 @@ struct UpdateBanner: View {
                     Button("Dismiss") { model.dismissUpdateBanner() }
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
+            .padding(.horizontal, AppSpacing.xxl)
+            .padding(.vertical, AppSpacing.sm)
             .background(Color.yellow.opacity(0.15))
             Divider()
         }
@@ -515,20 +521,20 @@ struct EmptyHome: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            VStack(spacing: 14) {
+            VStack(spacing: AppSpacing.xxl) {
                 Image(systemName: "terminal").font(.system(size: 40)).foregroundStyle(.secondary)
                 Text("Your sessions live here").font(.title2.bold())
                 Text("A session is an AI agent (Claude or Grok) working in a repo. Start one and it shows up on the left.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 420)
-                HStack(spacing: 10) {
+                HStack(spacing: AppSpacing.lg) {
                     Button { model.present(.newSession(background: false, compare: false)) } label: { Text("New session") }
                         .buttonStyle(KeyButtonStyle(key: model.firstKey("new"), prominent: true))
                     Button { model.present(.newSession(background: false, compare: true)) } label: { Text("Compare Claude and Grok") }
                         .buttonStyle(KeyButtonStyle(key: model.firstKey("compare")))
                 }
-                Text("Older sessions are under History.").font(.caption).foregroundStyle(.tertiary)
+                Text("Older sessions are under History.").font(AppFont.meta).foregroundStyle(.tertiary)
             }
             .padding(30)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
