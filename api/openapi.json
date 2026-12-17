@@ -3363,6 +3363,12 @@
           "needs_you": {
             "type": "integer"
           },
+          "open_consults": {
+            "items": {
+              "$ref": "#/components/schemas/WorkEntry"
+            },
+            "type": "array"
+          },
           "open_items": {
             "items": {
               "$ref": "#/components/schemas/WorkEntry"
@@ -3392,6 +3398,7 @@
           "cost",
           "groups",
           "needs_you",
+          "open_consults",
           "open_items",
           "policy",
           "sessions",
@@ -6800,6 +6807,21 @@
           }
         },
         "summary": "Decline a plan version with a reason; the manager is told and revises."
+      }
+    },
+    "/v1/work/{id}/restart": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "POST /v1/work/{id}/restart"
       }
     },
     "/v1/work/{id}/resume": {

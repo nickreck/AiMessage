@@ -717,13 +717,14 @@ Work (a read-only manager plans, you steer with an autonomy slider)
                      [--shape solution|outcome|experiment|exploratory] [-m MODEL] [--effort E]
                      [--attach FILE]... [--json]
   aimessage work ls [--all] [--json]
-  aimessage work show WORK [--json]   phase, autonomy, what needs you, sessions, cost
+  aimessage work show WORK [--json]   phase, autonomy, what needs you, sessions, worker status, consults, cost
   aimessage work plan WORK [VERSION]
   aimessage work answer WORK ENTRY TEXT|--you-decide
   aimessage work message WORK TEXT
   aimessage work autonomy WORK 1-5
   aimessage work approve|reject WORK [VERSION] [--reason TEXT]
   aimessage work cancel WORK
+  aimessage work restart WORK manager|worker   relaunch a session fresh from the plan and ledger
 
 Setup
   aimessage repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME

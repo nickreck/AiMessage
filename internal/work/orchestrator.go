@@ -524,6 +524,9 @@ func (o *Orchestrator) reconcileWorker(w store.Work, st *runState) {
 // startWorker creates the worker session the work item claimed. It is retried each reconcile and,
 // after maxFailures in a row, reported to the owner.
 func (o *Orchestrator) startWorker(w store.Work, st *runState) {
+	if st.startGaveUp {
+		return
+	}
 	plan, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent)
 	if !ok {
 		return

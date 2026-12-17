@@ -12,7 +12,7 @@ import (
 	"github.com/nickreck/aimessage/internal/store"
 )
 
-const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5] [--shape S] [-m MODEL] [--effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|autonomy WORK 1-5|approve|reject WORK [VERSION]|cancel WORK"
+const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5] [--shape S] [-m MODEL] [--effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|autonomy WORK 1-5|approve|reject WORK [VERSION]|cancel WORK|restart WORK manager|worker"
 
 // workRef finds a work item by id, id prefix, exact title or unique title fragment, among all items.
 func workRef(ref string) (store.Work, error) {
@@ -48,7 +48,7 @@ func workCmd(args []string) error {
 		return workList(rest)
 	case "new":
 		return workNew(rest)
-	case "show", "plan", "answer", "message", "autonomy", "approve", "reject", "cancel":
+	case "show", "plan", "answer", "message", "autonomy", "approve", "reject", "cancel", "restart":
 		if len(rest) == 0 {
 			return usageErr(workUsage)
 		}
@@ -272,6 +272,11 @@ func workOn(verb string, w store.Work, args []string) error {
 		return workPost(base+"/"+verb, daemon.WorkApproveRequest{Version: version, Reason: reason})
 	case "cancel":
 		return workPost(base+"/cancel", nil)
+	case "restart":
+		if len(args) != 1 || (args[0] != "manager" && args[0] != "worker") {
+			return usageErr("work restart WORK manager|worker")
+		}
+		return workPost(base+"/restart", daemon.WorkRestartRequest{Role: args[0]})
 	}
 	return usageErr(workUsage)
 }
@@ -312,6 +317,30 @@ func printWork(d daemon.WorkDetail) {
 		fmt.Printf("  needs you: #%d %s: %s\n", it.ID, it.Kind, it.Title)
 	}
 	for _, s := range d.Sessions {
-		fmt.Printf("  session %s  %s  %s\n", s.ID, orDash(s.Role), s.Status)
+		line := fmt.Sprintf("  session %s  %s  %s", s.ID, orDash(s.Role), s.Status)
+		if s.ID == w.WorkerSession {
+			line += "  branch " + orDash(s.Branch)
+		}
+		fmt.Println(line)
 	}
+	if w.WorkerSession != "" {
+		fmt.Printf("  worker: %s, %d consult(s) waiting for the manager\n", workerState(d), len(d.OpenConsults))
+	}
+	for _, c := range d.OpenConsults {
+		kind, _ := c.Data["kind"].(string)
+		fmt.Printf("  consult #%d (%s): %s\n", c.ID, orDash(kind), c.Title)
+	}
+}
+
+// workerState says in a word what the worker session is doing.
+func workerState(d daemon.WorkDetail) string {
+	for _, s := range d.Sessions {
+		if s.ID == d.Work.WorkerSession {
+			if s.Closed {
+				return "closed"
+			}
+			return s.Status
+		}
+	}
+	return "not started"
 }

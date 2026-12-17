@@ -2,13 +2,14 @@
 
 A **work item** is how you hand an agent a piece of engineering that needs thinking before doing. You give an objective and set an **autonomy** slider. A read-only **manager** agent investigates the repository, keeps a living, versioned **plan**, and asks you only what it has to. When the plan is ready it is handed off. Everything that happens is written to the work item's **ledger**, which is what the app shows live and what survives a restart.
 
-This page describes what exists now: planning with the manager, the ledger, the plan, autonomy, and an interim handoff. The worker agent that implements the plan, and the manager's supervision of it, come later (phase names below say where). For one-shot tasks use [quick mode](sessions.md#quick-mode) instead.
+This page describes what exists now: planning with the manager, the ledger, the plan, autonomy, the **worker** that implements the plan and the manager's supervision of it. For one-shot tasks use [quick mode](sessions.md#quick-mode) instead.
 
 ## The model
 
 - A work item has a title, a repository, a start point (`base`), an objective, a `shape`, an `autonomy` level with its resolved `policy`, a `phase`, a manager session, and plan and ledger history. It is stored in the `work`, `work_plans` and `work_entries` tables.
 - The **manager** is an ordinary Claude chat session with `role: "manager"`, `policy: "readonly"` and `work_id` set. It works in a detached **scratch worktree** of the repository at `base` (`.ro-<session id>` under the worktrees folder), under the same sandbox, guard hook and tripwire as any [read-only session](sessions.md#read-only-sessions). It cannot edit files, commit or prompt you; it reaches you only through its tools.
-- **Phases**: `planning` (the manager investigates and revises the plan), `awaiting_approval` (it submitted the plan and the policy wants you to approve the handoff), `ready` (the plan is approved and handed off), then `implementing`, `verifying` and `done` (not built yet), and `cancelled`. `paused` is a separate flag (`work.paused`) that keeps the phase. `ready` is where the planning loop ends today: start the interim handoff session below.
+- **Phases**: `planning` (the manager investigates and revises the plan), `awaiting_approval` (it submitted the plan and the policy wants you to approve the handoff), `ready` (the plan is approved and handed off; the daemon starts the worker, normally within a few seconds), `implementing` (the worker is working), `verifying` (the worker reported done, or its pull request ended, and the manager checks the result), `done` and `cancelled`. `paused` is a separate flag (`work.paused`) that keeps the phase.
+- The **worker** is an ordinary Claude chat session with `role: "worker"` and `work_id` set, in its own worktree and `agent/<slug>-<hex>` branch cut from the work's start point, like any session (see [The worker](#the-worker)).
 - **Needs you** is computed, never stored: the open `owner_question` and `approval_request` entries (`open_items`, counted in `needs_you`).
 
 Shapes (what kind of objective this is), set at creation or corrected later, or recorded by the manager when left empty: `solution` (you know the solution; the manager plans it faithfully and flags real problems with evidence), `outcome` (you know the outcome, the approach is open), `experiment` (the point is to learn; the branch is disposable), `exploratory` (you do not yet know what you want; the manager first posts an options brief and gets a direction).
@@ -46,15 +47,19 @@ An entry has `id`, `at`, `kind`, `from_role` and `to_role` (`owner`, `manager`, 
 | `owner_question` | manager to owner | **Open until `resolved_at`.** `data.questions`: a list of `{question, header?, options?: [{label, description?}], multi_select?}`; `data.context` (also `body`); `class`; `data.decision` and `reply_to` when it came from a decision. |
 | `owner_answer` | owner to manager | `reply_to` is the question id. `data.answers` (map keyed by question text), or `data.text`, or `data.you_decide` true. `body` is the rendered text the manager receives. |
 | `plan_revised` | manager to owner | `data.version`, `data.state` (`current` or `proposed`), `data.disposition`, `data.change_class`; `body` is the change note. |
-| `approval_request` | manager to owner | **Open until `resolved_at`.** `data.kind` is `handoff` (approve the plan so it can be handed off) or `plan_revision` (approve a proposed revision), `data.version`. |
-| `approval` | owner or system | `data.approved` (bool), `data.kind`, `data.version`, `data.reason` (for a rejection), `data.auto` (true when the policy needed no approval). Owner decisions are addressed to the manager. |
+| `approval_request` | manager or system to owner | **Open until `resolved_at`.** `data.kind` is `handoff` (approve the plan so it can be handed off), `plan_revision` (approve a proposed revision) or `budget` (the monthly budget warning is active, so the worker was not started; `data.warning` says why, `data.version` is the approved plan version, from `system`). Approving a `budget` request lets the worker start; rejecting it pauses the work. Answer all of them with `approve` or `reject` and `data.version`. |
+| `approval` | owner or system | `data.approved` (bool), `data.kind`, `data.version`, `data.reason` (for a rejection), `data.auto` (true when the policy needed no approval). Owner decisions are addressed to the manager, except a budget decision (addressed to `system`). |
 | `phase` | system or owner | A phase change (`data.from`, `data.to`, `title` is the new phase), a pause or resume (`data.paused`), or the item closing (`data.closed`). |
 | `autonomy_changed` | owner to manager | `data.from`, `data.to`, `data.name`; `body` is the policy message the manager receives. |
-| `progress` | system or owner | "Manager restarted" notices; "Started a session from the plan" (`data.session`, `data.plan_version`, `data.handoff_session`). |
-| `stalled` | system to owner | The manager keeps stopping and could not be restarted. Raises a `notify` event. Not an open item. |
+| `progress` | system, owner or worker | "Manager restarted" and "Worker restarted" notices; "Worker started" (system to owner: `data.session`, `data.plan_version`, `data.branch`, `data.worktree`); "Started a session from the plan" (`data.session`, `data.plan_version`, `data.handoff_session`); a worker's `report_progress` (worker to manager: `data.milestone`, `data.summary`); the worker's `report_done` (worker to manager: `data.done` true, `data.summary`, `data.verification`); the end of the worker's pull request (system to manager: `data.pr_ended` true, `data.prs`). |
+| `consult` | worker to manager | A question from the worker. `body` and `data.question`, `data.kind` (`ambiguity`, `wrong_assumption`, `plan_gap`, `improvement`, `blocker`, `approach_change`), `data.context`. Not an owner item. **Open** (see `open_consults` in the detail) until a `consult_answer` replies to it. `resolved_at` means the worker's wait ended, in-band or by timeout. |
+| `consult_answer` | manager to worker | `reply_to` is the consult. `body` is the answer. Delivered in-band as the worker's tool result or as a message, never both: `delivered_at` is set either way. |
+| `worker_idle` | system to manager | The worker ended a turn without reporting done and without a consult waiting; once per worker turn (`data.message` is the turn's last assistant message id). The manager decides: instruct the worker or complete the work. |
+| `stalled` | system to owner | The manager or the worker keeps stopping and could not be restarted; the worker could not be started; or the manager ended two turns without answering a consult (`data.consult`). Raises a `notify` event. Not an open item. |
+| `checkpoint` with `data.completion` true | manager to owner | The manager's report when it completed the work (`complete_work`). Raises a `notify` event. |
 | `violation` | system to owner | The read-only manager changed its tracked files or HEAD; the scratch tree was reset. Raises a `notify` event. |
 
-Reserved for the worker phase (not written yet): `consult`, `consult_answer`, `worker_idle`.
+Two more things are open owner items. A `plan_revision` approval request (above). And an `owner_question` with `data.kind` `session_closed` (`data.role`, `data.session`): "A session was closed. Resume, restart it, or close the work?", raised when the manager or worker session was closed by hand (the work is paused meanwhile). Its options are Resume, Restart the session and Close the work. Answering it through `POST /v1/work/{id}/answer` with text containing "restart" or "close" does that, anything else resumes; `resume`, `restart` and `close` resolve it too. It never reaches the manager. An `ask_owner` question may carry `data.consult`, the id of the worker's consult the manager is passing up.
 
 ## Plans
 
@@ -70,11 +75,49 @@ The manager gets one MCP server, `aimessage-work`, launched as `aimessage work-m
 |---|---|
 | `get_work_state` | Objective, shape, phase, the policy in force (and as text), current and proposed plan, open items, the latest entries. |
 | `post_checkpoint(kind, class?, title, body, important?)` | `kind` is `finding`, `hypothesis`, `risk`, `alternative`, `shape` (title is the shape), `decision` or `direction`. A decision or direction returns `proceed` or `ask` by the policy for its `class` (default `approach`, `scope` for a direction); on `ask` it is also recorded as an open question. |
-| `ask_owner(questions, context, class?)` | **Asynchronous.** Records an open `owner_question` and returns at once with its id. The answer arrives later as a chat message to the manager, tagged with the ledger id. |
+| `ask_owner(questions, context, class?, consult_id?)` | **Asynchronous.** Records an open `owner_question` and returns at once with its id. The answer arrives later as a chat message to the manager, tagged with the ledger id. |
 | `update_plan(body, change_note, change_class?)` | Writes the next plan version (the whole plan). The same text as the newest version is not a new version. Before handoff it is current; after handoff it is `proposed` when the class's disposition is `ask`. A new version supersedes a waiting proposal. Editing the plan while it awaits approval withdraws that request and returns to `planning`. |
+| `answer_worker(consult_id, answer)` | Answers a consult. The only way an answer reaches the worker. |
+| `instruct_worker(message)` | Sends the worker instructions (after it went idle, or after verifying). From `verifying` it moves the work back to `implementing`. |
+| `complete_work(report)` | Phase `done`. The report goes to the owner as a checkpoint with `data.completion`; both sessions are closed. |
 | `submit_plan` | Declares the current plan ready. When `handoff` is `ask`: phase `awaiting_approval` and an `approval_request`. Otherwise: phase `ready` at once, with an `approval` entry marked `auto`. Idempotent. |
 
-Every call is idempotent on the `idem_key` the MCP server sends (one key per call, reused when it retries), so a retry after a timeout cannot write twice. If the daemon cannot be reached the tool returns text starting `pending, retry` instead of an error. Tools are filtered by the calling session's role (the manager's list above; a worker's will differ).
+Every call is idempotent on the `idem_key` the MCP server sends (one key per call, reused when it retries), so a retry after a timeout cannot write twice. If the daemon cannot be reached the tool returns text starting `pending, retry` instead of an error. Tools are filtered by the calling session's role: the manager's list above, and the worker's, below. The worker has no tool that reaches the owner, and the daemon refuses every manager tool when a worker calls it.
+
+## The worker
+
+When the work item reaches `ready` (you approved the plan, or the policy's `handoff` is not `ask`) the orchestrator starts the worker itself. The worker is claimed under the work item's lock, so two triggers (your approval and a reconcile, say) start exactly one; the claim records `worker_session` and moves the phase to `implementing`, and the session is then created (a crash in between is repaired by the next reconcile). If a budget warning is active at that moment the worker is **not** started: an open `approval_request` of kind `budget` is raised instead, and the worker starts once you approve it (rejecting it pauses the work). A budget you approved is not asked again.
+
+The worker is a chat session in its own worktree and branch (`agent/<slug>-<hex>`, from the work's start point), with the model and effort of the `work_worker_model` and `work_worker_effort` settings. Its system prompt says: the plan is the source of truth (the plan text is in the prompt, but the prompt is frozen on resume, so it calls `get_plan` after a compaction and when told the plan changed); do not redo discovery; make ordinary engineering decisions alone; run the tests and iterate to the acceptance criteria; send everything ambiguous, blocked or not covered by the plan to the manager; never try to reach you (it has no question tool). It runs in the usual permission mode with the work and memory tools pre-allowed. The manager's `--add-dir` gains the worker's worktree, which takes effect when the manager is next launched; meanwhile it is told the path and to use read-only `git -C <path> diff` and `log`. The manager's sandbox cannot write there.
+
+| Worker tool | Does |
+|---|---|
+| `get_plan` | The current plan. A proposed revision waiting for you is never shown. |
+| `consult_manager(kind, question, context?)` | See below. `kind` is `ambiguity`, `wrong_assumption`, `plan_gap`, `improvement`, `blocker` or `approach_change`. |
+| `report_progress(milestone, summary?)` | A milestone, delivered to the manager. |
+| `report_done(summary, verification?)` | Phase `verifying`; the manager is asked to verify against the acceptance criteria. |
+
+### Consults
+
+`consult_manager` writes a `consult` entry (idempotent on a key made from the call's arguments, so repeating the same call after "pending, retry" or a daemon restart finds the same consult) and delivers it to the manager as a message tagged with the entry id (`Consult #N from the worker`). It then waits up to about 95 seconds for the manager's `answer_worker`.
+
+- **In time**: the answer is the tool result. It is marked delivered in the same database transaction that ends the wait, so it is never also sent as a message.
+- **Too slow**: the tool returns `pending: continue with work that does not depend on this, or end your turn; the answer will arrive as a message`, the wait is ended, and when the answer comes the orchestrator sends it to the worker as one message from the manager. The ledger decides which of the two happens: a single claim, whichever way the race between the answer and the timeout goes, and also across a daemon restart (a wait that has no live caller any more is ended by the orchestrator before it sends the answer).
+- **Prose**: a manager that answers in chat text instead of `answer_worker` gets one reminder; if its next turn ends the same way the work gets a `stalled` entry and you are notified. A consult the manager cannot decide within its authority becomes an `ask_owner` question (with `consult_id`), and counts as handled while you have it open.
+
+### Plan changes during implementation
+
+`update_plan` after handoff uses its `change_class`. When the class's disposition is `ask`, the version is `proposed`, you get an `approval_request`, and the worker is **not** told until you approve; a rejection tells the manager your reason and the worker never hears of it. Otherwise (`decide` or `inform`) the version is current at once, `approved_version` moves to it, and the worker gets a message, `Plan version N: <change note>. Call get_plan ...`. The worker is never told about autonomy changes.
+
+### Idle, done and verification
+
+When the worker's session is settled (waiting, nothing running, as for the manager), with no consult waiting and no `report_done` since its last prompt, the orchestrator writes a `worker_idle` entry to the manager, once for each worker turn. `report_done` moves the phase to `verifying` and messages the manager. The manager then sends the worker back with `instruct_worker` (phase `implementing` again) or calls `complete_work`: phase `done`, the report posted to you, both sessions closed by the normal close path and the work item closed. The worker's branch and pull request are left for you to review and merge; the worktree is removed unless it holds uncommitted work.
+
+### Restarts, exits and closed sessions
+
+After a daemon restart a restored worker gets one "resumed" message (open consults, the plan version, and "continue" if its turn was cut off). A worker that exits is resumed once, then relaunched fresh on the same session id (so cost keeps summing) with a prompt built from the plan, a digest of the ledger and the branch's `git log` and diff summary. A session that was **closed** is never treated as a crash. Closing the manager or the worker by hand pauses the work and raises the "A session was closed" item above; `POST /v1/work/{id}/resume` reopens a closed session, `POST /v1/work/{id}/restart` (`{role}`) relaunches the manager or worker fresh from the plan and the ledger.
+
+When the worker's pull request is merged or closed, the session is **not** auto-closed (as an ordinary session would be): the work item records a `progress` entry with `data.pr_ended`, moves `implementing` to `verifying` and tells the manager, who verifies and completes. Sessions of a work item are closed only by the work item.
 
 ## How the daemon drives it
 
@@ -95,11 +138,11 @@ The manager launches with `--permission-mode dontAsk --permission-prompts none`,
 
 ## Interim handoff
 
-Until a worker is started by the work item itself, `POST /v1/work/{id}/handoff-session` starts an ordinary chat session in the same repository (role `quick`, its own branch and worktree, `work_id` set so its cost counts with the item) whose first message is the current plan with a short brief. It answers with the session row. It needs a plan; the plan does not have to be approved.
+The work item now starts its own worker. `POST /v1/work/{id}/handoff-session` remains for a second, hand-started implementation: it starts an ordinary chat session in the same repository (role `quick`, its own branch and worktree, `work_id` set so its cost counts with the item) whose first message is the current plan with a short brief. It answers with the session row. It needs a plan; the plan does not have to be approved.
 
 ## Ending
 
-`POST /v1/work/{id}/cancel` sets the phase to `cancelled`; `.../close` closes the item as it is. Both close the manager (and worker, later) session and force-remove the scratch worktree, withdraw what was waiting on you, and stop the orchestrator for that item. Cancelling or closing twice is fine. A closed item still answers `GET`, but any change answers `409`.
+`POST /v1/work/{id}/cancel` sets the phase to `cancelled`; `.../close` closes the item as it is. Both close the manager and worker sessions (the worker by the normal close path: its branch stays) and force-remove the scratch worktree, withdraw what was waiting on you, and stop the orchestrator for that item. Cancelling or closing twice is fine. A closed item still answers `GET`, but any change answers `409`.
 
 ## API
 
@@ -118,7 +161,8 @@ All routes are in [`api/openapi.json`](../api/openapi.json). Errors are `{"error
 | `POST /v1/work/{id}/message` | `{text}` to the manager. |
 | `POST /v1/work/{id}/shape` | `{shape}`: `solution`, `outcome`, `experiment`, `exploratory` or `""`. |
 | `POST /v1/work/{id}/approve`, `.../reject` | `{version, reason?}`: the plan version an open `approval_request` names. Approving what is already approved is a no-op. |
-| `POST /v1/work/{id}/pause`, `.../resume`, `.../cancel`, `.../close` | No body. |
+| `POST /v1/work/{id}/pause`, `.../resume`, `.../cancel`, `.../close` | No body. `resume` also reopens a manager or worker session that was closed by hand. |
+| `POST /v1/work/{id}/restart` | `{role}` (`manager` or `worker`): relaunch that session on a fresh conversation built from the plan and the ledger (also when it was closed), unpause the work and resolve the "session closed" item. |
 | `POST /v1/work/{id}/handoff-session` | `{model?, effort?, confirm_budget?}`; answers a session row. |
 | `POST /v1/work/call` | Tool forward for `aimessage work-mcp`; authenticated by session and token. Not for the app. |
 
@@ -126,7 +170,7 @@ Every route except `call` and the reads answers (or, for actions, returns) a `Wo
 
 `POST /v1/work` body: `{title?, repo, base?, branch?, objective, shape?, autonomy?, manager_model?, manager_effort?, attachments?, confirm_budget?}`. `repo` and `objective` are required. `autonomy` 0 or absent uses the `work_autonomy` setting. `base` (or `branch`, an alias) is where the manager's scratch checkout starts. Attachments are `{name, media_type, data (base64)}`, saved under `state/attachments/<work id>`; their paths are in the kickoff and the folder is readable by the manager.
 
-`WorkDetail`: `{work, policy, groups, plan?, proposed_plan?, open_items, needs_you, sessions, cost}`. `work` is `{id, title, repo, base, objective, shape, autonomy, phase, paused, manager_session, worker_session, plan_version, approved_version, created_at, updated_at, closed}`. `policy` is `{level, name, gates: {class: {disposition, if_important?, note?}}, discovery, questions, plan_detail, supervision}`. `sessions` are session rows with the work item's id (the manager, and sessions started from the plan). `cost` is `{cost_micros?, cost, lower_bound?}` summed over those sessions at list price; `cost` reads `unavailable` when nothing was priced.
+`WorkDetail`: `{work, policy, groups, plan?, proposed_plan?, open_items, needs_you, open_consults, sessions, cost}`. `open_consults` are the worker consults without an answer (ledger entries; they are not owner items). `work` is `{id, title, repo, base, objective, shape, autonomy, phase, paused, manager_session, worker_session, plan_version, approved_version, created_at, updated_at, closed}`. `policy` is `{level, name, gates: {class: {disposition, if_important?, note?}}, discovery, questions, plan_detail, supervision}`. `sessions` are session rows with the work item's id (the manager, the worker and any session started from the plan). `cost` is `{cost_micros?, cost, lower_bound?}` summed over those sessions at list price; `cost` reads `unavailable` when nothing was priced.
 
 ## Events
 
@@ -138,4 +182,4 @@ Every change publishes `{"type": "work", "data": {"id": WORK_ID}}` on `GET /v1/e
 
 ## Not built yet
 
-The worker session and the handoff gate that starts it, `consult_manager`, plan propagation to a worker, verification and completion, the manager's `answer_worker`, `instruct_worker`, `refresh_workspace` and `complete_work` tools, a loop guard and cost cap, and a bootstrap that also recovers a worker. The orchestrator, the ledger and the `worker_session` column are shaped for them.
+Not built: `refresh_workspace` (the manager running tests against the worker's committed work), a loop guard for manager and worker going back and forth without progress, a cost cap, owner-to-worker message mirroring, and a context-compaction hook. Today a lost worker conversation is relaunched from the plan, the ledger digest and the branch's git summary, but nothing detects a worker that is busy without making progress.

@@ -92,6 +92,8 @@ Several layers keep it read-only, each covering what the one before cannot:
 
 A user `claude_args` cannot loosen any of this: `--permission-mode`, `--dangerously-*`, `--allowedTools`, `--disallowedTools`, `--tools` and `--settings` are dropped for read-only sessions.
 
+The worker of a [structured work item](work.md) is an ordinary Claude chat session with `role: "worker"` and `work_id`, in its own worktree and branch, started by the work item (not by hand). It is locked like the manager (no terminal, no other agent, no permission-mode change) and has no question tool. A pull request that merges does not auto-close it, and closing it by hand pauses the work item (see [Structured work](work.md#restarts-exits-and-closed-sessions)).
+
 The manager of a [structured work item](work.md) is a read-only session with the `manager` role and a `work_id`. It also gets the work MCP server and the manager prompt, and its messages from you, the plan and the daemon go through the work item rather than through this chat.
 
 ## Attaching
