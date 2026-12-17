@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -776,8 +777,29 @@ func TestDoctorAndUpdateRoutes(t *testing.T) {
 	}
 }
 
+// fakeClock is a clock the test moves by hand. The daemon's tick loop reads it
+// too, so it is guarded by a mutex.
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *fakeClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
 func TestViewingReplacesTheSet(t *testing.T) {
 	h := newHarness(t)
+	clk := &fakeClock{t: time.Now()}
+	h.srv.sess.SetClock(clk.Now)
 	a := h.newSession("a")
 	b := h.newSession("b")
 	ch, unsub := h.srv.bus.Subscribe()
@@ -787,54 +809,47 @@ func TestViewingReplacesTheSet(t *testing.T) {
 		h.want(200, "GET", "/v1/sessions/"+id, nil, &got)
 		return got.Status
 	}
-	// notified ticks the sessions until done reports true (polling with a
-	// deadline, since waiting only shows after the settle delay), then returns
-	// the ids of the notify events published so far. Like the app, it re-posts
-	// the sessions on screen while it waits: a viewing entry expires after 4s,
-	// which is shorter than the settle delay. Publishing is synchronous, so
-	// every event for a status change is queued before done can see it.
-	notified := func(onScreen []string, done func() bool) []string {
-		t.Helper()
+	// drain returns the ids of the notify events published so far.
+	drain := func() []string {
 		var got []string
-		drain := func() {
-			for {
-				select {
-				case ev := <-ch:
-					if ev.Type == "notify" {
-						got = append(got, ev.Data.(map[string]string)["id"])
-					}
-				default:
-					return
+		for {
+			select {
+			case ev := <-ch:
+				if ev.Type == "notify" {
+					got = append(got, ev.Data.(map[string]string)["id"])
 				}
-			}
-		}
-		deadline := time.Now().Add(15 * time.Second)
-		for time.Now().Before(deadline) {
-			h.want(200, "POST", "/v1/viewing", map[string][]string{"ids": onScreen}, nil)
-			h.srv.sess.Tick()
-			drain()
-			if done() {
-				drain()
+			default:
 				return got
 			}
-			time.Sleep(25 * time.Millisecond)
 		}
-		t.Fatal("timed out waiting for the session states")
-		return nil
+	}
+	// step moves the clock on one second, re-posts the sessions on screen (a
+	// viewing entry expires after 4s of clock time, as the app's repeats keep
+	// it fresh), and ticks. The settle delay is measured on the fake clock, so
+	// no real time passes.
+	step := func(onScreen []string) {
+		clk.Advance(time.Second)
+		h.want(200, "POST", "/v1/viewing", map[string][]string{"ids": onScreen}, nil)
+		h.srv.sess.Tick()
 	}
 	h.want(200, "POST", "/v1/viewing", map[string][]string{"ids": {a.ID, b.ID}}, nil)
 	h.want(200, "POST", "/v1/viewing", map[string][]string{"ids": {b.ID}}, nil) // a is no longer on screen
 	h.want(200, "POST", "/v1/sessions/"+a.ID+"/state", map[string]string{"state": "waiting"}, nil)
 	h.want(200, "POST", "/v1/sessions/"+b.ID+"/state", map[string]string{"state": "waiting"}, nil)
-	if got := notified([]string{b.ID}, func() bool {
-		return status(a.ID) == sessions.StatusWaiting && status(b.ID) == sessions.StatusWaiting
-	}); len(got) != 1 || got[0] != a.ID {
+	drain()
+	for i := 0; i < 30 && (status(a.ID) != sessions.StatusWaiting || status(b.ID) != sessions.StatusWaiting); i++ {
+		step([]string{b.ID})
+	}
+	if status(a.ID) != sessions.StatusWaiting || status(b.ID) != sessions.StatusWaiting {
+		t.Fatalf("sessions never settled to waiting: a=%s b=%s", status(a.ID), status(b.ID))
+	}
+	if got := drain(); len(got) != 1 || got[0] != a.ID {
 		t.Fatalf("notified %v, want only %s", got, a.ID)
 	}
 	h.want(200, "POST", "/v1/viewing", map[string][]string{"ids": {}}, nil) // nothing on screen
 	h.want(200, "POST", "/v1/sessions/"+b.ID+"/state", map[string]string{"state": "working"}, nil)
 	h.want(200, "POST", "/v1/sessions/"+b.ID+"/state", map[string]string{"state": "approval"}, nil)
-	if got := notified(nil, func() bool { return status(b.ID) == sessions.StatusApproval }); len(got) != 1 || got[0] != b.ID {
+	if got := drain(); len(got) != 1 || got[0] != b.ID {
 		t.Fatalf("notified %v, want only %s", got, b.ID)
 	}
 }
