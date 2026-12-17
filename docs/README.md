@@ -17,6 +17,7 @@ Pick what you are trying to do.
 
 | Read | When |
 | --- | --- |
+| [Structured work](work.md) | A read-only manager plans, an autonomy slider decides what it asks you |
 | [Sessions](sessions.md) | Worktrees, statuses, compare, retry, model changes, history |
 | [Models and budget](models-and-budget.md) | Choosing models, monthly spend and token limits |
 | [Analytics](analytics.md) | Hours, tokens, spend, tools, pull requests |

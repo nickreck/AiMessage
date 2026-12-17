@@ -80,6 +80,8 @@ func dispatch(cmd string, args []string) int {
 		err = withDaemonErr(func() error { return promptsCmd(args) })
 	case "todos", "todo":
 		err = withDaemonErr(func() error { return todosCmd(args) })
+	case "work":
+		err = withDaemonErr(func() error { return workCmd(args) })
 	case "attach", "open":
 		err = withDaemonErr(func() error {
 			if len(args) == 0 {

@@ -59,6 +59,8 @@ func Run(args []string) int {
 		return 0
 	case "mcp":
 		return mcp()
+	case "work-mcp":
+		return workMCP()
 	case "hook":
 		return hook(args[1:])
 	case "statusline":
@@ -106,7 +108,7 @@ func isCommand(name string) bool {
 	case "usage", "budget", "analytics", "timesheet", "config", "models", "model", "status",
 		"repo", "worktrees", "tools", "meetings", "memory", "issue", "feedback", "bug", "prompts",
 		"todos", "todo", "attach", "open", "kill", "close", "rm", "retry", "reopen", "rename", "pin", "unpin",
-		"switch", "diff", "ship", "history", "cost", "session":
+		"switch", "diff", "ship", "history", "cost", "session", "work":
 		return true
 	}
 	return false
@@ -709,6 +711,19 @@ Sessions
   aimessage diff SESSION
   aimessage ship SESSION [-m title] [--base branch] [--yes] [--merge merge|squash|rebase]
   aimessage history [query]
+
+Work (a read-only manager plans, you steer with an autonomy slider)
+  aimessage work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5]
+                     [--shape solution|outcome|experiment|exploratory] [-m MODEL] [--effort E]
+                     [--attach FILE]... [--json]
+  aimessage work ls [--all] [--json]
+  aimessage work show WORK [--json]   phase, autonomy, what needs you, sessions, cost
+  aimessage work plan WORK [VERSION]
+  aimessage work answer WORK ENTRY TEXT|--you-decide
+  aimessage work message WORK TEXT
+  aimessage work autonomy WORK 1-5
+  aimessage work approve|reject WORK [VERSION] [--reason TEXT]
+  aimessage work cancel WORK
 
 Setup
   aimessage repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME

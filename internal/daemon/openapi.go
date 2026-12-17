@@ -15,6 +15,7 @@ import (
 	"github.com/nickreck/aimessage/internal/recap"
 	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/ship"
+	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/usage"
 )
 
@@ -96,6 +97,27 @@ func shapes() map[string]shape {
 		"POST /v1/analytics/import": {summary: "Import history that predates aimessage (Claude Code transcripts, grok prompt logs, git commits of known repos). Idempotent and incremental; also runs in the background.",
 			res: analytics.ImportResult{}},
 		"POST /v1/memory/search": {summary: "Search memory.", req: MemorySearchRequest{}, res: hits},
+		"GET /v1/work":           {summary: "Open work items (all=1 adds closed ones), newest first, each with the count of items waiting on the owner and its manager's status.", query: []string{"all"}, res: WorkList{}},
+		"POST /v1/work": {summary: "Create a work item: its row, a read-only manager session (role manager, policy readonly, work_id set) in a scratch checkout of repo at base, and the kickoff message the orchestrator delivers. 409 with budget_warning when over budget; resend with confirm_budget true.",
+			req: WorkCreateRequest{}, res: WorkDetail{},
+			reqDoc: "objective and repo are required. autonomy is 1 to 5 (0 uses the work_autonomy setting). shape is empty (the manager judges), solution, outcome, experiment or exploratory. manager_model and manager_effort override work_manager_model and work_manager_effort. Attachments are saved and their paths sent to the manager."},
+		"GET /v1/work/policy":                {summary: "The five autonomy presets: each resolved policy (decision class by disposition matrix and the four dials as text) and its three display groups (decides alone, decides and tells you, asks first). The app does not duplicate the matrix.", res: WorkPolicyReply{}},
+		"POST /v1/work/call":                 {summary: "A tool call forwarded by `aimessage work-mcp` for a work session. Authenticated by session and per-launch token; tools are filtered by the session's role. Not for the app.", req: WorkCallRequest{}, res: WorkCallReply{}},
+		"GET /v1/work/{id}":                  {summary: "One work item with its resolved policy, current plan, proposed plan, open owner items, sessions and summed cost.", res: WorkDetail{}},
+		"GET /v1/work/{id}/entries":          {summary: "The ledger, oldest first: entries with an id above after (default 0), at most limit. last is the cursor for the next call. Kinds and their data are in docs/work.md.", query: []string{"after", "limit"}, res: WorkEntries{}},
+		"GET /v1/work/{id}/plans":            {summary: "Every plan version, oldest first, each with its state (current, proposed, superseded, rejected).", res: WorkPlans{}},
+		"GET /v1/work/{id}/plans/{version}":  {summary: "One plan version.", res: store.WorkPlan{}},
+		"POST /v1/work/{id}/autonomy":        {summary: "Move the autonomy slider: re-resolves and stores the policy, writes an autonomy_changed entry and delivers the new policy to the manager as a message. Same level again changes nothing.", req: WorkAutonomyRequest{}, res: WorkDetail{}},
+		"POST /v1/work/{id}/answer":          {summary: "Answer an open owner_question with answers (keyed by question text), text, or you_decide (delegates that one decision). The answer reaches the manager as a message, once. 400 when already answered.", req: WorkAnswerRequest{}, res: WorkDetail{}},
+		"POST /v1/work/{id}/message":         {summary: "Send the manager a message from the owner.", req: WorkMessageRequest{}, res: WorkDetail{}},
+		"POST /v1/work/{id}/shape":           {summary: "Correct the kind of objective (solution, outcome, experiment, exploratory, or empty for the manager to judge); the manager is told.", req: WorkShapeRequest{}, res: WorkDetail{}},
+		"POST /v1/work/{id}/approve":         {summary: "Approve a plan version that an approval_request entry asks about: the handoff (phase ready) or a proposed revision (it becomes current). Approving what is already approved changes nothing; 400 for a version that is not waiting.", req: WorkApproveRequest{}, res: WorkDetail{}},
+		"POST /v1/work/{id}/reject":          {summary: "Decline a plan version with a reason; the manager is told and revises.", req: WorkApproveRequest{}, res: WorkDetail{}},
+		"POST /v1/work/{id}/pause":           {summary: "Pause: the orchestrator delivers nothing and the manager's turn is interrupted. The phase is kept.", res: WorkDetail{}},
+		"POST /v1/work/{id}/resume":          {summary: "Resume a paused work item.", res: WorkDetail{}},
+		"POST /v1/work/{id}/cancel":          {summary: "Cancel: phase cancelled, the item closes, its sessions close and the manager's scratch worktree is force-removed.", res: WorkDetail{}},
+		"POST /v1/work/{id}/close":           {summary: "Close the item: its sessions close and the manager's scratch worktree is force-removed.", res: WorkDetail{}},
+		"POST /v1/work/{id}/handoff-session": {summary: "Interim handoff: start an ordinary chat session in the item's repository (role quick, work_id set) whose first message is the current plan. 409 with budget_warning when over budget; 409 when there is no plan.", req: WorkHandoffRequest{}, res: sessions.Row{}},
 	}
 }
 

@@ -585,6 +585,21 @@
             },
             "type": "object"
           },
+          "work_autonomy": {
+            "type": "integer"
+          },
+          "work_manager_effort": {
+            "type": "string"
+          },
+          "work_manager_model": {
+            "type": "string"
+          },
+          "work_worker_effort": {
+            "type": "string"
+          },
+          "work_worker_model": {
+            "type": "string"
+          },
           "worktree_copy": {
             "items": {
               "type": "string"
@@ -629,6 +644,11 @@
           "version",
           "window_budget",
           "window_token_budget",
+          "work_autonomy",
+          "work_manager_effort",
+          "work_manager_model",
+          "work_worker_effort",
+          "work_worker_model",
           "worktree_copy"
         ],
         "type": "object"
@@ -963,6 +983,23 @@
         "required": [
           "path",
           "status"
+        ],
+        "type": "object"
+      },
+      "Gate": {
+        "properties": {
+          "disposition": {
+            "type": "string"
+          },
+          "if_important": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "disposition"
         ],
         "type": "object"
       },
@@ -1682,6 +1719,44 @@
         ],
         "type": "object"
       },
+      "Policy": {
+        "properties": {
+          "discovery": {
+            "type": "string"
+          },
+          "gates": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Gate"
+            },
+            "type": "object"
+          },
+          "level": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plan_detail": {
+            "type": "string"
+          },
+          "questions": {
+            "type": "string"
+          },
+          "supervision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "discovery",
+          "gates",
+          "level",
+          "name",
+          "plan_detail",
+          "questions",
+          "supervision"
+        ],
+        "type": "object"
+      },
       "Preflight": {
         "properties": {
           "alternatives": {
@@ -1724,6 +1799,29 @@
           "ok",
           "tool",
           "worktree"
+        ],
+        "type": "object"
+      },
+      "PresetInfo": {
+        "properties": {
+          "groups": {
+            "$ref": "#/components/schemas/Group"
+          },
+          "level": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/Policy"
+          }
+        },
+        "required": [
+          "groups",
+          "level",
+          "name",
+          "policy"
         ],
         "type": "object"
       },
@@ -3038,6 +3136,543 @@
           "label",
           "spend",
           "total_tokens"
+        ],
+        "type": "object"
+      },
+      "Work": {
+        "properties": {
+          "approved_version": {
+            "type": "integer"
+          },
+          "autonomy": {
+            "type": "integer"
+          },
+          "base": {
+            "type": "string"
+          },
+          "closed": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "manager_session": {
+            "type": "string"
+          },
+          "objective": {
+            "type": "string"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "plan_version": {
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "shape": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "worker_session": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved_version",
+          "autonomy",
+          "closed",
+          "created_at",
+          "id",
+          "objective",
+          "phase",
+          "plan_version",
+          "repo",
+          "title",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "WorkAnswerRequest": {
+        "properties": {
+          "answers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "entry": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "you_decide": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entry"
+        ],
+        "type": "object"
+      },
+      "WorkApproveRequest": {
+        "properties": {
+          "reason": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "WorkAutonomyRequest": {
+        "properties": {
+          "level": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "type": "object"
+      },
+      "WorkCallReply": {
+        "properties": {
+          "result": {}
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object"
+      },
+      "WorkCallRequest": {
+        "properties": {
+          "arguments": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "idem_key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "session",
+          "token"
+        ],
+        "type": "object"
+      },
+      "WorkCost": {
+        "properties": {
+          "cost": {
+            "type": "string"
+          },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "lower_bound": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "cost"
+        ],
+        "type": "object"
+      },
+      "WorkCreateRequest": {
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/CreateAttachment"
+            },
+            "type": "array"
+          },
+          "autonomy": {
+            "type": "integer"
+          },
+          "base": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "confirm_budget": {
+            "type": "boolean"
+          },
+          "manager_effort": {
+            "type": "string"
+          },
+          "manager_model": {
+            "type": "string"
+          },
+          "objective": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "shape": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "objective",
+          "repo"
+        ],
+        "type": "object"
+      },
+      "WorkDetail": {
+        "properties": {
+          "cost": {
+            "$ref": "#/components/schemas/WorkCost"
+          },
+          "groups": {
+            "$ref": "#/components/schemas/Group"
+          },
+          "needs_you": {
+            "type": "integer"
+          },
+          "open_items": {
+            "items": {
+              "$ref": "#/components/schemas/WorkEntry"
+            },
+            "type": "array"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/WorkPlan"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/Policy"
+          },
+          "proposed_plan": {
+            "$ref": "#/components/schemas/WorkPlan"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionsRow"
+            },
+            "type": "array"
+          },
+          "work": {
+            "$ref": "#/components/schemas/Work"
+          }
+        },
+        "required": [
+          "cost",
+          "groups",
+          "needs_you",
+          "open_items",
+          "policy",
+          "sessions",
+          "work"
+        ],
+        "type": "object"
+      },
+      "WorkEntries": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/WorkEntry"
+            },
+            "type": "array"
+          },
+          "last": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "last"
+        ],
+        "type": "object"
+      },
+      "WorkEntry": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "delivered_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from_role": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "reply_to": {
+            "type": "integer"
+          },
+          "resolved_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "to_role": {
+            "type": "string"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "id",
+          "kind",
+          "work_id"
+        ],
+        "type": "object"
+      },
+      "WorkHandoffRequest": {
+        "properties": {
+          "confirm_budget": {
+            "type": "boolean"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WorkList": {
+        "properties": {
+          "work": {
+            "items": {
+              "$ref": "#/components/schemas/WorkSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "work"
+        ],
+        "type": "object"
+      },
+      "WorkMessageRequest": {
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "WorkPlan": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "change_class": {
+            "type": "string"
+          },
+          "change_note": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "created_at",
+          "state",
+          "version",
+          "work_id"
+        ],
+        "type": "object"
+      },
+      "WorkPlans": {
+        "properties": {
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/WorkPlan"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "plans"
+        ],
+        "type": "object"
+      },
+      "WorkPolicyReply": {
+        "properties": {
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "default": {
+            "type": "integer"
+          },
+          "dispositions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/PresetInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "classes",
+          "default",
+          "dispositions",
+          "presets"
+        ],
+        "type": "object"
+      },
+      "WorkShapeRequest": {
+        "properties": {
+          "shape": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "shape"
+        ],
+        "type": "object"
+      },
+      "WorkSummary": {
+        "properties": {
+          "approved_version": {
+            "type": "integer"
+          },
+          "autonomy": {
+            "type": "integer"
+          },
+          "base": {
+            "type": "string"
+          },
+          "closed": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "manager_session": {
+            "type": "string"
+          },
+          "manager_status": {
+            "type": "string"
+          },
+          "needs_you": {
+            "type": "integer"
+          },
+          "objective": {
+            "type": "string"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "plan_version": {
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "shape": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "worker_session": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved_version",
+          "autonomy",
+          "closed",
+          "created_at",
+          "id",
+          "needs_you",
+          "objective",
+          "phase",
+          "plan_version",
+          "repo",
+          "title",
+          "updated_at"
         ],
         "type": "object"
       },
@@ -5463,6 +6098,792 @@
     "/v1/viewing": {
       "post": {
         "summary": "POST /v1/viewing"
+      }
+    },
+    "/v1/work": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "all",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkList"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Open work items (all=1 adds closed ones), newest first, each with the count of items waiting on the owner and its manager's status."
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkCreateRequest"
+              }
+            }
+          },
+          "description": "objective and repo are required. autonomy is 1 to 5 (0 uses the work_autonomy setting). shape is empty (the manager judges), solution, outcome, experiment or exploratory. manager_model and manager_effort override work_manager_model and work_manager_effort. Attachments are saved and their paths sent to the manager.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Create a work item: its row, a read-only manager session (role manager, policy readonly, work_id set) in a scratch checkout of repo at base, and the kickoff message the orchestrator delivers. 409 with budget_warning when over budget; resend with confirm_budget true."
+      }
+    },
+    "/v1/work/call": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkCallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkCallReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "A tool call forwarded by `aimessage work-mcp` for a work session. Authenticated by session and per-launch token; tools are filtered by the session's role. Not for the app."
+      }
+    },
+    "/v1/work/policy": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPolicyReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The five autonomy presets: each resolved policy (decision class by disposition matrix and the four dials as text) and its three display groups (decides alone, decides and tells you, asks first). The app does not duplicate the matrix."
+      }
+    },
+    "/v1/work/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "One work item with its resolved policy, current plan, proposed plan, open owner items, sessions and summed cost."
+      }
+    },
+    "/v1/work/{id}/answer": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Answer an open owner_question with answers (keyed by question text), text, or you_decide (delegates that one decision). The answer reaches the manager as a message, once. 400 when already answered."
+      }
+    },
+    "/v1/work/{id}/approve": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Approve a plan version that an approval_request entry asks about: the handoff (phase ready) or a proposed revision (it becomes current). Approving what is already approved changes nothing; 400 for a version that is not waiting."
+      }
+    },
+    "/v1/work/{id}/autonomy": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkAutonomyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Move the autonomy slider: re-resolves and stores the policy, writes an autonomy_changed entry and delivers the new policy to the manager as a message. Same level again changes nothing."
+      }
+    },
+    "/v1/work/{id}/cancel": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Cancel: phase cancelled, the item closes, its sessions close and the manager's scratch worktree is force-removed."
+      }
+    },
+    "/v1/work/{id}/close": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Close the item: its sessions close and the manager's scratch worktree is force-removed."
+      }
+    },
+    "/v1/work/{id}/entries": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkEntries"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The ledger, oldest first: entries with an id above after (default 0), at most limit. last is the cursor for the next call. Kinds and their data are in docs/work.md."
+      }
+    },
+    "/v1/work/{id}/handoff-session": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkHandoffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsRow"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Interim handoff: start an ordinary chat session in the item's repository (role quick, work_id set) whose first message is the current plan. 409 with budget_warning when over budget; 409 when there is no plan."
+      }
+    },
+    "/v1/work/{id}/message": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Send the manager a message from the owner."
+      }
+    },
+    "/v1/work/{id}/pause": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Pause: the orchestrator delivers nothing and the manager's turn is interrupted. The phase is kept."
+      }
+    },
+    "/v1/work/{id}/plans": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPlans"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Every plan version, oldest first, each with its state (current, proposed, superseded, rejected)."
+      }
+    },
+    "/v1/work/{id}/plans/{version}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPlan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "One plan version."
+      }
+    },
+    "/v1/work/{id}/reject": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Decline a plan version with a reason; the manager is told and revises."
+      }
+    },
+    "/v1/work/{id}/resume": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Resume a paused work item."
+      }
+    },
+    "/v1/work/{id}/shape": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkShapeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Correct the kind of objective (solution, outcome, experiment, exploratory, or empty for the manager to judge); the manager is told."
       }
     },
     "/v1/worktrees": {

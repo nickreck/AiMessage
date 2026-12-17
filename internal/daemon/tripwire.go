@@ -10,6 +10,7 @@ import (
 	"github.com/nickreck/aimessage/internal/readonly"
 	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/work"
 )
 
 // tripwireEvery is the least time between two checks of one session's tree while it waits. A check
@@ -153,6 +154,11 @@ func (s *Server) watchTripwire() {
 		_ = s.store.AddSessionEvent(store.SessionEvent{SessionID: id, Kind: kind, Detail: detail})
 	}
 	s.tw.announce = func(sess store.Session, detail string) {
+		if sess.Role == sessions.RoleManager && sess.WorkID != "" {
+			// The work item owns what its manager does: the owner sees it in the ledger.
+			_, _, _ = s.workSvc().Record(sess.WorkID, store.WorkEntry{Kind: work.KindViolation, FromRole: work.RoleSystem, ToRole: work.RoleOwner,
+				Title: "The read-only manager changed its files", Body: detail + ". The scratch tree was reset."})
+		}
 		msg := fmt.Sprintf("Read-only session %q changed its files: %s", sess.Name, detail)
 		s.bus.Publish(events.Event{Type: "notify", Data: map[string]string{
 			"id": sess.ID, "name": sess.Name, "status": sessions.StatusWaiting, "kind": "violation", "detail": detail,

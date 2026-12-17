@@ -1,0 +1,317 @@
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/nickreck/aimessage/internal/client"
+	"github.com/nickreck/aimessage/internal/daemon"
+	"github.com/nickreck/aimessage/internal/store"
+)
+
+const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5] [--shape S] [-m MODEL] [--effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|autonomy WORK 1-5|approve|reject WORK [VERSION]|cancel WORK"
+
+// workRef finds a work item by id, id prefix, exact title or unique title fragment, among all items.
+func workRef(ref string) (store.Work, error) {
+	var list daemon.WorkList
+	if err := client.Do(http.MethodGet, "/v1/work?all=1", nil, &list); err != nil {
+		return store.Work{}, err
+	}
+	var frag []store.Work
+	for _, w := range list.Work {
+		if w.ID == ref || strings.EqualFold(w.Title, ref) {
+			return w.Work, nil
+		}
+		if strings.HasPrefix(w.ID, ref) || strings.Contains(strings.ToLower(w.Title), strings.ToLower(ref)) {
+			frag = append(frag, w.Work)
+		}
+	}
+	switch len(frag) {
+	case 0:
+		return store.Work{}, fmt.Errorf("no work item %q (aimessage work ls --all lists them)", ref)
+	case 1:
+		return frag[0], nil
+	}
+	return store.Work{}, fmt.Errorf("%q matches %d work items; use more of the id or title", ref, len(frag))
+}
+
+func workCmd(args []string) error {
+	if len(args) == 0 {
+		return usageErr(workUsage)
+	}
+	verb, rest := args[0], args[1:]
+	switch verb {
+	case "ls", "list":
+		return workList(rest)
+	case "new":
+		return workNew(rest)
+	case "show", "plan", "answer", "message", "autonomy", "approve", "reject", "cancel":
+		if len(rest) == 0 {
+			return usageErr(workUsage)
+		}
+		w, err := workRef(rest[0])
+		if err != nil {
+			return err
+		}
+		return workOn(verb, w, rest[1:])
+	}
+	return usageErr(workUsage)
+}
+
+func workList(args []string) error {
+	path := "/v1/work"
+	if hasFlag(args, "--all") {
+		path += "?all=1"
+	}
+	var list daemon.WorkList
+	if err := client.Do(http.MethodGet, path, nil, &list); err != nil {
+		return err
+	}
+	if hasFlag(args, "--json") {
+		return dumpJSON(list)
+	}
+	if len(list.Work) == 0 {
+		fmt.Println("No work items.")
+	}
+	for _, w := range list.Work {
+		need := ""
+		if w.NeedsYou > 0 {
+			need = fmt.Sprintf("  needs you: %d", w.NeedsYou)
+		}
+		state := w.Phase
+		if w.Paused {
+			state += " (paused)"
+		}
+		fmt.Printf("%-16s %-18s autonomy %d  plan v%d%s  %s\n", w.ID, state, w.Autonomy, w.PlanVersion, need, w.Title)
+	}
+	return nil
+}
+
+func workNew(args []string) error {
+	req := daemon.WorkCreateRequest{}
+	var attach []string
+	var words []string
+	asJSON := false
+	for i := 0; i < len(args); i++ {
+		next := func() (string, error) {
+			i++
+			if i >= len(args) {
+				return "", usageErr(workUsage)
+			}
+			return args[i], nil
+		}
+		var err error
+		switch a := args[i]; a {
+		case "-r", "--repo":
+			req.Repo, err = next()
+		case "--base":
+			req.Base, err = next()
+		case "--title":
+			req.Title, err = next()
+		case "--shape":
+			req.Shape, err = next()
+		case "-m", "--model":
+			req.ManagerModel, err = next()
+		case "--effort":
+			req.ManagerEffort, err = next()
+		case "--attach":
+			var f string
+			if f, err = next(); err == nil {
+				attach = append(attach, f)
+			}
+		case "--autonomy":
+			var v string
+			if v, err = next(); err == nil {
+				if req.Autonomy, err = strconv.Atoi(v); err != nil {
+					err = usageErr(workUsage)
+				}
+			}
+		case "--json":
+			asJSON = true
+		default:
+			words = append(words, a)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	req.Objective = strings.TrimSpace(strings.Join(words, " "))
+	if req.Objective == "" {
+		return usageErr(workUsage)
+	}
+	var err error
+	if req.Attachments, err = quickAttachments(attach); err != nil {
+		return err
+	}
+	return withDaemonErr(func() error {
+		if req.Repo == "" {
+			var repos daemon.RepoList
+			if err := client.Do(http.MethodGet, "/v1/repos", nil, &repos); err != nil {
+				return err
+			}
+			req.Repo = repos.Active
+		}
+		if req.Repo == "" {
+			return errors.New("choose a repo with -r NAME (or aimessage repo use NAME)")
+		}
+		var d daemon.WorkDetail
+		err := client.Do(http.MethodPost, "/v1/work", req, &d)
+		var se *client.StatusError
+		if errors.As(err, &se) && se.Code == http.StatusConflict && strings.Contains(se.Body, "budget_warning") {
+			fmt.Println(se.Message)
+			if !confirm("Start anyway?") {
+				return errors.New("not started")
+			}
+			req.ConfirmBudget = true
+			err = client.Do(http.MethodPost, "/v1/work", req, &d)
+		}
+		if err != nil {
+			return err
+		}
+		if asJSON {
+			return dumpJSON(d)
+		}
+		fmt.Printf("Started %s (%s, autonomy %d %s). Follow it with: aimessage work show %s\n", d.Work.Title, d.Work.ID, d.Work.Autonomy, d.Policy.Name, d.Work.ID)
+		return nil
+	})
+}
+
+func workOn(verb string, w store.Work, args []string) error {
+	base := "/v1/work/" + w.ID
+	var d daemon.WorkDetail
+	switch verb {
+	case "show":
+		if err := client.Do(http.MethodGet, base, nil, &d); err != nil {
+			return err
+		}
+		if hasFlag(args, "--json") {
+			return dumpJSON(d)
+		}
+		printWork(d)
+		return nil
+	case "plan":
+		path := base + "/plans"
+		if len(args) > 0 {
+			path += "/" + args[0]
+			var p store.WorkPlan
+			if err := client.Do(http.MethodGet, path, nil, &p); err != nil {
+				return err
+			}
+			fmt.Printf("Plan version %d (%s)\n\n%s\n", p.Version, p.State, p.Body)
+			return nil
+		}
+		if err := client.Do(http.MethodGet, base, nil, &d); err != nil {
+			return err
+		}
+		if d.Plan == nil {
+			fmt.Println("No plan yet.")
+			return nil
+		}
+		fmt.Printf("Plan version %d (%s)\n\n%s\n", d.Plan.Version, d.Plan.State, d.Plan.Body)
+		return nil
+	case "answer":
+		req := daemon.WorkAnswerRequest{}
+		if len(args) == 0 {
+			return usageErr("work answer WORK ENTRY TEXT | --you-decide")
+		}
+		n, err := strconv.ParseInt(args[0], 10, 64)
+		if err != nil {
+			return usageErr("work answer WORK ENTRY TEXT | --you-decide")
+		}
+		req.Entry = n
+		if hasFlag(args[1:], "--you-decide") {
+			req.YouDecide = true
+		} else {
+			req.Text = strings.Join(args[1:], " ")
+		}
+		return workPost(base+"/answer", req)
+	case "message":
+		if len(args) == 0 {
+			return usageErr("work message WORK TEXT")
+		}
+		return workPost(base+"/message", daemon.WorkMessageRequest{Text: strings.Join(args, " ")})
+	case "autonomy":
+		if len(args) != 1 {
+			return usageErr("work autonomy WORK 1-5")
+		}
+		n, err := strconv.Atoi(args[0])
+		if err != nil {
+			return usageErr("work autonomy WORK 1-5")
+		}
+		return workPost(base+"/autonomy", daemon.WorkAutonomyRequest{Level: n})
+	case "approve", "reject":
+		version := 0
+		if len(args) > 0 {
+			if n, err := strconv.Atoi(args[0]); err == nil {
+				version, args = n, args[1:]
+			}
+		}
+		if version == 0 {
+			// The version the open approval request asks about.
+			if err := client.Do(http.MethodGet, base, nil, &d); err != nil {
+				return err
+			}
+			for _, it := range d.OpenItems {
+				if it.Kind == "approval_request" {
+					if v, ok := it.Data["version"].(float64); ok {
+						version = int(v)
+					}
+				}
+			}
+			if version == 0 {
+				return errors.New("nothing is waiting for approval")
+			}
+		}
+		reason := ""
+		if i := indexOf(args, "--reason"); i >= 0 && i+1 < len(args) {
+			reason = strings.Join(args[i+1:], " ")
+		}
+		return workPost(base+"/"+verb, daemon.WorkApproveRequest{Version: version, Reason: reason})
+	case "cancel":
+		return workPost(base+"/cancel", nil)
+	}
+	return usageErr(workUsage)
+}
+
+func indexOf(list []string, s string) int {
+	for i, x := range list {
+		if x == s {
+			return i
+		}
+	}
+	return -1
+}
+
+func workPost(path string, body any) error {
+	var d daemon.WorkDetail
+	if err := client.Do(http.MethodPost, path, body, &d); err != nil {
+		return err
+	}
+	printWork(d)
+	return nil
+}
+
+func printWork(d daemon.WorkDetail) {
+	w := d.Work
+	state := w.Phase
+	if w.Paused {
+		state += " (paused)"
+	}
+	if w.Closed {
+		state += " (closed)"
+	}
+	fmt.Printf("%s  %s\n  id %s  phase %s  autonomy %d %s  shape %s\n", w.Title, w.Repo, w.ID, state, w.Autonomy, d.Policy.Name, orDash(w.Shape))
+	fmt.Printf("  plan: version %d, approved %d  cost %s\n", w.PlanVersion, w.ApprovedVersion, d.Cost.Cost)
+	if len(d.OpenItems) == 0 {
+		fmt.Println("  nothing needs you")
+	}
+	for _, it := range d.OpenItems {
+		fmt.Printf("  needs you: #%d %s: %s\n", it.ID, it.Kind, it.Title)
+	}
+	for _, s := range d.Sessions {
+		fmt.Printf("  session %s  %s  %s\n", s.ID, orDash(s.Role), s.Status)
+	}
+}

@@ -80,6 +80,15 @@ type Config struct {
 	// ReadonlyAllowCommands are extra commands a read-only session may run, each a command
 	// prefix such as "make lint" or "./scripts/ci". The read-only guard allows them.
 	ReadonlyAllowCommands []string `json:"readonly_allow_commands"`
+	// WorkAutonomy is the autonomy slider a new work item starts at, 1 (free rein) to 5 (strict).
+	WorkAutonomy int `json:"work_autonomy"`
+	// WorkManagerModel and WorkManagerEffort are the model and thinking effort of a work item's
+	// manager; WorkWorkerModel and WorkWorkerEffort are the worker's. Empty means the default
+	// model, and the tool's default effort. Work agents are Claude.
+	WorkManagerModel  string `json:"work_manager_model"`
+	WorkManagerEffort string `json:"work_manager_effort"`
+	WorkWorkerModel   string `json:"work_worker_model"`
+	WorkWorkerEffort  string `json:"work_worker_effort"`
 }
 
 // DefaultReadonlyWritePaths are the caches Go, Swift, npm and Cargo builds write.
@@ -148,6 +157,7 @@ func Default() Config {
 		AutoFallback:        true,
 		WorktreeCopy:        []string{".env", ".env.*", "*.local"},
 		ReadonlyWritePaths:  DefaultReadonlyWritePaths(),
+		WorkAutonomy:        3,
 		PrSummary:           true,
 		SwitchSummary:       true,
 		TimesheetIdleMin:    5,
@@ -398,6 +408,14 @@ func Validate(c *Config) error {
 			if part == ".git" {
 				return fmt.Errorf("readonly_write_paths: %q is inside a git folder", p)
 			}
+		}
+	}
+	if c.WorkAutonomy < 0 || c.WorkAutonomy > 5 { // 0 is a config written before the setting existed: balanced
+		return fmt.Errorf("work_autonomy must be 1 to 5")
+	}
+	for key, effort := range map[string]string{"work_manager_effort": c.WorkManagerEffort, "work_worker_effort": c.WorkWorkerEffort} {
+		if err := agents.ValidEffort(agents.Claude, effort); err != nil {
+			return fmt.Errorf("%s: %w", key, err)
 		}
 	}
 	for _, cmd := range c.ReadonlyAllowCommands {

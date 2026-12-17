@@ -1,0 +1,616 @@
+package daemon
+
+import (
+	"errors"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/id"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/aimessage/internal/work"
+)
+
+// WorkCreateRequest is POST /v1/work.
+type WorkCreateRequest struct {
+	Title string `json:"title,omitempty"`
+	Repo  string `json:"repo"`
+	// Base is the start point of the manager's read-only scratch checkout (a branch or ref);
+	// Branch is accepted as an alias, for a branch or pull request head to look at.
+	Base      string `json:"base,omitempty"`
+	Branch    string `json:"branch,omitempty"`
+	Objective string `json:"objective"`
+	// Shape is "" (the manager judges), solution, outcome, experiment or exploratory.
+	Shape string `json:"shape,omitempty"`
+	// Autonomy is 1 to 5; 0 uses the work_autonomy setting.
+	Autonomy      int    `json:"autonomy,omitempty"`
+	ManagerModel  string `json:"manager_model,omitempty"`
+	ManagerEffort string `json:"manager_effort,omitempty"`
+	// Attachments are saved and their paths go to the manager in its first message.
+	Attachments   []sessions.CreateAttachment `json:"attachments,omitempty"`
+	ConfirmBudget bool                        `json:"confirm_budget,omitempty"`
+}
+
+// WorkSummary is one item of GET /v1/work.
+type WorkSummary struct {
+	store.Work
+	// NeedsYou counts the open items that wait on the owner.
+	NeedsYou int `json:"needs_you"`
+	// ManagerStatus is the manager session's status (working, waiting, stopped...).
+	ManagerStatus string `json:"manager_status,omitempty"`
+}
+
+// WorkList is GET /v1/work.
+type WorkList struct {
+	Work []WorkSummary `json:"work"`
+}
+
+// WorkCost sums the cost of every session of a work item (manager, worker and interim
+// implementation sessions) at list price. CostMicros is absent when nothing was priced.
+type WorkCost struct {
+	CostMicros *int64 `json:"cost_micros,omitempty"`
+	Cost       string `json:"cost"`
+	LowerBound bool   `json:"lower_bound,omitempty"`
+}
+
+// WorkDetail is GET /v1/work/{id}, and what every owner action answers with.
+type WorkDetail struct {
+	Work store.Work `json:"work"`
+	// Policy is the resolved autonomy policy in force; Groups is its three-group summary.
+	Policy       work.Policy     `json:"policy"`
+	Groups       work.Group      `json:"groups"`
+	Plan         *store.WorkPlan `json:"plan,omitempty"`
+	ProposedPlan *store.WorkPlan `json:"proposed_plan,omitempty"`
+	// OpenItems are the unresolved owner_question and approval_request entries ("needs you").
+	OpenItems []store.WorkEntry `json:"open_items"`
+	NeedsYou  int               `json:"needs_you"`
+	// Sessions are the work item's sessions: the manager, and any session started from its plan.
+	Sessions []sessions.Row `json:"sessions"`
+	Cost     WorkCost       `json:"cost"`
+}
+
+// WorkEntries is GET /v1/work/{id}/entries. Last is the id of the newest entry returned (or the
+// after you passed when there were none): pass it as after next time.
+type WorkEntries struct {
+	Entries []store.WorkEntry `json:"entries"`
+	Last    int64             `json:"last"`
+}
+
+// WorkPlans is GET /v1/work/{id}/plans: every version, oldest first.
+type WorkPlans struct {
+	Plans []store.WorkPlan `json:"plans"`
+}
+
+// WorkPolicyReply is GET /v1/work/policy: the slider's five positions, so the app does not
+// duplicate the matrix.
+type WorkPolicyReply struct {
+	Default int `json:"default"`
+	// Classes lists the decision classes in display order.
+	Classes []string `json:"classes"`
+	// Dispositions lists what a class can be: decide, inform, ask.
+	Dispositions []string          `json:"dispositions"`
+	Presets      []work.PresetInfo `json:"presets"`
+}
+
+// WorkAutonomyRequest is POST /v1/work/{id}/autonomy.
+type WorkAutonomyRequest struct {
+	Level int `json:"level"`
+}
+
+// WorkAnswerRequest is POST /v1/work/{id}/answer: answer one open question with answers (keyed by
+// question text), free text, or you_decide to hand that decision to the manager.
+type WorkAnswerRequest struct {
+	Entry     int64             `json:"entry"`
+	Answers   map[string]string `json:"answers,omitempty"`
+	Text      string            `json:"text,omitempty"`
+	YouDecide bool              `json:"you_decide,omitempty"`
+}
+
+// WorkMessageRequest is POST /v1/work/{id}/message.
+type WorkMessageRequest struct {
+	Text string `json:"text"`
+}
+
+// WorkApproveRequest is POST /v1/work/{id}/approve and /reject; Reason is for reject.
+type WorkApproveRequest struct {
+	Version int    `json:"version"`
+	Reason  string `json:"reason,omitempty"`
+}
+
+// WorkShapeRequest is POST /v1/work/{id}/shape.
+type WorkShapeRequest struct {
+	Shape string `json:"shape"`
+}
+
+// WorkHandoffRequest is POST /v1/work/{id}/handoff-session.
+type WorkHandoffRequest struct {
+	Model         string `json:"model,omitempty"`
+	Effort        string `json:"effort,omitempty"`
+	ConfirmBudget bool   `json:"confirm_budget,omitempty"`
+}
+
+// WorkCallRequest is POST /v1/work/call, what `aimessage work-mcp` forwards for a session.
+type WorkCallRequest struct {
+	Session   string         `json:"session"`
+	Token     string         `json:"token"`
+	Name      string         `json:"name"`
+	Arguments map[string]any `json:"arguments,omitempty"`
+	IdemKey   string         `json:"idem_key,omitempty"`
+}
+
+// WorkCallReply is the result of a work tool call.
+type WorkCallReply struct {
+	Result any `json:"result"`
+}
+
+func (s *Server) getWorkOr404(w http.ResponseWriter, r *http.Request) (store.Work, bool) {
+	wk, err := s.store.GetWork(r.PathValue("id"))
+	if err != nil {
+		code := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNoWork) {
+			code = http.StatusNotFound
+		}
+		writeErr(w, code, err.Error())
+		return wk, false
+	}
+	return wk, true
+}
+
+// workErr answers a failed owner action: 409 for a closed item, 404 for a missing one, else 400.
+func workErr(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, store.ErrNoWork):
+		writeErr(w, http.StatusNotFound, err.Error())
+	case errors.Is(err, work.ErrClosed):
+		writeErr(w, http.StatusConflict, err.Error())
+	default:
+		writeErr(w, http.StatusBadRequest, err.Error())
+	}
+}
+
+func (s *Server) listWork(w http.ResponseWriter, r *http.Request) {
+	items, err := s.store.ListWork(r.URL.Query().Get("all") == "1")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	out := make([]WorkSummary, 0, len(items))
+	for _, it := range items {
+		open, _ := s.store.OwnerItems(it.ID)
+		sum := WorkSummary{Work: it, NeedsYou: len(open)}
+		if it.ManagerSession != "" {
+			sum.ManagerStatus = s.sess.Liveness(it.ManagerSession).Status
+		}
+		out = append(out, sum)
+	}
+	writeJSON(w, http.StatusOK, WorkList{Work: out})
+}
+
+func (s *Server) workPolicy(w http.ResponseWriter, r *http.Request) {
+	classes := make([]string, len(work.Classes))
+	for i, c := range work.Classes {
+		classes[i] = string(c)
+	}
+	writeJSON(w, http.StatusOK, WorkPolicyReply{Default: work.DefaultLevel, Classes: classes,
+		Dispositions: []string{string(work.Decide), string(work.Inform), string(work.Ask)}, Presets: work.Presets()})
+}
+
+// workSessions are a work item's sessions, open or closed.
+func (s *Server) workSessions(workID string) []sessions.Row {
+	out := []sessions.Row{}
+	for _, closed := range []bool{false, true} {
+		recs, err := s.store.ListSessions(closed)
+		if err != nil {
+			continue
+		}
+		for _, rec := range recs {
+			if rec.WorkID != workID {
+				continue
+			}
+			if row, err := s.sess.Get(rec.ID); err == nil {
+				out = append(out, row)
+			}
+		}
+	}
+	return out
+}
+
+func (s *Server) workCost(rows []sessions.Row) WorkCost {
+	events, err := s.store.ListUsage("", time.Time{})
+	if err != nil {
+		return WorkCost{Cost: "unavailable"}
+	}
+	var total int64
+	priced, lower := false, false
+	for _, row := range rows {
+		c := usage.Session(row.ID, events)
+		if c.CostMicros != nil {
+			total += *c.CostMicros
+			priced = true
+		}
+		lower = lower || c.LowerBound
+	}
+	if !priced {
+		return WorkCost{Cost: "unavailable"}
+	}
+	return WorkCost{CostMicros: &total, Cost: fmt.Sprintf("$%.2f", float64(total)/1e6), LowerBound: lower}
+}
+
+// workDetail assembles what GET /v1/work/{id} returns.
+func (s *Server) workDetail(wk store.Work) WorkDetail {
+	pol := work.ParsePolicy(wk.PolicyJSON, wk.Autonomy)
+	d := WorkDetail{Work: wk, Policy: pol, Groups: pol.Groups()}
+	if p, ok, _ := s.store.PlanInState(wk.ID, store.PlanCurrent); ok {
+		d.Plan = &p
+	}
+	if p, ok, _ := s.store.PlanInState(wk.ID, store.PlanProposed); ok {
+		d.ProposedPlan = &p
+	}
+	d.OpenItems, _ = s.store.OwnerItems(wk.ID)
+	d.NeedsYou = len(d.OpenItems)
+	d.Sessions = s.workSessions(wk.ID)
+	d.Cost = s.workCost(d.Sessions)
+	return d
+}
+
+func (s *Server) getWork(w http.ResponseWriter, r *http.Request) {
+	if wk, ok := s.getWorkOr404(w, r); ok {
+		writeJSON(w, http.StatusOK, s.workDetail(wk))
+	}
+}
+
+// reply answers an owner action with the item as it is now.
+func (s *Server) replyWork(w http.ResponseWriter, id string, err error) {
+	if err != nil {
+		workErr(w, err)
+		return
+	}
+	wk, err := s.store.GetWork(id)
+	if err != nil {
+		workErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.workDetail(wk))
+}
+
+func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
+	var req WorkCreateRequest
+	if err := readJSONLimit(r, &req, maxChatSendBytes); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if warning := s.budgetWarning(); warning != "" && !req.ConfirmBudget {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "budget warning: " + warning, "budget_warning": warning})
+		return
+	}
+	cfg := configOf(s.store)
+	objective := strings.TrimSpace(req.Objective)
+	switch {
+	case objective == "":
+		writeErr(w, http.StatusBadRequest, "objective is required")
+		return
+	case strings.TrimSpace(req.Repo) == "":
+		writeErr(w, http.StatusBadRequest, "repo is required")
+		return
+	case !work.ValidShape(req.Shape):
+		writeErr(w, http.StatusBadRequest, "shape must be solution, outcome, experiment, exploratory or empty")
+		return
+	}
+	level := req.Autonomy
+	if level == 0 {
+		level = cfg.WorkAutonomy
+	}
+	if level == 0 {
+		level = work.DefaultLevel
+	}
+	if !work.ValidLevel(level) {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("autonomy must be %d to %d", work.MinLevel, work.MaxLevel))
+		return
+	}
+	effort := firstNonEmptyStr(req.ManagerEffort, cfg.WorkManagerEffort)
+	if err := agents.ValidEffort(agents.Claude, effort); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	title := strings.TrimSpace(req.Title)
+	if title == "" {
+		title = firstWordsOf(objective, 8)
+	}
+	base := firstNonEmptyStr(req.Base, req.Branch)
+	pol := work.Resolve(level)
+	workID, mgrID := id.New(), id.New()
+	files, err := saveAttachments(workID, attachmentsOf(req.Attachments))
+	if err != nil {
+		removeAttachments(workID)
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	wk := store.Work{ID: workID, Title: title, Repo: req.Repo, Base: base, Objective: objective, Shape: req.Shape, Autonomy: level,
+		PolicyJSON: pol.Marshal(), Phase: work.PhasePlanning, ManagerSession: mgrID}
+	if err := s.store.SaveWork(wk); err != nil {
+		removeAttachments(workID)
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var attPaths []string
+	for _, f := range files {
+		attPaths = append(attPaths, f.Path)
+	}
+	// The kickoff is queued before the session starts, so a crash between the two leaves a work
+	// item whose first reconcile finds the manager and delivers it.
+	if _, _, err := s.store.AppendEntry(store.WorkEntry{WorkID: workID, Kind: work.KindDirective, FromRole: work.RoleSystem, ToRole: work.RoleManager,
+		Title: "Kickoff", Body: work.KickoffMessage(wk, pol, attPaths, base), IdemKey: work.KickoffKey(workID)}); err != nil {
+		_ = s.store.DeleteWork(workID)
+		removeAttachments(workID)
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	model := firstNonEmptyStr(req.ManagerModel, cfg.WorkManagerModel)
+	if _, err := s.sess.Create(sessions.CreateRequest{ID: mgrID, Name: "Plan: " + title, Repo: req.Repo, Base: base, Tool: agents.Claude, Model: model,
+		Effort: effort, Role: sessions.RoleManager, WorkID: workID, Policy: sessions.PolicyReadOnly, Mode: sessions.ModeChat}); err != nil {
+		_ = s.store.DeleteWork(workID)
+		removeAttachments(workID)
+		s.workTokens.forget(mgrID)
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.cancelIdleQuit("new work")
+	s.workChanged(workID)
+	s.wakeWork(workID)
+	got, _ := s.store.GetWork(workID)
+	writeJSON(w, http.StatusOK, s.workDetail(got))
+}
+
+func (s *Server) workEntries(w http.ResponseWriter, r *http.Request) {
+	wk, ok := s.getWorkOr404(w, r)
+	if !ok {
+		return
+	}
+	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	list, err := s.store.ListEntries(wk.ID, after, limit)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	last := after
+	if len(list) > 0 {
+		last = list[len(list)-1].ID
+	}
+	writeJSON(w, http.StatusOK, WorkEntries{Entries: list, Last: last})
+}
+
+func (s *Server) workPlans(w http.ResponseWriter, r *http.Request) {
+	wk, ok := s.getWorkOr404(w, r)
+	if !ok {
+		return
+	}
+	plans, err := s.store.ListPlans(wk.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, WorkPlans{Plans: plans})
+}
+
+func (s *Server) workPlan(w http.ResponseWriter, r *http.Request) {
+	wk, ok := s.getWorkOr404(w, r)
+	if !ok {
+		return
+	}
+	v, err := strconv.Atoi(r.PathValue("version"))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "version must be a number")
+		return
+	}
+	p, err := s.store.GetPlan(wk.ID, v)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
+}
+
+func (s *Server) workAutonomy(w http.ResponseWriter, r *http.Request) {
+	var req WorkAutonomyRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	id := r.PathValue("id")
+	_, err := s.workSvc().SetAutonomy(id, req.Level)
+	s.replyWork(w, id, err)
+}
+
+func (s *Server) workAnswer(w http.ResponseWriter, r *http.Request) {
+	var req WorkAnswerRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	id := r.PathValue("id")
+	_, err := s.workSvc().AnswerQuestion(id, req.Entry, work.Answer{Answers: req.Answers, Text: req.Text, YouDecide: req.YouDecide})
+	s.replyWork(w, id, err)
+}
+
+func (s *Server) workMessage(w http.ResponseWriter, r *http.Request) {
+	var req WorkMessageRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	id := r.PathValue("id")
+	_, err := s.workSvc().SendMessage(id, req.Text)
+	s.replyWork(w, id, err)
+}
+
+func (s *Server) workShape(w http.ResponseWriter, r *http.Request) {
+	var req WorkShapeRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	id := r.PathValue("id")
+	_, err := s.workSvc().SetShape(id, req.Shape)
+	s.replyWork(w, id, err)
+}
+
+func (s *Server) workApprove(w http.ResponseWriter, r *http.Request) {
+	var req WorkApproveRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	id := r.PathValue("id")
+	_, err := s.workSvc().Approve(id, req.Version)
+	s.replyWork(w, id, err)
+}
+
+func (s *Server) workReject(w http.ResponseWriter, r *http.Request) {
+	var req WorkApproveRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	id := r.PathValue("id")
+	_, err := s.workSvc().Reject(id, req.Version, req.Reason)
+	s.replyWork(w, id, err)
+}
+
+func (s *Server) workPause(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	wk, err := s.workSvc().SetPaused(id, true)
+	if err == nil && wk.ManagerSession != "" {
+		if ch, cerr := s.sess.Chat(wk.ManagerSession); cerr == nil {
+			_ = ch.Interrupt() // stop the turn in progress; the conversation stays open
+		}
+	}
+	s.replyWork(w, id, err)
+}
+
+func (s *Server) workResume(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	_, err := s.workSvc().SetPaused(id, false)
+	s.replyWork(w, id, err)
+}
+
+func (s *Server) workCancel(w http.ResponseWriter, r *http.Request) { s.endWork(w, r, true) }
+func (s *Server) workClose(w http.ResponseWriter, r *http.Request)  { s.endWork(w, r, false) }
+
+// endWork cancels or closes a work item: the item is marked closed first (so the orchestrator
+// stops), then its sessions are closed and the manager's scratch worktree is removed, forced.
+func (s *Server) endWork(w http.ResponseWriter, r *http.Request, cancel bool) {
+	id := r.PathValue("id")
+	wk, err := s.workSvc().Finish(id, cancel)
+	if err != nil {
+		workErr(w, err)
+		return
+	}
+	for _, sid := range []string{wk.ManagerSession, wk.WorkerSession} {
+		if sid == "" {
+			continue
+		}
+		if err := s.sess.Close(sid); err != nil {
+			continue
+		}
+		if row, err := s.sess.Get(sid); err == nil {
+			s.cleanupClosed(row.Session)
+		}
+		s.workTokens.forget(sid)
+		_ = os.Remove(filepath.Join(paths.StateDir(), "mcp-"+sid+".json"))
+	}
+	s.replyWork(w, id, nil)
+}
+
+// workHandoffSession is the interim handoff: a normal chat session in the same repository whose
+// first message is the current plan, so the owner can have it carried out before the work item
+// runs a worker itself. It carries the work item's id, so its cost counts with the item.
+func (s *Server) workHandoffSession(w http.ResponseWriter, r *http.Request) {
+	wk, ok := s.getWorkOr404(w, r)
+	if !ok {
+		return
+	}
+	var req WorkHandoffRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	plan, found, _ := s.store.PlanInState(wk.ID, store.PlanCurrent)
+	if !found {
+		writeErr(w, http.StatusConflict, "this work item has no plan yet")
+		return
+	}
+	if warning := s.budgetWarning(); warning != "" && !req.ConfirmBudget {
+		writeJSON(w, http.StatusConflict, map[string]any{"error": "budget warning: " + warning, "budget_warning": warning})
+		return
+	}
+	cfg := configOf(s.store)
+	effort := firstNonEmptyStr(req.Effort, cfg.WorkWorkerEffort)
+	if err := agents.ValidEffort(agents.Claude, effort); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	row, err := s.startSession(sessions.CreateRequest{Name: "Implement: " + wk.Title, Repo: wk.Repo, Base: wk.Base, Tool: agents.Claude,
+		Model: firstNonEmptyStr(req.Model, cfg.WorkWorkerModel), Effort: effort, Role: sessions.RoleQuick, WorkID: wk.ID, Mode: sessions.ModeChat,
+		Prompt: work.HandoffPrompt(wk, plan)})
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	_, _, _ = s.workSvc().Record(wk.ID, store.WorkEntry{Kind: work.KindProgress, FromRole: work.RoleOwner, Title: "Started a session from the plan",
+		Body: fmt.Sprintf("Session %q was started on plan version %d.", row.Name, plan.Version),
+		Data: map[string]any{"session": row.ID, "plan_version": plan.Version, "handoff_session": true}})
+	writeJSON(w, http.StatusOK, row)
+}
+
+// workCall runs a tool of the work server for the session that calls it. The session and its
+// per-launch token must match, and the tool must be one its role has.
+func (s *Server) workCall(w http.ResponseWriter, r *http.Request) {
+	var req WorkCallRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	sess, err := s.store.GetSession(req.Session)
+	if err != nil || sess.WorkID == "" || sess.Closed || !s.workTokens.valid(req.Session, req.Token) {
+		writeErr(w, http.StatusForbidden, "not authorized")
+		return
+	}
+	out, err := s.workSvc().Call(sess.WorkID, sess.Role, req.Name, req.Arguments, req.IdemKey)
+	if err != nil {
+		workErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, WorkCallReply{Result: out})
+}
+
+func attachmentsOf(in []sessions.CreateAttachment) []ChatAttachment {
+	out := make([]ChatAttachment, len(in))
+	for i, a := range in {
+		out[i] = ChatAttachment(a)
+	}
+	return out
+}
+
+func firstNonEmptyStr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
+func firstWordsOf(s string, n int) string {
+	f := strings.Fields(s)
+	if len(f) > n {
+		f = f[:n]
+	}
+	return strings.Join(f, " ")
+}

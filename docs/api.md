@@ -23,7 +23,8 @@ The socket path must fit in 103 bytes on macOS, see [Troubleshooting](troublesho
 | --- | --- |
 | `session` | The full session row, whenever it changes (status, name, PR, model) |
 | `git` | `{"id": SESSION, "git": summary}` when a session's git state changes (checked every 3 seconds) |
-| `notify` | `{"id", "name", "status"}` when a session you are not viewing needs you |
+| `notify` | `{"id", "name", "status"}` when a session you are not viewing needs you. For a [work item](work.md) that needs you it also carries `kind: "work"`, `work_id`, `entry` and `entry_id`, and `id` is the work item's id |
+| `work` | `{"id": WORK_ID}` whenever a [work item](work.md) changes (its row, plans or ledger); refetch it |
 | `toast` | `{"id", "name", "message"}` for a short notice, such as a session switching to its fallback model after a usage limit |
 
 While at least one client holds this stream open (the Mac app), the daemon leaves desktop notifications to it; with none, the daemon posts them itself.
@@ -54,6 +55,8 @@ Input on a session attach counts as typing for [analytics](analytics.md). `POST 
 
 With `policy: "readonly"` the session may read, search, run tests, builds and diagnostics, and report, but not change anything (see [Read-only sessions](sessions.md#read-only-sessions)). It must be Claude in the chat view: `tool` other than Claude or `mode: "terminal"` is a 400 and creates nothing. Leave `branch` out and it works in a detached scratch worktree of `base` (`.ro-<id>` under the worktrees folder) and reports no `branch`; name an existing `branch` to look at that branch's checkout instead. `new_branch` with a `branch` is a 400. The daemon starts it with `--permission-mode dontAsk` and `--permission-prompts none`, so nothing ever asks for approval, and a tripwire records a session event of kind `violation` and posts a `notify` event if its tracked files or HEAD ever change.
 
+A manager session is created by `POST /v1/work`, not by hand (see [Structured work](work.md)); it is `role: "manager"`, `policy: "readonly"` with `work_id` set.
+
 The session row reports `role`, `work_id` and `policy` when they are set. Manager and worker sessions do not raise `notify` events, do not move in the sidebar when a prompt reaches them, and get no memory recall or stop reminder.
 
 A chat message from something other than the owner carries `source` (`manager`, `worker` or `system`; absent for the owner) in the snapshot and in `chat` events. Its text also starts with a tag such as `[from manager]`.
@@ -74,6 +77,7 @@ A chat message from something other than the owner carries `source` (`manager`, 
 | Cost | `GET /v1/cost?session=ID` (tokens by kind, cost and unpriced models; default is the session that last had usage), `POST /v1/usage/ingest` (the tokens hook reports a finished turn) |
 | Analytics | `GET /v1/analytics`, `GET /v1/analytics/schema`, `GET /v1/analytics/explore`, `POST /v1/analytics/import`, `GET`/`POST /v1/meetings`, `POST /v1/meetings/import`, `DELETE /v1/meetings` |
 | Notes | `GET`/`POST /v1/todos` (`?repo=`, `?tag=`), `GET /v1/todos/tags`, `POST`/`DELETE /v1/todos/{id}`, `POST /v1/todos/{id}/run`, `GET`/`POST /v1/prompts`, `DELETE /v1/prompts/{id}`, `GET`/`POST /v1/shell/history` |
+| Work | `GET`/`POST /v1/work`, `GET /v1/work/policy`, `GET /v1/work/{id}`, `GET /v1/work/{id}/` `entries`, `plans`, `plans/{version}`, `POST /v1/work/{id}/` `autonomy`, `answer`, `message`, `shape`, `approve`, `reject`, `pause`, `resume`, `cancel`, `close`, `handoff-session`, and `POST /v1/work/call` (the work MCP server's forward; not for clients). See [Structured work](work.md) |
 | Memory | `POST /v1/memory/` `search`, `ingest`, `explore`, `tidy`, `call`; `GET /v1/memory/` `sources`, `status`, `review`; `POST /v1/hooks/{event}` |
 | Other | `GET /v1/doctor`, `GET /v1/update`, `POST /v1/issues`, `POST /v1/terminals`, `GET /v1/terminals/{id}/attach` |
 

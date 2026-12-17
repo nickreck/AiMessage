@@ -92,6 +92,8 @@ Several layers keep it read-only, each covering what the one before cannot:
 
 A user `claude_args` cannot loosen any of this: `--permission-mode`, `--dangerously-*`, `--allowedTools`, `--disallowedTools`, `--tools` and `--settings` are dropped for read-only sessions.
 
+The manager of a [structured work item](work.md) is a read-only session with the `manager` role and a `work_id`. It also gets the work MCP server and the manager prompt, and its messages from you, the plan and the daemon go through the work item rather than through this chat.
+
 ## Attaching
 
 ```bash

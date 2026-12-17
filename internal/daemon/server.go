@@ -29,6 +29,7 @@ import (
 	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/version"
+	"github.com/nickreck/aimessage/internal/work"
 )
 
 // Server is one running daemon.
@@ -61,6 +62,13 @@ type Server struct {
 
 	// tw checks read-only sessions' trees once they settle; nil until watchTripwire runs.
 	tw *tripwire
+
+	// Structured work: the tools and owner actions (made on first use), the orchestrator that
+	// drives every open work item (set by startWork) and the tokens of work sessions.
+	workOnce    sync.Once
+	workService *work.Service
+	orch        atomic.Pointer[work.Orchestrator]
+	workTokens  workTokens
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -113,6 +121,7 @@ func Run() error {
 	go srv.usageBackfillLoop()
 	go srv.prLoop(prPollEvery)
 	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
+	srv.startWork(nil) // after Restore: it relaunches or re-kicks what Restore could not
 	mux := http.NewServeMux()
 	srv.routes(mux)
 	srv.http = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
@@ -186,6 +195,9 @@ func (s *Server) shutdown() {
 		s.bus.Publish(events.Event{Type: "quit"})
 		close(s.quit)
 		<-s.loopDone
+		if o := s.orch.Load(); o != nil {
+			o.Wait() // quit is closed, so its goroutines are finishing
+		}
 		// Bounded wait for connected app streams to flush the quit event.
 		for deadline := time.Now().Add(2 * time.Second); s.apps.Load() > 0 && time.Now().Before(deadline); {
 			time.Sleep(10 * time.Millisecond)
@@ -319,6 +331,25 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/memory/tidy", s.memTidy},
 		{"POST /v1/hooks/{event}", s.memHook},
 		{"POST /v1/memory/call", s.memCall},
+		{"GET /v1/work", s.listWork},
+		{"POST /v1/work", s.createWork},
+		{"GET /v1/work/policy", s.workPolicy},
+		{"POST /v1/work/call", s.workCall},
+		{"GET /v1/work/{id}", s.getWork},
+		{"GET /v1/work/{id}/entries", s.workEntries},
+		{"GET /v1/work/{id}/plans", s.workPlans},
+		{"GET /v1/work/{id}/plans/{version}", s.workPlan},
+		{"POST /v1/work/{id}/autonomy", s.workAutonomy},
+		{"POST /v1/work/{id}/answer", s.workAnswer},
+		{"POST /v1/work/{id}/message", s.workMessage},
+		{"POST /v1/work/{id}/shape", s.workShape},
+		{"POST /v1/work/{id}/approve", s.workApprove},
+		{"POST /v1/work/{id}/reject", s.workReject},
+		{"POST /v1/work/{id}/pause", s.workPause},
+		{"POST /v1/work/{id}/resume", s.workResume},
+		{"POST /v1/work/{id}/cancel", s.workCancel},
+		{"POST /v1/work/{id}/close", s.workClose},
+		{"POST /v1/work/{id}/handoff-session", s.workHandoffSession},
 		{"GET /v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write(OpenAPI())

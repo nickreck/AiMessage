@@ -27,6 +27,19 @@ Sessions
   aimessage ship SESSION [-m title] [--base branch] [--yes] [--merge merge|squash|rebase]
   aimessage history [query]
 
+Work (a read-only manager plans, you steer with an autonomy slider)
+  aimessage work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5]
+                     [--shape solution|outcome|experiment|exploratory] [-m MODEL] [--effort E]
+                     [--attach FILE]... [--json]
+  aimessage work ls [--all] [--json]
+  aimessage work show WORK [--json]   phase, autonomy, what needs you, sessions, cost
+  aimessage work plan WORK [VERSION]
+  aimessage work answer WORK ENTRY TEXT|--you-decide
+  aimessage work message WORK TEXT
+  aimessage work autonomy WORK 1-5
+  aimessage work approve|reject WORK [VERSION] [--reason TEXT]
+  aimessage work cancel WORK
+
 Setup
   aimessage repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
   aimessage repo use NAME           set the current repo (checked against repo ls)
@@ -61,6 +74,8 @@ Other
 
 Budgets are monthly spend (dollars) and monthly tokens. Unpriced usage stays unavailable.
 ```
+
+`WORK` is a work item's id, an id prefix or its title (exact, then a unique fragment). See [Structured work](work.md).
 
 `SESSION` is an id, an id prefix, or a name (exact, then a unique substring), among open and closed sessions. Exit status is 0 on success, 1 on an error and 2 for a usage error.
 
