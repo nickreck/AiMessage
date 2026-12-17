@@ -782,36 +782,59 @@ func TestViewingReplacesTheSet(t *testing.T) {
 	b := h.newSession("b")
 	ch, unsub := h.srv.bus.Subscribe()
 	defer unsub()
-	notified := func() []string {
+	status := func(id string) string {
+		var got sessions.Row
+		h.want(200, "GET", "/v1/sessions/"+id, nil, &got)
+		return got.Status
+	}
+	// notified ticks the sessions until done reports true (polling with a
+	// deadline, since waiting only shows after the settle delay), then returns
+	// the ids of the notify events published so far. Like the app, it re-posts
+	// the sessions on screen while it waits: a viewing entry expires after 4s,
+	// which is shorter than the settle delay. Publishing is synchronous, so
+	// every event for a status change is queued before done can see it.
+	notified := func(onScreen []string, done func() bool) []string {
+		t.Helper()
 		var got []string
-		// Waiting only shows after the settle delay, which Tick applies.
-		deadline := time.After(3 * time.Second)
-		tick := time.NewTicker(100 * time.Millisecond)
-		defer tick.Stop()
-		for {
-			select {
-			case <-tick.C:
-				h.srv.sess.Tick()
-			case ev := <-ch:
-				if ev.Type == "notify" {
-					got = append(got, ev.Data.(map[string]string)["id"])
+		drain := func() {
+			for {
+				select {
+				case ev := <-ch:
+					if ev.Type == "notify" {
+						got = append(got, ev.Data.(map[string]string)["id"])
+					}
+				default:
+					return
 				}
-			case <-deadline:
-				return got
 			}
 		}
+		deadline := time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			h.want(200, "POST", "/v1/viewing", map[string][]string{"ids": onScreen}, nil)
+			h.srv.sess.Tick()
+			drain()
+			if done() {
+				drain()
+				return got
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		t.Fatal("timed out waiting for the session states")
+		return nil
 	}
 	h.want(200, "POST", "/v1/viewing", map[string][]string{"ids": {a.ID, b.ID}}, nil)
 	h.want(200, "POST", "/v1/viewing", map[string][]string{"ids": {b.ID}}, nil) // a is no longer on screen
 	h.want(200, "POST", "/v1/sessions/"+a.ID+"/state", map[string]string{"state": "waiting"}, nil)
 	h.want(200, "POST", "/v1/sessions/"+b.ID+"/state", map[string]string{"state": "waiting"}, nil)
-	if got := notified(); len(got) != 1 || got[0] != a.ID {
+	if got := notified([]string{b.ID}, func() bool {
+		return status(a.ID) == sessions.StatusWaiting && status(b.ID) == sessions.StatusWaiting
+	}); len(got) != 1 || got[0] != a.ID {
 		t.Fatalf("notified %v, want only %s", got, a.ID)
 	}
 	h.want(200, "POST", "/v1/viewing", map[string][]string{"ids": {}}, nil) // nothing on screen
 	h.want(200, "POST", "/v1/sessions/"+b.ID+"/state", map[string]string{"state": "working"}, nil)
 	h.want(200, "POST", "/v1/sessions/"+b.ID+"/state", map[string]string{"state": "approval"}, nil)
-	if got := notified(); len(got) != 1 || got[0] != b.ID {
+	if got := notified(nil, func() bool { return status(b.ID) == sessions.StatusApproval }); len(got) != 1 || got[0] != b.ID {
 		t.Fatalf("notified %v, want only %s", got, b.ID)
 	}
 }

@@ -2,6 +2,7 @@ package sessions
 
 import (
 	"testing"
+	"time"
 
 	"github.com/nickreck/aimessage/internal/store"
 )
@@ -20,6 +21,27 @@ func TestEffectiveFollowsHookState(t *testing.T) {
 	lv := &live{rec: store.Session{Status: StatusWaiting, StatusSource: "x"}}
 	if got, _ := effective(lv); got != StatusWaiting {
 		t.Errorf("no hook state should keep the current status, got %s", got)
+	}
+}
+
+// silentRunner is a fake process whose output went quiet long ago.
+type silentRunner struct{ last time.Time }
+
+func (silentRunner) Kill() error           { return nil }
+func (silentRunner) Done() <-chan struct{} { return nil }
+func (silentRunner) Exited() (bool, int)   { return false, 0 }
+func (r silentRunner) LastData() time.Time { return r.last }
+func (silentRunner) Tail(n int) string     { return "" }
+
+// A hook that says working is trusted even when the process has been silent
+// for a long time (a long test run or build prints nothing).
+func TestWorkingHookIgnoresOutputSilence(t *testing.T) {
+	lv := &live{
+		rec:  store.Session{HookState: StatusWorking},
+		proc: silentRunner{last: time.Now().Add(-10 * time.Minute)},
+	}
+	if got, src := effective(lv); got != StatusWorking || src != "hook" {
+		t.Fatalf("silent working session got %s/%s, want working/hook", got, src)
 	}
 }
 

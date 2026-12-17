@@ -32,8 +32,7 @@ const (
 	StatusFinished = "finished"
 	StatusStopped  = "stopped"
 
-	idleAfter  = 5 * time.Second
-	stuckAfter = 30 * time.Second
+	idleAfter = 5 * time.Second
 )
 
 // CreateRequest starts one session.
@@ -123,8 +122,9 @@ const gitEvery = 3 * time.Second
 
 // settleAfter is how long an agent must stay finished (turn over, stop hooks
 // done) before a working session flips to waiting. A pause between two
-// responses of the same job must not notify the user.
-const settleAfter = 2 * time.Second
+// responses of the same job must not notify the user, and 2s was too short:
+// pauses between responses still flipped the indicator and notified.
+const settleAfter = 5 * time.Second
 
 type term struct {
 	id   string
@@ -978,9 +978,8 @@ func effective(lv *live) (string, string) {
 	case StatusWaiting:
 		return StatusWaiting, "hook"
 	case StatusWorking:
-		if lv.proc != nil && time.Since(lv.proc.LastData()) >= stuckAfter {
-			return StatusWaiting, "fallback"
-		}
+		// Trust the hook: a long silent tool call (tests, builds, subagents)
+		// is still working. Process exit is handled above.
 		return StatusWorking, "hook"
 	default:
 		if lv.proc != nil && time.Since(lv.proc.LastData()) < idleAfter {
