@@ -619,8 +619,32 @@
         ],
         "type": "object"
       },
+      "CreateAttachment": {
+        "properties": {
+          "data": {
+            "type": "string"
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "data",
+          "name"
+        ],
+        "type": "object"
+      },
       "CreateRequest": {
         "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/CreateAttachment"
+            },
+            "type": "array"
+          },
           "base": {
             "type": "string"
           },
@@ -651,6 +675,9 @@
           "no_worktree": {
             "type": "boolean"
           },
+          "policy": {
+            "type": "string"
+          },
           "prompt": {
             "type": "string"
           },
@@ -663,6 +690,9 @@
           "resume": {
             "type": "boolean"
           },
+          "role": {
+            "type": "string"
+          },
           "rules": {
             "type": "string"
           },
@@ -670,6 +700,9 @@
             "type": "boolean"
           },
           "tool": {
+            "type": "string"
+          },
+          "work_id": {
             "type": "string"
           }
         },
@@ -684,13 +717,16 @@
           "new_branch",
           "no_repo",
           "no_worktree",
+          "policy",
           "prompt",
           "provider_session",
           "repo",
           "resume",
+          "role",
           "rules",
           "set_default",
-          "tool"
+          "tool",
+          "work_id"
         ],
         "type": "object"
       },
@@ -1245,6 +1281,9 @@
             "type": "array"
           },
           "role": {
+            "type": "string"
+          },
+          "source": {
             "type": "string"
           },
           "streaming": {
@@ -2265,6 +2304,9 @@
           "pinned": {
             "type": "boolean"
           },
+          "policy": {
+            "type": "string"
+          },
           "pr_base": {
             "type": "string"
           },
@@ -2292,6 +2334,9 @@
           "repo_path": {
             "type": "string"
           },
+          "role": {
+            "type": "string"
+          },
           "started_at": {
             "format": "date-time",
             "type": "string"
@@ -2307,6 +2352,9 @@
             "type": "string"
           },
           "tool": {
+            "type": "string"
+          },
+          "work_id": {
             "type": "string"
           },
           "worktree": {

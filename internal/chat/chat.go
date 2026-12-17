@@ -280,6 +280,42 @@ func (ch *Chat) Send(text string) error {
 	return ch.writeAll(lines)
 }
 
+// SendAs is Send for a message that does not come from the owner. The message carries its
+// source (manager, worker or system) in the thread and starts with a visible tag such as
+// "[from manager]", because a thread rebuilt from the agent's transcript loses the field.
+// Source "owner" or "" behaves like Send. It returns the id of the message added to the thread.
+func (ch *Chat) SendAs(text, source string) (string, error) {
+	if strings.TrimSpace(text) == "" {
+		return "", errors.New("empty message")
+	}
+	switch source {
+	case "", SourceOwner:
+		source = ""
+	case SourceManager, SourceWorker, SourceSystem:
+		text = "[from " + source + "] " + text
+	default:
+		return "", fmt.Errorf("unknown message source %q", source)
+	}
+	if ex, _ := ch.Exited(); ex {
+		return "", ErrExited
+	}
+	ch.mu.Lock()
+	ch.c.nextSource = source
+	evs, lines := ch.w.prompt(ch.c, text)
+	ch.c.nextSource = ""
+	msgID := ""
+	for _, e := range evs {
+		if e.Message != nil && e.Message.Role == RoleUser {
+			msgID = e.Message.ID
+			break
+		}
+	}
+	evs = append(evs, ch.c.setStatus(StatusWorking, nil)...)
+	ch.publishLocked(evs)
+	ch.mu.Unlock()
+	return msgID, ch.writeAll(lines)
+}
+
 // attachWire is a wire that can hand an agent images and files along with the words.
 type attachWire interface {
 	promptAttached(c *convo, text string, atts []Attachment) ([]Event, []any)

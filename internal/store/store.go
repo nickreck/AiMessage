@@ -52,6 +52,12 @@ type Session struct {
 	Mode string `json:"mode,omitempty"`
 	// Chrome runs Claude with its Chrome extension, so it can use the browser.
 	Chrome bool `json:"chrome,omitempty"`
+	// Role is what the session is for: "" (ordinary), "quick", "manager" or "worker".
+	Role string `json:"role,omitempty"`
+	// WorkID links a manager or worker session to its work item.
+	WorkID string `json:"work_id,omitempty"`
+	// Policy restricts the session: "" or "readonly".
+	Policy string `json:"policy,omitempty"`
 	// LastPromptAt is when a prompt was last sent to the session (its start counts).
 	LastPromptAt time.Time `json:"last_prompt_at"`
 }
@@ -217,8 +223,8 @@ func (s *Store) SaveSession(sess Session) error {
 	_, err := s.DB.Exec(`INSERT INTO sessions(
 		id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		 name=excluded.name, repo=excluded.repo, repo_path=excluded.repo_path, branch=excluded.branch,
 		 base_branch=excluded.base_branch, tool=excluded.tool, model=excluded.model,
@@ -227,18 +233,19 @@ func (s *Store) SaveSession(sess Session) error {
 		 exit_code=excluded.exit_code, closed=excluded.closed, pr_number=excluded.pr_number, pr_url=excluded.pr_url,
 		 pr_state=excluded.pr_state, pr_base=excluded.pr_base, pr_head=excluded.pr_head,
 		 fallback_model=excluded.fallback_model, hook_state=excluded.hook_state, status_source=excluded.status_source, effort=excluded.effort,
-		 pinned=excluded.pinned, last_prompt_at=excluded.last_prompt_at, mode=excluded.mode, chrome=excluded.chrome`,
+		 pinned=excluded.pinned, last_prompt_at=excluded.last_prompt_at, mode=excluded.mode, chrome=excluded.chrome,
+		 role=excluded.role, work_id=excluded.work_id, policy=excluded.policy`,
 		sess.ID, sess.Name, sess.Repo, sess.RepoPath, sess.Branch, sess.BaseBranch, sess.Tool, sess.Model,
 		sess.ProviderSession, sess.Worktree, sess.Prompt, sess.Status, sess.Activity,
 		sess.StartedAt.Unix(), sess.StateAt.Unix(), exit, closed, sess.PRNumber, sess.PRURL, sess.PRState,
 		sess.PRBase, sess.PRHead, sess.FallbackModel, sess.HookState, sess.StatusSource, sess.Effort,
-		pinned, sess.LastPromptAt.Unix(), sess.Mode, chrome)
+		pinned, sess.LastPromptAt.Unix(), sess.Mode, chrome, sess.Role, sess.WorkID, sess.Policy)
 	return err
 }
 
 const sessionCols = `id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome`
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy`
 
 // GetSession loads one session.
 func (s *Store) GetSession(id string) (Session, error) {
@@ -299,7 +306,7 @@ func scanSession(sc rowScanner) (Session, error) {
 	err := sc.Scan(&sess.ID, &sess.Name, &sess.Repo, &sess.RepoPath, &sess.Branch, &sess.BaseBranch, &sess.Tool, &sess.Model,
 		&sess.ProviderSession, &sess.Worktree, &sess.Prompt, &sess.Status, &sess.Activity, &started, &state, &exit, &closed,
 		&sess.PRNumber, &sess.PRURL, &sess.PRState, &sess.PRBase, &sess.PRHead, &sess.FallbackModel, &sess.HookState, &sess.StatusSource, &sess.Effort,
-		&pinned, &prompted, &sess.Mode, &chrome)
+		&pinned, &prompted, &sess.Mode, &chrome, &sess.Role, &sess.WorkID, &sess.Policy)
 	if err != nil {
 		return Session{}, err
 	}

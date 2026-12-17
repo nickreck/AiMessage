@@ -44,6 +44,18 @@ A slow client can miss events; re-list sessions if unsure. Clients tell the daem
 
 Input on a session attach counts as typing for [analytics](analytics.md). `POST /v1/sessions/{id}/resize` is the non-streaming way to resize.
 
+## Session roles
+
+`POST /v1/sessions` accepts three optional fields besides the usual ones:
+
+- `role`: `""` (an ordinary session), `quick`, `manager` or `worker`. Anything else is a 400. Manager and worker sessions belong to a structured work item and are never shown in a terminal.
+- `policy`: `""` or `readonly`. Together with the manager and worker roles it locks the session: it must be Claude in the chat view, and `mode` to terminal, `model` to another tool, `chat/permission-mode` and `chrome` are refused.
+- `attachments`: images and files sent with the first `prompt`, in the same shape as `attachments` on `chat/send` (`name`, `media_type`, `data` as base64). Chat sessions only; the daemon saves them under the session's folder. A bad attachment is a 400 and creates nothing.
+
+The session row reports `role`, `work_id` and `policy` when they are set. Manager and worker sessions do not raise `notify` events, do not move in the sidebar when a prompt reaches them, and get no memory recall or stop reminder.
+
+A chat message from something other than the owner carries `source` (`manager`, `worker` or `system`; absent for the owner) in the snapshot and in `chat` events. Its text also starts with a tag such as `[from manager]`.
+
 ## Route groups
 
 | Group | Routes |

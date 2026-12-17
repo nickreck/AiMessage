@@ -54,6 +54,13 @@ func saveAttachments(session string, in []ChatAttachment) ([]chat.Attachment, er
 	return out, nil
 }
 
+// removeAttachments deletes what saveAttachments wrote for a session that was never created.
+func removeAttachments(session string) {
+	if session != "" {
+		_ = os.RemoveAll(filepath.Join(paths.StateDir(), "attachments", session))
+	}
+}
+
 // safeName keeps only the last element of a name and drops what could climb out of the folder.
 func safeName(n string) string {
 	n = filepath.Base(strings.ReplaceAll(n, "\\", "/"))

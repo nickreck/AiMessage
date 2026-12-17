@@ -21,6 +21,8 @@ type convo struct {
 	procUsage       Usage
 	context, window int64
 	permMode        string
+	// nextSource is the source stamped on the next user message userSent adds (see SendAs).
+	nextSource string
 	// restored is set when the thread came from saved history, so an agent's replay of the same
 	// conversation is not added again.
 	restored bool
@@ -97,7 +99,7 @@ func (c *convo) userSent(text string, atts []Attachment) Event {
 	if text != "" {
 		parts = append(parts, Part{Type: PartText, Text: text})
 	}
-	return c.msg(Message{ID: fmt.Sprintf("u-%d-%d", c.now().UnixNano(), c.n), Role: RoleUser, Parts: parts, At: c.now()})
+	return c.msg(Message{ID: fmt.Sprintf("u-%d-%d", c.now().UnixNano(), c.n), Role: RoleUser, Parts: parts, Source: c.nextSource, At: c.now()})
 }
 
 func (c *convo) setStatus(s string, r *Result) []Event {

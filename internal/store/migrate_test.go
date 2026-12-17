@@ -101,3 +101,33 @@ func TestMigrationsAppendOnly(t *testing.T) {
 		t.Fatalf("released migrations changed (hash %s). Append new ones instead of editing or inserting.", got)
 	}
 }
+
+// TestSessionRoleColumnsMigrate opens a database from before the role, work_id and policy
+// columns existed: old rows read back with them empty, and new values round trip.
+func TestSessionRoleColumnsMigrate(t *testing.T) {
+	path := seedDB(t, migrations[:len(migrations)-1])
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	now := time.Unix(100, 0)
+	if err := s.SaveSession(Session{ID: "plain", Name: "plain", Status: "working", StartedAt: now, StateAt: now}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveSession(Session{ID: "mgr", Name: "mgr", Status: "working", StartedAt: now, StateAt: now, Role: "manager", WorkID: "w1", Policy: "readonly"}); err != nil {
+		t.Fatal(err)
+	}
+	plain, err := s.GetSession("plain")
+	if err != nil || plain.Role != "" || plain.WorkID != "" || plain.Policy != "" {
+		t.Fatalf("%+v %v", plain, err)
+	}
+	mgr, err := s.GetSession("mgr")
+	if err != nil || mgr.Role != "manager" || mgr.WorkID != "w1" || mgr.Policy != "readonly" {
+		t.Fatalf("%+v %v", mgr, err)
+	}
+	all, err := s.ListSessions(false)
+	if err != nil || len(all) != 2 {
+		t.Fatalf("%+v %v", all, err)
+	}
+}
