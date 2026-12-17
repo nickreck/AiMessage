@@ -199,9 +199,10 @@ func printAnalytics(out io.Writer, rep analytics.Report, view string, detail boo
 			fmt.Fprintln(w, "\t\t\t\t\t")
 		}
 		if len(rep.PullRequests) > 0 {
-			fmt.Fprintln(w, "pull request\ttyping\twatching\tagents\t\t")
+			fmt.Fprintln(w, "pull request\tstate\tchanges\ttitle\ttyping\twatching\tagents\t")
 			for _, p := range capRows(rep.PullRequests, detail, w) {
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t\t\n", p.Repo+"#"+strconv.Itoa(p.Number), analytics.FormatSec(p.TypedSec), analytics.FormatSec(p.ViewedSec), analytics.FormatSec(p.AgentSec))
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t\n", p.Repo+"#"+strconv.Itoa(p.Number), prState(p),
+					prChanges(p), p.Title, analytics.FormatSec(p.TypedSec), analytics.FormatSec(p.ViewedSec), analytics.FormatSec(p.AgentSec))
 			}
 		}
 		if o.Prompts+o.ToolCalls > 0 {
@@ -283,6 +284,26 @@ func capRows[T any](rows []T, detail bool, w io.Writer) []T {
 	}
 	fmt.Fprintf(w, "... %d more (use --detail)\t\n", len(rows)-10)
 	return rows[:10]
+}
+
+// prState is the PR's GitHub state, with draft shown when it is open.
+func prState(p analytics.PRStat) string {
+	if p.State == "" {
+		return "-"
+	}
+	s := strings.ToLower(p.State)
+	if p.Draft && s == "open" {
+		return "draft"
+	}
+	return s
+}
+
+// prChanges is "+adds -dels in N files", or "-" when GitHub has not said.
+func prChanges(p analytics.PRStat) string {
+	if p.Additions == 0 && p.Deletions == 0 && p.ChangedFiles == 0 {
+		return "-"
+	}
+	return fmt.Sprintf("+%d -%d (%d files)", p.Additions, p.Deletions, p.ChangedFiles)
 }
 
 // printTrendBars shows when in the day and week the time was spent.
