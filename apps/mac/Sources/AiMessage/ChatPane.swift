@@ -296,7 +296,7 @@ struct ChatScreen: View {
         .animation(motion(ChatMotion.pop), value: state.permissions.map(\.id))
         .animation(motion(ChatMotion.quick), value: state.exited)
         .padding(.horizontal, 14)
-        .padding(.vertical, 10)
+        .padding(.vertical, 12)
     }
 
     private var composer: some View {
@@ -333,14 +333,15 @@ struct ChatScreen: View {
                     }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 8)
+            .padding(.vertical, 7)
+            .frame(minHeight: ComposerMetrics.control, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous))
             // The whole pill is a click target, not just the text line inside it.
-            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous))
             .onTapGesture { composing = true }
             .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous)
                     .strokeBorder(dropTargeted ? senderBlue : theme.text.opacity(composing ? 0.3 : 0.12), lineWidth: dropTargeted ? 2 : 1)
             )
             .animation(motion(ChatMotion.quick), value: composing)
@@ -569,6 +570,12 @@ enum ChatMetrics {
     static let inset: CGFloat = 10
     /// The widest a bubble or detail box gets, about 70 characters of body text. Wider is harder to read.
     static let maxWidth: CGFloat = 560
+}
+
+/// The composer's controls: one diameter for the attach, stop and send buttons, and the pill is at
+/// least as tall, so a single line of text sits level with them.
+enum ComposerMetrics {
+    static let control: CGFloat = 32
 }
 
 /// Sizes a bubble to its content: as wide as the text wants, never wider than `max` or the room
