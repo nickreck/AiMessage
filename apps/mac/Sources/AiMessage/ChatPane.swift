@@ -964,18 +964,9 @@ private struct ChatStatusBar: View {
     /// Identity and metrics sit side by side while there is room for both. Narrower than that, the
     /// metrics drop to their own line under the identity, so the name keeps its width and nothing overlaps.
     private var identityRow: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: AppSpacing.page) {
-                identity.frame(maxWidth: ChatMetrics.identityMaxWidth, alignment: .leading)
-                Spacer(minLength: AppSpacing.page)
-                metrics.fixedSize(horizontal: true, vertical: false)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                identity.frame(maxWidth: .infinity, alignment: .leading)
-                HStack { metrics.fixedSize(horizontal: true, vertical: false); Spacer(minLength: 0) }
-            }
-            .fixedSize(horizontal: false, vertical: true)
+        IdentityMetricsLayout(gap: AppSpacing.page, stackedGap: AppSpacing.sm, identityMax: ChatMetrics.identityMaxWidth) {
+            identity
+            metrics
         }
         .padding(.horizontal, AppSpacing.page)
         .padding(.top, AppSpacing.md)
@@ -1409,5 +1400,51 @@ private struct ProcessDetail: View {
         }
         .padding(AppSpacing.xxl)
         .frame(width: 340)
+    }
+}
+
+/// Places the identity and the metrics side by side while both fit at their natural size, and
+/// stacks the metrics under the identity otherwise. One measuring pass with no duplicate view
+/// trees, unlike `ViewThatFits`, which lays out every alternative on each layout pass.
+struct IdentityMetricsLayout: Layout {
+    var gap: CGFloat
+    var stackedGap: CGFloat
+    var identityMax: CGFloat
+
+    private func sizes(_ subviews: Subviews) -> (identity: CGSize, metrics: CGSize) {
+        var i = subviews[0].sizeThatFits(.unspecified)
+        i.width = min(i.width, identityMax)
+        return (i, subviews[1].sizeThatFits(.unspecified))
+    }
+
+    private func sideBySide(_ s: (identity: CGSize, metrics: CGSize), width: CGFloat?) -> Bool {
+        guard let width else { return true }
+        return s.identity.width + gap + s.metrics.width <= width
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        let s = sizes(subviews)
+        if sideBySide(s, width: proposal.width) {
+            return CGSize(width: s.identity.width + gap + s.metrics.width, height: max(s.identity.height, s.metrics.height))
+        }
+        let w = proposal.width ?? s.identity.width
+        return CGSize(width: w, height: s.identity.height + stackedGap + s.metrics.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let s = sizes(subviews)
+        if sideBySide(s, width: bounds.width) {
+            let h = max(s.identity.height, s.metrics.height)
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.minY + (h - s.identity.height) / 2), anchor: .topLeading,
+                              proposal: ProposedViewSize(width: s.identity.width, height: s.identity.height))
+            subviews[1].place(at: CGPoint(x: bounds.maxX - s.metrics.width, y: bounds.minY + (h - s.metrics.height) / 2), anchor: .topLeading,
+                              proposal: ProposedViewSize(s.metrics))
+        } else {
+            subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(width: bounds.width, height: s.identity.height))
+            subviews[1].place(at: CGPoint(x: bounds.minX, y: bounds.minY + s.identity.height + stackedGap), anchor: .topLeading,
+                              proposal: ProposedViewSize(s.metrics))
+        }
     }
 }
