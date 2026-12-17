@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -73,12 +74,16 @@ func Refresh(st *store.Store, sess store.Session, dir string) (Activity, error) 
 	for _, p := range known {
 		have[p.Number] = p
 	}
-	want := map[int]bool{}
-	for n := range have {
-		want[n] = true
+	// want maps each PR to the ref gh views it by: its URL when known, which works from any
+	// directory, else its number in dir's repo.
+	want := map[int]string{}
+	for n, p := range have {
+		want[n] = refFor(p.URL, n)
 	}
 	if sess.PRNumber > 0 {
-		want[sess.PRNumber] = true
+		if _, ok := want[sess.PRNumber]; !ok {
+			want[sess.PRNumber] = refFor(sess.PRURL, sess.PRNumber)
+		}
 	}
 	if dir != "" {
 		for _, branch := range prBranches(dir, sess, known) {
@@ -88,16 +93,31 @@ func Refresh(st *store.Store, sess store.Session, dir string) (Activity, error) 
 				continue
 			}
 			for _, p := range found {
-				want[p.Number] = true
+				if _, ok := want[p.Number]; !ok {
+					want[p.Number] = refFor(p.URL, p.Number)
+				}
 			}
 		}
 	}
+	// PRs the agent opened from somewhere else, such as a chat without a repo.
+	for _, url := range transcriptPRs(sess) {
+		_, n, _, ok := github.ParsePRURL(url)
+		if !ok {
+			continue
+		}
+		if cur, taken := want[n]; taken && cur != url {
+			continue // same number in another repo: the session keeps one PR per number
+		}
+		want[n] = url
+	}
+	// A session with no branch of its own is not finished by a PR it merely opened.
+	canClose := sess.Branch != "" || sess.PRNumber > 0
 	var newlyClosed []int
-	for n := range want {
+	for n, ref := range want {
 		if p, ok := have[n]; ok && (p.State == "MERGED" || p.State == "CLOSED") {
 			continue
 		}
-		d, err := github.ViewDetail(dir, n)
+		d, err := github.ViewDetailRef(dir, ref)
 		if err != nil {
 			problems = append(problems, err.Error())
 			continue
@@ -109,7 +129,7 @@ func Refresh(st *store.Store, sess store.Session, dir string) (Activity, error) 
 		// is history, not a reason to close the session.
 		p, ok := have[n]
 		wasOpen := (ok && p.State == "OPEN") || (!ok && n == sess.PRNumber && sess.PRState == "OPEN")
-		if wasOpen && (d.State == "CLOSED" || d.State == "MERGED") {
+		if canClose && wasOpen && (d.State == "CLOSED" || d.State == "MERGED") {
 			newlyClosed = append(newlyClosed, n)
 		}
 	}
@@ -421,4 +441,12 @@ func Summarize(st *store.Store, sess store.Session, a Activity, claudeBin string
 		_ = st.KVSet(kvKey(sess.ID), string(raw))
 	}
 	return s, nil
+}
+
+// refFor is how gh is told which PR to view: its URL when that is a GitHub PR URL, else its number.
+func refFor(url string, number int) string {
+	if _, _, u, ok := github.ParsePRURL(url); ok {
+		return u
+	}
+	return strconv.Itoa(number)
 }
