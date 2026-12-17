@@ -80,10 +80,13 @@ func Refresh(st *store.Store, sess store.Session, dir string) (Activity, error) 
 	if sess.PRNumber > 0 {
 		want[sess.PRNumber] = true
 	}
-	if dir != "" && sess.Branch != "" {
-		if found, err := github.FindAll(dir, sess.Branch); err != nil {
-			problems = append(problems, err.Error())
-		} else {
+	if dir != "" {
+		for _, branch := range prBranches(dir, sess, known) {
+			found, err := github.FindAll(dir, branch)
+			if err != nil {
+				problems = append(problems, err.Error())
+				continue
+			}
 			for _, p := range found {
 				want[p.Number] = true
 			}
@@ -119,6 +122,36 @@ func Refresh(st *store.Store, sess store.Session, dir string) (Activity, error) 
 		a.Error = problems[0]
 	}
 	return a, nil
+}
+
+// prBranches lists the branches whose pull requests belong to the session: the
+// one it started on, the one its worktree has checked out now (an agent may
+// switch to a new branch for a second PR), and the head of every PR already
+// recorded. The base branch is never included, since PRs from it are not the
+// session's.
+func prBranches(dir string, sess store.Session, known []store.SessionPR) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(b string) {
+		b = strings.TrimSpace(b)
+		if b == "" || b == "HEAD" || seen[b] {
+			return
+		}
+		if b == sess.BaseBranch || b == "main" || b == "master" {
+			return
+		}
+		seen[b] = true
+		out = append(out, b)
+	}
+	add(sess.Branch)
+	if cur, err := gitx.Run(dir, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
+		add(cur)
+	}
+	add(sess.PRHead)
+	for _, p := range known {
+		add(p.Head)
+	}
+	return out
 }
 
 // ShouldClose reports whether the session is finished because its PR was

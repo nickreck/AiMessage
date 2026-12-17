@@ -288,3 +288,27 @@ func TestOtherOpenPRKeepsSessionOpen(t *testing.T) {
 		t.Fatal("a session with another open PR is not finished")
 	}
 }
+
+// A session can open PRs from more than one branch: the one it started on and
+// whichever its worktree has checked out later. All of them are recorded.
+func TestRefreshFindsPRsOnEveryBranchOfTheSession(t *testing.T) {
+	stubBin(t, "gh", `case "$1 $2" in
+"pr list") case "$4" in
+  feature) echo '[{"number":7,"url":"u7","state":"OPEN","title":"First","baseRefName":"main","headRefName":"feature"}]';;
+  second) echo '[{"number":8,"url":"u8","state":"OPEN","title":"Second","baseRefName":"main","headRefName":"second"}]';;
+  *) echo '[]';;
+esac;;
+"pr view") echo '{"number":'$3',"url":"u'$3'","state":"OPEN","title":"PR '$3'","baseRefName":"main","headRefName":"b","statusCheckRollup":[],"comments":[],"reviews":[]}';;
+*) echo '[]';;
+esac`)
+	dir := repo(t)
+	git(t, dir, "checkout", "-b", "second")
+	st := openStore(t)
+	a, err := Refresh(st, session(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Error != "" || len(a.PRs) != 2 {
+		t.Fatalf("PRs from both branches expected, got %+v (error %q)", a.PRs, a.Error)
+	}
+}
