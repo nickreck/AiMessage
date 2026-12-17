@@ -133,7 +133,7 @@ struct SessionRow: View {
         HStack(alignment: .top, spacing: 8) {
             StatusDot(status: session.status)
                 .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 6) {
                     Text(session.name)
                         .fontWeight(isOpen ? .semibold : .medium)
