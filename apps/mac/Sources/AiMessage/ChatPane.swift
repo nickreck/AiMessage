@@ -567,9 +567,9 @@ func inlineMarkdown(_ text: String) -> AttributedString {
 /// The chat's shared shape and width: every bubble, picture and code box uses these, so the thread has one radius and one line length.
 enum ChatMetrics {
     /// Bubbles, pictures and file cards.
-    static let radius: CGFloat = 18
+    static let radius: CGFloat = AppRadius.large
     /// Boxes inside a bubble or card: code, tool details, pasted-in drafts.
-    static let inset: CGFloat = 10
+    static let inset: CGFloat = AppSpacing.lg
     /// The widest a bubble or detail box gets, about 70 characters of body text. Wider is harder to read.
     static let maxWidth: CGFloat = 560
 }
