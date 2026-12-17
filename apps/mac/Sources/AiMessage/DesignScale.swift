@@ -48,3 +48,37 @@ enum AppSpacing {
     static let section: CGFloat = 20
     static let wide: CGFloat = 24
 }
+
+/// Motion, in one place. Hover and press answer at once; selection, expand and collapse, and
+/// popovers settle in about 0.2s. Nothing loops or bounces for decoration. Apply these with
+/// `appAnimation`, or with `play` inside `withAnimation`, so reduce motion is honoured.
+enum AppMotion {
+    /// The pointer arriving on or leaving a control.
+    static let hover = Animation.easeOut(duration: 0.12)
+    /// A control being pressed and released.
+    static let press = Animation.snappy(duration: 0.18)
+    /// A row or item becoming selected.
+    static let select = Animation.easeOut(duration: 0.15)
+    /// A disclosure group opening or closing, and popovers and panels appearing.
+    static let expand = Animation.easeInOut(duration: 0.2)
+
+    /// The animation to use now: nil when reduce motion is on, so the change happens at once.
+    static func play(_ animation: Animation, reduce: Bool) -> Animation? { reduce ? nil : animation }
+}
+
+private struct AppMotionModifier<Value: Equatable>: ViewModifier {
+    let animation: Animation
+    let value: Value
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.animation(AppMotion.play(animation, reduce: reduceMotion), value: value)
+    }
+}
+
+extension View {
+    /// Animates changes to `value` with an AppMotion timing, and not at all when reduce motion is on.
+    func appAnimation<Value: Equatable>(_ animation: Animation, value: Value) -> some View {
+        modifier(AppMotionModifier(animation: animation, value: value))
+    }
+}
