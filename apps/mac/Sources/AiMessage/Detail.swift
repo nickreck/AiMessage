@@ -10,7 +10,7 @@ struct DetailView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
+            VStack(alignment: .leading, spacing: 28) {
                 identity
                 actions
                 repositorySection
@@ -31,25 +31,44 @@ struct DetailView: View {
     // MARK: Identity
 
     private var identity: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            Text(session.name)
-                .font(.title2.bold())
-                .lineLimit(2)
-                .textSelection(.enabled)
-                .help(session.name)
-            HStack(spacing: AppSpacing.sm) {
-                StatusDot(status: session.status)
-                Text(statusText).lineLimit(1)
+        HStack(alignment: .center, spacing: AppSpacing.xxl) {
+            agentTile
+            VStack(alignment: .leading, spacing: 4) {
+                Text(session.name)
+                    .font(.title2.bold())
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+                    .help(session.name)
+                HStack(spacing: AppSpacing.sm) {
+                    StatusDot(status: session.status)
+                    Text(statusText).lineLimit(1)
+                }
+                .font(AppFont.label)
+                .foregroundStyle(model.theme.tone(StatusGlyph.tone(session.status)))
+                Text(providerLine)
+                    .font(AppFont.body)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .textSelection(.enabled)
             }
-            .font(AppFont.label)
-            .foregroundStyle(model.theme.tone(StatusGlyph.tone(session.status)))
-            Text(providerLine)
-                .font(AppFont.body)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The agent's mark on a rounded tile tinted by status, like an app icon in System Settings.
+    private var agentTile: some View {
+        let tone = model.theme.tone(StatusGlyph.tone(session.status))
+        return ZStack {
+            RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).fill(tone.opacity(0.16))
+            if let image = AgentLogo.image(for: session.tool) {
+                Image(nsImage: image).renderingMode(.template).resizable().scaledToFit()
+                    .frame(width: 26, height: 26).foregroundStyle(tone)
+            } else {
+                Image(systemName: "sparkles").font(.title2).foregroundStyle(tone)
+            }
+        }
+        .frame(width: 56, height: 56)
+        .accessibilityHidden(true)
     }
 
     private var providerLine: String {
@@ -86,50 +105,64 @@ struct DetailView: View {
     // MARK: Repository and worktree
 
     private var repositorySection: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.lg) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Repository").font(AppFont.section)
-            if !session.gitSummary.isEmpty {
-                Label(session.gitSummary, systemImage: "checkmark.seal")
-                    .font(AppFont.body)
-                    .foregroundStyle(StatusStyle.tone(session.gitTone))
-            }
-            if hasRepositoryDetails {
-                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: AppSpacing.page, verticalSpacing: 9) {
-                    if !session.repo.isEmpty {
-                        detailRow("Repository", "shippingbox") {
-                            Text(session.repo)
-                                .lineLimit(1).truncationMode(.middle)
-                                .textSelection(.enabled)
-                                .help(session.repoPath.isEmpty ? session.repo : session.repoPath)
+            OverviewCard {
+                VStack(alignment: .leading, spacing: 0) {
+                    if !session.gitSummary.isEmpty {
+                        let tone = StatusStyle.tone(session.gitTone)
+                        Label(session.gitSummary, systemImage: "checkmark.seal.fill")
+                            .font(AppFont.label)
+                            .foregroundStyle(tone)
+                            .padding(.horizontal, AppSpacing.xl)
+                            .padding(.vertical, AppSpacing.md)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(tone.opacity(0.1))
+                        Divider()
+                    }
+                    if hasRepositoryDetails {
+                        let rows = repositoryRows
+                        ForEach(rows.indices, id: \.self) { i in
+                            if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
+                            rows[i]
                         }
-                    }
-                    if !session.branch.isEmpty {
-                        detailRow("Branch", "arrow.triangle.branch") { branchValue }
-                    }
-                    if !session.worktree.isEmpty {
-                        detailRow("Worktree", "folder") { worktreeValue }
-                    }
-                    if !session.startedAt.isEmpty {
-                        detailRow("Started", "clock") {
-                            Text(OverviewFormat.started(session.startedAt) ?? session.startedAt)
-                                .textSelection(.enabled)
-                                .help(session.startedAt)
-                        }
-                    }
-                    if let url = URL(string: session.prURL), !session.prURL.isEmpty {
-                        detailRow("Pull request", "arrow.triangle.pull") {
-                            Link("#\(session.prNumber)\(session.prState.isEmpty ? "" : " · " + session.prState.lowercased())", destination: url)
-                        }
+                    } else {
+                        Text("Not in a git repository.")
+                            .font(AppFont.body)
+                            .foregroundStyle(.secondary)
+                            .padding(AppSpacing.xl)
                     }
                 }
-                .font(AppFont.body)
-            } else {
-                Text("Not in a git repository.")
-                    .font(AppFont.body)
-                    .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var repositoryRows: [AnyView] {
+        var rows: [AnyView] = []
+        if !session.repo.isEmpty {
+            rows.append(AnyView(detailRow("Repository", "shippingbox") {
+                Text(session.repo)
+                    .lineLimit(1).truncationMode(.middle)
+                    .textSelection(.enabled)
+                    .help(session.repoPath.isEmpty ? session.repo : session.repoPath)
+            }))
+        }
+        if !session.branch.isEmpty { rows.append(AnyView(detailRow("Branch", "arrow.triangle.branch") { branchValue })) }
+        if !session.worktree.isEmpty { rows.append(AnyView(detailRow("Worktree", "folder") { worktreeValue })) }
+        if !session.startedAt.isEmpty {
+            rows.append(AnyView(detailRow("Started", "clock") {
+                Text(OverviewFormat.started(session.startedAt) ?? session.startedAt)
+                    .textSelection(.enabled)
+                    .help(session.startedAt)
+            }))
+        }
+        if let url = URL(string: session.prURL), !session.prURL.isEmpty {
+            rows.append(AnyView(detailRow("Pull request", "arrow.triangle.pull") {
+                Link("#\(session.prNumber)\(session.prState.isEmpty ? "" : " · " + session.prState.lowercased())", destination: url)
+            }))
+        }
+        return rows
     }
 
     private var hasRepositoryDetails: Bool {
@@ -137,20 +170,23 @@ struct DetailView: View {
             || !session.startedAt.isEmpty || !session.prURL.isEmpty
     }
 
-    /// One row of the repository grid: a secondary label with its icon, then the value.
+    /// One row of the repository card: a secondary label with its icon, then the value.
     private func detailRow<Value: View>(_ title: String, _ symbol: String, @ViewBuilder value: () -> Value) -> some View {
-        GridRow(alignment: .firstTextBaseline) {
+        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.xl) {
             Label {
                 Text(title)
             } icon: {
-                Image(systemName: symbol).frame(width: 14)
+                Image(systemName: symbol).frame(width: 16)
             }
             .foregroundStyle(.secondary)
             .labelStyle(.titleAndIcon)
-            .frame(width: 118, alignment: .leading)
+            .frame(width: 124, alignment: .leading)
             value()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .font(AppFont.body)
+        .padding(.horizontal, AppSpacing.xl)
+        .padding(.vertical, AppSpacing.lg)
     }
 
     /// Branch, then the base it was cut from, joined by the existing "←" relationship arrow.
@@ -195,13 +231,17 @@ struct DetailView: View {
     // MARK: Prompt and compare
 
     private var promptSection: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Prompt").font(AppFont.section)
-            Text(session.prompt)
-                .font(AppFont.body)
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-                .lineLimit(8)
+            OverviewCard {
+                Text(session.prompt)
+                    .font(AppFont.body)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .lineLimit(8)
+                    .padding(AppSpacing.xl)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -227,6 +267,34 @@ struct DetailView: View {
         }
         .padding(AppSpacing.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: AppRadius.field))
+        .overviewCardBackground()
     }
+}
+
+/// A grouped panel for the overview: the theme's surface colour, a continuous card corner and a hairline
+/// edge, like a group in System Settings. Rows inside separate themselves with dividers.
+struct OverviewCard<Content: View>: View {
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overviewCardBackground()
+    }
+}
+
+private struct OverviewCardBackground: ViewModifier {
+    @Environment(\.appTheme) private var theme
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
+        content
+            .background(theme.surface, in: shape)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(theme.border.opacity(0.6), lineWidth: 0.5))
+    }
+}
+
+extension View {
+    func overviewCardBackground() -> some View { modifier(OverviewCardBackground()) }
 }

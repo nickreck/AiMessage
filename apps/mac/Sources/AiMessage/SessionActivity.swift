@@ -25,12 +25,19 @@ struct ActivitySection: View {
             if let summary { summaryBox(summary) }
             if !failure.isEmpty { WarningLine(text: failure) }
             if prs.isEmpty && commits.isEmpty && loaded && failure.isEmpty {
-                Text("No pull requests or commits recorded for this session yet.")
-                    .font(AppFont.body)
-                    .foregroundStyle(.secondary)
+                OverviewCard {
+                    VStack(spacing: AppSpacing.sm) {
+                        Image(systemName: "arrow.triangle.pull").font(.title2).foregroundStyle(.tertiary)
+                        Text("No pull requests or commits yet").font(AppFont.label)
+                        Text("They appear here as the session commits and opens PRs.")
+                            .font(AppFont.meta).foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, AppSpacing.section)
+                }
             }
-            if !prs.isEmpty { pullRequestList }
-            if !commits.isEmpty { commitList }
+            if !prs.isEmpty { OverviewCard { pullRequestList } }
+            if !commits.isEmpty { OverviewCard { commitList } }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .task(id: session.id) { await load(refresh: true) }
@@ -51,14 +58,19 @@ struct ActivitySection: View {
                 .help("Re-read commits, PRs, CI and comments")
                 .accessibilityLabel("Re-read commits, PRs, CI and comments")
                 .disabled(refreshing || summarizing)
-                Button("Summarize") { Task { await summarize() } }
+                Button { Task { await summarize() } } label: {
+                    Label("Summarize", systemImage: "sparkles")
+                }
+                    .buttonStyle(.bordered)
                     .controlSize(.small)
                     .help("Sum the session up with the cheapest model; free when nothing changed")
                     .disabled(summarizing)
             }
-            Text(OverviewFormat.activityCounts(commits: commits.count, prs: prs.count, comments: commentCount))
-                .font(AppFont.meta)
-                .foregroundStyle(.secondary)
+            if !(prs.isEmpty && commits.isEmpty) {
+                Text(OverviewFormat.activityCounts(commits: commits.count, prs: prs.count, comments: commentCount))
+                    .font(AppFont.meta)
+                    .foregroundStyle(.secondary)
+            }
             // The free roll-up sits under the counts so status reads at a glance.
             if !activity.str("line").isEmpty {
                 Text(activity.str("line"))
@@ -84,7 +96,7 @@ struct ActivitySection: View {
         }
         .padding(AppSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: AppRadius.field))
+        .background(model.theme.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
     }
 
     private func summaryNote(_ s: JSON) -> String {
@@ -104,7 +116,7 @@ struct ActivitySection: View {
             ForEach(prs.indices, id: \.self) { i in
                 if i > 0 { Divider() }
                 PRRow(pr: prs[i]).environmentObject(model)
-                    .padding(.vertical, AppSpacing.lg)
+                    .padding(AppSpacing.xl)
             }
         }
     }
@@ -122,6 +134,7 @@ struct ActivitySection: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         } label: {
             HStack(spacing: AppSpacing.sm) {
+                Image(systemName: "point.topleft.down.curvedto.point.bottomright.up").foregroundStyle(.secondary)
                 Text("\(commits.count) commit\(commits.count == 1 ? "" : "s")")
                 if !session.branch.isEmpty {
                     Text("on \(session.branch)")
@@ -132,6 +145,7 @@ struct ActivitySection: View {
             }
             .font(AppFont.body)
         }
+        .padding(AppSpacing.xl)
     }
 
     private func apply(_ obj: JSON) {
@@ -362,11 +376,19 @@ struct SessionAnalyticsSection: View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Analytics").font(AppFont.section)
             if cost.int("events") ?? 0 == 0 {
+                OverviewCard {
                 Text("No usage recorded yet.").font(AppFont.body).foregroundStyle(.secondary)
+                    .padding(AppSpacing.xl)
+            }
             } else {
                 let tokens = cost.obj("tokens")
-                metricStrip(tokens)
-                kinds(tokens)
+                OverviewCard {
+                    VStack(alignment: .leading, spacing: 0) {
+                        metricStrip(tokens)
+                        Divider()
+                        kinds(tokens).padding(AppSpacing.xl)
+                    }
+                }
                 if !cost.strings("models").isEmpty {
                     Text("Models: " + cost.strings("models").joined(separator: ", ")).font(AppFont.meta).foregroundStyle(.secondary)
                 }
@@ -399,7 +421,6 @@ struct SessionAnalyticsSection: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: AppRadius.field))
     }
 
     private func metric(_ title: String, _ value: String, _ symbol: String) -> some View {
@@ -414,7 +435,7 @@ struct SessionAnalyticsSection: View {
                 .minimumScaleFactor(0.7)
         }
         .padding(.horizontal, AppSpacing.xl)
-        .padding(.vertical, AppSpacing.lg)
+        .padding(.vertical, AppSpacing.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
