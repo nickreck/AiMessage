@@ -113,7 +113,6 @@ struct RootView: View {
     private func sheet(for kind: SheetKind) -> some View {
         switch kind {
         case .newSession(let background, let compare): NewSessionSheet(background: background, compare: compare)
-        case .quickStart: QuickStartSheet()
         case .ship(let id): ShipSheet(sessionID: id)
         case .changeModel(let id): ChangeModelSheet(sessionID: id)
         case .rename(let id): RenameSheet(sessionID: id)

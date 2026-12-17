@@ -65,7 +65,6 @@ struct Session: Identifiable, Hashable {
 
     var isChat: Bool { mode == "chat" }
     /// Whether the daemon says this session can switch between its terminal and the chat view.
-    var canSwitchView: Bool { actions.contains("view") }
     var workdir: String { worktree.isEmpty ? repoPath : worktree }
     var needsAttention: Bool { status == "waiting" || status == "approval" }
 
@@ -156,7 +155,6 @@ enum OpenTarget: Hashable {
 
 enum SheetKind: Identifiable, Hashable {
     case newSession(background: Bool, compare: Bool)
-    case quickStart
     case ship(String)
     case changeModel(String)
     case rename(String)

@@ -1,78 +1,108 @@
 import AgentKit
 import SwiftUI
 
-/// Remembered choices for the sidebar's Quick Start.
+/// Remembered choices for the sidebar's start bar.
 enum QuickStartMemory {
     static let repoKey = "quickStart.repo"
     static let modelKey = "quickStart.model"
 }
 
-/// Pick a repo and model, type a prompt, press Return: the session starts in the background.
-/// The repo and model are remembered for next time.
-struct QuickStartSheet: View {
+/// One row at the top of the sidebar for starting work: a bolt that opens a prompt popover,
+/// the repo and model it will use (remembered between launches), and the full session wizard.
+struct StartBar: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.dismiss) private var dismiss
+    @AppStorage(QuickStartMemory.repoKey) private var repo = ""
+    @AppStorage(QuickStartMemory.modelKey) private var modelID = ""
     @State private var repos: [String] = []
     @State private var models: [JSON] = []
-    @State private var repo = UserDefaults.standard.string(forKey: QuickStartMemory.repoKey) ?? ""
-    @State private var modelID = UserDefaults.standard.string(forKey: QuickStartMemory.modelKey) ?? ""
+    @State private var open = false
     @State private var prompt = ""
     @State private var busy = false
     @State private var error = ""
     @FocusState private var focused: Bool
 
+    private var chosenModel: JSON? { models.first { $0.str("id") == modelID } }
+    private var modelTitle: String { chosenModel.map { ModelChoice.label($0) } ?? (modelID.isEmpty ? "Default" : modelID) }
     private var canStart: Bool {
         !busy && !repo.isEmpty && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            Text("Quick start").font(AppFont.title)
-            HStack(spacing: AppSpacing.lg) {
-                Picker("Repo", selection: $repo) {
-                    if repo.isEmpty { Text("Choose…").tag("") }
+        HStack(spacing: AppSpacing.sm) {
+            Button { open.toggle() } label: { Image(systemName: "bolt.fill") }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .help("Quick start: type a prompt and run it in the background")
+                .accessibilityLabel("Quick start")
+                .popover(isPresented: $open, arrowEdge: .bottom) { promptPanel }
+            Menu {
+                Picker("Repository", selection: $repo) {
                     if !repo.isEmpty && !repos.contains(repo) { Text(repo).tag(repo) }
                     ForEach(repos, id: \.self) { Text($0).tag($0) }
                 }
+                .pickerStyle(.inline)
+            } label: { Text(repo.isEmpty ? "Repo" : repo).lineLimit(1).truncationMode(.middle) }
+                .menuStyle(.button).controlSize(.small)
+                .help("Repository for quick start")
+            Menu {
                 Picker("Model", selection: $modelID) {
                     Text("Default").tag("")
-                    if !modelID.isEmpty && !models.contains(where: { $0.str("id") == modelID }) {
-                        Text(modelID).tag(modelID)
-                    }
+                    if !modelID.isEmpty && chosenModel == nil { Text(modelID).tag(modelID) }
                     ForEach(Array(ModelChoice.ordered(models).enumerated()), id: \.offset) { _, m in
                         Text("\(ModelChoice.toolName(m.str("tool"))) · \(ModelChoice.label(m))").tag(m.str("id"))
                     }
                 }
-            }
-            TextField("What should it do? Press Return to start in the background.", text: $prompt, axis: .vertical)
+                .pickerStyle(.inline)
+            } label: { Text(modelTitle).lineLimit(1).truncationMode(.tail) }
+                .menuStyle(.button).controlSize(.small)
+                .help("Model for quick start")
+            Menu {
+                Button("New Session…") { model.present(.newSession(background: false, compare: false)) }
+                Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
+            } label: { Image(systemName: "plus") }
+                primaryAction: { model.present(.newSession(background: false, compare: false)) }
+                .menuStyle(.button).menuIndicator(.hidden).controlSize(.small)
+                .fixedSize()
+                .help(model.tip("New session…", "new"))
+                .accessibilityLabel("New session")
+        }
+        .padding(.horizontal, AppSpacing.md)
+        .padding(.vertical, AppSpacing.md)
+        .task { await load() }
+        .onChange(of: open) { _, on in
+            if on { error = ""; Task { await load() } }
+        }
+    }
+
+    private var promptPanel: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            Text("Quick start").font(AppFont.section)
+            TextField("What should it do?", text: $prompt, axis: .vertical)
                 .lineLimit(3...8)
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
                 .onSubmit { Task { await start() } }
+            Text("\(repo.isEmpty ? "Choose a repo" : repo) · \(modelTitle) · runs in the background")
+                .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
             ErrorLine(text: error)
             HStack {
                 if busy { ProgressView().controlSize(.small) }
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Start") { Task { await start() } }
                     .buttonStyle(KeyButtonStyle(key: "⏎", prominent: true))
                     .disabled(!canStart)
             }
         }
-        .padding(AppSpacing.section)
-        .frame(width: 520)
-        .task {
-            focused = true
-            await load()
-        }
+        .padding(AppSpacing.xl)
+        .frame(width: 320)
+        .onAppear { focused = true }
     }
 
     private func load() async {
-        do {
-            let r = try await model.getJSON("/v1/repos")
+        if let r = try? await model.getJSON("/v1/repos") {
             repos = r.list("repos").map { $0.str("name") }.filter { !$0.isEmpty }
             if repo.isEmpty || !repos.contains(repo) { repo = repos.contains(r.str("active")) ? r.str("active") : (repos.first ?? "") }
-        } catch { self.error = "Could not load repositories: \(errorText(error))" }
+        }
         if let list = try? await model.getJSON("/v1/models").list("models") { models = list }
     }
 
@@ -81,15 +111,14 @@ struct QuickStartSheet: View {
         busy = true
         error = ""
         defer { busy = false }
-        let tool = models.first { $0.str("id") == modelID }?.str("tool") ?? Compare.modelTool(modelID)
+        let tool = chosenModel?.str("tool") ?? Compare.modelTool(modelID)
         let outcome = await model.create(
             repo: repo, model: modelID, tool: tool.isEmpty ? "auto" : tool, name: "", prompt: prompt,
             background: true, compare: false)
         switch outcome {
         case .started:
-            UserDefaults.standard.set(repo, forKey: QuickStartMemory.repoKey)
-            UserDefaults.standard.set(modelID, forKey: QuickStartMemory.modelKey)
-            dismiss()
+            prompt = ""
+            open = false
         case .conflicts(let list): error = list.joined(separator: "\n")
         case .budgetWarning(let text): error = text
         case .failed(let text): error = text
