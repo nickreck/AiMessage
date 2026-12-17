@@ -96,12 +96,12 @@ private let senderBlue = Color(red: 0.04, green: 0.52, blue: 1.0)
 private enum ChatMotion {
     /// A bubble landing in its spot: a quick spring with a little give, like Messages.
     static let pop = Animation.spring(response: 0.42, dampingFraction: 0.72)
-    /// Things that change in place: a caption, a status icon, the Stop button.
-    static let quick = Animation.easeOut(duration: 0.18)
-    /// Things that open and close: a details panel, scrolling to the newest message.
-    static let soft = Animation.smooth(duration: 0.3)
+    /// Things that change in place: a caption, a status icon, the Stop button. Shared selection timing.
+    static let quick = AppMotion.select
+    /// Things that open and close: a details panel, scrolling to the newest message. Shared expand timing.
+    static let soft = AppMotion.expand
 
-    static func play(_ a: Animation, _ reduce: Bool) -> Animation? { reduce ? nil : a }
+    static func play(_ a: Animation, _ reduce: Bool) -> Animation? { AppMotion.play(a, reduce: reduce) }
 }
 
 /// Scales (and optionally lifts) a view from a corner as it appears, and back into it as it goes.
@@ -263,7 +263,6 @@ struct ChatScreen: View {
         VStack(spacing: AppSpacing.sm) {
             Image(systemName: "bubble.left.and.bubble.right")
                 .font(.system(size: 44, weight: .light)).foregroundStyle(.tertiary)
-                .symbolEffect(.pulse, options: .repeat(2), isActive: !reduceMotion)
             Text("Say something to start").font(.title3.weight(.semibold))
             Text("Return sends. Shift-Return adds a line. Drop in files or images to attach them.")
                 .font(AppFont.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
