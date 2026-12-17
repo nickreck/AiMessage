@@ -70,8 +70,10 @@ struct StartBar: View {
         .padding(.vertical, AppSpacing.md)
         .task { await load() }
         .onChange(of: open) { _, on in
+            KeyGate.textPopoverOpen = on
             if on { error = ""; Task { await load() } }
         }
+        .onDisappear { KeyGate.textPopoverOpen = false }
     }
 
     private var promptPanel: some View {
@@ -95,7 +97,12 @@ struct StartBar: View {
         }
         .padding(AppSpacing.xl)
         .frame(width: 320)
-        .onAppear { focused = true }
+        // The popover's window is not always key, which leaves typing going to the main window.
+        .background(WindowAccessor { w in
+            guard let w else { return }
+            if !w.isKeyWindow { w.makeKey() }
+            focused = true
+        })
     }
 
     private func load() async {

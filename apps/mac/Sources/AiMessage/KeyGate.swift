@@ -11,6 +11,9 @@ enum KeyGate {
     private static var pending = ""
     /// True while Settings records a new binding: every key is the recorder's.
     static var suspended = false
+    /// True while a popover with a text box is open (Quick start): its window may not be key, and
+    /// letters typed into it must never reach the single-key shortcuts of the main window.
+    static var textPopoverOpen = false
     /// Windows where a list owns j and k, so scrolling must not.
     private static var listWindows: [ObjectIdentifier: Int] = [:]
 
@@ -29,7 +32,7 @@ enum KeyGate {
     }
 
     static func route(_ event: NSEvent) -> Bool {
-        guard !suspended, let window = event.window, window.isKeyWindow, let key = ListKeys.name(event) else { return false }
+        guard !suspended, !textPopoverOpen, let window = event.window, window.isKeyWindow, let key = ListKeys.name(event) else { return false }
         let model = AppModel.shared
         let map = model.keymap
 

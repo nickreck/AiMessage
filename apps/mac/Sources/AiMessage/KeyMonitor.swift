@@ -19,6 +19,7 @@ final class ListKeyMonitor {
     }
 
     private func handle(_ event: NSEvent, model: AppModel) -> Bool {
+        if KeyGate.textPopoverOpen { return false }
         if KeyGate.route(event) { return true }
         guard let window, event.window === window, window.attachedSheet == nil, model.sheet == nil else { return false }
         guard let key = Self.name(event) else { return false }
