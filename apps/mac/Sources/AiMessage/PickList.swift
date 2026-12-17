@@ -65,6 +65,8 @@ struct PickList<ID: Hashable, Row: View>: View {
                             .padding(.horizontal, AppSpacing.lg).padding(.vertical, AppSpacing.sm)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(RoundedRectangle(cornerRadius: AppRadius.control).fill(fill(id)))
+                            .appAnimation(AppMotion.hover, value: hovered)
+                            .appAnimation(AppMotion.select, value: selection)
                             .contentShape(Rectangle())
                             .onHover { inside in hovered = inside ? id : (hovered == id ? nil : hovered) }
                             .onTapGesture(count: 2) { selection = id; activate?(id) }

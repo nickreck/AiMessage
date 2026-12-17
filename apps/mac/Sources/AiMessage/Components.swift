@@ -227,8 +227,8 @@ struct IconButtonStyle: ButtonStyle {
                 .padding(3)
                 .background(background)
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.88 : 1)
-                .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: configuration.isPressed)
-                .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hover)
+                .appAnimation(AppMotion.press, value: configuration.isPressed)
+                .appAnimation(AppMotion.hover, value: hover)
                 .contentShape(Circle())
                 .onHover { hover = $0 }
         }

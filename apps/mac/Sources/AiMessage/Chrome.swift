@@ -324,6 +324,8 @@ private struct TitlebarIconStyle: ButtonStyle {
                 )
                 .contentShape(Rectangle())
                 .onHover { hover = $0 }
+                .appAnimation(AppMotion.hover, value: hover)
+                .appAnimation(AppMotion.press, value: configuration.isPressed)
         }
     }
 }

@@ -7,7 +7,6 @@ struct Rail: View {
     @EnvironmentObject var model: AppModel
     @FocusState private var searchFocused: Bool
     @State private var hoveredID: String?
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let theme = model.theme
@@ -24,8 +23,8 @@ struct Rail: View {
                         RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
                             .fill(selected ? theme.accent.opacity(0.28) : (hoveredID == session.id ? Color.primary.opacity(0.06) : Color.clear))
                             .padding(.horizontal, AppSpacing.sm)
-                            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
-                            .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: hoveredID)
+                            .appAnimation(AppMotion.select, value: selected)
+                            .appAnimation(AppMotion.hover, value: hoveredID)
                     )
             }
         }
