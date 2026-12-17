@@ -128,22 +128,24 @@ func TestChatSessionConversation(t *testing.T) {
 		return got.Status == sessions.StatusWaiting
 	})
 	// its changes went out on the event bus, numbered
+	// The events are published asynchronously, so poll until the message has arrived.
 	last, sawMessage := 0, false
-drain:
-	for {
-		select {
-		case e := <-sub:
-			if ce, ok := e.Data.(sessions.ChatEvent); e.Type == "chat" && ok {
-				if ce.Session != row.ID || ce.Seq <= last {
-					t.Fatalf("event %+v after seq %d", ce, last)
+	waitFor(t, "a chat message event on the bus", func() bool {
+		for {
+			select {
+			case e := <-sub:
+				if ce, ok := e.Data.(sessions.ChatEvent); e.Type == "chat" && ok {
+					if ce.Session != row.ID || ce.Seq <= last {
+						t.Fatalf("event %+v after seq %d", ce, last)
+					}
+					last = ce.Seq
+					sawMessage = sawMessage || ce.Type == chat.EventMessage
 				}
-				last = ce.Seq
-				sawMessage = sawMessage || ce.Type == chat.EventMessage
+			default:
+				return sawMessage
 			}
-		default:
-			break drain
 		}
-	}
+	})
 	// a resolved permission keeps its own id on the wire, next to the session
 	raw, err := json.Marshal(sessions.ChatEvent{Session: "s1", Event: chat.Event{Type: chat.EventResolved, ID: "p1", Seq: 3}})
 	if err != nil || string(raw) != `{"session":"s1","seq":3,"epoch":"","type":"resolved","id":"p1"}` {
