@@ -149,15 +149,70 @@ type BranchStat struct {
 	AgentSec  int    `json:"agent_sec"`
 }
 
-// PRStat is one pull request's time.
+// PRStat is one pull request's time, plus its GitHub state and size when the
+// daemon has recorded them. A PR appears when it has time in the window or
+// when GitHub says it was created, merged, closed or updated in the window.
 type PRStat struct {
-	Repo      string `json:"repo"`
-	Number    int    `json:"number"`
-	Branch    string `json:"branch,omitempty"`
-	URL       string `json:"url,omitempty"`
-	TypedSec  int    `json:"typed_sec"`
-	ViewedSec int    `json:"viewed_sec"`
-	AgentSec  int    `json:"agent_sec"`
+	Repo         string    `json:"repo"`
+	Number       int       `json:"number"`
+	Title        string    `json:"title,omitempty"`
+	Branch       string    `json:"branch,omitempty"`
+	URL          string    `json:"url,omitempty"`
+	State        string    `json:"state,omitempty"` // OPEN, MERGED or CLOSED
+	Draft        bool      `json:"draft,omitempty"`
+	Review       string    `json:"review,omitempty"`
+	CI           string    `json:"ci,omitempty"`
+	Additions    int       `json:"additions,omitempty"`
+	Deletions    int       `json:"deletions,omitempty"`
+	ChangedFiles int       `json:"changed_files,omitempty"`
+	Commits      int       `json:"commits,omitempty"`
+	Author       string    `json:"author,omitempty"`
+	CreatedAt    time.Time `json:"created_at,omitzero"`
+	MergedAt     time.Time `json:"merged_at,omitzero"`
+	TypedSec     int       `json:"typed_sec"`
+	ViewedSec    int       `json:"viewed_sec"`
+	AgentSec     int       `json:"agent_sec"`
+}
+
+// applyRecord copies what the daemon recorded about a pull request.
+func (p *PRStat) applyRecord(pr store.SessionPR) {
+	p.Title = pr.Title
+	p.State = pr.State
+	p.Draft = pr.Draft
+	p.Review = pr.Review
+	p.CI = pr.CI
+	p.Additions = pr.Additions
+	p.Deletions = pr.Deletions
+	p.ChangedFiles = pr.ChangedFiles
+	p.Commits = pr.CommitCount
+	p.Author = pr.Author
+	p.CreatedAt = pr.CreatedAt
+	p.MergedAt = pr.MergedAt
+	if pr.URL != "" {
+		p.URL = pr.URL
+	}
+	if pr.Head != "" {
+		p.Branch = pr.Head
+	}
+}
+
+// lastActive is when the pull request last moved, for sorting: its merge or,
+// failing that, its creation.
+func (p PRStat) lastActive() time.Time {
+	if p.MergedAt.After(p.CreatedAt) {
+		return p.MergedAt
+	}
+	return p.CreatedAt
+}
+
+// inWindow reports whether any of the times falls in [from, to).
+func inWindow(from, to time.Time, at ...time.Time) bool {
+	for _, t := range at {
+		if !t.IsZero() && !t.Before(from) && t.Before(to) {
+			return true
+		}
+	}
+	return false
 }
 
 // HourStat is the time spent in one hour of the day, summed over the window.
@@ -355,9 +410,11 @@ func BuildOpts(st *store.Store, cfg config.Config, from, to time.Time, prices us
 	var hours [24]HourStat
 	var weekdays [7]WeekdayStat
 	prMeta := map[prKey]store.Session{}
+	sessByID := map[string]store.Session{}
 	for _, closed := range []bool{false, true} {
 		if list, err := st.ListSessions(closed); err == nil {
 			for _, s := range list {
+				sessByID[s.ID] = s
 				if s.PRNumber > 0 {
 					prMeta[prKey{s.Repo, s.PRNumber}] = s
 				}
@@ -666,12 +723,47 @@ func BuildOpts(st *store.Store, cfg config.Config, from, to time.Time, prices us
 		}
 		return a.Repo+"\x00"+a.Branch < b.Repo+"\x00"+b.Branch
 	})
+	// Pull requests recorded by the daemon also count when they have no time in
+	// the window, as long as GitHub dates them inside it. The newest record for
+	// a PR wins when several sessions saw it.
+	recorded, err := st.AllPRs()
+	if err != nil {
+		return Report{}, err
+	}
+	latest := map[prKey]store.SessionPR{}
+	for sid, list := range recorded {
+		s, ok := sessByID[sid]
+		if !ok || s.Repo == "" || (repo != "" && s.Repo != repo) {
+			continue
+		}
+		for _, pr := range list {
+			k := prKey{s.Repo, pr.Number}
+			if cur, ok := latest[k]; !ok || pr.UpdatedAt.After(cur.UpdatedAt) {
+				latest[k] = pr
+			}
+		}
+	}
+	for k, pr := range latest {
+		if prs[k] == nil {
+			if !inWindow(from, to, pr.CreatedAt, pr.MergedAt, pr.ClosedAt, pr.UpdatedAt) {
+				continue
+			}
+			prs[k] = &PRStat{Repo: k.repo, Number: k.n}
+			if m, ok := prMeta[k]; ok {
+				prs[k].URL = m.PRURL
+			}
+		}
+		prs[k].applyRecord(pr)
+	}
 	rep.PullRequests = make([]PRStat, 0, len(prs))
 	for _, p := range prs {
 		rep.PullRequests = append(rep.PullRequests, *p)
 	}
 	sort.Slice(rep.PullRequests, func(i, j int) bool {
 		a, b := rep.PullRequests[i], rep.PullRequests[j]
+		if la, lb := a.lastActive(), b.lastActive(); !la.Equal(lb) {
+			return la.After(lb)
+		}
 		if ta, tb := a.TypedSec+a.AgentSec, b.TypedSec+b.AgentSec; ta != tb {
 			return ta > tb
 		}

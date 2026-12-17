@@ -109,6 +109,7 @@ private let seriesColors: [Color] = [.accentColor, .orange, .teal, .pink, .purpl
 struct AnalyticsSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
     @State private var period = "week"
     @State private var page = 0
     @State private var tab = "Overview"
@@ -210,11 +211,7 @@ struct AnalyticsSheet: View {
         case "Branches":
             table(["Repo", "Branch", "Typed", "Viewed", "Agents"],
                   report.list("branches").map { [$0.str("repo"), $0.str("branch"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec")] })
-        case "Pull requests":
-            table(["Repo", "PR", "Branch", "Typed", "Viewed", "Agents"],
-                  report.list("pull_requests").map {
-                      [$0.str("repo"), "#" + $0.str("number"), $0.str("branch"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec")]
-                  })
+        case "Pull requests": pullRequestTable()
         case "Trends": trends
         case "Categories":
             barList(report.list("categories").map { ($0.str("category"), Double($0.int("total_sec") ?? 0) / 3600) }, unit: "h")
@@ -282,6 +279,48 @@ struct AnalyticsSheet: View {
     }
 
     private func table(_ headers: [String], _ rows: [[String]]) -> some View { DataTable(headers: headers, rows: rows) }
+
+    /// One row per pull request. The PR number links to GitHub when the daemon
+    /// has the URL. Fields an older daemon does not send read as "-".
+    private func pullRequestTable() -> some View {
+        let prs = report.list("pull_requests")
+        let stateOf: (JSON) -> (String, Tone) = { p in
+            (pullRequestState(p.str("state"), draft: p.bool("draft")), pullRequestStateTone(p.str("state"), draft: p.bool("draft")))
+        }
+        return DataTable(
+            headers: ["PR", "Repo", "State", "Changes", "Review", "CI", "Typed", "Viewed", "Agents"],
+            rows: prs.map { p in
+                let title = p.str("title")
+                return [
+                    "#" + p.str("number") + (title.isEmpty ? "" : " " + title),
+                    p.str("repo"),
+                    stateOf(p).0,
+                    pullRequestChanges(additions: Int(p.int("additions") ?? 0), deletions: Int(p.int("deletions") ?? 0), files: Int(p.int("changed_files") ?? 0)),
+                    pullRequestReview(p.str("review")),
+                    pullRequestCI(p.str("ci")),
+                    dur(p, "typed_sec"), dur(p, "viewed_sec"), dur(p, "agent_sec"),
+                ]
+            },
+            style: { r, c in
+                let p = prs[r]
+                switch c {
+                case 0:
+                    let link = p.str("url")
+                    return CellStyle(link: link.isEmpty ? nil : URL(string: link))
+                case 2:
+                    return CellStyle(tint: theme.tone(stateOf(p).1))
+                case 5:
+                    switch p.str("ci").lowercased() {
+                    case "passing": return CellStyle(tint: theme.tone(.good))
+                    case "failing": return CellStyle(tint: theme.tone(.bad))
+                    case "pending": return CellStyle(tint: theme.tone(.wait))
+                    default: return CellStyle()
+                    }
+                default:
+                    return CellStyle()
+                }
+            })
+    }
 }
 
 struct TimePoint: Identifiable {
@@ -369,29 +408,92 @@ struct RankedBars: View {
                     }
             }
             .chartYScale(domain: data.map { $0.0 })
+            .chartYAxis {
+                AxisMarks(position: .leading) { value in
+                    AxisValueLabel {
+                        // Long repo and session names are cut in the middle; the full name is on hover.
+                        let name = value.as(String.self) ?? ""
+                        Text(name).lineLimit(1).truncationMode(.middle).help(name)
+                    }
+                }
+            }
             .chartXAxis(.hidden)
             .frame(height: CGFloat(max(60, data.count * 26 + 16)))
         }
     }
 }
 
+/// Per-cell extras for DataTable: a link to open, and a text colour.
+struct CellStyle {
+    var link: URL?
+    var tint: Color?
+}
+
+/// Rows under bold headers, with zebra rows and hairline separators. The first
+/// column is left-aligned; other columns right-align when they hold numbers.
+/// Long text is cut in the middle with the full value on hover, and the table
+/// scrolls sideways instead of squeezing its columns.
 struct DataTable: View {
+    @Environment(\.appTheme) private var theme
     let headers: [String]
     let rows: [[String]]
+    var style: (_ row: Int, _ col: Int) -> CellStyle = { _, _ in CellStyle() }
 
     var body: some View {
         if rows.isEmpty {
             Text("Nothing recorded in this period.").foregroundStyle(.secondary).padding(.top, 8)
         } else {
-            Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 6) {
-                GridRow { ForEach(headers, id: \.self) { Text($0).font(.caption.weight(.semibold)).foregroundStyle(.secondary) } }
-                Divider()
-                ForEach(rows.indices, id: \.self) { r in
-                    GridRow { ForEach(rows[r].indices, id: \.self) { c in Text(rows[r][c]).monospacedDigit().textSelection(.enabled) } }
-                }
+            let numeric = headers.indices.map { c in c > 0 && isNumericColumn(rows.map { c < $0.count ? $0[c] : "" }) }
+            ViewThatFits(in: .horizontal) {
+                grid(numeric)
+                ScrollView(.horizontal) { grid(numeric) }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 4)
         }
+    }
+
+    private func grid(_ numeric: [Bool]) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            GridRow {
+                ForEach(headers.indices, id: \.self) { c in cell(headers[c], row: nil, col: c, numeric: numeric[c]) }
+            }
+            ForEach(rows.indices, id: \.self) { r in
+                GridRow {
+                    ForEach(headers.indices, id: \.self) { c in
+                        cell(c < rows[r].count ? rows[r][c] : "", row: r, col: c, numeric: numeric[c])
+                    }
+                }
+            }
+        }
+    }
+
+    private func cell(_ text: String, row: Int?, col: Int, numeric: Bool) -> some View {
+        let s = row.map { style($0, col) } ?? CellStyle()
+        let header = row == nil
+        var label = Text(text)
+            .font(header ? .caption.weight(.semibold) : .callout)
+            .foregroundStyle(header ? Color.secondary : (s.tint ?? Color.primary))
+        if numeric { label = label.monospacedDigit() }
+        let content = Group {
+            if let url = s.link, !header {
+                Link(destination: url) { label.lineLimit(1).truncationMode(.middle) }
+            } else {
+                label.lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+            }
+        }
+        let zebra = !header && row.map { $0 % 2 == 1 } == true
+        let band = theme.isSystem ? Color.primary : theme.muted
+        return content
+            .help(text)
+            .frame(maxWidth: 260, alignment: numeric ? .trailing : .leading)
+            .frame(minWidth: numeric ? 40 : 60, alignment: numeric ? .trailing : .leading)
+            .padding(.horizontal, 10)
+            .padding(.vertical, header ? 6 : 4)
+            .background(header ? band.opacity(theme.isSystem ? 0.06 : 0.14) : (zebra ? band.opacity(theme.isSystem ? 0.04 : 0.08) : Color.clear))
+            .overlay(alignment: .bottom) {
+                Rectangle().fill(Color.primary.opacity(header ? 0.18 : 0.07)).frame(height: header ? 1 : 0.5)
+            }
     }
 }
 
@@ -678,7 +780,7 @@ struct ToolsPanel: View {
             Card(title: "Most used tools") { AnswerBars(answer: a[1], measure: "tool_calls", limit: 15) }
             Card(title: "Tool calls per day", subtitle: "Split by tool") { AnswerChart(answer: topSeries(a[2]), measure: "tool_calls", height: 190) }
             Card(title: "Reliability by tool") { AnswerTable(answer: a[1], dimLabels: ["tool_name": "Tool"]) }
-            HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
                 Card(title: "Sub-agents") { AnswerTable(answer: a[3], dimLabels: ["subagent": "Sub-agent"]) }
                 Card(title: "Permission mode") { AnswerTable(answer: a[4], dimLabels: ["permission_mode": "Mode"]) }
             }
@@ -718,7 +820,7 @@ struct ModelsPanel: View {
             Card(title: "Spend by model") { AnswerBars(answer: a[0], measure: "cost") }
             Card(title: "Replies per day", subtitle: "Which model did the work") { AnswerChart(answer: a[2], measure: "messages", height: 180) }
             Card(title: "Models") { AnswerTable(answer: a[0], dimLabels: ["model": "Model"]) }
-            HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
                 Card(title: "Effort") { AnswerTable(answer: a[1], dimLabels: ["effort": "Effort"]) }
                 Card(title: "Agents") { AnswerTable(answer: a[3], dimLabels: ["agent": "Agent"]) }
             }
@@ -765,7 +867,7 @@ struct WorkflowPanel: View {
             Card(title: "Where sessions spend their time", subtitle: "Waiting on you is time an agent sat idle until you answered") {
                 AnswerTable(answer: a[2], dimLabels: ["repo": "Repo"])
             }
-            HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
                 Card(title: "Pull requests by state") { AnswerTable(answer: a[4], dimLabels: ["state": "State"]) }
                 Card(title: "To-dos") { AnswerTable(answer: a[6], dimLabels: ["state": "State"]) }
             }
@@ -817,7 +919,7 @@ struct GitPanel: View {
             Card(title: "By repo and day", subtitle: "Every number for every repo on every day") {
                 AnswerTable(answer: a[4], dimLabels: ["repo": "Repo", "day": "Day"])
             }
-            HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
                 Card(title: "By kind of event") { AnswerTable(answer: a[5], dimLabels: ["kind": "Kind"]) }
                 Card(title: "By author") { AnswerTable(answer: a[6], dimLabels: ["author": "Author"]) }
             }
@@ -860,7 +962,7 @@ struct MemoryPanel: View {
             Card(title: "Memory use per day", subtitle: "Hook recall against lookups the agent made itself") {
                 AnswerChart(answer: a[1], measure: "events", height: 170)
             }
-            HStack(alignment: .top, spacing: 12) {
+            VStack(alignment: .leading, spacing: 12) {
                 Card(title: "By repo") { AnswerTable(answer: a[2], dimLabels: ["repo": "Repo"]) }
                 Card(title: "By session") { AnswerTable(answer: a[3], dimLabels: ["session": "Session"]) }
             }

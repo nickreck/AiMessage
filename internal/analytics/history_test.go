@@ -468,3 +468,66 @@ func TestOutOfOfficeAndCategories(t *testing.T) {
 		t.Fatalf("filtered %+v", only.Overview)
 	}
 }
+
+func TestPullRequestsWithoutTimeAppearWhenDatedInWindow(t *testing.T) {
+	e := newEnv(t)
+	// "quiet" has a PR merged in the window but no activity: it must still show.
+	// "live" has activity on PR 9 and a recorded row for it: both must merge.
+	// PR 7 was merged two months ago and has no time: it must stay out.
+	for _, s := range []store.Session{
+		{ID: "quiet", Name: "q", Repo: "api", Tool: "claude", Status: "finished", StartedAt: day, StateAt: day},
+		{ID: "live", Name: "l", Repo: "api", Branch: "feat/timed", Tool: "claude", Status: "finished", StartedAt: day, StateAt: day, PRNumber: 9},
+	} {
+		if err := e.st.SaveSession(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	merged := store.SessionPR{Number: 42, URL: "https://x/pull/42", Title: "Add cache", State: "MERGED", CI: "passing",
+		Review: "APPROVED", Additions: 120, Deletions: 30, ChangedFiles: 4, CommitCount: 3, Author: "nick",
+		Head: "feat/cache", CreatedAt: day.Add(-time.Hour), MergedAt: day.Add(3 * time.Hour)}
+	timed := store.SessionPR{Number: 9, Title: "Timed", State: "OPEN", Additions: 5}
+	old := store.SessionPR{Number: 7, Title: "Old change", State: "MERGED", Additions: 1,
+		CreatedAt: day.AddDate(0, -2, 0), MergedAt: day.AddDate(0, -2, 1)}
+	for _, p := range []struct {
+		session string
+		pr      store.SessionPR
+		updated time.Time
+	}{
+		{"quiet", merged, day.Add(3 * time.Hour)},
+		{"live", timed, day.AddDate(0, -2, 0)},
+		{"quiet", old, day.AddDate(0, -2, 1)},
+	} {
+		if err := e.st.SavePR(p.session, p.pr, nil); err != nil {
+			t.Fatal(err)
+		}
+		// SavePR stamps updated_at with the wall clock; pin it so the window is deterministic.
+		if _, err := e.st.DB.Exec(`UPDATE session_prs SET updated_at = ? WHERE session_id = ? AND number = ?`,
+			p.updated.Unix(), p.session, p.pr.Number); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, m := range []int{10 * 60} {
+		if err := e.st.AddActivity(store.Activity{Bucket: day.Unix()/60 + int64(m), SessionID: "live", Repo: "api", Tool: "claude", TypedSec: 30, AgentSec: 60}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rep := e.report(t, Options{})
+	if len(rep.PullRequests) != 2 {
+		t.Fatalf("want PRs 42 and 9 only, got %+v", rep.PullRequests)
+	}
+	got := rep.PullRequests[0]
+	if got.Number != 42 || got.Title != "Add cache" || got.State != "MERGED" || got.Review != "APPROVED" ||
+		got.Additions != 120 || got.Deletions != 30 || got.ChangedFiles != 4 || got.Commits != 3 ||
+		got.Author != "nick" || got.Branch != "feat/cache" || got.URL == "" || got.MergedAt.IsZero() || got.TypedSec != 0 {
+		t.Fatalf("merged PR %+v", got)
+	}
+	if got := rep.PullRequests[1]; got.Number != 9 || got.Title != "Timed" || got.AgentSec != 60 || got.TypedSec != 30 {
+		t.Fatalf("timed PR %+v", got)
+	}
+	// The window check is on the report window only: PR 7 must not appear.
+	for _, p := range rep.PullRequests {
+		if p.Number == 7 {
+			t.Fatalf("PR outside the window appeared: %+v", p)
+		}
+	}
+}
