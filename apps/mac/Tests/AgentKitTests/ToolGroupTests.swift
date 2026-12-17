@@ -54,6 +54,16 @@ final class ToolGroupTests: XCTestCase {
         XCTAssertEqual(before.map(\.id), after.map(\.id))
     }
 
+    func testFinishedCallsKeepTheirStatusAsLaterCallsStream() {
+        let early = MessageBlock.blocks(in: parts("[\(call("t1", "Bash")),\(call("t2", "Bash", done: false))]"))
+        let later = MessageBlock.blocks(in: parts("[\(call("t1", "Bash")),\(call("t2", "Bash", error: true)),\(call("t3", "Read", done: false))]"))
+        let g = groups(later)[0]
+        XCTAssertEqual(early.map(\.id), later.map(\.id))
+        XCTAssertEqual(g.calls.map { ToolGroup.state(of: $0) }, [.completed, .failed, .running])
+        XCTAssertEqual(g.calls.map(\.toolID), ["t1", "t2", "t3"])
+        XCTAssertEqual(g.state, .running)
+    }
+
     func testCallsWithoutIdsGetAStableIndexedID() {
         let blocks = MessageBlock.blocks(in: parts("[\(text("hi")),\(call("", "Bash"))]"))
         XCTAssertEqual(blocks.map(\.id), ["p0", "g#1"])
