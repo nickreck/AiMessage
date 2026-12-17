@@ -30,6 +30,10 @@ struct StartBar: View {
     @State private var models: [JSON] = []
     @State private var open = false
     @State private var prompt = ""
+    @State private var attachments: [DraftAttachment] = []
+    @State private var dropTargeted = false
+    @State private var extracting = false
+    @State private var pasteMonitor = PasteMonitor()
     @State private var busy = false
     @State private var error = ""
     @FocusState private var focused: Bool
@@ -37,7 +41,7 @@ struct StartBar: View {
     private var chosenModel: JSON? { models.first { $0.str("id") == modelID } }
     private var modelTitle: String { chosenModel.map { ModelChoice.label($0) } ?? (modelID.isEmpty ? "Default" : modelID) }
     private var canStart: Bool {
-        !busy && !repo.isEmpty && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !busy && !extracting && !repo.isEmpty && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
@@ -45,8 +49,8 @@ struct StartBar: View {
             Button { open.toggle() } label: { Image(systemName: "bolt.fill") }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
-                .help("Quick start: type a prompt and run it in the background")
-                .accessibilityLabel("Quick start")
+                .help(model.tip("Quick task: describe a problem, attach screenshots, and an agent solves it in the background", "quick"))
+                .accessibilityLabel("Quick task")
                 .popover(isPresented: $open, arrowEdge: .bottom) { promptPanel }
             Menu {
                 Picker("Repository", selection: $repo) {
@@ -82,6 +86,7 @@ struct StartBar: View {
         .padding(.horizontal, AppSpacing.md)
         .padding(.vertical, AppSpacing.md)
         .task { await load() }
+        .onChange(of: model.quickRequest) { _, _ in open = true }
         .onChange(of: open) { _, on in
             KeyGate.textPopoverOpen = on
             if on { error = ""; Task { await load() } }
@@ -91,12 +96,24 @@ struct StartBar: View {
 
     private var promptPanel: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text("Quick start").font(AppFont.section)
-            TextField("What should it do?", text: $prompt, axis: .vertical)
+            Text("Quick task").font(AppFont.section)
+            if !attachments.isEmpty {
+                AttachmentStrip(items: attachments) { a in attachments.removeAll { $0.id == a.id } }
+            }
+            TextField("What is the problem?", text: $prompt, axis: .vertical)
                 .lineLimit(3...8)
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
                 .onSubmit { Task { await start() } }
+            HStack(spacing: AppSpacing.md) {
+                Button { add(DraftAttachment.choose()) } label: { Image(systemName: "paperclip") }
+                    .buttonStyle(IconButtonStyle(tint: .secondary))
+                    .help("Attach screenshots, logs or a screen recording")
+                    .accessibilityLabel("Attach files")
+                Text("Paste or drop screenshots and recordings")
+                    .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
+                if extracting { ProgressView().controlSize(.small) }
+            }
             Text("\(repo.isEmpty ? "Choose a repo" : repo) · \(modelTitle) · runs in the background")
                 .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
             ErrorLine(text: error)
@@ -110,12 +127,36 @@ struct StartBar: View {
         }
         .padding(AppSpacing.xl)
         .frame(width: 320)
+        .overlay {
+            if dropTargeted {
+                RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous)
+                    .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6]))
+            }
+        }
+        .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted) { providers in
+            DraftAttachment.load(providers) { add($0) }
+            return true
+        }
+        .onAppear { pasteMonitor.start { add($0) } }
+        .onDisappear { pasteMonitor.stop() }
         // The popover's window is not always key, which leaves typing going to the main window.
         .background(WindowAccessor { w in
             guard let w else { return }
             if !w.isKeyWindow { w.makeKey() }
             focused = true
         })
+    }
+
+    /// Adds files to the task. A screen recording also brings still frames of itself.
+    private func add(_ more: [DraftAttachment]) {
+        guard !more.isEmpty else { return }
+        extracting = true
+        Task {
+            let expanded = await VideoStills.expanded(more)
+            attachments.append(contentsOf: expanded)
+            extracting = false
+            focused = true
+        }
     }
 
     private func load() async {
@@ -134,10 +175,11 @@ struct StartBar: View {
         let tool = chosenModel?.str("tool") ?? Compare.modelTool(modelID)
         let outcome = await model.create(
             repo: repo, model: modelID, tool: tool.isEmpty ? "auto" : tool, name: "", prompt: prompt,
-            background: true, compare: false)
+            background: true, compare: false, role: "quick", attachments: attachments)
         switch outcome {
         case .started:
             prompt = ""
+            attachments = []
             open = false
         case .conflicts(let list): error = list.joined(separator: "\n")
         case .budgetWarning(let text): error = text

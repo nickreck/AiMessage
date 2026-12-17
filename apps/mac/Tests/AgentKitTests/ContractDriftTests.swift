@@ -152,7 +152,7 @@ final class ContractDriftTests: XCTestCase {
 
     /// Keys the app sends in requests, for routes whose body has a schema.
     static let requestKeys: [(String, String, [String])] = [
-        ("POST", "/v1/sessions", ["repo", "model", "tool", "name", "prompt", "new_branch", "no_repo", "confirm_budget", "effort"]),
+        ("POST", "/v1/sessions", ["repo", "model", "tool", "name", "prompt", "new_branch", "no_repo", "confirm_budget", "effort", "role", "attachments"]),
         ("POST", "/v1/sessions/preflight", ["repo", "model", "tool", "name", "prompt", "new_branch", "no_repo", "confirm_budget", "effort"]),
         ("POST", "/v1/repos", ["path", "url"]),
         ("POST", "/v1/quit", ["when"]),

@@ -19,6 +19,7 @@ Single keys work when the session list has focus. Combinations with `cmd`, `ctrl
 | Key | Does |
 | --- | --- |
 | `n` / `N` | New session / new session in the background |
+| `a` or `shift+cmd+k` | [Quick task](sessions.md#quick-mode): describe a problem, attach screenshots, run it in the background |
 | `v` | Compare Claude and Grok on one prompt |
 | `Enter` or `l` | Open the highlighted session |
 | `e` | Rename |

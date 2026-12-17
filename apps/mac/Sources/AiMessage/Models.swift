@@ -31,6 +31,8 @@ struct Session: Identifiable, Hashable {
     let mode: String
     /// Whether Claude runs with its Chrome extension, so it can use the browser.
     let chrome: Bool
+    /// "quick" for a session started from the Quick panel or a to-do; empty for an ordinary one.
+    let role: String
 
     init?(_ row: JSON) {
         let id = row.str("id")
@@ -60,10 +62,12 @@ struct Session: Identifiable, Hashable {
         pinned = row.bool("pinned")
         mode = row.str("mode")
         chrome = row.bool("chrome")
+        role = row.str("role")
         lastPromptAt = SessionOrder.date(row.str("last_prompt_at"))
     }
 
     var isChat: Bool { mode == "chat" }
+    var isQuick: Bool { role == "quick" }
     /// Whether the daemon says this session can switch between its terminal and the chat view.
     var workdir: String { worktree.isEmpty ? repoPath : worktree }
     var needsAttention: Bool { status == "waiting" || status == "approval" }

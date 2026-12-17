@@ -85,6 +85,7 @@ final class ListKeyMonitor {
         case "open": if let id = current?.id { model.openSession(id) }
         case "new": model.present(.newSession(background: false, compare: false))
         case "new_background": model.present(.newSession(background: true, compare: false))
+        case "quick": model.openQuick()
         case "compare": model.present(.newSession(background: false, compare: true))
         case "ship": if let id = current?.id { model.present(.ship(id)) }
         case "model": if let id = current?.id { model.present(.changeModel(id)) }
