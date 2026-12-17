@@ -38,6 +38,7 @@ struct PickList<ID: Hashable, Row: View>: View {
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.plain).foregroundStyle(.tertiary)
+                            .help("Clear search").accessibilityLabel("Clear search")
                     } else if !searching {
                         KeyChip(text: "/")
                     }

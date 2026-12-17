@@ -428,6 +428,7 @@ struct IssueSheet: View {
                             Spacer()
                             Button { images.removeAll { $0 == url } } label: { Image(systemName: "xmark") }
                                 .buttonStyle(.plain)
+                                .help("Remove image").accessibilityLabel("Remove \(url.lastPathComponent)")
                         }
                     }
                 }

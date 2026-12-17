@@ -305,6 +305,7 @@ struct ChatScreen: View {
             }
             .buttonStyle(IconButtonStyle(tint: theme.muted))
             .help("Attach photos or files, or paste or drop them here")
+            .accessibilityLabel("Attach")
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 if !attachments.isEmpty {
                     AttachmentStrip(items: attachments) { a in attachments.removeAll { $0.id == a.id } }
