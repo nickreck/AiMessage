@@ -829,50 +829,175 @@ private struct ChatStatusBar: View {
     let state: ChatState
     let session: Session?
     let setMode: (String) -> Void
-    /// The daemon's model list, so the title can show a model's name rather than its id.
+    /// The daemon's model list, so the model row can show a model's name rather than its id.
     @State private var models: [JSON] = []
+    /// The metric whose breakdown popover is open, if any.
+    @State private var panel: MetricPanel?
 
+    /// The two rows of the session toolbar. Row one is what the session is and what it has used;
+    /// row two is the model it runs on and the controls that change how it runs.
     var body: some View {
-        // Like a Messages thread: spend and context on the left, who this is in the middle (icon
-        // over name), and the controls on the right.
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 5) {
-                stat("dollarsign.circle.fill", ChatFormat.cost(state.costUSD), help: "Cost of this conversation at list prices")
-                if state.usage.total > 0 {
-                    stat("number.circle.fill", "\(ChatFormat.tokens(state.usage.total)) tokens", help: usageHelp)
-                }
-                if let f = ChatFormat.contextFraction(used: state.context, window: state.contextWindow), state.context > 0 {
-                    contextGauge(f)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(spacing: 4) {
-                avatar
-                Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
-                HStack(spacing: 5) {
-                    Circle().fill(tone).frame(width: 6, height: 6)
-                    Text(statusText).foregroundStyle(theme.muted)
-                }
-                .font(.caption)
-            }
-            .fixedSize()
-            HStack(spacing: 8) {
-                chromeChip
-                overviewButton
-                if !state.permissionMode.isEmpty { modeMenu }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
+        VStack(spacing: 0) {
+            identityRow
+            runtimeRow
         }
         .task { models = (try? await AppModel.shared.getJSON("/v1/models").list("models")) ?? [] }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.text.opacity(0.04))
+        .overlay(alignment: .bottom) { Rectangle().fill(theme.border).frame(height: 1) }
         .animation(.easeOut(duration: 0.2), value: state.working)
     }
 
-    /// The model is what the conversation is with, shown by the name the model picker uses; the
-    /// repo and branch live on the overview.
+    // MARK: Row one: identity and resource metrics
+
+    private var identityRow: some View {
+        HStack(alignment: .center, spacing: 16) {
+            HStack(spacing: 8) {
+                sessionIcon
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(sessionName)
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if !metadata.isEmpty {
+                        Text(metadata)
+                            .font(.caption.monospaced())
+                            .foregroundStyle(theme.muted)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .layoutPriority(0)
+            metrics
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(1)
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 8)
+        .padding(.bottom, 6)
+    }
+
+    /// Cost, tokens and context as one run of native-looking figures separated by hairlines.
+    /// Each opens a small popover with its breakdown.
+    private var metrics: some View {
+        HStack(spacing: 0) {
+            metric("Cost", ChatFormat.cost(state.costUSD), panel: .cost, help: "Cost of this conversation at list prices")
+            separator
+            if state.usage.total > 0 {
+                metric("Tokens", ChatFormat.tokens(state.usage.total), panel: .tokens, help: "Tokens used in this conversation")
+                separator
+            }
+            if let f = ChatFormat.contextFraction(used: state.context, window: state.contextWindow), state.context > 0 {
+                contextMetric(f)
+            } else {
+                metric("Context", "—", panel: .context, help: "Context window usage")
+            }
+        }
+    }
+
+    private var separator: some View {
+        Rectangle().fill(theme.border).frame(width: 1, height: 14).padding(.horizontal, 12)
+    }
+
+    private func metric(_ label: String, _ value: String, panel p: MetricPanel, help: String) -> some View {
+        Button { panel = panel == p ? nil : p } label: {
+            HStack(spacing: 5) {
+                Text(label).font(.caption).foregroundStyle(theme.muted)
+                Text(value).font(.callout.weight(.medium)).monospacedDigit()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(label)
+        .accessibilityValue(value)
+        .popover(isPresented: binding(p), arrowEdge: .bottom) { detail(for: p) }
+    }
+
+    private func contextMetric(_ f: Double) -> some View {
+        Button { panel = panel == .context ? nil : .context } label: {
+            HStack(spacing: 6) {
+                Text("Context").font(.caption).foregroundStyle(theme.muted)
+                Capsule().fill(theme.text.opacity(0.12)).frame(width: 36, height: 4)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(f > 0.85 ? theme.bad : (f > 0.6 ? theme.wait : theme.accent))
+                            .frame(width: max(3, 36 * f), height: 4)
+                    }
+                Text("\(Int(((1 - f) * 100).rounded()))% left").font(.callout.weight(.medium)).monospacedDigit()
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("\(ChatFormat.tokens(state.context)) of \(ChatFormat.tokens(state.contextWindow)) tokens in the context window")
+        .accessibilityLabel("Context")
+        .accessibilityValue("\(Int(((1 - f) * 100).rounded())) percent left")
+        .popover(isPresented: binding(.context), arrowEdge: .bottom) { detail(for: .context) }
+    }
+
+    private func binding(_ p: MetricPanel) -> Binding<Bool> {
+        Binding(get: { panel == p }, set: { if !$0 { panel = nil } })
+    }
+
+    // MARK: Row two: model and runtime controls
+
+    private var runtimeRow: some View {
+        HStack(alignment: .center, spacing: 10) {
+            HStack(spacing: 8) {
+                avatar
+                Text(title)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                HStack(spacing: 5) {
+                    Circle().fill(tone).frame(width: 6, height: 6)
+                    Text(statusText).font(.caption).foregroundStyle(theme.muted)
+                    if state.working {
+                        ChatSpinner(color: theme.muted, size: 9)
+                    }
+                }
+                .lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 6) {
+                chromeControl
+                overviewControl
+                if !state.permissionMode.isEmpty { modeMenu }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+        .padding(.top, 2)
+    }
+
+    // MARK: Identity
+
+    private var sessionName: String {
+        guard let s = session, !s.name.isEmpty else { return "Conversation" }
+        return s.name
+    }
+
+    /// Provider, repository and branch, in the order a developer scans for them.
+    private var metadata: String {
+        guard let s = session else { return "" }
+        return [s.tool.capitalized, s.repo, s.branch].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    private var sessionIcon: some View {
+        Group {
+            if let logo = AgentLogo.image(for: session?.tool ?? "") {
+                Image(nsImage: logo).renderingMode(.template).resizable().scaledToFit()
+            } else {
+                Image(systemName: "square.stack.3d.up")
+            }
+        }
+        .frame(width: 16, height: 16)
+        .foregroundStyle(theme.muted)
+    }
+
+    /// The model is what the conversation is with, shown by the name the model picker uses.
     private var title: String {
         let id = modelName
         if !id.isEmpty {
@@ -883,56 +1008,12 @@ private struct ChatStatusBar: View {
         return s.tool.isEmpty ? "Conversation" : s.tool.capitalized
     }
 
-    /// Opens the session overview: git status, pull requests, CI, worktree and this session's analytics.
-    @ViewBuilder
-    private var overviewButton: some View {
-        if session != nil {
-            Button { AppModel.shared.back() } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "rectangle.grid.1x2")
-                    Text("Overview").fontWeight(.medium)
-                }
-                .font(.callout)
-                .foregroundStyle(theme.text)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(theme.text.opacity(0.1), in: Capsule())
-            }
-            .buttonStyle(.plain)
-            .help(AppModel.shared.tip("Session overview: git status, pull requests, CI, worktree and analytics", "back"))
-            .accessibilityLabel("Session overview")
-        }
-    }
-
-    /// Claude in Chrome: lets Claude drive the browser. Only Claude has it. Switching restarts
-    /// Claude on the same conversation, so the help text says so.
-    @ViewBuilder
-    private var chromeChip: some View {
-        if let s = session, s.tool == "claude" {
-            Button { AppModel.shared.setChrome(s.id, on: !s.chrome) } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: "globe")
-                    Text("Chrome").fontWeight(.medium)
-                }
-                .font(.callout)
-                .foregroundStyle(s.chrome ? senderBlue : theme.text)
-                .padding(.horizontal, 12).padding(.vertical, 6)
-                .background((s.chrome ? senderBlue : theme.text).opacity(s.chrome ? 0.16 : 0.1), in: Capsule())
-                    .animation(.easeOut(duration: 0.15), value: s.chrome)
-            }
-            .buttonStyle(.plain)
-            .help(s.chrome ? "Claude can use your Chrome browser. Click to turn off; Claude restarts on this conversation."
-                           : "Let Claude use your Chrome browser (Claude in Chrome). Claude restarts on this conversation.")
-            .accessibilityLabel("Claude in Chrome")
-            .accessibilityValue(s.chrome ? "On" : "Off")
-        }
-    }
-
     private var modelName: String { state.model.isEmpty ? (session?.model ?? "") : state.model }
 
     private var statusText: String {
         if state.exited { return "Exited" }
         if !state.permissions.isEmpty { return "Waiting for you" }
-        return state.working ? "Working…" : "Ready"
+        return state.working ? "Working" : "Ready"
     }
 
     private var tone: Color {
@@ -946,20 +1027,49 @@ private struct ChatStatusBar: View {
             Circle().fill(LinearGradient(colors: [tone.opacity(0.85), tone.opacity(0.55)], startPoint: .top, endPoint: .bottom))
             if let logo = AgentLogo.image(for: session?.tool ?? "") {
                 Image(nsImage: logo).renderingMode(.template).resizable().scaledToFit()
-                    .frame(width: 24, height: 24).foregroundStyle(.white)
+                    .frame(width: 12, height: 12).foregroundStyle(.white)
             } else {
                 Text(String(title.prefix(1)).uppercased())
-                    .font(.system(size: 20, weight: .semibold, design: .rounded)).foregroundStyle(.white)
+                    .font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(.white)
             }
         }
-        .frame(width: 44, height: 44)
-        .overlay(alignment: .bottomTrailing) {
-            if state.working {
-                ChatSpinner(color: theme.muted, size: 10).padding(3)
-                    .background(.regularMaterial, in: Circle())
-                    .offset(x: 3, y: 3)
-                    .transition(.scale.combined(with: .opacity))
+        .frame(width: 20, height: 20)
+    }
+
+    // MARK: Runtime controls
+
+    /// Opens the session overview: git status, pull requests, CI, worktree and this session's analytics.
+    @ViewBuilder
+    private var overviewControl: some View {
+        if session != nil {
+            Button { AppModel.shared.back() } label: {
+                HeaderControl { HStack(spacing: 5) {
+                    Image(systemName: "rectangle.grid.1x2").font(.caption)
+                    Text("Overview").fontWeight(.medium)
+                } }
             }
+            .buttonStyle(.plain)
+            .help(AppModel.shared.tip("Session overview: git status, pull requests, CI, worktree and analytics", "back"))
+            .accessibilityLabel("Session overview")
+        }
+    }
+
+    /// Claude in Chrome: lets Claude drive the browser. Only Claude has it. Switching restarts
+    /// Claude on the same conversation, so the help text says so.
+    @ViewBuilder
+    private var chromeControl: some View {
+        if let s = session, s.tool == "claude" {
+            Button { AppModel.shared.setChrome(s.id, on: !s.chrome) } label: {
+                HeaderControl(active: s.chrome, tint: s.chrome ? senderBlue : nil) { HStack(spacing: 5) {
+                    Image(systemName: "globe").font(.caption)
+                    Text("Chrome").fontWeight(.medium)
+                } }
+            }
+            .buttonStyle(.plain)
+            .help(s.chrome ? "Claude can use your Chrome browser. Click to turn off; Claude restarts on this conversation."
+                           : "Let Claude use your Chrome browser (Claude in Chrome). Claude restarts on this conversation.")
+            .accessibilityLabel("Claude in Chrome")
+            .accessibilityValue(s.chrome ? "On" : "Off")
         }
     }
 
@@ -976,49 +1086,97 @@ private struct ChatStatusBar: View {
                 }
             }
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "hand.raised.fill")
+            HeaderControl { HStack(spacing: 5) {
+                Image(systemName: "hand.raised.fill").font(.caption)
                 Text(ChatFormat.mode(state.permissionMode)).fontWeight(.medium)
-            }
-            .font(.callout)
-            .padding(.horizontal, 12).padding(.vertical, 6)
-            .background(theme.text.opacity(0.1), in: Capsule())
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(theme.muted)
+            } }
         }
         .menuStyle(.borderlessButton)
-        .menuIndicator(.visible)
+        .menuIndicator(.hidden)
         .fixedSize()
         .help("Permission mode: \(ChatFormat.mode(state.permissionMode)). Click to change how it decides whether to ask.")
+        .accessibilityLabel("Permission mode")
+        .accessibilityValue(ChatFormat.mode(state.permissionMode))
     }
 
-    private func stat(_ symbol: String, _ text: String, help: String) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: symbol).foregroundStyle(theme.muted)
-            Text(text).fontWeight(.medium)
-        }
-        .font(.callout).monospacedDigit()
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(theme.text.opacity(0.07), in: Capsule())
-        .help(help)
-    }
+    // MARK: Breakdown popovers
 
-    private func contextGauge(_ f: Double) -> some View {
-        HStack(spacing: 7) {
-            Capsule().fill(theme.text.opacity(0.12)).frame(width: 60, height: 6)
-                .overlay(alignment: .leading) {
-                    Capsule().fill(f > 0.85 ? theme.bad : (f > 0.6 ? theme.wait : theme.accent))
-                        .frame(width: max(4, 60 * f), height: 6)
+    @ViewBuilder
+    private func detail(for p: MetricPanel) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            switch p {
+            case .cost:
+                Text("Session cost").font(.headline)
+                detailRow("Total", ChatFormat.cost(state.costUSD))
+                if !modelName.isEmpty { detailRow("Model", title) }
+                Text("The agent reports one total for this conversation, so cost is not split by input, output or cache.")
+                    .font(.caption).foregroundStyle(theme.muted).fixedSize(horizontal: false, vertical: true)
+            case .tokens:
+                Text("Tokens").font(.headline)
+                let u = state.usage
+                detailRow("Input", ChatFormat.tokens(u.input))
+                detailRow("Output", ChatFormat.tokens(u.output))
+                detailRow("Cache read", ChatFormat.tokens(u.cacheRead))
+                detailRow("Cache write", ChatFormat.tokens(u.cacheCreate))
+                Divider()
+                detailRow("Total", ChatFormat.tokens(u.total))
+            case .context:
+                Text("Context window").font(.headline)
+                let used = state.context
+                let window = state.contextWindow
+                detailRow("Capacity", ChatFormat.tokens(window))
+                detailRow("Used", ChatFormat.tokens(used))
+                detailRow("Remaining", ChatFormat.tokens(max(0, window - used)))
+                if let f = ChatFormat.contextFraction(used: used, window: window) {
+                    detailRow("Utilization", "\(Int((f * 100).rounded()))%")
                 }
-            Text("\(Int(((1 - f) * 100).rounded()))% context left").fontWeight(.medium)
+            }
         }
-        .font(.callout).monospacedDigit()
-        .padding(.horizontal, 10).padding(.vertical, 5)
-        .background(theme.text.opacity(0.07), in: Capsule())
-        .help("\(ChatFormat.tokens(state.context)) of \(ChatFormat.tokens(state.contextWindow)) tokens in the context window")
+        .padding(12)
+        .frame(width: 260, alignment: .leading)
     }
 
-    private var usageHelp: String {
-        let u = state.usage
-        return "Input \(ChatFormat.tokens(u.input)) · output \(ChatFormat.tokens(u.output)) · cache read \(ChatFormat.tokens(u.cacheRead)) · cache write \(ChatFormat.tokens(u.cacheCreate))"
+    private func detailRow(_ label: String, _ value: String) -> some View {
+        HStack {
+            Text(label).foregroundStyle(theme.muted)
+            Spacer(minLength: 12)
+            Text(value).fontWeight(.medium).monospacedDigit()
+        }
+        .font(.callout)
+    }
+}
+
+/// The metric breakdowns the session toolbar can open.
+private enum MetricPanel: Hashable { case cost, tokens, context }
+
+/// A runtime control in the session toolbar: one height, one radius, a subtle hover surface.
+private struct HeaderControl<Content: View>: View {
+    @Environment(\.appTheme) private var theme
+    var active = false
+    var tint: Color?
+    @State private var hovering = false
+    @ViewBuilder var content: Content
+
+    init(active: Bool = false, tint: Color? = nil, @ViewBuilder content: () -> Content) {
+        self.active = active
+        self.tint = tint
+        self.content = content()
+    }
+
+    var body: some View {
+        content
+            .font(.callout)
+            .foregroundStyle(tint ?? theme.text)
+            .padding(.horizontal, 8)
+            .frame(height: 24)
+            .background(
+                theme.text.opacity(active ? 0.16 : (hovering ? 0.12 : 0.07)),
+                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .onHover { hovering = $0 }
+            .animation(.easeOut(duration: 0.15), value: hovering)
     }
 }
 
