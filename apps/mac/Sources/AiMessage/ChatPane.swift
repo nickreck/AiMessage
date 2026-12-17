@@ -531,7 +531,7 @@ private struct MessageRow: View, Equatable {
         .padding(.horizontal, AppSpacing.xxl)
         .padding(.vertical, 9)
         .background(bubble(tail: tail))
-        .modifier(BubbleWidth(max: ChatMetrics.maxWidth, trailing: mine))
+        .modifier(BubbleWidth(max: ChatMetrics.maxWidth, trailing: mine, measureIdeal: text.count < 1500))
     }
 
     private func bubble(tail: Bool) -> some View {
@@ -590,33 +590,55 @@ enum ComposerMetrics {
 private struct BubbleWidth: ViewModifier {
     let max: CGFloat
     let trailing: Bool
+    /// False for a wall of text, which always fills the bubble to the cap: measuring its one-line
+    /// width would lay out the whole reply as a single very long line, on every streaming update.
+    var measureIdeal = true
 
     func body(content: Content) -> some View {
-        BubbleLayout(max: max, trailing: trailing) { content }
+        BubbleLayout(max: max, trailing: trailing, measureIdeal: measureIdeal) { content }
     }
 }
 
 private struct BubbleLayout: Layout {
     let max: CGFloat
     let trailing: Bool
+    let measureIdeal: Bool
 
-    private func width(_ subviews: Subviews, _ proposal: ProposedViewSize) -> CGFloat {
-        let ideal = subviews.first?.sizeThatFits(.unspecified).width ?? 0
-        return Swift.min(ideal, max, proposal.width ?? max)
+    /// Measurements for one pass. SwiftUI rebuilds it when the content changes, so it never goes stale,
+    /// and sizing and placing share one measurement instead of laying the text out again each time.
+    struct Cache {
+        var ideal: CGFloat?
+        var heights: [CGFloat: CGFloat] = [:]
     }
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    func makeCache(subviews: Subviews) -> Cache { Cache() }
+
+    private func width(_ subviews: Subviews, _ proposal: ProposedViewSize, _ cache: inout Cache) -> CGFloat {
+        let cap = Swift.min(max, proposal.width ?? max)
+        guard measureIdeal, let first = subviews.first else { return cap }
+        let ideal = cache.ideal ?? first.sizeThatFits(.unspecified).width
+        cache.ideal = ideal
+        return Swift.min(ideal, cap)
+    }
+
+    private func height(_ sub: LayoutSubview, at w: CGFloat, _ cache: inout Cache) -> CGFloat {
+        if let h = cache.heights[w] { return h }
+        let h = sub.sizeThatFits(ProposedViewSize(width: w, height: nil)).height
+        cache.heights[w] = h
+        return h
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
         guard let sub = subviews.first else { return .zero }
-        let w = width(subviews, proposal)
-        return CGSize(width: w, height: sub.sizeThatFits(ProposedViewSize(width: w, height: nil)).height)
+        let w = width(subviews, proposal, &cache)
+        return CGSize(width: w, height: height(sub, at: w, &cache))
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
         guard let sub = subviews.first else { return }
-        let w = Swift.min(width(subviews, proposal), bounds.width)
-        let size = sub.sizeThatFits(ProposedViewSize(width: w, height: nil))
+        let w = Swift.min(width(subviews, proposal, &cache), bounds.width)
         sub.place(at: CGPoint(x: trailing ? bounds.maxX - w : bounds.minX, y: bounds.minY),
-                  proposal: ProposedViewSize(width: w, height: size.height))
+                  proposal: ProposedViewSize(width: w, height: height(sub, at: w, &cache)))
     }
 }
 
