@@ -538,9 +538,21 @@ private struct MessageRow: View, Equatable {
 }
 
 /// Inline markdown (bold, italics, code, links) with line breaks kept; falls back to plain text.
+/// Every surface that shows prose goes through here, so inline code and links look the same everywhere:
+/// code is monospaced on a faint tint, and links are underlined.
 func inlineMarkdown(_ text: String) -> AttributedString {
     let options = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-    return (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+    var out = (try? AttributedString(markdown: text, options: options)) ?? AttributedString(text)
+    for run in out.runs {
+        if let intent = run.inlinePresentationIntent, intent.contains(.code) {
+            out[run.range].font = .system(.callout, design: .monospaced)
+            out[run.range].backgroundColor = Color.primary.opacity(0.12)
+        }
+        if run.link != nil {
+            out[run.range].underlineStyle = .single
+        }
+    }
+    return out
 }
 
 /// Sizes a bubble to its content: as wide as the text wants, never wider than `max` or the room

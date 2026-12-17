@@ -19,11 +19,13 @@ struct MarkdownText: View {
         case .paragraph(let t):
             Text(inlineMarkdown(t))
         case .heading(let level, let t):
+            // Every heading gets the same space above it, so a section break reads the same wherever it is.
             Text(inlineMarkdown(t)).font(level <= 1 ? .title3.bold() : level == 2 ? .headline : .subheadline.bold())
-                .padding(.top, 2)
+                .padding(.top, 6)
         case .item(let marker, let indent, let t):
+            // The marker sits in a fixed column, so "1." and "10." line up and wrapped lines hang under the text.
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(marker).monospacedDigit()
+                Text(marker).monospacedDigit().frame(minWidth: 16, alignment: .trailing)
                 Text(inlineMarkdown(t))
             }
             .padding(.leading, CGFloat(indent) * 14)
