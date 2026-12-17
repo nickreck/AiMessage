@@ -109,6 +109,26 @@ struct SessionRow: View {
         .lineLimit(1)
     }
 
+    /// Tertiary line, always one row tall: the pull request (or the branch when there is none)
+    /// on the left, cost and tokens on the right.
+    private var metaLine: some View {
+        HStack(spacing: 6) {
+            if let stat, stat.prNumber > 0 {
+                prLine(stat)
+            } else if !session.branch.isEmpty {
+                Text(session.branch)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            } else {
+                Text(" ").font(.caption)
+            }
+            Spacer(minLength: 0)
+            if let stat, stat.costUSD != nil || stat.tokens > 0 { spendLine(stat) }
+        }
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             StatusDot(status: session.status)
@@ -132,11 +152,9 @@ struct SessionRow: View {
                         .help("Part of a compare pair")
                     }
                 }
-                if !detail.isEmpty {
-                    Text(detail).font(.caption).foregroundStyle(secondary).lineLimit(1)
-                }
-                if let stat, stat.prNumber > 0 { prLine(stat) }
-                if let stat, stat.costUSD != nil || stat.tokens > 0 { spendLine(stat) }
+                // A blank placeholder keeps every row the same height when a line has no text.
+                Text(detail.isEmpty ? " " : detail).font(.caption).foregroundStyle(secondary).lineLimit(1)
+                metaLine
             }
             Spacer(minLength: 0)
             if hover {
