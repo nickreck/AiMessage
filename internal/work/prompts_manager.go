@@ -201,3 +201,13 @@ func firstNonEmpty(a, b string) string {
 	}
 	return b
 }
+
+// HandoffPrompt is the first message of the interim implementation session: an ordinary session
+// that is given the plan to carry out. It is what the owner starts from a work item's plan until a
+// worker is started by the work item itself.
+func HandoffPrompt(w store.Work, plan store.WorkPlan) string {
+	return fmt.Sprintf("Implement the plan below. It was written by the manager of a work item, who investigated the code and the problem for you; "+
+		"trust its findings, do not redo the discovery, and follow it. Run the relevant tests and iterate until they pass, then report what you changed and how you verified it, "+
+		"including any place you had to depart from the plan and why.\n\nWork item: %s\nObjective (from the owner):\n%s\n\nPlan (version %d):\n%s",
+		w.Title, strings.TrimSpace(w.Objective), plan.Version, plan.Body)
+}

@@ -1,0 +1,546 @@
+package work
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/nickreck/aimessage/internal/store"
+)
+
+// Phases of a work item.
+const (
+	PhasePlanning         = "planning"
+	PhaseAwaitingApproval = "awaiting_approval"
+	// PhaseReady is a plan handed off and approved, waiting for implementation. Until the worker
+	// exists (a later phase) the owner starts it by hand from the plan (handoff-session).
+	PhaseReady        = "ready"
+	PhaseImplementing = "implementing"
+	PhaseVerifying    = "verifying"
+	PhaseDone         = "done"
+	PhaseCancelled    = "cancelled"
+)
+
+// Ledger roles and entry kinds.
+const (
+	RoleOwner   = "owner"
+	RoleManager = "manager"
+	RoleWorker  = "worker"
+	RoleSystem  = "system"
+
+	KindCheckpoint      = "checkpoint"
+	KindDecision        = "decision"
+	KindOwnerQuestion   = "owner_question"
+	KindOwnerAnswer     = "owner_answer"
+	KindDirective       = "directive"
+	KindPlanRevised     = "plan_revised"
+	KindApprovalRequest = "approval_request"
+	KindApproval        = "approval"
+	KindPhase           = "phase"
+	KindAutonomy        = "autonomy_changed"
+	KindViolation       = "violation"
+	KindStalled         = "stalled"
+	KindProgress        = "progress"
+)
+
+// ErrClosed is returned for a change to a work item that was cancelled or closed.
+var ErrClosed = errors.New("this work item is closed")
+
+// Service is the work item logic over the store: what the manager's tools do and what the owner's
+// actions do. Every change to one work item runs under that item's lock, so concurrent tool calls,
+// answers and the orchestrator never interleave halfway.
+type Service struct {
+	Store *store.Store
+	// Changed is called after every change to a work item (the daemon publishes a bus event).
+	Changed func(workID string)
+	// OwnerNeeded is called when a new item needs the owner (a question or an approval request).
+	OwnerNeeded func(w store.Work, e store.WorkEntry)
+	// Wake asks the orchestrator to reconcile a work item soon.
+	Wake func(workID string)
+	// Now is the clock; time.Now when nil.
+	Now func() time.Time
+
+	mu    sync.Mutex
+	locks map[string]*sync.Mutex
+}
+
+func (s *Service) now() time.Time {
+	if s.Now != nil {
+		return s.Now()
+	}
+	return time.Now()
+}
+
+// lock takes the work item's lock and returns the unlock function.
+func (s *Service) lock(workID string) func() {
+	s.mu.Lock()
+	if s.locks == nil {
+		s.locks = map[string]*sync.Mutex{}
+	}
+	m := s.locks[workID]
+	if m == nil {
+		m = &sync.Mutex{}
+		s.locks[workID] = m
+	}
+	s.mu.Unlock()
+	m.Lock()
+	return m.Unlock
+}
+
+// Lock lets the orchestrator and the API serialize their own multi-step changes with the tools.
+func (s *Service) Lock(workID string) func() { return s.lock(workID) }
+
+func (s *Service) changed(id string) {
+	if s.Changed != nil {
+		s.Changed(id)
+	}
+}
+
+func (s *Service) wake(id string) {
+	if s.Wake != nil {
+		s.Wake(id)
+	}
+}
+
+func (s *Service) open(workID string) (store.Work, error) {
+	w, err := s.Store.GetWork(workID)
+	if err != nil {
+		return w, err
+	}
+	if w.Closed || w.Phase == PhaseCancelled {
+		return w, ErrClosed
+	}
+	return w, nil
+}
+
+// key namespaces a caller's idempotency key to the work item; empty stays empty.
+func key(workID, idem, suffix string) string {
+	if idem == "" {
+		return ""
+	}
+	return "w:" + workID + ":" + idem + suffix
+}
+
+// append writes an entry and tells the owner about it when it needs them.
+func (s *Service) appendEntry(w store.Work, e store.WorkEntry) (store.WorkEntry, bool, error) {
+	e.WorkID = w.ID
+	if e.At.IsZero() {
+		e.At = s.now()
+	}
+	got, created, err := s.Store.AppendEntry(e)
+	if err != nil {
+		return got, created, err
+	}
+	if created && s.OwnerNeeded != nil && (got.Kind == KindOwnerQuestion || got.Kind == KindApprovalRequest || got.Kind == KindStalled || got.Kind == KindViolation) {
+		s.OwnerNeeded(w, got)
+	}
+	return got, created, nil
+}
+
+// setPhase moves the work item to a phase and records it. It does nothing when already there.
+func (s *Service) setPhase(w *store.Work, to, note string) error {
+	if w.Phase == to {
+		return nil
+	}
+	from := w.Phase
+	w.Phase = to
+	if _, err := s.Store.UpdateWork(w.ID, func(x *store.Work) error { x.Phase = to; return nil }); err != nil {
+		return err
+	}
+	_, _, err := s.appendEntry(*w, store.WorkEntry{Kind: KindPhase, FromRole: RoleSystem, Title: to, Body: note,
+		Data: map[string]any{"from": from, "to": to}})
+	return err
+}
+
+// OwnerItems are the open entries that need the owner.
+func (s *Service) OwnerItems(workID string) ([]store.WorkEntry, error) {
+	return s.Store.OwnerItems(workID)
+}
+
+// Call runs a work tool for a session of the given role. idem is the caller's idempotency key
+// (empty for none): calling again with the same key repeats the first call's effect, not its twin.
+func (s *Service) Call(workID, role, name string, args map[string]any, idem string) (any, error) {
+	if args == nil {
+		args = map[string]any{}
+	}
+	if !ToolAllowed(role, name) {
+		return nil, fmt.Errorf("tool %q is not available to this session", name)
+	}
+	defer s.lock(workID)()
+	switch name {
+	case "get_work_state":
+		return s.getWorkState(workID)
+	case "post_checkpoint":
+		return s.postCheckpoint(workID, args, idem)
+	case "ask_owner":
+		return s.askOwner(workID, args, idem)
+	case "update_plan":
+		return s.updatePlan(workID, args, idem)
+	case "submit_plan":
+		return s.submitPlan(workID, idem)
+	}
+	return nil, fmt.Errorf("unknown tool %q", name)
+}
+
+func str(args map[string]any, k string) string {
+	v, _ := args[k].(string)
+	return strings.TrimSpace(v)
+}
+
+func boolArg(args map[string]any, k string) bool {
+	b, _ := args[k].(bool)
+	return b
+}
+
+// planBrief is a plan version without its history.
+func planBrief(p store.WorkPlan) map[string]any {
+	return map[string]any{"version": p.Version, "state": p.State, "body": p.Body, "change_note": p.ChangeNote, "change_class": p.ChangeClass}
+}
+
+func (s *Service) getWorkState(workID string) (any, error) {
+	w, err := s.Store.GetWork(workID)
+	if err != nil {
+		return nil, err
+	}
+	pol := ParsePolicy(w.PolicyJSON, w.Autonomy)
+	out := map[string]any{
+		"work": map[string]any{
+			"id": w.ID, "title": w.Title, "repo": w.Repo, "objective": w.Objective, "shape": w.Shape, "phase": w.Phase,
+			"paused": w.Paused, "autonomy": w.Autonomy, "plan_version": w.PlanVersion, "approved_version": w.ApprovedVersion,
+			"closed": w.Closed,
+		},
+		"policy": pol, "policy_text": pol.Render(),
+	}
+	if p, ok, _ := s.Store.PlanInState(workID, store.PlanCurrent); ok {
+		out["plan"] = planBrief(p)
+	}
+	if p, ok, _ := s.Store.PlanInState(workID, store.PlanProposed); ok {
+		out["proposed_plan"] = planBrief(p)
+	}
+	items, _ := s.Store.OwnerItems(workID)
+	open := make([]map[string]any, 0, len(items))
+	for _, it := range items {
+		open = append(open, map[string]any{"id": it.ID, "kind": it.Kind, "title": it.Title, "class": it.Class})
+	}
+	out["open_items"] = open
+	recent, _ := s.Store.LastEntries(workID, 20)
+	rec := make([]map[string]any, 0, len(recent))
+	for _, e := range recent {
+		rec = append(rec, map[string]any{"id": e.ID, "kind": e.Kind, "from": e.FromRole, "title": e.Title, "class": e.Class, "resolved": e.ResolvedAt != nil})
+	}
+	out["recent_entries"] = rec
+	return out, nil
+}
+
+// Checkpoint kinds the manager may post.
+var checkpointKinds = []string{"finding", "hypothesis", "risk", "alternative", "decision", "direction", "shape"}
+
+func (s *Service) postCheckpoint(workID string, args map[string]any, idem string) (any, error) {
+	w, err := s.open(workID)
+	if err != nil {
+		return nil, err
+	}
+	kind, title, body := str(args, "kind"), str(args, "title"), str(args, "body")
+	if kind == "" {
+		kind = "finding"
+	}
+	valid := false
+	for _, k := range checkpointKinds {
+		valid = valid || k == kind
+	}
+	if !valid {
+		return nil, fmt.Errorf("kind must be one of %s", strings.Join(checkpointKinds, ", "))
+	}
+	if title == "" {
+		return nil, errors.New("title is required")
+	}
+	switch kind {
+	case "shape":
+		if !ValidShape(title) || title == "" {
+			return nil, errors.New("for kind shape, title must be solution, outcome, experiment or exploratory")
+		}
+		if _, err := s.Store.UpdateWork(workID, func(x *store.Work) error { x.Shape = title; return nil }); err != nil {
+			return nil, err
+		}
+	case "decision", "direction":
+		return s.decide(w, kind, title, body, str(args, "class"), boolArg(args, "important"), idem)
+	}
+	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindCheckpoint, FromRole: RoleManager, ToRole: RoleOwner, Title: title, Body: body,
+		Class: str(args, "class"), Data: map[string]any{"checkpoint_kind": kind}, IdemKey: key(workID, idem, "")})
+	if err != nil {
+		return nil, err
+	}
+	s.changed(workID)
+	return map[string]any{"result": "posted", "entry": e.ID}, nil
+}
+
+// decide records a decision and answers proceed or ask by the policy.
+func (s *Service) decide(w store.Work, kind, title, body, class string, important bool, idem string) (any, error) {
+	if class == "" {
+		class = string(ClassApproach)
+		if kind == "direction" {
+			class = string(ClassScope)
+		}
+	}
+	if !ValidClass(class) {
+		return nil, fmt.Errorf("class must be one of %s", classNames())
+	}
+	if old, ok, _ := s.Store.EntryByIdem(key(w.ID, idem, "")); ok && idem != "" {
+		res, _ := old.Data["result"].(string)
+		return decisionReply(res, old.ID, 0), nil
+	}
+	disp := ParsePolicy(w.PolicyJSON, w.Autonomy).DispositionFor(Class(class), important)
+	result := "proceed"
+	if disp == Ask {
+		result = "ask"
+	}
+	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindDecision, FromRole: RoleManager, ToRole: RoleOwner, Title: title, Body: body, Class: class,
+		Data: map[string]any{"disposition": string(disp), "result": result, "decision_kind": kind, "important": important}, IdemKey: key(w.ID, idem, "")})
+	if err != nil {
+		return nil, err
+	}
+	var qid int64
+	if disp == Ask {
+		q, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindOwnerQuestion, FromRole: RoleManager, ToRole: RoleOwner, Title: title, Body: body, Class: class,
+			ReplyTo: e.ID, Data: map[string]any{"decision": e.ID, "context": body, "questions": []any{map[string]any{"question": title, "header": "Decision"}}},
+			IdemKey: key(w.ID, idem, "#q")})
+		if err != nil {
+			return nil, err
+		}
+		qid = q.ID
+	}
+	s.changed(w.ID)
+	return decisionReply(result, e.ID, qid), nil
+}
+
+func decisionReply(result string, entry, question int64) map[string]any {
+	out := map[string]any{"result": result, "entry": entry}
+	if result == "ask" {
+		out["question"] = question
+		out["note"] = "The policy requires the owner to decide this. It was put to them as an open question; do not act on this decision until their answer arrives as a message. Carry on with work that does not depend on it, or end your turn."
+	}
+	return out
+}
+
+func classNames() string {
+	names := make([]string, len(Classes))
+	for i, c := range Classes {
+		names[i] = string(c)
+	}
+	return strings.Join(names, ", ")
+}
+
+// normalizeQuestions turns the questions argument into the stored shape: question, header and options.
+func normalizeQuestions(v any) ([]any, error) {
+	list, ok := v.([]any)
+	if !ok || len(list) == 0 {
+		return nil, errors.New("questions must be a non-empty list")
+	}
+	out := make([]any, 0, len(list))
+	for _, item := range list {
+		q := map[string]any{}
+		switch t := item.(type) {
+		case string:
+			q["question"] = strings.TrimSpace(t)
+		case map[string]any:
+			q["question"] = strings.TrimSpace(fmt.Sprint(t["question"]))
+			if h, ok := t["header"].(string); ok && h != "" {
+				q["header"] = h
+			}
+			if opts, ok := t["options"].([]any); ok {
+				var no []any
+				for _, o := range opts {
+					switch ot := o.(type) {
+					case string:
+						no = append(no, map[string]any{"label": ot})
+					case map[string]any:
+						m := map[string]any{"label": fmt.Sprint(ot["label"])}
+						if d, ok := ot["description"].(string); ok && d != "" {
+							m["description"] = d
+						}
+						no = append(no, m)
+					}
+				}
+				if len(no) > 0 {
+					q["options"] = no
+				}
+			}
+			if ms, ok := t["multi_select"].(bool); ok && ms {
+				q["multi_select"] = true
+			}
+		default:
+			return nil, errors.New("each question is a string or an object with question, header and options")
+		}
+		if q["question"] == "" || q["question"] == "<nil>" {
+			return nil, errors.New("a question has no text")
+		}
+		out = append(out, q)
+	}
+	return out, nil
+}
+
+func (s *Service) askOwner(workID string, args map[string]any, idem string) (any, error) {
+	w, err := s.open(workID)
+	if err != nil {
+		return nil, err
+	}
+	qs, err := normalizeQuestions(args["questions"])
+	if err != nil {
+		return nil, err
+	}
+	class := str(args, "class")
+	if class != "" && !ValidClass(class) {
+		return nil, fmt.Errorf("class must be one of %s", classNames())
+	}
+	context := str(args, "context")
+	first, _ := qs[0].(map[string]any)
+	title := store.Excerpt(fmt.Sprint(first["question"]), 140)
+	e, created, err := s.appendEntry(w, store.WorkEntry{Kind: KindOwnerQuestion, FromRole: RoleManager, ToRole: RoleOwner, Title: title, Body: context, Class: class,
+		Data: map[string]any{"questions": qs, "context": context}, IdemKey: key(workID, idem, "")})
+	if err != nil {
+		return nil, err
+	}
+	if created {
+		s.changed(workID)
+	}
+	return map[string]any{"status": "asked", "question": e.ID, "note": "Recorded for the owner; this returns at once. Their answer arrives later as a message that names question #" + fmt.Sprint(e.ID) + ". Carry on with work that does not depend on it, or end your turn."}, nil
+}
+
+func (s *Service) updatePlan(workID string, args map[string]any, idem string) (any, error) {
+	w, err := s.open(workID)
+	if err != nil {
+		return nil, err
+	}
+	body := strings.TrimSpace(fmt.Sprint(args["body"]))
+	if args["body"] == nil || body == "" {
+		return nil, errors.New("body is required: the whole plan, not a diff")
+	}
+	note := str(args, "change_note")
+	class := str(args, "change_class")
+	if class == "" {
+		class = string(ClassPlanRevision)
+	}
+	if !ValidClass(class) {
+		return nil, fmt.Errorf("change_class must be one of %s", classNames())
+	}
+	if idem != "" {
+		if old, ok, _ := s.Store.EntryByIdem(key(workID, idem, "")); ok {
+			return planReply(old.Data["version"], old.Data["state"], true), nil
+		}
+	}
+	// The same text as the newest version is not a new version.
+	for _, st := range []string{store.PlanProposed, store.PlanCurrent} {
+		if p, ok, _ := s.Store.PlanInState(workID, st); ok && p.Body == body {
+			return planReply(p.Version, p.State, true), nil
+		}
+	}
+	pol := ParsePolicy(w.PolicyJSON, w.Autonomy)
+	state := store.PlanCurrent
+	disp := pol.Disposition(Class(class))
+	if w.ApprovedVersion > 0 && disp == Ask {
+		state = store.PlanProposed // the plan was handed off: the owner approves this kind of change first
+	}
+	// A superseded proposal's approval request is withdrawn below, so remember which are open.
+	staleItems, _ := s.Store.OwnerItems(workID)
+	p, err := s.Store.SavePlan(workID, body, note, class, state)
+	if err != nil {
+		return nil, err
+	}
+	now := s.now()
+	for _, it := range staleItems {
+		if it.Kind == KindApprovalRequest {
+			_, _ = s.Store.ResolveEntry(it.ID, now)
+		}
+	}
+	if w.Phase == PhaseAwaitingApproval {
+		// The plan the owner was asked to approve is gone; the manager submits the new one when ready.
+		if err := s.setPhase(&w, PhasePlanning, "the plan changed while awaiting approval"); err != nil {
+			return nil, err
+		}
+	}
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindPlanRevised, FromRole: RoleManager, ToRole: RoleOwner, Title: fmt.Sprintf("Plan version %d", p.Version),
+		Body: note, Class: class, Data: map[string]any{"version": p.Version, "state": state, "disposition": string(disp), "change_class": class},
+		IdemKey: key(workID, idem, "")}); err != nil {
+		return nil, err
+	}
+	if state == store.PlanProposed {
+		if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindApprovalRequest, FromRole: RoleManager, ToRole: RoleOwner,
+			Title: fmt.Sprintf("Approve plan version %d", p.Version), Body: note, Class: class,
+			Data: map[string]any{"kind": "plan_revision", "version": p.Version}}); err != nil {
+			return nil, err
+		}
+	}
+	s.changed(workID)
+	return planReply(p.Version, state, false), nil
+}
+
+func planReply(version, state any, duplicate bool) map[string]any {
+	out := map[string]any{"version": version, "state": state}
+	if state == store.PlanProposed {
+		out["note"] = "This change needs the owner's approval under the current policy, so it is proposed, not current. Carry on; you will be told when it is decided."
+	}
+	if duplicate {
+		out["unchanged"] = true
+	}
+	return out
+}
+
+func (s *Service) submitPlan(workID, idem string) (any, error) {
+	w, err := s.open(workID)
+	if err != nil {
+		return nil, err
+	}
+	cur, ok, err := s.Store.PlanInState(workID, store.PlanCurrent)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, errors.New("there is no plan yet: write it with update_plan first")
+	}
+	if w.ApprovedVersion == cur.Version {
+		return map[string]any{"status": "ready", "version": cur.Version, "note": "This plan version is already handed off."}, nil
+	}
+	items, _ := s.Store.OwnerItems(workID)
+	for _, it := range items {
+		if it.Kind == KindApprovalRequest && it.Data["kind"] == "handoff" {
+			if v, _ := it.Data["version"].(float64); int(v) == cur.Version {
+				return map[string]any{"status": "awaiting_approval", "version": cur.Version, "note": "Already submitted; waiting for the owner."}, nil
+			}
+			_, _ = s.Store.ResolveEntry(it.ID, s.now()) // a request for an older version
+		}
+	}
+	disp := ParsePolicy(w.PolicyJSON, w.Autonomy).Disposition(ClassHandoff)
+	if disp == Ask {
+		if err := s.setPhase(&w, PhaseAwaitingApproval, fmt.Sprintf("plan version %d submitted", cur.Version)); err != nil {
+			return nil, err
+		}
+		if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindApprovalRequest, FromRole: RoleManager, ToRole: RoleOwner,
+			Title: fmt.Sprintf("Approve plan version %d", cur.Version), Class: string(ClassHandoff),
+			Data: map[string]any{"kind": "handoff", "version": cur.Version}, IdemKey: key(workID, idem, "")}); err != nil {
+			return nil, err
+		}
+		s.changed(workID)
+		return map[string]any{"status": "awaiting_approval", "version": cur.Version, "note": "Submitted. The owner must approve the plan before it is handed off; their decision arrives as a message."}, nil
+	}
+	if err := s.handoff(&w, cur.Version, fmt.Sprintf("plan version %d handed off (the policy does not require approval)", cur.Version)); err != nil {
+		return nil, err
+	}
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindApproval, FromRole: RoleSystem, Title: fmt.Sprintf("plan version %d", cur.Version),
+		Data: map[string]any{"approved": true, "auto": true, "kind": "handoff", "version": cur.Version}}); err != nil {
+		return nil, err
+	}
+	s.changed(workID)
+	return map[string]any{"status": "ready", "version": cur.Version, "note": "Under the current policy the plan was handed off without waiting for the owner, who was told."}, nil
+}
+
+// handoff records the plan version as approved and moves the work to ready.
+func (s *Service) handoff(w *store.Work, version int, note string) error {
+	updated, err := s.Store.UpdateWork(w.ID, func(x *store.Work) error { x.ApprovedVersion = version; return nil })
+	if err != nil {
+		return err
+	}
+	*w = updated
+	return s.setPhase(w, PhaseReady, note)
+}

@@ -386,6 +386,15 @@ func (s *Store) AppendEntry(e WorkEntry) (WorkEntry, bool, error) {
 	return e, true, nil
 }
 
+// EntryByIdem finds the entry appended under an idempotency key.
+func (s *Store) EntryByIdem(key string) (WorkEntry, bool, error) {
+	e, err := scanEntry(s.DB.QueryRow(`SELECT `+entryCols+` FROM work_entries WHERE idem_key = ?`, key))
+	if errors.Is(err, sql.ErrNoRows) {
+		return WorkEntry{}, false, nil
+	}
+	return e, err == nil, err
+}
+
 // GetEntry loads one ledger entry.
 func (s *Store) GetEntry(id int64) (WorkEntry, error) {
 	e, err := scanEntry(s.DB.QueryRow(`SELECT `+entryCols+` FROM work_entries WHERE id = ?`, id))

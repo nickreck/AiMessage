@@ -1,0 +1,309 @@
+package work
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+
+	"github.com/nickreck/aimessage/internal/store"
+)
+
+// Answer is the owner's reply to an open question: answers keyed by question text, or free text,
+// or YouDecide to hand that one decision to the manager.
+type Answer struct {
+	Answers   map[string]string
+	Text      string
+	YouDecide bool
+}
+
+// AnswerQuestion records the owner's answer to an open question, resolves the question and queues
+// the answer for the manager. Answering twice is an error (the first answer stands).
+func (s *Service) AnswerQuestion(workID string, entryID int64, a Answer) (store.WorkEntry, error) {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return store.WorkEntry{}, err
+	}
+	q, err := s.Store.GetEntry(entryID)
+	if err != nil || q.WorkID != workID || q.Kind != KindOwnerQuestion {
+		return store.WorkEntry{}, fmt.Errorf("entry %d is not a question of this work item", entryID)
+	}
+	if q.ResolvedAt != nil {
+		return store.WorkEntry{}, fmt.Errorf("question #%d is already answered", entryID)
+	}
+	var body string
+	data := map[string]any{}
+	switch {
+	case a.YouDecide:
+		body = "The owner delegated this decision to you: you decide. State the assumption you make in a checkpoint and carry on."
+		data["you_decide"] = true
+	case len(a.Answers) > 0:
+		keys := make([]string, 0, len(a.Answers))
+		for k := range a.Answers {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		var b strings.Builder
+		for _, k := range keys {
+			fmt.Fprintf(&b, "%s\n  -> %s\n", k, a.Answers[k])
+		}
+		body = strings.TrimSpace(b.String())
+		m := map[string]any{}
+		for k, v := range a.Answers {
+			m[k] = v
+		}
+		data["answers"] = m
+	case strings.TrimSpace(a.Text) != "":
+		body = strings.TrimSpace(a.Text)
+		data["text"] = body
+	default:
+		return store.WorkEntry{}, errors.New("give answers, text or you_decide")
+	}
+	if ok, err := s.Store.ResolveEntry(entryID, s.now()); err != nil {
+		return store.WorkEntry{}, err
+	} else if !ok {
+		return store.WorkEntry{}, fmt.Errorf("question #%d is already answered", entryID)
+	}
+	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindOwnerAnswer, FromRole: RoleOwner, ToRole: RoleManager, Title: q.Title, Body: body,
+		ReplyTo: entryID, Class: q.Class, Data: data, IdemKey: fmt.Sprintf("answer:%d", entryID)})
+	if err != nil {
+		return e, err
+	}
+	s.changed(workID)
+	s.wake(workID)
+	return e, nil
+}
+
+// SendMessage queues the owner's words for the manager.
+func (s *Service) SendMessage(workID, text string) (store.WorkEntry, error) {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return store.WorkEntry{}, err
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return store.WorkEntry{}, errors.New("message is empty")
+	}
+	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleOwner, ToRole: RoleManager, Title: store.Excerpt(text, 80), Body: text})
+	if err != nil {
+		return e, err
+	}
+	s.changed(workID)
+	s.wake(workID)
+	return e, nil
+}
+
+// SetAutonomy re-resolves the policy for a slider position, records the change and queues the new
+// policy for the manager. Setting the level it already has changes nothing.
+func (s *Service) SetAutonomy(workID string, level int) (store.Work, error) {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return w, err
+	}
+	if !ValidLevel(level) {
+		return w, fmt.Errorf("autonomy must be %d to %d", MinLevel, MaxLevel)
+	}
+	if w.Autonomy == level && w.PolicyJSON != "" {
+		return w, nil
+	}
+	prev := w.Autonomy
+	pol := Resolve(level)
+	w, err = s.Store.UpdateWork(workID, func(x *store.Work) error { x.Autonomy = level; x.PolicyJSON = pol.Marshal(); return nil })
+	if err != nil {
+		return w, err
+	}
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindAutonomy, FromRole: RoleOwner, ToRole: RoleManager,
+		Title: fmt.Sprintf("Autonomy %d to %d (%s)", prev, level, pol.Name), Body: PolicyMessage(pol),
+		Data: map[string]any{"from": prev, "to": level, "name": pol.Name}}); err != nil {
+		return w, err
+	}
+	s.changed(workID)
+	s.wake(workID)
+	return w, nil
+}
+
+// SetShape records the owner's correction of the work's shape and tells the manager.
+func (s *Service) SetShape(workID, shape string) (store.Work, error) {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return w, err
+	}
+	if !ValidShape(shape) {
+		return w, errors.New("shape must be solution, outcome, experiment, exploratory or empty")
+	}
+	if w.Shape == shape {
+		return w, nil
+	}
+	w, err = s.Store.UpdateWork(workID, func(x *store.Work) error { x.Shape = shape; return nil })
+	if err != nil {
+		return w, err
+	}
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleOwner, ToRole: RoleManager, Title: "Shape corrected",
+		Body: "The owner set the kind of objective. " + ShapeText(shape), Data: map[string]any{"shape": shape}}); err != nil {
+		return w, err
+	}
+	s.changed(workID)
+	s.wake(workID)
+	return w, nil
+}
+
+// Approve approves a plan version: the handoff the manager submitted, or a proposed revision.
+// Approving what is already approved changes nothing.
+func (s *Service) Approve(workID string, version int) (store.Work, error) {
+	return s.settle(workID, version, true, "")
+}
+
+// Reject declines a plan version with the owner's reason; the manager is told and revises.
+func (s *Service) Reject(workID string, version int, reason string) (store.Work, error) {
+	return s.settle(workID, version, false, reason)
+}
+
+func (s *Service) settle(workID string, version int, approve bool, reason string) (store.Work, error) {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return w, err
+	}
+	plan, err := s.Store.GetPlan(workID, version)
+	if err != nil {
+		return w, err
+	}
+	var req *store.WorkEntry
+	items, _ := s.Store.OwnerItems(workID)
+	for i := range items {
+		if items[i].Kind != KindApprovalRequest {
+			continue
+		}
+		if v, _ := items[i].Data["version"].(float64); int(v) == version {
+			req = &items[i]
+		}
+	}
+	if req == nil {
+		if approve && (plan.State == store.PlanCurrent && w.ApprovedVersion == version) {
+			return w, nil // already approved
+		}
+		return w, fmt.Errorf("plan version %d is not waiting for approval", version)
+	}
+	kind, _ := req.Data["kind"].(string)
+	if kind == "plan_revision" {
+		if _, ok, err := s.Store.ResolveProposed(workID, version, approve); err != nil {
+			return w, err
+		} else if !ok {
+			return w, fmt.Errorf("plan version %d is no longer proposed", version)
+		}
+		if approve {
+			w, err = s.Store.UpdateWork(workID, func(x *store.Work) error { x.ApprovedVersion = version; return nil })
+			if err != nil {
+				return w, err
+			}
+		}
+	} else {
+		cur, ok, _ := s.Store.PlanInState(workID, store.PlanCurrent)
+		if !ok || cur.Version != version {
+			return w, fmt.Errorf("plan version %d is not the current plan any more", version)
+		}
+		if approve {
+			if err := s.handoff(&w, version, fmt.Sprintf("plan version %d approved by the owner", version)); err != nil {
+				return w, err
+			}
+		} else if err := s.setPhase(&w, PhasePlanning, fmt.Sprintf("plan version %d was not approved", version)); err != nil {
+			return w, err
+		}
+	}
+	if _, err := s.Store.ResolveEntry(req.ID, s.now()); err != nil {
+		return w, err
+	}
+	data := map[string]any{"approved": approve, "kind": kind, "version": version}
+	if reason != "" {
+		data["reason"] = reason
+	}
+	body := reason
+	if approve && kind != "plan_revision" {
+		body = "The plan is handed off; implementation is started separately."
+	}
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindApproval, FromRole: RoleOwner, ToRole: RoleManager, ReplyTo: req.ID,
+		Title: fmt.Sprintf("plan version %d", version), Body: strings.TrimSpace(body), Data: data,
+		IdemKey: fmt.Sprintf("approval:%d", req.ID)}); err != nil {
+		return w, err
+	}
+	s.changed(workID)
+	s.wake(workID)
+	return w, nil
+}
+
+// SetPaused pauses or resumes the work: while paused nothing is delivered to its sessions.
+func (s *Service) SetPaused(workID string, paused bool) (store.Work, error) {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return w, err
+	}
+	if w.Paused == paused {
+		return w, nil
+	}
+	w, err = s.Store.UpdateWork(workID, func(x *store.Work) error { x.Paused = paused; return nil })
+	if err != nil {
+		return w, err
+	}
+	title := "Resumed"
+	if paused {
+		title = "Paused"
+	}
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleOwner, Title: title, Data: map[string]any{"paused": paused}}); err != nil {
+		return w, err
+	}
+	s.changed(workID)
+	s.wake(workID)
+	return w, nil
+}
+
+// Finish ends the work item: cancelled when cancel is set (the phase becomes cancelled), else just
+// closed. The caller closes the sessions and removes the scratch tree. Closing twice is fine.
+func (s *Service) Finish(workID string, cancel bool) (store.Work, error) {
+	defer s.lock(workID)()
+	w, err := s.Store.GetWork(workID)
+	if err != nil {
+		return w, err
+	}
+	if w.Closed {
+		return w, nil
+	}
+	if cancel && w.Phase != PhaseCancelled {
+		if err := s.setPhase(&w, PhaseCancelled, "cancelled by the owner"); err != nil {
+			return w, err
+		}
+	}
+	if !cancel {
+		_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleOwner, Title: "closed", Data: map[string]any{"closed": true}})
+	}
+	// Whatever still waits on the owner is moot now.
+	items, _ := s.Store.OwnerItems(workID)
+	for _, it := range items {
+		_, _ = s.Store.ResolveEntry(it.ID, s.now())
+	}
+	w, err = s.Store.UpdateWork(workID, func(x *store.Work) error { x.Closed = true; return nil })
+	if err != nil {
+		return w, err
+	}
+	s.changed(workID)
+	return w, nil
+}
+
+// Record appends a system or manager entry on behalf of the orchestrator and the daemon (a
+// violation, a stall, a note about a restart) and tells the owner when it needs them.
+func (s *Service) Record(workID string, e store.WorkEntry) (store.WorkEntry, bool, error) {
+	w, err := s.Store.GetWork(workID)
+	if err != nil {
+		return store.WorkEntry{}, false, err
+	}
+	e.WorkID = workID
+	got, created, err := s.appendEntry(w, e)
+	if created {
+		s.changed(workID)
+	}
+	return got, created, err
+}
