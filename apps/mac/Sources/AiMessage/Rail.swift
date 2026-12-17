@@ -106,6 +106,8 @@ struct SessionRow: View {
         .font(.caption.monospacedDigit())
         .foregroundStyle(secondary)
         .lineLimit(1)
+        // Cost and tokens keep their width; a long branch name truncates before they do.
+        .layoutPriority(1)
     }
 
     /// Tertiary line, always one row tall: the pull request (or the branch when there is none)
@@ -138,6 +140,7 @@ struct SessionRow: View {
                         .fontWeight(isOpen ? .semibold : .medium)
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
+                        .help(session.name)
                     if session.pinned {
                         Image(systemName: "pin.fill").font(AppFont.note).foregroundStyle(secondary).help("Pinned")
                     }

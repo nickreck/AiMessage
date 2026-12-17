@@ -36,6 +36,9 @@ struct DetailView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
             Text(session.name).font(.title2.bold()).textSelection(.enabled)
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .help(session.name)
             HStack(spacing: AppSpacing.sm) {
                 StatusDot(status: session.status)
                 Text(statusText)
