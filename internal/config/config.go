@@ -164,6 +164,7 @@ func DefaultKeymap() map[string][]string {
 	return map[string][]string{
 		"new":            {"n", "cmd+n"},
 		"new_background": {"N", "shift+cmd+n"},
+		"quick":          {"a", "shift+cmd+k"},
 		"compare":        {"v"},
 		"view":           {"shift+cmd+e"},
 		"open":           {"enter", "l"},

@@ -223,6 +223,7 @@ func (s *Server) runTodo(w http.ResponseWriter, r *http.Request) {
 	req := sessions.CreateRequest{
 		Name: td.Title, Repo: td.Repo, NoRepo: td.Repo == "", NewBranch: true, Prompt: prompt,
 		Model: body.Model, Tool: body.Tool, Effort: body.Effort, ConfirmBudget: body.ConfirmBudget,
+		Role: sessions.RoleQuick,
 	}
 	if warning := s.budgetWarning(); warning != "" && !req.ConfirmBudget {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "budget warning: " + warning, "budget_warning": warning})

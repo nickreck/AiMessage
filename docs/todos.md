@@ -38,7 +38,7 @@ Finished to-dos sink into a **Completed** group at the bottom. To-dos are local.
 
 ## Running a to-do
 
-Run starts a normal session in a fresh worktree on the to-do's repo and links the two. The to-do then shows that session's status, last commit and pull request. When the pull request merges, the to-do finishes itself. To link a session you started some other way, use `aimessage todos link ID SESSION`.
+Run starts a [quick session](sessions.md#quick-mode) in a fresh worktree on the to-do's repo and links the two. The agent works on its own and asks you at most two questions. The to-do then shows that session's status, last commit and pull request. When the pull request merges, the to-do finishes itself. To link a session you started some other way, use `aimessage todos link ID SESSION`.
 
 ## From the command line
 

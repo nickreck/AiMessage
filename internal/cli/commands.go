@@ -31,6 +31,12 @@ import (
 var errUsage = errors.New("usage")
 
 // usageErr prints a usage line and makes the command exit 2.
+// newErr reports a refused combination of `aimessage new` arguments.
+func newErr(msg string) error {
+	fmt.Fprintln(os.Stderr, "aimessage new: "+msg)
+	return errUsage
+}
+
 func usageErr(line string) error {
 	fmt.Fprintln(os.Stderr, "usage: aimessage "+line)
 	return errUsage

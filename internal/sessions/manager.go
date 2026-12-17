@@ -25,6 +25,7 @@ import (
 	"github.com/nickreck/aimessage/internal/paths"
 	"github.com/nickreck/aimessage/internal/readonly"
 	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/work"
 )
 
 const (
@@ -606,6 +607,9 @@ func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, en
 	}
 	opts := chat.Options{HistoryPath: history, Protocol: agents.ChatProtocol(sess.Tool)}
 	opts.OnRateLimit = m.OnRateLimit
+	if sess.Role == RoleQuick && sess.Tool == agents.Claude {
+		opts.QuestionCap, opts.QuestionDenied = work.QuestionCap, work.DeniedQuestionReason
+	}
 	if opts.Protocol == "acp" {
 		// The agent names its own conversations. Pick the saved one up again, and keep whichever
 		// it ends up with, so the next run finds it.

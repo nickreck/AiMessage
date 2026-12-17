@@ -205,6 +205,10 @@ struct SessionRow: View {
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
                         .help(session.name)
+                    if session.isQuick {
+                        Image(systemName: "bolt.fill").font(AppFont.note).foregroundStyle(theme.accent)
+                            .help("Quick session").accessibilityLabel("Quick session")
+                    }
                     if session.pinned {
                         Image(systemName: "pin.fill").font(AppFont.note).foregroundStyle(secondary).help("Pinned")
                     }

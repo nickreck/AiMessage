@@ -35,7 +35,8 @@ func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 	var req sessions.CreateRequest
-	if err := readJSON(r, &req); err != nil {
+	// A quick session's screenshots and recording frames travel in this body, like a chat send's.
+	if err := readJSONLimit(r, &req, maxChatSendBytes); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
