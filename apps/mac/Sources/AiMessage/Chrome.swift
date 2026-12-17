@@ -237,8 +237,7 @@ struct SessionControls: View {
     @EnvironmentObject var model: AppModel
 
     private var canSplit: Bool {
-        guard let id = model.open?.sessionID else { return false }
-        return model.isCompare(id) && model.comparePartner(of: id) != nil
+        model.canSplit
     }
 
     var body: some View {

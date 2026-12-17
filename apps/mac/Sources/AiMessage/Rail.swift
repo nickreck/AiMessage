@@ -157,6 +157,8 @@ struct WorkMenu: View {
 
     var body: some View {
         Button("Open") { model.openWork(work.id) }
+        Button("Open Manager and Worker Side by Side") { model.openWorkSideBySide(work.id) }
+            .disabled(model.workPair(for: work.id) == nil)
         if !work.isReadOnly {
             Button(WorkMenuText.pauseTitle(paused: work.paused)) { model.pauseOrResume(work) }
                 .help(WorkMenuText.resumeHelp)
@@ -377,7 +379,9 @@ struct SessionMenu: View {
         }
         Button(session.pinned ? "Unpin" : "Pin to Top", action: act { model.setPinned(session.id, !session.pinned) })
         Button("Rename…", action: act { model.present(.rename(session.id)) })
-        Button("Change Model…", action: act { model.present(.changeModel(session.id)) })
+        if session.canChangeModel {
+            Button("Change Model…", action: act { model.present(.changeModel(session.id)) })
+        }
         if session.can("retry") || session.exited {
             Button("Retry", action: act { model.retry(session.id) })
         }

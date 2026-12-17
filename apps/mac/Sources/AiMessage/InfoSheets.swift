@@ -859,7 +859,11 @@ struct PaletteSheet: View {
             let g = "This session"
             out += [
                 Item(id: "ship", group: g, icon: "arrow.up.circle", title: "Ship \(s.name)", hint: m.keys("ship")) { m.present(.ship(s.id)) },
-                Item(id: "model", group: g, icon: "cpu", title: "Change model", hint: m.keys("model")) { m.present(.changeModel(s.id)) },
+            ]
+            if s.canChangeModel {
+                out.append(Item(id: "model", group: g, icon: "cpu", title: "Change model", hint: m.keys("model")) { m.present(.changeModel(s.id)) })
+            }
+            out += [
                 Item(id: "rename", group: g, icon: "pencil", title: "Rename", hint: m.keys("rename")) { m.present(.rename(s.id)) },
                 Item(id: "diff", group: g, icon: "doc.text.magnifyingglass", title: "Show changes", hint: "") { m.present(.diff(s.id)) },
                 Item(id: "editor", group: g, icon: "chevron.left.forwardslash.chevron.right", title: "Open in editor", hint: "") { m.sheet = nil; m.openEditor(s) },

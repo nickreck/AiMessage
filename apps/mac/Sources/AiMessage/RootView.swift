@@ -75,10 +75,10 @@ struct RootView: View {
                 WorkView(controller: model.workController(for: workID))
                     .id(target.key)
             } else if model.splitPartner != nil {
-                // Compare: both agents' terminals side by side.
+                // Compare, or a work item's manager and worker: both sessions side by side.
                 HSplitView {
-                    ForEach(model.comparePair, id: \.self) { sid in
-                        TerminalScreen(target: .session(sid), lane: true)
+                    ForEach(model.splitLanes, id: \.self) { sid in
+                        lane(sid)
                             .id(OpenTarget.session(sid).key)
                             .frame(minWidth: 320)
                     }
@@ -109,6 +109,16 @@ struct RootView: View {
                     try? await Task.sleep(for: .seconds(4))
                     if model.toast == toast { model.toast = nil }
                 }
+        }
+    }
+
+    /// One lane of the split view: a chat session shows its chat, any other its terminal.
+    @ViewBuilder
+    private func lane(_ sid: String) -> some View {
+        if model.session(sid)?.isChat == true {
+            ChatScreen(chat: model.chat(for: sid), sessionID: sid)
+        } else {
+            TerminalScreen(target: .session(sid), lane: true)
         }
     }
 

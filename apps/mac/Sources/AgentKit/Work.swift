@@ -771,6 +771,15 @@ public enum WorkRole {
         role == "manager" || role == "worker" || policy == "readonly"
     }
 
+    /// Whether the app offers to change a session's model. A manager or worker runs on the model its work
+    /// item was created with, so the control is hidden for them. Retry stays.
+    public static func canChangeModel(role: String) -> Bool { role != "manager" && role != "worker" }
+
+    /// The line under a worker's composer: what you type there reaches the manager too.
+    public static func composerHint(role: String) -> String? {
+        role == "worker" ? "Messages you send here are also passed to the manager." : nil
+    }
+
     public static func chip(_ role: String) -> String? {
         switch role {
         case "manager": return "Manager"

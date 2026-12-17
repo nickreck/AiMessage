@@ -24,6 +24,8 @@ final class AppModel: ObservableObject {
     }
     /// The two sessions of the last compare run, and whether they show side by side.
     @Published var comparePair: [String] = []
+    /// The manager and worker sessions of a work item opened side by side; empty when none is.
+    @Published var workPair: [String] = []
     @Published var splitCompare = true {
         didSet { if splitCompare != oldValue { Task { await reportViewing() } } }
     }
@@ -234,6 +236,10 @@ final class AppModel: ObservableObject {
             let pruned = kept.count < 2 ? [] : kept
             if pruned != comparePair { comparePair = pruned }
         }
+        if !workPair.isEmpty {
+            let pruned = SplitPairing.pruned(workPair) { session($0) != nil }
+            if pruned != workPair { workPair = pruned }
+        }
         updateBadge()
     }
 
@@ -354,11 +360,47 @@ final class AppModel: ObservableObject {
 
     // MARK: Viewing, badge, notifications
 
-    /// The compare partner of the open session while the split view is on.
+    /// Every pair that can be shown side by side: a compare run's two lanes, a work item's manager and worker.
+    private var pairs: [[String]] { [comparePair, workPair] }
+
+    /// The partner of the open session (its compare lane, or the other agent of its work item) while the split view is on.
     var splitPartner: String? {
-        guard splitCompare, let id = open?.sessionID, comparePair.count == 2, comparePair.contains(id) else { return nil }
-        let other = comparePair.first { $0 != id }
-        return other.flatMap { session($0) != nil ? $0 : nil }
+        SplitPairing.partner(of: open?.sessionID, in: pairs, enabled: splitCompare) { session($0) != nil }
+    }
+
+    /// The sessions drawn as lanes of the split view, in the pair's order; empty when the open session is shown alone.
+    var splitLanes: [String] {
+        SplitPairing.pair(containing: open?.sessionID, in: pairs, enabled: splitCompare) { session($0) != nil } ?? []
+    }
+
+    /// True when the open session has a partner to show next to it, whether or not the split is on.
+    var canSplit: Bool {
+        SplitPairing.canSplit(open: open?.sessionID, in: pairs) { session($0) != nil }
+    }
+
+    /// A work item's manager and worker session ids, manager first; nil until the worker has started.
+    func workPair(for workID: String) -> [String]? {
+        SplitPairing.workPair(sessions.filter { $0.workID == workID }.map { ($0.id, $0.role) })
+    }
+
+    /// The work item the selected session or the open page belongs to.
+    var currentWorkID: String? {
+        if let id = open?.workID { return id }
+        if let id = SidebarID.workID(selectedID) { return id }
+        let sid = open?.sessionID ?? selectedID
+        return sid.flatMap { session($0) }.flatMap { $0.workID.isEmpty ? nil : $0.workID }
+    }
+
+    /// Shows a work item's manager and worker next to each other, starting on the manager.
+    func openWorkSideBySide(_ workID: String) {
+        guard let pair = workPair(for: workID) else {
+            toast = "The worker has not started yet."
+            return
+        }
+        workPair = pair
+        splitCompare = true
+        selectedID = pair[0]
+        open = .session(pair[0])
     }
 
     /// True when the user can actually see the main window: the app is frontmost, not hidden,
@@ -475,6 +517,7 @@ final class AppModel: ObservableObject {
     }
 
     func openSession(_ id: String) {
+        if !workPair.contains(id) { workPair = [] }
         selectedID = id
         open = .session(id)
     }

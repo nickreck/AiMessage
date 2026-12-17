@@ -161,7 +161,7 @@ struct ChatScreen: View {
             try? await Task.sleep(for: .milliseconds(400))
             animated = true
         }
-        .onAppear { focusSoon(); pasteMonitor.start { add($0) } }
+        .onAppear { focusSoon(); pasteMonitor.start(when: { model.splitPartner == nil || composing }) { add($0) } }
         .onDisappear { pasteMonitor.stop() }
     }
 
@@ -290,6 +290,10 @@ struct ChatScreen: View {
                 exitedBar.transition(.opacity)
             } else {
                 composer.transition(.opacity)
+                if let hint = WorkRole.composerHint(role: model.session(sessionID)?.role ?? "") {
+                    Text(hint).font(AppFont.meta).foregroundStyle(theme.muted)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
             }
         }
         .animation(motion(ChatMotion.pop), value: state.permissions.map(\.id))

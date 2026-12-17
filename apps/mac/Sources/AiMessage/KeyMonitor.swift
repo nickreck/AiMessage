@@ -89,7 +89,7 @@ final class ListKeyMonitor {
         case "quick": model.openQuick()
         case "compare": model.present(.newSession(background: false, compare: true))
         case "ship": if let id = current?.id { model.present(.ship(id)) }
-        case "model": if let id = current?.id { model.present(.changeModel(id)) }
+        case "model": if let s = current, s.canChangeModel { model.present(.changeModel(s.id)) }
         case "rename": if let id = current?.id { model.present(.rename(id)) }
         case "close": if let id = current?.id { model.close(id) }
         case "retry": if let id = current?.id { model.retry(id) }

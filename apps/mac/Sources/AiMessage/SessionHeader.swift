@@ -190,7 +190,13 @@ struct SessionHeader: View {
     private var workControl: some View {
         if let s = session, !s.workID.isEmpty {
             Button { AppModel.shared.openWork(s.workID) } label: {
-                HeaderControl { HStack(spacing: 5) { Image(systemName: "list.bullet.clipboard"); Text("Open work").fontWeight(.medium) } }
+                HeaderControl {
+                    HStack(spacing: 5) {
+                        Image(systemName: "list.bullet.clipboard")
+                        Text(AppModel.shared.works.first { $0.id == s.workID }?.title ?? "Open work")
+                            .fontWeight(.medium).lineLimit(1).truncationMode(.tail).frame(maxWidth: 180)
+                    }
+                }
             }
             .buttonStyle(.plain)
             .help("Open the work item this session belongs to")

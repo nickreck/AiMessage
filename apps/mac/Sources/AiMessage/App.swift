@@ -71,10 +71,10 @@ struct AppCommands: Commands {
         CommandGroup(after: .sidebar) {
             Button("Show or Hide Sidebar") { model.toggleSidebar() }.shortcut("sidebar", in: km)
             Button("Command Palette") { model.present(.palette) }.shortcut("palette", in: km)
-            Button(model.splitCompare ? "Show Compare One at a Time" : "Show Compare Side by Side") {
+            Button(model.splitCompare ? "Show Sessions One at a Time" : "Show Sessions Side by Side") {
                 model.splitCompare.toggle()
             }
-            .disabled(model.comparePair.count != 2)
+            .disabled(!model.canSplit)
             Divider()
         }
         CommandMenu("Session") {
@@ -82,10 +82,12 @@ struct AppCommands: Commands {
             Button("Ship…") { if let id = current?.id { model.present(.ship(id)) } }
                 .shortcut("ship", in: km).disabled(current == nil)
             Button("Change Model…") { if let id = current?.id { model.present(.changeModel(id)) } }
-                .shortcut("model", in: km).disabled(current == nil)
+                .shortcut("model", in: km).disabled(current?.canChangeModel != true)
             Button("Rename…") { if let id = current?.id { model.present(.rename(id)) } }.disabled(current == nil)
             Button("Show Changes") { if let id = current?.id { model.present(.diff(id)) } }.disabled(current == nil)
             Button("Retry") { if let id = current?.id { model.retry(id) } }.disabled(current == nil)
+            Button("Open Manager and Worker Side by Side") { if let id = model.currentWorkID { model.openWorkSideBySide(id) } }
+                .disabled(model.currentWorkID.map { model.workPair(for: $0) == nil } ?? true)
             Divider()
             Button("Session Overview") { model.toggleOverview() }.shortcut("back", in: km).disabled(model.open == nil && model.selectedID == nil)
             Button("Previous Session") { model.cycleOpen(-1) }.shortcut("prev", in: km)
