@@ -24,7 +24,8 @@ struct NewSessionSheet: View {
 
     init(background: Bool, compare: Bool) {
         self.compare = compare
-        _runInBackground = State(initialValue: background)
+        let d = UserDefaults.standard
+        _runInBackground = State(initialValue: background || (!compare && d.bool(forKey: QuickStartMemory.backgroundKey)))
     }
 
     @State private var repos: [JSON] = []
@@ -336,7 +337,9 @@ struct NewSessionSheet: View {
         sel = nil
         switch (s, g) {
         case (.repo, .pick):
-            sel = repoChosen ? (repo.isEmpty ? Self.none : repo) : (repos.contains { $0.str("name") == activeRepo } ? activeRepo : repos.first?.str("name") ?? Self.none)
+            let last = UserDefaults.standard.string(forKey: QuickStartMemory.repoKey) ?? ""
+            let preferred = repos.contains { $0.str("name") == last } ? last : activeRepo
+            sel = repoChosen ? (repo.isEmpty ? Self.none : repo) : (repos.contains { $0.str("name") == preferred } ? preferred : repos.first?.str("name") ?? Self.none)
         case (.repo, .clone):
             focusText()
         case (.start, _):
@@ -483,6 +486,13 @@ struct NewSessionSheet: View {
             if !compare || Compare.modelTool(configured) != "grok" { first.model = configured }
             if compare, Compare.modelTool(configured) == "grok" { second.model = configured }
         }
+        let d = UserDefaults.standard
+        let last = d.string(forKey: QuickStartMemory.modelKey) ?? ""
+        if !compare, !last.isEmpty, models.contains(where: { $0.str("id") == last }) {
+            first.model = last
+            first.tool = models.first { $0.str("id") == last }?.str("tool") ?? ""
+            first.effort = d.string(forKey: QuickStartMemory.effortKey) ?? ""
+        }
         modelsLoaded = true
         // A model question that was already open now has its list: pick its starting value.
         if (step == .model || step == .second), stage == .pick { enter(step, .pick) }
@@ -539,7 +549,10 @@ struct NewSessionSheet: View {
             compareEfforts: compare ? ["claude": first.effort, "grok": second.effort] : nil,
             confirmBudget: confirm)
         switch outcome {
-        case .started: dismiss()
+        case .started:
+            QuickStartMemory.remember(repo: repo, model: first.model, effort: first.effort,
+                                      background: runInBackground, compare: compare)
+            dismiss()
         case .conflicts(let list): conflicts = list
         case .budgetWarning(let text): budgetWarning = text; showBudget = true
         case .failed(let text): error = text

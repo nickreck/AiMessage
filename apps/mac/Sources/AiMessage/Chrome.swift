@@ -132,8 +132,6 @@ struct MainToolbar: ToolbarContent {
                 .help(model.tip("Analytics", "analytics"))
             Button { model.present(.todos) } label: { Label("To-dos", systemImage: "checklist") }
                 .help(model.tip("To-dos", "todos"))
-            Button { model.present(.history) } label: { Label("History", systemImage: "clock.arrow.circlepath") }
-                .help(model.tip("History", "history"))
             Button { model.present(.palette) } label: { Label("Command palette", systemImage: "magnifyingglass") }
                 .help(model.tip("Command palette", "palette"))
         }

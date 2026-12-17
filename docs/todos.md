@@ -26,7 +26,7 @@ Open it with `d` or `shift+cmd+d`. Each row shows a priority (`!!!` high, `!!` m
 | Delete | `d` |
 | Change priority | `p` |
 
-Finished to-dos sink into a **Completed** group at the bottom. GitHub issues in your repos appear in the list too.
+Finished to-dos sink into a **Completed** group at the bottom. To-dos are local. GitHub issues are pulled in only when you click **Pull GitHub issues**.
 
 ## The new to-do wizard
 

@@ -7,6 +7,20 @@ struct Rail: View {
     @EnvironmentObject var model: AppModel
     @FocusState private var searchFocused: Bool
     @State private var hoveredID: String?
+    @AppStorage("rail.pastExpanded") private var pastExpanded = false
+    @State private var past: [Session] = []
+
+    private static let pastLimit = 8
+
+    /// Closed sessions, newest first, narrowed by the sidebar search.
+    private var pastVisible: [Session] {
+        let q = model.query.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty ? past : past.filter { $0.searchText.contains(q) }
+    }
+
+    private func loadPast() async {
+        if let rows = try? await model.getJSON("/v1/history").list("sessions").compactMap(Session.init) { past = rows }
+    }
 
     var body: some View {
         let theme = model.theme
@@ -27,7 +41,18 @@ struct Rail: View {
                             .appAnimation(AppMotion.hover, value: hoveredID)
                     )
             }
+            Section("Past sessions", isExpanded: $pastExpanded) {
+                ForEach(pastVisible.prefix(Self.pastLimit)) { s in
+                    PastRow(session: s) { past.removeAll { $0.id == s.id } }
+                }
+                if pastVisible.count > Self.pastLimit || pastVisible.isEmpty {
+                    Button(pastVisible.isEmpty ? "No past sessions" : "Show all \(pastVisible.count)…") { model.present(.history) }
+                        .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
+                        .disabled(pastVisible.isEmpty)
+                }
+            }
         }
+        .task(id: "\(pastExpanded)/\(model.sessions.count)") { if pastExpanded { await loadPast() } }
         .scrollContentBackground(theme.isSystem ? .automatic : .hidden)
         .background(theme.isSystem ? Color.clear : theme.surface)
         // The hairline and a gap live in the top safe area, so rows (and their
@@ -56,6 +81,45 @@ struct Rail: View {
                 ContentUnavailableView("No sessions", systemImage: "terminal", description: Text("Press \(model.keys("new")) to start one."))
             }
         }
+    }
+}
+
+/// A closed session in the sidebar: click to reopen it.
+struct PastRow: View {
+    @EnvironmentObject var model: AppModel
+    let session: Session
+    var onForget: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(session.name).lineLimit(1)
+            Text(session.subtitle + (session.startedAt.isEmpty ? "" : " · " + String(session.startedAt.prefix(10))))
+                .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .padding(.vertical, 3).padding(.horizontal, AppSpacing.sm)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
+            .fill(hover ? Color.primary.opacity(0.06) : Color.clear))
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .onTapGesture { Task { await reopen() } }
+        .help("Reopen this session")
+        .contextMenu {
+            Button("Reopen") { Task { await reopen() } }
+            if !session.workdir.isEmpty { Button("Show in Finder") { model.revealInFinder(path: session.workdir) } }
+            Divider()
+            Button("Forget", role: .destructive) {
+                Task { if (try? await model.forget(session.id)) != nil { onForget() } }
+            }
+        }
+    }
+
+    private func reopen() async {
+        do {
+            try await model.reopen(session.id)
+            model.openSession(session.id)
+        } catch { model.toast = errorText(error) }
     }
 }
 
