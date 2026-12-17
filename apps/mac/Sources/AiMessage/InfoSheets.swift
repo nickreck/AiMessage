@@ -177,6 +177,8 @@ struct TodoSheet: View {
     @State private var pulling = false
     @State private var error = ""
     @State private var editing: JSON?
+    /// The to-do being planned as work: the Plan Work sheet is open on it.
+    @State private var planning: JSON?
     @State private var budgetPrompt: (todo: JSON, warning: String)?
     @State private var expanded: Set<String> = []
     @State private var sel: String?
@@ -221,6 +223,14 @@ struct TodoSheet: View {
         return !t.bool("done") && (link.isEmpty || model.session(link.str("session_id")) == nil)
     }
 
+    private func canPlan(_ t: JSON) -> Bool { TodoStyle.canPlanAsWork(done: t.bool("done"), workID: t.str("work_id")) }
+
+    /// Links the new work item to the to-do it was planned from, then leaves the list for the work page.
+    private func linkWork(_ t: JSON, workID: String) async {
+        await change(t, ["work_id": workID])
+        dismiss()
+    }
+
     /// Enter: run it, or open the session already on it, or edit it.
     private func activate(_ id: String) {
         if let g = groups.first(where: { Self.moreID($0.key) == id }) {
@@ -250,6 +260,7 @@ struct TodoSheet: View {
             switch key {
             case " ", "x": Task { await change(t, ["done": !t.bool("done")]) }
             case "e": editing = t
+            case "w": guard canPlan(t) else { return false }; planning = t
             case "d": Task { await remove(t) }
             case "r": guard canRun(t) else { return false }; Task { await run(t, confirm: false) }
             case "p": Task { await change(t, ["priority": (Int(t.int("priority") ?? 0) + 1) % TodoStyle.priorities.count]) }
@@ -301,7 +312,7 @@ struct TodoSheet: View {
             }
             .frame(minHeight: 240)
             HStack(spacing: AppSpacing.sm) {
-                Text("j k move · / search · ⏎ run or open · space done · e edit · d delete · n new · t tag · o repo · p priority")
+                Text("j k move · / search · ⏎ run or open · space done · w plan as work · e edit · d delete · n new · t tag · o repo · p priority")
                     .font(AppFont.meta).foregroundStyle(.tertiary).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -326,6 +337,15 @@ struct TodoSheet: View {
         }
         .sheet(item: Binding(get: { editing.map { EditTarget(todo: $0) } }, set: { editing = $0?.todo })) { target in
             TodoEditor(todo: target.todo, repos: repos, knownTags: knownTags) { await load() }.environmentObject(model).themedSheet(theme)
+        }
+        .sheet(item: Binding(get: { planning.map { EditTarget(todo: $0) } }, set: { planning = $0?.todo })) { target in
+            let t = target.todo
+            NewWorkSheet(prefill: TodoStyle.workPrefill(
+                title: t.str("title"), notes: t.str("notes"), prompt: t.str("prompt"), repo: t.str("repo"),
+                issueNumber: t.int("issue_number") ?? 0, issueURL: t.str("issue_url"))) { id in
+                await linkWork(t, workID: id)
+            }
+            .environmentObject(model).themedSheet(theme)
         }
         .alert("Over budget", isPresented: Binding(get: { budgetPrompt != nil }, set: { if !$0 { budgetPrompt = nil } })) {
             Button("Run Anyway") { if let t = budgetPrompt?.todo { Task { await run(t, confirm: true) } } }
@@ -357,6 +377,7 @@ struct TodoSheet: View {
     private func row(_ t: JSON) -> some View {
         let done = t.bool("done")
         let link = t.obj("link")
+        let workLink = t.obj("work_link")
         let pri = Int(t.int("priority") ?? 0)
         return HStack(alignment: .top) {
             Button { Task { await change(t, ["done": !done]) } } label: {
@@ -396,20 +417,38 @@ struct TodoSheet: View {
                     }
                 }
                 if !link.isEmpty { linkLine(link) }
+                if !workLink.isEmpty { workLinkLine(workLink) }
             }
             Spacer()
             if !done && (link.isEmpty || model.session(link.str("session_id")) == nil) {
                 Button { Task { await run(t, confirm: false) } } label: { Image(systemName: "play.fill") }
                     .buttonStyle(.plain).help("Run: start a session on this to-do")
             }
+            if canPlan(t) {
+                Button { planning = t } label: { Image(systemName: "list.bullet.clipboard") }
+                    .buttonStyle(.plain).help("Plan as work: a manager plans it read-only (w)")
+            }
             Button { editing = t } label: { Image(systemName: "pencil") }.buttonStyle(.plain).help("Edit")
             Button { Task { await remove(t) } } label: { Image(systemName: "trash") }.buttonStyle(.plain).help("Delete")
         }
         .contextMenu {
+            if canPlan(t) { Button("Plan as Work…") { planning = t } }
+            Divider()
             ForEach(TodoStyle.priorities.indices, id: \.self) { p in
                 Button("Priority: \(TodoStyle.priorities[p])") { Task { await change(t, ["priority": p]) } }
             }
         }
+    }
+
+    @ViewBuilder private func workLinkLine(_ link: JSON) -> some View {
+        let text = TodoStyle.workLinkSummary(title: link.str("title"), phase: link.str("phase"), closed: link.bool("closed"))
+        Button {
+            let id = link.str("work_id")
+            model.openWork(id)
+            dismiss()
+        } label: { Label(text, systemImage: "list.bullet.clipboard").lineLimit(1) }
+        .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(theme.accent)
+        .help("Open the work item. Closing it finishes this to-do.")
     }
 
     @ViewBuilder private func linkLine(_ link: JSON) -> some View {

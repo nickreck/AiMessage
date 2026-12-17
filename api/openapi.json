@@ -2793,6 +2793,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "work_id": {
+            "type": "string"
           }
         },
         "type": "object"

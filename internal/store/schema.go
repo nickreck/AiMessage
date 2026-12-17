@@ -297,4 +297,5 @@ var migrations = []string{
 	   idem_key TEXT UNIQUE
 	 );
 	 CREATE INDEX work_entries_work ON work_entries(work_id, id);`,
+	`ALTER TABLE todos ADD COLUMN work_id TEXT NOT NULL DEFAULT ''`,
 }

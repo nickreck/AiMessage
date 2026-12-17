@@ -199,8 +199,19 @@ final class DaemonIntegrationTests: XCTestCase {
         XCTAssertTrue(feed.entries.contains { $0.kind == "autonomy_changed" })
 
         await expectHTTP(404) { try await d.json("GET", "/v1/work/nope") }
+        // A to-do planned as this work item shows the link, and closing the work finishes it.
+        let todo = try await d.json("POST", "/v1/todos", ["title": "plan the faster thing"])
+        let todoID = todo.str("id")
+        let linked = try await d.json("POST", "/v1/todos/\(todoID)", ["work_id": id])
+        XCTAssertEqual(linked.str("work_id"), id)
+        var viewed = try await d.json("GET", "/v1/todos").list("todos").first { $0.str("id") == todoID }
+        XCTAssertEqual(viewed?.obj("work_link").str("work_id"), id)
+        XCTAssertEqual(viewed?.bool("done"), false)
+        await expectHTTP(400) { try await d.json("POST", "/v1/todos/\(todoID)", ["work_id": "nope"]) }
         _ = try await d.json("POST", "/v1/work/\(id)/close", [:])
         let after = try await d.json("GET", "/v1/work").list("work").compactMap(WorkItem.init)
+        viewed = try await d.json("GET", "/v1/todos").list("todos").first { $0.str("id") == todoID }
+        XCTAssertEqual(viewed?.bool("done"), true, "closing the work finishes its to-do")
         XCTAssertFalse(after.contains { $0.id == id }, "a closed item leaves the open list")
         await expectHTTP(409) { try await d.json("POST", "/v1/work/\(id)/autonomy", ["level": 2]) }
     }

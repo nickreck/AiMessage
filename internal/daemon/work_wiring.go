@@ -127,6 +127,7 @@ func (s *Server) workSvc() *work.Service {
 
 // workChanged publishes the `work` event: the app refetches the item.
 func (s *Server) workChanged(id string) {
+	s.workTodoSync(id)
 	s.bus.Publish(events.Event{Type: "work", Data: map[string]string{"id": id}})
 }
 

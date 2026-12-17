@@ -97,6 +97,8 @@ type TodoChange struct {
 	Prompt    *string `json:"prompt,omitempty"`
 	Priority  *int    `json:"priority,omitempty"`
 	SessionID *string `json:"session_id,omitempty"`
+	// WorkID links the work item planned from the to-do; "" unlinks it.
+	WorkID *string `json:"work_id,omitempty"`
 	// Tags replaces the to-do's tags.
 	Tags *[]string `json:"tags,omitempty"`
 	Done *bool     `json:"done,omitempty"`
@@ -120,10 +122,19 @@ type TodoLink struct {
 	CommitSubject string `json:"commit_subject,omitempty"`
 }
 
-// TodoView is a todo with its linked session, as GET /v1/todos returns it.
+// TodoWorkLink is the work item a to-do was planned as.
+type TodoWorkLink struct {
+	WorkID string `json:"work_id"`
+	Title  string `json:"title"`
+	Phase  string `json:"phase"`
+	Closed bool   `json:"closed,omitempty"`
+}
+
+// TodoView is a todo with its linked session and work item, as GET /v1/todos returns it.
 type TodoView struct {
 	store.Todo
-	Link *TodoLink `json:"link,omitempty"`
+	Link     *TodoLink     `json:"link,omitempty"`
+	WorkLink *TodoWorkLink `json:"work_link,omitempty"`
 }
 
 // TodoRunRequest is POST /v1/todos/{id}/run: start a session on the todo.

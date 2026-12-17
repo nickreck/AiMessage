@@ -13,6 +13,17 @@ struct NewWorkSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appTheme) private var theme
 
+    /// Set by "Plan as work" on a to-do: the sheet starts with its text and repo, and tells the
+    /// caller the new work item's id so it can link the to-do.
+    var onCreated: ((String) async -> Void)?
+
+    init(prefill: TodoStyle.WorkPrefill? = nil, onCreated: ((String) async -> Void)? = nil) {
+        self.onCreated = onCreated
+        _objective = State(initialValue: prefill?.objective ?? "")
+        _title = State(initialValue: prefill?.title ?? "")
+        _repo = State(initialValue: prefill?.repo ?? "")
+    }
+
     @State private var step: Step = .objective
     @State private var stage: Stage = .pick
     @FocusState private var textFocused: Bool
@@ -378,7 +389,8 @@ struct NewWorkSheet: View {
             autonomy: level, managerModel: managerModel, managerEffort: managerEffort,
             attachments: attachments, confirmBudget: confirm)
         switch outcome {
-        case .created:
+        case .created(let id):
+            await onCreated?(id)
             UserDefaults.standard.set(repo, forKey: QuickStartMemory.repoKey)
             // The worker reads these when the plan is handed off, so they are saved as settings, not per work item.
             for (key, value) in [("work_worker_model", workerModel), ("work_worker_effort", workerEffort)]
