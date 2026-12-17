@@ -125,15 +125,18 @@ struct MainToolbar: ToolbarContent {
     @ObservedObject var model: AppModel
 
     var body: some ToolbarContent {
+        // One group per job: start sessions, watch them, find anything, configure the app.
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.newSession(background: false, compare: false)) } label: {
-                Label("New", systemImage: "plus")
+                Label("New Session", systemImage: "plus")
             }
             .help(model.tip("New session", "new"))
             Button { model.present(.newSession(background: false, compare: true)) } label: {
                 Label("Compare Claude and Grok", systemImage: "square.split.2x1")
             }
             .help(model.tip("Compare Claude and Grok", "compare"))
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.analytics) } label: { Label("Analytics", systemImage: "chart.xyaxis.line") }
                 .help(model.tip("Analytics", "analytics"))
             Button { model.present(.todos) } label: { Label("To-dos", systemImage: "checklist") }
@@ -142,8 +145,10 @@ struct MainToolbar: ToolbarContent {
                 .help(model.tip("History", "history"))
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button { model.present(.palette) } label: { Label("Go to or do anything", systemImage: "magnifyingglass") }
+            Button { model.present(.palette) } label: { Label("Command palette", systemImage: "magnifyingglass") }
                 .help(model.tip("Command palette", "palette"))
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
             Button { model.openSettings?() } label: { Label("Settings", systemImage: "gearshape") }
                 .help(model.tip("Settings", "settings"))
             Menu {
