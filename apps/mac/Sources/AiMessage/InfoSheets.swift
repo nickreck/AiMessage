@@ -656,7 +656,6 @@ struct TodoWizard: View {
     @State private var step = 0
     @State private var title = ""
     @State private var notes = ""
-    @State private var prompt = ""
     @State private var repo: String
     @State private var priority = 0
     @State private var tags: [String]
@@ -707,11 +706,9 @@ struct TodoWizard: View {
     private var what: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             TextField("What needs doing?", text: $title)
-            Text("Notes").font(AppFont.meta).foregroundStyle(.secondary)
-            NoteEditor(text: $notes, minHeight: 90)
-            Text("Prompt (optional)").font(AppFont.meta).foregroundStyle(.secondary)
-            NoteEditor(text: $prompt, minHeight: 90)
-            Text("Run sends the prompt to an agent. Without one it sends the title and notes.")
+            Text("Description").font(AppFont.meta).foregroundStyle(.secondary)
+            NoteEditor(text: $notes, minHeight: 140)
+            Text("Run sends the title and this description to an agent, so say what it should do.")
                 .font(AppFont.meta).foregroundStyle(.secondary)
         }
     }
@@ -735,7 +732,6 @@ struct TodoWizard: View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             Text(title).font(AppFont.section)
             if !notes.isEmpty { Text(notes).foregroundStyle(.secondary).lineLimit(4) }
-            if !prompt.isEmpty { Label(prompt, systemImage: "text.bubble").lineLimit(3).font(AppFont.body) }
             Label(repo.isEmpty ? "No repository" : repo, systemImage: "folder").font(AppFont.body)
             Label(TodoStyle.priorities[priority] + " priority", systemImage: "exclamationmark.circle").font(AppFont.body)
             if tags.isEmpty {
@@ -751,7 +747,7 @@ struct TodoWizard: View {
         defer { busy = false }
         do {
             let body: JSON = [
-                "title": title.trimmingCharacters(in: .whitespaces), "notes": notes, "prompt": prompt,
+                "title": title.trimmingCharacters(in: .whitespaces), "notes": notes,
                 "repo": repo, "priority": priority, "tags": tags,
             ]
             let todo = try await model.postJSON("/v1/todos", body)
