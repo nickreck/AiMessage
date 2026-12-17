@@ -34,7 +34,7 @@ struct SessionHeader: View {
 
     // MARK: Identity
 
-    /// Avatar, session name, then one quiet line: status, model, repository and branch.
+    /// Avatar, session name, then one quiet line: status, model and repository.
     private var identity: some View {
         HStack(spacing: AppSpacing.lg) {
             avatar
@@ -66,9 +66,9 @@ struct SessionHeader: View {
         return s.name
     }
 
-    /// Model, repository and branch, in the order a developer scans for them.
+    /// Model and repository. Git state lives on the session overview, not here.
     private var detail: String {
-        [modelLabel, session?.repo ?? "", session?.branch ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        [modelLabel, session?.repo ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// The model by the name the model picker uses; the provider's name when no model is known yet.
