@@ -55,7 +55,7 @@ struct TitleBudgetBar: View {
             Text(l.name).font(.system(size: 12, weight: .semibold))
             if windows.isEmpty {
                 Text("\(l.spendDisplay) · \(Fmt.tokens(l.tokens)) tok")
-                    .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
+                    .font(AppFont.body.monospacedDigit()).foregroundStyle(.secondary)
             }
             ForEach(windows.indices, id: \.self) { i in
                 window(windows[i], tokenMode: tokenMode, showResets: showResets, monthly: windows.count == 1, resets: resets)
@@ -70,23 +70,23 @@ struct TitleBudgetBar: View {
         let used = tokenMode ? "\(Fmt.tokens(w.tokens))" : (w.spendLabel == "unavailable" ? "spend unavailable" : w.spendLabel)
         let cap = tokenMode ? w.tokenBudget.map { Fmt.tokens($0) } : w.spendBudget.map { Fmt.dollars($0) }
         return HStack(spacing: 6) {
-            if !monthly { Text(w.label).font(.system(size: 12)).foregroundStyle(.secondary) }
+            if !monthly { Text(w.label).font(AppFont.body).foregroundStyle(.secondary) }
             if tokenMode, w.tokenBudget == nil, let left = w.percentLeft, let ratio = w.ratio(tokenMode: true) {
                 ProgressView(value: min(max(ratio, 0), 1))
                     .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
-                Text("\(left)% left").font(.system(size: 12).monospacedDigit()).foregroundStyle(tint)
+                Text("\(left)% left").font(AppFont.body.monospacedDigit()).foregroundStyle(tint)
             } else if let ratio = w.ratio(tokenMode: tokenMode), let cap {
                 ProgressView(value: min(max(ratio, 0), 1))
                     .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
-                Text("\(used) of \(cap)").font(.system(size: 12).monospacedDigit()).foregroundStyle(tint)
+                Text("\(used) of \(cap)").font(AppFont.body.monospacedDigit()).foregroundStyle(tint)
             } else {
                 Text(cap == nil ? (tokenMode ? "\(used) tokens · limit unknown" : "\(used) · no limit") : used)
-                    .font(.system(size: 12).monospacedDigit()).foregroundStyle(.secondary)
+                    .font(AppFont.body.monospacedDigit()).foregroundStyle(.secondary)
             }
             // A reset time the provider reported beats the calendar-month guess.
             let reported = !w.resetsAt.isEmpty && w.usedPercent != nil
             if showResets, (monthly && !reported) ? !resets.isEmpty : !w.resetsAt.isEmpty {
-                Text((monthly && !reported) ? resets : windowReset(w)).font(.system(size: 12)).foregroundStyle(.tertiary)
+                Text((monthly && !reported) ? resets : windowReset(w)).font(AppFont.body).foregroundStyle(.tertiary)
             }
         }
     }
@@ -406,7 +406,7 @@ struct HintBar: View {
                 }
                 GitHubLink()
             }
-            .font(.caption)
+            .font(AppFont.meta)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 14)
             .padding(.vertical, 6)
@@ -532,7 +532,7 @@ struct EmptyHome: View {
                     Button { model.present(.newSession(background: false, compare: true)) } label: { Text("Compare Claude and Grok") }
                         .buttonStyle(KeyButtonStyle(key: model.firstKey("compare")))
                 }
-                Text("Older sessions are under History.").font(.caption).foregroundStyle(.tertiary)
+                Text("Older sessions are under History.").font(AppFont.meta).foregroundStyle(.tertiary)
             }
             .padding(30)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

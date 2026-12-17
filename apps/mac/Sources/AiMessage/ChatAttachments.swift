@@ -101,7 +101,7 @@ struct AttachmentStrip: View {
                         } else {
                             VStack(spacing: 4) {
                                 Image(systemName: "doc.fill").font(.title3).foregroundStyle(theme.muted)
-                                Text(a.name).font(.caption2).lineLimit(2).multilineTextAlignment(.center)
+                                Text(a.name).font(AppFont.note).lineLimit(2).multilineTextAlignment(.center)
                             }
                             .padding(6)
                             .frame(width: 84, height: 64)

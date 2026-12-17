@@ -246,7 +246,7 @@ struct ChatScreen: View {
         if let message = chat.loadError {
             VStack(spacing: 10) {
                 Image(systemName: "bolt.horizontal.circle").font(.largeTitle)
-                Text("Could not open the conversation").font(.headline)
+                Text("Could not open the conversation").font(AppFont.section)
                 Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 HStack {
                     Button("Back") { model.back() }
@@ -266,7 +266,7 @@ struct ChatScreen: View {
                 .symbolEffect(.pulse, options: .repeat(2), isActive: !reduceMotion)
             Text("Say something to start").font(.title3.weight(.semibold))
             Text("Return sends. Shift-Return adds a line. Drop in files or images to attach them.")
-                .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .font(AppFont.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 60)
@@ -453,7 +453,7 @@ private struct MessageRow: View, Equatable {
     var body: some View {
         if message.role == .system {
             Text(message.text)
-                .font(.caption)
+                .font(AppFont.meta)
                 .foregroundStyle(theme.bad)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
@@ -464,7 +464,7 @@ private struct MessageRow: View, Equatable {
                     blockView(block)
                 }
                 if showDelivered {
-                    Text("Delivered").font(.caption2).foregroundStyle(.secondary).padding(.trailing, 4)
+                    Text("Delivered").font(AppFont.note).foregroundStyle(.secondary).padding(.trailing, 4)
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
@@ -640,11 +640,11 @@ private struct ToolRow: View {
                     .animation(ChatMotion.play(ChatMotion.pop, reduceMotion), value: part.done)
                     Text(part.tool).fontWeight(.semibold).foregroundStyle(part.done && part.isError ? theme.bad : theme.text)
                     if !part.summary.isEmpty {
-                        Text(part.summary).font(.system(.caption, design: .monospaced)).foregroundStyle(theme.muted).lineLimit(1)
+                        Text(part.summary).font(AppFont.codeMeta).foregroundStyle(theme.muted).lineLimit(1)
                     }
-                    Image(systemName: open ? "chevron.up" : "chevron.down").font(.caption2).foregroundStyle(.tertiary)
+                    Image(systemName: open ? "chevron.up" : "chevron.down").font(AppFont.note).foregroundStyle(.tertiary)
                 }
-                .font(.caption)
+                .font(AppFont.meta)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
                 .background(theme.text.opacity(0.07), in: Capsule())
@@ -660,10 +660,10 @@ private struct ToolRow: View {
                     if !part.result.isEmpty {
                         field(part.isError ? "Error" : "Result", ToolDetail.result(part.result), mono: true, error: part.isError)
                     } else if !part.done {
-                        Label("Running…", systemImage: "ellipsis").font(.caption).foregroundStyle(.secondary)
+                        Label("Running…", systemImage: "ellipsis").font(AppFont.meta).foregroundStyle(.secondary)
                     }
                     if part.input.isEmpty && part.result.isEmpty && part.done {
-                        Text("Nothing to show").font(.caption).foregroundStyle(.secondary)
+                        Text("Nothing to show").font(AppFont.meta).foregroundStyle(.secondary)
                     }
                     if !part.toolID.isEmpty {
                         Text("ID \(part.toolID)").font(.caption2.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
@@ -685,12 +685,12 @@ private struct ToolRow: View {
                 Spacer()
                 if mono {
                     Button { copyToPasteboard(text) } label: { Image(systemName: "doc.on.doc") }
-                        .buttonStyle(.plain).foregroundStyle(.tertiary).font(.caption2).help("Copy")
+                        .buttonStyle(.plain).foregroundStyle(.tertiary).font(AppFont.note).help("Copy")
                 }
             }
             if mono {
                 ScrollView {
-                    Text(text).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                    Text(text).font(AppFont.codeMeta).textSelection(.enabled)
                         .foregroundStyle(error ? theme.bad : theme.text)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(8)
                 }
@@ -698,7 +698,7 @@ private struct ToolRow: View {
                 .fixedSize(horizontal: false, vertical: text.count < 400 && text.filter { $0 == "\n" }.count < 8)
                 .background(theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: ChatMetrics.inset, style: .continuous))
             } else {
-                Text(text).font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                Text(text).font(AppFont.body).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }
@@ -735,17 +735,17 @@ private struct ToolGroupView: View {
             HStack(spacing: 6) {
                 statusIcon
                 Text(group.summary).fontWeight(.semibold).lineLimit(1)
-                Text("\(group.calls.count) operations").font(.caption).foregroundStyle(theme.muted)
+                Text("\(group.calls.count) operations").font(AppFont.meta).foregroundStyle(theme.muted)
                     .lineLimit(1)
                 if group.runningCount > 0 {
-                    Text("\(group.runningCount) running").font(.caption).foregroundStyle(theme.muted)
+                    Text("\(group.runningCount) running").font(AppFont.meta).foregroundStyle(theme.muted)
                 }
                 if group.failedCount > 0 {
-                    Text("\(group.failedCount) failed").font(.caption).foregroundStyle(theme.bad)
+                    Text("\(group.failedCount) failed").font(AppFont.meta).foregroundStyle(theme.bad)
                 }
-                Image(systemName: collapsed ? "chevron.down" : "chevron.up").font(.caption2).foregroundStyle(.tertiary)
+                Image(systemName: collapsed ? "chevron.down" : "chevron.up").font(AppFont.note).foregroundStyle(.tertiary)
             }
-            .font(.caption)
+            .font(AppFont.meta)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             .background(theme.text.opacity(0.07), in: Capsule())
@@ -826,7 +826,7 @@ private struct PermissionCard: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text("Wants to use \(permission.tool)").fontWeight(.semibold)
                 if !permission.summary.isEmpty {
-                    Text(permission.summary).font(.system(.caption, design: .monospaced)).foregroundStyle(theme.muted).lineLimit(2)
+                    Text(permission.summary).font(AppFont.codeMeta).foregroundStyle(theme.muted).lineLimit(2)
                 }
             }
             Spacer()
@@ -887,7 +887,7 @@ private struct QuestionCard: View {
                 }
                 Text(q.question).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
             }
-            if q.multiSelect { Text("Pick any that apply").font(.caption).foregroundStyle(theme.muted) }
+            if q.multiSelect { Text("Pick any that apply").font(AppFont.meta).foregroundStyle(theme.muted) }
             VStack(alignment: .leading, spacing: 5) {
                 ForEach(q.options, id: \.label) { o in option(q, o) }
             }
@@ -912,7 +912,7 @@ private struct QuestionCard: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(o.label)
                     if !o.detail.isEmpty && o.detail != o.label {
-                        Text(o.detail).font(.caption).foregroundStyle(theme.muted).fixedSize(horizontal: false, vertical: true)
+                        Text(o.detail).font(AppFont.meta).foregroundStyle(theme.muted).fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Spacer(minLength: 0)
@@ -967,7 +967,7 @@ private struct ChatStatusBar: View {
                         .truncationMode(.middle)
                     if !metadata.isEmpty {
                         Text(metadata)
-                            .font(.caption.monospaced())
+                            .font(AppFont.codeMeta)
                             .foregroundStyle(theme.muted)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -1010,8 +1010,8 @@ private struct ChatStatusBar: View {
     private func metric(_ label: String, _ value: String, panel p: MetricPanel, help: String) -> some View {
         Button { panel = panel == p ? nil : p } label: {
             HStack(spacing: 5) {
-                Text(label).font(.caption).foregroundStyle(theme.muted)
-                Text(value).font(.callout.weight(.medium)).monospacedDigit()
+                Text(label).font(AppFont.meta).foregroundStyle(theme.muted)
+                Text(value).font(AppFont.label).monospacedDigit()
             }
             .contentShape(Rectangle())
         }
@@ -1025,13 +1025,13 @@ private struct ChatStatusBar: View {
     private func contextMetric(_ f: Double) -> some View {
         Button { panel = panel == .context ? nil : .context } label: {
             HStack(spacing: 6) {
-                Text("Context").font(.caption).foregroundStyle(theme.muted)
+                Text("Context").font(AppFont.meta).foregroundStyle(theme.muted)
                 Capsule().fill(theme.text.opacity(0.12)).frame(width: 36, height: 4)
                     .overlay(alignment: .leading) {
                         Capsule().fill(f > 0.85 ? theme.bad : (f > 0.6 ? theme.wait : theme.accent))
                             .frame(width: max(3, 36 * f), height: 4)
                     }
-                Text("\(Int(((1 - f) * 100).rounded()))% left").font(.callout.weight(.medium)).monospacedDigit()
+                Text("\(Int(((1 - f) * 100).rounded()))% left").font(AppFont.label).monospacedDigit()
             }
             .contentShape(Rectangle())
         }
@@ -1058,7 +1058,7 @@ private struct ChatStatusBar: View {
                     .truncationMode(.tail)
                 HStack(spacing: 5) {
                     Circle().fill(tone).frame(width: 6, height: 6)
-                    Text(statusText).font(.caption).foregroundStyle(theme.muted)
+                    Text(statusText).font(AppFont.meta).foregroundStyle(theme.muted)
                     if state.working {
                         ChatSpinner(color: theme.muted, size: 9)
                     }
@@ -1150,7 +1150,7 @@ private struct ChatStatusBar: View {
         if session != nil {
             Button { AppModel.shared.back() } label: {
                 HeaderControl { HStack(spacing: 5) {
-                    Image(systemName: "rectangle.grid.1x2").font(.caption)
+                    Image(systemName: "rectangle.grid.1x2").font(AppFont.meta)
                     Text("Overview").fontWeight(.medium)
                 } }
             }
@@ -1167,7 +1167,7 @@ private struct ChatStatusBar: View {
         if let s = session, s.tool == "claude" {
             Button { AppModel.shared.setChrome(s.id, on: !s.chrome) } label: {
                 HeaderControl(active: s.chrome, tint: s.chrome ? senderBlue : nil) { HStack(spacing: 5) {
-                    Image(systemName: "globe").font(.caption)
+                    Image(systemName: "globe").font(AppFont.meta)
                     Text("Chrome").fontWeight(.medium)
                 } }
             }
@@ -1193,7 +1193,7 @@ private struct ChatStatusBar: View {
             }
         } label: {
             HeaderControl { HStack(spacing: 5) {
-                Image(systemName: "hand.raised.fill").font(.caption)
+                Image(systemName: "hand.raised.fill").font(AppFont.meta)
                 Text(ChatFormat.mode(state.permissionMode)).fontWeight(.medium)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(theme.muted)
             } }
@@ -1213,13 +1213,13 @@ private struct ChatStatusBar: View {
         VStack(alignment: .leading, spacing: 8) {
             switch p {
             case .cost:
-                Text("Session cost").font(.headline)
+                Text("Session cost").font(AppFont.section)
                 detailRow("Total", ChatFormat.cost(state.costUSD))
                 if !modelName.isEmpty { detailRow("Model", title) }
                 Text("The agent reports one total for this conversation, so cost is not split by input, output or cache.")
-                    .font(.caption).foregroundStyle(theme.muted).fixedSize(horizontal: false, vertical: true)
+                    .font(AppFont.meta).foregroundStyle(theme.muted).fixedSize(horizontal: false, vertical: true)
             case .tokens:
-                Text("Tokens").font(.headline)
+                Text("Tokens").font(AppFont.section)
                 let u = state.usage
                 detailRow("Input", ChatFormat.tokens(u.input))
                 detailRow("Output", ChatFormat.tokens(u.output))
@@ -1228,7 +1228,7 @@ private struct ChatStatusBar: View {
                 Divider()
                 detailRow("Total", ChatFormat.tokens(u.total))
             case .context:
-                Text("Context window").font(.headline)
+                Text("Context window").font(AppFont.section)
                 let used = state.context
                 let window = state.contextWindow
                 detailRow("Capacity", ChatFormat.tokens(window))
@@ -1249,7 +1249,7 @@ private struct ChatStatusBar: View {
             Spacer(minLength: 12)
             Text(value).fontWeight(.medium).monospacedDigit()
         }
-        .font(.callout)
+        .font(AppFont.body)
     }
 }
 
@@ -1272,7 +1272,7 @@ private struct HeaderControl<Content: View>: View {
 
     var body: some View {
         content
-            .font(.callout)
+            .font(AppFont.body)
             .foregroundStyle(tint ?? theme.text)
             .padding(.horizontal, 8)
             .frame(height: 24)
@@ -1320,7 +1320,7 @@ private struct PinnedActivity: View {
                 HStack(spacing: 6) {
                     ChatSpinner(color: theme.muted, size: 9)
                     Image(systemName: a.kind == .subagent ? "person.2.fill" : "terminal.fill")
-                        .font(.caption2).foregroundStyle(theme.muted)
+                        .font(AppFont.note).foregroundStyle(theme.muted)
                     Text(a.title).lineLimit(1).truncationMode(.tail).frame(maxWidth: 220, alignment: .leading)
                 }
                 .padding(.leading, 10).padding(.vertical, 5)
@@ -1330,14 +1330,14 @@ private struct PinnedActivity: View {
             .help("\(label(a)): \(a.title). Click for details.")
             .accessibilityLabel("\(label(a)) running: \(a.title)")
             Button { stop(a) } label: {
-                Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(theme.muted)
+                Image(systemName: "xmark.circle.fill").font(AppFont.meta).foregroundStyle(theme.muted)
                     .padding(.horizontal, 8).padding(.vertical, 5).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(a.background ? "Ask the agent to stop this command" : "Stop")
             .accessibilityLabel("Stop \(a.title)")
         }
-        .font(.caption)
+        .font(AppFont.meta)
         .background(.regularMaterial, in: Capsule())
         .overlay(Capsule().strokeBorder(theme.text.opacity(0.12), lineWidth: 0.5))
         .popover(isPresented: Binding(get: { shown == a.id }, set: { if !$0 { shown = nil } }), arrowEdge: .bottom) {
@@ -1362,8 +1362,8 @@ private struct ProcessDetail: View {
             HStack(spacing: 8) {
                 ChatSpinner(color: theme.muted, size: 14)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(activity.title).font(.headline).lineLimit(2)
-                    Text("\(kind) · running").font(.caption).foregroundStyle(theme.muted)
+                    Text(activity.title).font(AppFont.section).lineLimit(2)
+                    Text("\(kind) · running").font(AppFont.meta).foregroundStyle(theme.muted)
                 }
             }
             if let fields = ToolDetail.fields(activity.input), !fields.isEmpty {
@@ -1377,7 +1377,7 @@ private struct ProcessDetail: View {
                 }
             }
             if !activity.shellID.isEmpty {
-                Text("ID \(activity.shellID)").font(.caption.monospaced()).foregroundStyle(theme.muted)
+                Text("ID \(activity.shellID)").font(AppFont.codeMeta).foregroundStyle(theme.muted)
             }
             HStack {
                 Button("Show in thread", action: reveal)

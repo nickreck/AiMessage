@@ -71,12 +71,12 @@ private struct SchemeCard: View {
                     }
                     .overlay(alignment: .topLeading) {
                         if scheme.bool("builtin") && !isSystem {
-                            Image(systemName: "lock.fill").font(.caption2)
+                            Image(systemName: "lock.fill").font(AppFont.note)
                                 .foregroundStyle(color(scheme.str("muted"))).padding(6)
                         }
                     }
                 HStack(spacing: 4) {
-                    Text(Palette.title(forScheme: name)).font(.callout)
+                    Text(Palette.title(forScheme: name)).font(AppFont.body)
                 }
             }
         }
@@ -143,7 +143,7 @@ private struct ColorRow: View {
                     .accessibilityLabel("\(label) hex")
             }
             if invalid {
-                Text("Not a valid color. Use #RGB or #RRGGBB.").font(.caption).foregroundStyle(.red)
+                Text("Not a valid color. Use #RGB or #RRGGBB.").font(AppFont.meta).foregroundStyle(.red)
             }
         }
         .onAppear { text = hex }
@@ -212,7 +212,7 @@ struct AppearancePane: View {
                 TextField("Name", text: $draft.name)
                 if nameIsBuiltin {
                     Label("That name belongs to a built-in scheme. Choose another name.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.caption).foregroundStyle(.orange)
+                        .font(AppFont.meta).foregroundStyle(.orange)
                 }
                 ColorRow(label: "Background", hex: $draft.background)
                 ColorRow(label: "Text", hex: $draft.foreground)
@@ -260,7 +260,7 @@ struct AppearancePane: View {
         return HStack(spacing: 12) {
             Text("Sample text").foregroundStyle(color(draft.foreground))
             Text("muted").foregroundStyle(color(draft.muted))
-            Text("Button").font(.callout.weight(.medium)).foregroundStyle(label)
+            Text("Button").font(AppFont.label).foregroundStyle(label)
                 .padding(.horizontal, 10).padding(.vertical, 3).background(color(draft.accent), in: Capsule())
             Circle().fill(color(draft.warning)).frame(width: 10, height: 10)
             Circle().fill(color(draft.danger)).frame(width: 10, height: 10)
@@ -280,7 +280,7 @@ struct AppearancePane: View {
             Text("·").foregroundStyle(.secondary)
             badge("Button text", button)
         }
-        .font(.callout)
+        .font(AppFont.body)
     }
 
     private func badge(_ title: String, _ ratio: Double) -> some View {

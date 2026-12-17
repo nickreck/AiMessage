@@ -40,7 +40,7 @@ struct StatusRow: View {
         HStack {
             ErrorLine(text: error)
             if saved && error.isEmpty {
-                Label("Saved", systemImage: "checkmark").foregroundStyle(.green).font(.callout)
+                Label("Saved", systemImage: "checkmark").foregroundStyle(.green).font(AppFont.body)
                     .transition(.opacity)
             }
             Spacer()
@@ -108,7 +108,7 @@ private struct GeneralPane: View {
                         }
                     }
                     Text("New sessions start on this model, and the agent that offers it runs the session. The list comes from the installed agents, so it always shows what you can use.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(AppFont.meta).foregroundStyle(.secondary)
                     Picker("Editor", selection: $editor) {
                         Text("Automatic").tag("auto")
                         ForEach(Editors.gui, id: \.kind) { e in
@@ -131,7 +131,7 @@ private struct GeneralPane: View {
                 Section {
                     Toggle("Summarize pull requests with AI", isOn: flag("pr_summary", default: true))
                     TextField("Issue repository (owner/name)", text: $values.issueRepo)
-                    if let issueRepoError { Text(issueRepoError).font(.caption).foregroundStyle(.red) }
+                    if let issueRepoError { Text(issueRepoError).font(AppFont.meta).foregroundStyle(.red) }
                 } header: { Text("Pull requests & issues") }
 
                 Section {
@@ -139,7 +139,7 @@ private struct GeneralPane: View {
                     LabeledContent("Idle minutes") {
                         TextField("", text: $values.idle).frame(width: 80).multilineTextAlignment(.trailing)
                     }
-                    if let idleError { Text(idleError).font(.caption).foregroundStyle(.red) }
+                    if let idleError { Text(idleError).font(AppFont.meta).foregroundStyle(.red) }
                 } header: { Text("Timesheet") } footer: {
                     Text("Pauses of up to this many minutes between active minutes count as working time. 0 counts only minutes with activity.")
                 }
@@ -280,7 +280,7 @@ private struct BudgetPane: View {
             Section {
                 ForEach(Self.keys, id: \.self) { k in
                     TextField(label(k), text: binding($spend, k), prompt: Text("no limit"))
-                    if let e = spendError(k) { Text(e).font(.caption).foregroundStyle(.red) }
+                    if let e = spendError(k) { Text(e).font(AppFont.meta).foregroundStyle(.red) }
                 }
                 Button("Remove all limits") {
                     for k in Self.keys { spend[k] = "" }
@@ -346,7 +346,7 @@ private struct ToolsPane: View {
                     ErrorLine(text: detected.error)
                     HStack {
                         Button("Check again") { Task { await detected.load(model) } }.disabled(detected.loading)
-                        if detected.loading { ProgressView().controlSize(.small); Text("Checking…").font(.callout).foregroundStyle(.secondary) }
+                        if detected.loading { ProgressView().controlSize(.small); Text("Checking…").font(AppFont.body).foregroundStyle(.secondary) }
                     }
                 }
                 toolSection("Claude Code", id: "claude", path: $claudePath, args: $claudeArgs)
@@ -386,7 +386,7 @@ private struct ToolsPane: View {
             HStack {
                 Button("Check") { Task { await check(id) } }.disabled(checking.contains(id))
                 if checking.contains(id) { ProgressView().controlSize(.small) }
-                Text(checks[id] ?? "").font(.callout)
+                Text(checks[id] ?? "").font(AppFont.body)
             }
         } header: { Text(title) } footer: {
             Text(args == nil ? "Leave Path empty to find it automatically. Uses the Grok extra arguments above."

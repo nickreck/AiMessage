@@ -61,7 +61,7 @@ struct KeysPane: View {
 
     private func section(_ title: String, icon: String, actions: [String]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Label(title, systemImage: icon).font(.headline).padding(.bottom, 6)
+            Label(title, systemImage: icon).font(AppFont.section).padding(.bottom, 6)
             VStack(spacing: 0) {
                 ForEach(Array(actions.enumerated()), id: \.element) { i, action in
                     if i > 0 { Divider() }
@@ -80,10 +80,10 @@ struct KeysPane: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(Keymap.titles[action] ?? action)
                 if let d = Keymap.details[action] {
-                    Text(d).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text(d).font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 ForEach(conflicts(action, bindings), id: \.self) { c in
-                    Label(c, systemImage: "exclamationmark.triangle.fill").font(.caption).foregroundStyle(.orange)
+                    Label(c, systemImage: "exclamationmark.triangle.fill").font(AppFont.meta).foregroundStyle(.orange)
                 }
             }
             Spacer(minLength: 8)
@@ -91,7 +91,7 @@ struct KeysPane: View {
                 ForEach(bindings, id: \.self) { b in chip(action, b) }
                 if recording == action {
                     Text("Press keys… ⌫ cancels")
-                        .font(.caption.monospaced())
+                        .font(AppFont.codeMeta)
                         .padding(.horizontal, 8).padding(.vertical, 3)
                         .background(Color.accentColor.opacity(0.25), in: Capsule())
                 } else {
@@ -110,7 +110,7 @@ struct KeysPane: View {
 
     private func chip(_ action: String, _ binding: String) -> some View {
         HStack(spacing: 4) {
-            Text(Keymap.label(binding)).font(.callout.monospaced())
+            Text(Keymap.label(binding)).font(AppFont.code)
             Button {
                 var list = keymap[action] ?? []
                 list.removeAll { $0 == binding }
@@ -138,18 +138,18 @@ struct KeysPane: View {
 
     private var vimSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Vim in text boxes", systemImage: "character.cursor.ibeam").font(.headline)
+            Label("Vim in text boxes", systemImage: "character.cursor.ibeam").font(AppFont.section)
             VStack(alignment: .leading, spacing: 10) {
                 Toggle("Use Vim keys in every text box", isOn: $vimOn)
                 Text("A box opens ready to type. Esc (or the key above) goes to normal mode: h j k l w b e 0 ^ $ gg G f t % { } move, x dd D cc cw C s r J ~ . edit, d c y with a motion or iw aw i\" i( work, v and V select, y p yank and paste, u and ⌃R undo and redo. In a one-line box Return still submits.")
-                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Text("Remap normal-mode keys")
                     TextField("H=^, L=$", text: $remap).textFieldStyle(.roundedBorder).font(.body.monospaced())
                 }
                 .disabled(!vimOn)
                 Text("Pairs like H=^ make H act as ^ in normal mode. Separate pairs with commas.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(AppFont.meta).foregroundStyle(.secondary)
             }
             .padding(12)
             .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: AppRadius.field))
@@ -159,7 +159,7 @@ struct KeysPane: View {
 
     private var footnote: some View {
         Text("Return, Tab, Esc to cancel and the usual ⌘C ⌘V ⌘X ⌘Z ⌘A stay as macOS has them. Single keys work where no text box has the keyboard; shortcuts with ⌘ or ⌃ work everywhere. Two plain keys in a row, like gg, make a sequence.")
-            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Saving

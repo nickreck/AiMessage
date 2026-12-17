@@ -84,18 +84,18 @@ struct ModelPickList: View {
                 HStack {
                     VStack(alignment: .leading) {
                         Text(ModelChoice.label(m))
-                        if m.str("id") != ModelChoice.label(m) { Text(m.str("id")).font(.caption).foregroundStyle(.secondary) }
+                        if m.str("id") != ModelChoice.label(m) { Text(m.str("id")).font(AppFont.meta).foregroundStyle(.secondary) }
                     }
                     Spacer()
-                    if !mark(m).isEmpty { Text(mark(m)).font(.caption).foregroundStyle(.secondary) }
+                    if !mark(m).isEmpty { Text(mark(m)).font(AppFont.meta).foregroundStyle(.secondary) }
                     Text(ModelChoice.toolName(m.str("tool")))
-                        .font(.caption2).padding(.horizontal, 5).padding(.vertical, 1)
+                        .font(AppFont.note).padding(.horizontal, 5).padding(.vertical, 1)
                         .background(.quaternary, in: Capsule())
                 }
             } else {
                 VStack(alignment: .leading) {
                     Text("Other…")
-                    Text("Type a model id").font(.caption).foregroundStyle(.secondary)
+                    Text("Type a model id").font(AppFont.meta).foregroundStyle(.secondary)
                 }
             }
         }
@@ -114,7 +114,7 @@ struct ModelOtherField: View {
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)
                 .onSubmit(onSubmit)
-            Text("Claude names run in Claude; grok-* runs in Grok.").font(.caption).foregroundStyle(.secondary)
+            Text("Claude names run in Claude; grok-* runs in Grok.").font(AppFont.meta).foregroundStyle(.secondary)
         }
         .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { focused = true } }
     }
@@ -132,7 +132,7 @@ struct EffortPickList: View {
             if let r = rows.first(where: { $0.id == id }) {
                 VStack(alignment: .leading) {
                     Text(r.label)
-                    Text(r.detail).font(.caption).foregroundStyle(.secondary)
+                    Text(r.detail).font(AppFont.meta).foregroundStyle(.secondary)
                 }
             }
         }

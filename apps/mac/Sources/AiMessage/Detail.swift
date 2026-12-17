@@ -19,9 +19,9 @@ struct DetailView: View {
                 }
                 if !session.prompt.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Prompt").font(.caption).foregroundStyle(.secondary)
+                        Text("Prompt").font(AppFont.meta).foregroundStyle(.secondary)
                         Text(session.prompt)
-                            .font(.callout)
+                            .font(AppFont.body)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                             .lineLimit(8)
@@ -55,7 +55,7 @@ struct DetailView: View {
 
     private var gitSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Git").font(.headline)
+            Text("Git").font(AppFont.section)
             if !session.gitSummary.isEmpty {
                 Label(session.gitSummary, systemImage: "checkmark.seal")
                     .foregroundStyle(StatusStyle.tone(session.gitTone))
@@ -67,7 +67,7 @@ struct DetailView: View {
             if !session.worktree.isEmpty {
                 HStack(spacing: 8) {
                     fact("Worktree", session.worktree, "folder", mono: true)
-                    Button("Show in Finder") { model.revealInFinder(session) }.buttonStyle(.link).font(.caption)
+                    Button("Show in Finder") { model.revealInFinder(session) }.buttonStyle(.link).font(AppFont.meta)
                 }
             }
             if !session.startedAt.isEmpty { fact("Started", session.startedAt, "clock") }
@@ -79,7 +79,7 @@ struct DetailView: View {
                 }
             }
         }
-        .font(.callout)
+        .font(AppFont.body)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -111,7 +111,7 @@ struct DetailView: View {
     private func compareSection(_ other: Session) -> some View {
         let pair = [session, other].sorted { ($0.tool == "claude" ? 0 : 1) < ($1.tool == "claude" ? 0 : 1) }
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Compare · " + pair.map { $0.tool.capitalized }.joined(separator: " vs ")).font(.headline)
+            Text("Compare · " + pair.map { $0.tool.capitalized }.joined(separator: " vs ")).font(AppFont.section)
             ForEach(pair) { s in
                 HStack(spacing: 8) {
                     StatusDot(status: s.status)
@@ -121,7 +121,7 @@ struct DetailView: View {
                         Text(s.gitSummary).foregroundStyle(StatusStyle.tone(s.gitTone))
                     }
                 }
-                .font(.callout)
+                .font(AppFont.body)
                 .lineLimit(1)
             }
             Button("Open side by side") { model.openSideBySide(session.id) }

@@ -122,7 +122,7 @@ struct SessionRow: View {
                     .lineLimit(1)
                     .truncationMode(.middle)
             } else {
-                Text(" ").font(.caption)
+                Text(" ").font(AppFont.meta)
             }
             Spacer(minLength: 0)
             if let stat, stat.costUSD != nil || stat.tokens > 0 { spendLine(stat) }
@@ -140,20 +140,20 @@ struct SessionRow: View {
                         .foregroundStyle(Color.primary)
                         .lineLimit(1)
                     if session.pinned {
-                        Image(systemName: "pin.fill").font(.caption2).foregroundStyle(secondary).help("Pinned")
+                        Image(systemName: "pin.fill").font(AppFont.note).foregroundStyle(secondary).help("Pinned")
                     }
                     if model.isCompare(session.id) {
                         HStack(spacing: 2) {
                             Image(systemName: "square.split.2x1")
                             Text(session.tool.capitalized)
                         }
-                        .font(.caption2)
+                        .font(AppFont.note)
                         .foregroundStyle(secondary)
                         .help("Part of a compare pair")
                     }
                 }
                 // A blank placeholder keeps every row the same height when a line has no text.
-                Text(detail.isEmpty ? " " : detail).font(.caption).foregroundStyle(secondary).lineLimit(1)
+                Text(detail.isEmpty ? " " : detail).font(AppFont.meta).foregroundStyle(secondary).lineLimit(1)
                 metaLine
             }
             Spacer(minLength: 0)

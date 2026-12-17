@@ -11,8 +11,8 @@ struct SheetHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.title3.bold())
-                if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
+                Text(title).font(AppFont.title)
+                if !subtitle.isEmpty { Text(subtitle).font(AppFont.meta).foregroundStyle(.secondary) }
             }
             Spacer()
             Button { dismiss() } label: { Image(systemName: "xmark.circle.fill").imageScale(.large) }
@@ -47,10 +47,10 @@ struct StepProgress: View {
                 if index < names.count { Text("·").foregroundStyle(.tertiary); Text(names[index]).fontWeight(.semibold) }
                 Spacer()
             }
-            .font(.caption)
+            .font(AppFont.meta)
             let done = chosen.filter { !$0.isEmpty }
             if !done.isEmpty {
-                Text(done.joined(separator: "  ·  ")).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+                Text(done.joined(separator: "  ·  ")).font(AppFont.note).foregroundStyle(.tertiary).lineLimit(1)
             }
         }
         .accessibilityElement(children: .combine)
@@ -65,7 +65,7 @@ struct ErrorLine: View {
         if !text.isEmpty {
             Label(text, systemImage: "exclamationmark.triangle.fill")
                 .foregroundStyle(.red)
-                .font(.callout)
+                .font(AppFont.body)
                 .textSelection(.enabled)
         }
     }
@@ -77,7 +77,7 @@ struct WarningLine: View {
         if !text.isEmpty {
             Label(text, systemImage: "exclamationmark.circle")
                 .foregroundStyle(.orange)
-                .font(.callout)
+                .font(AppFont.body)
                 .textSelection(.enabled)
         }
     }
@@ -89,7 +89,7 @@ struct MonoText: View {
     var body: some View {
         ScrollView([.vertical, .horizontal]) {
             Text(text)
-                .font(.system(.callout, design: .monospaced))
+                .font(AppFont.code)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .padding(8)
@@ -113,7 +113,7 @@ struct KeyChip: View {
     let text: String
     var body: some View {
         Text(text)
-            .font(.caption.monospaced())
+            .font(AppFont.codeMeta)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
             .background(.quaternary, in: RoundedRectangle(cornerRadius: AppRadius.small))
@@ -145,7 +145,7 @@ struct KeyButtonStyle: ButtonStyle {
                 if !key.isEmpty {
                     if prominent {
                         Text(key)
-                            .font(.caption.monospaced())
+                            .font(AppFont.codeMeta)
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
                             .background(theme.onAccent.opacity(0.2), in: RoundedRectangle(cornerRadius: AppRadius.small))

@@ -91,7 +91,7 @@ struct OnboardingSheet: View {
             } else {
                 Button(leave) { markSeen(); dismiss() }.disabled(saving)
             }
-            Text(step == .agents ? (rerun ? "esc cancels" : "esc skips") : "esc goes back").font(.caption).foregroundStyle(.tertiary)
+            Text(step == .agents ? (rerun ? "esc cancels" : "esc skips") : "esc goes back").font(AppFont.meta).foregroundStyle(.tertiary)
             Spacer()
             if saving || busy { ProgressView().controlSize(.small) }
             if step != .agents {
@@ -132,14 +132,14 @@ struct OnboardingSheet: View {
 
     private var agentsPane: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Which agents do you want to use?").font(.title3.bold())
+            Text("Which agents do you want to use?").font(AppFont.title)
             Text("AiMessage runs Claude Code and Grok Build. Install and sign in to either here; at least one needs to be ready. If Cursor Agent is installed, installing Grok Build upgrades it.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(AppFont.body).foregroundStyle(.secondary)
             if loading && tools.isEmpty { ProgressView().frame(maxWidth: .infinity) }
             ForEach(tools.indices, id: \.self) { i in agentRow(tools[i]) }
             if !tools.isEmpty && !anyUsable && !busy {
                 Label("No agent is installed and signed in yet. You can continue and finish this later in Settings.",
-                      systemImage: "info.circle").font(.callout).foregroundStyle(.secondary)
+                      systemImage: "info.circle").font(AppFont.body).foregroundStyle(.secondary)
             }
         }
     }
@@ -158,16 +158,16 @@ struct OnboardingSheet: View {
                 )).labelsHidden().help("Use \(tname == "grok" ? "Grok Build" : tname.capitalized)")
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
-                        Text(tname == "grok" ? "Grok Build" : tname.capitalized).font(.headline)
+                        Text(tname == "grok" ? "Grok Build" : tname.capitalized).font(AppFont.section)
                         if !tool.str("version").isEmpty {
-                            Text(tool.str("version")).font(.caption.monospaced()).foregroundStyle(.secondary)
+                            Text(tool.str("version")).font(AppFont.codeMeta).foregroundStyle(.secondary)
                         }
                     }
                     Label(signedIn ? "Installed and signed in" : (found ? "Installed, not signed in" : "Not installed"),
                           systemImage: signedIn ? "checkmark.circle.fill" : (found ? "exclamationmark.circle" : "xmark.circle"))
-                        .font(.callout).foregroundStyle(signedIn ? .green : .orange)
+                        .font(AppFont.body).foregroundStyle(signedIn ? .green : .orange)
                     if !found && tname == "grok" && !status.bool("brew") {
-                        Text("Installing Grok needs Homebrew (brew.sh).").font(.caption).foregroundStyle(.secondary)
+                        Text("Installing Grok needs Homebrew (brew.sh).").font(AppFont.meta).foregroundStyle(.secondary)
                     }
                 }
                 Spacer()
@@ -193,13 +193,13 @@ struct OnboardingSheet: View {
             Text(job.str("kind") == "login"
                  ? "Finish signing in in your browser. This updates when you are done."
                  : "Installing…")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(AppFont.meta).foregroundStyle(.secondary)
         }
         if failed {
             ErrorLine(text: job.str("error"))
         }
         if let url = firstURL(in: output), running {
-            Link("Open the sign-in page", destination: url).font(.caption)
+            Link("Open the sign-in page", destination: url).font(AppFont.meta)
         }
         if !output.isEmpty && (running || failed) {
             Text(String(output.suffix(600)))
@@ -220,9 +220,9 @@ struct OnboardingSheet: View {
 
     private var folderPane: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Where are your git repositories?").font(.title3.bold())
+            Text("Where are your git repositories?").font(AppFont.title)
             Text("Pick the folder that holds your checkouts. Sessions start from the repos in it. You can change this in Settings.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(AppFont.body).foregroundStyle(.secondary)
             PathField(label: "Repositories folder", text: $reposDir, prompt: "optional", kind: .folder,
                       panelMessage: "Choose the folder that holds your git repositories")
                 .onChange(of: reposDir) { _, new in if !new.isEmpty { clearRepos = false } }
@@ -231,16 +231,16 @@ struct OnboardingSheet: View {
                     .help("Clears the setting. Your repositories are not touched.")
             } else if clearRepos {
                 Text("The folder is forgotten when you save. Your repositories are not touched.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(AppFont.meta).foregroundStyle(.secondary)
             }
         }
     }
 
     private var modelPane: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Which model should new sessions use?").font(.title3.bold())
+            Text("Which model should new sessions use?").font(AppFont.title)
             Text("You can pick a different model for any session. This is only the starting point, and you can change it in Settings.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(AppFont.body).foregroundStyle(.secondary)
             Picker("Default model", selection: $defaultModel) {
                 Text("Agent's own default").tag("")
                 ForEach(Array(ModelChoice.ordered(models).enumerated()), id: \.offset) { _, m in
@@ -249,16 +249,16 @@ struct OnboardingSheet: View {
             }
             if models.isEmpty {
                 Text("No models found yet. Install and sign in to an agent first, or leave this on the agent's default.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(AppFont.meta).foregroundStyle(.secondary)
             }
         }
     }
 
     private var spendPane: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("How do you want to track AI spend?").font(.title3.bold())
+            Text("How do you want to track AI spend?").font(AppFont.title)
             Text("Choose what the usage meter in the toolbar counts. Dollars are estimated from provider usage and prices; usage without a price stays unavailable rather than counting as $0.00. You can change this any time in Settings under Budgets.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(AppFont.body).foregroundStyle(.secondary)
             Picker("Track spend as", selection: $usageMode) {
                 Text("Money (dollars)").tag("cost")
                 Text("Tokens").tag("tokens")
@@ -267,7 +267,7 @@ struct OnboardingSheet: View {
             Text(usageMode == "cost"
                  ? "Spend is shown in dollars against your monthly dollar budget."
                  : "Usage is shown in tokens against your token allotment, which suits subscription plans with token limits.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(AppFont.body).foregroundStyle(.secondary)
         }
     }
 
@@ -278,9 +278,9 @@ struct OnboardingSheet: View {
         let browser = chromeStatus.str("browser")
         let hostReady = chromeStatus.bool("host_ready")
         return VStack(alignment: .leading, spacing: 12) {
-            Text("Let Claude use your browser?").font(.title3.bold())
+            Text("Let Claude use your browser?").font(AppFont.title)
             Text("Claude in Chrome lets Claude open pages, click, fill in forms and read what is on screen in your own Chrome, signed in as you. It needs Chrome (or Edge or Brave), the Claude extension, and Claude Code signed in with a Claude account, not an API key.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(AppFont.body).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 8) {
                 chromeRow(browser.isEmpty ? "No Chromium browser found" : "\(browser) is installed",
                           ok: !browser.isEmpty)
@@ -291,7 +291,7 @@ struct OnboardingSheet: View {
                         if let url = URL(string: chromeStatus.str("store_url")) {
                             Link("Get the Claude extension", destination: url)
                         }
-                        Text("Then turn Chrome on below, and start a session.").font(.caption).foregroundStyle(.secondary)
+                        Text("Then turn Chrome on below, and start a session.").font(AppFont.meta).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -302,34 +302,34 @@ struct OnboardingSheet: View {
             Text(claudeOn
                  ? "Every Claude session starts with Chrome on, here and in a plain `claude` in Terminal, so you can just ask it to open a page. This sets CLAUDE_CODE_ENABLE_CFC in ~/.claude/settings.json; turning it off removes that line. You can still switch it per chat from the header."
                  : "Turn on Claude Code in the first step to use this.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(AppFont.meta).foregroundStyle(.secondary)
         }
     }
 
     private func chromeRow(_ text: String, ok: Bool) -> some View {
         Label(text, systemImage: ok ? "checkmark.circle.fill" : "exclamationmark.circle")
-            .font(.callout).foregroundStyle(ok ? .green : .orange)
+            .font(AppFont.body).foregroundStyle(ok ? .green : .orange)
     }
 
     private var memoryPane: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Remember across sessions?").font(.title3.bold())
+            Text("Remember across sessions?").font(AppFont.title)
             Text("Memory keeps decisions and lessons from past sessions and shares them with both agents. It adds hooks and an MCP server to Claude and Grok, and stays on this Mac.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(AppFont.body).foregroundStyle(.secondary)
             Toggle("Turn on memory", isOn: $memory)
             if status.bool("memory_wired") && memory {
                 Label("Already installed for this app.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             }
             if rerun && status.bool("memory_wired") && !memory {
                 Text("Saving removes the hooks and the memory server AiMessage added to Claude and Grok. Your other settings there are kept.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(AppFont.meta).foregroundStyle(.secondary)
             }
         }
     }
 
     private var donePane: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Ready to go").font(.title3.bold())
+            Text("Ready to go").font(AppFont.title)
             summary("Agents", enabled.isEmpty ? "none selected" : enabled.sorted().map { $0.capitalized }.joined(separator: ", "))
             summary("Repositories", reposDir.isEmpty ? "not set" : reposDir)
             summary("Model", defaultModel.isEmpty ? "agent's own default" : defaultModel)
@@ -338,7 +338,7 @@ struct OnboardingSheet: View {
             summary("Memory", memory ? "on" : "off")
             Text(rerun ? "Save applies these choices. Anything you turned off is removed; what is already installed stays as it is."
                        : "Finish saves these choices. You can change any of them later in Settings.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(AppFont.body).foregroundStyle(.secondary)
         }
     }
 

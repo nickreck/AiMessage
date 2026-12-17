@@ -32,7 +32,7 @@ struct ActivitySection: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Text("Pull requests & commits").font(.headline)
+            Text("Pull requests & commits").font(AppFont.section)
             Spacer()
             if refreshing || summarizing { ProgressView().controlSize(.small) }
             Button {
@@ -61,8 +61,8 @@ struct ActivitySection: View {
 
     private func summaryBox(_ s: JSON) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(s.str("text")).font(.callout).textSelection(.enabled)
-            Text(summaryNote(s)).font(.caption).foregroundStyle(.secondary)
+            Text(s.str("text")).font(AppFont.body).textSelection(.enabled)
+            Text(summaryNote(s)).font(AppFont.meta).foregroundStyle(.secondary)
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -85,10 +85,10 @@ struct ActivitySection: View {
             VStack(alignment: .leading, spacing: 3) {
                 ForEach(commits.indices, id: \.self) { i in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
-                        Text(String(commits[i].str("sha").prefix(7))).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text(String(commits[i].str("sha").prefix(7))).font(AppFont.codeMeta).foregroundStyle(.secondary)
                         Text(commits[i].str("subject")).lineLimit(2).textSelection(.enabled)
                     }
-                    .font(.callout)
+                    .font(AppFont.body)
                 }
             }
             .padding(.top, 4)
@@ -141,7 +141,7 @@ private struct RollupLine: ViewModifier {
         VStack(alignment: .leading, spacing: 3) {
             content
             if !text.isEmpty {
-                Text(text).font(.callout).foregroundStyle(model.theme.tone(tone))
+                Text(text).font(AppFont.body).foregroundStyle(model.theme.tone(tone))
             }
         }
     }
@@ -168,7 +168,7 @@ private struct PRRow: View {
                 if let ci = ciWords { pill(ci.0, ci.1) }
             }
             if !pr.str("review").isEmpty {
-                Text(reviewWords).font(.caption).foregroundStyle(.secondary)
+                Text(reviewWords).font(AppFont.meta).foregroundStyle(.secondary)
             }
             if !checks.isEmpty {
                 DisclosureGroup("\(checks.count) check\(checks.count == 1 ? "" : "s")") {
@@ -178,7 +178,7 @@ private struct PRRow: View {
                     .padding(.top, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(.callout)
+                .font(AppFont.body)
             }
             if !comments.isEmpty {
                 DisclosureGroup("\(comments.count) comment\(comments.count == 1 ? "" : "s")") {
@@ -188,7 +188,7 @@ private struct PRRow: View {
                     .padding(.top, 4)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .font(.callout)
+                .font(AppFont.body)
             }
         }
         .padding(10)
@@ -211,7 +211,7 @@ private struct PRRow: View {
                 Text(c.str("name"))
             }
         }
-        .font(.callout)
+        .font(AppFont.body)
     }
 
     private func commentRow(_ c: JSON) -> some View {
@@ -223,8 +223,8 @@ private struct PRRow: View {
                     Link(destination: url) { Image(systemName: "arrow.up.right.square") }
                 }
             }
-            .font(.caption)
-            FencedMarkdownText(text: c.str("body")).font(.callout).textSelection(.enabled)
+            .font(AppFont.meta)
+            FencedMarkdownText(text: c.str("body")).font(AppFont.body).textSelection(.enabled)
         }
     }
 
@@ -280,9 +280,9 @@ struct SessionAnalyticsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Analytics").font(.headline)
+            Text("Analytics").font(AppFont.section)
             if cost.int("events") ?? 0 == 0 {
-                Text("No usage recorded yet.").font(.callout).foregroundStyle(.secondary)
+                Text("No usage recorded yet.").font(AppFont.body).foregroundStyle(.secondary)
             } else {
                 let tokens = cost.obj("tokens")
                 HStack(spacing: 10) {
@@ -293,11 +293,11 @@ struct SessionAnalyticsSection: View {
                 }
                 kinds(tokens)
                 if !cost.strings("models").isEmpty {
-                    Text("Models: " + cost.strings("models").joined(separator: ", ")).font(.caption).foregroundStyle(.secondary)
+                    Text("Models: " + cost.strings("models").joined(separator: ", ")).font(AppFont.meta).foregroundStyle(.secondary)
                 }
                 if !cost.strings("unpriced_models").isEmpty {
                     Text("No price for \(cost.strings("unpriced_models").joined(separator: ", ")); the cost leaves it out.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(AppFont.meta).foregroundStyle(.secondary)
                 }
             }
         }
@@ -327,7 +327,7 @@ struct SessionAnalyticsSection: View {
         return VStack(alignment: .leading, spacing: 4) {
             ForEach(rows, id: \.0) { row in
                 HStack(spacing: 8) {
-                    Text(row.0).font(.caption).foregroundStyle(.secondary).frame(width: 80, alignment: .leading)
+                    Text(row.0).font(AppFont.meta).foregroundStyle(.secondary).frame(width: 80, alignment: .leading)
                     GeometryReader { g in
                         Capsule().fill(model.theme.accent.opacity(0.7))
                             .frame(width: max(row.1 > 0 ? 3 : 0, g.size.width * Double(row.1) / top))
@@ -341,7 +341,7 @@ struct SessionAnalyticsSection: View {
 
     private func tile(_ title: String, _ value: String, _ symbol: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Label(title, systemImage: symbol).font(.caption).foregroundStyle(.secondary)
+            Label(title, systemImage: symbol).font(AppFont.meta).foregroundStyle(.secondary)
             Text(value).font(.title3.weight(.semibold).monospacedDigit())
         }
         .padding(10)

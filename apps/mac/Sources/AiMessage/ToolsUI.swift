@@ -38,18 +38,18 @@ struct ToolStatusRow: View {
                 .font(.title3)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
-                    Text(title).font(.headline)
+                    Text(title).font(AppFont.section)
                     if !tool.str("version").isEmpty {
-                        Text(tool.str("version")).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        Text(tool.str("version")).font(AppFont.codeMeta).foregroundStyle(.secondary)
                     }
                 }
                 if found {
-                    Text(path).font(.caption.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
-                    Text(signedIn ? "Signed in" : "Installed, but not signed in").font(.callout)
+                    Text(path).font(AppFont.codeMeta).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text(signedIn ? "Signed in" : "Installed, but not signed in").font(AppFont.body)
                 } else {
-                    Text("Not installed").font(.callout)
+                    Text("Not installed").font(AppFont.body)
                     let hint = tool.str("install_hint")
-                    if !hint.isEmpty { Text(hint).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                    if !hint.isEmpty { Text(hint).font(AppFont.meta).foregroundStyle(.secondary).textSelection(.enabled) }
                 }
             }
             Spacer(minLength: 8)

@@ -85,7 +85,7 @@ struct CodeBlock: View {
 
     var body: some View {
         Text(text)
-            .font(.system(.callout, design: .monospaced))
+            .font(AppFont.code)
             .textSelection(.enabled)
             .padding(ChatMetrics.inset)
             .frame(maxWidth: .infinity, alignment: .leading)

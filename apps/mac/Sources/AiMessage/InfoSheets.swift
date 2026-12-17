@@ -53,15 +53,15 @@ struct MemorySheet: View {
                     if searched && hits.isEmpty { Text("No matches.").foregroundStyle(.secondary) }
                     ForEach(hits.indices, id: \.self) { i in hit(hits[i]) }
                     if !ingestLog.isEmpty {
-                        Text("Ingested").font(.headline)
-                        ForEach(ingestLog, id: \.self) { Text($0).font(.callout) }
+                        Text("Ingested").font(AppFont.section)
+                        ForEach(ingestLog, id: \.self) { Text($0).font(AppFont.body) }
                     }
-                    Text("Review queue").font(.headline).padding(.top, 6)
+                    Text("Review queue").font(AppFont.section).padding(.top, 6)
                     if review.isEmpty { Text("Nothing to review.").foregroundStyle(.secondary) }
                     ForEach(review.indices, id: \.self) { i in
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(review[i].str("name")).font(.callout.weight(.medium))
-                            Text(review[i].str("reason")).font(.caption).foregroundStyle(.secondary)
+                            Text(review[i].str("name")).font(AppFont.label)
+                            Text(review[i].str("reason")).font(AppFont.meta).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -70,7 +70,7 @@ struct MemorySheet: View {
             VStack {
                 Image(systemName: "square.and.arrow.down")
                 Text("Drop transcripts or notes (.vtt .srt .txt .md, or a folder) here to ingest")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(AppFont.body).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, minHeight: 56)
             .background(targeted ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: AppRadius.control))
@@ -97,20 +97,20 @@ struct MemorySheet: View {
             Text("\(status.int("nodes") ?? 0) nodes · \(status.int("edges") ?? 0) edges · \(status.int("pending_jobs") ?? 0) pending · embedder \(status.str("embedder"))"
                  + (enabled ? "" : " · memory is off"))
                 .font(.callout.monospacedDigit())
-            if !status.str("note").isEmpty { Text(status.str("note")).font(.caption).foregroundStyle(.secondary) }
+            if !status.str("note").isEmpty { Text(status.str("note")).font(AppFont.meta).foregroundStyle(.secondary) }
             ForEach(embedderLines(status.obj("embedder_detail")), id: \.self) { line in
-                Text(line).font(.caption).foregroundStyle(.secondary)
+                Text(line).font(AppFont.meta).foregroundStyle(.secondary)
             }
             WarningLine(text: status.obj("storage_advisory").strings("signals").joined(separator: " · "))
             if status.bool("degraded") || !status.str("degraded_reason").isEmpty {
                 let why = status.str("degraded_reason")
                 WarningLine(text: "Memory is read-only" + (why.isEmpty ? "." : ": \(why)"))
                 if !status.str("degraded_note").isEmpty {
-                    Text(status.str("degraded_note")).font(.caption).foregroundStyle(.secondary)
+                    Text(status.str("degraded_note")).font(AppFont.meta).foregroundStyle(.secondary)
                 }
             }
             if let p95 = status.obj("storage_advisory").double("search_p95_ms") {
-                Text(String(format: "Search p95 %.0f ms", p95)).font(.caption).foregroundStyle(.secondary)
+                Text(String(format: "Search p95 %.0f ms", p95)).font(AppFont.meta).foregroundStyle(.secondary)
             }
         }
     }
@@ -119,11 +119,11 @@ struct MemorySheet: View {
         VStack(alignment: .leading, spacing: 2) {
             HStack {
                 Text(h.str("name")).font(.callout.weight(.semibold))
-                if !h.str("label").isEmpty { Text(h.str("label")).font(.caption).foregroundStyle(.secondary) }
+                if !h.str("label").isEmpty { Text(h.str("label")).font(AppFont.meta).foregroundStyle(.secondary) }
                 Spacer()
                 Text(String(format: "%.2f", h.double("score") ?? 0)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
-            if !h.str("summary").isEmpty { Text(h.str("summary")).font(.callout).textSelection(.enabled) }
+            if !h.str("summary").isEmpty { Text(h.str("summary")).font(AppFont.body).textSelection(.enabled) }
         }
         .padding(8)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: AppRadius.control))
@@ -296,7 +296,7 @@ struct TodoSheet: View {
             .frame(minHeight: 240)
             HStack(spacing: 6) {
                 Text("j k move · / search · ⏎ run or open · space done · e edit · d delete · n new · t tag · o repo · p priority")
-                    .font(.caption).foregroundStyle(.tertiary).lineLimit(1).minimumScaleFactor(0.7)
+                    .font(AppFont.meta).foregroundStyle(.tertiary).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -376,12 +376,12 @@ struct TodoSheet: View {
                 HStack(spacing: 8) {
                     if !t.str("repo").isEmpty {
                         Button { scope = t.str("repo") } label: { Text(t.str("repo")) }
-                            .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                            .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
                             .help("Show only \(t.str("repo")) to-dos")
                     }
                     if let n = t.int("issue_number"), n > 0, let url = URL(string: t.str("issue_url")) {
                         Button { NSWorkspace.shared.open(url) } label: { Label("#\(n)", systemImage: "smallcircle.filled.circle") }
-                            .buttonStyle(.plain).font(.caption).foregroundStyle(theme.accent)
+                            .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(theme.accent)
                             .help("Open GitHub issue #\(n)")
                     }
                 }
@@ -390,7 +390,7 @@ struct TodoSheet: View {
                     FlowLayout(spacing: 4) {
                         ForEach(tags.prefix(Self.rowTagLimit), id: \.self) { tag in TagChip(name: tag, small: true) { tagFilter = tag } }
                         if tags.count > Self.rowTagLimit {
-                            Text("+\(tags.count - Self.rowTagLimit)").font(.caption2).foregroundStyle(.secondary)
+                            Text("+\(tags.count - Self.rowTagLimit)").font(AppFont.note).foregroundStyle(.secondary)
                                 .help(tags.dropFirst(Self.rowTagLimit).joined(separator: ", "))
                         }
                     }
@@ -421,11 +421,11 @@ struct TodoSheet: View {
                 let id = link.str("session_id")
                 if model.session(id) != nil { model.openSession(id); dismiss() }
             } label: { Label(text, systemImage: "link").lineLimit(1) }
-            .buttonStyle(.plain).font(.caption).foregroundStyle(theme.accent)
+            .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(theme.accent)
             .help("Open the linked session")
             if let url = URL(string: link.str("pr_url")), !link.str("pr_url").isEmpty {
                 Button { NSWorkspace.shared.open(url) } label: { Image(systemName: "arrow.up.right.square") }
-                    .buttonStyle(.plain).font(.caption).foregroundStyle(theme.accent).help("Open the pull request")
+                    .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(theme.accent).help("Open the pull request")
             }
         }
     }
@@ -489,11 +489,11 @@ struct TodoEditor: View {
         VStack(alignment: .leading, spacing: 10) {
             SheetHeader(title: "Edit to-do")
             TextField("Title", text: $title)
-            Text("Prompt").font(.caption).foregroundStyle(.secondary)
+            Text("Prompt").font(AppFont.meta).foregroundStyle(.secondary)
             NoteEditor(text: $prompt, minHeight: 90)
             Text("What Run sends to the agent. Leave empty to send the title and notes.")
-                .font(.caption).foregroundStyle(.secondary)
-            Text("Notes").font(.caption).foregroundStyle(.secondary)
+                .font(AppFont.meta).foregroundStyle(.secondary)
+            Text("Notes").font(AppFont.meta).foregroundStyle(.secondary)
             NoteEditor(text: $notes, minHeight: 60)
             Picker("Priority", selection: $priority) {
                 ForEach(TodoStyle.priorities.indices, id: \.self) { Text(TodoStyle.priorities[$0]).tag($0) }
@@ -502,7 +502,7 @@ struct TodoEditor: View {
                 Text("None").tag("")
                 ForEach(repos, id: \.self) { Text($0).tag($0) }
             }
-            Text("Tags").font(.caption).foregroundStyle(.secondary)
+            Text("Tags").font(AppFont.meta).foregroundStyle(.secondary)
             TagPicker(selected: $tags, known: knownTags)
             Picker("Session", selection: $sessionID) {
                 Text("None").tag("")
@@ -707,12 +707,12 @@ struct TodoWizard: View {
     private var what: some View {
         VStack(alignment: .leading, spacing: 8) {
             TextField("What needs doing?", text: $title)
-            Text("Notes").font(.caption).foregroundStyle(.secondary)
+            Text("Notes").font(AppFont.meta).foregroundStyle(.secondary)
             NoteEditor(text: $notes, minHeight: 90)
-            Text("Prompt (optional)").font(.caption).foregroundStyle(.secondary)
+            Text("Prompt (optional)").font(AppFont.meta).foregroundStyle(.secondary)
             NoteEditor(text: $prompt, minHeight: 90)
             Text("Run sends the prompt to an agent. Without one it sends the title and notes.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(AppFont.meta).foregroundStyle(.secondary)
         }
     }
 
@@ -726,20 +726,20 @@ struct TodoWizard: View {
                 ForEach(TodoStyle.priorities.indices, id: \.self) { Text(TodoStyle.priorities[$0]).tag($0) }
             }
             .pickerStyle(.segmented)
-            Text("Tags").font(.caption).foregroundStyle(.secondary)
+            Text("Tags").font(AppFont.meta).foregroundStyle(.secondary)
             TagPicker(selected: $tags, known: knownTags)
         }
     }
 
     private var review: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
+            Text(title).font(AppFont.section)
             if !notes.isEmpty { Text(notes).foregroundStyle(.secondary).lineLimit(4) }
-            if !prompt.isEmpty { Label(prompt, systemImage: "text.bubble").lineLimit(3).font(.callout) }
-            Label(repo.isEmpty ? "No repository" : repo, systemImage: "folder").font(.callout)
-            Label(TodoStyle.priorities[priority] + " priority", systemImage: "exclamationmark.circle").font(.callout)
+            if !prompt.isEmpty { Label(prompt, systemImage: "text.bubble").lineLimit(3).font(AppFont.body) }
+            Label(repo.isEmpty ? "No repository" : repo, systemImage: "folder").font(AppFont.body)
+            Label(TodoStyle.priorities[priority] + " priority", systemImage: "exclamationmark.circle").font(AppFont.body)
             if tags.isEmpty {
-                Label("No tags", systemImage: "tag").font(.callout).foregroundStyle(.secondary)
+                Label("No tags", systemImage: "tag").font(AppFont.body).foregroundStyle(.secondary)
             } else {
                 FlowLayout { ForEach(tags, id: \.self) { TagChip(name: $0, small: true) } }
             }
@@ -841,7 +841,7 @@ struct PaletteSheet: View {
     var body: some View {
         let list = items
         VStack(alignment: .leading, spacing: 10) {
-            Text("Go to or do anything").font(.title3.bold())
+            Text("Go to or do anything").font(AppFont.title)
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Type to search", text: $query)
@@ -868,7 +868,7 @@ struct PaletteSheet: View {
                 }
             }
             Text("Type to search · ↑ ↓ move · ⏎ or click does it · esc closes")
-                .font(.caption).foregroundStyle(.tertiary)
+                .font(AppFont.meta).foregroundStyle(.tertiary)
         }
         .padding(16)
         .frame(width: 560, height: 460)
@@ -887,14 +887,14 @@ struct PaletteSheet: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title).lineLimit(1)
                 if !item.subtitle.isEmpty {
-                    Text(item.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(item.subtitle).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             Spacer()
             if !item.hint.isEmpty {
                 KeyChip(text: item.hint)
             } else {
-                Text(item.group).font(.caption2).foregroundStyle(.tertiary)
+                Text(item.group).font(AppFont.note).foregroundStyle(.tertiary)
             }
         }
         .padding(.horizontal, 8)
@@ -928,7 +928,7 @@ struct HistorySheet: View {
             }
             HStack(spacing: 6) {
                 Text("j k move · / search · ⏎ reopen · f show in Finder · x forget")
-                    .font(.caption).foregroundStyle(.tertiary).lineLimit(1)
+                    .font(AppFont.meta).foregroundStyle(.tertiary).lineLimit(1)
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
@@ -958,9 +958,9 @@ struct HistorySheet: View {
     private func historyRow(_ s: Session) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 2) {
-                Text(s.name).font(.callout.weight(.medium))
+                Text(s.name).font(AppFont.label)
                 Text(s.subtitle + (s.startedAt.isEmpty ? "" : " · " + String(s.startedAt.prefix(10))))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(AppFont.meta).foregroundStyle(.secondary)
             }
             Spacer()
             if !s.workdir.isEmpty {
@@ -1046,10 +1046,10 @@ struct HelpSheet: View {
                 VStack(alignment: .leading, spacing: 16) {
                     ForEach(sections, id: \.0) { section in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(section.0).font(.headline)
+                            Text(section.0).font(AppFont.section)
                             ForEach(section.1) { r in
                                 HStack(alignment: .firstTextBaseline) {
-                                    Text(r.key).font(.callout.monospaced()).frame(width: 130, alignment: .leading)
+                                    Text(r.key).font(AppFont.code).frame(width: 130, alignment: .leading)
                                     Text(r.text)
                                 }
                             }

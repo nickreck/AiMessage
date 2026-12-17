@@ -33,7 +33,7 @@ struct PickList<ID: Hashable, Row: View>: View {
             if search != nil {
                 // Always there, so pressing / has a box to put the cursor in.
                 HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(.callout)
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(AppFont.body)
                     TextField("Search", text: $query).textFieldStyle(.plain).focused($searching)
                     if !query.isEmpty {
                         Button { query = "" } label: { Image(systemName: "xmark.circle.fill") }

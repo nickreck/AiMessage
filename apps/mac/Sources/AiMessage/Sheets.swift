@@ -57,7 +57,7 @@ struct ShipSheet: View {
             }
             .formStyle(.columns)
             ErrorLine(text: error)
-            if !result.isEmpty { Text(result).font(.callout).textSelection(.enabled) }
+            if !result.isEmpty { Text(result).font(AppFont.body).textSelection(.enabled) }
             HStack {
                 if !busy.isEmpty { ProgressView().controlSize(.small); Text(busy).foregroundStyle(.secondary) }
                 Spacer()
@@ -142,16 +142,16 @@ struct ChangeModelSheet: View {
             SheetHeader(title: "Change model", subtitle: session.map { "\($0.name) · now \($0.tool) \($0.model.isEmpty ? "default" : $0.model)" } ?? "")
             if needsConfirm {
                 Text("Switching agents starts a new conversation. This summary carries the work over; edit it if needed.")
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(AppFont.body).foregroundStyle(.secondary)
                 TextEditor(text: $summary)
-                    .font(.system(.callout, design: .monospaced))
+                    .font(AppFont.code)
                     .frame(minHeight: 180)
                     .overlay(RoundedRectangle(cornerRadius: AppRadius.control).stroke(.separator))
             } else if typing {
-                Text("Type a model id.").font(.callout).foregroundStyle(.secondary)
+                Text("Type a model id.").font(AppFont.body).foregroundStyle(.secondary)
                 ModelOtherField(text: $typed) { Task { await change(confirm: false) } }
             } else {
-                Text("Which model should it use? Press / to search.").font(.callout).foregroundStyle(.secondary)
+                Text("Which model should it use? Press / to search.").font(AppFont.body).foregroundStyle(.secondary)
                 ModelPickList(models: ModelChoice.ordered(models), current: session?.model ?? "",
                               configured: model.settings.str("model"), selection: $sel) { id in
                     if id == ModelChoice.other { typing = true } else { Task { await change(confirm: false) } }
@@ -219,7 +219,7 @@ struct RenameSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Rename session").font(.title3.bold())
+            Text("Rename session").font(AppFont.title)
             TextField("Name", text: $name)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit { Task { await save() } }
@@ -270,7 +270,7 @@ struct DiffSheet: View {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(lines.indices, id: \.self) { i in
                         Text(lines[i].isEmpty ? " " : lines[i])
-                            .font(.system(.callout, design: .monospaced))
+                            .font(AppFont.code)
                             .foregroundStyle(color(lines[i]))
                             .textSelection(.enabled)
                     }
@@ -361,9 +361,9 @@ struct UpdateSheet: View {
                 }
             }
             if !info.str("message").isEmpty { Text(info.str("message")).foregroundStyle(.secondary) }
-            Text(available ? "An update is available." : "You are up to date.").font(.headline)
+            Text(available ? "An update is available." : "You are up to date.").font(AppFont.section)
             if !info.str("command").isEmpty {
-                Text(info.str("command")).font(.callout.monospaced()).textSelection(.enabled)
+                Text(info.str("command")).font(AppFont.code).textSelection(.enabled)
             }
             HStack {
                 Spacer()
@@ -418,7 +418,7 @@ struct IssueSheet: View {
                 }
                 if images.isEmpty {
                     Text("Drop images here or paste one.")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(AppFont.body).foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, minHeight: 40)
                 } else {
                     ForEach(images, id: \.self) { url in

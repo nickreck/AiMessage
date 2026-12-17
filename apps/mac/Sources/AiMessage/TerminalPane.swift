@@ -270,7 +270,7 @@ struct TerminalScreen: View {
                 overlay
                 if !lane, isConnecting {
                     phaseLabel
-                        .font(.caption)
+                        .font(AppFont.meta)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 4)
                         .background(.regularMaterial, in: Capsule())
@@ -304,7 +304,7 @@ struct TerminalScreen: View {
             Spacer()
             phaseLabel
         }
-        .font(.caption)
+        .font(AppFont.meta)
         .padding(.horizontal, 10)
         .frame(height: 26)
         .background(.bar)
@@ -365,7 +365,7 @@ struct TerminalScreen: View {
     private func panel<A: View>(title: String, systemImage: String, message: String = "", @ViewBuilder actions: () -> A) -> some View {
         VStack(spacing: 12) {
             Image(systemName: systemImage).font(.largeTitle)
-            Text(title).font(.headline)
+            Text(title).font(AppFont.section)
             if !message.isEmpty { Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center) }
             HStack { actions() }
         }

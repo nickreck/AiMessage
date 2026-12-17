@@ -97,7 +97,7 @@ struct NewSessionSheet: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(title).font(.title2.weight(.semibold))
                         let h = hint
-                        if !h.isEmpty { Text(h).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                        if !h.isEmpty { Text(h).font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                         content
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     }
@@ -110,7 +110,7 @@ struct NewSessionSheet: View {
                 if !conflicts.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
                         Label("This can't start yet", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
-                        ForEach(conflicts, id: \.self) { Text("• " + $0).font(.callout) }
+                        ForEach(conflicts, id: \.self) { Text("• " + $0).font(AppFont.body) }
                     }
                 }
                 ErrorLine(text: error)
@@ -215,12 +215,12 @@ struct NewSessionSheet: View {
                     if let r = repos.first(where: { $0.str("name") == id }) {
                         VStack(alignment: .leading) {
                             Text(r.str("name"))
-                            if !r.str("path").isEmpty { Text(r.str("path")).font(.caption).foregroundStyle(.secondary) }
+                            if !r.str("path").isEmpty { Text(r.str("path")).font(AppFont.meta).foregroundStyle(.secondary) }
                         }
                     } else {
                         VStack(alignment: .leading) {
                             Text("No repo")
-                            Text("A scratch folder, no worktree").font(.caption).foregroundStyle(.secondary)
+                            Text("A scratch folder, no worktree").font(AppFont.meta).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -237,12 +237,12 @@ struct NewSessionSheet: View {
                 if id == Self.none {
                     VStack(alignment: .leading) {
                         Text("Start from scratch")
-                        Text("A new branch off the repo's default branch").font(.caption).foregroundStyle(.secondary)
+                        Text("A new branch off the repo's default branch").font(AppFont.meta).foregroundStyle(.secondary)
                     }
                 } else if let pr = prFor(id) {
                     VStack(alignment: .leading) {
                         Text("#\(pr.str("number")) \(pr.str("title"))")
-                        Text(pr.str("head")).font(.caption).foregroundStyle(.secondary)
+                        Text(pr.str("head")).font(AppFont.meta).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -254,7 +254,7 @@ struct NewSessionSheet: View {
             if !modelsLoaded {
                 VStack(spacing: 8) {
                     ProgressView()
-                    Text("Loading models…").font(.callout).foregroundStyle(.secondary)
+                    Text("Loading models…").font(AppFont.body).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
             ModelPickList(models: ModelChoice.ordered(models, tool: laneTool), current: lane.model,
@@ -265,7 +265,7 @@ struct NewSessionSheet: View {
                      search: { Self.runTitle($0).lowercased() }) { id in
                 VStack(alignment: .leading) {
                     Text(Self.runTitle(id))
-                    Text(Self.runDetail(id)).font(.caption).foregroundStyle(.secondary)
+                    Text(Self.runDetail(id)).font(AppFont.meta).foregroundStyle(.secondary)
                 }
             }
         case (.prompt, _):
@@ -302,7 +302,7 @@ struct NewSessionSheet: View {
     private var footer: some View {
         HStack {
             Button("Back") { back() }.keyboardShortcut(.cancelAction)
-            Text(isFirstQuestion ? "esc cancels" : "esc goes back").font(.caption).foregroundStyle(.tertiary)
+            Text(isFirstQuestion ? "esc cancels" : "esc goes back").font(AppFont.meta).foregroundStyle(.tertiary)
             Spacer()
             if busy { ProgressView().controlSize(.small) }
             Button(isLast ? startLabel : "Next") { Task { await submit() } }
@@ -555,7 +555,7 @@ struct BudgetConfirm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Budget").font(.title3.bold())
+            Text("Budget").font(AppFont.title)
             WarningLine(text: message)
             HStack {
                 Spacer()

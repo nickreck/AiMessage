@@ -4,7 +4,7 @@ import SwiftUI
 /// same wherever it appears. Each style is a system font, so Dynamic Type and the system design carry over.
 enum AppFont {
     /// Primary titles: the session name, sheet headings.
-    static let title = Font.title3.weight(.semibold)
+    static let title = Font.title3.bold()
     /// Section headings inside a sheet or pane.
     static let section = Font.headline
     /// Labels for rows, buttons and menu items.

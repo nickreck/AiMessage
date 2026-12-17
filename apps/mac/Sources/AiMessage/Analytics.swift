@@ -240,7 +240,7 @@ struct AnalyticsSheet: View {
                       return [t.str("tool"), spendText(t.str("spend")), Fmt.tokens(t.int("total_tokens") ?? 0), "\(cap) / \(tcap) tokens"]
                   })
             if !spend.str("note").isEmpty {
-                Text(spend.str("note")).font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+                Text(spend.str("note")).font(AppFont.meta).foregroundStyle(.secondary).padding(.top, 6)
             }
         }
     }
@@ -252,8 +252,8 @@ struct AnalyticsSheet: View {
             if hours.allSatisfy({ $0.hours == 0 }) && days.allSatisfy({ $0.hours == 0 }) {
                 Text("Nothing recorded in this period.").foregroundStyle(.secondary).padding(.top, 8)
             }
-            if !hours.isEmpty { Text("By hour of day").font(.headline); trendChart(hours) }
-            if !days.isEmpty { Text("By day of week").font(.headline); trendChart(days) }
+            if !hours.isEmpty { Text("By hour of day").font(AppFont.section); trendChart(hours) }
+            if !days.isEmpty { Text("By day of week").font(AppFont.section); trendChart(days) }
         }
         .padding(.top, 8)
     }
@@ -350,8 +350,8 @@ struct Card<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.headline)
-                if !subtitle.isEmpty { Text(subtitle).font(.caption).foregroundStyle(.secondary) }
+                Text(title).font(AppFont.section)
+                if !subtitle.isEmpty { Text(subtitle).font(AppFont.meta).foregroundStyle(.secondary) }
             }
             content
         }
@@ -371,9 +371,9 @@ struct Tile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(label).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            Text(label).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
             Text(value).font(.title2.weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
-            Text(note.isEmpty ? " " : note).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            Text(note.isEmpty ? " " : note).font(AppFont.note).foregroundStyle(.secondary).lineLimit(1)
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -404,7 +404,7 @@ struct RankedBars: View {
                     .foregroundStyle(Color.accentColor.gradient)
                     .cornerRadius(3)
                     .annotation(position: .trailing) {
-                        Text(format(data[i].1)).font(.caption2).foregroundStyle(.secondary)
+                        Text(format(data[i].1)).font(AppFont.note).foregroundStyle(.secondary)
                     }
             }
             .chartYScale(domain: data.map { $0.0 })
@@ -609,7 +609,7 @@ struct Loader<Content: View>: View {
 func noteLines(_ answers: [Answer]) -> some View {
     VStack(alignment: .leading, spacing: 2) {
         ForEach(Array(Set(answers.flatMap { $0.notes })).sorted(), id: \.self) {
-            Text($0).font(.caption).foregroundStyle(.secondary)
+            Text($0).font(AppFont.meta).foregroundStyle(.secondary)
         }
     }
 }
@@ -653,10 +653,10 @@ struct OverviewPanel: View {
             if report.bool("history") {
                 Text("Includes time reconstructed from Claude Code transcripts, Grok logs and git history"
                      + ((o.int("history_sec") ?? 0) > 0 ? " (already counted)." : "."))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(AppFont.meta).foregroundStyle(.secondary)
             }
             if let idle = report.int("idle_min") {
-                Text("Typing stops counting after \(idle) idle minutes.").font(.caption).foregroundStyle(.secondary)
+                Text("Typing stops counting after \(idle) idle minutes.").font(AppFont.meta).foregroundStyle(.secondary)
             }
         }
         .padding(.top, 8)
@@ -924,7 +924,7 @@ struct GitPanel: View {
                 Card(title: "By author") { AnswerTable(answer: a[6], dimLabels: ["author": "Author"]) }
             }
             Text("Commits and pull requests are the ones recorded against AiMessage sessions. Issues are the ones synced into to-dos, counted as opened when they first synced.")
-                .font(.caption).foregroundStyle(.secondary)
+                .font(AppFont.meta).foregroundStyle(.secondary)
             noteLines(a)
         }
         .padding(.top, 8)
@@ -1068,7 +1068,7 @@ struct ExplorePanel: View {
                         }
                         AnswerTable(answer: a, dimLabels: Dictionary(uniqueKeysWithValues: dims.map { ($0.str("key"), $0.str("label")) }))
                         HStack {
-                            Text(a.raw.int("group_count").map { "\($0) groups" } ?? "").font(.caption).foregroundStyle(.secondary)
+                            Text(a.raw.int("group_count").map { "\($0) groups" } ?? "").font(AppFont.meta).foregroundStyle(.secondary)
                             Spacer()
                             Button(copied ? "Copied" : "Copy CSV") { copyToPasteboard(csv(a)); copied = true }.controlSize(.small)
                         }
@@ -1088,12 +1088,12 @@ struct ExplorePanel: View {
     }
 
     private func labeled<V: View>(_ label: String, @ViewBuilder _ v: () -> V) -> some View {
-        HStack(spacing: 6) { Text(label).font(.caption).foregroundStyle(.secondary); v() }
+        HStack(spacing: 6) { Text(label).font(AppFont.meta).foregroundStyle(.secondary); v() }
     }
 
     @ViewBuilder private var filterRow: some View {
         HStack(spacing: 6) {
-            Text("Only").font(.caption).foregroundStyle(.secondary)
+            Text("Only").font(AppFont.meta).foregroundStyle(.secondary)
             ForEach(Array(query.wheres.enumerated()), id: \.offset) { i, w in
                 Button { query.wheres.remove(at: i) } label: {
                     HStack(spacing: 4) {
