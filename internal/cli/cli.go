@@ -325,8 +325,8 @@ func mark(status string) string {
 func newSession(args []string) int {
 	// The command line attaches the agent's own terminal, so it never gets the chat view.
 	req := sessions.CreateRequest{NewBranch: true, Mode: sessions.ModeTerminal}
-	detach, compare := false, false
-	const line = "new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto] [-n name] [--no-repo] [--no-worktree] [--compare] [--default] [-d] [prompt]"
+	detach, compare, readOnly := false, false, false
+	const line = "new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto] [-n name] [--no-repo] [--no-worktree] [--read-only] [--compare] [--default] [-d] [prompt]"
 	for i := 0; i < len(args); i++ {
 		flag := args[i]
 		take := func() (string, bool) {
@@ -364,6 +364,8 @@ func newSession(args []string) int {
 			detach = true
 		case "--compare":
 			compare = true
+		case "--read-only":
+			readOnly = true
 		case "--":
 			req.Prompt = strings.TrimSpace(req.Prompt + " " + strings.Join(args[i+1:], " "))
 			i = len(args)
@@ -376,6 +378,22 @@ func newSession(args []string) int {
 		if !ok {
 			return exitFor(usageErr(line))
 		}
+	}
+	if readOnly {
+		// A read-only session is Claude in the chat view, works in a scratch checkout with no
+		// branch, and cannot be attached to like a terminal.
+		if compare {
+			return exitFor(usageErr("--read-only cannot be combined with --compare"))
+		}
+		req.Policy = sessions.PolicyReadOnly
+		req.Mode = sessions.ModeChat
+		if req.Tool == "" {
+			req.Tool = agents.Claude
+		}
+		if req.Branch == "" {
+			req.NewBranch = false
+		}
+		detach = true
 	}
 	if req.Repo == "" && !req.NoRepo {
 		if wd, err := os.Getwd(); err == nil {
@@ -621,7 +639,7 @@ const helpText = `AiMessage runs Claude Code and Grok sessions from one Mac app.
 Sessions
   aimessage new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
                                    -t claude|grok|auto -n name --no-repo --no-worktree --compare
-                                   --default -d to stay detached)
+                                   --read-only --default -d to stay detached)
   aimessage ls [--watch|--history|--json]
   aimessage attach SESSION          Ctrl-\ detaches (or the ctrl+ key bound to "back")
   aimessage rename SESSION NAME
