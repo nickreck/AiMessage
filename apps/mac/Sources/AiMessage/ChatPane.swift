@@ -457,8 +457,8 @@ private struct MessageRow: View, Equatable {
                 .padding(.vertical, 6)
         } else {
             VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
-                ForEach(Array(message.parts.enumerated()), id: \.offset) { i, part in
-                    partView(part, tail: last && i == lastVisible)
+                ForEach(MessageBlock.blocks(in: message.parts)) { block in
+                    blockView(block)
                 }
                 if showDelivered {
                     Text("Delivered").font(.caption2).foregroundStyle(.secondary).padding(.trailing, 4)
@@ -482,6 +482,17 @@ private struct MessageRow: View, Equatable {
     }
 
     @ViewBuilder
+    private func blockView(_ block: MessageBlock) -> some View {
+        switch block {
+        case .part(let i):
+            partView(message.parts[i], tail: last && i == lastVisible)
+        case .group(let group):
+            ToolGroupView(group: group)
+                .transition(PopTransition(anchor: .bottomLeading, scale: 0.85, rise: 8))
+        }
+    }
+
+    @ViewBuilder
     private func partView(_ part: ChatPart, tail: Bool) -> some View {
         switch part.kind {
         case .text:
@@ -490,8 +501,8 @@ private struct MessageRow: View, Equatable {
                     .transition(PopTransition(anchor: mine ? .bottomTrailing : .bottomLeading, scale: 0.8, rise: 10))
             }
         case .tool:
-            ToolRow(part: part)
-                .transition(PopTransition(anchor: .bottomLeading, scale: 0.85, rise: 8))
+            // Tool calls are drawn as groups (see MessageBlock), never on their own.
+            EmptyView()
         case .image:
             ImageBubble(part: part)
                 .transition(PopTransition(anchor: .bottomTrailing, scale: 0.8, rise: 10))
@@ -677,6 +688,69 @@ private struct ToolRow: View {
             } else {
                 Text(text).font(.callout).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
             }
+        }
+    }
+}
+
+/// Consecutive tool calls as one unit. Two or more get a header with the summary, the overall state and
+/// a toggle; the calls sit under it, indented. A lone call is just its row. The list is open by default
+/// and the header only appears with the second call, so a group that is streaming in never flips
+/// between hidden and shown.
+private struct ToolGroupView: View {
+    @Environment(\.appTheme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let group: ToolGroup
+    @State private var collapsed = false
+
+    private var nested: Bool { group.calls.count > 1 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if nested { header }
+            if !nested || !collapsed {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(Array(group.calls.enumerated()), id: \.offset) { _, call in
+                        ToolRow(part: call)
+                    }
+                }
+                .padding(.leading, nested ? 14 : 0)
+            }
+        }
+    }
+
+    private var header: some View {
+        Button { withAnimation(ChatMotion.play(ChatMotion.soft, reduceMotion)) { collapsed.toggle() } } label: {
+            HStack(spacing: 6) {
+                statusIcon
+                Text(group.summary).fontWeight(.semibold).lineLimit(1)
+                Text("\(group.calls.count) operations").font(.caption).foregroundStyle(theme.muted)
+                    .lineLimit(1)
+                if group.failedCount > 0 {
+                    Text("\(group.failedCount) failed").font(.caption).foregroundStyle(theme.bad)
+                }
+                Image(systemName: collapsed ? "chevron.down" : "chevron.up").font(.caption2).foregroundStyle(.tertiary)
+            }
+            .font(.caption)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 5)
+            .background(theme.text.opacity(0.07), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .help(collapsed ? "Show the \(group.calls.count) tool calls" : "Hide the tool calls")
+        .accessibilityLabel("\(group.summary), \(group.calls.count) operations")
+        .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
+    }
+
+    /// The overall state: a spinner while any call runs, else a red cross when one failed, else a green tick.
+    @ViewBuilder
+    private var statusIcon: some View {
+        switch group.state {
+        case .running:
+            ChatSpinner(color: theme.muted)
+        case .failed:
+            Image(systemName: "xmark.circle.fill").foregroundStyle(theme.bad)
+        case .completed:
+            Image(systemName: "checkmark.circle.fill").foregroundStyle(theme.good)
         }
     }
 }
