@@ -190,12 +190,24 @@ func (s *Server) close(w http.ResponseWriter, r *http.Request) {
 		s.setTodosDone(id, true)
 		if row, gerr := s.sess.Get(id); gerr == nil {
 			s.cleanupClosed(row.Session)
+			if row.WorkID != "" {
+				s.wakeWork(row.WorkID) // a closed work session pauses the work and asks the owner
+			}
 		}
 	}
 	s.act(w, err)
 }
 func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
-	s.act(w, s.sess.Remove(r.PathValue("id")))
+	id := r.PathValue("id")
+	workID := ""
+	if row, err := s.sess.Get(id); err == nil {
+		workID = row.WorkID
+	}
+	err := s.sess.Remove(id)
+	if err == nil && workID != "" {
+		s.wakeWork(workID)
+	}
+	s.act(w, err)
 }
 
 func (s *Server) act(w http.ResponseWriter, err error) {
@@ -708,6 +720,17 @@ func (s *Server) syncPRs(sess store.Session) (recap.Activity, error) {
 func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
 	if sess.Policy == sessions.PolicyReadOnly {
 		// A read-only session never opens a PR; one it merely read about ending is no reason to close it.
+		return
+	}
+	if (sess.Role == sessions.RoleManager || sess.Role == sessions.RoleWorker) && sess.WorkID != "" && !sess.Closed {
+		// A work item owns its sessions: a pull request that ended is an input to its orchestrator
+		// (verify, then complete), never a reason to close the session and delete its worktree.
+		if recap.ShouldClose(a) && sess.Role == sessions.RoleWorker {
+			if err := s.workSvc().PRMerged(sess.WorkID, sess.ID, a.NewlyClosed); err != nil {
+				slog.Debug("work: recording an ended pull request", "session", sess.ID, "err", err)
+			}
+			s.wakeWork(sess.WorkID)
+		}
 		return
 	}
 	if !recap.ShouldClose(a) {

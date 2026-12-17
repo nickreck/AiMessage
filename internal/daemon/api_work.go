@@ -4,15 +4,12 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/nickreck/aimessage/internal/agents"
 	"github.com/nickreck/aimessage/internal/id"
-	"github.com/nickreck/aimessage/internal/paths"
 	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/usage"
@@ -72,6 +69,9 @@ type WorkDetail struct {
 	// OpenItems are the unresolved owner_question and approval_request entries ("needs you").
 	OpenItems []store.WorkEntry `json:"open_items"`
 	NeedsYou  int               `json:"needs_you"`
+	// OpenConsults are the worker's consults the manager has not answered yet. They do not need the
+	// owner (unless the manager passed one up, which is then an open item too).
+	OpenConsults []store.WorkEntry `json:"open_consults"`
 	// Sessions are the work item's sessions: the manager, and any session started from its plan.
 	Sessions []sessions.Row `json:"sessions"`
 	Cost     WorkCost       `json:"cost"`
@@ -256,6 +256,7 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 	}
 	d.OpenItems, _ = s.store.OwnerItems(wk.ID)
 	d.NeedsYou = len(d.OpenItems)
+	d.OpenConsults, _ = s.store.OpenConsults(wk.ID)
 	d.Sessions = s.workSessions(wk.ID)
 	d.Cost = s.workCost(d.Sessions)
 	return d
@@ -437,8 +438,41 @@ func (s *Server) workAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
+	if q, err := s.store.GetEntry(req.Entry); err == nil && q.WorkID == id && q.Kind == work.KindOwnerQuestion && q.Data["kind"] == "session_closed" {
+		// "A session was closed": the answer is an action on the sessions, not a message to the manager.
+		s.replyWork(w, id, s.answerSessionClosed(id, q, req))
+		return
+	}
 	_, err := s.workSvc().AnswerQuestion(id, req.Entry, work.Answer{Answers: req.Answers, Text: req.Text, YouDecide: req.YouDecide})
 	s.replyWork(w, id, err)
+}
+
+// answerSessionClosed carries out the owner's choice on a "a session was closed" item: restart the
+// session, close the work, or (anything else) resume.
+func (s *Server) answerSessionClosed(id string, q store.WorkEntry, req WorkAnswerRequest) error {
+	if q.ResolvedAt != nil {
+		return fmt.Errorf("question #%d is already answered", q.ID)
+	}
+	choice := strings.ToLower(req.Text)
+	for _, v := range req.Answers {
+		choice += " " + strings.ToLower(v)
+	}
+	wk, err := s.store.GetWork(id)
+	if err != nil {
+		return err
+	}
+	switch {
+	case strings.Contains(choice, "close"):
+		_, err = s.finishWork(id, false)
+	case strings.Contains(choice, "restart"):
+		role, _ := q.Data["role"].(string)
+		err = s.restartWorkRole(id, role)
+	default:
+		if err = s.reopenWorkSessions(wk); err == nil {
+			_, err = s.workSvc().SetPaused(id, false)
+		}
+	}
+	return err
 }
 
 func (s *Server) workMessage(w http.ResponseWriter, r *http.Request) {
@@ -498,7 +532,13 @@ func (s *Server) workPause(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) workResume(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	_, err := s.workSvc().SetPaused(id, false)
+	wk, err := s.store.GetWork(id)
+	if err == nil && !wk.Closed {
+		err = s.reopenWorkSessions(wk) // a session closed by hand comes back before the work resumes
+	}
+	if err == nil {
+		_, err = s.workSvc().SetPaused(id, false)
+	}
 	s.replyWork(w, id, err)
 }
 
@@ -509,25 +549,81 @@ func (s *Server) workClose(w http.ResponseWriter, r *http.Request)  { s.endWork(
 // stops), then its sessions are closed and the manager's scratch worktree is removed, forced.
 func (s *Server) endWork(w http.ResponseWriter, r *http.Request, cancel bool) {
 	id := r.PathValue("id")
+	_, err := s.finishWork(id, cancel)
+	s.replyWork(w, id, err)
+}
+
+// finishWork ends a work item and closes its sessions.
+func (s *Server) finishWork(id string, cancel bool) (store.Work, error) {
 	wk, err := s.workSvc().Finish(id, cancel)
 	if err != nil {
-		workErr(w, err)
+		return wk, err
+	}
+	for _, sid := range []string{wk.ManagerSession, wk.WorkerSession} {
+		if sid != "" {
+			_ = workAgents{m: s.sess, srv: s}.Close(sid)
+		}
+	}
+	return wk, nil
+}
+
+// WorkRestartRequest is POST /v1/work/{id}/restart: relaunch a session on a fresh conversation.
+type WorkRestartRequest struct {
+	// Role is manager or worker.
+	Role string `json:"role"`
+}
+
+// workRestart relaunches the manager or the worker on a fresh conversation built from the plan and
+// the ledger (also when the session was closed), and resumes the work. Same session id, so the
+// work's cost keeps summing.
+func (s *Server) workRestart(w http.ResponseWriter, r *http.Request) {
+	var req WorkRestartRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	id := r.PathValue("id")
+	err := s.restartWorkRole(id, req.Role)
+	s.replyWork(w, id, err)
+}
+
+func (s *Server) restartWorkRole(id, role string) error {
+	wk, err := s.store.GetWork(id)
+	if err != nil {
+		return err
+	}
+	if wk.Closed || wk.Phase == work.PhaseCancelled {
+		return work.ErrClosed
+	}
+	o := s.orch.Load()
+	if o == nil {
+		return errors.New("the work orchestrator is not running")
+	}
+	if err := o.RestartRole(id, role); err != nil {
+		return err
+	}
+	if _, err := s.workSvc().SetPaused(id, false); err != nil {
+		return err
+	}
+	s.workSvc().ResolveSessionClosed(id)
+	s.wakeWork(id)
+	return nil
+}
+
+// reopenWorkSessions reopens the sessions of a work item that were closed by hand, on their own
+// conversations.
+func (s *Server) reopenWorkSessions(wk store.Work) error {
 	for _, sid := range []string{wk.ManagerSession, wk.WorkerSession} {
 		if sid == "" {
 			continue
 		}
-		if err := s.sess.Close(sid); err != nil {
-			continue
+		if l := s.sess.Liveness(sid); l.Exists && l.Closed {
+			if _, err := s.sess.Reopen(sid); err != nil {
+				return fmt.Errorf("reopening session %s: %w", sid, err)
+			}
 		}
-		if row, err := s.sess.Get(sid); err == nil {
-			s.cleanupClosed(row.Session)
-		}
-		s.workTokens.forget(sid)
-		_ = os.Remove(filepath.Join(paths.StateDir(), "mcp-"+sid+".json"))
 	}
-	s.replyWork(w, id, nil)
+	return nil
 }
 
 // workHandoffSession is the interim handoff: a normal chat session in the same repository whose

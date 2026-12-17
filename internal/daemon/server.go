@@ -349,6 +349,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/{id}/resume", s.workResume},
 		{"POST /v1/work/{id}/cancel", s.workCancel},
 		{"POST /v1/work/{id}/close", s.workClose},
+		{"POST /v1/work/{id}/restart", s.workRestart},
 		{"POST /v1/work/{id}/handoff-session", s.workHandoffSession},
 		{"GET /v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")

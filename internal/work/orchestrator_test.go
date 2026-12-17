@@ -27,6 +27,10 @@ type fakeAgents struct {
 	resumes   []string
 	restarts  []string // prompts
 	resumeErr error
+	started   []string
+	closed    []string
+	startErr  error
+	budget    string
 	n         int
 	// onResume changes the session when it is resumed (a new conversation, no longer exited).
 	onResume func(f *fakeAgents, id string)
@@ -86,6 +90,26 @@ func (f *fakeAgents) Restart(id, prompt string) error {
 	f.set(id, SessionInfo{Exists: true, ChatID: fmt.Sprintf("fresh-%d", len(f.restarts))})
 	return nil
 }
+
+func (f *fakeAgents) StartWorker(w store.Work, plan store.WorkPlan, id, kickoff string) (string, string, error) {
+	f.mu.Lock()
+	f.started = append(f.started, id)
+	err := f.startErr
+	f.mu.Unlock()
+	if err != nil {
+		return "", "", err
+	}
+	f.set(id, SessionInfo{Exists: true, ChatID: "wchat-" + id})
+	return "/wt/" + id, "agent/branch-" + id, nil
+}
+func (f *fakeAgents) Summary(id string) string { return "3 commits, 2 files changed" }
+func (f *fakeAgents) Close(id string) error {
+	f.mu.Lock()
+	f.closed = append(f.closed, id)
+	f.mu.Unlock()
+	return nil
+}
+func (f *fakeAgents) BudgetWarning() string { f.mu.Lock(); defer f.mu.Unlock(); return f.budget }
 
 func (f *fakeAgents) sendsTo(id string) []sentRecord {
 	f.mu.Lock()

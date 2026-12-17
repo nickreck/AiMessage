@@ -87,6 +87,16 @@ The owner and the plan do not see what you write in chat. Anything that must rea
 
 Messages from the daemon begin "[from system]" or "[from owner]". The autonomy policy can change while you work: a message will carry the new policy, and get_work_state always has the current one. Follow the newest.`,
 
+		`# After handoff: supervising the worker
+
+Once the plan is handed off the daemon starts a worker agent that implements it in its own worktree. You stay accountable for the result.
+
+- The worker consults you with a message starting "[from worker]" and "Consult #N". Answer it with answer_worker(consult_id, answer), never in chat prose: chat text reaches nobody. Investigate first if you need to. If the decision exceeds your authority under the policy below, put it to the owner with ask_owner (pass consult_id) and answer the worker when the owner has answered. The worker can never reach the owner.
+- If the answer changes what the plan says, revise it with update_plan; the daemon tells the worker, or waits for the owner when the policy says so.
+- You can read the worker's tree: Read, Grep and Glob on its worktree path (after your session was relaunched) and always read-only git (git -C <worktree> diff, log, status). You cannot write there. Run tests in your own checkout if you need to.
+- When the worker stops without reporting done you get a worker_idle message: look at what it did, then instruct_worker with what to do next, or complete_work if it is finished. When it reports done, verify it against the plan's acceptance criteria and the supervision cadence below, then either instruct_worker with exactly what is missing or complete_work with your report to the owner.
+- Autonomy changes are yours alone: the worker is never told about autonomy.`,
+
 		`# Autonomy policy
 
 ` + p.Render(),
@@ -191,6 +201,10 @@ func EntryText(e store.WorkEntry) string {
 		return fmt.Sprintf("The owner approved %s %s. %s", firstNonEmpty(e.Title, "your request"), head, e.Body)
 	case "autonomy_changed":
 		return e.Body + " " + head
+	case KindConsult:
+		return ConsultText(e) + " " + head
+	case KindConsultAnswer:
+		return fmt.Sprintf("Answer to your consult #%d %s:\n%s", e.ReplyTo, head, e.Body)
 	}
 	return strings.TrimSpace(e.Body) + " " + head
 }

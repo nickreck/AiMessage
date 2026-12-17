@@ -488,7 +488,7 @@ func TestWorkSubmitApproveAndInterimHandoff(t *testing.T) {
 	}
 	w.want(400, "POST", "/v1/work/"+id+"/approve", WorkApproveRequest{Version: 7}, nil)
 	w.want(200, "POST", "/v1/work/"+id+"/approve", WorkApproveRequest{Version: 1}, &d)
-	if d.Work.Phase != "ready" || d.Work.ApprovedVersion != 1 || d.NeedsYou != 0 {
+	if (d.Work.Phase != "ready" && d.Work.Phase != "implementing") || d.Work.ApprovedVersion != 1 || d.NeedsYou != 0 {
 		t.Fatalf("%+v", d.Work)
 	}
 	w.want(200, "POST", "/v1/work/"+id+"/approve", WorkApproveRequest{Version: 1}, nil) // idempotent
@@ -499,7 +499,8 @@ func TestWorkSubmitApproveAndInterimHandoff(t *testing.T) {
 		t.Fatalf("%+v", row.Session)
 	}
 	waitFor(t, "the plan reaches the new session", func() bool { return w.delivered("Do X then Y.") >= 1 })
-	if d = w.detail(id); len(d.Sessions) != 2 {
+	waitFor(t, "the work item starts its worker", func() bool { return len(w.detail(id).Sessions) == 3 })
+	if d = w.detail(id); len(d.Sessions) != 3 { // manager, the worker the work item started, and this one
 		t.Fatalf("the interim session counts with the work item: %+v", d.Sessions)
 	}
 }
@@ -512,7 +513,7 @@ func TestWorkAutonomyAtFreeReinHandsOffWithoutApproval(t *testing.T) {
 	if r := w.mustTool(mgr, "submit_plan", nil, ""); r["status"] != "ready" {
 		t.Fatalf("%v", r)
 	}
-	if d = w.detail(d.Work.ID); d.Work.Phase != "ready" || d.NeedsYou != 0 {
+	if d = w.detail(d.Work.ID); (d.Work.Phase != "ready" && d.Work.Phase != "implementing") || d.NeedsYou != 0 {
 		t.Fatalf("%+v", d.Work)
 	}
 }

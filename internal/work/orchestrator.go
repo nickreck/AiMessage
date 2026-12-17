@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nickreck/aimessage/internal/id"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
@@ -36,6 +37,16 @@ type Agents interface {
 	Resume(sessionID string) error
 	// Restart relaunches the session on a new conversation whose first message is prompt.
 	Restart(sessionID, prompt string) error
+	// StartWorker creates the worker session sessionID for the work item, in its own worktree and
+	// branch, with kickoff as its first message. It returns the worktree and the branch.
+	StartWorker(w store.Work, plan store.WorkPlan, sessionID, kickoff string) (worktree, branch string, err error)
+	// Summary describes what a session's branch holds (git log and diff stat), for a bootstrap.
+	Summary(sessionID string) string
+	// Close closes a session by the normal close path (worktree removed unless it holds work;
+	// branch and pull request left alone).
+	Close(sessionID string) error
+	// BudgetWarning is the current budget warning, or "" when starting more work is fine.
+	BudgetWarning() string
 }
 
 // Options configures an Orchestrator.
@@ -49,7 +60,7 @@ type Options struct {
 	Now func() time.Time
 }
 
-// maxFailures is how many relaunches in a row (without the manager ever settling) the
+// maxFailures is how many relaunches in a row (without the session ever settling) the
 // orchestrator attempts before it stops and tells the owner.
 const maxFailures = 4
 
@@ -70,20 +81,28 @@ type worker struct {
 	stop    chan struct{}
 }
 
-// runState is what one work item's reconciling remembers in memory. Nothing here is needed for
-// correctness after a restart: the database and the sessions say what is left to do.
-type runState struct {
+// agentState is what reconciling remembers of one session (the manager or the worker).
+type agentState struct {
 	// sent maps an entry to the message that carried it into the current conversation.
 	sent map[int64]sentMsg
 	// resumedFor is the conversation the "resumed" message was handled for.
 	resumedFor string
-	// skipResumed suppresses it for a conversation that started from a bootstrap prompt.
+	// skipResumed suppresses it for a conversation that started from a bootstrap or a kickoff.
 	skipResumed bool
 	retried     bool
 	failures    int
 	gaveUp      bool
 	// lastErr is why the last relaunch failed, for the owner.
 	lastErr string
+}
+
+// runState is what one work item's reconciling remembers in memory. Nothing here is needed for
+// correctness after a restart: the database and the sessions say what is left to do.
+type runState struct {
+	mgr, wrk agentState
+	// startFails counts failed attempts to start the worker; startGaveUp stops them.
+	startFails  int
+	startGaveUp bool
 	// run serializes reconciles of one work item (its goroutine and a synchronous Reconcile).
 	run sync.Mutex
 }
@@ -195,7 +214,7 @@ func (o *Orchestrator) stateFor(workID string) *runState {
 	defer o.mu.Unlock()
 	st := o.states[workID]
 	if st == nil {
-		st = &runState{sent: map[int64]sentMsg{}}
+		st = &runState{mgr: agentState{sent: map[int64]sentMsg{}}, wrk: agentState{sent: map[int64]sentMsg{}}}
 		o.states[workID] = st
 	}
 	return st
@@ -214,41 +233,55 @@ func (o *Orchestrator) Reconcile(workID string) {
 // KickoffKey is the idempotency key of a work item's kickoff entry.
 func KickoffKey(workID string) string { return "kickoff:" + workID }
 
-// reconcile is the idempotent step: it reads the work item, the ledger and the manager session,
-// and does whatever is still undone. Calling it twice in a row changes nothing the second time.
+// reconcile is the idempotent step: it reads the work item, the ledger and the sessions, and does
+// whatever is still undone. Calling it twice in a row changes nothing the second time.
 func (o *Orchestrator) reconcile(workID string, st *runState) {
 	w, err := o.o.Store.GetWork(workID)
-	if err != nil || w.Closed || w.Phase == PhaseCancelled || w.Paused || w.ManagerSession == "" {
+	if err != nil || w.Closed || w.Phase == PhaseCancelled {
+		return
+	}
+	if w.Phase == PhaseDone {
+		o.finish(w)
+		return
+	}
+	if w.Paused || w.ManagerSession == "" {
 		return
 	}
 	mgr := o.o.Agents.Info(w.ManagerSession)
-	if !mgr.Exists || mgr.Closed {
-		return // closed by hand: nothing to drive, the owner decides what the work becomes
+	if !mgr.Exists {
+		return
+	}
+	if mgr.Closed {
+		// Closed by hand: not a crash. The work is paused and the owner decides what it becomes.
+		o.sessionClosed(w, RoleManager, w.ManagerSession)
+		return
 	}
 	if mgr.Exited {
-		o.handleExit(w, st)
+		o.handleExit(w, RoleManager, w.ManagerSession, &st.mgr)
 		return
 	}
 	if mgr.Settled {
-		st.failures, st.retried, st.gaveUp = 0, false, false
+		st.mgr.failures, st.mgr.retried, st.mgr.gaveUp = 0, false, false
 	}
 	// A conversation we have not seen (the first look after a start, or a relaunch): forget what we
 	// sent into an old one, and tell a manager that was already working what happened.
-	if st.resumedFor != mgr.ChatID {
-		st.resumedFor = mgr.ChatID
-		for id, sm := range st.sent {
+	if st.mgr.resumedFor != mgr.ChatID {
+		st.mgr.resumedFor = mgr.ChatID
+		for id, sm := range st.mgr.sent {
 			if sm.chat != mgr.ChatID {
-				delete(st.sent, id)
+				delete(st.mgr.sent, id)
 			}
 		}
-		if st.skipResumed {
-			st.skipResumed = false
+		if st.mgr.skipResumed {
+			st.mgr.skipResumed = false
 		} else if o.kickoffDelivered(workID) {
 			o.sendResumed(w, mgr)
 		}
 	}
-	o.deliver(w, mgr, st)
+	o.deliver(w, RoleManager, w.ManagerSession, mgr, &st.mgr)
 	o.nudge(w, mgr)
+	o.consultNudge(w, mgr)
+	o.reconcileWorker(w, st)
 }
 
 func (o *Orchestrator) kickoffDelivered(workID string) bool {
@@ -264,40 +297,54 @@ func (o *Orchestrator) sendResumed(w store.Work, mgr SessionInfo) {
 	for _, it := range items {
 		open = append(open, OpenItem{ID: it.ID, Kind: it.Kind, Title: it.Title})
 	}
+	if cs, _ := o.o.Store.OpenConsults(w.ID); len(cs) > 0 {
+		for _, c := range cs {
+			open = append(open, OpenItem{ID: c.ID, Kind: "consult from the worker (answer with answer_worker)", Title: c.Title})
+		}
+	}
 	text := ResumedMessage(open, o.o.Agents.CutOff(w.ManagerSession))
 	if _, err := o.o.Agents.Send(w.ManagerSession, text, RoleSystem); err != nil {
 		slog.Debug("work: resumed message not sent", "work", w.ID, "err", err)
 	}
 }
 
-// deliver sends every undelivered entry addressed to the manager, and marks an entry delivered only
-// once the conversation shows the agent has started answering the message that carried it.
-func (o *Orchestrator) deliver(w store.Work, mgr SessionInfo, st *runState) {
-	pending, err := o.o.Store.PendingDelivery(w.ID, RoleManager)
+// sourceOf is the message source an entry is delivered under.
+func sourceOf(e store.WorkEntry) string {
+	switch e.FromRole {
+	case RoleOwner, RoleManager, RoleWorker:
+		return e.FromRole
+	}
+	return RoleSystem
+}
+
+// deliver sends every undelivered entry addressed to the role and marks an entry delivered only
+// once the conversation shows the agent has started answering the message that carried it. A
+// consult's answer is held back while the worker's call is still waiting for it in-band.
+func (o *Orchestrator) deliver(w store.Work, role, session string, info SessionInfo, as *agentState) {
+	pending, err := o.o.Store.PendingDelivery(w.ID, role)
 	if err != nil {
 		return
 	}
 	changed := false
 	for _, e := range pending {
-		if s, ok := st.sent[e.ID]; ok && s.chat == mgr.ChatID {
-			if !o.o.Agents.Delivered(w.ManagerSession, s.msgID) {
+		if s, ok := as.sent[e.ID]; ok && s.chat == info.ChatID {
+			if !o.o.Agents.Delivered(session, s.msgID) {
 				continue // in flight: wait for the agent to pick it up
 			}
 			if won, _ := o.o.Store.ClaimDelivery(e.ID, o.o.Now()); won {
 				changed = true
 			}
-			delete(st.sent, e.ID)
+			delete(as.sent, e.ID)
 			continue
 		}
-		source := RoleSystem
-		if e.FromRole == RoleOwner {
-			source = RoleOwner
+		if o.o.Service != nil && !o.o.Service.Deliverable(e) {
+			continue
 		}
-		msgID, err := o.o.Agents.Send(w.ManagerSession, EntryText(e), source)
+		msgID, err := o.o.Agents.Send(session, EntryText(e), sourceOf(e))
 		if err != nil {
 			return // the session went away; the next reconcile finds out why
 		}
-		st.sent[e.ID] = sentMsg{chat: mgr.ChatID, msgID: msgID}
+		as.sent[e.ID] = sentMsg{chat: info.ChatID, msgID: msgID}
 	}
 	if changed && o.o.Service != nil {
 		o.o.Service.changed(w.ID)
@@ -329,47 +376,271 @@ func (o *Orchestrator) nudge(w store.Work, mgr SessionInfo) {
 	}
 }
 
-// handleExit relaunches a manager whose process ended: first by resuming its conversation, the next
-// time on a fresh conversation with a bootstrap prompt built from the work item. After too many in
-// a row it stops and tells the owner.
-func (o *Orchestrator) handleExit(w store.Work, st *runState) {
-	if st.gaveUp {
+// consultNudge deals with a manager that ended its turn while a consult it was given is still
+// open and not passed on to the owner: it answered in chat text, which reaches nobody. It gets one
+// nudge to use answer_worker; if its next turn ends the same way the work is marked stalled and
+// the owner is told.
+func (o *Orchestrator) consultNudge(w store.Work, mgr SessionInfo) {
+	if !mgr.Settled || (w.Phase != PhaseImplementing && w.Phase != PhaseVerifying) || o.o.Service == nil {
 		return
 	}
-	if st.failures >= maxFailures {
-		st.gaveUp = true
-		if o.o.Service != nil {
-			_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The manager keeps stopping",
-				Body:    "The manager session ended " + fmt.Sprint(st.failures) + " times in a row and could not be restarted. Check the session and the daemon log, then resume the work.",
-				IdemKey: fmt.Sprintf("stalled:exit:%s:%d", w.ID, time.Now().UnixNano())})
+	if pending, _ := o.o.Store.PendingDelivery(w.ID, RoleManager); len(pending) > 0 {
+		return
+	}
+	consults, _ := o.o.Store.OpenConsults(w.ID)
+	if len(consults) == 0 {
+		return
+	}
+	msgID, _ := o.o.Agents.LastAssistant(w.ManagerSession)
+	if msgID == "" {
+		return // the newest word is not the manager's: it has not answered since
+	}
+	questions, _ := o.o.Store.EntriesOfKind(w.ID, KindOwnerQuestion)
+	for _, c := range consults {
+		if c.DeliveredAt == nil {
+			continue
 		}
-		return
-	}
-	st.failures++
-	note := "The manager session ended; it was resumed."
-	var err error
-	if !st.retried {
-		st.retried = true
-		err = o.o.Agents.Resume(w.ManagerSession)
-	} else {
-		st.retried = false
-		note = "The manager conversation could not be resumed; it was relaunched fresh from the plan and the ledger."
-		err = o.relaunchFresh(w, st)
-	}
-	if err != nil {
-		slog.Warn("work: relaunching the manager", "work", w.ID, "err", err)
-		st.lastErr = err.Error()
-		return
-	}
-	if o.o.Service != nil {
-		_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, Title: "Manager restarted", Body: note})
+		escalated := false
+		for _, q := range questions {
+			if cid, _ := q.Data["consult"].(float64); int64(cid) == c.ID && q.ResolvedAt == nil {
+				escalated = true // with the owner: the manager is waiting for them
+			}
+		}
+		if escalated {
+			continue
+		}
+		nudgeKey := fmt.Sprintf("consultnudge:%d", c.ID)
+		n, ok, _ := o.o.Store.EntryByIdem(nudgeKey)
+		if !ok {
+			_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleManager,
+				Title: fmt.Sprintf("Reminder: answer consult #%d with answer_worker", c.ID),
+				Body: fmt.Sprintf("You ended your turn without answering the worker's consult #%d. A reply in chat text reaches nobody. Call answer_worker(consult_id=%d, answer=...). "+
+					"If the decision is beyond your authority under the autonomy policy, put it to the owner with ask_owner (consult_id=%d).", c.ID, c.ID, c.ID),
+				Data: map[string]any{"consult": c.ID, "after": msgID}, IdemKey: nudgeKey})
+			continue
+		}
+		if n.DeliveredAt == nil {
+			continue // the nudge has not reached the manager yet
+		}
+		if after, _ := n.Data["after"].(string); msgID != after {
+			_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner,
+				Title: "The manager is not answering the worker",
+				Body: fmt.Sprintf("The worker's consult #%d (%s) is still unanswered: the manager ended two turns without calling answer_worker. Message the manager, or answer it yourself by telling the manager what to say.",
+					c.ID, store.Excerpt(c.Body, 200)),
+				Data: map[string]any{"consult": c.ID}, IdemKey: fmt.Sprintf("stalled:consult:%d", c.ID)})
+		}
 	}
 }
 
-// relaunchFresh starts the manager on a new conversation whose first message is the bootstrap.
-// Everything in the ledger so far is in that message, so what was still undelivered counts as delivered.
-func (o *Orchestrator) relaunchFresh(w store.Work, st *runState) error {
-	pol := ParsePolicy(w.PolicyJSON, w.Autonomy)
+// sessionClosed hands a session closed by hand to the work item: it pauses and asks the owner.
+func (o *Orchestrator) sessionClosed(w store.Work, role, session string) {
+	if o.o.Service == nil {
+		return
+	}
+	if err := o.o.Service.SessionClosed(w.ID, role, session); err != nil {
+		slog.Debug("work: recording a closed session", "work", w.ID, "err", err)
+	}
+}
+
+// finish ends a completed work item: both sessions are closed by the normal close path (branch and
+// pull request are left for the owner) and the item is closed.
+func (o *Orchestrator) finish(w store.Work) {
+	for _, sid := range []string{w.ManagerSession, w.WorkerSession} {
+		if sid == "" {
+			continue
+		}
+		if err := o.o.Agents.Close(sid); err != nil {
+			slog.Debug("work: closing a session of a finished item", "work", w.ID, "session", sid, "err", err)
+		}
+	}
+	if o.o.Service != nil {
+		if _, err := o.o.Service.Finish(w.ID, false); err != nil {
+			slog.Debug("work: closing a finished item", "work", w.ID, "err", err)
+		}
+	}
+}
+
+// reconcileWorker starts the worker of a ready work item (once, whoever asks), then drives it the
+// way the manager is driven: deliveries, a relaunch after an exit, the resumed message after a
+// restart, and the idle notice.
+func (o *Orchestrator) reconcileWorker(w store.Work, st *runState) {
+	if o.o.Service == nil {
+		return
+	}
+	if w.WorkerSession == "" {
+		if w.Phase != PhaseReady || st.startGaveUp {
+			return
+		}
+		if !o.o.Service.BudgetGate(w, o.o.Agents.BudgetWarning()) {
+			return // the owner is asked; their approval wakes this again
+		}
+		var claimed bool
+		var err error
+		w, claimed, err = o.o.Service.ClaimWorker(w.ID, id.New())
+		if err != nil || !claimed {
+			return
+		}
+	}
+	if w.Phase != PhaseImplementing && w.Phase != PhaseVerifying {
+		return
+	}
+	wi := o.o.Agents.Info(w.WorkerSession)
+	if !wi.Exists {
+		if _, started, _ := o.o.Store.EntryByIdem("workerstarted:" + w.WorkerSession); started {
+			o.sessionClosed(w, RoleWorker, w.WorkerSession) // it ran and was removed: not ours to recreate
+			return
+		}
+		o.startWorker(w, st)
+		return
+	}
+	if wi.Closed {
+		o.sessionClosed(w, RoleWorker, w.WorkerSession)
+		return
+	}
+	if wi.Exited {
+		o.handleExit(w, RoleWorker, w.WorkerSession, &st.wrk)
+		return
+	}
+	if wi.Settled {
+		st.wrk.failures, st.wrk.retried, st.wrk.gaveUp = 0, false, false
+	}
+	if st.wrk.resumedFor != wi.ChatID {
+		st.wrk.resumedFor = wi.ChatID
+		for id, sm := range st.wrk.sent {
+			if sm.chat != wi.ChatID {
+				delete(st.wrk.sent, id)
+			}
+		}
+		if st.wrk.skipResumed {
+			st.wrk.skipResumed = false
+		} else {
+			o.sendWorkerResumed(w)
+		}
+	}
+	o.deliver(w, RoleWorker, w.WorkerSession, wi, &st.wrk)
+	o.idle(w, wi)
+}
+
+// startWorker creates the worker session the work item claimed. It is retried each reconcile and,
+// after maxFailures in a row, reported to the owner.
+func (o *Orchestrator) startWorker(w store.Work, st *runState) {
+	plan, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent)
+	if !ok {
+		return
+	}
+	worktree, branch, err := o.o.Agents.StartWorker(w, plan, w.WorkerSession, WorkerKickoff(w, plan))
+	if err != nil {
+		slog.Warn("work: starting the worker", "work", w.ID, "err", err)
+		st.startFails++
+		if st.startFails >= maxFailures && !st.startGaveUp {
+			st.startGaveUp = true
+			_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The worker could not be started",
+				Body: "Starting the worker failed " + fmt.Sprint(st.startFails) + " times: " + err.Error(), IdemKey: "stalled:start:" + w.ID})
+		}
+		return
+	}
+	st.startFails = 0
+	st.wrk.skipResumed = true // its first message is the kickoff
+	st.wrk.sent = map[int64]sentMsg{}
+	_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleManager, Title: "Worker started",
+		Body: WorkerStartedText(worktree, branch), Data: map[string]any{"session": w.WorkerSession, "worktree": worktree, "branch": branch},
+		IdemKey: "workerstarted:" + w.WorkerSession})
+	_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Worker started",
+		Body:    fmt.Sprintf("The worker started on plan version %d (branch %s).", plan.Version, branch),
+		Data:    map[string]any{"session": w.WorkerSession, "plan_version": plan.Version, "branch": branch, "worktree": worktree},
+		IdemKey: "workerstartednote:" + w.WorkerSession})
+}
+
+// sendWorkerResumed tells a worker whose conversation was restored that the daemon restarted.
+func (o *Orchestrator) sendWorkerResumed(w store.Work) {
+	var open []int64
+	if cs, _ := o.o.Store.OpenConsults(w.ID); len(cs) > 0 {
+		for _, c := range cs {
+			open = append(open, c.ID)
+		}
+	}
+	version := w.ApprovedVersion
+	if p, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent); ok {
+		version = p.Version
+	}
+	text := WorkerResumedMessage(open, o.o.Agents.CutOff(w.WorkerSession), version)
+	if _, err := o.o.Agents.Send(w.WorkerSession, text, RoleSystem); err != nil {
+		slog.Debug("work: resumed message not sent to the worker", "work", w.ID, "err", err)
+	}
+}
+
+// idle tells the manager, once per worker turn, that the worker stopped without reporting done and
+// without a consult waiting: the manager decides what comes next. The turn is identified by the
+// worker's newest assistant message, so the ledger key makes a repeat harmless.
+func (o *Orchestrator) idle(w store.Work, wi SessionInfo) {
+	if !wi.Settled || w.Phase != PhaseImplementing {
+		return
+	}
+	if pending, _ := o.o.Store.PendingDelivery(w.ID, RoleWorker); len(pending) > 0 {
+		return
+	}
+	if cs, _ := o.o.Store.OpenConsults(w.ID); len(cs) > 0 {
+		return
+	}
+	msgID, text := o.o.Agents.LastAssistant(w.WorkerSession)
+	if msgID == "" {
+		return // the newest word is a message to the worker: it has not answered yet
+	}
+	_, created, err := o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindWorkerIdle, FromRole: RoleSystem, ToRole: RoleManager,
+		Title: "The worker stopped",
+		Body: "The worker ended its turn without reporting done and without a consult waiting. Its last words: " + store.Excerpt(text, 400) +
+			"\nLook at what it did (git -C <its worktree> log, diff), then instruct_worker with what to do next, or complete_work if it is finished.",
+		Data: map[string]any{"message": msgID}, IdemKey: fmt.Sprintf("idle:%s:%s", w.ID, msgID)})
+	if err == nil && created {
+		o.o.Service.wake(w.ID)
+	}
+}
+
+// handleExit relaunches a session whose process ended: first by resuming its conversation, the next
+// time on a fresh conversation with a bootstrap prompt built from the work item. After too many in
+// a row it stops and tells the owner.
+func (o *Orchestrator) handleExit(w store.Work, role, session string, as *agentState) {
+	if as.gaveUp {
+		return
+	}
+	if as.failures >= maxFailures {
+		as.gaveUp = true
+		if o.o.Service != nil {
+			_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The " + role + " keeps stopping",
+				Body:    "The " + role + " session ended " + fmt.Sprint(as.failures) + " times in a row and could not be restarted." + reasonText(as.lastErr) + " Check the session and the daemon log, then resume the work.",
+				IdemKey: fmt.Sprintf("stalled:exit:%s:%s:%d", w.ID, role, time.Now().UnixNano())})
+		}
+		return
+	}
+	as.failures++
+	note := "The " + role + " session ended; it was resumed."
+	var err error
+	if !as.retried {
+		as.retried = true
+		err = o.o.Agents.Resume(session)
+	} else {
+		as.retried = false
+		note = "The " + role + " conversation could not be resumed; it was relaunched fresh from the plan and the ledger."
+		err = o.relaunchFresh(w, role, session, as)
+	}
+	if err != nil {
+		slog.Warn("work: relaunching a session", "work", w.ID, "role", role, "err", err)
+		as.lastErr = err.Error()
+		return
+	}
+	if o.o.Service != nil {
+		title := "Manager restarted"
+		if role == RoleWorker {
+			title = "Worker restarted"
+		}
+		_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, Title: title, Body: note})
+	}
+}
+
+// relaunchFresh starts the manager or the worker on a new conversation whose first message is the
+// bootstrap. Everything in the ledger so far is in that message, so what was still undelivered
+// counts as delivered.
+func (o *Orchestrator) relaunchFresh(w store.Work, role, session string, as *agentState) error {
 	var plan *store.WorkPlan
 	if p, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent); ok {
 		plan = &p
@@ -379,16 +650,53 @@ func (o *Orchestrator) relaunchFresh(w store.Work, st *runState) error {
 	for _, e := range entries {
 		digest = append(digest, DigestEntry{ID: e.ID, Kind: e.Kind, From: e.FromRole, Text: store.Excerpt(firstNonEmpty(e.Title, e.Body)+" "+e.Body, 300)})
 	}
-	pending, _ := o.o.Store.PendingDelivery(w.ID, RoleManager)
-	if err := o.o.Agents.Restart(w.ManagerSession, BootstrapPrompt(w, pol, plan, digest)); err != nil {
+	pending, _ := o.o.Store.PendingDelivery(w.ID, role)
+	var prompt string
+	if role == RoleWorker {
+		if plan == nil {
+			return fmt.Errorf("work %s has no current plan to bootstrap a worker from", w.ID)
+		}
+		prompt = WorkerBootstrapPrompt(w, *plan, digest, o.o.Agents.Summary(session))
+	} else {
+		prompt = BootstrapPrompt(w, ParsePolicy(w.PolicyJSON, w.Autonomy), plan, digest)
+	}
+	if err := o.o.Agents.Restart(session, prompt); err != nil {
 		return err
 	}
 	for _, e := range pending {
+		if e.Kind == KindConsultAnswer {
+			// The answer is in the ledger digest only as an excerpt: hand it over in full by leaving it pending.
+			continue
+		}
 		_, _ = o.o.Store.ClaimDelivery(e.ID, o.o.Now())
 	}
-	st.sent = map[int64]sentMsg{}
-	st.skipResumed = true
+	as.sent = map[int64]sentMsg{}
+	as.skipResumed = true
 	return nil
+}
+
+// RestartRole relaunches the manager or the worker of a work item on a fresh conversation built
+// from the plan and the ledger (the owner's "restart the session"). It works for a session that
+// was closed by hand too.
+func (o *Orchestrator) RestartRole(workID, role string) error {
+	st := o.stateFor(workID)
+	st.run.Lock()
+	defer st.run.Unlock()
+	w, err := o.o.Store.GetWork(workID)
+	if err != nil {
+		return err
+	}
+	session, as := w.ManagerSession, &st.mgr
+	if role == RoleWorker {
+		session, as = w.WorkerSession, &st.wrk
+	} else if role != RoleManager {
+		return fmt.Errorf("role must be %s or %s", RoleManager, RoleWorker)
+	}
+	if session == "" {
+		return fmt.Errorf("this work item has no %s session", role)
+	}
+	as.failures, as.retried, as.gaveUp = 0, false, false
+	return o.relaunchFresh(w, role, session, as)
 }
 
 func reasonText(reason string) string {

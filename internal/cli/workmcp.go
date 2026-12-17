@@ -1,6 +1,9 @@
 package cli
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,7 +34,7 @@ const pendingText = "pending, retry: the aimessage daemon is not reachable right
 // cannot be reached gives the agent a "pending, retry" result instead of an error.
 func workForward(session, token string, do func(method, path string, in, out any) error, attempts int, wait time.Duration) func(string, map[string]any) (any, error) {
 	return func(name string, args map[string]any) (any, error) {
-		idem := id.New()
+		idem := idemFor(name, args)
 		req := map[string]any{"session": session, "token": token, "name": name, "arguments": args, "idem_key": idem}
 		var lastErr error
 		for i := 0; i < attempts; i++ {
@@ -54,6 +57,19 @@ func workForward(session, token string, do func(method, path string, in, out any
 		_ = lastErr
 		return pendingText, nil
 	}
+}
+
+// idemFor is the idempotency key of one call. A consult's key is derived from what it says, so the
+// worker asking the same thing again (after "pending, retry" because the daemon was restarting, or
+// after a pending answer) finds the consult it already made instead of creating a twin. Every
+// other call gets a fresh key.
+func idemFor(name string, args map[string]any) string {
+	if name != "consult_manager" {
+		return id.New()
+	}
+	raw, _ := json.Marshal(args) // map keys are sorted: the same arguments give the same bytes
+	sum := sha256.Sum256(raw)
+	return "consult-" + hex.EncodeToString(sum[:12])
 }
 
 // workMCPServer is the work server for one session, reading from in and writing to out.

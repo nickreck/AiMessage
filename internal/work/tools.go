@@ -65,8 +65,9 @@ func ManagerTools() []ToolSpec {
 						}, "required": []string{"label"}}},
 					}, "required": []string{"question"}},
 				}}},
-				"context": tStr("What the owner needs to know to answer well: what you found and why you are asking."),
-				"class":   classEnum("The decision class this question belongs to, if any."),
+				"context":    tStr("What the owner needs to know to answer well: what you found and why you are asking."),
+				"class":      classEnum("The decision class this question belongs to, if any."),
+				"consult_id": props{"type": "integer", "description": "When you are putting a worker's consult to the owner because it is beyond your authority: that consult's id."},
 			}, "questions", "context"),
 		},
 		{
@@ -86,11 +87,70 @@ func ManagerTools() []ToolSpec {
 	}
 }
 
+// SupervisionTools are the manager's tools for running the worker.
+func SupervisionTools() []ToolSpec {
+	return []ToolSpec{
+		{
+			Name:        "answer_worker",
+			Description: "Answer one of the worker's consults. This is the only way the answer reaches the worker: chat text does not. consult_id is the id in the consult message. If it is beyond your authority, put it to the owner with ask_owner (consult_id) first and answer when they have.",
+			InputSchema: object(props{
+				"consult_id": props{"type": "integer", "description": "The consult's id."},
+				"answer":     tStr("The answer: a decision and what the worker should do."),
+			}, "consult_id", "answer"),
+		},
+		{
+			Name:        "instruct_worker",
+			Description: "Send the worker instructions: what to do next after it went idle, or exactly what is missing after you verified its report. Sending it back after it reported done returns the work to implementing.",
+			InputSchema: object(props{"message": tStr("The instructions.")}, "message"),
+		},
+		{
+			Name:        "complete_work",
+			Description: "Declare the work done after you verified it against the plan's acceptance criteria. Your report goes to the owner; both sessions are closed and the worker's branch is left for the owner to review and merge.",
+			InputSchema: object(props{"report": tStr("What was done, how you verified it, what the owner should know or decide next.")}, "report"),
+		},
+	}
+}
+
+// WorkerTools are the tools a work item's worker has. It has nothing that reaches the owner.
+func WorkerTools() []ToolSpec {
+	return []ToolSpec{
+		{
+			Name:        "get_plan",
+			Description: "The current plan, as the manager last wrote it. Call it after a context compaction and whenever a message says the plan changed.",
+			InputSchema: object(props{}),
+		},
+		{
+			Name:        "consult_manager",
+			Description: "Ask the manager when something is ambiguous, an assumption of the plan is wrong, the plan has a gap, you see an improvement, you are blocked, or you want to change the approach. Say what you found and what you would do. It waits about 100 seconds for the answer; if it returns \"pending\", carry on with work that does not depend on it, or end your turn: the answer arrives as a message. Never ask the owner: you cannot.",
+			InputSchema: object(props{
+				"kind":     tEnum("What this is about.", ConsultKinds...),
+				"question": tStr("The question or proposal."),
+				"context":  tStr("What you found, with paths and names, and what you would do."),
+			}, "kind", "question"),
+		},
+		{
+			Name:        "report_progress",
+			Description: "Tell the manager a real milestone was reached. Not for narrating what you are doing.",
+			InputSchema: object(props{"milestone": tStr("The milestone."), "summary": tStr("What it means for the plan.")}, "milestone"),
+		},
+		{
+			Name:        "report_done",
+			Description: "Report the work done. Only when the acceptance criteria hold and the tests pass. The manager verifies it and either sends you back with instructions or completes the work.",
+			InputSchema: object(props{
+				"summary":      tStr("What you changed, and anything you did differently from the plan and why."),
+				"verification": tStr("The commands you ran and what they showed."),
+			}, "summary"),
+		},
+	}
+}
+
 // ToolsFor is the tool list of a session role; an unknown role has none.
 func ToolsFor(role string) []ToolSpec {
 	switch role {
 	case RoleManager:
-		return ManagerTools()
+		return append(ManagerTools(), SupervisionTools()...)
+	case RoleWorker:
+		return WorkerTools()
 	}
 	return nil
 }

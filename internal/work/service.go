@@ -14,8 +14,8 @@ import (
 const (
 	PhasePlanning         = "planning"
 	PhaseAwaitingApproval = "awaiting_approval"
-	// PhaseReady is a plan handed off and approved, waiting for implementation. Until the worker
-	// exists (a later phase) the owner starts it by hand from the plan (handoff-session).
+	// PhaseReady is a plan handed off and approved, waiting for the worker to be started (the
+	// orchestrator does it, after the budget check).
 	PhaseReady        = "ready"
 	PhaseImplementing = "implementing"
 	PhaseVerifying    = "verifying"
@@ -43,6 +43,9 @@ const (
 	KindViolation       = "violation"
 	KindStalled         = "stalled"
 	KindProgress        = "progress"
+	KindConsult         = "consult"
+	KindConsultAnswer   = "consult_answer"
+	KindWorkerIdle      = "worker_idle"
 )
 
 // ErrClosed is returned for a change to a work item that was cancelled or closed.
@@ -61,9 +64,15 @@ type Service struct {
 	Wake func(workID string)
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
+	// ConsultWait is how long consult_manager waits for the manager's answer before it returns
+	// "pending"; DefaultConsultWait when zero.
+	ConsultWait time.Duration
+	// Quit, when closed, ends every waiting consult.
+	Quit <-chan struct{}
 
-	mu    sync.Mutex
-	locks map[string]*sync.Mutex
+	mu      sync.Mutex
+	locks   map[string]*sync.Mutex
+	waiters map[int64][]chan struct{}
 }
 
 func (s *Service) now() time.Time {
@@ -133,7 +142,8 @@ func (s *Service) appendEntry(w store.Work, e store.WorkEntry) (store.WorkEntry,
 	if err != nil {
 		return got, created, err
 	}
-	if created && s.OwnerNeeded != nil && (got.Kind == KindOwnerQuestion || got.Kind == KindApprovalRequest || got.Kind == KindStalled || got.Kind == KindViolation) {
+	completion, _ := got.Data["completion"].(bool)
+	if created && s.OwnerNeeded != nil && (got.Kind == KindOwnerQuestion || got.Kind == KindApprovalRequest || got.Kind == KindStalled || got.Kind == KindViolation || completion) {
 		s.OwnerNeeded(w, got)
 	}
 	return got, created, nil
@@ -168,8 +178,23 @@ func (s *Service) Call(workID, role, name string, args map[string]any, idem stri
 	if !ToolAllowed(role, name) {
 		return nil, fmt.Errorf("tool %q is not available to this session", name)
 	}
+	if name == "consult_manager" {
+		return s.consultManager(workID, args, idem) // waits: it must not hold the work item's lock
+	}
 	defer s.lock(workID)()
 	switch name {
+	case "get_plan":
+		return s.getPlan(workID)
+	case "report_progress":
+		return s.reportProgress(workID, args, idem)
+	case "report_done":
+		return s.reportDone(workID, args, idem)
+	case "answer_worker":
+		return s.answerWorker(workID, args)
+	case "instruct_worker":
+		return s.instructWorker(workID, args, idem)
+	case "complete_work":
+		return s.completeWork(workID, args, idem)
 	case "get_work_state":
 		return s.getWorkState(workID)
 	case "post_checkpoint":
@@ -225,6 +250,15 @@ func (s *Service) getWorkState(workID string) (any, error) {
 		open = append(open, map[string]any{"id": it.ID, "kind": it.Kind, "title": it.Title, "class": it.Class})
 	}
 	out["open_items"] = open
+	if w.WorkerSession != "" {
+		out["worker_session"] = w.WorkerSession
+		consults, _ := s.Store.OpenConsults(workID)
+		oc := make([]map[string]any, 0, len(consults))
+		for _, c := range consults {
+			oc = append(oc, map[string]any{"id": c.ID, "kind": c.Data["kind"], "question": c.Body})
+		}
+		out["open_consults"] = oc
+	}
 	recent, _ := s.Store.LastEntries(workID, 20)
 	rec := make([]map[string]any, 0, len(recent))
 	for _, e := range recent {
@@ -397,8 +431,15 @@ func (s *Service) askOwner(workID string, args map[string]any, idem string) (any
 	context := str(args, "context")
 	first, _ := qs[0].(map[string]any)
 	title := store.Excerpt(fmt.Sprint(first["question"]), 140)
+	data := map[string]any{"questions": qs, "context": context}
+	if cid, ok := args["consult_id"].(float64); ok && cid > 0 {
+		if c, err := s.Store.GetEntry(int64(cid)); err != nil || c.WorkID != workID || c.Kind != KindConsult {
+			return nil, fmt.Errorf("consult_id %v is not a consult of this work item", args["consult_id"])
+		}
+		data["consult"] = int64(cid) // the question is the manager passing a worker's consult up
+	}
 	e, created, err := s.appendEntry(w, store.WorkEntry{Kind: KindOwnerQuestion, FromRole: RoleManager, ToRole: RoleOwner, Title: title, Body: context, Class: class,
-		Data: map[string]any{"questions": qs, "context": context}, IdemKey: key(workID, idem, "")})
+		Data: data, IdemKey: key(workID, idem, "")})
 	if err != nil {
 		return nil, err
 	}
@@ -464,6 +505,18 @@ func (s *Service) updatePlan(workID string, args map[string]any, idem string) (a
 		Body: note, Class: class, Data: map[string]any{"version": p.Version, "state": state, "disposition": string(disp), "change_class": class},
 		IdemKey: key(workID, idem, "")}); err != nil {
 		return nil, err
+	}
+	if state == store.PlanCurrent && w.ApprovedVersion > 0 {
+		// A revision after handoff that the policy lets the manager make alone: it is the plan now, and
+		// the worker is told. (A proposed one is not told until the owner approves.)
+		nw, err := s.Store.UpdateWork(workID, func(x *store.Work) error { x.ApprovedVersion = p.Version; return nil })
+		if err != nil {
+			return nil, err
+		}
+		w = nw
+		if err := s.tellWorkerPlan(w, p); err != nil {
+			return nil, err
+		}
 	}
 	if state == store.PlanProposed {
 		if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindApprovalRequest, FromRole: RoleManager, ToRole: RoleOwner,

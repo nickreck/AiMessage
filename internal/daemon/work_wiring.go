@@ -12,8 +12,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nickreck/aimessage/internal/agents"
 	"github.com/nickreck/aimessage/internal/chat"
 	"github.com/nickreck/aimessage/internal/events"
+	"github.com/nickreck/aimessage/internal/gitx"
 	"github.com/nickreck/aimessage/internal/paths"
 	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/store"
@@ -118,7 +120,7 @@ func workMCPConfig(session, exe, token, role string) (string, error) {
 // workSvc is the work item logic, made on first use so a server built without Run has it too.
 func (s *Server) workSvc() *work.Service {
 	s.workOnce.Do(func() {
-		s.workService = &work.Service{Store: s.store, Changed: s.workChanged, OwnerNeeded: s.workOwnerNeeded, Wake: s.wakeWork}
+		s.workService = &work.Service{Store: s.store, Changed: s.workChanged, OwnerNeeded: s.workOwnerNeeded, Wake: s.wakeWork, Quit: s.quit}
 	})
 	return s.workService
 }
@@ -151,13 +153,69 @@ func (s *Server) startWork(tick <-chan time.Time) {
 		go func() { <-s.quit; t.Stop() }()
 		tick = t.C
 	}
-	o := work.NewOrchestrator(work.Options{Store: s.store, Service: s.workSvc(), Agents: workAgents{s.sess}, Tick: tick})
+	o := work.NewOrchestrator(work.Options{Store: s.store, Service: s.workSvc(), Agents: workAgents{m: s.sess, srv: s}, Tick: tick})
 	s.orch.Store(o)
 	go o.Run(s.quit)
 }
 
 // workAgents is the orchestrator's view of the session manager.
-type workAgents struct{ m *sessions.Manager }
+type workAgents struct {
+	m   *sessions.Manager
+	srv *Server
+}
+
+// StartWorker creates the worker session of a work item: an ordinary chat session with the worker
+// role, in its own worktree and a generated branch from the work's start point.
+func (a workAgents) StartWorker(w store.Work, plan store.WorkPlan, sessionID, kickoff string) (string, string, error) {
+	cfg := configOf(a.srv.store)
+	row, err := a.srv.startSession(sessions.CreateRequest{ID: sessionID, Name: "Implement: " + w.Title, Repo: w.Repo, Base: w.Base, Tool: agents.Claude,
+		Model: cfg.WorkWorkerModel, Effort: cfg.WorkWorkerEffort, Role: sessions.RoleWorker, WorkID: w.ID, Mode: sessions.ModeChat, Prompt: kickoff})
+	if err != nil {
+		return "", "", err
+	}
+	return row.Worktree, row.Branch, nil
+}
+
+// Summary is what a worker's branch holds: its commits and changed files against the start point,
+// and uncommitted changes. It is part of the bootstrap of a relaunched worker.
+func (a workAgents) Summary(id string) string {
+	rec, err := a.srv.store.GetSession(id)
+	if err != nil || rec.Worktree == "" {
+		return ""
+	}
+	dir := rec.Worktree
+	var b strings.Builder
+	base := rec.BaseBranch
+	if base == "" {
+		base = "HEAD"
+	}
+	if out, err := gitx.Run(dir, "log", "--oneline", "-30", base+"..HEAD"); err == nil && strings.TrimSpace(out) != "" {
+		b.WriteString("Commits on the branch:\n" + out + "\n")
+	}
+	if out, err := gitx.Run(dir, "diff", "--stat", base+"...HEAD"); err == nil && strings.TrimSpace(out) != "" {
+		b.WriteString("Changes against " + base + ":\n" + out + "\n")
+	}
+	if out, err := gitx.Run(dir, "status", "--short"); err == nil && strings.TrimSpace(out) != "" {
+		b.WriteString("Uncommitted:\n" + out + "\n")
+	}
+	return b.String()
+}
+
+// Close closes a work session by the normal close path: the process stops, the worktree is
+// removed unless it holds uncommitted work, the branch is kept unless merged.
+func (a workAgents) Close(id string) error {
+	if err := a.m.Close(id); err != nil {
+		return err
+	}
+	if row, err := a.m.Get(id); err == nil {
+		a.srv.cleanupClosed(row.Session)
+	}
+	a.srv.workTokens.forget(id)
+	_ = os.Remove(filepath.Join(paths.StateDir(), "mcp-"+id+".json"))
+	return nil
+}
+
+func (a workAgents) BudgetWarning() string { return a.srv.budgetWarning() }
 
 func (a workAgents) Info(id string) work.SessionInfo {
 	l := a.m.Liveness(id)

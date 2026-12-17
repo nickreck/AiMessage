@@ -25,6 +25,8 @@ func (s *Server) profileFor(sess store.Session) agents.Profile {
 		return readonlyProfile(sess, configOf(s.store), s.sess.Exe())
 	}
 	switch sess.Role {
+	case sessions.RoleWorker:
+		return s.workerProfile(sess)
 	case sessions.RoleQuick:
 		return agents.Profile{AppendSystemPrompt: work.QuickPrompt()}
 	}
@@ -55,11 +57,59 @@ func (s *Server) managerProfile(sess store.Session) agents.Profile {
 	prof.AllowedTools = append(prof.AllowedTools, workToolsAllow)
 	prof.MCPConfig = mcp
 	prof.Env = append(prof.Env, "AIMESSAGE_WORK_TOKEN="+token, "AIMESSAGE_WORK_ROLE="+work.RoleManager)
-	// The worker's worktree joins here when there is one. The owner's attachments are readable.
+	// The worker's worktree is readable for the manager once there is one (the flag is frozen per
+	// launch, so a manager that was running when the worker started gets it at its next relaunch and
+	// is told the path in a message meanwhile). It is never writable: the manager's sandbox only
+	// writes its own scratch tree. The owner's attachments are readable.
+	if dir := s.workerWorktree(w); dir != "" {
+		prof.AddDirs = append(prof.AddDirs, dir)
+	}
 	if dir := workAttachmentsDir(w.ID); dir != "" {
 		prof.AddDirs = append(prof.AddDirs, dir)
 	}
 	return prof
+}
+
+// workerWorktree is the worktree of a work item's worker, or "" before it has one.
+func (s *Server) workerWorktree(w store.Work) string {
+	if w.WorkerSession == "" {
+		return ""
+	}
+	rec, err := s.store.GetSession(w.WorkerSession)
+	if err != nil {
+		return ""
+	}
+	return rec.Worktree
+}
+
+// workerProfile is the launch profile of a work item's worker: an ordinary chat session in its own
+// worktree (the usual permission mode), plus the worker prompt with the plan, the work server with
+// its token, the work and memory tools pre-allowed so they never prompt, and no AskUserQuestion:
+// the worker cannot reach the owner. A worker whose work item or plan is gone does not start.
+func (s *Server) workerProfile(sess store.Session) agents.Profile {
+	w, err := s.store.GetWork(sess.WorkID)
+	if err != nil {
+		return agents.Profile{Err: fmt.Errorf("worker session %s: work item %q: %w", sess.ID, sess.WorkID, err)}
+	}
+	plan, ok, _ := s.store.PlanInState(w.ID, store.PlanCurrent)
+	if !ok {
+		return agents.Profile{Err: fmt.Errorf("worker session %s: work item %q has no current plan", sess.ID, w.ID)}
+	}
+	token, err := s.workTokens.token(sess.ID)
+	if err != nil {
+		return agents.Profile{Err: fmt.Errorf("worker session %s: token: %w", sess.ID, err)}
+	}
+	mcp, err := workMCPConfig(sess.ID, s.sess.Exe(), token, work.RoleWorker)
+	if err != nil {
+		return agents.Profile{Err: fmt.Errorf("worker session %s: mcp config: %w", sess.ID, err)}
+	}
+	return agents.Profile{
+		AppendSystemPrompt: work.WorkerPrompt(w, plan),
+		DisallowedTools:    []string{"AskUserQuestion"},
+		AllowedTools:       []string{workToolsAllow, "mcp__aimessage-memory__*"},
+		MCPConfig:          mcp,
+		Env:                []string{"AIMESSAGE_WORK_TOKEN=" + token, "AIMESSAGE_WORK_ROLE=" + work.RoleWorker},
+	}
 }
 
 // workAttachmentsDir is the folder holding a work item's attachments, or "" when it has none.

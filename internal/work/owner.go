@@ -189,7 +189,16 @@ func (s *Service) settle(workID string, version int, approve bool, reason string
 		return w, fmt.Errorf("plan version %d is not waiting for approval", version)
 	}
 	kind, _ := req.Data["kind"].(string)
-	if kind == "plan_revision" {
+	if kind == "budget" {
+		// Starting the worker was held back by the budget warning. Approving lets the orchestrator
+		// start it; declining pauses the work so nothing starts by itself.
+		if !approve {
+			w, err = s.Store.UpdateWork(workID, func(x *store.Work) error { x.Paused = true; return nil })
+			if err != nil {
+				return w, err
+			}
+		}
+	} else if kind == "plan_revision" {
 		if _, ok, err := s.Store.ResolveProposed(workID, version, approve); err != nil {
 			return w, err
 		} else if !ok {
@@ -198,6 +207,9 @@ func (s *Service) settle(workID string, version int, approve bool, reason string
 		if approve {
 			w, err = s.Store.UpdateWork(workID, func(x *store.Work) error { x.ApprovedVersion = version; return nil })
 			if err != nil {
+				return w, err
+			}
+			if err := s.tellWorkerPlan(w, plan); err != nil { // the worker hears of it only now
 				return w, err
 			}
 		}
@@ -223,10 +235,14 @@ func (s *Service) settle(workID string, version int, approve bool, reason string
 	}
 	body := reason
 	if approve && kind != "plan_revision" {
-		body = "The plan is handed off; implementation is started separately."
+		body = "The plan is handed off; the worker is started by the work item."
 	}
-	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindApproval, FromRole: RoleOwner, ToRole: RoleManager, ReplyTo: req.ID,
-		Title: fmt.Sprintf("plan version %d", version), Body: strings.TrimSpace(body), Data: data,
+	title, to := fmt.Sprintf("plan version %d", version), RoleManager
+	if kind == "budget" {
+		title, to, body = "starting the worker over the budget warning", RoleSystem, "" // not for the manager: it never saw the request
+	}
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindApproval, FromRole: RoleOwner, ToRole: to, ReplyTo: req.ID,
+		Title: title, Body: strings.TrimSpace(body), Data: data,
 		IdemKey: fmt.Sprintf("approval:%d", req.ID)}); err != nil {
 		return w, err
 	}
@@ -252,6 +268,8 @@ func (s *Service) SetPaused(workID string, paused bool) (store.Work, error) {
 	title := "Resumed"
 	if paused {
 		title = "Paused"
+	} else {
+		s.resolveSessionClosed(workID) // resuming answers "a session was closed"
 	}
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleOwner, Title: title, Data: map[string]any{"paused": paused}}); err != nil {
 		return w, err
