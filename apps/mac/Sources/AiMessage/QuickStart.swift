@@ -56,8 +56,13 @@ struct StartBar: View {
             } label: { Text(modelTitle).lineLimit(1).truncationMode(.tail) }
                 .menuStyle(.button).controlSize(.small)
                 .help("Model for quick start")
-            Button { model.present(.newSession(background: false, compare: false)) } label: { Image(systemName: "plus") }
-                .controlSize(.small)
+            Menu {
+                Button("New Session…") { model.present(.newSession(background: false, compare: false)) }
+                Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
+            } label: { Image(systemName: "plus") }
+                primaryAction: { model.present(.newSession(background: false, compare: false)) }
+                .menuStyle(.button).menuIndicator(.hidden).controlSize(.small)
+                .fixedSize()
                 .help(model.tip("New session…", "new"))
                 .accessibilityLabel("New session")
         }

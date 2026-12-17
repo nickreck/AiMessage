@@ -125,14 +125,8 @@ struct MainToolbar: ToolbarContent {
     @ObservedObject var model: AppModel
 
     var body: some ToolbarContent {
-        // Three bubbles, one job each: start sessions, watch and find them, configure the app.
+        // Two bubbles: watch and find sessions, configure the app. Starting sessions lives in the sidebar.
         // Fewer bubbles keeps the bar narrow enough for the centred title to clear it.
-        ToolbarItemGroup(placement: .primaryAction) {
-            Button { model.present(.newSession(background: false, compare: true)) } label: {
-                Label("Compare Claude and Grok", systemImage: "square.split.2x1")
-            }
-            .help(model.tip("Compare Claude and Grok", "compare"))
-        }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.analytics) } label: { Label("Analytics", systemImage: "chart.xyaxis.line") }
                 .help(model.tip("Analytics", "analytics"))
@@ -239,7 +233,7 @@ enum PinnedTitleBar {
 
 // MARK: Pinned session controls
 
-/// Sidebar toggle, view switch and side-by-side. Hosted as a titlebar accessory next to the
+/// Sidebar toggle and side-by-side. Hosted as a titlebar accessory next to the
 /// traffic lights, because toolbar items in a split view slide with the sidebar divider.
 struct SessionControls: View {
     @EnvironmentObject var model: AppModel
@@ -249,20 +243,9 @@ struct SessionControls: View {
         return model.isCompare(id) && model.comparePartner(of: id) != nil
     }
 
-    /// The open session, when it can switch between its terminal and the chat view.
-    private var switchable: Session? {
-        guard let id = model.open?.sessionID, let s = model.session(id), s.canSwitchView else { return nil }
-        return s
-    }
-
     var body: some View {
         HStack(spacing: AppSpacing.hairline) {
             control("sidebar.leading", model.tip("Show or hide sessions", "sidebar")) { model.toggleSidebar() }
-            control(switchable?.isChat == false ? "bubble.left.and.bubble.right" : "terminal",
-                    model.tip(switchable?.isChat == false ? "Switch to the chat view" : "Switch to the terminal", "view")) {
-                if let s = switchable { model.toggleView(s.id) }
-            }
-            .disabled(switchable == nil)
             control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
                     model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
                 model.splitCompare.toggle()
@@ -364,7 +347,6 @@ struct HintBar: View {
                     hint("back", "overview")
                     hint("palette", "go to…")
                     hint("new", "new")
-                    if model.session(id)?.canSwitchView == true { hint("view", "chat / terminal") }
                     HStack(spacing: AppSpacing.xs) {
                         KeyChip(text: "⌘[")
                         KeyChip(text: "⌘]")
