@@ -55,8 +55,8 @@ func stubGH(t *testing.T) {
 	t.Helper()
 	stubBin(t, "gh", `case "$1 $2" in
 "pr list") echo '[{"number":7,"url":"https://github.com/o/r/pull/7","state":"OPEN","title":"Speed up CI","baseRefName":"main","headRefName":"feature"},{"number":3,"url":"https://github.com/o/r/pull/3","state":"MERGED","title":"Earlier","baseRefName":"main","headRefName":"feature"}]';;
-"pr view") if [ "$3" = 7 ]; then echo '`+strings.ReplaceAll(prView, "\n", "")+`'; else echo '{"number":3,"url":"https://github.com/o/r/pull/3","state":"MERGED","title":"Earlier","baseRefName":"main","headRefName":"feature","statusCheckRollup":[],"comments":[],"reviews":[]}'; fi;;
-"api repos/{owner}/{repo}/pulls/7/comments") echo '[{"id":99,"user":{"login":"cy"},"body":"nit here","path":"a.go","html_url":"iu","created_at":"2026-01-02T12:00:00Z"}]';;
+"pr view") if [ "${3##*/}" = 7 ]; then echo '`+strings.ReplaceAll(prView, "\n", "")+`'; else echo '{"number":3,"url":"https://github.com/o/r/pull/3","state":"MERGED","title":"Earlier","baseRefName":"main","headRefName":"feature","statusCheckRollup":[],"comments":[],"reviews":[]}'; fi;;
+"api repos/o/r/pulls/7/comments") echo '[{"id":99,"user":{"login":"cy"},"body":"nit here","path":"a.go","html_url":"iu","created_at":"2026-01-02T12:00:00Z"}]';;
 *) echo '[]';;
 esac`)
 }

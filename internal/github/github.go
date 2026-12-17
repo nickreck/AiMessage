@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os/exec"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -232,7 +233,13 @@ func FindAll(dir, branch string) ([]PR, error) {
 // ViewDetail fetches one pull request with its checks, comments and reviews,
 // and the inline review comments (a second gh call whose failure is ignored).
 func ViewDetail(dir string, number int) (Detail, error) {
-	out, err := gh(dir, "pr", "view", strconv.Itoa(number), "--json",
+	return ViewDetailRef(dir, strconv.Itoa(number))
+}
+
+// ViewDetailRef is ViewDetail for a PR given as a number or a full URL. A URL
+// works from any directory, so it finds PRs in repos other than dir's.
+func ViewDetailRef(dir, ref string) (Detail, error) {
+	out, err := gh(dir, "pr", "view", ref, "--json",
 		"number,url,state,title,baseRefName,headRefName,isDraft,reviewDecision,statusCheckRollup,comments,reviews,"+
 			"createdAt,closedAt,mergedAt,additions,deletions,changedFiles,commits,author,labels")
 	if err != nil {
@@ -328,7 +335,12 @@ func ViewDetail(dir string, number int) (Detail, error) {
 		}
 		d.Comments = append(d.Comments, Comment{ID: r.ID, Author: r.Author.Login, Kind: "review", Body: body, URL: raw.URL, At: r.SubmittedAt})
 	}
-	if inline, err := gh(dir, "api", fmt.Sprintf("repos/{owner}/{repo}/pulls/%d/comments", number), "--paginate"); err == nil {
+	// The repo comes from the PR's own URL, so a PR in another repo than dir's still gets its inline comments.
+	repo := "{owner}/{repo}"
+	if r, _, _, ok := ParsePRURL(raw.URL); ok {
+		repo = r
+	}
+	if inline, err := gh(dir, "api", fmt.Sprintf("repos/%s/pulls/%d/comments", repo, raw.Number), "--paginate"); err == nil {
 		var rc []struct {
 			ID        int64     `json:"id"`
 			User      rawAuthor `json:"user"`
@@ -458,4 +470,19 @@ func ListOpen(dir string) ([]PR, error) {
 	}
 	sort.SliceStable(prs, func(i, j int) bool { return prs[i].Number > prs[j].Number })
 	return prs, nil
+}
+
+var prURL = regexp.MustCompile(`https://github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)/pull/([0-9]+)`)
+
+// ParsePRURL splits a pull request URL found in text into "owner/name" and its number.
+func ParsePRURL(s string) (repo string, number int, url string, ok bool) {
+	m := prURL.FindStringSubmatch(s)
+	if m == nil {
+		return "", 0, "", false
+	}
+	n, err := strconv.Atoi(m[2])
+	if err != nil {
+		return "", 0, "", false
+	}
+	return m[1], n, m[0], true
 }
