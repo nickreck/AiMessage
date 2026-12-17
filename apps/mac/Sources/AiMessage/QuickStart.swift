@@ -5,6 +5,19 @@ import SwiftUI
 enum QuickStartMemory {
     static let repoKey = "quickStart.repo"
     static let modelKey = "quickStart.model"
+    static let effortKey = "quickStart.effort"
+    static let backgroundKey = "quickStart.background"
+
+    /// Records what the new-session wizard just started, so the next wizard and the start bar open on it.
+    /// A compare run has two models, so it only remembers the repo.
+    static func remember(repo: String, model: String, effort: String, background: Bool, compare: Bool) {
+        let d = UserDefaults.standard
+        if !repo.isEmpty { d.set(repo, forKey: repoKey) }
+        guard !compare else { return }
+        d.set(model, forKey: modelKey)
+        d.set(effort, forKey: effortKey)
+        d.set(background, forKey: backgroundKey)
+    }
 }
 
 /// One row at the top of the sidebar for starting work: a bolt that opens a prompt popover,
