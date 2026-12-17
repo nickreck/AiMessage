@@ -156,7 +156,6 @@ enum OpenTarget: Hashable {
 
 enum SheetKind: Identifiable, Hashable {
     case newSession(background: Bool, compare: Bool)
-    case quickStart
     case ship(String)
     case changeModel(String)
     case rename(String)

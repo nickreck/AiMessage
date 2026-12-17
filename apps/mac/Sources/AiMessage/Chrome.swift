@@ -128,10 +128,6 @@ struct MainToolbar: ToolbarContent {
         // Three bubbles, one job each: start sessions, watch and find them, configure the app.
         // Fewer bubbles keeps the bar narrow enough for the centred title to clear it.
         ToolbarItemGroup(placement: .primaryAction) {
-            Button { model.present(.newSession(background: false, compare: false)) } label: {
-                Label("New Session", systemImage: "plus")
-            }
-            .help(model.tip("New session", "new"))
             Button { model.present(.newSession(background: false, compare: true)) } label: {
                 Label("Compare Claude and Grok", systemImage: "square.split.2x1")
             }
