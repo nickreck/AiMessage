@@ -22,9 +22,10 @@ Single keys work when the session list has focus. A work item is a row in the sa
 | `a` or `shift+cmd+k` | [Quick task](sessions.md#quick-mode): describe a problem, attach screenshots, run it in the background |
 | `w` or `shift+cmd+l` | [Plan work](work.md): give a manager an objective and an autonomy level |
 | `v` | Compare Claude and Grok on one prompt |
+| (Session menu) | Open Manager and Worker Side by Side: the open work item's two chats next to each other. It has no key; the toolbar split button flips a pair between side by side and one at a time |
 | `Enter` or `l` | Open the highlighted session or work item |
 | `e` | Rename |
-| `c` | Change model |
+| `c` | Change model (not offered for a work item's manager or worker) |
 | `f` | Retry a stopped session |
 | `x` | Close |
 | `p` or `shift+cmd+g` | Ship: commit, push, open a pull request |
@@ -35,7 +36,7 @@ Single keys work when the session list has focus. A work item is a row in the sa
 
 | Key | Opens |
 | --- | --- |
-| `d` | [To-dos](todos.md) |
+| `d` | [To-dos](todos.md). Inside the sheet: `w` plans the highlighted to-do as work, `n` new, `e` edit, `r` run, `p` priority, `t` tag, `o` repo, `space` done |
 | `t` | [Analytics](analytics.md) |
 | `h` | History of closed sessions |
 | `m` | Memory search |

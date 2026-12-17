@@ -93,6 +93,25 @@ It runs the bundle's own `aimessage-cli daemon` against a throwaway short-path `
 
 `AIMESSAGE_PREVIEW=1 VERSION=1.2.3-prN.1 scripts/build-mac-app.sh` builds the same preview CI makes for a pull request. Install a PR's CI build with `scripts/install-preview.sh <PR>`, or a local zip with `--zip <path>` (`--dest <dir>` to avoid `/Applications`); see [Releasing](releasing.md#pr-previews).
 
+## Trying structured work in a preview build
+
+Agents wrote and tested the structured work features without ever seeing the Mac app on a screen, and without a logged-in `claude` in their sandboxes. Install the PR's preview build ([Releasing](releasing.md#pr-previews)) and check these by eye. Use a tiny throwaway repo and Haiku at low effort for the real runs, and a scrubbed environment so your own memory and settings do not leak in.
+
+- [ ] **Autonomy slider.** It has five detents, the thumb snaps, arrow keys and `h` / `l` move it with the keyboard focus on it, the three lists under it change with each stop, and in a work page the change applies at once and survives reopening the page.
+- [ ] **Keyboard focus.** After each sheet closes (Plan Work, Quick, To-dos, Plan as work) the sidebar list takes `j` and `k` again, and `;` labels the new controls.
+- [ ] **Quick panel.** Paste a screenshot with `cmd+v`, drop a file, drop a screen recording (its stills appear), then Return starts a background session that has the images. A third question from the agent is refused.
+- [ ] **Notifications and badge.** A question, an approval request, a stall and a violation each raise one system notification with the right wording and move the dock badge; a manager or worker session raises none of its own.
+- [ ] **Sidebar.** A work row shows its phase and needs-you badge, its manager and worker nest under it with the right indentation, they are absent from the flat list, `j` / `k`, `cmd+[` / `cmd+]` and `cmd+1` to `cmd+9` walk them in order, and closing a session offers to close the work.
+- [ ] **Sheet layouts.** Plan Work at all five steps, the To-dos sheet with a work link line, and the work page at a narrow and a wide window: nothing clipped or overlapping, long titles truncate.
+- [ ] **A real round trip.** Create work on a tiny repo at Balanced. The manager posts checkpoints, asks one question, you answer it, it submits the plan, you approve, the worker starts, builds, consults the manager at least once (force one by naming an ambiguity in the objective), reports done, and the manager completes with a final report.
+- [ ] **Consult wait.** While the worker waits on a consult, the work page shows it under "Worker is waiting on the manager", not under Needs you; a slow answer arrives as a message, not twice.
+- [ ] **Read-only refusal.** Ask the manager (in its chat) to edit a file and to run `git commit`: both are refused, the owner's checkout is unchanged, and a violation notice appears only if the tripwire found a change.
+- [ ] **Restart mid-work.** Quit the app and the daemon during planning and again during implementation, then reopen: the work item, plan, feed and open questions are back, the agents resume, and no message is delivered twice.
+- [ ] **Side by side.** Open Manager and Worker Side by Side from the Session menu, the work menu and a row's context menu: both chats are readable, pasting an image goes to the focused composer only, the toolbar split button flips to one at a time and back, and opening any other session leaves the pair.
+- [ ] **To-do link.** Press `w` on a to-do, finish Plan Work, see the "Work: ..." line on the to-do and open the work page from it; close the work and the to-do is done; cancel another work and its to-do stays open.
+- [ ] **Analytics.** The Tokens and Workflow tabs show the work item with the manager and worker summed, and Explore groups by Work item and by Session role.
+- [ ] **Tolerant payloads.** If the build has the hardening changes, a no-progress loop shows its rounds and the open question, a cost-cap approval shows the cap and spend, and the Details disclosure on the work page lists rounds, restarts and the last check.
+
 ## Help text and docs
 
 The command list lives in the `helpText` constant in `internal/cli/cli.go`; [Command line](command-line.md) embeds it. When you change one, change the other. A change in behavior should update the matching guide in this folder.

@@ -32,7 +32,11 @@ The autonomy slider has five stops, from Loose to Strict. Under it, three lists 
 
 Click the work item to see its page: what needs you (questions, with a "You decide" button that hands the choice back, and plans waiting for your approval with a diff), where it stands, the plan and its earlier versions, a live feed of what the manager found and decided, and the agents with their cost. Type to the manager at the bottom of the page. Once the plan is approved the worker starts by itself and its chat opens under the work item, along with the worker's questions to the manager, its milestones and the manager's final report. "Start a separate session from this plan" (only before a worker exists) opens an ordinary session on the plan instead. The work menu pauses, resumes (which also reopens a session you closed by hand) and restarts the manager or the worker.
 
-Guide: [Structured work](work.md)
+The agents card also splits the spend between the manager and the worker. **Open Manager and Worker Side by Side** (in the work menu, the work row's context menu and the Session menu) shows both chats next to each other once the worker has started; the toolbar's split button, or the View menu, switches back to one at a time. A work chat's header shows the work's title: click it to go back to the work page. The worker's composer reminds you that what you type there is also passed to the manager.
+
+A to-do can start as work too: press `w` on it in the To-dos sheet and the Plan Work sheet opens with its text filled in. The to-do links to the work item and finishes when the work is done or closed.
+
+Guide: [Structured work](work.md), [To-dos](todos.md#planning-a-to-do-as-work)
 
 ## Run many at once
 
@@ -62,7 +66,7 @@ Guide: [Shipping](shipping.md)
 
 ![To-dos](../assets/todos.gif)
 
-`d` opens your to-dos. Filter by repo or tag, add one with a three-step wizard, then **Create & Run** to hand it to a session.
+`d` opens your to-dos. Filter by repo or tag, add one with a three-step wizard, then **Create & Run** to hand it to a session, or press `w` to plan it as structured work.
 
 Guide: [To-dos](todos.md)
 
@@ -70,7 +74,7 @@ Guide: [To-dos](todos.md)
 
 ![Analytics](../assets/analytics.gif)
 
-`t` opens Analytics: active hours, spend, tokens, tool calls, models, workflow, git, memory, time, repos, branches and pull requests. Switch between day, week and month, or copy the hours as CSV for a timesheet.
+`t` opens Analytics: active hours, spend, tokens, tool calls, models, workflow, git, memory, time, repos, branches and pull requests. Switch between day, week and month, or copy the hours as CSV for a timesheet. Spend and time are also listed per work item, and Explore can group by work item or by role (manager, worker, quick).
 
 Guide: [Analytics](analytics.md) and [Models and budget](models-and-budget.md)
 
