@@ -2,6 +2,7 @@
 package daemon
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -562,9 +563,21 @@ func querySize(r *http.Request) (cols, rows int, ok bool) {
 }
 
 func readJSON(r *http.Request, dest any) error {
+	return readJSONLimit(r, dest, 2<<20)
+}
+
+// readJSONLimit decodes a JSON body of at most limit bytes. A longer body is an explicit
+// error, not a truncated decode that fails with a confusing message.
+func readJSONLimit(r *http.Request, dest any, limit int64) error {
 	defer r.Body.Close()
-	dec := json.NewDecoder(io.LimitReader(r.Body, 2<<20))
-	if err := dec.Decode(dest); err != nil && err != io.EOF {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
+	if err != nil {
+		return err
+	}
+	if int64(len(raw)) > limit {
+		return errors.New("request body too large")
+	}
+	if err := json.NewDecoder(bytes.NewReader(raw)).Decode(dest); err != nil && err != io.EOF {
 		return err
 	}
 	return nil

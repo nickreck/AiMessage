@@ -737,7 +737,7 @@ func (s *Server) chatGet(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) chatSend(w http.ResponseWriter, r *http.Request) {
 	var body ChatSendRequest
-	if err := readJSON(r, &body); err != nil {
+	if err := readJSONLimit(r, &body, maxChatSendBytes); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}

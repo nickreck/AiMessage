@@ -1,7 +1,11 @@
 package daemon
 
 import (
+	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -406,4 +410,41 @@ func TestGrokRunsAsAChatOverACP(t *testing.T) {
 func lastLine(s string) string {
 	lines := strings.Split(strings.TrimSpace(s), "\n")
 	return lines[len(lines)-1]
+}
+
+// A pasted screenshot travels as base64 inside the send body. A body past the 2 MB default
+// used to be cut short and rejected; chat sends must accept a few max-size attachments.
+func TestChatSendAcceptsALargeAttachment(t *testing.T) {
+	h := newHarness(t)
+	useChatAgent(t, h)
+	row := h.newChat("hello")
+	waitFor(t, "first answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: hello" })
+
+	png := bytes.Repeat([]byte{0x89}, 3<<20) // about 4 MB once base64 encoded
+	body := ChatSendRequest{Text: "look", Attachments: []ChatAttachment{{Name: "shot.png", MediaType: "image/png", Data: base64.StdEncoding.EncodeToString(png)}}}
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/chat/send", body, nil)
+	// the whole image arrives intact: it is saved under the session's attachments folder
+	waitFor(t, "attachment saved", func() bool {
+		for _, m := range h.chatSnapshot(row.ID).Messages {
+			for _, p := range m.Parts {
+				if p.Type == chat.PartImage && p.Name == "shot.png" {
+					return true
+				}
+			}
+		}
+		return false
+	})
+}
+
+func TestReadJSONLimitRejectsAnOversizedBody(t *testing.T) {
+	var dest map[string]string
+	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"text":"`+strings.Repeat("a", 64)+`"}`))
+	err := readJSONLimit(r, &dest, 16)
+	if err == nil || err.Error() != "request body too large" {
+		t.Fatalf("got %v, want the too-large error", err)
+	}
+	r = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"text":"ok"}`))
+	if err := readJSONLimit(r, &dest, 64); err != nil || dest["text"] != "ok" {
+		t.Fatalf("got %v, %v", err, dest)
+	}
 }
