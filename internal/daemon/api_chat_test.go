@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/nickreck/aimessage/internal/agents"
@@ -97,7 +98,20 @@ func TestChatSessionConversation(t *testing.T) {
 	h := newHarness(t)
 	useChatAgent(t, h)
 	sub, unsub := h.srv.bus.Subscribe()
-	defer unsub()
+	// Drain the bus as events arrive: its subscriber buffer is small and drops events when full,
+	// which a slow run (-race) would otherwise hit before the poll below reads anything.
+	var seenMu sync.Mutex
+	var seen []events.Event
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		for e := range sub {
+			seenMu.Lock()
+			seen = append(seen, e)
+			seenMu.Unlock()
+		}
+	}()
+	defer func() { unsub(); <-drained }()
 
 	row := h.newChat("hello")
 	if row.Mode != "chat" {
@@ -129,11 +143,14 @@ func TestChatSessionConversation(t *testing.T) {
 	})
 	// its changes went out on the event bus, numbered
 	// The events are published asynchronously, so poll until the message has arrived.
-	last, sawMessage := 0, false
+	last, sawMessage, read := 0, false, 0
 	waitFor(t, "a chat message event on the bus", func() bool {
-		for {
-			select {
-			case e := <-sub:
+		seenMu.Lock()
+		pending := append([]events.Event(nil), seen[read:]...)
+		read = len(seen)
+		seenMu.Unlock()
+		for _, e := range pending {
+			{
 				if ce, ok := e.Data.(sessions.ChatEvent); e.Type == "chat" && ok {
 					if ce.Session != row.ID || ce.Seq <= last {
 						t.Fatalf("event %+v after seq %d", ce, last)
@@ -141,10 +158,9 @@ func TestChatSessionConversation(t *testing.T) {
 					last = ce.Seq
 					sawMessage = sawMessage || ce.Type == chat.EventMessage
 				}
-			default:
-				return sawMessage
 			}
 		}
+		return sawMessage
 	})
 	// a resolved permission keeps its own id on the wire, next to the session
 	raw, err := json.Marshal(sessions.ChatEvent{Session: "s1", Event: chat.Event{Type: chat.EventResolved, ID: "p1", Seq: 3}})
