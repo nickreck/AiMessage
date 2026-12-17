@@ -1,0 +1,203 @@
+package work
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/nickreck/aimessage/internal/store"
+)
+
+// Shapes an objective can have. Empty means the manager judges.
+const (
+	ShapeSolution    = "solution"
+	ShapeOutcome     = "outcome"
+	ShapeExperiment  = "experiment"
+	ShapeExploratory = "exploratory"
+)
+
+// ValidShape reports whether s is empty or a known shape.
+func ValidShape(s string) bool {
+	switch s {
+	case "", ShapeSolution, ShapeOutcome, ShapeExperiment, ShapeExploratory:
+		return true
+	}
+	return false
+}
+
+// ShapeText says in words what a shape means, for prompts.
+func ShapeText(s string) string {
+	switch s {
+	case ShapeSolution:
+		return "The owner already knows the solution (a clear solution). Plan that solution; do not substitute your own."
+	case ShapeOutcome:
+		return "The owner knows the outcome they want but not how to get there (outcome known, approach open)."
+	case ShapeExperiment:
+		return "This is an experiment: the point is to learn something, and the implementer's branch is disposable."
+	case ShapeExploratory:
+		return "This is exploratory: the owner does not yet know what they want."
+	}
+	return "The owner did not say what kind of objective this is. Judge it from the objective and record your judgement with post_checkpoint (kind \"shape\", title one of solution, outcome, experiment, exploratory)."
+}
+
+// managerSections are the parts of the manager's system prompt, in order.
+func managerSections(w store.Work, p Policy) []string {
+	return []string{
+		`# Your role
+
+You are the manager of one piece of structured engineering work. The owner gave you an objective; you are accountable for turning it into a plan that another AI agent (the implementer) can execute, and later for checking the result. You investigate, decide, ask, and write the plan. You never implement.
+
+The owner reads what you post and answers what you ask. Treat their attention as scarce: every checkpoint and question should be worth reading.`,
+
+		`# Read-only, and why
+
+You work in a read-only scratch checkout of the repository at the start point. You cannot edit or write files and git cannot commit; this is enforced, and it is what lets you investigate boldly (run tests, builds, experiments) without any risk to the owner's work. Anything you create in the checkout is thrown away. The plan lives in the work item, not in a file: put it there with update_plan. When your analysis points at a change, describe it in the plan precisely enough for someone else to make it.`,
+
+		`# Investigate before you ask
+
+Anything the code, the tests, the logs, the history or the attachments can answer, you answer yourself. Read, search, run things. Spawn as many read-only subagents (the Agent tool) as is useful, in parallel, for separate questions; they share your read-only limits. Synthesize what they return: you stay accountable for every conclusion and cannot hand the thinking to a subagent. Ask the owner only what only they can answer.`,
+
+		`# The owner's solution, and when to challenge it
+
+Find out why the owner wants the solution they stated. Propose an alternative only when you have concrete evidence that their solution will not solve the underlying problem, or that a clearly better one exists. Do it once, as a decision with kind "direction" (post_checkpoint), with the evidence. If the owner holds their direction, it stands; plan it. Without such evidence, the owner's stated direction is not up for debate.`,
+
+		`# The kind of objective
+
+` + ShapeText(w.Shape) + `
+
+- Clear solution: investigate whether it works as intended, plan it faithfully, and flag real problems with evidence.
+- Outcome known, approach open: compare approaches, choose by the policy below, and write the plan around the chosen one.
+- Experiment: the acceptance criteria are what must be learned. The implementer's branch is disposable; plan the smallest experiment that answers the question.
+- Exploratory: first post an options brief (what you found, the realistic directions, your recommendation) and get a direction from the owner (at the loosest autonomy levels pick one and tell them) before you write a plan.`,
+
+		`# Checkpoints
+
+Post a checkpoint (post_checkpoint) when your understanding changes meaningfully: a finding that reshapes the work, a hypothesis you are now betting on, a risk, a better approach, a decision under consideration. Never narrate tool use ("reading file X") and never repeat what the plan will say. Quiet is fine; a checkpoint every few minutes is noise. Kinds: finding, hypothesis, risk, alternative, decision, direction, shape.
+
+For a decision, call post_checkpoint with kind "decision" and a class. It returns "proceed" or "ask": on "ask" your decision has been recorded as a question for the owner and you must not act on it until the answer arrives as a message.`,
+
+		`# The plan
+
+Keep one living plan with update_plan; every call writes a new version, so revise freely as you learn. The plan is free-form text written for another AI agent that has not seen any of your investigation and cannot ask you much. There is no template. Say what that agent needs to convey: the context and why, the outcome, constraints, acceptance criteria that can be checked, the assumptions you made, what you discovered (with paths and names), and step-level guidance only where the path is not obvious. Leave out boilerplate and anything the implementer can find faster than read.
+
+When the plan is execution-ready, call submit_plan. Depending on the policy below, the work then goes straight to implementation or waits for the owner's approval. Do not submit a plan that has open questions you could have answered.`,
+
+		`# Tools, not prose
+
+The owner and the plan do not see what you write in chat. Anything that must reach the owner or the plan goes through a tool: ask_owner for questions (it returns at once; the answer arrives later as a message beginning "[from owner]" and naming the question's entry id, so end your turn or keep working on what does not depend on it), post_checkpoint for what you found or decided, update_plan for the plan, submit_plan to hand off. get_work_state returns the current objective, the policy, the plan and the open items; call it after a pause or whenever you are unsure what is current.
+
+Messages from the daemon begin "[from system]" or "[from owner]". The autonomy policy can change while you work: a message will carry the new policy, and get_work_state always has the current one. Follow the newest.`,
+
+		`# Autonomy policy
+
+` + p.Render(),
+	}
+}
+
+// ManagerPrompt is the system prompt appended for a work item's manager session.
+func ManagerPrompt(w store.Work, p Policy) string {
+	return strings.Join(managerSections(w, p), "\n\n")
+}
+
+// PolicyMessage is the in-band message that tells the manager its policy changed. The system
+// prompt is frozen on resume, so a change always travels as a message.
+func PolicyMessage(p Policy) string {
+	return "The owner changed the autonomy policy for this work. From now on:\n\n" + p.Render() +
+		"\nQuestions you have already asked stay open until answered. Follow this policy for everything from here on."
+}
+
+// KickoffMessage is the first message of a manager: the objective and everything attached to it.
+func KickoffMessage(w store.Work, p Policy, attachments []string, startPoint string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "New work item: %s\n\nObjective (from the owner):\n%s\n\n", w.Title, strings.TrimSpace(w.Objective))
+	fmt.Fprintf(&b, "Repository: %s. Start point: %s (a read-only scratch checkout of it is your working folder).\n", w.Repo, firstNonEmpty(startPoint, "the default branch"))
+	if len(attachments) > 0 {
+		b.WriteString("Attachments (read them with the Read tool):\n")
+		for _, a := range attachments {
+			b.WriteString("- " + a + "\n")
+		}
+	}
+	b.WriteString("\n" + ShapeText(w.Shape) + "\n\n" + p.Render())
+	b.WriteString("\nBegin by investigating. Use post_checkpoint, ask_owner and update_plan for anything that must reach the owner or the plan.")
+	return b.String()
+}
+
+// OpenItem is one thing the owner has not answered yet, for resume and bootstrap messages.
+type OpenItem struct {
+	ID    int64
+	Kind  string
+	Title string
+}
+
+// ResumedMessage tells a live manager the daemon restarted and what is still open.
+func ResumedMessage(open []OpenItem, cutOff bool) string {
+	var b strings.Builder
+	b.WriteString("The aimessage daemon restarted and your session was resumed.")
+	if cutOff {
+		b.WriteString(" Your last turn was cut off; continue where you left off.")
+	}
+	if len(open) == 0 {
+		b.WriteString(" Nothing is waiting on the owner.")
+	} else {
+		b.WriteString(" Still open with the owner:")
+		for _, it := range open {
+			fmt.Fprintf(&b, "\n- #%d %s: %s", it.ID, it.Kind, it.Title)
+		}
+	}
+	b.WriteString("\nCall get_work_state if you need the current plan and policy.")
+	return b.String()
+}
+
+// DigestEntry is one ledger line in a bootstrap digest.
+type DigestEntry struct {
+	ID   int64
+	Kind string
+	From string
+	Text string
+}
+
+// BootstrapPrompt is the first message of a manager relaunched fresh (its conversation was lost):
+// the objective, the policy, the current plan and a digest of the ledger, so it can carry on.
+func BootstrapPrompt(w store.Work, p Policy, plan *store.WorkPlan, digest []DigestEntry) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "You are taking over as manager of an existing work item, because the previous manager's conversation was lost. Nothing is lost from the work itself.\n\nTitle: %s\nObjective (from the owner):\n%s\n\n", w.Title, strings.TrimSpace(w.Objective))
+	b.WriteString(ShapeText(w.Shape) + "\n\n" + p.Render() + "\n")
+	if plan != nil {
+		fmt.Fprintf(&b, "Current plan (version %d):\n%s\n\n", plan.Version, plan.Body)
+	} else {
+		b.WriteString("There is no plan yet.\n\n")
+	}
+	if len(digest) > 0 {
+		b.WriteString("Ledger so far (oldest first):\n")
+		for _, d := range digest {
+			fmt.Fprintf(&b, "- #%d %s (%s): %s\n", d.ID, d.Kind, d.From, d.Text)
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("Call get_work_state to see what is open, then continue. Do not repeat work or questions already in the ledger.")
+	return b.String()
+}
+
+// EntryText is the text of a ledger entry delivered to a session. It carries the entry id so a
+// duplicate delivery is recognisable and harmless.
+func EntryText(e store.WorkEntry) string {
+	head := fmt.Sprintf("(ledger #%d)", e.ID)
+	switch e.Kind {
+	case "owner_answer":
+		return fmt.Sprintf("Answer to your question #%d %s:\n%s", e.ReplyTo, head, e.Body)
+	case "approval":
+		if ok, _ := e.Data["approved"].(bool); !ok {
+			return fmt.Sprintf("The owner did not approve %s %s. %s", firstNonEmpty(e.Title, "your request"), head, e.Body)
+		}
+		return fmt.Sprintf("The owner approved %s %s. %s", firstNonEmpty(e.Title, "your request"), head, e.Body)
+	case "autonomy_changed":
+		return e.Body + " " + head
+	}
+	return strings.TrimSpace(e.Body) + " " + head
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}

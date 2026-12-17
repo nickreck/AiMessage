@@ -94,8 +94,8 @@ func TestUpgradeFromEarlierReleases(t *testing.T) {
 // or moved. Versions are positions, so only appending is safe. When you add a
 // migration, extend released and paste the new hash.
 func TestMigrationsAppendOnly(t *testing.T) {
-	const released = 15
-	const want = "cfa7b7dd52266e1738dea0a35a6a242ddc66d89403273b5ca62bee3a1da99bf8"
+	const released = 16
+	const want = "9352af7e7d95c554fca9089740f3c1b0ee6efe51c0a3c50e2dfb274a4bbc6823"
 	h := sha256.Sum256([]byte(strings.Join(migrations[:released], "\x00")))
 	if got := hex.EncodeToString(h[:]); got != want {
 		t.Fatalf("released migrations changed (hash %s). Append new ones instead of editing or inserting.", got)
@@ -105,7 +105,7 @@ func TestMigrationsAppendOnly(t *testing.T) {
 // TestSessionRoleColumnsMigrate opens a database from before the role, work_id and policy
 // columns existed: old rows read back with them empty, and new values round trip.
 func TestSessionRoleColumnsMigrate(t *testing.T) {
-	path := seedDB(t, migrations[:len(migrations)-1])
+	path := seedDB(t, migrations[:14])
 	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
