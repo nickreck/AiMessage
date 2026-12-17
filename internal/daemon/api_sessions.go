@@ -16,6 +16,7 @@ import (
 	"github.com/nickreck/aimessage/internal/gitx"
 	"github.com/nickreck/aimessage/internal/id"
 	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/readonly"
 	"github.com/nickreck/aimessage/internal/recap"
 	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/ship"
@@ -705,6 +706,10 @@ func (s *Server) syncPRs(sess store.Session) (recap.Activity, error) {
 
 // closeIfDone closes the session when its PR was closed or merged and it has no other open PR.
 func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
+	if sess.Policy == sessions.PolicyReadOnly {
+		// A read-only session never opens a PR; one it merely read about ending is no reason to close it.
+		return
+	}
 	if !recap.ShouldClose(a) {
 		return
 	}
@@ -759,6 +764,9 @@ func (s *Server) prLoop(every time.Duration) {
 // has an open PR, or it works on its own branch and no PR is recorded yet (a PR
 // made with plain `gh pr create` is only found by looking for it).
 func (s *Server) worthPolling(sess store.Session) bool {
+	if sess.Policy == sessions.PolicyReadOnly {
+		return false
+	}
 	if recap.HasOpenPR(s.store, sess.ID) || (sess.PRNumber > 0 && sess.PRState == "OPEN") {
 		return true
 	}
@@ -971,6 +979,17 @@ func (s *Server) sessionListStats(w http.ResponseWriter, r *http.Request) {
 // never pushed. Reopening the session recreates the worktree from the branch.
 func (s *Server) cleanupClosed(sess store.Session) {
 	if sess.Worktree == "" || sess.RepoPath == "" {
+		return
+	}
+	if sessions.IsScratch(sess) {
+		// A scratch tree holds build output and has no branch: remove it whole, even when it is
+		// dirty. Reopening makes a fresh one. It is never treated as a branch worktree.
+		if err := readonly.RemoveScratch(sess.RepoPath, sess.Worktree); err != nil {
+			slog.Warn("removing scratch worktree of closed session", "session", sess.ID, "err", err)
+			return
+		}
+		readonly.RemoveBaseline(sess.ID)
+		slog.Info("removed scratch worktree of closed session", "session", sess.ID)
 		return
 	}
 	root := realPath(paths.Worktrees()) + string(filepath.Separator)

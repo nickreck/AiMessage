@@ -328,11 +328,11 @@ func mark(status string) string {
 type newArgs struct {
 	req             sessions.CreateRequest
 	detach, compare bool
-	quick           bool
+	quick, readOnly bool
 	attach          []string
 }
 
-const newUsage = "new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto] [-n name] [--no-repo] [--no-worktree] [--compare] [--default] [-d] [--quick [--attach file ...]] [prompt]"
+const newUsage = "new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto] [-n name] [--no-repo] [--no-worktree] [--read-only] [--compare] [--default] [-d] [--quick [--attach file ...]] [prompt]"
 
 // parseNewArgs reads the arguments of `aimessage new`. A quick session is a background chat session
 // with the quick role; its attachments are files named with --attach.
@@ -377,6 +377,8 @@ func parseNewArgs(args []string) (newArgs, error) {
 			out.detach = true
 		case "--compare":
 			out.compare = true
+		case "--read-only":
+			out.readOnly = true
 		case "--quick":
 			out.quick = true
 		case "--attach":
@@ -431,11 +433,27 @@ func newSession(args []string) int {
 	if err != nil {
 		return exitFor(err)
 	}
-	req, detach, compare := na.req, na.detach, na.compare
+	req, detach, compare, readOnly := na.req, na.detach, na.compare, na.readOnly
 	if req.Role == sessions.RoleQuick {
 		if req.Attachments, err = quickAttachments(na.attach); err != nil {
 			return exitFor(err)
 		}
+	}
+	if readOnly {
+		// A read-only session is Claude in the chat view, works in a scratch checkout with no
+		// branch, and cannot be attached to like a terminal.
+		if compare {
+			return exitFor(usageErr("--read-only cannot be combined with --compare"))
+		}
+		req.Policy = sessions.PolicyReadOnly
+		req.Mode = sessions.ModeChat
+		if req.Tool == "" {
+			req.Tool = agents.Claude
+		}
+		if req.Branch == "" {
+			req.NewBranch = false
+		}
+		detach = true
 	}
 	if req.Repo == "" && !req.NoRepo {
 		if wd, err := os.Getwd(); err == nil {
@@ -526,6 +544,11 @@ func mcp() int {
 }
 
 func hook(args []string) int {
+	if len(args) > 0 && args[0] == hooks.GuardCommand {
+		// The read-only guard has its own fail-closed entry point; it never goes through Run.
+		hooks.GuardReadOnly(os.Stdin, os.Stdout)
+		return 0
+	}
 	if err := hooks.Run(args, os.Stdin); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
@@ -676,7 +699,7 @@ const helpText = `AiMessage runs Claude Code and Grok sessions from one Mac app.
 Sessions
   aimessage new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
                                    -t claude|grok|auto -n name --no-repo --no-worktree --compare
-                                   --default -d to stay detached)
+                                   --read-only --default -d to stay detached)
                                    --quick starts a background quick session (--attach FILE, repeatable)
   aimessage ls [--watch|--history|--json]
   aimessage attach SESSION          Ctrl-\ detaches (or the ctrl+ key bound to "back")

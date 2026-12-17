@@ -52,6 +52,8 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `timesheet_categories` | map of repo name to category | `{}` | Timesheet category for each repo, set one with `config set timesheet_categories.REPO "Category"` and clear it with an empty value. A repo with no entry is its own category. See [Analytics](analytics.md) |
 | `timesheet_idle_min` | whole number, 0 or more | `5` | Pauses up to this many minutes inside a work stretch count as work. 0 turns it off |
 | `worktree_copy` | list of patterns | `.env`, `.env.*`, `*.local` | Git-ignored files copied into new worktrees |
+| `readonly_write_paths` | list of paths | Go, Swift, npm and Cargo caches, `~/.cache` | Folders the Bash sandbox of a [read-only session](sessions.md#read-only-sessions) may write besides its own scratch checkout, so tests and builds can fill their caches. `~` and `$VARS` expand when the session launches; an unset variable is dropped. Must be absolute or start with `~` or `$`, may not be `/` or the home folder, and may not be inside a `.git` folder |
+| `readonly_allow_commands` | list of text | empty | Extra commands a read-only session may run, each a command prefix such as `make lint` or `./scripts/ci`, allowed with any arguments. The guard still refuses redirects, substitution and anything chained to a command that is not allowed |
 | `claude_path`, `grok_path` | text | empty | Binary to use. Empty means find it by name |
 | `claude_args`, `grok_args` | list of text | empty | Extra arguments added to every launch of that agent |
 | `claude_fallback`, `grok_fallback` | text | empty | Model that Retry, and the automatic switch on a usage limit, use |

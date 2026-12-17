@@ -516,6 +516,18 @@
           "pr_summary": {
             "type": "boolean"
           },
+          "readonly_allow_commands": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "readonly_write_paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "repos": {
             "items": {
               "$ref": "#/components/schemas/Repo"
@@ -602,6 +614,8 @@
           "monthly_token_budget",
           "notify",
           "pr_summary",
+          "readonly_allow_commands",
+          "readonly_write_paths",
           "repos",
           "repos_dir",
           "schemes",

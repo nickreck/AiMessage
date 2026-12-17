@@ -20,7 +20,7 @@ const quickMarker = "You are working in quick mode"
 func TestQuickSessionLaunchesWithTheQuickContractOnCreateAndRestore(t *testing.T) {
 	h := newHarness(t)
 	useChatAgent(t, h)
-	h.srv.sess.Profile = profileFor
+	h.srv.sess.Profile = h.srv.profileFor
 	if !strings.Contains(work.QuickPrompt(), quickMarker) {
 		t.Fatal("marker out of date")
 	}
@@ -50,7 +50,7 @@ func TestQuickSessionLaunchesWithTheQuickContractOnCreateAndRestore(t *testing.T
 		}
 	}
 	h.srv.sess = sessions.New(h.srv.store, events.New(), "aimessage")
-	h.srv.sess.Profile = profileFor
+	h.srv.sess.Profile = h.srv.profileFor
 	if err := h.srv.sess.Restore(); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +100,7 @@ func TestOrdinarySessionsAreNotCappedOnQuestions(t *testing.T) {
 func TestQuickSessionReceivesItsAttachment(t *testing.T) {
 	h := newHarness(t)
 	useChatAgent(t, h)
-	h.srv.sess.Profile = profileFor
+	h.srv.sess.Profile = h.srv.profileFor
 	png := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x89}, 3<<20)) // over the 2 MB default body limit
 	row := h.create(sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Mode: "chat", Role: "quick", Prompt: "the button is broken",
 		Attachments: []sessions.CreateAttachment{{Name: "shot.png", MediaType: "image/png", Data: png}}})

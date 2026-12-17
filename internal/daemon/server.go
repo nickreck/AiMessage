@@ -58,6 +58,9 @@ type Server struct {
 
 	// issueMu serializes GitHub issue syncs (the background loop and the API).
 	issueMu sync.Mutex
+
+	// tw checks read-only sessions' trees once they settle; nil until watchTripwire runs.
+	tw *tripwire
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -86,7 +89,8 @@ func Run() error {
 		sess: sessions.New(st, bus, exe),
 	}
 	srv.sess.OnRateLimit = srv.reportRateLimitEvent
-	srv.sess.Profile = profileFor // before Restore, which relaunches through it
+	srv.sess.Profile = srv.profileFor // before Restore, which relaunches through it
+	srv.watchTripwire()               // before the tick loop, which reads srv.tw
 	trackMemory(mem, st)
 	ln, err := ipc.Listen(paths.Socket())
 	if err != nil {
@@ -163,6 +167,9 @@ func (s *Server) loop() {
 			return
 		case <-tick.C:
 			s.sess.Tick()
+			if s.tw != nil {
+				go s.tw.sweep() // git runs off the tick; the tripwire serializes per session
+			}
 			s.checkIdleQuit()
 			s.collectUsage(false)
 			s.collectPlanLimits()

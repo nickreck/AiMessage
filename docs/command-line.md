@@ -15,7 +15,7 @@ aimessage runs Claude Code and Grok sessions from one Mac app.
 Sessions
   aimessage new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
                                    -t claude|grok|auto -n name --no-repo --no-worktree --compare
-                                   --default -d to stay detached)
+                                   --read-only --default -d to stay detached)
                                    --quick starts a background quick session (--attach FILE, repeatable)
   aimessage ls [--watch|--history|--json]
   aimessage attach SESSION          Ctrl-\ detaches (or the ctrl+ key bound to "back")

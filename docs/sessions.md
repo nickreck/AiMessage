@@ -76,6 +76,22 @@ Switch a session between the chat and the agent's own terminal with the button n
 
 Claude runs as `claude -p` with stream-json, and Grok Build as `agent stdio` (the Agent Client Protocol). Grok Build follows its own permission mode from `~/.grok/config.toml`; with `always-approve` there is nothing to approve.
 
+## Read-only sessions
+
+A read-only session investigates, explains, reviews and runs checks, and changes nothing. Start one with `aimessage new --read-only "why is the build slow"` or `POST /v1/sessions` with `policy: "readonly"` ([API](api.md#session-roles)). It is Claude in the chat view only, never a terminal, and it cannot be switched to another agent, another permission mode or Claude in Chrome.
+
+Without `-b` it works in its own scratch checkout: a detached worktree at the base branch, at `~/.aimessage/worktrees/<repo>/.ro-<id>`, with no branch and without your ignored files. Closing the session removes the whole folder, build output included, and reopening or retrying makes a fresh one. Such a session is never closed by a pull request, never polled for one, and never gets a branch to clean up. With `-b branch` it looks at that branch's worktree as usual; the branch is kept.
+
+Several layers keep it read-only, each covering what the one before cannot:
+
+1. **Tools.** Edit, Write, MultiEdit, NotebookEdit and AskUserQuestion are disallowed and denied. Subagents inherit the denial.
+2. **Guard hook.** `aimessage hook guard-readonly` runs before every tool call, in subagents too. It refuses the write tools and any shell command it does not recognise as a read, a search, a test, a build or a diagnostic: redirects into files, `tee`, `sed -i`, `rm`, `mv`, `cp`, editors, package installs, `git add|commit|push|checkout|switch|reset|restore|stash|merge|rebase|apply|clean`, branch and tag creation, `curl --unix-socket`, the `aimessage` command and the daemon socket, command substitution, and `sh -c`, `eval` or `python -c` unless the inner command is allowed. It fails closed: anything it cannot parse is refused, and it needs no daemon. Add commands with `readonly_allow_commands`.
+3. **Sandbox.** The session's shell runs in Claude Code's sandbox with `failIfUnavailable`, so it can write only its working folder, temporary files and `readonly_write_paths` (the Go, Swift, npm and Cargo caches). The repository's git directories are listed as unwritable by absolute path, so even a command the guard misjudged cannot commit or move a branch.
+4. **No prompts.** The session runs with `--permission-mode dontAsk` and `--permission-prompts none`: Read, Grep, Glob, Agent, web fetch and search and the memory tools are allowed, everything else is refused, and nothing waits for you.
+5. **Tripwire.** Once the session settles, the daemon compares the scratch checkout's tracked files and HEAD with how they were at launch, and again every few seconds while it waits, which catches a background subagent that finishes late. On a difference it resets the scratch checkout, writes a `violation` event to the session's log and posts a notification. A session on a named branch is reported but never reset.
+
+A user `claude_args` cannot loosen any of this: `--permission-mode`, `--dangerously-*`, `--allowedTools`, `--disallowedTools`, `--tools` and `--settings` are dropped for read-only sessions.
+
 ## Attaching
 
 ```bash

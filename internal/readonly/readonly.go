@@ -1,0 +1,131 @@
+// Package readonly builds the launch profile of a read-only session and the pieces around it: the
+// settings file with the Bash sandbox and the guard hook, the scratch worktree the session works
+// in, and the baseline the tripwire compares against.
+//
+// A read-only session may read, search, run tests, builds and diagnostics, and report. Layers, each
+// covering what the one before cannot: the tool surface (write tools are disallowed and denied),
+// the guard hook (a Bash classifier that also runs inside subagents), the OS sandbox (Bash can
+// write only its working folder, temp and the configured caches, never git's directories), the
+// permission mode dontAsk with an allow list (nothing ever prompts), and the tripwire (the scratch
+// tree is checked and reset after each turn).
+package readonly
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/gitx"
+	"github.com/nickreck/aimessage/internal/hooks"
+)
+
+// WriteTools are the tools a read-only session never has. They are passed as --disallowedTools
+// and mirrored in permissions.deny, which also binds subagents.
+var WriteTools = []string{"Edit", "Write", "MultiEdit", "NotebookEdit", "AskUserQuestion"}
+
+// AllowedTools are pre-approved. In dontAsk mode anything else that is not covered by the sandboxed
+// Bash auto-approval is denied.
+var AllowedTools = []string{"Read", "Grep", "Glob", "Agent", "TodoWrite", "WebFetch", "WebSearch", "mcp__aimessage-memory__*"}
+
+// Prompt is appended to the system prompt of a read-only session.
+const Prompt = `This session is read-only. You investigate, explain, review and run checks; you do not change anything.
+
+- You cannot edit or write files, and the shell is sandboxed: it can write only inside this scratch checkout, temporary folders and build caches, and git cannot add, commit, switch branches or touch history. Tests, builds and other diagnostics work; run them to find out how things behave.
+- Do not try to get around these limits, and do not ask the person to approve anything: nothing here prompts. A command that is refused is refused for a reason; say what you wanted to change instead.
+- When your analysis points at a change, describe it precisely (file, function, the edit and why) so someone else can make it. Anything you create in this checkout is thrown away.
+- The limits exist because this checkout is a view of the owner's repository, and a read-only session is trusted to look, never to change.`
+
+// Options is what Profile needs to know about one session.
+type Options struct {
+	// Exe is the aimessage binary the guard hook runs.
+	Exe string
+	// Workdir is the session's working folder; the git directories of its repository are
+	// found from it.
+	Workdir string
+	// WritePaths are the extra folders the sandbox may write (readonly_write_paths, unexpanded).
+	WritePaths []string
+	// RequireGit makes missing git directories an error. A session in a repository checkout
+	// sets it: without git's directories listed as unwritable the sandbox would let a commit through.
+	RequireGit bool
+	// AllowCommands are extra command prefixes the guard allows (readonly_allow_commands).
+	AllowCommands []string
+}
+
+// FromConfig fills the settings-driven options.
+func FromConfig(cfg config.Config, exe, workdir string) Options {
+	return Options{Exe: exe, Workdir: workdir, WritePaths: cfg.ReadonlyWritePaths, AllowCommands: cfg.ReadonlyAllowCommands}
+}
+
+// Profile is the launch profile of a read-only session. When the sandbox settings cannot be built
+// (git's directories cannot be found for a repository checkout), the profile carries Err and the
+// session does not start: without them the sandbox would let a commit through.
+func Profile(o Options) agents.Profile {
+	settings, err := Settings(o)
+	if err != nil {
+		return agents.Profile{Err: fmt.Errorf("read-only session: %w", err)}
+	}
+	p := agents.Profile{
+		PermissionMode:     "dontAsk",
+		PermissionPrompts:  "none",
+		AllowedTools:       append([]string(nil), AllowedTools...),
+		DisallowedTools:    append([]string(nil), WriteTools...),
+		AppendSystemPrompt: Prompt,
+		SettingsExtra:      settings,
+		Env:                []string{"GIT_OPTIONAL_LOCKS=0"},
+	}
+	if len(o.AllowCommands) > 0 {
+		p.Env = append(p.Env, hooks.GuardEnv+"="+strings.Join(o.AllowCommands, "\n"))
+	}
+	return p
+}
+
+// Settings is the part of the session's settings file that makes it read-only: the guard hook, the
+// deny rules for the write tools and the Bash sandbox. It is merged into the built-in hook settings.
+func Settings(o Options) (map[string]any, error) {
+	if o.Workdir == "" {
+		return nil, errors.New("no working folder")
+	}
+	deny := []any{}
+	if o.RequireGit || gitx.IsRepo(o.Workdir) {
+		common, gitDir, err := gitx.GitDirs(o.Workdir)
+		if err != nil {
+			return nil, fmt.Errorf("finding the git directories of %s: %w", o.Workdir, err)
+		}
+		for _, p := range append(common, gitDir...) {
+			deny = appendUnique(deny, p)
+		}
+	}
+	allow := []any{}
+	for _, p := range config.ExpandPaths(o.WritePaths) {
+		allow = appendUnique(allow, p)
+	}
+	tools := make([]any, len(WriteTools))
+	for i, t := range WriteTools {
+		tools[i] = t
+	}
+	extra := map[string]any{
+		"permissions": map[string]any{"deny": tools},
+		"sandbox": map[string]any{
+			"enabled":                  true,
+			"allowUnsandboxedCommands": false,
+			"failIfUnavailable":        true,
+			"autoAllowBashIfSandboxed": true,
+			"filesystem": map[string]any{
+				"allowWrite": allow,
+				"denyWrite":  deny,
+			},
+		},
+	}
+	return hooks.MergeSettings(extra, hooks.GuardSettings(o.Exe)), nil
+}
+
+func appendUnique(list []any, p string) []any {
+	for _, x := range list {
+		if x == p {
+			return list
+		}
+	}
+	return append(list, p)
+}

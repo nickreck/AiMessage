@@ -73,6 +73,44 @@ type Config struct {
 	// SessionView is how a new session opens: "chat" (the default when empty) or "terminal".
 	// An agent without a chat view always opens in its terminal.
 	SessionView string `json:"session_view"`
+	// ReadonlyWritePaths are the folders a read-only session's sandbox may write besides its own
+	// working folder: build and package caches, so tests and builds run. "~" and $VARS are
+	// expanded when the session launches.
+	ReadonlyWritePaths []string `json:"readonly_write_paths"`
+	// ReadonlyAllowCommands are extra commands a read-only session may run, each a command
+	// prefix such as "make lint" or "./scripts/ci". The read-only guard allows them.
+	ReadonlyAllowCommands []string `json:"readonly_allow_commands"`
+}
+
+// DefaultReadonlyWritePaths are the caches Go, Swift, npm and Cargo builds write.
+func DefaultReadonlyWritePaths() []string {
+	return []string{
+		"~/Library/Caches/go-build", "~/go/pkg/mod", "$GOCACHE", "$GOMODCACHE",
+		"~/Library/Caches/org.swift.swiftpm", "~/.npm", "~/.cache", "~/.cargo/registry", "~/.cargo/git",
+	}
+}
+
+// ExpandPaths expands "~" and $VARS in each path and drops the ones that come out empty or
+// relative (an unset $GOCACHE, say), keeping the order and removing repeats.
+func ExpandPaths(list []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range list {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		p = expandHome(os.ExpandEnv(p))
+		if !filepath.IsAbs(p) {
+			continue
+		}
+		p = filepath.Clean(p)
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // AgentPaths are the configured CLI locations.
@@ -109,6 +147,7 @@ func Default() Config {
 		ActiveScheme:        "system",
 		AutoFallback:        true,
 		WorktreeCopy:        []string{".env", ".env.*", "*.local"},
+		ReadonlyWritePaths:  DefaultReadonlyWritePaths(),
 		PrSummary:           true,
 		SwitchSummary:       true,
 		TimesheetIdleMin:    5,
@@ -280,7 +319,7 @@ func SetKey(c *Config, key, value string) error {
 
 func parseValue(key, value string) (any, error) {
 	switch key {
-	case "tools", "worktree_copy", "claude_args", "grok_args":
+	case "tools", "worktree_copy", "claude_args", "grok_args", "readonly_write_paths", "readonly_allow_commands":
 		if strings.HasPrefix(strings.TrimSpace(value), "[") {
 			break
 		}
@@ -340,6 +379,30 @@ func Validate(c *Config) error {
 	for _, t := range c.Tools {
 		if t != "claude" && t != "grok" {
 			return fmt.Errorf("unknown tool %q", t)
+		}
+	}
+	home, _ := os.UserHomeDir()
+	for _, p := range c.ReadonlyWritePaths {
+		q := strings.TrimSpace(p)
+		if q == "" {
+			return fmt.Errorf("readonly_write_paths must not contain an empty path")
+		}
+		if !strings.HasPrefix(q, "~") && !strings.HasPrefix(q, "$") && !filepath.IsAbs(q) {
+			return fmt.Errorf("readonly_write_paths: %q must be absolute, start with ~ or start with $", p)
+		}
+		// The sandbox exists to keep a session out of everything but its caches.
+		if exp := filepath.Clean(expandHome(q)); exp == "/" || exp == "~" || (home != "" && exp == filepath.Clean(home)) {
+			return fmt.Errorf("readonly_write_paths: %q would make the whole home folder writable", p)
+		}
+		for _, part := range strings.Split(filepath.ToSlash(q), "/") {
+			if part == ".git" {
+				return fmt.Errorf("readonly_write_paths: %q is inside a git folder", p)
+			}
+		}
+	}
+	for _, cmd := range c.ReadonlyAllowCommands {
+		if strings.TrimSpace(cmd) == "" {
+			return fmt.Errorf("readonly_allow_commands must not contain an empty command")
 		}
 	}
 	if c.TimesheetIdleMin < 0 {

@@ -23,6 +23,7 @@ import (
 	"github.com/nickreck/aimessage/internal/hooks"
 	"github.com/nickreck/aimessage/internal/id"
 	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/readonly"
 	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/work"
 )
@@ -220,6 +221,9 @@ func New(st *store.Store, bus *events.Bus, exe string) *Manager {
 	}
 }
 
+// Exe is the aimessage binary sessions call back (hooks, MCP servers).
+func (m *Manager) Exe() string { return m.exe }
+
 // SetClock replaces the clock the status logic reads. Tests use it to move
 // time forward instead of sleeping through the settle delay.
 func (m *Manager) SetClock(now func() time.Time) {
@@ -252,6 +256,12 @@ func (m *Manager) Preflight(req CreateRequest) (Preflight, error) {
 		base = gitx.DefaultBranch(repo.Path)
 	}
 	branch := req.Branch
+	if scratchRequest(req) {
+		return out, nil // no branch and no named worktree: Create makes a scratch worktree
+	}
+	if req.Policy == PolicyReadOnly && req.NewBranch {
+		return Preflight{}, errors.New("a read-only session does not create branches; leave the branch out, or name an existing one")
+	}
 	if branch == "" || req.NewBranch {
 		if branch == "" {
 			name := req.Name
@@ -401,7 +411,22 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		}
 		sess.Repo, sess.RepoPath = repo.Name, repo.Path
 		dir = repo.Path
-		if !req.NoWorktree {
+		if scratchRequest(req) {
+			base := req.Base
+			if base == "" {
+				base = gitx.DefaultBranch(repo.Path)
+			}
+			sess.BaseBranch = base
+			if gitx.FetchOrigin(repo.Path) == nil {
+				base = gitx.FreshBase(repo.Path, base)
+			}
+			dest := readonly.ScratchPath(repo.Name, sess.ID)
+			if err := readonly.CreateScratch(repo.Path, dest, base); err != nil {
+				return Row{}, err
+			}
+			sess.Worktree = dest
+			dir = dest
+		} else if !req.NoWorktree {
 			create := req.NewBranch || req.Branch == ""
 			base := req.Base
 			if base == "" {
@@ -432,6 +457,12 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		if sess.Worktree != "" {
 			_ = gitx.RemoveWorktree(sess.RepoPath, sess.Worktree, true)
 		}
+		if sess.Policy == PolicyReadOnly {
+			readonly.RemoveBaseline(sess.ID)
+		}
+	}
+	if sess.Policy == PolicyReadOnly {
+		m.recordBaseline(sess.ID, dir)
 	}
 	proc, err := m.launchWith(cfg, sess, dir, req.Rules, req.Resume, req.Files)
 	if err != nil {
@@ -512,8 +543,15 @@ func (m *Manager) launchWith(cfg config.Config, sess store.Session, dir, rules s
 	if resume {
 		prompt = ""
 	}
+	var prof agents.Profile
+	if m.Profile != nil && sess.Tool == agents.Claude {
+		prof = m.Profile(sess)
+		if prof.Err != nil {
+			return nil, prof.Err // e.g. no sandbox could be set up: a restricted session must not start without it
+		}
+	}
 	hooksPath := filepath.Join(paths.StateDir(), "hooks-"+sess.ID+".json")
-	raw, _ := json.MarshalIndent(hooks.ClaudeSettings(m.exe), "", "  ")
+	raw, _ := json.MarshalIndent(hooks.MergeSettings(hooks.ClaudeSettings(m.exe), prof.SettingsExtra), "", "  ")
 	if err := os.WriteFile(hooksPath, raw, 0o600); err != nil {
 		return nil, err
 	}
@@ -534,9 +572,7 @@ func (m *Manager) launchWith(cfg config.Config, sess store.Session, dir, rules s
 		HooksFile: hooksPath, RulesFile: rulesPath,
 		NoMemory: sess.Tool == agents.Grok && cfg.GrokNoBuiltinMemory,
 	}
-	if m.Profile != nil && sess.Tool == agents.Claude {
-		launch = m.Profile(sess).Apply(launch)
-	}
+	launch = prof.Apply(launch)
 	env := childEnv()
 	env = append(env,
 		"AIMESSAGE_SESSION="+sess.ID,
@@ -986,6 +1022,12 @@ func (m *Manager) Remove(id string) error {
 		_ = lv.proc.Kill()
 	}
 	_ = os.Remove(chatHistoryPath(id))
+	if rec, err := m.store.GetSession(id); err == nil && rec.Policy == PolicyReadOnly {
+		if readonly.IsScratch(rec.Worktree) && rec.RepoPath != "" {
+			_ = readonly.RemoveScratch(rec.RepoPath, rec.Worktree)
+		}
+		readonly.RemoveBaseline(id)
+	}
 	return m.store.DeleteSession(id)
 }
 
@@ -1229,6 +1271,9 @@ func (m *Manager) Restore() error {
 		if dir == "" {
 			dir = paths.ChatDir()
 		}
+		if err := m.ensureScratch(rec); err != nil {
+			slog.Warn("restoring read-only session", "session", rec.ID, "err", err)
+		}
 		proc, err := m.launch(configOrEmpty(m.store), rec, dir, "", true)
 		if err != nil {
 			rec.Status = StatusStopped
@@ -1436,4 +1481,50 @@ func firstNonEmpty(a, b string) string {
 		return a
 	}
 	return b
+}
+
+// scratchRequest reports whether a create request is for a read-only session that works in a
+// scratch worktree: read-only, in a repo, and without a branch of its own to look at. It never
+// gets a branch, a named worktree or copied ignored files.
+func scratchRequest(req CreateRequest) bool {
+	return req.Policy == PolicyReadOnly && !req.NoRepo && req.Branch == ""
+}
+
+// IsScratch reports whether a session works in a scratch worktree: read-only, no branch, and a
+// folder aimessage made for it. Such a session has no branch to merge or clean up.
+func IsScratch(rec store.Session) bool {
+	return rec.Policy == PolicyReadOnly && rec.Branch == "" && readonly.IsScratch(rec.Worktree)
+}
+
+// ensureScratch brings back the scratch worktree of a read-only session when it is gone (closed
+// and cleaned up, or deleted by hand), at a fresh copy of its base, and takes a new baseline.
+func (m *Manager) ensureScratch(rec store.Session) error {
+	if !IsScratch(rec) || rec.RepoPath == "" {
+		return nil
+	}
+	if _, err := os.Stat(rec.Worktree); err == nil {
+		return nil
+	}
+	base := rec.BaseBranch
+	if base == "" {
+		base = gitx.DefaultBranch(rec.RepoPath)
+	}
+	_ = gitx.FetchOrigin(rec.RepoPath)
+	base = gitx.FreshBase(rec.RepoPath, base)
+	if err := readonly.CreateScratch(rec.RepoPath, rec.Worktree, base); err != nil {
+		return err
+	}
+	m.recordBaseline(rec.ID, rec.Worktree)
+	return nil
+}
+
+// recordBaseline saves what a read-only session's tree looks like before it runs, for the
+// tripwire. A folder that is not a git work tree has nothing to compare.
+func (m *Manager) recordBaseline(id, dir string) {
+	if !gitx.IsRepo(dir) {
+		return
+	}
+	if b, err := readonly.TakeBaseline(dir); err == nil {
+		_ = readonly.SaveBaseline(id, b)
+	}
 }
