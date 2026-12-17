@@ -350,17 +350,21 @@ struct ChatScreen: View {
                 Button { chat.interrupt() } label: {
                     Image(systemName: "stop.fill").font(.system(size: 10, weight: .bold)).frame(width: 26, height: 26)
                 }
-                .buttonStyle(IconButtonStyle(tint: theme.muted))
+                // Solid and neutral, so Stop is never mistaken for the blue Send next to it.
+                .buttonStyle(IconButtonStyle(tint: theme.background, fill: theme.text))
                 .help(model.tip("Stop", "interrupt"))
+                .accessibilityLabel("Stop")
                 .transition(.scale(scale: 0.4).combined(with: .opacity))
             }
             Button { submit() } label: {
                 Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).frame(width: 26, height: 26)
                     .symbolEffect(.bounce, value: reduceMotion ? 0 : sent)
             }
-            .buttonStyle(IconButtonStyle(tint: canSend ? senderBlue : theme.muted))
+            // Solid blue when there is something to send; a quiet grey disc while there is not.
+            .buttonStyle(IconButtonStyle(tint: canSend ? .white : theme.muted, fill: canSend ? senderBlue : theme.text.opacity(0.12)))
             .disabled(!canSend)
             .help("Send (Return)")
+            .accessibilityLabel("Send")
         }
         .onDrop(of: [.fileURL, .image], isTargeted: $dropTargeted) { providers in
             DraftAttachment.load(providers) { add($0) }

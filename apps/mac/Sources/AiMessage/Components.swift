@@ -201,19 +201,22 @@ struct StatusDot: View {
 }
 
 /// An icon-only button that responds to the pointer: a soft round wash on hover and a small
-/// spring on press, like toolbar buttons in system apps. `tint` colours the glyph.
+/// spring on press, like toolbar buttons in system apps. `tint` colours the glyph. `fill` makes
+/// the circle solid instead, for a primary action; it darkens a little on hover and press.
 struct IconButtonStyle: ButtonStyle {
     var tint: Color? = nil
+    var fill: Color? = nil
     @Environment(\.isEnabled) private var enabled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
-        Inner(configuration: configuration, tint: tint, enabled: enabled, reduceMotion: reduceMotion)
+        Inner(configuration: configuration, tint: tint, fill: fill, enabled: enabled, reduceMotion: reduceMotion)
     }
 
     private struct Inner: View {
         let configuration: ButtonStyle.Configuration
         let tint: Color?
+        let fill: Color?
         let enabled: Bool
         let reduceMotion: Bool
         @State private var hover = false
@@ -222,12 +225,21 @@ struct IconButtonStyle: ButtonStyle {
             configuration.label
                 .foregroundStyle(tint ?? Color.secondary)
                 .padding(3)
-                .background(Circle().fill(Color.primary.opacity(hover && enabled ? (configuration.isPressed ? 0.14 : 0.08) : 0)))
+                .background(background)
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.88 : 1)
                 .animation(reduceMotion ? nil : .snappy(duration: 0.18), value: configuration.isPressed)
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: hover)
                 .contentShape(Circle())
                 .onHover { hover = $0 }
+        }
+
+        @ViewBuilder
+        private var background: some View {
+            if let fill {
+                Circle().fill(fill.opacity(enabled && configuration.isPressed ? 0.75 : (enabled && hover ? 0.88 : 1)))
+            } else {
+                Circle().fill(Color.primary.opacity(hover && enabled ? (configuration.isPressed ? 0.14 : 0.08) : 0))
+            }
         }
     }
 }
