@@ -99,17 +99,34 @@ func (s *Server) sessionState(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		State    string `json:"state"`
 		Prompted bool   `json:"prompted"`
+		// Inflight counts work that is still running: "tool+"/"tool-" for a
+		// tool starting/ending, "subagent+"/"subagent-" likewise, and
+		// "turn-end" when the Stop hook fires (it clears running tools).
+		Inflight string `json:"inflight"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if err := s.sess.SetState(r.PathValue("id"), body.State); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+	if body.State == "" && body.Inflight == "" {
+		writeErr(w, http.StatusBadRequest, "state or inflight is required")
 		return
 	}
+	id := r.PathValue("id")
+	if body.Inflight != "" {
+		if err := s.sess.NoteInflight(id, body.Inflight); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	if body.State != "" {
+		if err := s.sess.SetState(id, body.State); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	if body.Prompted {
-		_ = s.sess.NotePrompt(r.PathValue("id"))
+		_ = s.sess.NotePrompt(id)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

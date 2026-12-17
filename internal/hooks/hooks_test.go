@@ -47,10 +47,16 @@ func startDaemon(t *testing.T, block bool) *fakeDaemon {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v1/sessions/{id}/state", func(w http.ResponseWriter, r *http.Request) {
-		var b map[string]string
+		var b map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&b)
+		id := r.PathValue("id")
 		f.mu.Lock()
-		f.calls = append(f.calls, "state:"+r.PathValue("id")+":"+b["state"])
+		if s, _ := b["state"].(string); s != "" {
+			f.calls = append(f.calls, "state:"+id+":"+s)
+		}
+		if k, _ := b["inflight"].(string); k != "" {
+			f.calls = append(f.calls, "inflight:"+id+":"+k)
+		}
 		f.mu.Unlock()
 		_, _ = io.WriteString(w, "{}")
 	})
@@ -98,7 +104,7 @@ func TestStopWaitsUnlessBlocked(t *testing.T) {
 	f := startDaemon(t, false)
 	t.Setenv("AIMESSAGE_SESSION", "s1")
 	run(t, "stop", `{}`)
-	if got := strings.Join(f.seen(), ","); got != "hook:stop,state:s1:waiting" {
+	if got := strings.Join(f.seen(), ","); got != "hook:stop,state:s1:waiting,inflight:s1:turn-end" {
 		t.Fatalf("calls: %s", got)
 	}
 }

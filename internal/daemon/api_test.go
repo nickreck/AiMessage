@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -776,44 +777,93 @@ func TestDoctorAndUpdateRoutes(t *testing.T) {
 	}
 }
 
+// fakeClock is a clock the test moves by hand. The daemon's tick loop reads it
+// too, so it is guarded by a mutex.
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
+}
+
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *fakeClock) Advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.t = c.t.Add(d)
+}
+
 func TestViewingReplacesTheSet(t *testing.T) {
 	h := newHarness(t)
+	clk := &fakeClock{t: time.Now()}
+	h.srv.sess.SetClock(clk.Now)
 	a := h.newSession("a")
 	b := h.newSession("b")
 	ch, unsub := h.srv.bus.Subscribe()
 	defer unsub()
-	notified := func() []string {
+	status := func(id string) string {
+		var got sessions.Row
+		h.want(200, "GET", "/v1/sessions/"+id, nil, &got)
+		return got.Status
+	}
+	// drain returns the ids of the notify events published so far.
+	drain := func() []string {
 		var got []string
-		// Waiting only shows after the settle delay, which Tick applies.
-		deadline := time.After(3 * time.Second)
-		tick := time.NewTicker(100 * time.Millisecond)
-		defer tick.Stop()
 		for {
 			select {
-			case <-tick.C:
-				h.srv.sess.Tick()
 			case ev := <-ch:
 				if ev.Type == "notify" {
 					got = append(got, ev.Data.(map[string]string)["id"])
 				}
-			case <-deadline:
+			default:
 				return got
 			}
 		}
+	}
+	// step moves the clock on one second, re-posts the sessions on screen (a
+	// viewing entry expires after 4s of clock time, as the app's repeats keep
+	// it fresh), and ticks. The settle delay is measured on the fake clock, so
+	// no real time passes.
+	step := func(onScreen []string) {
+		clk.Advance(time.Second)
+		h.want(200, "POST", "/v1/viewing", map[string][]string{"ids": onScreen}, nil)
+		h.srv.sess.Tick()
 	}
 	h.want(200, "POST", "/v1/viewing", map[string][]string{"ids": {a.ID, b.ID}}, nil)
 	h.want(200, "POST", "/v1/viewing", map[string][]string{"ids": {b.ID}}, nil) // a is no longer on screen
 	h.want(200, "POST", "/v1/sessions/"+a.ID+"/state", map[string]string{"state": "waiting"}, nil)
 	h.want(200, "POST", "/v1/sessions/"+b.ID+"/state", map[string]string{"state": "waiting"}, nil)
-	if got := notified(); len(got) != 1 || got[0] != a.ID {
+	drain()
+	for i := 0; i < 30 && (status(a.ID) != sessions.StatusWaiting || status(b.ID) != sessions.StatusWaiting); i++ {
+		step([]string{b.ID})
+	}
+	if status(a.ID) != sessions.StatusWaiting || status(b.ID) != sessions.StatusWaiting {
+		t.Fatalf("sessions never settled to waiting: a=%s b=%s", status(a.ID), status(b.ID))
+	}
+	if got := drain(); len(got) != 1 || got[0] != a.ID {
 		t.Fatalf("notified %v, want only %s", got, a.ID)
 	}
 	h.want(200, "POST", "/v1/viewing", map[string][]string{"ids": {}}, nil) // nothing on screen
 	h.want(200, "POST", "/v1/sessions/"+b.ID+"/state", map[string]string{"state": "working"}, nil)
 	h.want(200, "POST", "/v1/sessions/"+b.ID+"/state", map[string]string{"state": "approval"}, nil)
-	if got := notified(); len(got) != 1 || got[0] != b.ID {
+	if got := drain(); len(got) != 1 || got[0] != b.ID {
 		t.Fatalf("notified %v, want only %s", got, b.ID)
 	}
+}
+
+// The state route takes in-flight counts alone, or with a state, and refuses
+// an unknown kind or an empty body.
+func TestSessionStateTakesInflight(t *testing.T) {
+	h := newHarness(t)
+	a := h.newSession("a")
+	path := "/v1/sessions/" + a.ID + "/state"
+	h.want(200, "POST", path, map[string]string{"inflight": "tool+"}, nil)
+	h.want(200, "POST", path, map[string]string{"state": "working", "inflight": "subagent+"}, nil)
+	h.want(400, "POST", path, map[string]string{"inflight": "bogus"}, nil)
+	h.want(400, "POST", path, map[string]string{}, nil)
 }
 
 func TestToolInstallRoutes(t *testing.T) {
