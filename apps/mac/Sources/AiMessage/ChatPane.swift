@@ -1035,7 +1035,7 @@ private struct ChatStatusBar: View {
         .help(help)
         .accessibilityLabel(label)
         .accessibilityValue(value)
-        .popover(isPresented: binding(p), arrowEdge: .bottom) { detail(for: p) }
+        .popover(isPresented: binding(p), arrowEdge: .top) { detail(for: p) }
     }
 
     private func contextMetric(_ f: Double) -> some View {
@@ -1055,7 +1055,7 @@ private struct ChatStatusBar: View {
         .help("\(ChatFormat.tokens(state.context)) of \(ChatFormat.tokens(state.contextWindow)) tokens in the context window")
         .accessibilityLabel("Context")
         .accessibilityValue("\(Int(((1 - f) * 100).rounded())) percent left")
-        .popover(isPresented: binding(.context), arrowEdge: .bottom) { detail(for: .context) }
+        .popover(isPresented: binding(.context), arrowEdge: .top) { detail(for: .context) }
     }
 
     private func binding(_ p: MetricPanel) -> Binding<Bool> {
