@@ -125,7 +125,8 @@ struct MainToolbar: ToolbarContent {
     @ObservedObject var model: AppModel
 
     var body: some ToolbarContent {
-        // One group per job: start sessions, watch them, find anything, configure the app.
+        // Three bubbles, one job each: start sessions, watch and find them, configure the app.
+        // Fewer bubbles keeps the bar narrow enough for the centred title to clear it.
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.newSession(background: false, compare: false)) } label: {
                 Label("New Session", systemImage: "plus")
@@ -143,8 +144,6 @@ struct MainToolbar: ToolbarContent {
                 .help(model.tip("To-dos", "todos"))
             Button { model.present(.history) } label: { Label("History", systemImage: "clock.arrow.circlepath") }
                 .help(model.tip("History", "history"))
-        }
-        ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.palette) } label: { Label("Command palette", systemImage: "magnifyingglass") }
                 .help(model.tip("Command palette", "palette"))
         }
