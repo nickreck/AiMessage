@@ -1473,16 +1473,54 @@
       },
       "PRStat": {
         "properties": {
+          "additions": {
+            "type": "integer"
+          },
           "agent_sec": {
             "type": "integer"
           },
+          "author": {
+            "type": "string"
+          },
           "branch": {
+            "type": "string"
+          },
+          "changed_files": {
+            "type": "integer"
+          },
+          "ci": {
+            "type": "string"
+          },
+          "commits": {
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletions": {
+            "type": "integer"
+          },
+          "draft": {
+            "type": "boolean"
+          },
+          "merged_at": {
+            "format": "date-time",
             "type": "string"
           },
           "number": {
             "type": "integer"
           },
           "repo": {
+            "type": "string"
+          },
+          "review": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
             "type": "string"
           },
           "typed_sec": {
@@ -1497,6 +1535,8 @@
         },
         "required": [
           "agent_sec",
+          "created_at",
+          "merged_at",
           "number",
           "repo",
           "typed_sec",
