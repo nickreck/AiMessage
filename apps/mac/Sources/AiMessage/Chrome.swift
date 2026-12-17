@@ -364,6 +364,7 @@ struct HintBar: View {
                     }
                     hint("open", "open")
                     hint("new", "new session")
+                    hint("quick", "quick task")
                     hint("compare", "compare")
                     hint("ship", "ship")
                     hint("search", "search")

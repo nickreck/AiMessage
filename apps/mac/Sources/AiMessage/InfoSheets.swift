@@ -804,6 +804,7 @@ struct PaletteSheet: View {
         out += [
             Item(id: "new", group: "Start", icon: "plus", title: "New session", hint: m.keys("new")) { m.present(.newSession(background: false, compare: false)) },
             Item(id: "bg", group: "Start", icon: "plus.square.on.square", title: "New session in background", hint: m.keys("new_background")) { m.present(.newSession(background: true, compare: false)) },
+            Item(id: "quick", group: "Start", icon: "bolt.fill", title: "Quick task", subtitle: "Describe a problem and attach screenshots", hint: m.keys("quick")) { m.sheet = nil; DispatchQueue.main.async { m.openQuick() } },
             Item(id: "compare", group: "Start", icon: "square.split.2x1", title: "Compare Claude and Grok", hint: m.keys("compare")) { m.present(.newSession(background: false, compare: true)) },
             Item(id: "history", group: "Start", icon: "clock.arrow.circlepath", title: "History", hint: m.keys("history")) { m.present(.history) },
             Item(id: "todos", group: "Start", icon: "checklist", title: "To-dos", hint: m.keys("todos")) { m.present(.todos) },
@@ -1036,7 +1037,7 @@ struct HelpSheet: View {
     }
 
     var body: some View {
-        let list = rows(["open", "new", "new_background", "compare", "ship", "model", "rename", "close", "retry", "search", "history", "todos", "memory", "analytics"])
+        let list = rows(["open", "new", "new_background", "quick", "compare", "ship", "model", "rename", "close", "retry", "search", "history", "todos", "memory", "analytics"])
         let inside = rows(["back", "prev", "next", "palette"])
         let anywhere = rows(["palette", "help", "settings", "refresh", "sidebar", "doctor", "feedback", "quit"])
             + [Row(key: "⌘1–⌘9", text: "Jump to session 1 to 9")]

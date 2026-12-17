@@ -86,6 +86,7 @@ func Run() error {
 		sess: sessions.New(st, bus, exe),
 	}
 	srv.sess.OnRateLimit = srv.reportRateLimitEvent
+	srv.sess.Profile = profileFor // before Restore, which relaunches through it
 	trackMemory(mem, st)
 	ln, err := ipc.Listen(paths.Socket())
 	if err != nil {

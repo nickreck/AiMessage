@@ -6,7 +6,8 @@ A session is one agent (Claude Code or Grok) running in a terminal that the daem
 
 ```bash
 aimessage new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto]
-             [-n name] [--no-repo] [--no-worktree] [--compare] [--default] [-d] [prompt]
+             [-n name] [--no-repo] [--no-worktree] [--compare] [--default] [-d]
+             [--quick [--attach file ...]] [prompt]
 ```
 
 | Option | What it does |
@@ -23,6 +24,8 @@ aimessage new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto
 | `--compare` | Start the same prompt on Claude and on Grok, see below |
 | `--default` | Save this tool and model as your defaults |
 | `-d`, `--detach` | Do not attach. Also the behavior when stdin or stdout is not a terminal |
+| `--quick` | Start a [quick session](#quick-mode): a background chat session with the quick role. Needs a prompt, implies `-d`, and cannot be combined with `--compare` |
+| `--attach FILE` | With `--quick`: send this file (a screenshot, a log, any file; repeat the flag for more) with the prompt |
 
 Without `-b`, the branch is `agent/<slug of the name or prompt>` and the worktree is under `~/.aimessage/worktrees/<repo>/<branch>`. Files that match a `worktree_copy` pattern (default `.env`, `.env.*`, `*.local`) and are ignored by git are copied from the repo into the new worktree, so local config follows the session. Files over 2 MB and the folders `.git`, `node_modules`, `vendor`, `dist` and `target` are skipped.
 
@@ -46,6 +49,14 @@ Lists use the keyboard: `j`/`k` or the arrows move, `gg`/`G` jump to the ends, C
 Change model (`c`) uses the same searchable model list.
 
 The effort is sent as `effort` on `POST /v1/sessions`. It is empty (the tool's default) or one of `low`, `medium`, `high`, `xhigh`, `max` for Claude (`--effort`), and `low`, `medium`, `high` for Grok (`--reasoning-effort`). Anything else is refused with a 400. The session stores it, so a resume keeps it. The command line has no effort flag yet.
+
+### Quick mode
+
+For "here is a problem, go solve it". Click the bolt at the top of the sidebar, or press `a` (the `quick` action, also `shift+cmd+k`, File, Quick Task, or `cmd+k`, Quick task). Describe the problem in the box and, if it helps, attach screenshots, logs or a screen recording: paste them with `cmd+v`, drop them on the panel, or use the paperclip. Return starts a background session on the repo and model the start bar shows (they are remembered between launches). The same thing from a terminal is `aimessage new --quick [--attach FILE ...] "text"`.
+
+A quick session is an ordinary chat session in its own branch and worktree, marked with a bolt in the sidebar. The agent is told to own the problem: investigate before acting, make ordinary engineering decisions alone, make the smallest change that works, run the relevant tests until they pass, then stop and report what changed and how it checked. It may ask you at most two questions, and only about something important that the code cannot answer. A third question is denied automatically with "Decide yourself and state the assumption in your final report", so it states the assumption in its report instead. Restarting AiMessage does not give it a new allowance. Running a [to-do](todos.md) starts a quick session too.
+
+A screen recording (`.mov`, `.mp4`, `.m4v`) is sent as the file plus up to eight evenly spaced still frames as PNG pictures, because the agent cannot watch video. A single file can be at most 25 MB. The question limit and the quick contract apply to Claude; other agents get the session and its attachments without them. A quick session is `role: "quick"` on `POST /v1/sessions`, with `attachments` as `{name, media_type, data}` (base64), as in a chat send.
 
 ### Compare
 

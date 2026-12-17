@@ -18,6 +18,12 @@ Press `n`. Five quick questions: repo, branch, model and effort, how it runs, a 
 
 Guide: [The new-session wizard](sessions.md#the-new-session-wizard-mac-app)
 
+## Hand off a problem
+
+Press `a` (or click the bolt in the sidebar), describe the problem, paste a screenshot or drop a screen recording, and press Return. A quick session works on it in the background, in its own branch, and asks you at most two questions.
+
+Guide: [Quick mode](sessions.md#quick-mode)
+
 ## Run many at once
 
 ![Switching between sessions](../assets/sessions.gif)

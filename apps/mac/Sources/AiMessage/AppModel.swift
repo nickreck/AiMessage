@@ -30,6 +30,8 @@ final class AppModel: ObservableObject {
     @Published var query = ""
     @Published var searchActive = false
     @Published var focusSearch = false
+    /// Bumped to open the sidebar's Quick panel; the start bar watches it.
+    @Published var quickRequest = 0
     @Published var columns: NavigationSplitViewVisibility = .all
     /// True after the first attempt to load sessions, whether or not it worked.
     @Published private(set) var loaded = false
@@ -289,6 +291,12 @@ final class AppModel: ObservableObject {
         let list = visible
         guard n >= 1, n <= list.count else { return }
         openSession(list[n - 1].id)
+    }
+
+    /// Opens the Quick panel in the sidebar's start bar, showing the sidebar first if it is hidden.
+    func openQuick() {
+        if columns == .detailOnly { columns = .all }
+        quickRequest += 1
     }
 
     func toggleSidebar() {
@@ -597,6 +605,11 @@ final class AppModel: ObservableObject {
 
     // MARK: Create
 
+    /// The attachments of a create request, as the daemon takes them: name, type and base64 bytes.
+    static func createAttachments(_ items: [DraftAttachment]) -> [[String: String]] {
+        items.map { ["name": $0.name, "media_type": $0.mime, "data": $0.data.base64EncodedString()] }
+    }
+
     enum CreateOutcome {
         case started([String])
         case conflicts([String])
@@ -610,7 +623,7 @@ final class AppModel: ObservableObject {
     func create(repo: String, model: String, tool: String, name: String, prompt: String, base: String = "", branch: String = "",
                 background: Bool, compare: Bool, compareModels: [String: String]? = nil,
                 effort: String = "", compareEfforts: [String: String]? = nil,
-                confirmBudget: Bool = false) async -> CreateOutcome {
+                confirmBudget: Bool = false, role: String = "", attachments: [DraftAttachment] = []) async -> CreateOutcome {
         let trimmedPrompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if compare && trimmedPrompt.isEmpty {
             let msg = "Compare needs a prompt so both agents get the same task."
@@ -631,7 +644,9 @@ final class AppModel: ObservableObject {
                 "new_branch": compare || branch.isEmpty,
                 "no_repo": repo.isEmpty,
                 // Compare shows both agents side by side as terminals; otherwise the daemon's default view applies.
-                "mode": compare ? "terminal" : "",
+                // A quick session is always a chat, so its attachments and question limit apply.
+                "mode": compare ? "terminal" : (role == "quick" ? "chat" : ""),
+                "role": role,
                 "confirm_budget": confirmBudget,
             ] as JSON
         }
@@ -651,7 +666,9 @@ final class AppModel: ObservableObject {
             return .failed("\(error)")
         }
         var ids: [String] = []
-        for req in requests {
+        let files = Self.createAttachments(attachments)
+        for var req in requests {
+            if !files.isEmpty { req["attachments"] = files }
             do {
                 let row = try await postJSON("/v1/sessions", req)
                 if !row.str("id").isEmpty { ids.append(row.str("id")) }
