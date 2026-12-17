@@ -114,7 +114,7 @@ struct SessionHeader: View {
             }
             if state.usage.total > 0 {
                 metric(.tokens, value: ChatFormat.tokens(state.usage.total), help: "Tokens used in this conversation") {
-                    Text("\(ChatFormat.tokens(state.usage.total)) tok")
+                    Text("\(ChatFormat.tokens(state.usage.total)) tokens")
                 }
             }
             contextMetric
@@ -128,13 +128,14 @@ struct SessionHeader: View {
 
     private var contextMetric: some View {
         let used = state.context > 0 ? ChatFormat.contextFraction(used: state.context, window: state.contextWindow) : nil
-        let left = used.map { "\(Int(((1 - $0) * 100).rounded()))% left" } ?? "—"
+        // Name what the percentage is of; the ring beside it shows how full the window is.
+        let label = used.map { "\(Int(((1 - $0) * 100).rounded()))% context left" } ?? "Context —"
         let help = used == nil ? "Context window usage"
             : "\(ChatFormat.tokens(state.context)) of \(ChatFormat.tokens(state.contextWindow)) tokens in the context window"
-        return metric(.context, value: left, help: help) {
+        return metric(.context, value: label, help: help) {
             HStack(spacing: AppSpacing.sm) {
                 if let used { ContextRing(fraction: used) }
-                Text(left)
+                Text(label)
             }
         }
     }

@@ -54,7 +54,7 @@ struct TitleBudgetBar: View {
         return HStack(spacing: AppSpacing.sm) {
             Text(l.name).font(.system(size: 12, weight: .semibold))
             if windows.isEmpty {
-                Text("\(l.spendDisplay) · \(Fmt.tokens(l.tokens)) tok")
+                Text("\(l.spendDisplay) · \(Fmt.tokens(l.tokens)) tokens")
                     .font(AppFont.body.monospacedDigit()).foregroundStyle(.secondary)
             }
             ForEach(windows.indices, id: \.self) { i in
