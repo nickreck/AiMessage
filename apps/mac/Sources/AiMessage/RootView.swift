@@ -38,7 +38,7 @@ struct RootView: View {
             if let info = model.update { UpdateBanner(info: info) }
             NavigationSplitView(columnVisibility: $model.columns) {
                 Rail()
-                    .navigationSplitViewColumnWidth(min: 240, ideal: 300, max: 440)
+                    .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
             } detail: {
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

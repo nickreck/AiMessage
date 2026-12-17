@@ -43,7 +43,7 @@ struct AiMessageApp: App {
         WindowGroup("AiMessage", id: "main") {
             RootView()
                 .environmentObject(model)
-                .frame(minWidth: 820, minHeight: 520)
+                .frame(minWidth: AppLayout.windowMin, minHeight: 520)
         }
         .commands { AppCommands(model: model) }
 

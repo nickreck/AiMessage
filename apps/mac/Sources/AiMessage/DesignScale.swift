@@ -49,6 +49,18 @@ enum AppSpacing {
     static let wide: CGFloat = 24
 }
 
+/// Window and column widths, in points. The window cannot be narrower than `windowMin`, so the detail
+/// pane always has at least `windowMin - sidebarMax` (420pt) to lay out the session header in.
+enum AppLayout {
+    /// The window's smallest size. Below this the header's identity row and runtime row would collide.
+    static let windowMin: CGFloat = 820
+    /// The session list. Narrow enough to leave the chat its room, wide enough for a name and a
+    /// tertiary line of PR, cost and tokens without truncating the cost first.
+    static let sidebarMin: CGFloat = 240
+    static let sidebarIdeal: CGFloat = 300
+    static let sidebarMax: CGFloat = 400
+}
+
 /// Motion, in one place. Hover and press answer at once; selection, expand and collapse, and
 /// popovers settle in about 0.2s. Nothing loops or bounces for decoration. Apply these with
 /// `appAnimation`, or with `play` inside `withAnimation`, so reduce motion is honoured.
