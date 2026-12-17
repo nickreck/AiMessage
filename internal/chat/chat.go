@@ -97,6 +97,10 @@ func Start(argv []string, dir string, env []string, opts Options) (*Chat, error)
 	var w wire = claudeWire{}
 	ch := &Chat{cmd: cmd, stdin: stdin, opts: opts, w: w, c: newConvo(), subs: map[chan Event]struct{}{},
 		lastData: time.Now(), epoch: strconv.FormatInt(time.Now().UnixNano(), 36), done: make(chan struct{}), drained: make(chan struct{})}
+	if opts.Protocol != "acp" {
+		// Claude names its mode only once the first prompt arrives; the launch flags already know it.
+		ch.c.permMode = launchPermissionMode(argv)
+	}
 	if opts.Protocol == "acp" {
 		// The id is kept here as well as handed on, so a caller that was not ready to hear it can ask later.
 		ch.w = newACPWire(dir, opts.Session, func(id string) {
@@ -128,6 +132,19 @@ func Start(argv []string, dir string, env []string, opts Options) (*Chat, error)
 		_ = ch.write(line)
 	}
 	return ch, nil
+}
+
+// launchPermissionMode is the mode argv starts the agent in, or "" when it leaves the default.
+func launchPermissionMode(argv []string) string {
+	for i, a := range argv {
+		if a == "--permission-mode" && i+1 < len(argv) {
+			return argv[i+1]
+		}
+		if m, ok := strings.CutPrefix(a, "--permission-mode="); ok {
+			return m
+		}
+	}
+	return ""
 }
 
 // lockedWriter keeps the last few KB of the agent's stderr, which explains most startup failures.
