@@ -93,12 +93,14 @@ func (f *fakeAgents) Restart(id, prompt string) error {
 
 func (f *fakeAgents) StartWorker(w store.Work, plan store.WorkPlan, id, kickoff string) (string, string, error) {
 	f.mu.Lock()
-	f.started = append(f.started, id)
 	err := f.startErr
 	f.mu.Unlock()
 	if err != nil {
 		return "", "", err
 	}
+	f.mu.Lock()
+	f.started = append(f.started, id)
+	f.mu.Unlock()
 	f.set(id, SessionInfo{Exists: true, ChatID: "wchat-" + id})
 	return "/wt/" + id, "agent/branch-" + id, nil
 }
