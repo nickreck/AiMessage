@@ -335,7 +335,7 @@ struct ChatScreen: View {
             .padding(.horizontal, AppSpacing.xxl)
             .padding(.vertical, 7)
             .frame(minHeight: ComposerMetrics.control, alignment: .leading)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: ComposerMetrics.maxWidth, alignment: .leading)
             .glassEffect(.regular, in: RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous))
             // The whole pill is a click target, not just the text line inside it.
             .contentShape(RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous))
@@ -580,6 +580,9 @@ enum ChatMetrics {
 /// least as tall, so a single line of text sits level with them.
 enum ComposerMetrics {
     static let control: CGFloat = 32
+    /// The widest the composer pill gets, about 90 characters of typing. On a wide window it stays
+    /// centred in the footer instead of stretching to the window edge.
+    static let maxWidth: CGFloat = 720
 }
 
 /// Sizes a bubble to its content: as wide as the text wants, never wider than `max` or the room
