@@ -534,3 +534,19 @@ func LastCommit(dir string) (sha, subject string) {
 	sha, subject, _ = strings.Cut(out, "\x00")
 	return sha, subject
 }
+
+// DeleteBranch force-deletes a local branch. A squash merge leaves the branch
+// "unmerged" as far as git can tell, so the safe -d would refuse.
+func DeleteBranch(repo, branch string) error {
+	_, err := Run(repo, "branch", "-D", branch)
+	return err
+}
+
+// BranchTip returns the commit a local branch points at, or "" when it is gone.
+func BranchTip(repo, branch string) string {
+	out, err := Run(repo, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch)
+	if err != nil {
+		return ""
+	}
+	return out
+}

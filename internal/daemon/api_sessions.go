@@ -15,6 +15,7 @@ import (
 	"github.com/nickreck/aimessage/internal/github"
 	"github.com/nickreck/aimessage/internal/gitx"
 	"github.com/nickreck/aimessage/internal/id"
+	"github.com/nickreck/aimessage/internal/paths"
 	"github.com/nickreck/aimessage/internal/recap"
 	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/ship"
@@ -169,6 +170,9 @@ func (s *Server) close(w http.ResponseWriter, r *http.Request) {
 	err := s.sess.Close(id)
 	if err == nil {
 		s.setTodosDone(id, true)
+		if row, gerr := s.sess.Get(id); gerr == nil {
+			s.cleanupClosed(row.Session)
+		}
 	}
 	s.act(w, err)
 }
@@ -690,6 +694,7 @@ func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
 	if sess.Closed {
 		// Already closed by hand: its to-do should still finish when the PR ends.
 		s.setTodosDone(sess.ID, true)
+		s.cleanupClosed(sess)
 		return
 	}
 	if err := s.sess.Close(sess.ID); err != nil {
@@ -697,6 +702,9 @@ func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
 		return
 	}
 	s.setTodosDone(sess.ID, true)
+	if row, err := s.sess.Get(sess.ID); err == nil {
+		s.cleanupClosed(row.Session)
+	}
 	slog.Info("closed session: its pull request was closed or merged", "session", sess.ID, "pr", a.NewlyClosed)
 }
 
@@ -705,6 +713,7 @@ func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
 func (s *Server) prLoop(every time.Duration) {
 	t := time.NewTicker(every)
 	defer t.Stop()
+	s.sweepClosed()
 	for {
 		select {
 		case <-s.quit:
@@ -932,4 +941,74 @@ func (s *Server) sessionListStats(w http.ResponseWriter, r *http.Request) {
 		out.Sessions[row.ID] = st
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// cleanupClosed removes the worktree of a closed session, and its local branch
+// too when every PR it made merged. It only touches worktrees under
+// aimessage's own folder and never forces: a worktree with uncommitted changes
+// stays. The branch stays when it is not merged or holds commits that were
+// never pushed. Reopening the session recreates the worktree from the branch.
+func (s *Server) cleanupClosed(sess store.Session) {
+	if sess.Worktree == "" || sess.RepoPath == "" {
+		return
+	}
+	root := realPath(paths.Worktrees()) + string(filepath.Separator)
+	if !strings.HasPrefix(realPath(sess.Worktree)+string(filepath.Separator), root) {
+		return
+	}
+	if _, err := os.Stat(sess.Worktree); err == nil {
+		if err := gitx.RemoveWorktree(sess.RepoPath, sess.Worktree, false); err != nil {
+			slog.Info("kept worktree of closed session", "session", sess.ID, "err", err)
+			return
+		}
+		slog.Info("removed worktree of closed session", "session", sess.ID)
+	} else {
+		_ = gitx.PruneWorktrees(sess.RepoPath)
+	}
+	if sess.Branch == "" || sess.Branch == sess.BaseBranch {
+		return
+	}
+	prs, err := s.store.ListPRs(sess.ID)
+	if err != nil {
+		return
+	}
+	merged := false
+	for _, p := range prs {
+		switch p.State {
+		case "MERGED":
+			merged = true
+		case "OPEN":
+			return
+		}
+	}
+	if !merged {
+		return
+	}
+	tip := gitx.BranchTip(sess.RepoPath, sess.Branch)
+	if tip == "" {
+		return
+	}
+	// If the remote still has the branch, it must match: a newer local commit was never pushed.
+	if remote, err := gitx.Run(sess.RepoPath, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+sess.Branch); err == nil && remote != tip {
+		slog.Info("kept branch of merged session: it has unpushed commits", "session", sess.ID, "branch", sess.Branch)
+		return
+	}
+	if err := gitx.DeleteBranch(sess.RepoPath, sess.Branch); err != nil {
+		slog.Warn("deleting branch of merged session", "session", sess.ID, "err", err)
+		return
+	}
+	slog.Info("removed branch of merged session", "session", sess.ID, "branch", sess.Branch)
+}
+
+// sweepClosed cleans up sessions that were closed before this ran.
+func (s *Server) sweepClosed() {
+	rows, err := s.sess.List()
+	if err != nil {
+		return
+	}
+	for _, row := range rows {
+		if row.Closed {
+			s.cleanupClosed(row.Session)
+		}
+	}
 }
