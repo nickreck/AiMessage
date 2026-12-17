@@ -107,7 +107,6 @@ func Run() error {
 	go srv.historyLoop()
 	go srv.usageBackfillLoop()
 	go srv.prLoop(prPollEvery)
-	go srv.issueLoop(issuePollEvery)
 	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
 	mux := http.NewServeMux()
 	srv.routes(mux)

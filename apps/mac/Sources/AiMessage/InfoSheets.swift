@@ -174,6 +174,7 @@ struct TodoSheet: View {
     @State private var knownTags: [String] = []
     @State private var tagFilter = ""
     @State private var wizard = false
+    @State private var pulling = false
     @State private var error = ""
     @State private var editing: JSON?
     @State private var budgetPrompt: (todo: JSON, warning: String)?
@@ -260,7 +261,7 @@ struct TodoSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            SheetHeader(title: "To-dos", subtitle: "Run one to start a session on it. Merging its pull request finishes it. GitHub issues in your repos appear here too.")
+            SheetHeader(title: "To-dos", subtitle: "Run one to start a session on it. Merging its pull request finishes it. To-dos stay local until you pull GitHub issues.")
             HStack {
                 Picker("Repository", selection: $scope) {
                     Text("All").tag("")
@@ -268,6 +269,11 @@ struct TodoSheet: View {
                 }
                 Button { wizard = true } label: { Label("New To-do…", systemImage: "plus") }
                     .keyboardShortcut("n", modifiers: .command)
+                Button { Task { await pullIssues() } } label: {
+                    if pulling { ProgressView().controlSize(.small) } else { Label("Pull GitHub issues", systemImage: "arrow.down.circle") }
+                }
+                .disabled(pulling)
+                .help("Fetch open issues from GitHub as to-dos. Nothing is fetched unless you click this.")
             }
             if !knownTags.isEmpty {
                 // One scrolling line, so any number of tags can't push the list down.
@@ -307,20 +313,14 @@ struct TodoSheet: View {
         .task {
             if let r = try? await model.getJSON("/v1/repos") { repos = r.list("repos").map { $0.str("name") } }
         }
-        .task {
-            // Pull GitHub issues in as to-dos each time the sheet opens, then show them.
-            if let r = try? await model.postJSON("/v1/todos/sync", [:]),
-               r.int("created") ?? 0 > 0 || r.int("updated") ?? 0 > 0 { await load() }
-        }
         .task(id: scope) {
             await load()
         }
         .task(id: tagFilter) { await load() }
         .sheet(isPresented: $wizard) {
             TodoWizard(repos: repos, knownTags: knownTags, repo: scope.isEmpty ? model.settings.str("active_repo") : scope,
-                       tag: tagFilter) { id, run in
+                       tag: tagFilter) {
                 await load()
-                if run { await self.run(["id": id], confirm: false) }
             }
             .environmentObject(model).themedSheet(theme)
         }
@@ -428,6 +428,21 @@ struct TodoSheet: View {
                     .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(theme.accent).help("Open the pull request")
             }
         }
+    }
+
+    /// Pulls GitHub issues in as to-dos. Only runs when the user asks.
+    private func pullIssues() async {
+        pulling = true
+        defer { pulling = false }
+        do {
+            let r = try await model.postJSON("/v1/todos/sync", [:])
+            await load()
+            let failed = r.strings("errors")
+            let added = r.int("created") ?? 0
+            let msg = "Pulled \(added) new issue\(added == 1 ? "" : "s")"
+            error = failed.isEmpty ? "" : "Could not read issues for: " + failed.joined(separator: ", ")
+            model.toast = msg
+        } catch { self.error = errorText(error) }
     }
 
     private func load() async {
@@ -652,7 +667,7 @@ struct TodoWizard: View {
     @Environment(\.dismiss) private var dismiss
     let repos: [String]
     let knownTags: [String]
-    let created: (String, Bool) async -> Void
+    let created: () async -> Void
     @State private var step = 0
     @State private var title = ""
     @State private var notes = ""
@@ -662,7 +677,7 @@ struct TodoWizard: View {
     @State private var error = ""
     @State private var busy = false
 
-    init(repos: [String], knownTags: [String], repo: String, tag: String, created: @escaping (String, Bool) async -> Void) {
+    init(repos: [String], knownTags: [String], repo: String, tag: String, created: @escaping () async -> Void) {
         self.repos = repos
         self.knownTags = knownTags
         self.created = created
@@ -692,8 +707,7 @@ struct TodoWizard: View {
                 if step < 2 {
                     Button("Next") { step += 1 }.keyboardShortcut(.defaultAction).disabled(!canAdvance)
                 } else {
-                    Button("Create") { Task { await create(run: false) } }.disabled(busy)
-                    Button("Create & Run") { Task { await create(run: true) } }.keyboardShortcut(.defaultAction).disabled(busy)
+                    Button("Create") { Task { await create() } }.keyboardShortcut(.defaultAction).disabled(busy)
                 }
             }
         }
@@ -742,7 +756,7 @@ struct TodoWizard: View {
         }
     }
 
-    private func create(run: Bool) async {
+    private func create() async {
         busy = true
         defer { busy = false }
         do {
@@ -750,9 +764,9 @@ struct TodoWizard: View {
                 "title": title.trimmingCharacters(in: .whitespaces), "notes": notes,
                 "repo": repo, "priority": priority, "tags": tags,
             ]
-            let todo = try await model.postJSON("/v1/todos", body)
+            _ = try await model.postJSON("/v1/todos", body)
             dismiss()
-            await created(todo.str("id"), run)
+            await created()
         } catch { self.error = errorText(error) }
     }
 }

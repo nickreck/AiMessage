@@ -12,9 +12,6 @@ import (
 	"github.com/nickreck/aimessage/internal/store"
 )
 
-// issuePollEvery is how often GitHub issues are pulled into to-dos while the daemon runs.
-const issuePollEvery = 5 * time.Minute
-
 // notesMax caps the issue text copied into a to-do's notes.
 const notesMax = 4000
 
@@ -102,20 +99,6 @@ func (s *Server) applyIssues(repo string, issues []github.Issue) (created, updat
 		}
 	}
 	return created, updated
-}
-
-// issueLoop keeps to-dos in step with GitHub issues in the background.
-func (s *Server) issueLoop(every time.Duration) {
-	t := time.NewTicker(every)
-	defer t.Stop()
-	for {
-		s.syncIssues()
-		select {
-		case <-s.quit:
-			return
-		case <-t.C:
-		}
-	}
 }
 
 func (s *Server) syncTodos(w http.ResponseWriter, r *http.Request) {
