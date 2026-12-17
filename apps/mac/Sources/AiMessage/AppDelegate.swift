@@ -77,10 +77,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {
-        let id = response.notification.request.content.userInfo["session"] as? String ?? ""
+        let info = response.notification.request.content.userInfo
+        let id = info["session"] as? String ?? ""
+        let work = info["work"] as? String ?? ""
         await MainActor.run {
             self.showMainWindow()
-            if !id.isEmpty { AppModel.shared.openSession(id) }
+            if !work.isEmpty {
+                AppModel.shared.openWork(work)
+            } else if !id.isEmpty {
+                AppModel.shared.openSession(id)
+            }
         }
     }
 }

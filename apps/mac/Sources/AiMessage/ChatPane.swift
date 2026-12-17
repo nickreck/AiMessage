@@ -279,7 +279,7 @@ struct ChatScreen: View {
             ForEach(state.permissions) { p in
                 Group {
                     if p.isQuestion {
-                        QuestionCard(permission: p, submit: { chat.answer(p, answers: $0) }, skip: { chat.answer(p, allow: false) })
+                        QuestionCard(questions: p.questions, submit: { chat.answer(p, answers: $0) }, skip: { chat.answer(p, allow: false) })
                     } else {
                         PermissionCard(permission: p, allow: { chat.answer(p, allow: true) }, deny: { chat.answer(p, allow: false) })
                     }
@@ -867,11 +867,18 @@ private struct PermissionCard: View {
 
 /// An agent asking the user something: each question with its options to pick from, and a field
 /// for an answer of one's own. Sending is possible once every question has an answer.
-private struct QuestionCard: View {
+struct QuestionCard: View {
     @Environment(\.appTheme) private var theme
-    let permission: ChatPermission
+    let questions: [ChatQuestion]
     let submit: ([String: String]) -> Void
     let skip: () -> Void
+    /// The label of the button that skips; a work question has no skip, only "You decide".
+    var skipLabel = "Skip"
+    var showsSkip = true
+    /// Hands the decision back to the asker. Shown as a button next to Send when set.
+    var decide: (() -> Void)?
+    /// Why the question is asked, shown above the questions.
+    var context = ""
     @State private var answers = ChatAnswers()
     @State private var typed: [String: String] = [:]
 
@@ -879,22 +886,30 @@ private struct QuestionCard: View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             HStack(spacing: AppSpacing.sm) {
                 Image(systemName: "questionmark.bubble.fill").foregroundStyle(senderBlue)
-                Text(permission.questions.count > 1 ? "A few questions" : "A question").fontWeight(.semibold)
+                Text(questions.count > 1 ? "A few questions" : "A question").fontWeight(.semibold)
                 Spacer()
-                Button("Skip", action: skip).buttonStyle(.borderless).foregroundStyle(theme.muted)
+                if showsSkip { Button(skipLabel, action: skip).buttonStyle(.borderless).foregroundStyle(theme.muted) }
+            }
+            if !context.isEmpty {
+                Text(context).font(AppFont.body).foregroundStyle(theme.muted).fixedSize(horizontal: false, vertical: true)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.xxl) {
-                    ForEach(permission.questions, id: \.question) { q in question(q) }
+                    ForEach(questions, id: \.question) { q in question(q) }
                 }
             }
             .frame(maxHeight: 340)
             HStack {
                 Spacer()
-                Button("Send answers") { submit(answers.reply(for: permission.questions)) }
+                if let decide {
+                    Button("You decide", action: decide)
+                        .buttonStyle(.bordered)
+                        .help("Leave this one to the manager")
+                }
+                Button("Send answers") { submit(answers.reply(for: questions)) }
                     .buttonStyle(.borderedProminent)
                     .tint(senderBlue)
-                    .disabled(!answers.complete(for: permission.questions))
+                    .disabled(!answers.complete(for: questions))
             }
         }
         .padding(AppSpacing.xl)

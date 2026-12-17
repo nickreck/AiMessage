@@ -71,7 +71,10 @@ struct RootView: View {
     @ViewBuilder
     private var content: some View {
         if let target = model.open {
-            if model.splitPartner != nil {
+            if let workID = target.workID {
+                WorkView(controller: model.workController(for: workID))
+                    .id(target.key)
+            } else if model.splitPartner != nil {
                 // Compare: both agents' terminals side by side.
                 HSplitView {
                     ForEach(model.comparePair, id: \.self) { sid in
@@ -113,6 +116,7 @@ struct RootView: View {
     private func sheet(for kind: SheetKind) -> some View {
         switch kind {
         case .newSession(let background, let compare): NewSessionSheet(background: background, compare: compare)
+        case .newWork: NewWorkSheet()
         case .ship(let id): ShipSheet(sessionID: id)
         case .changeModel(let id): ChangeModelSheet(sessionID: id)
         case .rename(let id): RenameSheet(sessionID: id)

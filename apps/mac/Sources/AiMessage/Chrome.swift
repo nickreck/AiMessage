@@ -353,6 +353,14 @@ struct HintBar: View {
                     if model.isCompare(id), model.comparePartner(of: id) != nil {
                         Text(model.splitCompare ? "side by side" : "one at a time")
                     }
+                } else if model.open?.workID != nil {
+                    hint("palette", "go to…")
+                    hint("newWork", "plan work")
+                    HStack(spacing: AppSpacing.xs) {
+                        KeyChip(text: "⌘[")
+                        KeyChip(text: "⌘]")
+                        Text("previous · next")
+                    }
                 } else if model.open != nil {
                     hint("back", "overview")
                     hint("palette", "go to…")
@@ -365,6 +373,7 @@ struct HintBar: View {
                     hint("open", "open")
                     hint("new", "new session")
                     hint("quick", "quick task")
+                    hint("newWork", "plan work")
                     hint("compare", "compare")
                     hint("ship", "ship")
                     hint("search", "search")
@@ -510,6 +519,8 @@ struct EmptyHome: View {
                         .buttonStyle(KeyButtonStyle(key: model.firstKey("new"), prominent: true))
                     Button { model.present(.newSession(background: false, compare: true)) } label: { Text("Compare Claude and Grok") }
                         .buttonStyle(KeyButtonStyle(key: model.firstKey("compare")))
+                    Button { model.present(.newWork) } label: { Text("Plan work") }
+                        .buttonStyle(KeyButtonStyle(key: model.firstKey("newWork")))
                 }
                 Text("Older sessions are under History.").font(AppFont.meta).foregroundStyle(.tertiary)
             }

@@ -76,6 +76,8 @@ struct StartBar: View {
             Menu {
                 Button("New Session…") { model.present(.newSession(background: false, compare: false)) }
                 Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
+                Divider()
+                Button("Plan Work…") { model.present(.newWork) }
             } label: { Image(systemName: "plus") }
                 primaryAction: { model.present(.newSession(background: false, compare: false)) }
                 .menuStyle(.button).menuIndicator(.hidden).controlSize(.small)

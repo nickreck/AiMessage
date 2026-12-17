@@ -7,6 +7,7 @@ enum Keymap {
         "new": ["n", "cmd+n"],
         "new_background": ["N", "shift+cmd+n"],
         "quick": ["a", "shift+cmd+k"],
+        "newWork": ["w", "shift+cmd+l"],
         "compare": ["v"],
         "open": ["enter", "l"],
         "ship": ["p", "shift+cmd+g"],
@@ -44,7 +45,7 @@ enum Keymap {
     ]
 
     static let titles: [String: String] = [
-        "new": "New session", "new_background": "New session in background", "quick": "Quick task", "compare": "Compare Claude and Grok",
+        "new": "New session", "new_background": "New session in background", "quick": "Quick task", "newWork": "Plan work", "compare": "Compare Claude and Grok",
         "open": "Open session", "ship": "Ship", "model": "Change model", "rename": "Rename", "close": "Close session",
         "history": "History", "retry": "Retry", "budget": "Budget", "usage": "Usage", "analytics": "Analytics",
         "settings": "Settings", "refresh": "Refresh", "help": "Help", "quit": "Quit", "feedback": "Report issue",
@@ -60,6 +61,7 @@ enum Keymap {
     static let details: [String: String] = [
         "new": "Start a session in a repo.", "new_background": "Start one without opening it.",
         "quick": "Describe a problem, attach screenshots or a recording, and let an agent solve it in the background.",
+        "newWork": "Give a manager an objective and an autonomy level; it plans read-only and asks only what it must.",
         "compare": "Run Claude and Grok on the same prompt.", "open": "Open the highlighted session's terminal.",
         "ship": "Commit, push and open a pull request.", "model": "Switch the model of the highlighted session.",
         "rename": "Rename the highlighted session.", "close": "Close the highlighted session.",
@@ -80,7 +82,7 @@ enum Keymap {
 
     /// The sections of the Keys pane, in order.
     static let groups: [(title: String, icon: String, actions: [String])] = [
-        ("Sessions", "terminal", ["open", "new", "new_background", "quick", "compare", "ship", "model", "rename", "close", "retry"]),
+        ("Sessions", "terminal", ["open", "new", "new_background", "quick", "newWork", "compare", "ship", "model", "rename", "close", "retry"]),
         ("Panels", "rectangle.stack", ["history", "todos", "memory", "analytics", "budget", "usage", "doctor", "feedback", "help", "settings", "palette", "command"]),
         ("Move", "arrow.up.and.down", ["down", "up", "top", "bottom", "half_down", "half_up", "search", "hints"]),
         ("Window", "macwindow", ["sidebar", "back", "next", "prev", "refresh", "quit"]),
