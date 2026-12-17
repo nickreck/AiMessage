@@ -176,6 +176,12 @@ Every route except `call` and the reads answers (or, for actions, returns) a `Wo
 
 Every change publishes `{"type": "work", "data": {"id": WORK_ID}}` on `GET /v1/events`; refetch the item (and the ledger from your last cursor). Events can be missed, so refetch on reconnect. When a new question, approval request, stall or violation needs you, a `notify` event also fires with `{"id": WORK_ID, "work_id", "name": TITLE, "status": "waiting", "kind": "work", "entry": ENTRY_KIND, "entry_id"}`. The manager and worker sessions raise no `notify` events of their own; they still publish `session` events as usual, and their chat changes arrive as `chat` events.
 
+## In the Mac app
+
+Press `w` (or use the sidebar `+` menu, File, Plan Work, or the command palette) to open the Plan Work sheet: objective with attachments and an optional kind of work, repo, start point, autonomy, and agents. A work item is a row in the sidebar with its sessions nested under it; rows are ordered with the sessions, those that need you first, then those working, then the rest. Its page shows, top to bottom: what needs you, the phase stepper (cancelled and paused look different from the phases), the autonomy slider (live), the plan with a version menu and a line diff against any other version, a box to message the manager, the activity feed (filters for messages, checkpoints, decisions, plan revisions, phase and autonomy; decisions the manager made alone are hidden unless asked for) and the agents with their cost. A closed or cancelled item is read-only.
+
+A question card is the same card as an agent's question in chat, with "You decide" next to Send. An approval card shows the plan version, the manager's change note, and a diff against what the plan replaces (the previous version for a handoff, the current plan for a proposed revision); Reject asks for a reason the manager reads. The dock badge and notifications count the open questions and approval requests of all work, with the texts "Needs your answer", "Plan needs approval", "Stalled" and "Read-only violation". Stalled and violation entries also show as a notice on the page until dismissed.
+
 ## Command line
 
 `aimessage work new|ls|show|plan|answer|message|autonomy|approve|reject|cancel`; see [Command line](command-line.md). The settings `work_autonomy`, `work_manager_model`, `work_manager_effort`, `work_worker_model` and `work_worker_effort` set the defaults ([Settings](settings.md)).

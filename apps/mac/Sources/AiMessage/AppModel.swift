@@ -8,6 +8,10 @@ final class AppModel: ObservableObject {
     static let shared = AppModel()
 
     @Published private(set) var sessions: [Session] = []
+    /// The open work items (GET /v1/work), newest first as the daemon sends them.
+    @Published var works: [WorkItem] = []
+    /// The autonomy presets (GET /v1/work/policy); empty until first loaded.
+    @Published var policySet = WorkPolicySet()
     @Published private(set) var budget: JSON = [:]
     @Published private(set) var settings: JSON = [:] {
         didSet { syncAppAppearance() }
@@ -67,14 +71,48 @@ final class AppModel: ObservableObject {
         for c in chats.values { Task { await c.load() } }
     }
 
+    // MARK: Work controllers
+
+    /// One controller per work item, kept for the life of the app so the ledger keeps merging while off screen.
+    private var workControllers: [String: WorkController] = [:]
+
+    func workController(for id: String) -> WorkController {
+        if let c = workControllers[id] { return c }
+        let c = WorkController(workID: id, client: client)
+        workControllers[id] = c
+        return c
+    }
+
+    /// Refetches every work item the app has looked at: after a reconnect, events may have been missed.
+    func resyncWork() {
+        for c in workControllers.values { Task { await c.refresh() } }
+    }
+
+    func workChanged(_ id: String) {
+        workControllers[id]?.receive()
+    }
+
     // MARK: Derived state
 
+    /// What the sidebar lists, top to bottom: work items with their sessions nested under them,
+    /// and every session that belongs to no open work item. The search narrows it.
+    var sidebarEntries: [SidebarEntry] {
+        SidebarEntry.build(sessions: sessions, works: works, query: query)
+    }
+
+    /// The ids ⌘-number, j/k and next/previous walk, in display order.
+    var navIDs: [String] { sidebarEntries.map(\.id) }
+
+    /// The sessions the sidebar shows (those not owned by a work item come first in the list).
     var visible: [Session] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? sessions : sessions.filter { $0.searchText.contains(q) }
+        sidebarEntries.compactMap { if case .session(let s) = $0.row { return s } else { return nil } }
     }
 
     var selected: Session? { sessions.first { $0.id == selectedID } }
+    var selectedWork: WorkItem? {
+        guard let id = SidebarID.workID(selectedID) else { return nil }
+        return works.first { $0.id == id }
+    }
 
     func session(_ id: String) -> Session? { sessions.first { $0.id == id } }
 
@@ -173,6 +211,7 @@ final class AppModel: ObservableObject {
 
     func reload() async {
         await reloadSessions()
+        await reloadWorks()
         await reloadStats()
         await reloadBudget()
         await reloadSettings()
@@ -188,7 +227,7 @@ final class AppModel: ObservableObject {
             status = "\(error)"
         }
         loaded = true
-        if let id = selectedID, session(id) == nil { selectedID = nil }
+        if let id = selectedID, SidebarID.workID(id) == nil, session(id) == nil { selectedID = nil }
         if let id = open?.sessionID, session(id) == nil { open = nil }
         if !comparePair.isEmpty {
             let kept = comparePair.filter { session($0) != nil }
@@ -232,6 +271,7 @@ final class AppModel: ObservableObject {
             try? await Task.sleep(for: .milliseconds(150))
             if Task.isCancelled { return }
             await reloadSessions()
+            await reloadWorks()
             await reloadBudget()
         }
     }
@@ -246,9 +286,13 @@ final class AppModel: ObservableObject {
                     status = "Ready"
                     scheduleReload()
                     resyncChats()
+                    resyncWork()
                 case "chat":
                     let change = ev.obj("data")
                     chats[change.str("session")]?.receive(change)
+                case "work":
+                    workChanged(ev.obj("data").str("id"))
+                    scheduleReload()
                 case "session", "git":
                     scheduleReload()
                 case "quit":
@@ -286,11 +330,16 @@ final class AppModel: ObservableObject {
         openSession(id)
     }
 
-    /// Opens the nth visible session (1-based).
+    /// Opens the nth row of the sidebar (1-based): a session or a work item.
     func jump(to n: Int) {
-        let list = visible
+        let list = navIDs
         guard n >= 1, n <= list.count else { return }
-        openSession(list[n - 1].id)
+        openItem(list[n - 1])
+    }
+
+    /// Opens a sidebar row by its id: a work item's page, or a session.
+    func openItem(_ id: String) {
+        if let work = SidebarID.workID(id) { openWork(work) } else { openSession(id) }
     }
 
     /// Opens the Quick panel in the sidebar's start bar, showing the sidebar first if it is hidden.
@@ -357,24 +406,37 @@ final class AppModel: ObservableObject {
     }
 
     func updateBadge() {
-        let count = sessions.filter(\.needsAttention).count
+        // A manager or worker is driven by its work item: it waits between turns by design, so only
+        // the work item's own "needs you" items count for it.
+        let count = sessions.filter { $0.needsAttention && !$0.isWorkAgent }.count + WorkNeeds.total(works)
         NSApp.dockTile.badgeLabel = NSApp.isActive || count == 0 ? nil : "\(count)"
     }
 
     private func notify(_ data: JSON) {
         guard notifyEnabled, Bundle.main.bundleIdentifier != nil else { return }
-        let id = data.str("id")
-        if viewingIDs.contains(id) { return }
         let content = UNMutableNotificationContent()
-        content.title = data.str("name").isEmpty ? "Session" : data.str("name")
-        switch data.str("status") {
-        case "approval": content.body = "Needs approval"
-        case "finished": content.body = "Finished"
-        default: content.body = "Waiting for you"
-        }
-        content.userInfo = ["session": id]
         content.sound = .default
-        let request = UNNotificationRequest(identifier: "aimessage-\(id)", content: content, trigger: nil)
+        let request: UNNotificationRequest
+        if data.str("kind") == "work" {
+            // The id of a work notification is the WORK id, not a session id; the text comes from the entry kind.
+            let id = data.str("id")
+            if windowIsShowing, open?.workID == id { return }
+            content.title = data.str("name").isEmpty ? "Work" : data.str("name")
+            content.body = WorkNeeds.notification(entryKind: data.str("entry"))
+            content.userInfo = ["work": id]
+            request = UNNotificationRequest(identifier: "aimessage-work-\(id)-\(data.str("entry_id"))", content: content, trigger: nil)
+        } else {
+            let id = data.str("id")
+            if viewingIDs.contains(id) { return }
+            content.title = data.str("name").isEmpty ? "Session" : data.str("name")
+            switch data.str("status") {
+            case "approval": content.body = "Needs approval"
+            case "finished": content.body = "Finished"
+            default: content.body = "Waiting for you"
+            }
+            content.userInfo = ["session": id]
+            request = UNNotificationRequest(identifier: "aimessage-\(id)", content: content, trigger: nil)
+        }
         let center = UNUserNotificationCenter.current()
         Task {
             // While the app is connected the daemon stays quiet, so a notification the system
@@ -421,26 +483,27 @@ final class AppModel: ObservableObject {
         open = nil
     }
 
-    /// Flips between the open session and its overview page.
+    /// Flips between the open session and its overview page. A work item's page is its own overview.
     func toggleOverview() {
+        if open?.workID != nil || SidebarID.workID(selectedID) != nil { return }
         if open != nil { open = nil } else if let id = selectedID { openSession(id) }
     }
 
     func move(_ delta: Int) {
-        let list = visible
+        let list = navIDs
         guard !list.isEmpty else { return }
-        let index = list.firstIndex { $0.id == selectedID }.map { $0 + delta } ?? (delta > 0 ? 0 : list.count - 1)
-        selectedID = list[max(0, min(list.count - 1, index))].id
+        let index = list.firstIndex { $0 == selectedID }.map { $0 + delta } ?? (delta > 0 ? 0 : list.count - 1)
+        selectedID = list[max(0, min(list.count - 1, index))]
     }
 
     func selectEdge(first: Bool) {
-        let list = visible
-        selectedID = (first ? list.first : list.last)?.id
+        let list = navIDs
+        selectedID = first ? list.first : list.last
     }
 
     func cycleOpen(_ delta: Int) {
         move(delta)
-        if open != nil, let id = selectedID { openSession(id) }
+        if open != nil, let id = selectedID { openItem(id) }
     }
 
     func present(_ kind: SheetKind) {

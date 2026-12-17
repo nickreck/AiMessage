@@ -82,7 +82,8 @@ final class ListKeyMonitor {
     private func perform(_ action: String, model: AppModel) -> Bool {
         let current = model.selected
         switch action {
-        case "open": if let id = current?.id { model.openSession(id) }
+        case "open": if let id = model.selectedID { model.openItem(id) }
+        case "newWork": model.present(.newWork)
         case "new": model.present(.newSession(background: false, compare: false))
         case "new_background": model.present(.newSession(background: true, compare: false))
         case "quick": model.openQuick()

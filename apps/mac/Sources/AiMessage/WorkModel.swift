@@ -1,0 +1,300 @@
+import AgentKit
+import SwiftUI
+
+// MARK: - Sidebar rows
+
+/// One row of the sidebar: a work item, or a session. A session that belongs to an open work item is
+/// listed under it (depth 1) and nowhere else.
+struct SidebarEntry: Identifiable {
+    enum Row {
+        case work(WorkItem)
+        case session(Session)
+    }
+
+    let id: String
+    let row: Row
+    let depth: Int
+
+    static func build(sessions: [Session], works: [WorkItem], query: String) -> [SidebarEntry] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let open = Set(works.map(\.id))
+        var top: [Session] = []
+        var kids: [String: [Session]] = [:]
+        for s in sessions {
+            if !s.workID.isEmpty, open.contains(s.workID) { kids[s.workID, default: []].append(s) } else { top.append(s) }
+        }
+        // The manager first, then the worker, then sessions started from the plan.
+        func rank(_ s: Session) -> Int { s.role == "manager" ? 0 : (s.role == "worker" ? 1 : 2) }
+        for (id, list) in kids {
+            kids[id] = list.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
+        }
+        let matches: (Session) -> Bool = { q.isEmpty || $0.searchText.contains(q) }
+        let shownWorks = works.filter { w in
+            q.isEmpty || w.searchText.contains(q) || (kids[w.id] ?? []).contains(where: matches)
+        }
+        let shownTop = top.filter(matches)
+
+        var keys = shownTop.map {
+            SidebarKey(id: $0.id, pinned: $0.pinned, rank: SessionOrder.rank($0.status), recency: $0.lastPromptAt)
+        }
+        keys += shownWorks.map {
+            SidebarKey(id: SidebarID.work($0.id), pinned: false, rank: WorkOrder.rank($0), recency: SessionOrder.date($0.updatedAt))
+        }
+        let byID = Dictionary(uniqueKeysWithValues: shownTop.map { ($0.id, $0) })
+        let workByID = Dictionary(uniqueKeysWithValues: shownWorks.map { (SidebarID.work($0.id), $0) })
+
+        var out: [SidebarEntry] = []
+        for id in WorkOrder.order(keys) {
+            if let w = workByID[id] {
+                out.append(SidebarEntry(id: id, row: .work(w), depth: 0))
+                let all = kids[w.id] ?? []
+                let shown = q.isEmpty || w.searchText.contains(q) ? all : all.filter(matches)
+                out += shown.map { SidebarEntry(id: $0.id, row: .session($0), depth: 1) }
+            } else if let s = byID[id] {
+                out.append(SidebarEntry(id: id, row: .session(s), depth: 0))
+            }
+        }
+        return out
+    }
+}
+
+// MARK: - One work item
+
+/// A work item as the app holds it: its detail, its ledger (merged by cursor), and its plan versions.
+/// One per item for the life of the app, so changes keep arriving while the page is off screen.
+@MainActor
+final class WorkController: ObservableObject {
+    @Published private(set) var detail: WorkDetail?
+    @Published private(set) var feed = WorkFeed()
+    @Published private(set) var plans: [WorkPlan] = []
+    @Published private(set) var loadError: String?
+    @Published private(set) var loaded = false
+    /// Stalled and violation notices up to this entry id have been dismissed.
+    @Published var dismissedNotice: Int64 = 0
+
+    let workID: String
+    private let client: DaemonClient
+    private var refreshing = false
+    private var again = false
+    private var plansKey = ""
+
+    init(workID: String, client: DaemonClient) {
+        self.workID = workID
+        self.client = client
+    }
+
+    /// An `work` event: the item or its ledger changed. Events can be missed, so a fetch never relies on them.
+    func receive() { Task { await refresh() } }
+
+    /// Fetches the item and the ledger after the cursor. Calls that overlap run once more afterwards
+    /// instead of in parallel, so nothing is skipped and nothing is fetched twice at once.
+    func refresh() async {
+        if refreshing { again = true; return }
+        refreshing = true
+        defer { refreshing = false }
+        repeat {
+            again = false
+            await fetch()
+        } while again
+    }
+
+    private func fetch() async {
+        do {
+            let obj = try await client.json("GET", "/v1/work/\(workID)") as? JSON ?? [:]
+            if let d = WorkDetail(obj) { detail = d }
+            loadError = detail == nil ? "The daemon sent no work item" : nil
+            // The ledger comes in pages; follow the cursor until a page comes back short.
+            var pages = 0
+            while pages < 20 {
+                pages += 1
+                let before = feed.last
+                let page = try await client.json("GET", "/v1/work/\(workID)/entries?after=\(before)&limit=200") as? JSON ?? [:]
+                feed.merge(page: page)
+                if page.list("entries").count < 200 || feed.last == before { break }
+            }
+            await refreshPlans()
+        } catch {
+            loadError = errorText(error)
+        }
+        loaded = true
+    }
+
+    /// Plan versions are refetched when the current, proposed or approved version changes.
+    private func refreshPlans() async {
+        guard let d = detail else { return }
+        let key = "\(d.plan?.version ?? 0)/\(d.proposed?.version ?? 0)/\(d.work.approvedVersion)/\(d.work.planVersion)"
+        guard key != plansKey else { return }
+        if let obj = try? await client.json("GET", "/v1/work/\(workID)/plans") as? JSON {
+            plans = obj.list("plans").compactMap(WorkPlan.init).sorted { $0.version < $1.version }
+            plansKey = key
+        }
+    }
+
+    /// An action answered with the new detail: show it at once, then catch up on the ledger.
+    func apply(_ d: WorkDetail) {
+        detail = d
+        loadError = nil
+        loaded = true
+        receive()
+    }
+
+    func plan(version: Int) -> WorkPlan? { plans.first { $0.version == version } ?? detail?.plan.flatMap { $0.version == version ? $0 : nil } }
+}
+
+// MARK: - Model
+
+enum WorkCreateOutcome {
+    case created(String)
+    case budgetWarning(String)
+    case failed(String)
+}
+
+extension AppModel {
+    func reloadWorks() async {
+        guard let obj = try? await client.json("GET", "/v1/work") as? JSON else { return }
+        let next = obj.list("work").compactMap(WorkItem.init)
+        if next != works { works = next }
+        if let id = SidebarID.workID(selectedID), !next.contains(where: { $0.id == id }) { selectedID = nil }
+        if let id = open?.workID, !next.contains(where: { $0.id == id }) { open = nil }
+        updateBadge()
+    }
+
+    func loadWorkPolicy() async {
+        guard policySet.presets.isEmpty, let obj = try? await client.json("GET", "/v1/work/policy") as? JSON else { return }
+        let set = WorkPolicySet(obj)
+        if !set.presets.isEmpty { policySet = set }
+    }
+
+    func openWork(_ id: String) {
+        selectedID = SidebarID.work(id)
+        open = .work(id)
+    }
+
+    func workItem(_ id: String) -> WorkItem? { works.first { $0.id == id } }
+
+    /// The work item a session belongs to, when that item is open.
+    func work(of session: Session) -> WorkItem? { session.workID.isEmpty ? nil : workItem(session.workID) }
+
+    // MARK: Create
+
+    /// Creates a work item and opens its page. A budget warning comes back so the sheet can confirm it.
+    func createWork(repo: String, objective: String, title: String = "", base: String = "", branch: String = "", shape: String = "",
+                    autonomy: Int, managerModel: String = "", managerEffort: String = "",
+                    attachments: [DraftAttachment] = [], confirmBudget: Bool = false) async -> WorkCreateOutcome {
+        var body: JSON = [
+            "repo": repo, "objective": objective, "title": title, "base": base, "branch": branch, "shape": shape,
+            "autonomy": autonomy, "manager_model": managerModel, "manager_effort": managerEffort,
+            "confirm_budget": confirmBudget,
+        ]
+        if !attachments.isEmpty { body["attachments"] = Self.createAttachments(attachments) }
+        do {
+            let obj = try await postJSON("/v1/work", body)
+            guard let detail = WorkDetail(obj) else { throw DaemonError.connect("the daemon did not return the work item") }
+            let id = detail.work.id
+            workController(for: id).apply(detail)
+            await reloadWorks()
+            await reloadSessions()
+            openWork(id)
+            return .created(id)
+        } catch {
+            let payload = (error as? DaemonError)?.payload ?? [:]
+            if (error as? DaemonError)?.status == 409, !payload.str("budget_warning").isEmpty, !confirmBudget {
+                return .budgetWarning(payload.str("budget_warning"))
+            }
+            let msg = errorText(error)
+            toast = msg
+            return .failed(msg)
+        }
+    }
+
+    // MARK: Actions on one item
+
+    /// Runs one action and shows what it answers. Errors toast; a closed item answers 409.
+    @discardableResult
+    private func workAction(_ id: String, _ call: () async throws -> JSON) async -> Bool {
+        do {
+            let obj = try await call()
+            if let d = WorkDetail(obj) { workController(for: id).apply(d) } else { workController(for: id).receive() }
+            await reloadWorks()
+            return true
+        } catch {
+            showError(error)
+            workController(for: id).receive()
+            return false
+        }
+    }
+
+    /// Answers an open question: option or typed answers keyed by question text, or leaves it to the manager.
+    @discardableResult
+    func answerWork(_ id: String, entry: Int64, answers: [String: String] = [:], text: String = "", youDecide: Bool = false) async -> Bool {
+        var body: JSON = ["entry": entry]
+        if youDecide { body["you_decide"] = true } else if !answers.isEmpty { body["answers"] = answers } else { body["text"] = text }
+        return await workAction(id) { try await self.postJSON("/v1/work/\(id)/answer", body) }
+    }
+
+    @discardableResult
+    func messageManager(_ id: String, text: String) async -> Bool {
+        await workAction(id) { try await self.postJSON("/v1/work/\(id)/message", ["text": text]) }
+    }
+
+    @discardableResult
+    func setAutonomy(_ id: String, level: Int) async -> Bool {
+        await workAction(id) { try await self.postJSON("/v1/work/\(id)/autonomy", ["level": level]) }
+    }
+
+    @discardableResult
+    func setShape(_ id: String, shape: String) async -> Bool {
+        await workAction(id) { try await self.postJSON("/v1/work/\(id)/shape", ["shape": shape]) }
+    }
+
+    @discardableResult
+    func approvePlan(_ id: String, version: Int) async -> Bool {
+        await workAction(id) { try await self.postJSON("/v1/work/\(id)/approve", ["version": version]) }
+    }
+
+    @discardableResult
+    func rejectPlan(_ id: String, version: Int, reason: String) async -> Bool {
+        await workAction(id) { try await self.postJSON("/v1/work/\(id)/reject", ["version": version, "reason": reason]) }
+    }
+
+    @discardableResult
+    func pauseWork(_ id: String) async -> Bool {
+        await workAction(id) { try await self.postJSON("/v1/work/\(id)/pause") }
+    }
+
+    @discardableResult
+    func resumeWork(_ id: String) async -> Bool {
+        await workAction(id) { try await self.postJSON("/v1/work/\(id)/resume") }
+    }
+
+    @discardableResult
+    func cancelWork(_ id: String) async -> Bool {
+        await workAction(id) { try await self.postJSON("/v1/work/\(id)/cancel") }
+    }
+
+    @discardableResult
+    func closeWork(_ id: String) async -> Bool {
+        let ok = await workAction(id) { try await self.postJSON("/v1/work/\(id)/close") }
+        await reloadSessions()
+        return ok
+    }
+
+    /// Starts an ordinary session from the current plan and opens it (the interim handoff, until a worker exists).
+    func handoffSession(_ id: String) async {
+        do {
+            let row = try await postJSON("/v1/work/\(id)/handoff-session", [:])
+            await reloadSessions()
+            workController(for: id).receive()
+            if !row.str("id").isEmpty { openSession(row.str("id")) }
+        } catch {
+            let payload = (error as? DaemonError)?.payload ?? [:]
+            toast = (error as? DaemonError)?.status == 409 && !payload.str("budget_warning").isEmpty
+                ? payload.str("budget_warning") : errorText(error)
+        }
+    }
+
+    /// Menu commands for a work row. Close and cancel act on the item as a whole, so the app asks first.
+    func pauseOrResume(_ w: WorkItem) {
+        Task { if w.paused { await resumeWork(w.id) } else { await pauseWork(w.id) } }
+    }
+}

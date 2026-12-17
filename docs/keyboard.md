@@ -2,7 +2,7 @@
 
 The Mac app is built to be driven from the keyboard. These are the defaults. Every one can be changed in Settings, Keys, and the full table is in [Settings](settings.md#keymap).
 
-Single keys work when the session list has focus. Combinations with `cmd`, `ctrl` or `shift+cmd` work everywhere.
+Single keys work when the session list has focus. A work item is a row in the same list: `j` and `k`, `cmd+[` and `cmd+]`, and `cmd+1` to `cmd+9` walk its rows and the sessions nested under it. On the autonomy slider (Plan Work, a work page, Settings) the left and right arrows, or `h` and `l`, change the level while the slider has focus. Combinations with `cmd`, `ctrl` or `shift+cmd` work everywhere.
 
 ## The five you need
 
@@ -20,8 +20,9 @@ Single keys work when the session list has focus. Combinations with `cmd`, `ctrl
 | --- | --- |
 | `n` / `N` | New session / new session in the background |
 | `a` or `shift+cmd+k` | [Quick task](sessions.md#quick-mode): describe a problem, attach screenshots, run it in the background |
+| `w` or `shift+cmd+l` | [Plan work](work.md): give a manager an objective and an autonomy level |
 | `v` | Compare Claude and Grok on one prompt |
-| `Enter` or `l` | Open the highlighted session |
+| `Enter` or `l` | Open the highlighted session or work item |
 | `e` | Rename |
 | `c` | Change model |
 | `f` | Retry a stopped session |

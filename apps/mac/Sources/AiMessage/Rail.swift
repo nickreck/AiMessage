@@ -25,21 +25,30 @@ struct Rail: View {
     var body: some View {
         let theme = model.theme
         List(selection: $model.selectedID) {
-            ForEach(model.visible) { session in
-                let selected = model.selectedID == session.id
-                SessionRow(session: session, isOpen: model.open?.sessionID == session.id)
-                    .tag(session.id)
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.openSession(session.id) }
-                    .onHover { inside in hoveredID = inside ? session.id : (hoveredID == session.id ? nil : hoveredID) }
-                    .contextMenu { SessionMenu(session: session) }
-                    .listRowBackground(
-                        RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
-                            .fill(selected ? theme.accent.opacity(0.28) : (hoveredID == session.id ? Color.primary.opacity(0.06) : Color.clear))
-                            .padding(.horizontal, AppSpacing.sm)
-                            .appAnimation(AppMotion.select, value: selected)
-                            .appAnimation(AppMotion.hover, value: hoveredID)
-                    )
+            ForEach(model.sidebarEntries) { entry in
+                let selected = model.selectedID == entry.id
+                Group {
+                    switch entry.row {
+                    case .work(let work):
+                        WorkRow(work: work, isOpen: model.open?.workID == work.id)
+                            .contextMenu { WorkMenu(work: work) }
+                    case .session(let session):
+                        SessionRow(session: session, isOpen: model.open?.sessionID == session.id)
+                            .padding(.leading, CGFloat(entry.depth) * AppSpacing.page)
+                            .contextMenu { SessionMenu(session: session) }
+                    }
+                }
+                .tag(entry.id)
+                .contentShape(Rectangle())
+                .onTapGesture { model.openItem(entry.id) }
+                .onHover { inside in hoveredID = inside ? entry.id : (hoveredID == entry.id ? nil : hoveredID) }
+                .listRowBackground(
+                    RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
+                        .fill(selected ? theme.accent.opacity(0.28) : (hoveredID == entry.id ? Color.primary.opacity(0.06) : Color.clear))
+                        .padding(.horizontal, AppSpacing.sm)
+                        .appAnimation(AppMotion.select, value: selected)
+                        .appAnimation(AppMotion.hover, value: hoveredID)
+                )
             }
             Section("Past sessions", isExpanded: $pastExpanded) {
                 ForEach(pastVisible.prefix(Self.pastLimit)) { s in
@@ -67,7 +76,7 @@ struct Rail: View {
         .searchFocused($searchFocused)
         .onSubmit(of: .search) {
             if model.selectedID == nil { model.move(1) }
-            if let id = model.selectedID { model.openSession(id) }
+            if let id = model.selectedID { model.openItem(id) }
         }
         .onChange(of: model.focusSearch) { _, on in
             if on {
@@ -77,11 +86,104 @@ struct Rail: View {
         }
         .onChange(of: searchFocused) { _, on in model.searchActive = on }
         .overlay {
-            if model.sessions.isEmpty {
+            if model.sessions.isEmpty && model.works.isEmpty {
                 ContentUnavailableView("No sessions", systemImage: "terminal", description: Text("Press \(model.keys("new")) to start one."))
             }
         }
     }
+}
+
+/// A work item in the sidebar: its title, where it stands, how many things wait on you and what it has cost.
+/// Its sessions are listed right under it.
+struct WorkRow: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.appTheme) private var theme
+    let work: WorkItem
+    let isOpen: Bool
+
+    private var tone: Tone {
+        if work.isReadOnly { return .quiet }
+        if work.needsYou > 0 { return .bad }
+        return work.isWorking ? .good : (work.paused ? .quiet : .wait)
+    }
+
+    private var spend: Double? {
+        let costs = model.sessions.filter { $0.workID == work.id }.compactMap { model.stats[$0.id]?.costUSD }
+        return costs.isEmpty ? nil : costs.reduce(0, +)
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: AppSpacing.md) {
+            Image(systemName: "list.bullet.clipboard")
+                .foregroundStyle(theme.tone(tone))
+                .frame(width: 14)
+                .padding(.top, 1)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: AppSpacing.sm) {
+                    Text(work.title)
+                        .fontWeight(isOpen ? .semibold : .medium)
+                        .lineLimit(1)
+                        .help(work.title)
+                    if work.needsYou > 0 && !work.isReadOnly {
+                        Text("\(work.needsYou) need\(work.needsYou == 1 ? "s" : "") you")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .foregroundStyle(theme.onAccent)
+                            .background(theme.bad, in: Capsule())
+                            .fixedSize()
+                            .accessibilityLabel("\(work.needsYou) waiting for you")
+                    }
+                }
+                Text(work.phaseWithPause).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
+                HStack(spacing: AppSpacing.sm) {
+                    Text(work.repo.isEmpty ? " " : work.repo)
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 0)
+                    if let spend { Text(Fmt.dollars(spend)).font(.caption.monospacedDigit()).foregroundStyle(.secondary).layoutPriority(1) }
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 3)
+        .padding(.horizontal, AppSpacing.sm)
+    }
+}
+
+/// Work actions for the sidebar row's context menu and the work page's overflow menu.
+struct WorkMenu: View {
+    @EnvironmentObject var model: AppModel
+    let work: WorkItem
+
+    var body: some View {
+        Button("Open") { model.openWork(work.id) }
+        if !work.isReadOnly {
+            Button(work.paused ? "Resume" : "Pause") { model.pauseOrResume(work) }
+            Divider()
+            Button("Cancel Work…") {
+                if confirmAction("Cancel \u{201C}\(work.title)\u{201D}?", "The manager stops and its scratch copy is removed. The ledger and plan stay readable.", "Cancel Work") {
+                    Task { await model.cancelWork(work.id) }
+                }
+            }
+        }
+        Button("Close", role: .destructive) {
+            if confirmAction("Close \u{201C}\(work.title)\u{201D}?", "It leaves the sidebar and its sessions are closed.", "Close") {
+                if model.open?.workID == work.id { model.open = nil }
+                Task { await model.closeWork(work.id) }
+            }
+        }
+    }
+}
+
+/// A modal yes or no for an action that ends something.
+@MainActor
+func confirmAction(_ title: String, _ message: String, _ button: String) -> Bool {
+    let alert = NSAlert()
+    alert.messageText = title
+    alert.informativeText = message
+    alert.addButton(withTitle: button)
+    alert.addButton(withTitle: "Not Now")
+    return alert.runModal() == .alertFirstButtonReturn
 }
 
 /// A closed session in the sidebar: click to reopen it.
@@ -257,6 +359,9 @@ struct SessionMenu: View {
 
     var body: some View {
         Button("Open", action: act { model.openSession(session.id) })
+        if let work = model.work(of: session) {
+            Button("Open Work", action: { model.openWork(work.id) })
+        }
         if model.isCompare(session.id) {
             Button("Open Side by Side", action: act { model.openSideBySide(session.id) })
         }

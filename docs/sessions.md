@@ -96,6 +96,8 @@ The worker of a [structured work item](work.md) is an ordinary Claude chat sessi
 
 The manager of a [structured work item](work.md) is a read-only session with the `manager` role and a `work_id`. It also gets the work MCP server and the manager prompt, and its messages from you, the plan and the daemon go through the work item rather than through this chat.
 
+In the Mac app a work item is a row in the sidebar and its sessions are listed under it, not again in the flat list. Opening the manager shows its chat with a Manager chip, a fixed "Read-only" label in place of the permission-mode menu, and an "Open work" button back to the work page. A message in that chat that the owner did not type (from the manager, the worker or the system) is drawn as a labelled row ("From manager", "From worker", "System") rather than as one of your bubbles. A manager or worker never raises its own "needs you" badge or notification: the work item does.
+
 ## Attaching
 
 ```bash

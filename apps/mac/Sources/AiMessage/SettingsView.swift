@@ -64,6 +64,10 @@ private struct GeneralValues: Equatable {
     var model = ""
     var issueRepo = ""
     var idle = ""
+    var managerModel = ""
+    var managerEffort = ""
+    var workerModel = ""
+    var workerEffort = ""
 }
 
 private func isIssueRepo(_ t: String) -> Bool {
@@ -78,6 +82,8 @@ private struct GeneralPane: View {
     @State private var models: [JSON] = []
     @State private var error = ""
     @State private var saved = false
+    /// The default autonomy for new work. It saves the moment it is changed, like the switches.
+    @State private var autonomy = 3
 
     private var issueRepoError: String? {
         let t = values.issueRepo.trimmingCharacters(in: .whitespaces)
@@ -120,6 +126,18 @@ private struct GeneralPane: View {
                 } header: { Text("Workspace") }
 
                 Section {
+                    AutonomySlider(level: $autonomy, policy: model.policySet) { level in
+                        Task { error = await saveSettings(model, [("work_autonomy", level)]) }
+                    }
+                    workModelPicker("Manager model", selection: $values.managerModel)
+                    workEffortPicker("Manager effort", selection: $values.managerEffort)
+                    workModelPicker("Worker model", selection: $values.workerModel)
+                    workEffortPicker("Worker effort", selection: $values.workerEffort)
+                } header: { Text("Work") } footer: {
+                    Text("New work starts at this autonomy and with these agents; the sheet can change them each time. Both agents run on Claude. The worker settings are kept for when workers start by themselves.")
+                }
+
+                Section {
                     Toggle("Notify when a session needs me", isOn: flag("notify", default: true))
                 } header: { Text("Window & notifications") }
 
@@ -151,8 +169,32 @@ private struct GeneralPane: View {
                 .padding([.horizontal, .bottom])
         }
         .onAppear(perform: load)
-        .task { models = (try? await model.getJSON("/v1/models").list("models")) ?? [] }
-        .onChange(of: ["repos_dir", "model", "issue_repo", "timesheet_idle_min"].map { model.settings.str($0) }) { _, _ in if !dirty { load() } }
+        .task {
+            models = (try? await model.getJSON("/v1/models").list("models")) ?? []
+            await model.loadWorkPolicy()
+            autonomy = model.policySet.resolve(Int(model.settings.int("work_autonomy") ?? 0))
+        }
+        .onChange(of: ["repos_dir", "model", "issue_repo", "timesheet_idle_min", "work_manager_model", "work_manager_effort",
+                       "work_worker_model", "work_worker_effort"].map { model.settings.str($0) }) { _, _ in if !dirty { load() } }
+    }
+
+    private func workModelPicker(_ label: String, selection: Binding<String>) -> some View {
+        let claude = ModelChoice.ordered(models, tool: "claude")
+        return Picker(label, selection: selection) {
+            Text("Agent's own default").tag("")
+            if !selection.wrappedValue.isEmpty && !claude.contains(where: { $0.str("id") == selection.wrappedValue }) {
+                Text(selection.wrappedValue).tag(selection.wrappedValue)
+            }
+            ForEach(Array(claude.enumerated()), id: \.offset) { _, m in Text(ModelChoice.label(m)).tag(m.str("id")) }
+        }
+    }
+
+    private func workEffortPicker(_ label: String, selection: Binding<String>) -> some View {
+        Picker(label, selection: selection) {
+            ForEach(ModelChoice.efforts(tool: "claude"), id: \.id) { e in
+                Text(e.label).tag(e.id == ModelChoice.defaultEffort ? "" : e.id)
+            }
+        }
     }
 
     private func flag(_ key: String, default def: Bool) -> Binding<Bool> {
@@ -166,9 +208,12 @@ private struct GeneralPane: View {
         let v = GeneralValues(
             reposDir: model.settings.str("repos_dir"),
             model: model.settings.str("model"),
-            issueRepo: model.settings.str("issue_repo"), idle: model.settings.str("timesheet_idle_min"))
+            issueRepo: model.settings.str("issue_repo"), idle: model.settings.str("timesheet_idle_min"),
+            managerModel: model.settings.str("work_manager_model"), managerEffort: model.settings.str("work_manager_effort"),
+            workerModel: model.settings.str("work_worker_model"), workerEffort: model.settings.str("work_worker_effort"))
         values = v
         initial = v
+        autonomy = model.policySet.resolve(Int(model.settings.int("work_autonomy") ?? 0))
     }
 
     private func save() async {
@@ -178,6 +223,8 @@ private struct GeneralPane: View {
         error = await saveSettings(model, [
             ("repos_dir", snapshot.reposDir), ("model", snapshot.model), ("timesheet_idle_min", minutes),
             ("issue_repo", snapshot.issueRepo.trimmingCharacters(in: .whitespaces)),
+            ("work_manager_model", snapshot.managerModel), ("work_manager_effort", snapshot.managerEffort),
+            ("work_worker_model", snapshot.workerModel), ("work_worker_effort", snapshot.workerEffort),
         ])
         if error.isEmpty { initial = snapshot }
         saved = error.isEmpty

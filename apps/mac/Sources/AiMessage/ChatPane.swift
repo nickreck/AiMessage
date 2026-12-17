@@ -279,7 +279,7 @@ struct ChatScreen: View {
             ForEach(state.permissions) { p in
                 Group {
                     if p.isQuestion {
-                        QuestionCard(permission: p, submit: { chat.answer(p, answers: $0) }, skip: { chat.answer(p, allow: false) })
+                        QuestionCard(questions: p.questions, submit: { chat.answer(p, answers: $0) }, skip: { chat.answer(p, allow: false) })
                     } else {
                         PermissionCard(permission: p, allow: { chat.answer(p, allow: true) }, deny: { chat.answer(p, allow: false) })
                     }
@@ -458,6 +458,9 @@ private struct MessageRow: View, Equatable {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, AppSpacing.sm)
+        } else if mine, let label = WorkRole.sourceLabel(message.source) {
+            // Not typed by the owner: a labelled row that reads as part of the work, not as the owner's bubble.
+            sourceRow(label)
         } else {
             VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
                 ForEach(MessageBlock.blocks(in: message.parts)) { block in
@@ -476,6 +479,30 @@ private struct MessageRow: View, Equatable {
                     Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(message.text) }
                 }
             }
+        }
+    }
+
+    /// A message from the manager, the worker or the system: full width, labelled, quiet.
+    private func sourceRow(_ label: String) -> some View {
+        let text = WorkRole.stripSourceTag(message.text)
+        return VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            Label(label, systemImage: message.source == "system" ? "gearshape" : "arrow.turn.down.right")
+                .font(AppFont.meta.weight(.semibold))
+                .foregroundStyle(theme.muted)
+            if text.isEmpty {
+                Text("(no text)").font(AppFont.meta).foregroundStyle(theme.muted)
+            } else {
+                MarkdownText(text: text).font(AppFont.body).foregroundStyle(theme.text.opacity(0.85)).textSelection(.enabled)
+            }
+        }
+        .padding(.horizontal, AppSpacing.xxl).padding(.vertical, AppSpacing.lg)
+        .frame(maxWidth: ChatMetrics.maxWidth, alignment: .leading)
+        .background(theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).strokeBorder(theme.border.opacity(0.6), lineWidth: 0.5))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .contextMenu {
+            if !text.isEmpty { Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(text) } }
         }
     }
 
@@ -867,11 +894,18 @@ private struct PermissionCard: View {
 
 /// An agent asking the user something: each question with its options to pick from, and a field
 /// for an answer of one's own. Sending is possible once every question has an answer.
-private struct QuestionCard: View {
+struct QuestionCard: View {
     @Environment(\.appTheme) private var theme
-    let permission: ChatPermission
+    let questions: [ChatQuestion]
     let submit: ([String: String]) -> Void
     let skip: () -> Void
+    /// The label of the button that skips; a work question has no skip, only "You decide".
+    var skipLabel = "Skip"
+    var showsSkip = true
+    /// Hands the decision back to the asker. Shown as a button next to Send when set.
+    var decide: (() -> Void)?
+    /// Why the question is asked, shown above the questions.
+    var context = ""
     @State private var answers = ChatAnswers()
     @State private var typed: [String: String] = [:]
 
@@ -879,22 +913,30 @@ private struct QuestionCard: View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             HStack(spacing: AppSpacing.sm) {
                 Image(systemName: "questionmark.bubble.fill").foregroundStyle(senderBlue)
-                Text(permission.questions.count > 1 ? "A few questions" : "A question").fontWeight(.semibold)
+                Text(questions.count > 1 ? "A few questions" : "A question").fontWeight(.semibold)
                 Spacer()
-                Button("Skip", action: skip).buttonStyle(.borderless).foregroundStyle(theme.muted)
+                if showsSkip { Button(skipLabel, action: skip).buttonStyle(.borderless).foregroundStyle(theme.muted) }
+            }
+            if !context.isEmpty {
+                Text(context).font(AppFont.body).foregroundStyle(theme.muted).fixedSize(horizontal: false, vertical: true)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.xxl) {
-                    ForEach(permission.questions, id: \.question) { q in question(q) }
+                    ForEach(questions, id: \.question) { q in question(q) }
                 }
             }
             .frame(maxHeight: 340)
             HStack {
                 Spacer()
-                Button("Send answers") { submit(answers.reply(for: permission.questions)) }
+                if let decide {
+                    Button("You decide", action: decide)
+                        .buttonStyle(.bordered)
+                        .help("Leave this one to the manager")
+                }
+                Button("Send answers") { submit(answers.reply(for: questions)) }
                     .buttonStyle(.borderedProminent)
                     .tint(senderBlue)
-                    .disabled(!answers.complete(for: permission.questions))
+                    .disabled(!answers.complete(for: questions))
             }
         }
         .padding(AppSpacing.xl)

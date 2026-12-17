@@ -64,6 +64,7 @@ struct AppCommands: Commands {
             Button("New Session in Background…") { model.present(.newSession(background: true, compare: false)) }
                 .shortcut("new_background", in: km)
             Button("Quick Task…") { model.openQuick() }.shortcut("quick", in: km)
+            Button("Plan Work…") { model.present(.newWork) }.shortcut("newWork", in: km)
             Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
                 .shortcut("compare", in: km)
         }

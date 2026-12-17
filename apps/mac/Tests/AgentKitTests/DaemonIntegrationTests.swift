@@ -142,6 +142,69 @@ final class DaemonIntegrationTests: XCTestCase {
         XCTAssertFalse(after.contains("proj"))
     }
 
+    // MARK: Work
+
+    func testWorkPolicyCreateDetailEntriesAndClose() async throws {
+        let policy = try await d.json("GET", "/v1/work/policy")
+        let set = WorkPolicySet(policy)
+        XCTAssertEqual(set.presets.map(\.level), [1, 2, 3, 4, 5])
+        XCTAssertEqual(set.name(3), "Balanced")
+        XCTAssertTrue(set.presets.allSatisfy { $0.groups.count == 3 })
+        XCTAssertFalse(set.groups(5)[2].items.isEmpty, "Strict asks about something")
+
+        let repo = d.work + "/workproj"
+        try FileManager.default.createDirectory(atPath: repo, withIntermediateDirectories: true)
+        try d.git(["init", "-q", "-b", "main"], in: repo)
+        try "hi".write(toFile: repo + "/a.txt", atomically: true, encoding: .utf8)
+        try d.git(["add", "."], in: repo)
+        try d.git(["commit", "-q", "-m", "init"], in: repo)
+        _ = try await d.json("POST", "/v1/repos", ["path": repo])
+
+        let made = try await d.json("POST", "/v1/work", ["repo": "workproj", "objective": "Make the thing faster", "autonomy": 4,
+                                                          "title": "Faster thing"])
+        let created = try XCTUnwrap(WorkDetail(made), "\(made)")
+        let id = created.work.id
+        XCTAssertFalse(id.isEmpty)
+        XCTAssertEqual(created.work.title, "Faster thing")
+        XCTAssertEqual(created.level, 4)
+        XCTAssertEqual(created.work.phase, "planning")
+
+        let detailJSON = try await d.json("GET", "/v1/work/\(id)")
+        let detail = try XCTUnwrap(WorkDetail(detailJSON))
+        XCTAssertEqual(detail.work.id, id)
+        XCTAssertEqual(detail.policyName, "Close")
+        XCTAssertEqual(detail.work.objective, "Make the thing faster")
+
+        let list = try await d.json("GET", "/v1/work").list("work").compactMap(WorkItem.init)
+        XCTAssertTrue(list.contains { $0.id == id })
+
+        // The ledger starts with the kickoff; reading it again from the cursor adds nothing.
+        var feed = WorkFeed()
+        feed.merge(page: try await d.json("GET", "/v1/work/\(id)/entries?after=0&limit=200"))
+        XCTAssertFalse(feed.entries.isEmpty)
+        XCTAssertEqual(feed.entries.first?.kind, "directive")
+        let before = feed.entries.count
+        feed.merge(page: try await d.json("GET", feed.path(work: id)))
+        XCTAssertEqual(feed.entries.count, before)
+
+        let plans = try await d.json("GET", "/v1/work/\(id)/plans")
+        XCTAssertNotNil(plans["plans"] as? [Any])
+
+        // Changing the slider re-resolves the policy and writes a ledger entry.
+        let changedJSON = try await d.json("POST", "/v1/work/\(id)/autonomy", ["level": 1])
+        let changed = try XCTUnwrap(WorkDetail(changedJSON))
+        XCTAssertEqual(changed.level, 1)
+        XCTAssertEqual(changed.policyName, "Free rein")
+        feed.merge(page: try await d.json("GET", feed.path(work: id)))
+        XCTAssertTrue(feed.entries.contains { $0.kind == "autonomy_changed" })
+
+        await expectHTTP(404) { try await d.json("GET", "/v1/work/nope") }
+        _ = try await d.json("POST", "/v1/work/\(id)/close", [:])
+        let after = try await d.json("GET", "/v1/work").list("work").compactMap(WorkItem.init)
+        XCTAssertFalse(after.contains { $0.id == id }, "a closed item leaves the open list")
+        await expectHTTP(409) { try await d.json("POST", "/v1/work/\(id)/autonomy", ["level": 2]) }
+    }
+
     // MARK: Sessions
 
     func testPreflightCreateRenameHistoryReopenForget() async throws {
