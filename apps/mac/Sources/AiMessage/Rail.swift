@@ -23,7 +23,7 @@ struct Rail: View {
                     .listRowBackground(
                         RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
                             .fill(selected ? theme.accent.opacity(0.28) : (hoveredID == session.id ? Color.primary.opacity(0.06) : Color.clear))
-                            .padding(.horizontal, 6)
+                            .padding(.horizontal, AppSpacing.sm)
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.1), value: hoveredID)
                     )
@@ -78,7 +78,7 @@ struct SessionRow: View {
     private func prLine(_ s: SessionStat) -> some View {
         let (symbol, tone) = ciLook(s)
         let color: Color = theme.tone(tone)
-        return HStack(spacing: 4) {
+        return HStack(spacing: AppSpacing.xs) {
             Image(systemName: symbol).foregroundStyle(color)
             if s.checksTotal > 0 { Text("\(s.checksPassed)/\(s.checksTotal) checks") }
             Text("#\(s.prNumber)")
@@ -100,7 +100,7 @@ struct SessionRow: View {
     }
 
     private func spendLine(_ s: SessionStat) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: AppSpacing.sm) {
             if let cost = s.costUSD { Text(Fmt.dollars(cost)) }
             if s.tokens > 0 { Text("\(Fmt.tokens(s.tokens)) tokens") }
         }
@@ -112,7 +112,7 @@ struct SessionRow: View {
     /// Tertiary line, always one row tall: the pull request (or the branch when there is none)
     /// on the left, cost and tokens on the right.
     private var metaLine: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: AppSpacing.sm) {
             if let stat, stat.prNumber > 0 {
                 prLine(stat)
             } else if !session.branch.isEmpty {
@@ -130,11 +130,11 @@ struct SessionRow: View {
     }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: AppSpacing.md) {
             StatusDot(status: session.status)
                 .padding(.top, 1)
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 6) {
+                HStack(spacing: AppSpacing.sm) {
                     Text(session.name)
                         .fontWeight(isOpen ? .semibold : .medium)
                         .foregroundStyle(Color.primary)
@@ -143,7 +143,7 @@ struct SessionRow: View {
                         Image(systemName: "pin.fill").font(AppFont.note).foregroundStyle(secondary).help("Pinned")
                     }
                     if model.isCompare(session.id) {
-                        HStack(spacing: 2) {
+                        HStack(spacing: AppSpacing.hairline) {
                             Image(systemName: "square.split.2x1")
                             Text(session.tool.capitalized)
                         }
@@ -161,7 +161,7 @@ struct SessionRow: View {
                 Button {
                     if session.exited { model.remove(session.id) } else { model.close(session.id) }
                 } label: {
-                    Image(systemName: "xmark").font(.caption.weight(.semibold)).padding(4)
+                    Image(systemName: "xmark").font(.caption.weight(.semibold)).padding(AppSpacing.xs)
                 }
                 .buttonStyle(IconButtonStyle(tint: secondary))
                 .transition(.opacity.combined(with: .scale(scale: 0.8)))
@@ -169,7 +169,7 @@ struct SessionRow: View {
             }
         }
         .padding(.vertical, 3)
-        .padding(.horizontal, 6)
+        .padding(.horizontal, AppSpacing.sm)
         .animation(.easeOut(duration: 0.12), value: hover)
         .onHover { hover = $0 }
     }

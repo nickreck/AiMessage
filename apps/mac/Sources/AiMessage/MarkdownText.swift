@@ -5,7 +5,7 @@ import AgentKit
 struct MarkdownText: View {
     let text: String
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
             ForEach(Array(MarkdownBlock.parse(text).enumerated()), id: \.offset) { _, block in
                 view(block)
             }
@@ -21,16 +21,16 @@ struct MarkdownText: View {
         case .heading(let level, let t):
             // Every heading gets the same space above it, so a section break reads the same wherever it is.
             Text(inlineMarkdown(t)).font(level <= 1 ? .title3.bold() : level == 2 ? .headline : .subheadline.bold())
-                .padding(.top, 6)
+                .padding(.top, AppSpacing.sm)
         case .item(let marker, let indent, let t):
             // The marker sits in a fixed column, so "1." and "10." line up and wrapped lines hang under the text.
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
                 Text(marker).monospacedDigit().frame(minWidth: 16, alignment: .trailing)
                 Text(inlineMarkdown(t))
             }
             .padding(.leading, CGFloat(indent) * 14)
         case .quote(let t):
-            HStack(spacing: 8) {
+            HStack(spacing: AppSpacing.md) {
                 Rectangle().opacity(0.35).frame(width: 3)
                 Text(inlineMarkdown(t)).opacity(0.75)
             }
@@ -54,7 +54,7 @@ struct MarkdownText: View {
                         }
                     }
                 }
-                .padding(.vertical, 2)
+                .padding(.vertical, AppSpacing.hairline)
             }
             .copyCorner(([header] + rows).map { $0.joined(separator: "\t") }.joined(separator: "\n"))
         }
@@ -65,7 +65,7 @@ struct MarkdownText: View {
 struct FencedMarkdownText: View {
     let text: String
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
             ForEach(Array(ChatText.segments(text).enumerated()), id: \.offset) { _, seg in
                 if seg.code {
                     CodeBlock(text: seg.text, fill: Color.primary.opacity(0.08))

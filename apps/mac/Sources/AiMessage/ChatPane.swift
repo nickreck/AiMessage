@@ -193,7 +193,7 @@ struct ChatScreen: View {
                 }
                 if state.typing {
                     // The typing bubble opens from its corner, and closes back into it.
-                    TypingBubble().padding(.top, 10)
+                    TypingBubble().padding(.top, AppSpacing.lg)
                         .transition(PopTransition(anchor: .bottomLeading, scale: 0.2))
                 }
             }
@@ -201,7 +201,7 @@ struct ChatScreen: View {
             .animation(threadMotion, value: state.messages.map(\.id))
             .animation(threadMotion, value: state.typing)
             .padding(.horizontal, 18)
-            .padding(.vertical, 12)
+            .padding(.vertical, AppSpacing.xl)
         }
         // Start at the newest message and keep following it while it grows, but only for a
         // reader who is already at the bottom: scrolling up to read is never undone.
@@ -226,7 +226,7 @@ struct ChatScreen: View {
                         .glassEffect(.regular.interactive(), in: .circle)
                 }
                 .buttonStyle(.plain)
-                .padding(16)
+                .padding(AppSpacing.page)
                 .help("Jump to the latest message")
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
@@ -244,7 +244,7 @@ struct ChatScreen: View {
     @ViewBuilder
     private var loadingOrFailed: some View {
         if let message = chat.loadError {
-            VStack(spacing: 10) {
+            VStack(spacing: AppSpacing.lg) {
                 Image(systemName: "bolt.horizontal.circle").font(.largeTitle)
                 Text("Could not open the conversation").font(AppFont.section)
                 Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -260,7 +260,7 @@ struct ChatScreen: View {
     }
 
     private var emptyThread: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: AppSpacing.sm) {
             Image(systemName: "bubble.left.and.bubble.right")
                 .font(.system(size: 44, weight: .light)).foregroundStyle(.tertiary)
                 .symbolEffect(.pulse, options: .repeat(2), isActive: !reduceMotion)
@@ -276,7 +276,7 @@ struct ChatScreen: View {
 
     @ViewBuilder
     private var footer: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: AppSpacing.md) {
             ForEach(state.permissions) { p in
                 Group {
                     if p.isQuestion {
@@ -295,21 +295,21 @@ struct ChatScreen: View {
         }
         .animation(motion(ChatMotion.pop), value: state.permissions.map(\.id))
         .animation(motion(ChatMotion.quick), value: state.exited)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, AppSpacing.xxl)
+        .padding(.vertical, AppSpacing.xl)
     }
 
     private var composer: some View {
-        HStack(alignment: .bottom, spacing: 8) {
+        HStack(alignment: .bottom, spacing: AppSpacing.md) {
             Button { add(DraftAttachment.choose()) } label: {
                 Image(systemName: "plus").font(.system(size: 15, weight: .semibold)).frame(width: 26, height: 26)
             }
             .buttonStyle(IconButtonStyle(tint: theme.muted))
             .help("Attach photos or files, or paste or drop them here")
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 if !attachments.isEmpty {
                     AttachmentStrip(items: attachments) { a in attachments.removeAll { $0.id == a.id } }
-                        .padding(.top, 4)
+                        .padding(.top, AppSpacing.xs)
                 }
                 TextField(attachments.isEmpty ? "Message" : "Add a comment or send", text: $draft, axis: .vertical)
                     .textFieldStyle(.plain)
@@ -332,7 +332,7 @@ struct ChatScreen: View {
                         return .handled
                     }
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, AppSpacing.xxl)
             .padding(.vertical, 7)
             .frame(minHeight: ComposerMetrics.control, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -403,7 +403,7 @@ struct ChatScreen: View {
     }
 
     private var exitedBar: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: AppSpacing.lg) {
             Image(systemName: state.exitCode == 0 ? "checkmark.circle" : "xmark.octagon")
             Text("The agent exited (code \(state.exitCode))")
             Spacer()
@@ -411,7 +411,7 @@ struct ChatScreen: View {
             Button("Reopen") { Task { await relaunch { try await model.reopen(sessionID) } } }
             Button("Retry") { Task { await relaunch { _ = try await model.client.post("/v1/sessions/\(sessionID)/retry", [:]) } } }
         }
-        .padding(10)
+        .padding(AppSpacing.lg)
         .background(theme.text.opacity(0.07), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
     }
 
@@ -457,14 +457,14 @@ private struct MessageRow: View, Equatable {
                 .foregroundStyle(theme.bad)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+                .padding(.vertical, AppSpacing.sm)
         } else {
             VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
                 ForEach(MessageBlock.blocks(in: message.parts)) { block in
                     blockView(block)
                 }
                 if showDelivered {
-                    Text("Delivered").font(AppFont.note).foregroundStyle(.secondary).padding(.trailing, 4)
+                    Text("Delivered").font(AppFont.note).foregroundStyle(.secondary).padding(.trailing, AppSpacing.xs)
                         .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
@@ -518,7 +518,7 @@ private struct MessageRow: View, Equatable {
     }
 
     private func textView(_ text: String, tail: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
             ForEach(Array(ChatText.segments(text).enumerated()), id: \.offset) { _, seg in
                 if seg.code {
                     CodeBlock(text: seg.text, fill: (mine ? Color.white : theme.text).opacity(0.14))
@@ -528,7 +528,7 @@ private struct MessageRow: View, Equatable {
             }
         }
         .foregroundStyle(mine ? Color.white : theme.text)
-        .padding(.horizontal, 14)
+        .padding(.horizontal, AppSpacing.xxl)
         .padding(.vertical, 9)
         .background(bubble(tail: tail))
         .modifier(BubbleWidth(max: ChatMetrics.maxWidth, trailing: mine))
@@ -624,9 +624,9 @@ private struct ToolRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
             Button { withAnimation(ChatMotion.play(ChatMotion.soft, reduceMotion)) { open.toggle() } } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: AppSpacing.sm) {
                     ZStack {
                         if part.done {
                             Image(systemName: part.isError ? "xmark.circle.fill" : "checkmark.circle.fill")
@@ -645,13 +645,13 @@ private struct ToolRow: View {
                     Image(systemName: open ? "chevron.up" : "chevron.down").font(AppFont.note).foregroundStyle(.tertiary)
                 }
                 .font(AppFont.meta)
-                .padding(.horizontal, 10)
+                .padding(.horizontal, AppSpacing.lg)
                 .padding(.vertical, 5)
                 .background(theme.text.opacity(0.07), in: Capsule())
             }
             .buttonStyle(.plain)
             if open {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: AppSpacing.lg) {
                     if let fields = ToolDetail.fields(part.input) {
                         ForEach(Array(fields.enumerated()), id: \.offset) { _, f in field(f.label, f.value, mono: f.mono) }
                     } else if !part.input.isEmpty {
@@ -669,7 +669,7 @@ private struct ToolRow: View {
                         Text("ID \(part.toolID)").font(.caption2.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
                     }
                 }
-                .padding(10)
+                .padding(AppSpacing.lg)
                 .frame(maxWidth: ChatMetrics.maxWidth, alignment: .leading)
                 .background(theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: ChatMetrics.inset, style: .continuous))
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
@@ -692,7 +692,7 @@ private struct ToolRow: View {
                 ScrollView {
                     Text(text).font(AppFont.codeMeta).textSelection(.enabled)
                         .foregroundStyle(error ? theme.bad : theme.text)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(AppSpacing.md)
                 }
                 .frame(maxHeight: 180)
                 .fixedSize(horizontal: false, vertical: text.count < 400 && text.filter { $0 == "\n" }.count < 8)
@@ -717,10 +717,10 @@ private struct ToolGroupView: View {
     private var nested: Bool { group.calls.count > 1 }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
             if nested { header }
             if !nested || !collapsed {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
                     ForEach(Array(group.calls.enumerated()), id: \.offset) { _, call in
                         ToolRow(part: call)
                     }
@@ -732,7 +732,7 @@ private struct ToolGroupView: View {
 
     private var header: some View {
         Button { withAnimation(ChatMotion.play(ChatMotion.soft, reduceMotion)) { collapsed.toggle() } } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: AppSpacing.sm) {
                 statusIcon
                 Text(group.summary).fontWeight(.semibold).lineLimit(1)
                 Text("\(group.calls.count) operations").font(AppFont.meta).foregroundStyle(theme.muted)
@@ -746,7 +746,7 @@ private struct ToolGroupView: View {
                 Image(systemName: collapsed ? "chevron.down" : "chevron.up").font(AppFont.note).foregroundStyle(.tertiary)
             }
             .font(AppFont.meta)
-            .padding(.horizontal, 10)
+            .padding(.horizontal, AppSpacing.lg)
             .padding(.vertical, 5)
             .background(theme.text.opacity(0.07), in: Capsule())
         }
@@ -804,8 +804,8 @@ private struct TypingBubble: View {
                         .frame(width: 8, height: 8)
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 12)
+            .padding(.horizontal, AppSpacing.xxl)
+            .padding(.vertical, AppSpacing.xl)
             .background(
                 UnevenRoundedRectangle(topLeadingRadius: ChatMetrics.radius, bottomLeadingRadius: 4, bottomTrailingRadius: ChatMetrics.radius, topTrailingRadius: ChatMetrics.radius, style: .continuous)
                     .fill(theme.text.opacity(0.1)))
@@ -821,7 +821,7 @@ private struct PermissionCard: View {
     let deny: () -> Void
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: AppSpacing.lg) {
             Image(systemName: "hand.raised.fill").foregroundStyle(theme.wait)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Wants to use \(permission.tool)").fontWeight(.semibold)
@@ -833,7 +833,7 @@ private struct PermissionCard: View {
             Button("Deny", action: deny).buttonStyle(.bordered)
             Button("Allow", action: allow).buttonStyle(.borderedProminent).tint(senderBlue)
         }
-        .padding(10)
+        .padding(AppSpacing.lg)
         .background(theme.wait.opacity(0.14), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
     }
 }
@@ -851,15 +851,15 @@ private struct QuestionCard: View {
     @State private var typed: [String: String] = [:]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            HStack(spacing: AppSpacing.sm) {
                 Image(systemName: "questionmark.bubble.fill").foregroundStyle(senderBlue)
                 Text(permission.questions.count > 1 ? "A few questions" : "A question").fontWeight(.semibold)
                 Spacer()
                 Button("Skip", action: skip).buttonStyle(.borderless).foregroundStyle(theme.muted)
             }
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: AppSpacing.xxl) {
                     ForEach(permission.questions, id: \.question) { q in question(q) }
                 }
             }
@@ -872,17 +872,17 @@ private struct QuestionCard: View {
                     .disabled(!answers.complete(for: permission.questions))
             }
         }
-        .padding(12)
+        .padding(AppSpacing.xl)
         .background(senderBlue.opacity(0.1), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
         .animation(.easeOut(duration: 0.15), value: answers)
     }
 
     private func question(_ q: ChatQuestion) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            HStack(spacing: AppSpacing.sm) {
                 if !q.header.isEmpty {
                     Text(q.header).font(.caption2.weight(.semibold)).foregroundStyle(senderBlue)
-                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .padding(.horizontal, 7).padding(.vertical, AppSpacing.hairline)
                         .background(senderBlue.opacity(0.15), in: Capsule())
                 }
                 Text(q.question).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
@@ -895,7 +895,7 @@ private struct QuestionCard: View {
                 get: { typed[q.question] ?? "" },
                 set: { typed[q.question] = $0; answers.write(q, $0) }))
                 .textFieldStyle(.plain)
-                .padding(.horizontal, 10).padding(.vertical, 6)
+                .padding(.horizontal, AppSpacing.lg).padding(.vertical, AppSpacing.sm)
                 .background(RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous).strokeBorder(theme.text.opacity(0.2), lineWidth: 1))
         }
     }
@@ -906,7 +906,7 @@ private struct QuestionCard: View {
             answers.pick(q, o.label)
             if !q.multiSelect { typed[q.question] = "" }
         } label: {
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: AppSpacing.md) {
                 Image(systemName: on ? (q.multiSelect ? "checkmark.square.fill" : "largecircle.fill.circle") : (q.multiSelect ? "square" : "circle"))
                     .foregroundStyle(on ? senderBlue : theme.muted)
                 VStack(alignment: .leading, spacing: 1) {
@@ -917,7 +917,7 @@ private struct QuestionCard: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10).padding(.vertical, 6)
+            .padding(.horizontal, AppSpacing.lg).padding(.vertical, AppSpacing.sm)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(on ? senderBlue.opacity(0.18) : theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous))
             .contentShape(Rectangle())
@@ -957,8 +957,8 @@ private struct ChatStatusBar: View {
     // MARK: Row one: identity and resource metrics
 
     private var identityRow: some View {
-        HStack(alignment: .center, spacing: 16) {
-            HStack(spacing: 8) {
+        HStack(alignment: .center, spacing: AppSpacing.page) {
+            HStack(spacing: AppSpacing.md) {
                 sessionIcon
                 VStack(alignment: .leading, spacing: 1) {
                     Text(sessionName)
@@ -980,9 +980,9 @@ private struct ChatStatusBar: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .layoutPriority(1)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
-        .padding(.bottom, 6)
+        .padding(.horizontal, AppSpacing.page)
+        .padding(.top, AppSpacing.md)
+        .padding(.bottom, AppSpacing.sm)
     }
 
     /// Cost, tokens and context as one run of native-looking figures separated by hairlines.
@@ -1004,7 +1004,7 @@ private struct ChatStatusBar: View {
     }
 
     private var separator: some View {
-        Rectangle().fill(theme.border).frame(width: 1, height: 14).padding(.horizontal, 12)
+        Rectangle().fill(theme.border).frame(width: 1, height: 14).padding(.horizontal, AppSpacing.xl)
     }
 
     private func metric(_ label: String, _ value: String, panel p: MetricPanel, help: String) -> some View {
@@ -1024,7 +1024,7 @@ private struct ChatStatusBar: View {
 
     private func contextMetric(_ f: Double) -> some View {
         Button { panel = panel == .context ? nil : .context } label: {
-            HStack(spacing: 6) {
+            HStack(spacing: AppSpacing.sm) {
                 Text("Context").font(AppFont.meta).foregroundStyle(theme.muted)
                 Capsule().fill(theme.text.opacity(0.12)).frame(width: 36, height: 4)
                     .overlay(alignment: .leading) {
@@ -1049,8 +1049,8 @@ private struct ChatStatusBar: View {
     // MARK: Row two: model and runtime controls
 
     private var runtimeRow: some View {
-        HStack(alignment: .center, spacing: 10) {
-            HStack(spacing: 8) {
+        HStack(alignment: .center, spacing: AppSpacing.lg) {
+            HStack(spacing: AppSpacing.md) {
                 avatar
                 Text(title)
                     .font(.callout.weight(.semibold))
@@ -1066,16 +1066,16 @@ private struct ChatStatusBar: View {
                 .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            HStack(spacing: 6) {
+            HStack(spacing: AppSpacing.sm) {
                 chromeControl
                 overviewControl
                 if !state.permissionMode.isEmpty { modeMenu }
             }
             .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-        .padding(.top, 2)
+        .padding(.horizontal, AppSpacing.page)
+        .padding(.bottom, AppSpacing.md)
+        .padding(.top, AppSpacing.hairline)
     }
 
     // MARK: Identity
@@ -1210,7 +1210,7 @@ private struct ChatStatusBar: View {
 
     @ViewBuilder
     private func detail(for p: MetricPanel) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
             switch p {
             case .cost:
                 Text("Session cost").font(AppFont.section)
@@ -1239,7 +1239,7 @@ private struct ChatStatusBar: View {
                 }
             }
         }
-        .padding(12)
+        .padding(AppSpacing.xl)
         .frame(width: 260, alignment: .leading)
     }
 
@@ -1274,7 +1274,7 @@ private struct HeaderControl<Content: View>: View {
         content
             .font(AppFont.body)
             .foregroundStyle(tint ?? theme.text)
-            .padding(.horizontal, 8)
+            .padding(.horizontal, AppSpacing.md)
             .frame(height: 24)
             .background(
                 theme.text.opacity(active ? 0.16 : (hovering ? 0.12 : 0.07)),
@@ -1300,10 +1300,10 @@ private struct PinnedActivity: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: AppSpacing.md) {
                 ForEach(items) { a in capsule(a).transition(.scale(scale: 0.8).combined(with: .opacity)) }
             }
-            .padding(.horizontal, 14).padding(.vertical, 6)
+            .padding(.horizontal, AppSpacing.xxl).padding(.vertical, AppSpacing.sm)
         }
         .background(.regularMaterial)
         .overlay(alignment: .bottom) { Rectangle().fill(theme.border).frame(height: 1) }
@@ -1317,13 +1317,13 @@ private struct PinnedActivity: View {
     private func capsule(_ a: ChatActivity) -> some View {
         HStack(spacing: 0) {
             Button { shown = a.id } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: AppSpacing.sm) {
                     ChatSpinner(color: theme.muted, size: 9)
                     Image(systemName: a.kind == .subagent ? "person.2.fill" : "terminal.fill")
                         .font(AppFont.note).foregroundStyle(theme.muted)
                     Text(a.title).lineLimit(1).truncationMode(.tail).frame(maxWidth: 220, alignment: .leading)
                 }
-                .padding(.leading, 10).padding(.vertical, 5)
+                .padding(.leading, AppSpacing.lg).padding(.vertical, 5)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1331,7 +1331,7 @@ private struct PinnedActivity: View {
             .accessibilityLabel("\(label(a)) running: \(a.title)")
             Button { stop(a) } label: {
                 Image(systemName: "xmark.circle.fill").font(AppFont.meta).foregroundStyle(theme.muted)
-                    .padding(.horizontal, 8).padding(.vertical, 5).contentShape(Rectangle())
+                    .padding(.horizontal, AppSpacing.md).padding(.vertical, 5).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(a.background ? "Ask the agent to stop this command" : "Stop")
@@ -1358,8 +1358,8 @@ private struct ProcessDetail: View {
     let reveal: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            HStack(spacing: AppSpacing.md) {
                 ChatSpinner(color: theme.muted, size: 14)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(activity.title).font(AppFont.section).lineLimit(2)
@@ -1368,7 +1368,7 @@ private struct ProcessDetail: View {
             }
             if let fields = ToolDetail.fields(activity.input), !fields.isEmpty {
                 ForEach(Array(fields.enumerated()), id: \.offset) { _, f in
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: AppSpacing.hairline) {
                         Text(f.label.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(theme.muted)
                         Text(f.value).font(f.mono ? .system(.caption, design: .monospaced) : .callout)
                             .textSelection(.enabled).lineLimit(8)
@@ -1386,7 +1386,7 @@ private struct ProcessDetail: View {
                     .buttonStyle(.borderedProminent).tint(theme.bad)
             }
         }
-        .padding(14)
+        .padding(AppSpacing.xxl)
         .frame(width: 340)
     }
 }

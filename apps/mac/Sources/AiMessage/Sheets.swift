@@ -29,13 +29,13 @@ struct ShipSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             SheetHeader(title: "Ship", subtitle: session.map { "\($0.name) · \($0.branch)" } ?? "")
             Form {
                 TextField("Commit message", text: $message)
                 TextField("Pull request title", text: $title)
                 TextField("Base branch", text: $base, prompt: Text(basePlaceholder))
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
                     Text("Pull request body")
                     TextEditor(text: $bodyText)
                         .frame(minHeight: 100)
@@ -70,7 +70,7 @@ struct ShipSheet: View {
                     .disabled(!busy.isEmpty || (commit && message.trimmingCharacters(in: .whitespaces).isEmpty))
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(width: 560)
     }
 
@@ -138,7 +138,7 @@ struct ChangeModelSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
             SheetHeader(title: "Change model", subtitle: session.map { "\($0.name) · now \($0.tool) \($0.model.isEmpty ? "default" : $0.model)" } ?? "")
             if needsConfirm {
                 Text("Switching agents starts a new conversation. This summary carries the work over; edit it if needed.")
@@ -181,7 +181,7 @@ struct ChangeModelSheet: View {
                 }
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(width: 520)
         .task {
             do { models = try await model.getJSON("/v1/models").list("models") }
@@ -218,7 +218,7 @@ struct RenameSheet: View {
     @State private var busy = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Rename session").font(AppFont.title)
             TextField("Name", text: $name)
                 .textFieldStyle(.roundedBorder)
@@ -233,7 +233,7 @@ struct RenameSheet: View {
                     .disabled(busy || name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(width: 420)
         .onAppear { name = model.session(sessionID)?.name ?? "" }
     }
@@ -259,7 +259,7 @@ struct DiffSheet: View {
     @State private var error = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
             SheetHeader(title: "Changes", subtitle: model.session(sessionID)?.name ?? "")
             if loading { ProgressView() }
             ErrorLine(text: error)
@@ -276,7 +276,7 @@ struct DiffSheet: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(8)
+                .padding(AppSpacing.md)
             }
             .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: AppRadius.control))
             HStack {
@@ -285,7 +285,7 @@ struct DiffSheet: View {
                 Button("Close") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(minWidth: 760, minHeight: 520)
         .task {
             do {
@@ -316,7 +316,7 @@ struct DoctorSheet: View {
     @State private var error = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
             SheetHeader(title: "Doctor")
             if loading { ProgressView() }
             ErrorLine(text: error)
@@ -328,7 +328,7 @@ struct DoctorSheet: View {
                 Button("Close") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(minWidth: 640, minHeight: 420)
         .task { await run() }
     }
@@ -351,7 +351,7 @@ struct UpdateSheet: View {
         let info = model.update ?? [:]
         let latest = info.str("latest")
         let available = info.bool("available") || (!latest.isEmpty && latest != info.str("version"))
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             SheetHeader(title: "Updates")
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                 GridRow { Text("Installed").foregroundStyle(.secondary); Text(info.str("version").isEmpty ? "unknown" : info.str("version")) }
@@ -373,7 +373,7 @@ struct UpdateSheet: View {
                     .disabled(!available)
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(width: 480)
     }
 }
@@ -394,7 +394,7 @@ struct IssueSheet: View {
     @State private var dropTargeted = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             SheetHeader(title: "Report an issue")
             Picker("Kind", selection: $kind) {
                 Text("Bug").tag("bug")
@@ -402,14 +402,14 @@ struct IssueSheet: View {
             }
             .pickerStyle(.segmented)
             TextField("Title", text: $title)
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text("Details")
                 TextEditor(text: $bodyText)
                     .frame(minHeight: 120)
                     .overlay(RoundedRectangle(cornerRadius: AppRadius.control).stroke(.separator))
             }
             Toggle("Include version and environment info", isOn: $includeEnv)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: AppSpacing.sm) {
                 HStack {
                     Text("Screenshots")
                     Spacer()
@@ -432,7 +432,7 @@ struct IssueSheet: View {
                     }
                 }
             }
-            .padding(8)
+            .padding(AppSpacing.md)
             .background(dropTargeted ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: AppRadius.control))
             .overlay(RoundedRectangle(cornerRadius: AppRadius.control).strokeBorder(.separator, style: StrokeStyle(lineWidth: 1, dash: [4])))
             .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
@@ -464,7 +464,7 @@ struct IssueSheet: View {
                 }
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(width: 540)
     }
 

@@ -91,7 +91,7 @@ struct AttachmentStrip: View {
 
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+            HStack(spacing: AppSpacing.md) {
                 ForEach(items) { a in
                     ZStack(alignment: .topTrailing) {
                         if let image = a.image {
@@ -99,11 +99,11 @@ struct AttachmentStrip: View {
                                 .frame(width: 64, height: 64)
                                 .clipShape(RoundedRectangle(cornerRadius: ChatMetrics.inset, style: .continuous))
                         } else {
-                            VStack(spacing: 4) {
+                            VStack(spacing: AppSpacing.xs) {
                                 Image(systemName: "doc.fill").font(.title3).foregroundStyle(theme.muted)
                                 Text(a.name).font(AppFont.note).lineLimit(2).multilineTextAlignment(.center)
                             }
-                            .padding(6)
+                            .padding(AppSpacing.sm)
                             .frame(width: 84, height: 64)
                             .background(theme.text.opacity(0.08), in: RoundedRectangle(cornerRadius: ChatMetrics.inset, style: .continuous))
                         }
@@ -116,7 +116,7 @@ struct AttachmentStrip: View {
                         .help("Remove \(a.name)")
                         .accessibilityLabel("Remove \(a.name)")
                     }
-                    .padding(.top, 6).padding(.trailing, 6)
+                    .padding(.top, AppSpacing.sm).padding(.trailing, AppSpacing.sm)
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
                 }
             }
@@ -172,11 +172,11 @@ struct FileBubble: View {
 
     var body: some View {
         Button { NSWorkspace.shared.open(URL(fileURLWithPath: part.path)) } label: {
-            HStack(spacing: 8) {
+            HStack(spacing: AppSpacing.md) {
                 Image(systemName: symbol).font(.title3).foregroundStyle(theme.muted)
                 Text(part.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220, alignment: .leading)
             }
-            .padding(.horizontal, 12).padding(.vertical, 9)
+            .padding(.horizontal, AppSpacing.xl).padding(.vertical, 9)
             .background(theme.text.opacity(0.1), in: RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous))
         }
         .buttonStyle(.plain)

@@ -443,7 +443,7 @@ private struct MemoryPane: View {
                 }
                 ErrorLine(text: error)
             } header: { Text("Embeddings") } footer: {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
                     ForEach(embedderLines(detail), id: \.self) { Text($0) }
                     Text("Auto uses ONNX semantic embeddings when the runtime and model are available, otherwise hashing. Full-text search always carries exact terms.")
                 }

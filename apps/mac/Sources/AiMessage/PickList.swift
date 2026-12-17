@@ -29,10 +29,10 @@ struct PickList<ID: Hashable, Row: View>: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
             if search != nil {
                 // Always there, so pressing / has a box to put the cursor in.
-                HStack(spacing: 6) {
+                HStack(spacing: AppSpacing.sm) {
                     Image(systemName: "magnifyingglass").foregroundStyle(.secondary).font(AppFont.body)
                     TextField("Search", text: $query).textFieldStyle(.plain).focused($searching)
                     if !query.isEmpty {
@@ -58,11 +58,11 @@ struct PickList<ID: Hashable, Row: View>: View {
     private var list: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(spacing: 2) {
-                    if shown.isEmpty { Text("No results").foregroundStyle(.secondary).padding(14).frame(maxWidth: .infinity) }
+                LazyVStack(spacing: AppSpacing.hairline) {
+                    if shown.isEmpty { Text("No results").foregroundStyle(.secondary).padding(AppSpacing.xxl).frame(maxWidth: .infinity) }
                     ForEach(shown, id: \.self) { id in
                         row(id)
-                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .padding(.horizontal, AppSpacing.lg).padding(.vertical, AppSpacing.sm)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(RoundedRectangle(cornerRadius: AppRadius.control).fill(fill(id)))
                             .contentShape(Rectangle())
@@ -72,7 +72,7 @@ struct PickList<ID: Hashable, Row: View>: View {
                             .id(id)
                     }
                 }
-                .padding(6)
+                .padding(AppSpacing.sm)
             }
             .id(query)  // a new search starts at the top; the old scroll position could be past the end
             .onChange(of: selection) { _, s in if let s { proxy.scrollTo(s) } }

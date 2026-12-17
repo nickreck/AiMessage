@@ -109,7 +109,7 @@ struct ModelOtherField: View {
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
             TextField("claude-sonnet-5-5", text: $text)
                 .textFieldStyle(.roundedBorder)
                 .focused($focused)

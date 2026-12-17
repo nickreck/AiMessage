@@ -45,18 +45,18 @@ struct OnboardingSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            header.padding([.horizontal, .top], 20).padding(.bottom, 10)
+            header.padding([.horizontal, .top], AppSpacing.section).padding(.bottom, AppSpacing.lg)
             Divider()
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 content
                     .id(step)
                     .transition(.opacity)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 ErrorLine(text: error)
             }
-            .padding(20)
+            .padding(AppSpacing.section)
             Divider()
-            footer.padding(.horizontal, 20).padding(.vertical, 12)
+            footer.padding(.horizontal, AppSpacing.section).padding(.vertical, AppSpacing.xl)
         }
         .frame(width: 620, height: 520)
         .task { await load(initial: true) }
@@ -65,7 +65,7 @@ struct OnboardingSheet: View {
     // MARK: chrome
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
             StepProgress(names: Step.allCases.map(name), index: step.rawValue)
         }
     }
@@ -131,7 +131,7 @@ struct OnboardingSheet: View {
     // MARK: agents
 
     private var agentsPane: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Which agents do you want to use?").font(AppFont.title)
             Text("AiMessage runs Claude Code and Grok Build. Install and sign in to either here; at least one needs to be ready. If Cursor Agent is installed, installing Grok Build upgrades it.")
                 .font(AppFont.body).foregroundStyle(.secondary)
@@ -150,14 +150,14 @@ struct OnboardingSheet: View {
         let signedIn = tool.bool("authenticated")
         let job = jobs[tname]
         let running = job?.str("state") == "running"
-        return VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 10) {
+        return VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            HStack(alignment: .top, spacing: AppSpacing.lg) {
                 Toggle("", isOn: Binding(
                     get: { enabled.contains(tname) },
                     set: { on in if on { enabled.insert(tname) } else { enabled.remove(tname) } }
                 )).labelsHidden().help("Use \(tname == "grok" ? "Grok Build" : tname.capitalized)")
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
+                VStack(alignment: .leading, spacing: AppSpacing.hairline) {
+                    HStack(spacing: AppSpacing.sm) {
                         Text(tname == "grok" ? "Grok Build" : tname.capitalized).font(AppFont.section)
                         if !tool.str("version").isEmpty {
                             Text(tool.str("version")).font(AppFont.codeMeta).foregroundStyle(.secondary)
@@ -182,7 +182,7 @@ struct OnboardingSheet: View {
             }
             if let job { jobDetail(job, running: running) }
         }
-        .padding(10)
+        .padding(AppSpacing.lg)
         .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: AppRadius.field))
     }
 
@@ -219,7 +219,7 @@ struct OnboardingSheet: View {
     // MARK: other steps
 
     private var folderPane: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Where are your git repositories?").font(AppFont.title)
             Text("Pick the folder that holds your checkouts. Sessions start from the repos in it. You can change this in Settings.")
                 .font(AppFont.body).foregroundStyle(.secondary)
@@ -237,7 +237,7 @@ struct OnboardingSheet: View {
     }
 
     private var modelPane: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Which model should new sessions use?").font(AppFont.title)
             Text("You can pick a different model for any session. This is only the starting point, and you can change it in Settings.")
                 .font(AppFont.body).foregroundStyle(.secondary)
@@ -255,7 +255,7 @@ struct OnboardingSheet: View {
     }
 
     private var spendPane: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("How do you want to track AI spend?").font(AppFont.title)
             Text("Choose what the usage meter in the toolbar counts. Dollars are estimated from provider usage and prices; usage without a price stays unavailable rather than counting as $0.00. You can change this any time in Settings under Budgets.")
                 .font(AppFont.body).foregroundStyle(.secondary)
@@ -277,11 +277,11 @@ struct OnboardingSheet: View {
     private var chromePane: some View {
         let browser = chromeStatus.str("browser")
         let hostReady = chromeStatus.bool("host_ready")
-        return VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Let Claude use your browser?").font(AppFont.title)
             Text("Claude in Chrome lets Claude open pages, click, fill in forms and read what is on screen in your own Chrome, signed in as you. It needs Chrome (or Edge or Brave), the Claude extension, and Claude Code signed in with a Claude account, not an API key.")
                 .font(AppFont.body).foregroundStyle(.secondary)
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: AppSpacing.md) {
                 chromeRow(browser.isEmpty ? "No Chromium browser found" : "\(browser) is installed",
                           ok: !browser.isEmpty)
                 chromeRow(hostReady ? "Claude has connected to your browser before" : "The extension has not been connected yet",
@@ -295,7 +295,7 @@ struct OnboardingSheet: View {
                     }
                 }
             }
-            .padding(10)
+            .padding(AppSpacing.lg)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: AppRadius.field))
             Toggle("Always turn Chrome on for Claude", isOn: $chrome).disabled(!claudeOn)
@@ -312,7 +312,7 @@ struct OnboardingSheet: View {
     }
 
     private var memoryPane: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Remember across sessions?").font(AppFont.title)
             Text("Memory keeps decisions and lessons from past sessions and shares them with both agents. It adds hooks and an MCP server to Claude and Grok, and stays on this Mac.")
                 .font(AppFont.body).foregroundStyle(.secondary)
@@ -328,7 +328,7 @@ struct OnboardingSheet: View {
     }
 
     private var donePane: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
             Text("Ready to go").font(AppFont.title)
             summary("Agents", enabled.isEmpty ? "none selected" : enabled.sorted().map { $0.capitalized }.joined(separator: ", "))
             summary("Repositories", reposDir.isEmpty ? "not set" : reposDir)

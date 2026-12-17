@@ -32,12 +32,12 @@ struct ToolStatusRow: View {
     private var installCommand: String { tool.str("install_command") }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
+        HStack(alignment: .top, spacing: AppSpacing.lg) {
             Image(systemName: signedIn ? "checkmark.circle.fill" : (found ? "exclamationmark.circle" : "xmark.circle"))
                 .foregroundStyle(signedIn ? .green : .orange)
                 .font(.title3)
             VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 6) {
+                HStack(spacing: AppSpacing.sm) {
                     Text(title).font(AppFont.section)
                     if !tool.str("version").isEmpty {
                         Text(tool.str("version")).font(AppFont.codeMeta).foregroundStyle(.secondary)
@@ -53,7 +53,7 @@ struct ToolStatusRow: View {
                 }
             }
             Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 6) {
+            VStack(alignment: .trailing, spacing: AppSpacing.sm) {
                 if !found && !installCommand.isEmpty {
                     Button("Install") { Task { await model.installTool(name); refresh() } }
                         .help("Runs: \(installCommand)")
@@ -63,6 +63,6 @@ struct ToolStatusRow: View {
                 }
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, AppSpacing.hairline)
     }
 }

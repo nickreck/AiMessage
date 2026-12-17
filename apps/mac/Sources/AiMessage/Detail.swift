@@ -18,7 +18,7 @@ struct DetailView: View {
                     compareSection(other)
                 }
                 if !session.prompt.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
                         Text("Prompt").font(AppFont.meta).foregroundStyle(.secondary)
                         Text(session.prompt)
                             .font(AppFont.body)
@@ -28,15 +28,15 @@ struct DetailView: View {
                     }
                 }
             }
-            .padding(24)
+            .padding(AppSpacing.wide)
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
     }
 
     private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
             Text(session.name).font(.title2.bold()).textSelection(.enabled)
-            HStack(spacing: 6) {
+            HStack(spacing: AppSpacing.sm) {
                 StatusDot(status: session.status)
                 Text(statusText)
             }
@@ -54,7 +54,7 @@ struct DetailView: View {
     }
 
     private var gitSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
             Text("Git").font(AppFont.section)
             if !session.gitSummary.isEmpty {
                 Label(session.gitSummary, systemImage: "checkmark.seal")
@@ -65,7 +65,7 @@ struct DetailView: View {
             }
             if !session.repo.isEmpty { fact("Repo", session.repo, "shippingbox") }
             if !session.worktree.isEmpty {
-                HStack(spacing: 8) {
+                HStack(spacing: AppSpacing.md) {
                     fact("Worktree", session.worktree, "folder", mono: true)
                     Button("Show in Finder") { model.revealInFinder(session) }.buttonStyle(.link).font(AppFont.meta)
                 }
@@ -84,7 +84,7 @@ struct DetailView: View {
     }
 
     private func fact(_ title: String, _ value: String, _ symbol: String, mono: Bool = false) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
             Image(systemName: symbol).foregroundStyle(.secondary).frame(width: 16)
             Text(title).foregroundStyle(.secondary).frame(width: 70, alignment: .leading)
             Text(value).font(mono ? .callout.monospaced() : .callout).textSelection(.enabled).lineLimit(2)
@@ -92,7 +92,7 @@ struct DetailView: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: AppSpacing.lg) {
             Button("Open") { model.selectedID = session.id; model.openSession(session.id) }
                 .buttonStyle(KeyButtonStyle(key: "↩", prominent: true))
                 .keyboardShortcut(.defaultAction)
@@ -110,10 +110,10 @@ struct DetailView: View {
 
     private func compareSection(_ other: Session) -> some View {
         let pair = [session, other].sorted { ($0.tool == "claude" ? 0 : 1) < ($1.tool == "claude" ? 0 : 1) }
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: AppSpacing.md) {
             Text("Compare · " + pair.map { $0.tool.capitalized }.joined(separator: " vs ")).font(AppFont.section)
             ForEach(pair) { s in
-                HStack(spacing: 8) {
+                HStack(spacing: AppSpacing.md) {
                     StatusDot(status: s.status)
                     Text(s.tool.capitalized).fontWeight(.medium)
                     Text(s.model.isEmpty ? "default model" : s.model).foregroundStyle(.secondary)
@@ -127,7 +127,7 @@ struct DetailView: View {
             Button("Open side by side") { model.openSideBySide(session.id) }
                 .buttonStyle(KeyButtonStyle(key: "", prominent: true))
         }
-        .padding(12)
+        .padding(AppSpacing.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary, in: RoundedRectangle(cornerRadius: AppRadius.field))
     }

@@ -40,7 +40,7 @@ struct MemorySheet: View {
     @State private var busy = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
             SheetHeader(title: "Memory")
             statusView
             HStack {
@@ -49,14 +49,14 @@ struct MemorySheet: View {
             }
             ErrorLine(text: error)
             ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: AppSpacing.lg) {
                     if searched && hits.isEmpty { Text("No matches.").foregroundStyle(.secondary) }
                     ForEach(hits.indices, id: \.self) { i in hit(hits[i]) }
                     if !ingestLog.isEmpty {
                         Text("Ingested").font(AppFont.section)
                         ForEach(ingestLog, id: \.self) { Text($0).font(AppFont.body) }
                     }
-                    Text("Review queue").font(AppFont.section).padding(.top, 6)
+                    Text("Review queue").font(AppFont.section).padding(.top, AppSpacing.sm)
                     if review.isEmpty { Text("Nothing to review.").foregroundStyle(.secondary) }
                     ForEach(review.indices, id: \.self) { i in
                         VStack(alignment: .leading, spacing: 1) {
@@ -77,7 +77,7 @@ struct MemorySheet: View {
             .overlay(RoundedRectangle(cornerRadius: AppRadius.control).strokeBorder(.separator, style: StrokeStyle(lineWidth: 1, dash: [4])))
             HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(minWidth: 620, minHeight: 520)
         .onDrop(of: [.fileURL], isTargeted: $targeted) { providers in
             for p in providers {
@@ -93,7 +93,7 @@ struct MemorySheet: View {
 
     private var statusView: some View {
         let enabled = model.settings["memory_enabled"] == nil ? true : model.settings.bool("memory_enabled")
-        return VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: AppSpacing.hairline) {
             Text("\(status.int("nodes") ?? 0) nodes · \(status.int("edges") ?? 0) edges · \(status.int("pending_jobs") ?? 0) pending · embedder \(status.str("embedder"))"
                  + (enabled ? "" : " · memory is off"))
                 .font(.callout.monospacedDigit())
@@ -116,7 +116,7 @@ struct MemorySheet: View {
     }
 
     private func hit(_ h: JSON) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: AppSpacing.hairline) {
             HStack {
                 Text(h.str("name")).font(.callout.weight(.semibold))
                 if !h.str("label").isEmpty { Text(h.str("label")).font(AppFont.meta).foregroundStyle(.secondary) }
@@ -125,7 +125,7 @@ struct MemorySheet: View {
             }
             if !h.str("summary").isEmpty { Text(h.str("summary")).font(AppFont.body).textSelection(.enabled) }
         }
-        .padding(8)
+        .padding(AppSpacing.md)
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: AppRadius.control))
     }
 
@@ -259,7 +259,7 @@ struct TodoSheet: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
             SheetHeader(title: "To-dos", subtitle: "Run one to start a session on it. Merging its pull request finishes it. GitHub issues in your repos appear here too.")
             HStack {
                 Picker("Repository", selection: $scope) {
@@ -272,7 +272,7 @@ struct TodoSheet: View {
             if !knownTags.isEmpty {
                 // One scrolling line, so any number of tags can't push the list down.
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: AppSpacing.sm) {
                         TagChip(name: "All", selected: tagFilter.isEmpty) { tagFilter = "" }
                         ForEach(knownTags, id: \.self) { tag in
                             TagChip(name: tag, selected: tagFilter.lowercased() == tag.lowercased()) { tagFilter = tag }
@@ -287,21 +287,21 @@ struct TodoSheet: View {
                 if let g = groups.first(where: { Self.moreID($0.key) == id }) {
                     Text(expanded.contains(g.key) ? "Show fewer" : "Show all \(g.items.count)").foregroundStyle(theme.accent)
                 } else if let t = todos.first(where: { $0.todoID == id }) {
-                    VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: AppSpacing.sm) {
                         if let g = groups.first(where: { shown($0).first?.todoID == id }) { sectionHeader(g) }
                         row(t)
                     }
                 }
             }
             .frame(minHeight: 240)
-            HStack(spacing: 6) {
+            HStack(spacing: AppSpacing.sm) {
                 Text("j k move · / search · ⏎ run or open · space done · e edit · d delete · n new · t tag · o repo · p priority")
                     .font(AppFont.meta).foregroundStyle(.tertiary).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(width: 640, height: 580)
         .onChange(of: rowIDs) { _, ids in if sel == nil || !ids.contains(sel!) { sel = ids.first } }
         .task {
@@ -340,17 +340,17 @@ struct TodoSheet: View {
 
     /// A section's title bar: a rule above, then icon, name and count on a tinted band.
     private func sectionHeader(_ g: Group) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if g.key != groups.first(where: { !$0.items.isEmpty })?.key { Divider().padding(.top, 10) }
-            HStack(spacing: 6) {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            if g.key != groups.first(where: { !$0.items.isEmpty })?.key { Divider().padding(.top, AppSpacing.lg) }
+            HStack(spacing: AppSpacing.sm) {
                 Image(systemName: g.icon).foregroundStyle(g.key == "issues" ? theme.accent : .secondary)
                 Text(g.title).font(.subheadline.weight(.semibold))
                 Text("\(g.items.count)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
+                    .padding(.horizontal, AppSpacing.sm).padding(.vertical, 1)
                     .background(Capsule().fill(.quaternary))
                 Spacer()
             }
-            .padding(.bottom, 2)
+            .padding(.bottom, AppSpacing.hairline)
         }
     }
 
@@ -364,8 +364,8 @@ struct TodoSheet: View {
             }
             .buttonStyle(.plain)
             .help(done ? "Reopen" : "Mark done")
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
+            VStack(alignment: .leading, spacing: AppSpacing.hairline) {
+                HStack(spacing: AppSpacing.sm) {
                     if pri > 0 && !done {
                         Text(TodoStyle.marks(pri)).fontWeight(.bold).foregroundStyle(pri == 3 ? theme.bad : theme.wait)
                             .help("\(TodoStyle.priorities[pri]) priority")
@@ -373,7 +373,7 @@ struct TodoSheet: View {
                     Text(t.str("title")).strikethrough(done).lineLimit(2)
                         .foregroundStyle(done ? .secondary : .primary)
                 }
-                HStack(spacing: 8) {
+                HStack(spacing: AppSpacing.md) {
                     if !t.str("repo").isEmpty {
                         Button { scope = t.str("repo") } label: { Text(t.str("repo")) }
                             .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
@@ -387,7 +387,7 @@ struct TodoSheet: View {
                 }
                 let tags = t.strings("tags")
                 if !tags.isEmpty {
-                    FlowLayout(spacing: 4) {
+                    FlowLayout(spacing: AppSpacing.xs) {
                         ForEach(tags.prefix(Self.rowTagLimit), id: \.self) { tag in TagChip(name: tag, small: true) { tagFilter = tag } }
                         if tags.count > Self.rowTagLimit {
                             Text("+\(tags.count - Self.rowTagLimit)").font(AppFont.note).foregroundStyle(.secondary)
@@ -416,7 +416,7 @@ struct TodoSheet: View {
         let text = TodoStyle.linkSummary(
             name: link.str("name"), status: link.str("status"), prNumber: link.int("pr_number") ?? 0,
             prState: link.str("pr_state"), commit: link.str("commit"), commitSubject: link.str("commit_subject"))
-        HStack(spacing: 8) {
+        HStack(spacing: AppSpacing.md) {
             Button {
                 let id = link.str("session_id")
                 if model.session(id) != nil { model.openSession(id); dismiss() }
@@ -486,7 +486,7 @@ struct TodoEditor: View {
     @State private var error = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
             SheetHeader(title: "Edit to-do")
             TextField("Title", text: $title)
             Text("Prompt").font(AppFont.meta).foregroundStyle(.secondary)
@@ -517,7 +517,7 @@ struct TodoEditor: View {
                     .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(width: 520, height: 600)
         .onAppear {
             title = todo.str("title")
@@ -556,7 +556,7 @@ struct TagChip: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
+            HStack(spacing: AppSpacing.xs) {
                 Text(name)
                 if removable { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
             }
@@ -613,7 +613,7 @@ struct TagPicker: View {
     private var canCreate: Bool { !query.isEmpty && !known.contains { $0.lowercased() == query.lowercased() } && !has(query) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
             if !selected.isEmpty {
                 FlowLayout {
                     ForEach(selected, id: \.self) { tag in
@@ -674,7 +674,7 @@ struct TodoWizard: View {
     private static let steps = ["What", "Organize", "Review"]
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             SheetHeader(title: "New to-do", subtitle: "Step \(step + 1) of 3 \u{00B7} \(Self.steps[step])")
             ProgressView(value: Double(step + 1), total: 3)
             Group {
@@ -698,14 +698,14 @@ struct TodoWizard: View {
                 }
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(width: 520, height: 520)
     }
 
     private var canAdvance: Bool { step > 0 || !title.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private var what: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
             TextField("What needs doing?", text: $title)
             Text("Notes").font(AppFont.meta).foregroundStyle(.secondary)
             NoteEditor(text: $notes, minHeight: 90)
@@ -717,7 +717,7 @@ struct TodoWizard: View {
     }
 
     private var organize: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Picker("Repository", selection: $repo) {
                 Text("None").tag("")
                 ForEach(repos, id: \.self) { Text($0).tag($0) }
@@ -732,7 +732,7 @@ struct TodoWizard: View {
     }
 
     private var review: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
             Text(title).font(AppFont.section)
             if !notes.isEmpty { Text(notes).foregroundStyle(.secondary).lineLimit(4) }
             if !prompt.isEmpty { Label(prompt, systemImage: "text.bubble").lineLimit(3).font(AppFont.body) }
@@ -840,9 +840,9 @@ struct PaletteSheet: View {
 
     var body: some View {
         let list = items
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
             Text("Go to or do anything").font(AppFont.title)
-            HStack(spacing: 6) {
+            HStack(spacing: AppSpacing.sm) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Type to search", text: $query)
                     .textFieldStyle(.plain)
@@ -851,7 +851,7 @@ struct PaletteSheet: View {
                     .onKeyPress(.upArrow) { sel = max(sel - 1, 0); return .handled }
                     .onKeyPress(.downArrow) { sel = min(sel + 1, max(list.count - 1, 0)); return .handled }
             }
-            .padding(8)
+            .padding(AppSpacing.md)
             .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: AppRadius.control))
             ScrollViewReader { proxy in
                 ScrollView {
@@ -870,7 +870,7 @@ struct PaletteSheet: View {
             Text("Type to search · ↑ ↓ move · ⏎ or click does it · esc closes")
                 .font(AppFont.meta).foregroundStyle(.tertiary)
         }
-        .padding(16)
+        .padding(AppSpacing.page)
         .frame(width: 560, height: 460)
         .onAppear { focused = true }
         .onChange(of: query) { _, _ in sel = 0 }
@@ -882,7 +882,7 @@ struct PaletteSheet: View {
     }
 
     private func row(_ item: Item, selected: Bool) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: AppSpacing.lg) {
             Image(systemName: item.icon).frame(width: 18).foregroundStyle(.secondary)
             VStack(alignment: .leading, spacing: 1) {
                 Text(item.title).lineLimit(1)
@@ -897,7 +897,7 @@ struct PaletteSheet: View {
                 Text(item.group).font(AppFont.note).foregroundStyle(.tertiary)
             }
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, AppSpacing.md)
         .padding(.vertical, 5)
         .background(selected ? Color.accentColor.opacity(0.25) : Color.clear, in: RoundedRectangle(cornerRadius: AppRadius.control))
         .contentShape(Rectangle())
@@ -916,7 +916,7 @@ struct HistorySheet: View {
     @State private var sel: String?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
             SheetHeader(title: "History")
             ErrorLine(text: error)
             if loading { ProgressView() }
@@ -926,14 +926,14 @@ struct HistorySheet: View {
             }, search: { id in session(id)?.searchText ?? "" }, keys: handleKey) { id in
                 if let s = session(id) { historyRow(s) }
             }
-            HStack(spacing: 6) {
+            HStack(spacing: AppSpacing.sm) {
                 Text("j k move · / search · ⏎ reopen · f show in Finder · x forget")
                     .font(AppFont.meta).foregroundStyle(.tertiary).lineLimit(1)
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(width: 560, height: 460)
         .onChange(of: rows.count) { _, _ in if sel == nil || session(sel!) == nil { sel = rows.first?.id } }
         .confirmationDialog("Forget \"\(forgetTarget?.name ?? "")\"?", isPresented: Binding(
@@ -957,7 +957,7 @@ struct HistorySheet: View {
 
     private func historyRow(_ s: Session) -> some View {
         HStack {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: AppSpacing.hairline) {
                 Text(s.name).font(AppFont.label)
                 Text(s.subtitle + (s.startedAt.isEmpty ? "" : " · " + String(s.startedAt.prefix(10))))
                     .font(AppFont.meta).foregroundStyle(.secondary)
@@ -1039,13 +1039,13 @@ struct HelpSheet: View {
         let sections: [(String, [Row])] = model.open != nil
             ? [("Inside a session", inside), ("In the session list", list), ("Move and click", move), ("Anywhere", anywhere), ("Compare", cmp)]
             : [("In the session list", list), ("Move and click", move), ("Inside a session", inside), ("Anywhere", anywhere), ("Compare", cmp)]
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
             SheetHeader(title: "Keyboard help", subtitle: "Change any of them in Settings, Keys.")
             Text(whereLine).foregroundStyle(.secondary)
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: AppSpacing.page) {
                     ForEach(sections, id: \.0) { section in
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: AppSpacing.sm) {
                             Text(section.0).font(AppFont.section)
                             ForEach(section.1) { r in
                                 HStack(alignment: .firstTextBaseline) {
@@ -1060,7 +1060,7 @@ struct HelpSheet: View {
             }
             HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
         }
-        .padding(20)
+        .padding(AppSpacing.section)
         .frame(width: 600, height: 560)
     }
 }

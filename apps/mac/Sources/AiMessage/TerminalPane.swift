@@ -271,10 +271,10 @@ struct TerminalScreen: View {
                 if !lane, isConnecting {
                     phaseLabel
                         .font(AppFont.meta)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
+                        .padding(.horizontal, AppSpacing.lg)
+                        .padding(.vertical, AppSpacing.xs)
                         .background(.regularMaterial, in: Capsule())
-                        .padding(8)
+                        .padding(AppSpacing.md)
                 }
             }
         }
@@ -290,7 +290,7 @@ struct TerminalScreen: View {
     }
 
     private var laneStrip: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: AppSpacing.md) {
             if let id = target.sessionID, let s = model.session(id) {
                 StatusDot(status: s.status)
                 Text(s.tool.capitalized).fontWeight(.bold)
@@ -305,7 +305,7 @@ struct TerminalScreen: View {
             phaseLabel
         }
         .font(AppFont.meta)
-        .padding(.horizontal, 10)
+        .padding(.horizontal, AppSpacing.lg)
         .frame(height: 26)
         .background(.bar)
         .overlay(alignment: .bottom) { Divider() }
@@ -363,13 +363,13 @@ struct TerminalScreen: View {
     }
 
     private func panel<A: View>(title: String, systemImage: String, message: String = "", @ViewBuilder actions: () -> A) -> some View {
-        VStack(spacing: 12) {
+        VStack(spacing: AppSpacing.xl) {
             Image(systemName: systemImage).font(.largeTitle)
             Text(title).font(AppFont.section)
             if !message.isEmpty { Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center) }
             HStack { actions() }
         }
-        .padding(24)
+        .padding(AppSpacing.wide)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: AppRadius.card))
     }
 }

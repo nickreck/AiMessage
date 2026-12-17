@@ -10,7 +10,7 @@ struct SheetHeader: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: AppSpacing.hairline) {
                 Text(title).font(AppFont.title)
                 if !subtitle.isEmpty { Text(subtitle).font(AppFont.meta).foregroundStyle(.secondary) }
             }
@@ -33,8 +33,8 @@ struct StepProgress: View {
     @Environment(\.appTheme) private var theme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            HStack(spacing: AppSpacing.xs) {
                 ForEach(names.indices, id: \.self) { i in
                     Capsule()
                         .fill(i <= index ? theme.accent : Color.primary.opacity(0.12))
@@ -42,7 +42,7 @@ struct StepProgress: View {
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: index)
-            HStack(spacing: 6) {
+            HStack(spacing: AppSpacing.sm) {
                 Text("Step \(index + 1) of \(names.count)").foregroundStyle(.secondary)
                 if index < names.count { Text("·").foregroundStyle(.tertiary); Text(names[index]).fontWeight(.semibold) }
                 Spacer()
@@ -92,7 +92,7 @@ struct MonoText: View {
                 .font(AppFont.code)
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
-                .padding(8)
+                .padding(AppSpacing.md)
         }
         .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: AppRadius.control))
         .overlay(RoundedRectangle(cornerRadius: AppRadius.control).stroke(.separator))
@@ -140,7 +140,7 @@ struct KeyButtonStyle: ButtonStyle {
         @Environment(\.appTheme) private var theme
 
         var body: some View {
-            HStack(spacing: 8) {
+            HStack(spacing: AppSpacing.md) {
                 configuration.label
                 if !key.isEmpty {
                     if prominent {
@@ -156,7 +156,7 @@ struct KeyButtonStyle: ButtonStyle {
             }
             .foregroundStyle(prominent ? theme.onAccent : Color.primary)
             .font(.body.weight(prominent ? .medium : .regular))
-            .padding(.horizontal, 14)
+            .padding(.horizontal, AppSpacing.xxl)
             .padding(.vertical, 5)
             .background(fill, in: RoundedRectangle(cornerRadius: AppRadius.control))
             .overlay(RoundedRectangle(cornerRadius: AppRadius.control).strokeBorder(prominent ? Color.clear : Color(nsColor: .separatorColor)))
@@ -340,7 +340,7 @@ struct CopyCorner: ViewModifier {
                     }
                     .buttonStyle(.plain)
                     .help(copied ? "Copied" : "Copy")
-                    .padding(4)
+                    .padding(AppSpacing.xs)
                     .transition(.opacity)
                 }
             }
