@@ -572,6 +572,8 @@ enum ChatMetrics {
     static let inset: CGFloat = AppSpacing.lg
     /// The widest a bubble or detail box gets, about 70 characters of body text. Wider is harder to read.
     static let maxWidth: CGFloat = 560
+    /// How wide the session name and provider line may run beside the header metrics before they truncate.
+    static let identityMaxWidth: CGFloat = 260
 }
 
 /// The composer's controls: one diameter for the attach, stop and send buttons, and the pill is at
@@ -956,33 +958,47 @@ private struct ChatStatusBar: View {
 
     // MARK: Row one: identity and resource metrics
 
+    /// Identity and metrics sit side by side while there is room for both. Narrower than that, the
+    /// metrics drop to their own line under the identity, so the name keeps its width and nothing overlaps.
     private var identityRow: some View {
-        HStack(alignment: .center, spacing: AppSpacing.page) {
-            HStack(spacing: AppSpacing.md) {
-                sessionIcon
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(sessionName)
-                        .font(.subheadline.weight(.semibold))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    if !metadata.isEmpty {
-                        Text(metadata)
-                            .font(AppFont.codeMeta)
-                            .foregroundStyle(theme.muted)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                }
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: AppSpacing.page) {
+                identity.frame(maxWidth: ChatMetrics.identityMaxWidth, alignment: .leading)
+                Spacer(minLength: AppSpacing.page)
+                metrics.fixedSize(horizontal: true, vertical: false)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .layoutPriority(0)
-            metrics
-                .fixedSize(horizontal: true, vertical: false)
-                .layoutPriority(1)
+            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                identity.frame(maxWidth: .infinity, alignment: .leading)
+                HStack { metrics.fixedSize(horizontal: true, vertical: false); Spacer(minLength: 0) }
+            }
+            .fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, AppSpacing.page)
         .padding(.top, AppSpacing.md)
         .padding(.bottom, AppSpacing.sm)
+    }
+
+    /// The session icon, name and provider line. The name truncates in the middle and keeps its full text as a tooltip.
+    private var identity: some View {
+        HStack(spacing: AppSpacing.md) {
+            sessionIcon
+            VStack(alignment: .leading, spacing: 1) {
+                Text(sessionName)
+                    .font(.subheadline.weight(.semibold))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .help(sessionName)
+                if !metadata.isEmpty {
+                    Text(metadata)
+                        .font(AppFont.codeMeta)
+                        .foregroundStyle(theme.muted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .help(metadata)
+                }
+            }
+        }
     }
 
     /// Cost, tokens and context as one run of native-looking figures separated by hairlines.
