@@ -370,6 +370,6 @@ struct TerminalScreen: View {
             HStack { actions() }
         }
         .padding(24)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 12))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: AppRadius.card))
     }
 }

@@ -412,7 +412,7 @@ struct ChatScreen: View {
             Button("Retry") { Task { await relaunch { _ = try await model.client.post("/v1/sessions/\(sessionID)/retry", [:]) } } }
         }
         .padding(10)
-        .background(theme.text.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(theme.text.opacity(0.07), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
     }
 
     private func relaunch(_ work: () async throws -> Void) async {
@@ -834,7 +834,7 @@ private struct PermissionCard: View {
             Button("Allow", action: allow).buttonStyle(.borderedProminent).tint(senderBlue)
         }
         .padding(10)
-        .background(theme.wait.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(theme.wait.opacity(0.14), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
     }
 }
 
@@ -873,7 +873,7 @@ private struct QuestionCard: View {
             }
         }
         .padding(12)
-        .background(senderBlue.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(senderBlue.opacity(0.1), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
         .animation(.easeOut(duration: 0.15), value: answers)
     }
 
@@ -896,7 +896,7 @@ private struct QuestionCard: View {
                 set: { typed[q.question] = $0; answers.write(q, $0) }))
                 .textFieldStyle(.plain)
                 .padding(.horizontal, 10).padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(theme.text.opacity(0.2), lineWidth: 1))
+                .background(RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous).strokeBorder(theme.text.opacity(0.2), lineWidth: 1))
         }
     }
 
@@ -919,7 +919,7 @@ private struct QuestionCard: View {
             }
             .padding(.horizontal, 10).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(on ? senderBlue.opacity(0.18) : theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(on ? senderBlue.opacity(0.18) : theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -1278,9 +1278,9 @@ private struct HeaderControl<Content: View>: View {
             .frame(height: 24)
             .background(
                 theme.text.opacity(active ? 0.16 : (hovering ? 0.12 : 0.07)),
-                in: RoundedRectangle(cornerRadius: 6, style: .continuous)
+                in: RoundedRectangle(cornerRadius: AppRadius.control, style: .continuous)
             )
-            .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: AppRadius.control, style: .continuous))
             .onHover { hovering = $0 }
             .animation(.easeOut(duration: 0.15), value: hovering)
     }

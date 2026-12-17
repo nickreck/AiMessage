@@ -183,7 +183,7 @@ struct OnboardingSheet: View {
             if let job { jobDetail(job, running: running) }
         }
         .padding(10)
-        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+        .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: AppRadius.field))
     }
 
     @ViewBuilder private func jobDetail(_ job: JSON, running: Bool) -> some View {
@@ -297,7 +297,7 @@ struct OnboardingSheet: View {
             }
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
+            .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: AppRadius.field))
             Toggle("Always turn Chrome on for Claude", isOn: $chrome).disabled(!claudeOn)
             Text(claudeOn
                  ? "Every Claude session starts with Chrome on, here and in a plain `claude` in Terminal, so you can just ask it to open a page. This sets CLAUDE_CODE_ENABLE_CFC in ~/.claude/settings.json; turning it off removes that line. You can still switch it per chat from the header."

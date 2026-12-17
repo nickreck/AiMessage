@@ -57,9 +57,9 @@ private struct SchemeCard: View {
             VStack(spacing: 6) {
                 swatch
                     .frame(width: 140, height: 88)
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
+                    .clipShape(RoundedRectangle(cornerRadius: AppRadius.field))
                     .overlay {
-                        RoundedRectangle(cornerRadius: 8)
+                        RoundedRectangle(cornerRadius: AppRadius.field)
                             .strokeBorder(isActive ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: isActive ? 2 : 1)
                     }
                     .overlay(alignment: .topTrailing) {
@@ -267,8 +267,8 @@ struct AppearancePane: View {
             Spacer()
         }
         .padding(10)
-        .background(color(draft.background), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(nsColor: .separatorColor)))
+        .background(color(draft.background), in: RoundedRectangle(cornerRadius: AppRadius.field))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.field).strokeBorder(Color(nsColor: .separatorColor)))
         .accessibilityHidden(true)
     }
 

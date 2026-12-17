@@ -73,8 +73,8 @@ struct MemorySheet: View {
                     .font(.callout).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, minHeight: 56)
-            .background(targeted ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator, style: StrokeStyle(lineWidth: 1, dash: [4])))
+            .background(targeted ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: AppRadius.control))
+            .overlay(RoundedRectangle(cornerRadius: AppRadius.control).strokeBorder(.separator, style: StrokeStyle(lineWidth: 1, dash: [4])))
             HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
         }
         .padding(20)
@@ -126,7 +126,7 @@ struct MemorySheet: View {
             if !h.str("summary").isEmpty { Text(h.str("summary")).font(.callout).textSelection(.enabled) }
         }
         .padding(8)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: AppRadius.control))
     }
 
     private func refresh() async {
@@ -852,7 +852,7 @@ struct PaletteSheet: View {
                     .onKeyPress(.downArrow) { sel = min(sel + 1, max(list.count - 1, 0)); return .handled }
             }
             .padding(8)
-            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: AppRadius.control))
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(spacing: 0) {
@@ -899,7 +899,7 @@ struct PaletteSheet: View {
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
-        .background(selected ? Color.accentColor.opacity(0.25) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+        .background(selected ? Color.accentColor.opacity(0.25) : Color.clear, in: RoundedRectangle(cornerRadius: AppRadius.control))
         .contentShape(Rectangle())
     }
 }

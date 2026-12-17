@@ -66,7 +66,7 @@ struct ActivitySection: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
+        .background(.quaternary, in: RoundedRectangle(cornerRadius: AppRadius.field))
     }
 
     private func summaryNote(_ s: JSON) -> String {
@@ -193,7 +193,7 @@ private struct PRRow: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: AppRadius.field))
     }
 
     private var sortedChecks: [JSON] {
@@ -346,6 +346,6 @@ struct SessionAnalyticsSection: View {
         }
         .padding(10)
         .frame(minWidth: 90, alignment: .leading)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: AppRadius.field))
     }
 }

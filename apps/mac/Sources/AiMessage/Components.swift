@@ -94,8 +94,8 @@ struct MonoText: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
                 .padding(8)
         }
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
+        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: AppRadius.control))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.control).stroke(.separator))
     }
 }
 
@@ -116,7 +116,7 @@ struct KeyChip: View {
             .font(.caption.monospaced())
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+            .background(.quaternary, in: RoundedRectangle(cornerRadius: AppRadius.small))
             .foregroundStyle(.secondary)
     }
 }
@@ -148,7 +148,7 @@ struct KeyButtonStyle: ButtonStyle {
                             .font(.caption.monospaced())
                             .padding(.horizontal, 5)
                             .padding(.vertical, 1)
-                            .background(theme.onAccent.opacity(0.2), in: RoundedRectangle(cornerRadius: 4))
+                            .background(theme.onAccent.opacity(0.2), in: RoundedRectangle(cornerRadius: AppRadius.small))
                     } else {
                         KeyChip(text: key)
                     }
@@ -158,14 +158,14 @@ struct KeyButtonStyle: ButtonStyle {
             .font(.body.weight(prominent ? .medium : .regular))
             .padding(.horizontal, 14)
             .padding(.vertical, 5)
-            .background(fill, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(prominent ? Color.clear : Color(nsColor: .separatorColor)))
+            .background(fill, in: RoundedRectangle(cornerRadius: AppRadius.control))
+            .overlay(RoundedRectangle(cornerRadius: AppRadius.control).strokeBorder(prominent ? Color.clear : Color(nsColor: .separatorColor)))
             .shadow(color: .black.opacity(prominent || !enabled ? 0 : 0.06), radius: 0.5, y: 0.5)
             .opacity(enabled ? 1 : 0.45)
             .onHover { hover = $0 }
             .animation(.easeOut(duration: 0.1), value: hover)
             .animation(.easeOut(duration: 0.1), value: configuration.isPressed)
-            .contentShape(RoundedRectangle(cornerRadius: 7))
+            .contentShape(RoundedRectangle(cornerRadius: AppRadius.control))
         }
 
         // Pressed buttons darken, as in AppKit; hovering alone changes nothing on the default button.
@@ -336,7 +336,7 @@ struct CopyCorner: ViewModifier {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
                             .font(.caption.weight(.semibold))
                             .padding(5)
-                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: AppRadius.control, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .help(copied ? "Copied" : "Copy")

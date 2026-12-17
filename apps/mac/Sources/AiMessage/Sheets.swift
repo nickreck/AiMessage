@@ -39,7 +39,7 @@ struct ShipSheet: View {
                     Text("Pull request body")
                     TextEditor(text: $bodyText)
                         .frame(minHeight: 100)
-                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
+                        .overlay(RoundedRectangle(cornerRadius: AppRadius.control).stroke(.separator))
                 }
                 HStack {
                     Toggle("Commit", isOn: $commit)
@@ -146,7 +146,7 @@ struct ChangeModelSheet: View {
                 TextEditor(text: $summary)
                     .font(.system(.callout, design: .monospaced))
                     .frame(minHeight: 180)
-                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
+                    .overlay(RoundedRectangle(cornerRadius: AppRadius.control).stroke(.separator))
             } else if typing {
                 Text("Type a model id.").font(.callout).foregroundStyle(.secondary)
                 ModelOtherField(text: $typed) { Task { await change(confirm: false) } }
@@ -278,7 +278,7 @@ struct DiffSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(8)
             }
-            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: AppRadius.control))
             HStack {
                 Button("Copy") { copyToPasteboard(lines.joined(separator: "\n")) }.disabled(lines.isEmpty)
                 Spacer()
@@ -406,7 +406,7 @@ struct IssueSheet: View {
                 Text("Details")
                 TextEditor(text: $bodyText)
                     .frame(minHeight: 120)
-                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(.separator))
+                    .overlay(RoundedRectangle(cornerRadius: AppRadius.control).stroke(.separator))
             }
             Toggle("Include version and environment info", isOn: $includeEnv)
             VStack(alignment: .leading, spacing: 6) {
@@ -433,8 +433,8 @@ struct IssueSheet: View {
                 }
             }
             .padding(8)
-            .background(dropTargeted ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator, style: StrokeStyle(lineWidth: 1, dash: [4])))
+            .background(dropTargeted ? Color.accentColor.opacity(0.15) : Color.clear, in: RoundedRectangle(cornerRadius: AppRadius.control))
+            .overlay(RoundedRectangle(cornerRadius: AppRadius.control).strokeBorder(.separator, style: StrokeStyle(lineWidth: 1, dash: [4])))
             .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
                 for p in providers {
                     _ = p.loadObject(ofClass: URL.self) { url, _ in

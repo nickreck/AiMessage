@@ -357,8 +357,8 @@ struct Card<Content: View>: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.isSystem ? Color.primary.opacity(0.08) : theme.muted.opacity(0.25)))
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.card).stroke(theme.isSystem ? Color.primary.opacity(0.08) : theme.muted.opacity(0.25)))
     }
 }
 
@@ -377,8 +377,8 @@ struct Tile: View {
         }
         .padding(12)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.isSystem ? Color.primary.opacity(0.08) : theme.muted.opacity(0.25)))
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: AppRadius.card))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.card).stroke(theme.isSystem ? Color.primary.opacity(0.08) : theme.muted.opacity(0.25)))
     }
 }
 

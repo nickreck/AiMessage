@@ -68,8 +68,8 @@ struct KeysPane: View {
                     row(action)
                 }
             }
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.2)))
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: AppRadius.field))
+            .overlay(RoundedRectangle(cornerRadius: AppRadius.field).strokeBorder(Color.secondary.opacity(0.2)))
         }
     }
 
@@ -120,7 +120,7 @@ struct KeysPane: View {
                 .buttonStyle(.plain).foregroundStyle(.secondary).help("Remove this key")
         }
         .padding(.horizontal, 7).padding(.vertical, 3)
-        .background(Color.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: 5))
+        .background(Color.primary.opacity(0.09), in: RoundedRectangle(cornerRadius: AppRadius.control))
     }
 
     /// Other actions that use the same key. Plain keys clash only with plain keys; combos only with combos.
@@ -152,8 +152,8 @@ struct KeysPane: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding(12)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color.secondary.opacity(0.2)))
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: AppRadius.field))
+            .overlay(RoundedRectangle(cornerRadius: AppRadius.field).strokeBorder(Color.secondary.opacity(0.2)))
         }
     }
 

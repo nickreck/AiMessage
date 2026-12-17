@@ -21,7 +21,7 @@ struct Rail: View {
                     .onHover { inside in hoveredID = inside ? session.id : (hoveredID == session.id ? nil : hoveredID) }
                     .contextMenu { SessionMenu(session: session) }
                     .listRowBackground(
-                        RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
                             .fill(selected ? theme.accent.opacity(0.28) : (hoveredID == session.id ? Color.primary.opacity(0.06) : Color.clear))
                             .padding(.horizontal, 6)
                             .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: selected)
