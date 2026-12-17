@@ -24,10 +24,7 @@ struct SidebarEntry: Identifiable {
             if !s.workID.isEmpty, open.contains(s.workID) { kids[s.workID, default: []].append(s) } else { top.append(s) }
         }
         // The manager first, then the worker, then sessions started from the plan.
-        func rank(_ s: Session) -> Int { s.role == "manager" ? 0 : (s.role == "worker" ? 1 : 2) }
-        for (id, list) in kids {
-            kids[id] = list.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
-        }
+        for (id, list) in kids { kids[id] = WorkOrder.sortedChildren(list, role: \.role) }
         let matches: (Session) -> Bool = { q.isEmpty || $0.searchText.contains(q) }
         let shownWorks = works.filter { w in
             q.isEmpty || w.searchText.contains(q) || (kids[w.id] ?? []).contains(where: matches)
@@ -267,6 +264,14 @@ extension AppModel {
         await workAction(id) { try await self.postJSON("/v1/work/\(id)/resume") }
     }
 
+    /// Relaunches the manager or the worker on a fresh conversation built from the plan and the ledger.
+    @discardableResult
+    func restartWork(_ id: String, role: String) async -> Bool {
+        let ok = await workAction(id) { try await self.postJSON("/v1/work/\(id)/restart", ["role": role]) }
+        await reloadSessions()
+        return ok
+    }
+
     @discardableResult
     func cancelWork(_ id: String) async -> Bool {
         await workAction(id) { try await self.postJSON("/v1/work/\(id)/cancel") }
@@ -279,7 +284,7 @@ extension AppModel {
         return ok
     }
 
-    /// Starts an ordinary session from the current plan and opens it (the interim handoff, until a worker exists).
+    /// Starts an ordinary session, separate from the worker, whose first message is the current plan, and opens it.
     func handoffSession(_ id: String) async {
         do {
             let row = try await postJSON("/v1/work/\(id)/handoff-session", [:])

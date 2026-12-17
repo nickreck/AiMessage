@@ -162,12 +162,12 @@ struct SessionHeader: View {
             workControl
             chromeControl
             overviewControl
-            if session?.isReadOnly == true {
+            if session?.isRestricted != true, !state.permissionMode.isEmpty {
+                modeMenu
+            } else if session?.isReadOnly == true {
                 lockedPill("Read-only", symbol: "lock.fill", help: "This session can read and run tests but cannot change files. The permission mode is fixed.")
             } else if session?.isWorkAgent == true {
                 lockedPill("Set by work", symbol: "list.bullet.clipboard", help: "The work item sets how this agent asks for permission.")
-            } else if !state.permissionMode.isEmpty {
-                modeMenu
             }
         }
     }

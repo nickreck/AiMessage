@@ -131,6 +131,9 @@ public struct WorkItem: Identifiable, Equatable, Sendable {
         return managerStatus == "working" || phase == WorkPhase.implementing.rawValue || phase == WorkPhase.verifying.rawValue
     }
 
+    /// The plan card's "Start a separate session" button: only before a worker has been started.
+    public var canStartSeparateSession: Bool { !isReadOnly && workerSession.isEmpty }
+
     public var searchText: String {
         [title, repo, objective, phaseLabel].joined(separator: " ").lowercased()
     }
@@ -201,8 +204,51 @@ public struct WorkEntry: Identifiable, @unchecked Sendable {
     public var context: String { data.str("context").isEmpty ? body : data.str("context") }
     /// The plan version an approval request or plan revision names.
     public var version: Int { Int(data.int("version") ?? 0) }
-    /// `handoff` or `plan_revision` for an approval request.
+    /// `handoff`, `plan_revision` or `budget` for an approval request.
     public var approvalKind: String { data.str("kind") }
+    /// The manager's final report: a checkpoint with `data.completion`.
+    public var isCompletion: Bool { kind == "checkpoint" && data.bool("completion") }
+    /// A budget approval: the worker was not started because the monthly budget warning is active.
+    public var isBudgetRequest: Bool { kind == "approval_request" && approvalKind == "budget" }
+    /// The warning text of a budget approval request.
+    public var budgetWarning: String { data.str("warning").isEmpty ? body : data.str("warning") }
+    /// "A session was closed": an owner question whose options are Resume, Restart the session and Close the work.
+    public var isSessionClosed: Bool { kind == "owner_question" && data.str("kind") == "session_closed" }
+    /// The worker's question, for a `consult`.
+    public var consultQuestion: String { data.str("question").isEmpty ? body : data.str("question") }
+    public var consultKind: String { data.str("kind") }
+}
+
+/// The worker's consults with the manager.
+public enum WorkConsult {
+    /// "plan_gap" reads "Plan gap"; empty for no kind.
+    public static func kindLabel(_ raw: String) -> String {
+        guard !raw.isEmpty else { return "" }
+        let words = raw.replacingOccurrences(of: "_", with: " ")
+        return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    /// The manager's reply to a consult, from the entries held, if one is there.
+    public static func answer(to consult: WorkEntry, in entries: [WorkEntry]) -> WorkEntry? {
+        entries.last { $0.kind == "consult_answer" && $0.replyTo == consult.id }
+    }
+}
+
+/// The manager's closing report, shown on its own card once the work is done.
+public enum WorkReport {
+    public static func final(_ entries: [WorkEntry], phase: String) -> WorkEntry? {
+        guard phase == WorkPhase.done.rawValue else { return nil }
+        return entries.last { $0.isCompletion }
+    }
+}
+
+/// Words on the work menu. Resume also reopens a session closed by hand.
+public enum WorkMenuText {
+    public static func pauseTitle(paused: Bool) -> String { paused ? "Resume Work" : "Pause Work" }
+    public static let resumeHelp = "Resume also reopens a manager or worker session that was closed by hand."
+    /// The roles that can be restarted: the manager always, the worker once one has been started.
+    public static func restartRoles(workerSession: String) -> [String] { workerSession.isEmpty ? ["manager"] : ["manager", "worker"] }
+    public static func restartTitle(_ role: String) -> String { "Restart " + role.prefix(1).uppercased() + role.dropFirst() }
 }
 
 // MARK: Detail
@@ -216,6 +262,8 @@ public struct WorkDetail: Sendable {
     public let proposed: WorkPlan?
     public let openItems: [WorkEntry]
     public let needsYou: Int
+    /// The worker's consults the manager has not answered. They wait on the manager, not on the owner.
+    public let openConsults: [WorkEntry]
     /// The work's sessions, as session rows (the app maps them with its own Session type).
     public let sessions: [SessionRow]
     public let costText: String
@@ -241,6 +289,7 @@ public struct WorkDetail: Sendable {
         proposed = j["proposed_plan"] is JSON ? WorkPlan(j.obj("proposed_plan")) : nil
         openItems = j.list("open_items").compactMap(WorkEntry.init)
         needsYou = needs
+        openConsults = j.list("open_consults").compactMap(WorkEntry.init)
         sessions = j.list("sessions").map(SessionRow.init)
         let cost = j.obj("cost")
         costText = spendText(cost.str("cost"))
@@ -315,6 +364,12 @@ public enum WorkNeeds {
     public static func notices(_ entries: [WorkEntry], after dismissed: Int64 = 0, limit: Int = 3) -> [WorkEntry] {
         Array(entries.filter { ($0.kind == "stalled" || $0.kind == "violation") && $0.id > dismissed }
             .sorted { $0.id > $1.id }.prefix(limit))
+    }
+
+    /// The heading of a stalled or violation notice: the cause the daemon gave, else a plain word.
+    public static func noticeTitle(_ e: WorkEntry) -> String {
+        if e.kind == "violation" { return "Read-only violation" }
+        return e.title.isEmpty ? "Stalled" : e.title
     }
 
     /// The text of a system notification for a `notify` event about work, from its `entry` kind.
@@ -531,6 +586,14 @@ public enum WorkOrder {
         }.map(\.element.id)
     }
 
+    /// The rank of a session under its work item: the manager, then the worker, then sessions started from the plan.
+    public static func childRank(role: String) -> Int { role == "manager" ? 0 : (role == "worker" ? 1 : 2) }
+
+    /// A work item's sessions in display order; ties keep the order given.
+    public static func sortedChildren<T>(_ items: [T], role: (T) -> String) -> [T] {
+        items.enumerated().sorted { (childRank(role: role($0.element)), $0.offset) < (childRank(role: role($1.element)), $1.offset) }.map(\.element)
+    }
+
     /// Every navigable row in display order: each top-level row followed by its children (a work
     /// item's sessions). This is what j and k, the next and previous session keys and Command-number walk.
     public static func flatten(top: [String], children: [String: [String]]) -> [String] {
@@ -558,11 +621,11 @@ public enum WorkFeedFilter: String, CaseIterable, Sendable {
     /// The filter an entry kind belongs to; nil for kinds that always show (stalled, violation, unknown).
     public static func of(_ kind: String) -> WorkFeedFilter? {
         switch kind {
-        case "directive", "owner_answer", "owner_question": return .messages
+        case "directive", "owner_answer", "owner_question", "consult", "consult_answer": return .messages
         case "checkpoint": return .checkpoints
         case "decision": return .decisions
         case "plan_revised", "approval_request", "approval": return .plans
-        case "phase", "progress": return .phase
+        case "phase", "progress", "worker_idle": return .phase
         case "autonomy_changed": return .autonomy
         default: return nil
         }
@@ -589,11 +652,29 @@ public enum WorkFeedView {
         public let symbol: String
         public let headline: String
         public let detail: String
+        /// A small label beside the headline (a consult's kind).
+        public var chip = ""
+        /// A state word beside the headline ("Answered", "Waiting").
+        public var state = ""
+        /// Drawn dimmer: bookkeeping rather than news.
+        public var quiet = false
     }
 
-    public static func row(_ e: WorkEntry) -> Row {
+    /// `entries` is the ledger held, used to find the manager's reply to a consult.
+    public static func row(_ e: WorkEntry, entries: [WorkEntry] = []) -> Row {
         let d = e.data
         switch e.kind {
+        case "checkpoint" where e.isCompletion:
+            return Row(symbol: "flag.checkered", headline: "Work complete" + (e.title.isEmpty ? "" : ": " + e.title), detail: e.body)
+        case "consult":
+            let reply = WorkConsult.answer(to: e, in: entries)
+            return Row(symbol: "bubble.left.and.bubble.right", headline: "Worker asked: " + e.consultQuestion,
+                       detail: reply.map { "Manager answered: " + $0.body } ?? e.data.str("context"),
+                       chip: WorkConsult.kindLabel(e.consultKind), state: reply == nil ? "Waiting" : "Answered")
+        case "consult_answer":
+            return Row(symbol: "arrowshape.turn.up.left", headline: "Manager answered the worker", detail: e.body)
+        case "worker_idle":
+            return Row(symbol: "moon.zzz", headline: "Worker ended a turn without reporting", detail: "", quiet: true)
         case "checkpoint":
             let kind = d.str("checkpoint_kind")
             let word = kind.isEmpty ? "Checkpoint" : kind.prefix(1).uppercased() + kind.dropFirst()
@@ -606,6 +687,8 @@ public enum WorkFeedView {
             default: how = "Decided"
             }
             return Row(symbol: "arrow.triangle.branch", headline: e.title.isEmpty ? how : "\(how): \(e.title)", detail: e.body)
+        case "owner_question" where e.isSessionClosed:
+            return Row(symbol: "exclamationmark.arrow.triangle.2.circlepath", headline: "A session was closed", detail: e.context)
         case "owner_question":
             let first = e.questions.first?.question ?? e.title
             return Row(symbol: "questionmark.bubble", headline: "Asked you: " + first, detail: e.context)
@@ -617,6 +700,7 @@ public enum WorkFeedView {
             let proposed = d.str("state") == "proposed"
             return Row(symbol: "doc.text", headline: "Plan v\(v)" + (proposed ? " proposed" : " revised"), detail: e.body)
         case "approval_request":
+            if e.isBudgetRequest { return Row(symbol: "dollarsign.circle", headline: "Asked you to approve starting the worker", detail: e.budgetWarning) }
             let what = e.approvalKind == "plan_revision" ? "a plan revision" : "the plan"
             return Row(symbol: "hand.raised", headline: "Asked you to approve \(what) (v\(e.version))", detail: "")
         case "approval":
@@ -636,10 +720,22 @@ public enum WorkFeedView {
             let from = e.fromRole == "owner" ? "You to the manager" : (e.title.isEmpty ? "Message to the manager" : e.title)
             return Row(symbol: "text.bubble", headline: from, detail: e.body)
         case "stalled":
-            return Row(symbol: "exclamationmark.triangle", headline: e.title.isEmpty ? "Stalled" : e.title, detail: e.body)
+            return Row(symbol: "exclamationmark.triangle", headline: "Stalled: " + WorkNeeds.noticeTitle(e), detail: e.body)
         case "violation":
             return Row(symbol: "lock.trianglebadge.exclamationmark", headline: e.title.isEmpty ? "Read-only violation" : e.title, detail: e.body)
         case "progress":
+            if d.bool("pr_ended") { return Row(symbol: "arrow.triangle.merge", headline: "The worker's pull request ended", detail: e.body) }
+            if d.bool("done") {
+                let detail = [d.str("summary"), d.str("verification")].filter { !$0.isEmpty }.joined(separator: "\n")
+                return Row(symbol: "checkmark.circle", headline: "Worker reports done", detail: detail)
+            }
+            if !d.str("milestone").isEmpty { return Row(symbol: "target", headline: "Worker milestone: " + d.str("milestone"), detail: d.str("summary")) }
+            if e.title == "Worker started" {
+                let v = d.int("plan_version") ?? 0
+                let on = d.str("branch").isEmpty ? "" : " on " + d.str("branch")
+                return Row(symbol: "play.circle", headline: "Worker started", detail: (v > 0 ? "Plan v\(v)" : "The plan") + on)
+            }
+            if e.title.hasSuffix(" restarted") { return Row(symbol: "arrow.clockwise.circle", headline: e.title, detail: e.body) }
             return Row(symbol: "info.circle", headline: e.title.isEmpty ? "Progress" : e.title, detail: e.body)
         default:
             return Row(symbol: "circle", headline: e.title.isEmpty ? e.kind : e.title, detail: e.body)
@@ -669,6 +765,12 @@ public enum RelativeTime {
 
 /// How a session's role and a chat message's source read in the app.
 public enum WorkRole {
+    /// Roles whose sessions are chat-only and fixed: no terminal view, no other tool, no permission mode
+    /// switching. The daemon enforces it (`sessions.Restricted`); the header uses this to hide the controls.
+    public static func isRestricted(role: String, policy: String) -> Bool {
+        role == "manager" || role == "worker" || policy == "readonly"
+    }
+
     public static func chip(_ role: String) -> String? {
         switch role {
         case "manager": return "Manager"

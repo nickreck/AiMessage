@@ -63,7 +63,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/{id}/autonomy"), ("POST", "/v1/work/{id}/answer"), ("POST", "/v1/work/{id}/message"),
         ("POST", "/v1/work/{id}/shape"), ("POST", "/v1/work/{id}/approve"), ("POST", "/v1/work/{id}/reject"),
         ("POST", "/v1/work/{id}/pause"), ("POST", "/v1/work/{id}/resume"), ("POST", "/v1/work/{id}/cancel"),
-        ("POST", "/v1/work/{id}/close"), ("POST", "/v1/work/{id}/handoff-session"),
+        ("POST", "/v1/work/{id}/close"), ("POST", "/v1/work/{id}/handoff-session"), ("POST", "/v1/work/{id}/restart"),
     ]
 
     func testEveryCallTheAppMakesExistsInTheSpec() {
@@ -154,8 +154,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/schemes/check", ["ratio", "pass"]),
         ("POST", "/v1/issues", ["url"]),
         ("POST", "/v1/memory/search", ["hits[].name", "hits[].label", "hits[].score", "hits[].summary"]),
-        // Structured work. The ids are concrete so /v1/work/policy is not mistaken for /v1/work/{id}. WorkDetail.groups is left
-        // out: the spec names the work groups type "Group", which the analytics type of the same name shadows.
+        // Structured work. The ids are concrete so /v1/work/policy is not mistaken for /v1/work/{id}.
         ("GET", "/v1/work", ["work[].id", "work[].title", "work[].repo", "work[].base", "work[].objective", "work[].shape",
                              "work[].autonomy", "work[].phase", "work[].paused", "work[].manager_session", "work[].worker_session",
                              "work[].plan_version", "work[].approved_version", "work[].created_at", "work[].updated_at",
@@ -164,7 +163,8 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/work/w1", workDetailKeys),
         ("GET", "/v1/work/policy", ["default", "classes", "dispositions", "presets[].level", "presets[].name",
                                     "presets[].policy.discovery", "presets[].policy.questions", "presets[].policy.plan_detail",
-                                    "presets[].policy.supervision", "presets[].policy.gates"]),
+                                    "presets[].policy.supervision", "presets[].policy.gates",
+                                    "presets[].groups.decides_alone", "presets[].groups.decides_and_tells", "presets[].groups.asks_first"]),
         ("GET", "/v1/work/w1/entries", ["entries[].id", "entries[].at", "entries[].kind", "entries[].from_role", "entries[].to_role",
                                         "entries[].title", "entries[].class", "entries[].body", "entries[].reply_to",
                                         "entries[].delivered_at", "entries[].resolved_at", "entries[].data", "last"]),
@@ -177,6 +177,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/w1/reject", workDetailKeys),
         ("POST", "/v1/work/w1/pause", workDetailKeys),
         ("POST", "/v1/work/w1/cancel", workDetailKeys),
+        ("POST", "/v1/work/w1/restart", workDetailKeys),
         ("POST", "/v1/work/w1/handoff-session", ["id", "name", "role", "work_id", "policy"]),
     ]
 
@@ -185,7 +186,8 @@ final class ContractDriftTests: XCTestCase {
                                  "work.phase", "work.paused", "work.manager_session", "work.worker_session", "work.plan_version",
                                  "work.approved_version", "work.created_at", "work.updated_at", "work.closed",
                                  "policy.level", "policy.name", "plan.version", "plan.body", "plan.change_note", "plan.change_class",
-                                 "plan.state", "plan.created_at", "proposed_plan.version", "open_items", "needs_you", "sessions",
+                                 "plan.state", "plan.created_at", "proposed_plan.version", "open_items", "needs_you", "open_consults", "sessions",
+                                 "groups.decides_alone", "groups.decides_and_tells", "groups.asks_first",
                                  "cost.cost", "cost.cost_micros", "cost.lower_bound"]
 
     /// Keys the app sends in requests, for routes whose body has a schema.
@@ -206,6 +208,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/{id}/shape", ["shape"]),
         ("POST", "/v1/work/{id}/approve", ["version"]),
         ("POST", "/v1/work/{id}/reject", ["version", "reason"]),
+        ("POST", "/v1/work/{id}/restart", ["role"]),
     ]
 
     func testResponseKeysTheAppReadsExist() {

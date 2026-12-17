@@ -77,6 +77,8 @@ struct Session: Identifiable, Hashable {
     var isReadOnly: Bool { policy == "readonly" }
     /// A manager or worker: driven by its work item, so it never raises its own attention badge or notification.
     var isWorkAgent: Bool { role == "manager" || role == "worker" }
+    /// Chat only and fixed: no terminal view, no other tool, no permission mode switching (the daemon enforces the same).
+    var isRestricted: Bool { WorkRole.isRestricted(role: role, policy: policy) }
     /// Whether the daemon says this session can switch between its terminal and the chat view.
     var workdir: String { worktree.isEmpty ? repoPath : worktree }
     var needsAttention: Bool { status == "waiting" || status == "approval" }

@@ -212,7 +212,7 @@ struct NewWorkSheet: View {
                 modelPicker("Model", selection: $workerModel, models: claude)
                 effortPicker("Effort", selection: $workerEffort)
             } header: { Text("Worker") } footer: {
-                Text("The worker starts in a later release. These are kept as your defaults for it.")
+                Text("The worker starts by itself once the plan is handed off, and runs on this model and effort.")
             }
         }
         .formStyle(.grouped)
@@ -380,7 +380,7 @@ struct NewWorkSheet: View {
         switch outcome {
         case .created:
             UserDefaults.standard.set(repo, forKey: QuickStartMemory.repoKey)
-            // The worker's model has no use yet; keeping it as a setting is all that happens with it.
+            // The worker reads these when the plan is handed off, so they are saved as settings, not per work item.
             for (key, value) in [("work_worker_model", workerModel), ("work_worker_effort", workerEffort)]
             where model.settings.str(key) != value {
                 try? await model.setSetting(key, value)

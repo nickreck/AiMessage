@@ -30,7 +30,7 @@ For something that needs thinking first, press `w` (or use the `+` menu in the s
 
 The autonomy slider has five stops, from Loose to Strict. Under it, three lists say what that stop means: what the manager decides alone, what it decides and tells you, and what it asks you first. You can move it at any time on the work page, and it applies at once.
 
-Click the work item to see its page: what needs you (questions, with a "You decide" button that hands the choice back, and plans waiting for your approval with a diff), where it stands, the plan and its earlier versions, a live feed of what the manager found and decided, and the agents with their cost. Type to the manager at the bottom of the page. When the plan is ready, "Start a session from this plan" opens an ordinary session on it.
+Click the work item to see its page: what needs you (questions, with a "You decide" button that hands the choice back, and plans waiting for your approval with a diff), where it stands, the plan and its earlier versions, a live feed of what the manager found and decided, and the agents with their cost. Type to the manager at the bottom of the page. Once the plan is approved the worker starts by itself and its chat opens under the work item, along with the worker's questions to the manager, its milestones and the manager's final report. "Start a separate session from this plan" (only before a worker exists) opens an ordinary session on the plan instead. The work menu pauses, resumes (which also reopens a session you closed by hand) and restarts the manager or the worker.
 
 Guide: [Structured work](work.md)
 

@@ -23,7 +23,9 @@ struct WorkView: View {
                     header(detail)
                     if readOnly { ReadOnlyBanner(work: detail.work) }
                     notices
+                    finalReport(detail)
                     needsYou(detail)
+                    waitingOnManager(detail)
                     stepper(detail)
                     autonomy(detail)
                     PlanCard(controller: controller, detail: detail, readOnly: readOnly)
@@ -87,12 +89,13 @@ struct WorkView: View {
     private var notices: some View {
         ForEach(WorkNeeds.notices(controller.feed.entries, after: controller.dismissedNotice), id: \.id) { e in
             let violation = e.kind == "violation"
+            let cause = WorkNeeds.noticeTitle(e)
             HStack(alignment: .top, spacing: AppSpacing.lg) {
                 Image(systemName: violation ? "lock.trianglebadge.exclamationmark" : "exclamationmark.triangle.fill")
                     .foregroundStyle(violation ? theme.bad : theme.wait)
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                    Text(violation ? "Read-only violation" : "Stalled").fontWeight(.semibold)
-                    Text(e.body.isEmpty ? e.title : e.body).font(AppFont.body).foregroundStyle(.secondary)
+                    Text(cause).fontWeight(.semibold)
+                    Text(e.body.isEmpty && !e.title.isEmpty && e.title != cause ? e.title : e.body).font(AppFont.body).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     HStack {
                         if !(controller.detail?.work.managerSession ?? "").isEmpty {
@@ -117,7 +120,9 @@ struct WorkView: View {
             WorkSection(title: "Needs you") {
                 VStack(alignment: .leading, spacing: AppSpacing.xl) {
                     ForEach(items, id: \.id) { e in
-                        if e.kind == "approval_request" {
+                        if e.isBudgetRequest {
+                            BudgetCard(controller: controller, entry: e)
+                        } else if e.kind == "approval_request" {
                             ApprovalCard(controller: controller, entry: e)
                         } else {
                             OwnerQuestionCard(workID: controller.workID, entry: e)
@@ -126,6 +131,43 @@ struct WorkView: View {
                 }
                 .padding(AppSpacing.xl)
             }
+        }
+    }
+
+    /// The manager's closing report, once the work is done.
+    @ViewBuilder
+    private func finalReport(_ detail: WorkDetail) -> some View {
+        if let report = WorkReport.final(controller.feed.entries, phase: detail.work.phase) {
+            WorkSection(title: "Final report") {
+                VStack(alignment: .leading, spacing: AppSpacing.md) {
+                    Label("The manager completed this work.", systemImage: "flag.checkered")
+                        .font(AppFont.label).foregroundStyle(theme.good)
+                    MarkdownText(text: report.body.isEmpty ? report.title : report.body).textSelection(.enabled)
+                    Text("The worker's branch and pull request are left for you to review and merge.")
+                        .font(AppFont.meta).foregroundStyle(.secondary)
+                }
+                .padding(AppSpacing.xl)
+            }
+        }
+    }
+
+    /// Worker questions the manager has not answered. They wait on the manager, so they are not part of Needs you.
+    @ViewBuilder
+    private func waitingOnManager(_ detail: WorkDetail) -> some View {
+        if !readOnly && !detail.openConsults.isEmpty {
+            VStack(alignment: .leading, spacing: AppSpacing.md) {
+                Label("Worker is waiting on the manager", systemImage: "bubble.left.and.bubble.right").font(AppFont.label)
+                ForEach(detail.openConsults, id: \.id) { c in
+                    HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
+                        let kind = WorkConsult.kindLabel(c.consultKind)
+                        if !kind.isEmpty { TonePill(text: kind, tone: .quiet) }
+                        Text(c.consultQuestion).font(AppFont.body).foregroundStyle(.secondary).lineLimit(3)
+                    }
+                }
+            }
+            .padding(AppSpacing.xl)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .overviewCardBackground()
         }
     }
 
@@ -485,6 +527,45 @@ private struct ApprovalCard: View {
     }
 }
 
+/// The worker was not started because the monthly budget warning is active: approve to start it, or reject to pause the work.
+private struct BudgetCard: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.appTheme) private var theme
+    @ObservedObject var controller: WorkController
+    let entry: WorkEntry
+    @State private var busy = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
+            HStack(spacing: AppSpacing.sm) {
+                Image(systemName: "dollarsign.circle.fill").foregroundStyle(theme.wait)
+                Text("Start the worker over budget?").fontWeight(.semibold)
+                TonePill(text: "plan v\(entry.version)", tone: .wait)
+                Spacer()
+            }
+            Text(entry.budgetWarning).font(AppFont.body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            Text("Approving starts the worker. Rejecting pauses the work.").font(AppFont.meta).foregroundStyle(.secondary)
+            HStack {
+                Spacer()
+                Button("Reject") { act { await model.rejectPlan(controller.workID, version: entry.version, reason: "Over budget") } }
+                Button("Approve") { act { await model.approvePlan(controller.workID, version: entry.version) } }
+                    .buttonStyle(.borderedProminent)
+            }
+            .disabled(busy)
+        }
+        .padding(AppSpacing.xl)
+        .background(theme.wait.opacity(0.12), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+    }
+
+    private func act(_ work: @escaping () async -> Bool) {
+        busy = true
+        Task {
+            _ = await work()
+            busy = false
+        }
+    }
+}
+
 // MARK: - Plan
 
 /// The text of a diff: added lines green, removed lines red, the rest plain, in a scrolling box.
@@ -569,17 +650,17 @@ private struct PlanCard: View {
                     Text("The manager has not written a plan yet. It will appear here as it takes shape.")
                         .font(AppFont.body).foregroundStyle(.secondary)
                 }
-                if detail.plan != nil && !readOnly {
+                if detail.plan != nil && detail.work.canStartSeparateSession {
                     HStack {
                         Spacer()
                         if starting { ProgressView().controlSize(.small) }
-                        Button("Start a session from this plan") {
+                        Button("Start a separate session from this plan") {
                             starting = true
                             Task { await model.handoffSession(controller.workID); starting = false }
                         }
-                        .buttonStyle(KeyButtonStyle(key: ""))
+                        .buttonStyle(.borderless).foregroundStyle(.secondary).font(AppFont.meta)
                         .disabled(starting)
-                        .help("Opens an ordinary session whose first message is this plan, until the worker can start by itself")
+                        .help("Opens an ordinary session whose first message is this plan, apart from the worker. The worker starts by itself when the plan is handed off.")
                     }
                 }
             }
@@ -639,7 +720,7 @@ private struct FeedCard: View {
                         LazyVStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(rows.prefix(limit).enumerated()), id: \.element.id) { i, e in
                                 if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
-                                FeedRow(entry: e, now: context.date)
+                                FeedRow(entry: e, now: context.date, ledger: controller.feed.entries)
                             }
                         }
                     }
@@ -672,14 +753,21 @@ private struct FeedCard: View {
 private struct FeedRow: View {
     let entry: WorkEntry
     let now: Date
+    let ledger: [WorkEntry]
     @State private var expanded = false
 
     var body: some View {
-        let row = WorkFeedView.row(entry)
+        let row = WorkFeedView.row(entry, entries: ledger)
         HStack(alignment: .top, spacing: AppSpacing.lg) {
             Image(systemName: row.symbol).foregroundStyle(.secondary).frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {
-                Text(row.headline).font(AppFont.body).fontWeight(.medium).fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
+                    Text(row.headline).font(AppFont.body).fontWeight(row.quiet ? .regular : .medium)
+                        .foregroundStyle(row.quiet ? Color.secondary : Color.primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !row.chip.isEmpty { TonePill(text: row.chip, tone: .quiet) }
+                    if !row.state.isEmpty { TonePill(text: row.state, tone: row.state == "Answered" ? .good : .wait) }
+                }
                 if !row.detail.isEmpty {
                     Text(row.detail).font(AppFont.meta).foregroundStyle(.secondary)
                         .lineLimit(expanded ? nil : 3).fixedSize(horizontal: false, vertical: true)

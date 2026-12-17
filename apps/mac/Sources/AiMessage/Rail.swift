@@ -158,7 +158,17 @@ struct WorkMenu: View {
     var body: some View {
         Button("Open") { model.openWork(work.id) }
         if !work.isReadOnly {
-            Button(work.paused ? "Resume" : "Pause") { model.pauseOrResume(work) }
+            Button(WorkMenuText.pauseTitle(paused: work.paused)) { model.pauseOrResume(work) }
+                .help(WorkMenuText.resumeHelp)
+            ForEach(WorkMenuText.restartRoles(workerSession: work.workerSession), id: \.self) { role in
+                Button(WorkMenuText.restartTitle(role) + "…") {
+                    if confirmAction("\(WorkMenuText.restartTitle(role)) for \u{201C}\(work.title)\u{201D}?",
+                                     "It starts again on a fresh conversation built from the plan and the ledger. What it was doing is not carried over.",
+                                     WorkMenuText.restartTitle(role)) {
+                        Task { await model.restartWork(work.id, role: role) }
+                    }
+                }
+            }
             Divider()
             Button("Cancel Work…") {
                 if confirmAction("Cancel \u{201C}\(work.title)\u{201D}?", "The manager stops and its scratch copy is removed. The ledger and plan stay readable.", "Cancel Work") {

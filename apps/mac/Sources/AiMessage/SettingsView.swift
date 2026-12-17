@@ -134,7 +134,7 @@ private struct GeneralPane: View {
                     workModelPicker("Worker model", selection: $values.workerModel)
                     workEffortPicker("Worker effort", selection: $values.workerEffort)
                 } header: { Text("Work") } footer: {
-                    Text("New work starts at this autonomy and with these agents; the sheet can change them each time. Both agents run on Claude. The worker settings are kept for when workers start by themselves.")
+                    Text("New work starts at this autonomy and with these agents; the sheet can change them each time. Both agents run on Claude. The worker's model and effort apply when the plan is handed off.")
                 }
 
                 Section {
