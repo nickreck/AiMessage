@@ -120,6 +120,10 @@ struct SessionHeader: View {
             contextMetric
         }
         .font(AppFont.label).monospacedDigit()
+        .lineLimit(1)
+        // The layout measures these at their ideal size, so they must never be offered less and
+        // truncate ("92%…").
+        .fixedSize()
     }
 
     private var contextMetric: some View {

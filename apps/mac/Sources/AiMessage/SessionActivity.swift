@@ -288,6 +288,7 @@ private struct PRRow: View {
     /// Review, then the size of the change and a tally of the checks, joined with separators.
     private var detailLine: String {
         var parts: [String] = []
+        if !pr.str("head").isEmpty { parts.append(pr.str("head")) }
         if !pr.str("review").isEmpty { parts.append(reviewWords) }
         if let size = OverviewFormat.changeSize(additions: Int(pr.int("additions") ?? 0),
                                                 deletions: Int(pr.int("deletions") ?? 0),

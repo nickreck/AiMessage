@@ -157,17 +157,12 @@ struct DetailView: View {
                     .help(session.startedAt)
             }))
         }
-        if let url = URL(string: session.prURL), !session.prURL.isEmpty {
-            rows.append(AnyView(detailRow("Pull request", "arrow.triangle.pull") {
-                Link("#\(session.prNumber)\(session.prState.isEmpty ? "" : " · " + session.prState.lowercased())", destination: url)
-            }))
-        }
         return rows
     }
 
     private var hasRepositoryDetails: Bool {
         !session.repo.isEmpty || !session.branch.isEmpty || !session.worktree.isEmpty
-            || !session.startedAt.isEmpty || !session.prURL.isEmpty
+            || !session.startedAt.isEmpty
     }
 
     /// One row of the repository card: a secondary label with its icon, then the value.
