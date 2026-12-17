@@ -269,6 +269,8 @@ public struct WorkDetail: Sendable {
     public let costText: String
     public let costMicros: Int64?
     public let costLowerBound: Bool
+    /// What the orchestrator reports about the item; nil from a daemon that does not send it.
+    public let health: WorkSupervision.Health?
 
     /// A session row kept as the daemon sent it.
     public struct SessionRow: @unchecked Sendable {
@@ -295,6 +297,7 @@ public struct WorkDetail: Sendable {
         costText = spendText(cost.str("cost"))
         costMicros = cost.int("cost_micros")
         costLowerBound = cost.bool("lower_bound")
+        health = WorkSupervision.Health(j.obj("health"))
     }
 
     /// "$1.20", "at least $1.20" when some sessions were not priced, "unavailable" when none were.
@@ -700,7 +703,10 @@ public enum WorkFeedView {
             let proposed = d.str("state") == "proposed"
             return Row(symbol: "doc.text", headline: "Plan v\(v)" + (proposed ? " proposed" : " revised"), detail: e.body)
         case "approval_request":
-            if e.isBudgetRequest { return Row(symbol: "dollarsign.circle", headline: "Asked you to approve starting the worker", detail: e.budgetWarning) }
+            if e.isBudgetRequest {
+                let detail = [e.budgetWarning, WorkSupervision.capText(e) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+                return Row(symbol: "dollarsign.circle", headline: "Asked you to approve starting the worker", detail: detail)
+            }
             let what = e.approvalKind == "plan_revision" ? "a plan revision" : "the plan"
             return Row(symbol: "hand.raised", headline: "Asked you to approve \(what) (v\(e.version))", detail: "")
         case "approval":
@@ -720,7 +726,9 @@ public enum WorkFeedView {
             let from = e.fromRole == "owner" ? "You to the manager" : (e.title.isEmpty ? "Message to the manager" : e.title)
             return Row(symbol: "text.bubble", headline: from, detail: e.body)
         case "stalled":
-            return Row(symbol: "exclamationmark.triangle", headline: "Stalled: " + WorkNeeds.noticeTitle(e), detail: e.body)
+            let rounds = WorkSupervision.loopRounds(e)
+            let detail = ([e.body] + rounds).filter { !$0.isEmpty }.joined(separator: "\n")
+            return Row(symbol: "exclamationmark.triangle", headline: "Stalled: " + WorkNeeds.noticeTitle(e), detail: detail)
         case "violation":
             return Row(symbol: "lock.trianglebadge.exclamationmark", headline: e.title.isEmpty ? "Read-only violation" : e.title, detail: e.body)
         case "progress":

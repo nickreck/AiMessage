@@ -32,6 +32,7 @@ struct WorkView: View {
                     composer(detail)
                     FeedCard(controller: controller)
                     agents(detail)
+                    details(detail)
                 } else if let error = controller.loadError {
                     ErrorCard(text: error) { Task { await controller.refresh() } }
                 } else {
@@ -97,6 +98,7 @@ struct WorkView: View {
                     Text(cause).fontWeight(.semibold)
                     Text(e.body.isEmpty && !e.title.isEmpty && e.title != cause ? e.title : e.body).font(AppFont.body).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    loopRounds(e)
                     HStack {
                         if !(controller.detail?.work.managerSession ?? "").isEmpty {
                             Button("Open manager chat") { model.openSession(controller.detail?.work.managerSession ?? "") }
@@ -110,6 +112,46 @@ struct WorkView: View {
             .padding(AppSpacing.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background((violation ? theme.bad : theme.wait).opacity(0.12), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+        }
+    }
+
+    /// The recent manager and worker rounds of a loop the guard stopped, and a pointer to the question that waits for you.
+    @ViewBuilder
+    private func loopRounds(_ e: WorkEntry) -> some View {
+        let rounds = WorkSupervision.loopRounds(e)
+        if WorkSupervision.isLoop(e) {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                if let n = WorkSupervision.loopRoundCount(e) {
+                    Text("\(n) rounds without the worker's branch changing").font(AppFont.meta).foregroundStyle(.secondary)
+                }
+                ForEach(Array(rounds.enumerated()), id: \.offset) { _, line in
+                    Text(line).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(3)
+                }
+                if !readOnly, !WorkNeeds.items(controller.detail?.openItems ?? []).isEmpty {
+                    Text("Your decision is asked for under Needs you.").font(AppFont.meta).fontWeight(.medium)
+                }
+            }
+        }
+    }
+
+    /// Counters the orchestrator keeps, closed until asked for.
+    @ViewBuilder
+    private func details(_ detail: WorkDetail) -> some View {
+        if let health = detail.health {
+            DisclosureGroup("Details") {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    ForEach(Array(health.lines().enumerated()), id: \.offset) { _, line in
+                        HStack {
+                            Text(line.label).foregroundStyle(.secondary)
+                            Spacer()
+                            Text(line.value).monospacedDigit()
+                        }
+                    }
+                }
+                .font(AppFont.meta)
+                .padding(.top, AppSpacing.sm)
+            }
+            .font(AppFont.meta)
         }
     }
 
@@ -551,6 +593,9 @@ private struct BudgetCard: View {
                 Spacer()
             }
             Text(entry.budgetWarning).font(AppFont.body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            if let cap = WorkSupervision.capText(entry) {
+                Text(cap).font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
+            }
             Text("Approving starts the worker. Rejecting pauses the work.").font(AppFont.meta).foregroundStyle(.secondary)
             HStack {
                 Spacer()
