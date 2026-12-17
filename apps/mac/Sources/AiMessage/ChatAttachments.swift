@@ -97,7 +97,7 @@ struct AttachmentStrip: View {
                         if let image = a.image {
                             Image(nsImage: image).resizable().scaledToFill()
                                 .frame(width: 64, height: 64)
-                                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: ChatMetrics.inset, style: .continuous))
                         } else {
                             VStack(spacing: 4) {
                                 Image(systemName: "doc.fill").font(.title3).foregroundStyle(theme.muted)
@@ -105,7 +105,7 @@ struct AttachmentStrip: View {
                             }
                             .padding(6)
                             .frame(width: 84, height: 64)
-                            .background(theme.text.opacity(0.08), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            .background(theme.text.opacity(0.08), in: RoundedRectangle(cornerRadius: ChatMetrics.inset, style: .continuous))
                         }
                         Button { remove(a) } label: {
                             Image(systemName: "xmark.circle.fill").font(.system(size: 17))
@@ -127,16 +127,28 @@ struct AttachmentStrip: View {
 
 /// A picture someone sent, drawn as itself in the thread. Click to open it.
 struct ImageBubble: View {
+    /// The longest side a picture is drawn at in the thread. Bigger pictures are scaled down, smaller ones are not.
+    static let maxSide: CGFloat = 240
+
     let part: ChatPart
     @State private var image: NSImage?
     @State private var missing = false
 
+    /// The picture's own shape, scaled down so its longest side is at most `maxSide`.
+    static func fitted(_ size: CGSize) -> CGSize {
+        let longest = max(size.width, size.height)
+        guard longest > 0 else { return CGSize(width: maxSide, height: maxSide) }
+        let scale = min(1, maxSide / longest)
+        return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
+    }
+
     var body: some View {
         Group {
             if let image {
-                Image(nsImage: image).resizable().scaledToFit()
-                    .frame(maxWidth: 280, maxHeight: 280)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                let size = Self.fitted(image.size)
+                Image(nsImage: image).resizable()
+                    .frame(width: size.width, height: size.height)
+                    .clipShape(RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous))
                     .onTapGesture { NSWorkspace.shared.open(URL(fileURLWithPath: part.path)) }
                     .help("\(part.name). Click to open.")
             } else {
@@ -165,7 +177,7 @@ struct FileBubble: View {
                 Text(part.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220, alignment: .leading)
             }
             .padding(.horizontal, 12).padding(.vertical, 9)
-            .background(theme.text.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(theme.text.opacity(0.1), in: RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous))
         }
         .buttonStyle(.plain)
         .help("Open \(part.name)")
