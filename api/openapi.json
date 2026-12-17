@@ -1805,7 +1805,7 @@
       "PresetInfo": {
         "properties": {
           "groups": {
-            "$ref": "#/components/schemas/Group"
+            "$ref": "#/components/schemas/WorkGroups"
           },
           "level": {
             "type": "integer"
@@ -3358,7 +3358,7 @@
             "$ref": "#/components/schemas/WorkCost"
           },
           "groups": {
-            "$ref": "#/components/schemas/Group"
+            "$ref": "#/components/schemas/WorkGroups"
           },
           "needs_you": {
             "type": "integer"
@@ -3475,6 +3475,34 @@
           "id",
           "kind",
           "work_id"
+        ],
+        "type": "object"
+      },
+      "WorkGroups": {
+        "properties": {
+          "asks_first": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "decides_alone": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "decides_and_tells": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "asks_first",
+          "decides_alone",
+          "decides_and_tells"
         ],
         "type": "object"
       },

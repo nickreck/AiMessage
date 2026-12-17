@@ -206,8 +206,8 @@ var classLabel = map[Class]string{
 	ClassRisky:        "Irreversible, destructive, external or costly actions",
 }
 
-// Group is one preset's display summary, in the three groups the slider shows.
-type Group struct {
+// WorkGroups is one preset's display summary, in the three groups the slider shows.
+type WorkGroups struct {
 	DecidesAlone    []string `json:"decides_alone"`
 	DecidesAndTells []string `json:"decides_and_tells"`
 	AsksFirst       []string `json:"asks_first"`
@@ -215,8 +215,8 @@ type Group struct {
 
 // Groups sorts a policy's classes into what the manager decides alone, decides and reports, and
 // asks about first, as short labels for the owner.
-func (p Policy) Groups() Group {
-	out := Group{DecidesAlone: []string{}, DecidesAndTells: []string{}, AsksFirst: []string{}}
+func (p Policy) Groups() WorkGroups {
+	out := WorkGroups{DecidesAlone: []string{}, DecidesAndTells: []string{}, AsksFirst: []string{}}
 	for _, c := range Classes {
 		gt, ok := p.Gates[string(c)]
 		if !ok {
@@ -246,10 +246,10 @@ func (p Policy) Groups() Group {
 
 // PresetInfo is one slider position as the policy endpoint reports it.
 type PresetInfo struct {
-	Level  int    `json:"level"`
-	Name   string `json:"name"`
-	Policy Policy `json:"policy"`
-	Groups Group  `json:"groups"`
+	Level  int        `json:"level"`
+	Name   string     `json:"name"`
+	Policy Policy     `json:"policy"`
+	Groups WorkGroups `json:"groups"`
 }
 
 // Presets are the five slider positions, loosest first.

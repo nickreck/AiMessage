@@ -63,7 +63,7 @@ type WorkDetail struct {
 	Work store.Work `json:"work"`
 	// Policy is the resolved autonomy policy in force; Groups is its three-group summary.
 	Policy       work.Policy     `json:"policy"`
-	Groups       work.Group      `json:"groups"`
+	Groups       work.WorkGroups `json:"groups"`
 	Plan         *store.WorkPlan `json:"plan,omitempty"`
 	ProposedPlan *store.WorkPlan `json:"proposed_plan,omitempty"`
 	// OpenItems are the unresolved owner_question and approval_request entries ("needs you").
