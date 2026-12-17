@@ -35,7 +35,14 @@ struct Rail: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             VStack(spacing: 0) {
                 Rectangle().fill(theme.border).frame(height: 1)
-                Color.clear.frame(height: 8)
+                Button { model.present(.quickStart) } label: {
+                    Label("Quick Start", systemImage: "bolt.fill").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .padding(.horizontal, AppSpacing.md)
+                .padding(.vertical, AppSpacing.md)
+                .help("Start a prompt in the background with your last repo and model")
             }
         }
         .searchable(text: $model.query, placement: .sidebar, prompt: "Search")
