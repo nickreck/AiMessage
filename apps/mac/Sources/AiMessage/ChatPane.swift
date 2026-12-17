@@ -302,9 +302,9 @@ struct ChatScreen: View {
     private var composer: some View {
         HStack(alignment: .bottom, spacing: 8) {
             Button { add(DraftAttachment.choose()) } label: {
-                Image(systemName: "plus.circle.fill").font(.system(size: 26)).foregroundStyle(theme.text.opacity(0.3))
+                Image(systemName: "plus").font(.system(size: 15, weight: .semibold)).frame(width: 26, height: 26)
             }
-            .buttonStyle(IconButtonStyle())
+            .buttonStyle(IconButtonStyle(tint: theme.muted))
             .help("Attach photos or files, or paste or drop them here")
             VStack(alignment: .leading, spacing: 4) {
                 if !attachments.isEmpty {
@@ -348,19 +348,17 @@ struct ChatScreen: View {
             .animation(motion(ChatMotion.quick), value: dropTargeted)
             if state.working {
                 Button { chat.interrupt() } label: {
-                    Image(systemName: "stop.circle.fill").font(.system(size: 26)).foregroundStyle(theme.muted)
+                    Image(systemName: "stop.fill").font(.system(size: 10, weight: .bold)).frame(width: 26, height: 26)
                 }
-                .buttonStyle(IconButtonStyle())
+                .buttonStyle(IconButtonStyle(tint: theme.muted))
                 .help(model.tip("Stop", "interrupt"))
                 .transition(.scale(scale: 0.4).combined(with: .opacity))
             }
             Button { submit() } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.system(size: 26))
-                    .foregroundStyle(canSend ? senderBlue : theme.text.opacity(0.25))
-                    .scaleEffect(canSend ? 1 : 0.9)
+                Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).frame(width: 26, height: 26)
                     .symbolEffect(.bounce, value: reduceMotion ? 0 : sent)
             }
-            .buttonStyle(IconButtonStyle())
+            .buttonStyle(IconButtonStyle(tint: canSend ? senderBlue : theme.muted))
             .disabled(!canSend)
             .help("Send (Return)")
         }
