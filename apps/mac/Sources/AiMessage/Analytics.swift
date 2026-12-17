@@ -722,6 +722,8 @@ struct TokensPanel: View {
         ExploreQuery(dataset: "activity", by: ["model"], measures: ["cost", "total_tokens", "output_tokens", "cache_hit_rate"], sort: "-cost"),
         ExploreQuery(dataset: "activity", by: ["session"], measures: ["cost", "total_tokens", "prompts"], sort: "-cost", limit: 10),
         ExploreQuery(dataset: "activity", by: ["repo"], measures: ["cost"], sort: "-cost", limit: 10),
+        ExploreQuery(dataset: "activity", by: ["work"], measures: ["cost", "total_tokens", "prompts"], wheres: [.init(dim: "work", values: ["(none)"], not: true)], sort: "-cost", limit: 10),
+        ExploreQuery(dataset: "activity", by: ["role"], measures: ["cost", "total_tokens"], wheres: [.init(dim: "role", values: ["(none)", "ordinary"], not: true)], sort: "-cost"),
     ]
 
     var body: some View {
@@ -744,6 +746,12 @@ struct TokensPanel: View {
             HStack(alignment: .top, spacing: AppSpacing.xl) {
                 Card(title: "Spend by session") { AnswerBars(answer: a[3], measure: "cost", limit: 10) }
                 Card(title: "Spend by repo") { AnswerBars(answer: a[4], measure: "cost", limit: 10) }
+            }
+            if !a[5].groups.isEmpty {
+                HStack(alignment: .top, spacing: AppSpacing.xl) {
+                    Card(title: "Spend by work item", subtitle: "Manager and worker together") { AnswerBars(answer: a[5], measure: "cost", limit: 10) }
+                    Card(title: "Spend by session role", subtitle: "Quick, manager and worker sessions") { AnswerTable(answer: a[6], dimLabels: ["role": "Role"]) }
+                }
             }
             Card(title: "By model") { AnswerTable(answer: a[2]) }
             noteLines(a)
@@ -845,6 +853,8 @@ struct WorkflowPanel: View {
         ExploreQuery(dataset: "prs", by: ["state"], measures: ["prs", "avg_time_to_merge_sec", "avg_size", "comments"]),
         ExploreQuery(dataset: "commits", by: ["day"], measures: ["commits", "additions", "deletions"]),
         ExploreQuery(dataset: "todos", by: ["state"], measures: ["todos", "avg_cycle_sec"]),
+        ExploreQuery(dataset: "sessions", by: ["work"], measures: ["sessions", "working_sec", "waiting_sec", "lifetime_sec", "cost", "commits"],
+                     wheres: [.init(dim: "work", values: ["(none)"], not: true)], sort: "-cost", limit: 15),
     ]
 
     var body: some View {
@@ -866,6 +876,11 @@ struct WorkflowPanel: View {
             }
             Card(title: "Where sessions spend their time", subtitle: "Waiting on you is time an agent sat idle until you answered") {
                 AnswerTable(answer: a[2], dimLabels: ["repo": "Repo"])
+            }
+            if !a[7].groups.isEmpty {
+                Card(title: "Work items", subtitle: "Time and spend of each work item's manager and worker together") {
+                    AnswerTable(answer: a[7], dimLabels: ["work": "Work item"])
+                }
             }
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 Card(title: "Pull requests by state") { AnswerTable(answer: a[4], dimLabels: ["state": "State"]) }
@@ -1003,7 +1018,7 @@ struct ExplorePanel: View {
         var q = query
         q.by = [query.by.first, second.isEmpty ? nil : second].compactMap { $0 }.filter { !$0.isEmpty }
         q.measures = [query.measures.first ?? ""] + measures.map { $0.str("key") }.filter { extra.contains($0) && $0 != query.measures.first }
-        q.facets = dims.map { $0.str("key") }.filter { !($0 == "session" || $0 == "title") }
+        q.facets = dims.map { $0.str("key") }.filter { !($0 == "session" || $0 == "title" || $0 == "work") }
         q.limit = query.limit
         return q
     }

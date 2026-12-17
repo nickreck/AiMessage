@@ -66,8 +66,8 @@ aimessage analytics explore prs --by labels --measure prs,avg_time_to_merge_sec,
 
 | Dataset | One row is | Dimensions beyond day, week, month, hour and weekday | Measures include |
 | --- | --- | --- | --- |
-| `activity` | A minute of one session, split by model, tool and effort | repo, category, branch, pr, session, agent, model, tool_name, effort, entrypoint, subagent, source, permission_mode, tier | typed, watched and agent time; prompts and their length; replies, turns; tool calls, errors and refusals; input, output, cache read, cache write and thinking tokens; spend; web searches; lines written and replaced; your commits; and ratios such as cache hit rate, tool error rate and spend per prompt |
-| `sessions` | A session started in the window | repo, branch, session, agent, model, effort, status, state, pr_state, has_pr | lifetime and time spent working, waiting on you and waiting for approval; prompts; tokens, spend, tool calls; commits and lines; pull requests, merged, comments and failing CI; model fallbacks |
+| `activity` | A minute of one session, split by model, tool and effort | repo, category, branch, pr, session, work, role, agent, model, tool_name, effort, entrypoint, subagent, source, permission_mode, tier | typed, watched and agent time; prompts and their length; replies, turns; tool calls, errors and refusals; input, output, cache read, cache write and thinking tokens; spend; web searches; lines written and replaced; your commits; and ratios such as cache hit rate, tool error rate and spend per prompt |
+| `sessions` | A session started in the window | repo, branch, session, work, role, agent, model, effort, status, state, pr_state, has_pr | lifetime and time spent working, waiting on you and waiting for approval; prompts; tokens, spend, tool calls; commits and lines; pull requests, merged, comments and failing CI; model fallbacks |
 | `commits` | A commit on a session branch | repo, branch, session, agent, author | commits, lines added and removed, files, average size |
 | `prs` | A pull request recorded against a session | repo, session, agent, state, draft, review, ci, author, base, labels | size, commits, comments, failing checks, time to merge, merge rate |
 | `todos` | A to-do created in the window | repo, priority, state, tag, has_session | to-dos, done, time to finish |
@@ -81,6 +81,7 @@ Notes on the numbers:
 - Sub-agents (the Agent tool) keep their own transcripts, which are read too; group by `subagent` to see how much of your tokens and spend they take.
 - Lines written and replaced are estimated from the Edit, MultiEdit and Write tool calls (the new text's lines and the old text's lines). They are not a diff.
 - Time per model is the model that produced the most output in that minute; minutes with no transcript show `(none)`.
+- `work` and `role` split activity and sessions by [structured work](work.md). `work` is the work item's title and a short id, so a work item's manager and worker add up under it, and the Tokens and Workflow tabs in the Mac app list spend and time per work item. `role` is `manager`, `worker`, `quick` or `ordinary` for every other session. Both read `(none)` for a transcript AiMessage never started.
 - Session time spent working, waiting and waiting for approval comes from the status changes AiMessage logs from now on, so older sessions show zero for it. Commit size and a pull request's time to merge, size and labels fill in the next time a session's activity refreshes.
 
 ## What is collected

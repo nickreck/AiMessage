@@ -800,3 +800,38 @@ public enum WorkRole {
         }
     }
 }
+
+// MARK: Cost split
+
+/// How a work item's spend divides between its manager and its worker.
+public enum WorkCostSplit {
+    public struct Split: Equatable, Sendable {
+        public let manager: Double
+        public let worker: Double
+        public var total: Double { manager + worker }
+        /// The worker's part of the two, 0 to 100.
+        public var workerShare: Int { total > 0 ? Int((worker / total * 100).rounded()) : 0 }
+    }
+
+    /// Adds up the cost of each role's sessions. A session with no cost yet counts as nothing; roles
+    /// other than manager and worker are left out. nil when neither role has a cost to show.
+    public static func split(_ sessions: [(role: String, cost: Double?)]) -> Split? {
+        var manager = 0.0, worker = 0.0, seen = false
+        for s in sessions {
+            guard let c = s.cost else { continue }
+            switch s.role {
+            case "manager": manager += c; seen = true
+            case "worker": worker += c; seen = true
+            default: break
+            }
+        }
+        return seen ? Split(manager: manager, worker: worker) : nil
+    }
+
+    /// "Manager $1.20 · Worker $3.40 (74%)"; the worker part is left out until there is a worker.
+    public static func text(_ split: Split, hasWorker: Bool) -> String {
+        var out = "Manager " + Money.usd(split.manager)
+        if hasWorker { out += " · Worker " + Money.usd(split.worker) + " (\(split.workerShare)%)" }
+        return out
+    }
+}

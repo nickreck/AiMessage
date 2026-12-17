@@ -235,6 +235,13 @@ struct WorkView: View {
             Text("Spent " + detail.costLabel).font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
         }) {
             VStack(alignment: .leading, spacing: 0) {
+                if let split = WorkCostSplit.split(detail.sessions.map { ($0.role, model.stats[$0.id]?.costUSD) }) {
+                    Text(WorkCostSplit.text(split, hasWorker: detail.sessions.contains { $0.role == "worker" }))
+                        .font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
+                        .padding(.horizontal, AppSpacing.xl).padding(.vertical, AppSpacing.md)
+                        .help("What the manager and the worker have each cost at list prices")
+                    Divider()
+                }
                 if detail.sessions.isEmpty {
                     Text("No agent is running for this work.").font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
                 }
