@@ -3,6 +3,7 @@ package agents
 import (
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -315,5 +316,64 @@ func TestClaudeChromeFlag(t *testing.T) {
 	}
 	if !has(on) || has(off) || !has(chat) {
 		t.Fatalf("--chrome: on=%v off=%v chat=%v", on, off, chat)
+	}
+}
+
+func TestFilterClaudeArgs(t *testing.T) {
+	cases := []struct {
+		name string
+		in   []string
+		want []string
+	}{
+		{"none", nil, []string{}},
+		{"harmless kept", []string{"--verbose", "--max-turns", "5"}, []string{"--verbose", "--max-turns", "5"}},
+		{"permission mode with value", []string{"--permission-mode", "bypassPermissions", "--verbose"}, []string{"--verbose"}},
+		{"equals form", []string{"--permission-mode=plan", "--settings=/x.json", "--verbose"}, []string{"--verbose"}},
+		{"dangerously switches", []string{"--dangerously-skip-permissions", "--dangerously-anything", "--verbose"}, []string{"--verbose"}},
+		{"list flags eat every value", []string{"--allowedTools", "Bash", "Edit", "--disallowedTools", "A,B", "--model", "opus"}, []string{"--model", "opus"}},
+		{"tools and settings", []string{"--tools", "Bash,Read", "--settings", "/x.json", "--chrome"}, []string{"--chrome"}},
+		{"hyphenated spellings", []string{"--allowed-tools", "Bash", "--disallowed-tools", "Edit", "--verbose"}, []string{"--verbose"}},
+		{"similar names kept", []string{"--permission-prompt-tool", "stdio", "--tool-x", "1"}, []string{"--permission-prompt-tool", "stdio", "--tool-x", "1"}},
+		{"trailing flag", []string{"--verbose", "--settings"}, []string{"--verbose"}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := FilterClaudeArgs(c.in)
+			if !reflect.DeepEqual(got, c.want) {
+				t.Errorf("got %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
+func TestChatCommandProfileFlags(t *testing.T) {
+	base := Launch{Bin: "claude", Model: "opus", SessionID: "s1", Extra: []string{"--verbose"}}
+	plain, err := ChatCommand(Claude, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "claude -p --input-format stream-json --output-format stream-json --verbose --include-partial-messages --permission-mode auto --permission-prompt-tool stdio --model opus --session-id s1 --verbose"
+	if got := strings.Join(plain, " "); got != want {
+		t.Fatalf("default chat argv changed:\n got %s\nwant %s", got, want)
+	}
+	l := Profile{PermissionMode: "dontAsk", AllowedTools: []string{"Agent", "WebFetch"}, DisallowedTools: []string{"Edit"},
+		AppendSystemPrompt: "be careful", MCPConfig: "/m.json", AddDirs: []string{"/a", "/b"}, Env: []string{"K=V"}}.Apply(base)
+	got, _ := ChatCommand(Claude, l)
+	line := strings.Join(got, " ")
+	for _, w := range []string{"--permission-mode dontAsk", "--allowedTools Agent,WebFetch", "--disallowedTools Edit",
+		"--append-system-prompt be careful", "--mcp-config /m.json", "--add-dir /a --add-dir /b"} {
+		if !strings.Contains(line, w) {
+			t.Errorf("%q lacks %q", line, w)
+		}
+	}
+	if strings.Count(line, "--permission-mode") != 1 || strings.Contains(line, "K=V") {
+		t.Errorf("one mode flag, no env in argv: %q", line)
+	}
+	if (Profile{}).Apply(base).PermissionMode != "" {
+		t.Error("zero profile must change nothing")
+	}
+	term := claudeArgs(Launch{Bin: "claude", PermissionMode: "plan"})
+	if strings.Join(term, " ") != "claude --permission-mode plan" {
+		t.Errorf("terminal: %v", term)
 	}
 }

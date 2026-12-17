@@ -59,8 +59,24 @@ func (s *Server) startSession(req sessions.CreateRequest) (sessions.Row, error) 
 			req.Rules = text
 		}
 	}
+	if len(req.Attachments) > 0 {
+		// The files live under the session's folder, so its id is chosen first.
+		req.ID = id.New()
+		in := make([]ChatAttachment, len(req.Attachments))
+		for i, a := range req.Attachments {
+			in[i] = ChatAttachment(a)
+		}
+		files, err := saveAttachments(req.ID, in)
+		if err != nil {
+			removeAttachments(req.ID)
+			return sessions.Row{}, err
+		}
+		req.Files = files
+		req.Attachments = nil
+	}
 	row, err := s.sess.Create(req)
 	if err != nil {
+		removeAttachments(req.ID)
 		return row, err
 	}
 	s.cancelIdleQuit("new session")
@@ -127,7 +143,7 @@ func (s *Server) sessionState(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if body.Prompted {
-		_ = s.sess.NotePrompt(id)
+		_ = s.sess.NoteHookPrompt(id)
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -796,6 +812,10 @@ func (s *Server) chatPermissionMode(w http.ResponseWriter, r *http.Request) {
 	var body ChatPermissionModeRequest
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if row, err := s.sess.Get(r.PathValue("id")); err == nil && sessions.Restricted(row.Session) {
+		writeErr(w, http.StatusConflict, "the permission mode is fixed for this session by its role or policy")
 		return
 	}
 	ch, err := s.sess.Chat(r.PathValue("id"))

@@ -75,9 +75,20 @@ type Message struct {
 	// Streaming is true while the agent is still writing this message.
 	Streaming bool `json:"streaming,omitempty"`
 	// Delivered is set on a user message once the agent has started answering it.
-	Delivered bool      `json:"delivered,omitempty"`
-	At        time.Time `json:"at"`
+	Delivered bool `json:"delivered,omitempty"`
+	// Source says who a user-role message came from when it was not typed by the owner:
+	// "manager", "worker" or "system". Empty means the owner.
+	Source string    `json:"source,omitempty"`
+	At     time.Time `json:"at"`
 }
+
+// Message sources besides the owner.
+const (
+	SourceOwner   = "owner"
+	SourceManager = "manager"
+	SourceWorker  = "worker"
+	SourceSystem  = "system"
+)
 
 // Permission is a tool call waiting for the user to allow or deny it. When the
 // agent is asking the user something (Claude's AskUserQuestion), Questions holds

@@ -50,6 +50,89 @@ type Launch struct {
 	Effort    string
 	// Chrome turns on Claude in Chrome (--chrome). Claude only.
 	Chrome bool
+	// PermissionMode is Claude's --permission-mode. A chat launch defaults to "auto"; a
+	// terminal launch passes no flag when it is empty.
+	PermissionMode string
+	// AllowedTools and DisallowedTools are Claude's --allowedTools and --disallowedTools rules.
+	AllowedTools    []string
+	DisallowedTools []string
+	// AppendSystemPrompt is added to Claude's system prompt (--append-system-prompt).
+	AppendSystemPrompt string
+	// MCPConfig is the path of an extra MCP servers file (--mcp-config).
+	MCPConfig string
+	// AddDirs are further folders Claude may read (--add-dir).
+	AddDirs []string
+	// Env is extra environment for the agent process, as KEY=VALUE. It is not part of the argv.
+	Env []string
+}
+
+// Profile is what a session's role or policy adds to its launch. The zero value changes nothing.
+// Manager.Profile returns one per session; Manager.launch merges it into the Launch.
+type Profile struct {
+	PermissionMode     string
+	AllowedTools       []string
+	DisallowedTools    []string
+	AppendSystemPrompt string
+	MCPConfig          string
+	AddDirs            []string
+	Env                []string
+}
+
+// Apply returns l with the profile's settings set. Empty profile fields leave l alone.
+func (p Profile) Apply(l Launch) Launch {
+	if p.PermissionMode != "" {
+		l.PermissionMode = p.PermissionMode
+	}
+	l.AllowedTools = append(append([]string(nil), l.AllowedTools...), p.AllowedTools...)
+	l.DisallowedTools = append(append([]string(nil), l.DisallowedTools...), p.DisallowedTools...)
+	if p.AppendSystemPrompt != "" {
+		l.AppendSystemPrompt = p.AppendSystemPrompt
+	}
+	if p.MCPConfig != "" {
+		l.MCPConfig = p.MCPConfig
+	}
+	l.AddDirs = append(append([]string(nil), l.AddDirs...), p.AddDirs...)
+	l.Env = append(append([]string(nil), l.Env...), p.Env...)
+	return l
+}
+
+// claudeArgFlags are the Claude flags FilterClaudeArgs drops. All take values;
+// --dangerously-* flags are matched by prefix.
+var claudeArgFlags = map[string]bool{
+	"--permission-mode":  true,
+	"--allowedTools":     true,
+	"--allowed-tools":    true,
+	"--disallowedTools":  true,
+	"--disallowed-tools": true,
+	"--tools":            true,
+	"--settings":         true,
+}
+
+// FilterClaudeArgs removes from user-configured claude_args every flag that could widen what a
+// work or read-only session may do: --permission-mode, --dangerously-*, --allowedTools,
+// --disallowedTools, --tools and --settings, with their values (all of them for the list flags,
+// which take several, and the --flag=value form). Everything else is kept in order.
+func FilterClaudeArgs(args []string) []string {
+	out := make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		name, _, hasValue := strings.Cut(a, "=")
+		if strings.HasPrefix(name, "--dangerously-") {
+			continue // a switch; it takes no value
+		}
+		if !claudeArgFlags[name] {
+			out = append(out, a)
+			continue
+		}
+		if hasValue {
+			continue
+		}
+		// Skip the value(s): everything up to the next flag.
+		for i+1 < len(args) && !strings.HasPrefix(args[i+1], "-") {
+			i++
+		}
+	}
+	return out
 }
 
 // Info describes a resolved binary.
@@ -218,14 +301,19 @@ func ChatCommand(tool string, l Launch) ([]string, error) {
 		}
 		return append(args, "stdio"), nil
 	}
+	mode := l.PermissionMode
+	if mode == "" {
+		mode = "auto"
+	}
 	args := []string{l.Bin, "-p",
 		"--input-format", "stream-json", "--output-format", "stream-json",
 		"--verbose", "--include-partial-messages",
 		// Let the user's auto mode settings decide most tool calls, and ask the host
 		// (the chat view) about the rest instead of refusing them.
-		"--permission-mode", "auto",
+		"--permission-mode", mode,
 		"--permission-prompt-tool", "stdio"}
 	l.Prompt = ""
+	l.PermissionMode = ""
 	return append(args, claudeArgs(l)[1:]...), nil
 }
 
@@ -261,6 +349,24 @@ func claudeArgs(l Launch) []string {
 	}
 	if l.Chrome {
 		args = append(args, "--chrome")
+	}
+	if l.PermissionMode != "" {
+		args = append(args, "--permission-mode", l.PermissionMode)
+	}
+	if len(l.AllowedTools) > 0 {
+		args = append(args, "--allowedTools", strings.Join(l.AllowedTools, ","))
+	}
+	if len(l.DisallowedTools) > 0 {
+		args = append(args, "--disallowedTools", strings.Join(l.DisallowedTools, ","))
+	}
+	if l.AppendSystemPrompt != "" {
+		args = append(args, "--append-system-prompt", l.AppendSystemPrompt)
+	}
+	if l.MCPConfig != "" {
+		args = append(args, "--mcp-config", l.MCPConfig)
+	}
+	for _, d := range l.AddDirs {
+		args = append(args, "--add-dir", d)
 	}
 	if l.Resume && l.SessionID != "" {
 		args = append(args, "--resume", l.SessionID)

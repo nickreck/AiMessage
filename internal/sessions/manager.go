@@ -3,6 +3,7 @@ package sessions
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -58,6 +59,25 @@ type CreateRequest struct {
 	// Mode is "chat" to run the agent as a conversation the app draws itself, "terminal" for the
 	// agent's own terminal, or empty for the configured default (chat, where the agent has it).
 	Mode string `json:"mode"`
+	// Role is "", "quick", "manager" or "worker"; WorkID links it to a work item; Policy is "" or "readonly".
+	Role   string `json:"role"`
+	WorkID string `json:"work_id"`
+	Policy string `json:"policy"`
+	// ID, when set, is the id the new session gets (the daemon needs it to save attachments first).
+	ID string `json:"-"`
+	// Attachments are images and files sent with the first prompt (chat sessions only), in the
+	// same shape as a chat send. The daemon saves them and fills Files before calling Create.
+	Attachments []CreateAttachment `json:"attachments,omitempty"`
+	// Files are the saved attachments Create sends with the first prompt.
+	Files []chat.Attachment `json:"-"`
+}
+
+// CreateAttachment is one file on a create request: its name, its type and its bytes, base64 encoded.
+type CreateAttachment struct {
+	Name string `json:"name"`
+	// MediaType is the MIME type, such as image/png.
+	MediaType string `json:"media_type,omitempty"`
+	Data      string `json:"data"`
 }
 
 // Preflight is the result of checking a create request before it runs.
@@ -98,6 +118,51 @@ type Manager struct {
 	// OnRateLimit, when set, is given every rate_limit_event line a Claude
 	// chat prints. Set it before sessions start.
 	OnRateLimit func(line []byte)
+	// Profile, when set, returns what a session's role and policy add to its launch (tool rules,
+	// system prompt, MCP servers, environment). launch asks it every time, so create, restore,
+	// retry, fallback and every other relaunch carry the same settings. Nil changes nothing.
+	// Set it before sessions start.
+	Profile func(store.Session) agents.Profile
+}
+
+// Session roles. A session without a role is an ordinary one.
+const (
+	RoleQuick   = "quick"
+	RoleManager = "manager"
+	RoleWorker  = "worker"
+)
+
+// PolicyReadOnly marks a session that must not change files.
+const PolicyReadOnly = "readonly"
+
+// ValidRole reports whether role is empty or one a session can have.
+func ValidRole(role string) bool {
+	switch role {
+	case "", RoleQuick, RoleManager, RoleWorker:
+		return true
+	}
+	return false
+}
+
+// ValidPolicy reports whether policy is empty or one a session can have.
+func ValidPolicy(policy string) bool { return policy == "" || policy == PolicyReadOnly }
+
+// Restricted reports whether a session is locked to its launch profile: a manager or worker,
+// or one with the read-only policy. Such a session is Claude and chat only, and cannot switch
+// to a terminal, to another tool, to another permission mode or into Chrome.
+func Restricted(rec store.Session) bool {
+	return rec.Role == RoleManager || rec.Role == RoleWorker || rec.Policy == PolicyReadOnly
+}
+
+// QuietRole reports whether a session's role leaves notifying the owner and the memory hooks
+// to something else (the work item): a manager or worker.
+func QuietRole(rec store.Session) bool {
+	return rec.Role == RoleManager || rec.Role == RoleWorker
+}
+
+// errRestricted is the refusal for a change a restricted session does not allow.
+func errRestricted(what string) error {
+	return fmt.Errorf("%s is not available for this session: its role or policy fixes how it runs", what)
 }
 
 // runner is what a session needs from the thing it runs: a terminal
@@ -293,13 +358,30 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	if !pre.OK {
 		return Row{}, fmt.Errorf("%s", strings.Join(pre.Conflicts, "; "))
 	}
-	mode, err := resolveMode(cfg, req.Mode, pre.Tool)
+	if !ValidRole(req.Role) {
+		return Row{}, fmt.Errorf("unknown role %q (use quick, manager or worker)", req.Role)
+	}
+	if !ValidPolicy(req.Policy) {
+		return Row{}, fmt.Errorf("unknown policy %q (use readonly)", req.Policy)
+	}
+	restricted := Restricted(store.Session{Role: req.Role, Policy: req.Policy})
+	wantMode := req.Mode
+	if restricted && wantMode == "" {
+		wantMode = ModeChat // these sessions never run in a terminal
+	}
+	mode, err := resolveMode(cfg, wantMode, pre.Tool)
 	if err != nil {
 		return Row{}, err
 	}
+	if restricted && (pre.Tool != agents.Claude || mode != ModeChat) {
+		return Row{}, fmt.Errorf("a %s session needs Claude in the chat view", firstNonEmpty(req.Role, req.Policy))
+	}
+	if len(req.Files)+len(req.Attachments) > 0 && mode != ModeChat {
+		return Row{}, errors.New("attachments need the chat view")
+	}
 	now := time.Now()
-	sess := store.Session{Mode: mode, Chrome: cfg.ChromeDefault && pre.Tool == agents.Claude,
-		ID: id.New(), Name: req.Name, Tool: pre.Tool, Model: pre.Model, Effort: req.Effort, Prompt: req.Prompt,
+	sess := store.Session{Mode: mode, Role: req.Role, WorkID: req.WorkID, Policy: req.Policy, Chrome: cfg.ChromeDefault && pre.Tool == agents.Claude,
+		ID: firstNonEmpty(req.ID, id.New()), Name: req.Name, Tool: pre.Tool, Model: pre.Model, Effort: req.Effort, Prompt: req.Prompt,
 		Status: StatusWorking, StartedAt: now, StateAt: now, StatusSource: "launch",
 		Branch: pre.Branch, BaseBranch: req.Base, ProviderSession: req.ProviderSession,
 		LastPromptAt: now,
@@ -350,7 +432,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 			_ = gitx.RemoveWorktree(sess.RepoPath, sess.Worktree, true)
 		}
 	}
-	proc, err := m.launch(cfg, sess, dir, req.Rules, req.Resume)
+	proc, err := m.launchWith(cfg, sess, dir, req.Rules, req.Resume, req.Files)
 	if err != nil {
 		cleanup()
 		return Row{}, err
@@ -406,6 +488,11 @@ func (m *Manager) liveFor(rec store.Session, proc runner) *live {
 }
 
 func (m *Manager) launch(cfg config.Config, sess store.Session, dir, rules string, resume bool) (runner, error) {
+	return m.launchWith(cfg, sess, dir, rules, resume, nil)
+}
+
+// launchWith is launch with files to send along with the first prompt (chat sessions only).
+func (m *Manager) launchWith(cfg config.Config, sess store.Session, dir, rules string, resume bool, atts []chat.Attachment) (runner, error) {
 	configured := cfg.ClaudePath
 	extra := cfg.ClaudeArgs
 	if sess.Tool == agents.Grok {
@@ -436,11 +523,18 @@ func (m *Manager) launch(cfg config.Config, sess store.Session, dir, rules strin
 			return nil, err
 		}
 	}
+	if Restricted(sess) && sess.Tool == agents.Claude {
+		// Nothing the user configured may widen what a restricted session can do.
+		extra = agents.FilterClaudeArgs(extra)
+	}
 	launch := agents.Launch{
 		Bin: info.Path, Model: sess.Model, Effort: sess.Effort, Chrome: sess.Chrome && sess.Tool == agents.Claude, WorkDir: dir, Prompt: prompt,
 		SessionID: sess.ProviderSession, Resume: resume, Extra: extra,
 		HooksFile: hooksPath, RulesFile: rulesPath,
 		NoMemory: sess.Tool == agents.Grok && cfg.GrokNoBuiltinMemory,
+	}
+	if m.Profile != nil && sess.Tool == agents.Claude {
+		launch = m.Profile(sess).Apply(launch)
 	}
 	env := childEnv()
 	env = append(env,
@@ -448,8 +542,9 @@ func (m *Manager) launch(cfg config.Config, sess store.Session, dir, rules strin
 		"AIMESSAGE_SOCK="+paths.Socket(),
 		"AIMESSAGE_HOME="+paths.Home(),
 	)
+	env = append(env, launch.Env...)
 	if sess.Mode == ModeChat {
-		return m.launchChat(sess, launch, dir, env, resume)
+		return m.launchChat(sess, launch, dir, env, resume, atts)
 	}
 	argv, err := agents.Command(sess.Tool, launch)
 	if err != nil {
@@ -461,7 +556,7 @@ func (m *Manager) launch(cfg config.Config, sess store.Session, dir, rules strin
 // launchChat starts the agent as a conversation. Its first prompt goes in as a
 // message, not a command-line argument, and the thread is kept on disk so it
 // is still there after a restart.
-func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, env []string, resume bool) (runner, error) {
+func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, env []string, resume bool, atts []chat.Attachment) (runner, error) {
 	prompt := l.Prompt
 	argv, err := agents.ChatCommand(sess.Tool, l)
 	if err != nil {
@@ -487,8 +582,8 @@ func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, en
 	if err != nil {
 		return nil, err
 	}
-	if prompt != "" && !resume {
-		if err := ch.Send(prompt); err != nil {
+	if (prompt != "" || len(atts) > 0) && !resume {
+		if err := ch.SendAttached(prompt, atts); err != nil {
 			_ = ch.Kill()
 			return nil, err
 		}
@@ -698,7 +793,18 @@ func (m *Manager) SetPinned(id string, pinned bool) error {
 }
 
 // NotePrompt records that a prompt was just sent to a session.
-func (m *Manager) NotePrompt(id string) error {
+func (m *Manager) NotePrompt(id string) error { return m.notePrompt(id, true) }
+
+// NoteHookPrompt is NotePrompt for the UserPromptSubmit hook. For a manager or worker session the
+// hook also fires for messages the daemon injects, which must not reorder the sidebar, so the
+// prompt time is left alone there.
+func (m *Manager) NoteHookPrompt(id string) error {
+	rec, err := m.store.GetSession(id)
+	bump := err != nil || !QuietRole(rec)
+	return m.notePrompt(id, bump)
+}
+
+func (m *Manager) notePrompt(id string, bump bool) error {
 	m.event(id, "prompt", "", "", "")
 	m.mu.Lock()
 	now := m.now()
@@ -707,6 +813,9 @@ func (m *Manager) NotePrompt(id string) error {
 		lv.tools, lv.subagents = 0, 0
 	}
 	m.mu.Unlock()
+	if !bump {
+		return nil
+	}
 	return m.update(id, func(r *store.Session) { r.LastPromptAt = now })
 }
 
@@ -1061,6 +1170,9 @@ func effective(lv *live, now time.Time) (string, string) {
 }
 
 func (m *Manager) publish(rec store.Session, notify bool) {
+	if QuietRole(rec) {
+		notify = false // the work item owns notifications for its sessions
+	}
 	m.bus.Publish(events.Event{Type: "session", Data: Row{Session: rec, Actions: actionsFor(rec)}})
 	if notify && !configOrEmpty(m.store).Notify {
 		notify = false
@@ -1211,7 +1323,7 @@ func (m *Manager) Shutdown() {
 
 func actionsFor(rec store.Session) []string {
 	acts := []string{"open", "rename", "ship", "model", "close", "remove"}
-	if agents.HasChat(rec.Tool) {
+	if agents.HasChat(rec.Tool) && !Restricted(rec) {
 		acts = append(acts, "view") // switch between the terminal and the chat view
 	}
 	if rec.ExitCode != nil && *rec.ExitCode != 0 {
@@ -1268,6 +1380,9 @@ func (m *Manager) SetChrome(id string, on bool) (Row, error) {
 	if row.Tool != agents.Claude {
 		return Row{}, fmt.Errorf("Claude in Chrome needs a Claude session, not %s", row.Tool)
 	}
+	if Restricted(row.Session) {
+		return Row{}, errRestricted("Claude in Chrome")
+	}
 	if row.Chrome == on {
 		return row, nil
 	}
@@ -1300,6 +1415,9 @@ func (m *Manager) SetMode(id, want string) (Row, error) {
 	if err != nil {
 		return Row{}, err
 	}
+	if mode != ModeChat && Restricted(row.Session) {
+		return Row{}, errRestricted("The terminal view")
+	}
 	if mode == row.Mode {
 		return row, nil
 	}
@@ -1307,4 +1425,11 @@ func (m *Manager) SetMode(id, want string) (Row, error) {
 	rec.Mode = mode
 	m.event(id, "mode", row.Mode, mode, "")
 	return m.relaunch(rec, "", true)
+}
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }

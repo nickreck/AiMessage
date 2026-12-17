@@ -245,4 +245,8 @@ var migrations = []string{
 	`ALTER TABLE sessions ADD COLUMN mode TEXT NOT NULL DEFAULT ''`,
 	// Whether Claude runs with its Chrome extension (--chrome).
 	`ALTER TABLE sessions ADD COLUMN chrome INTEGER NOT NULL DEFAULT 0`,
+	// Session role (quick, manager, worker), the work item it belongs to, and its policy (readonly).
+	`ALTER TABLE sessions ADD COLUMN role TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE sessions ADD COLUMN work_id TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE sessions ADD COLUMN policy TEXT NOT NULL DEFAULT ''`,
 }

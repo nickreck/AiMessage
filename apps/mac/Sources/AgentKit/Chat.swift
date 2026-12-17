@@ -64,6 +64,9 @@ public struct ChatMessage: Identifiable, Equatable, Sendable {
     public var streaming: Bool
     /// Set on a user message once the agent has started answering it.
     public var delivered: Bool
+    /// Who a user message came from when it was not the owner: "manager", "worker" or "system".
+    /// Empty for the owner.
+    public var source: String
     public var at: Date?
 
     init?(_ j: JSON) {
@@ -74,6 +77,7 @@ public struct ChatMessage: Identifiable, Equatable, Sendable {
         parts = j.list("parts").map(ChatPart.init)
         streaming = j.bool("streaming")
         delivered = j.bool("delivered")
+        source = j.str("source")
         at = SessionOrder.date(j.str("at"))
     }
 

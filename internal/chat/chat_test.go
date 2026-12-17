@@ -633,3 +633,36 @@ cat >/dev/null
 		t.Fatalf("line = %q", got[0])
 	}
 }
+
+func TestSendAsTagsAndStampsTheSource(t *testing.T) {
+	ch := start(t, fakeAgent(t, `while IFS= read -r l; do :; done`), Options{})
+	t.Cleanup(func() { _ = ch.Kill() })
+	id, err := ch.SendAs("do it", SourceManager)
+	if err != nil || id == "" {
+		t.Fatalf("%q %v", id, err)
+	}
+	if _, err := ch.SendAs("x", "nobody"); err == nil {
+		t.Error("unknown source accepted")
+	}
+	if _, err := ch.SendAs("  ", SourceSystem); err == nil {
+		t.Error("empty message accepted")
+	}
+	if err := ch.Send("owner text"); err != nil {
+		t.Fatal(err)
+	}
+	snap := ch.Snapshot()
+	if len(snap.Messages) != 2 {
+		t.Fatalf("%+v", snap.Messages)
+	}
+	m := snap.Messages[0]
+	if m.ID != id || m.Source != SourceManager || m.Parts[0].Text != "[from manager] do it" {
+		t.Errorf("%+v", m)
+	}
+	if o := snap.Messages[1]; o.Source != "" || o.Parts[0].Text != "owner text" {
+		t.Errorf("%+v", o)
+	}
+	raw, _ := json.Marshal(snap.Messages[1])
+	if strings.Contains(string(raw), "source") {
+		t.Errorf("owner message must omit source: %s", raw)
+	}
+}

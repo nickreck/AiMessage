@@ -618,7 +618,19 @@ func (s *Server) memHook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	text, block, err := s.mem.Hook(r.PathValue("event"), body)
+	event := r.PathValue("event")
+	switch event {
+	case "prompt", "memory-prompt", "stop", "memory-stop":
+		// A manager or worker is driven by messages from the work item, not by the owner's
+		// prompts: no recall on them and no stop reminder.
+		if id, _ := body["session_id"].(string); id != "" {
+			if rec, err := s.store.GetSession(id); err == nil && sessions.QuietRole(rec) {
+				writeJSON(w, http.StatusOK, map[string]any{"text": "", "block": false})
+				return
+			}
+		}
+	}
+	text, block, err := s.mem.Hook(event, body)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

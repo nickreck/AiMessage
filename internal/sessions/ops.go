@@ -59,6 +59,9 @@ func (m *Manager) ChangeModel(id, model, tool string, confirm bool, summary stri
 	if tool == "" || tool == "auto" {
 		tool = agents.Pick(cfg.AgentPaths(), model, row.Tool)
 	}
+	if tool != row.Tool && Restricted(row.Session) {
+		return Row{}, errRestricted("Changing the agent")
+	}
 	if tool == row.Tool {
 		row.Model = model
 		return m.relaunch(row.Session, "", true)
