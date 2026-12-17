@@ -678,6 +678,15 @@ public enum WorkRole {
         }
     }
 
+    /// A message from an agent or the system begins with a tag such as "[from manager · #17]" (the daemon
+    /// adds it so a thread rebuilt from the transcript still says who wrote it). The row shows its own
+    /// label, so the tag is dropped from the text. Text without a leading "[from ...]" is left alone.
+    public static func stripSourceTag(_ text: String) -> String {
+        let t = text.drop { $0 == " " || $0 == "\n" }
+        guard t.hasPrefix("[from "), let end = t.firstIndex(of: "]") else { return text }
+        return String(t[t.index(after: end)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// The label of a chat row that did not come from the owner; nil for the owner's own messages.
     public static func sourceLabel(_ source: String) -> String? {
         switch source {

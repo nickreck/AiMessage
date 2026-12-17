@@ -458,6 +458,9 @@ private struct MessageRow: View, Equatable {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, AppSpacing.sm)
+        } else if mine, let label = WorkRole.sourceLabel(message.source) {
+            // Not typed by the owner: a labelled row that reads as part of the work, not as the owner's bubble.
+            sourceRow(label)
         } else {
             VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
                 ForEach(MessageBlock.blocks(in: message.parts)) { block in
@@ -476,6 +479,30 @@ private struct MessageRow: View, Equatable {
                     Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(message.text) }
                 }
             }
+        }
+    }
+
+    /// A message from the manager, the worker or the system: full width, labelled, quiet.
+    private func sourceRow(_ label: String) -> some View {
+        let text = WorkRole.stripSourceTag(message.text)
+        return VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            Label(label, systemImage: message.source == "system" ? "gearshape" : "arrow.turn.down.right")
+                .font(AppFont.meta.weight(.semibold))
+                .foregroundStyle(theme.muted)
+            if text.isEmpty {
+                Text("(no text)").font(AppFont.meta).foregroundStyle(theme.muted)
+            } else {
+                MarkdownText(text: text).font(AppFont.body).foregroundStyle(theme.text.opacity(0.85)).textSelection(.enabled)
+            }
+        }
+        .padding(.horizontal, AppSpacing.xxl).padding(.vertical, AppSpacing.lg)
+        .frame(maxWidth: ChatMetrics.maxWidth, alignment: .leading)
+        .background(theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).strokeBorder(theme.border.opacity(0.6), lineWidth: 0.5))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .contextMenu {
+            if !text.isEmpty { Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(text) } }
         }
     }
 

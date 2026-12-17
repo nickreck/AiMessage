@@ -54,7 +54,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `worktree_copy` | list of patterns | `.env`, `.env.*`, `*.local` | Git-ignored files copied into new worktrees |
 | `readonly_write_paths` | list of paths | Go, Swift, npm and Cargo caches, `~/.cache` | Folders the Bash sandbox of a [read-only session](sessions.md#read-only-sessions) may write besides its own scratch checkout, so tests and builds can fill their caches. `~` and `$VARS` expand when the session launches; an unset variable is dropped. Must be absolute or start with `~` or `$`, may not be `/` or the home folder, and may not be inside a `.git` folder |
 | `readonly_allow_commands` | list of text | empty | Extra commands a read-only session may run, each a command prefix such as `make lint` or `./scripts/ci`, allowed with any arguments. The guard still refuses redirects, substitution and anything chained to a command that is not allowed |
-| `work_autonomy` | whole number 1 to 5 | `3` | The autonomy a new [work item](work.md) starts at: 1 free rein, 2 light touch, 3 balanced, 4 close, 5 strict |
+| `work_autonomy` | whole number 1 to 5 | `3` | The autonomy a new [work item](work.md) starts at: 1 free rein, 2 light touch, 3 balanced, 4 close, 5 strict. In the Mac app: Settings, General, Work, where the slider saves as you move it (the model and effort fields save with Save). The Plan Work sheet starts from these values |
 | `work_manager_model`, `work_worker_model` | text | empty | Model of a work item's manager and of its worker. Empty means the default model. Work agents are Claude |
 | `work_manager_effort`, `work_worker_effort` | text | empty | Thinking effort of the manager and the worker: `low`, `medium`, `high`, `xhigh` or `max`. Empty means Claude's default |
 | `claude_path`, `grok_path` | text | empty | Binary to use. Empty means find it by name |
@@ -100,6 +100,7 @@ The keymap maps an action to a list of bindings. A binding is a single key (`n`,
 | `new` | `n`, `cmd+n` |
 | `new_background` | `N`, `shift+cmd+n` |
 | `quick` | `a`, `shift+cmd+k` |
+| `newWork` | `w`, `shift+cmd+l` |
 | `compare` | `v` |
 | `open` | `enter`, `l` |
 | `ship` | `p`, `shift+cmd+g` |

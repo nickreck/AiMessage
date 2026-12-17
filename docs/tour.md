@@ -24,6 +24,16 @@ Press `a` (or click the bolt in the sidebar), describe the problem, paste a scre
 
 Guide: [Quick mode](sessions.md#quick-mode)
 
+## Plan work before it is built
+
+For something that needs thinking first, press `w` (or use the `+` menu in the sidebar, File, Plan Work, or the command palette). Five steps: the objective (with screenshots or logs if they help, and optionally what kind of work it is), the repo, where to start (from scratch or an open pull request), the autonomy, and the agents. A read-only manager then investigates your repository, keeps a versioned plan, and asks you only what it must. It appears in the sidebar as a work item with its own session nested under it.
+
+The autonomy slider has five stops, from Loose to Strict. Under it, three lists say what that stop means: what the manager decides alone, what it decides and tells you, and what it asks you first. You can move it at any time on the work page, and it applies at once.
+
+Click the work item to see its page: what needs you (questions, with a "You decide" button that hands the choice back, and plans waiting for your approval with a diff), where it stands, the plan and its earlier versions, a live feed of what the manager found and decided, and the agents with their cost. Type to the manager at the bottom of the page. When the plan is ready, "Start a session from this plan" opens an ordinary session on it.
+
+Guide: [Structured work](work.md)
+
 ## Run many at once
 
 ![Switching between sessions](../assets/sessions.gif)

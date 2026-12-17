@@ -39,9 +39,12 @@ struct SessionHeader: View {
         HStack(spacing: AppSpacing.lg) {
             avatar
             VStack(alignment: .leading, spacing: 1) {
-                Text(sessionName)
-                    .font(.callout.weight(.semibold))
-                    .lineLimit(1).truncationMode(.middle)
+                HStack(spacing: AppSpacing.sm) {
+                    Text(sessionName)
+                        .font(.callout.weight(.semibold))
+                        .lineLimit(1).truncationMode(.middle)
+                    roleChip
+                }
                 HStack(spacing: AppSpacing.sm) {
                     HStack(spacing: 4) {
                         Circle().fill(tone).frame(width: 6, height: 6)
@@ -156,9 +159,56 @@ struct SessionHeader: View {
 
     private var controls: some View {
         HStack(spacing: AppSpacing.sm) {
+            workControl
             chromeControl
             overviewControl
-            if !state.permissionMode.isEmpty { modeMenu }
+            if session?.isReadOnly == true {
+                lockedPill("Read-only", symbol: "lock.fill", help: "This session can read and run tests but cannot change files. The permission mode is fixed.")
+            } else if session?.isWorkAgent == true {
+                lockedPill("Set by work", symbol: "list.bullet.clipboard", help: "The work item sets how this agent asks for permission.")
+            } else if !state.permissionMode.isEmpty {
+                modeMenu
+            }
+        }
+    }
+
+    /// A fixed label where the permission-mode menu would be.
+    private func lockedPill(_ text: String, symbol: String, help: String) -> some View {
+        HeaderControl {
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                Text(text).fontWeight(.medium)
+            }
+        }
+        .help(help)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(text)
+    }
+
+    /// Goes to the work item this session belongs to.
+    @ViewBuilder
+    private var workControl: some View {
+        if let s = session, !s.workID.isEmpty {
+            Button { AppModel.shared.openWork(s.workID) } label: {
+                HeaderControl { HStack(spacing: 5) { Image(systemName: "list.bullet.clipboard"); Text("Open work").fontWeight(.medium) } }
+            }
+            .buttonStyle(.plain)
+            .help("Open the work item this session belongs to")
+            .accessibilityLabel("Open work")
+        }
+    }
+
+    /// Manager, Worker or Quick, next to the name.
+    @ViewBuilder
+    private var roleChip: some View {
+        if let chip = session.flatMap({ WorkRole.chip($0.role) }) {
+            Text(chip)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 6).padding(.vertical, 1)
+                .foregroundStyle(theme.accent)
+                .background(theme.accent.opacity(0.15), in: Capsule())
+                .fixedSize()
+                .accessibilityLabel("Role: \(chip)")
         }
     }
 

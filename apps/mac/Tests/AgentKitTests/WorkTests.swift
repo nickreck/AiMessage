@@ -336,4 +336,12 @@ final class WorkTests: XCTestCase {
         XCTAssertEqual(WorkRole.sourceLabel("worker"), "From worker")
         XCTAssertEqual(WorkRole.sourceLabel("system"), "System")
     }
+
+    func testSourceTagIsStrippedOnlyWhenLeading() {
+        XCTAssertEqual(WorkRole.stripSourceTag("[from manager · #17] Use the cache."), "Use the cache.")
+        XCTAssertEqual(WorkRole.stripSourceTag("  [from system · #2]\nDo this"), "Do this")
+        XCTAssertEqual(WorkRole.stripSourceTag("Use [from here] please"), "Use [from here] please")
+        XCTAssertEqual(WorkRole.stripSourceTag("plain"), "plain")
+        XCTAssertEqual(WorkRole.stripSourceTag("[from worker"), "[from worker", "an unclosed tag is not one")
+    }
 }
