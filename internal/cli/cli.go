@@ -466,6 +466,11 @@ func mcp() int {
 }
 
 func hook(args []string) int {
+	if len(args) > 0 && args[0] == hooks.GuardCommand {
+		// The read-only guard has its own fail-closed entry point; it never goes through Run.
+		hooks.GuardReadOnly(os.Stdin, os.Stdout)
+		return 0
+	}
 	if err := hooks.Run(args, os.Stdin); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
