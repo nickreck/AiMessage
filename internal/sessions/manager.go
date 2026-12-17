@@ -119,6 +119,12 @@ type live struct {
 	// quietSince is when the agent first looked finished while the status
 	// still said working; zero when it is not holding back a change.
 	quietSince time.Time
+	// tools and subagents count work the hooks report as started and not yet
+	// ended. A session with work in flight is working even if a waiting hook
+	// arrived. Both are reset on a prompt and on process exit; tools also on
+	// the Stop hook, which only fires once the turn's foreground tools are done.
+	tools     int
+	subagents int
 }
 
 const gitEvery = 3 * time.Second
@@ -616,6 +622,7 @@ func (m *Manager) watchExit(id string, proc runner) {
 		lv.rec.Status = StatusStopped
 	}
 	lv.rec.StatusSource = "exit"
+	lv.tools, lv.subagents = 0, 0
 	now := m.now()
 	lv.rec.StateAt = now
 	rec := lv.rec
@@ -695,6 +702,10 @@ func (m *Manager) NotePrompt(id string) error {
 	m.event(id, "prompt", "", "", "")
 	m.mu.Lock()
 	now := m.now()
+	if lv := m.live[id]; lv != nil {
+		// A new prompt starts a new turn; nothing from the last one is running.
+		lv.tools, lv.subagents = 0, 0
+	}
 	m.mu.Unlock()
 	return m.update(id, func(r *store.Session) { r.LastPromptAt = now })
 }
@@ -761,7 +772,7 @@ func (m *Manager) SetState(id, state string) error {
 	}
 	prev := lv.rec.Status
 	lv.rec.HookState = state
-	if state == StatusWaiting && prev == StatusWorking {
+	if state == StatusWaiting && (prev == StatusWorking || lv.tools+lv.subagents > 0) {
 		// The turn looks over, but more hooks or a follow-up response may
 		// still come. Tick flips the status once it has stayed quiet.
 		m.mu.Unlock()
@@ -776,6 +787,38 @@ func (m *Manager) SetState(id, state string) error {
 	_ = m.store.SaveSession(rec)
 	if prev != rec.Status {
 		m.publish(rec, !viewed && (state == StatusWaiting || state == StatusApproval))
+	}
+	return nil
+}
+
+// NoteInflight applies an in-flight event from the hooks: "tool+" and "tool-"
+// for a tool starting and ending, "subagent+" and "subagent-" likewise, and
+// "turn-end" when the Stop hook fires, which clears the running tools (no
+// foreground tool can outlive the turn). Counts never go below zero, so a
+// stray end does not cancel a later start. An unknown kind is an error.
+func (m *Manager) NoteInflight(id, kind string) error {
+	switch kind {
+	case "tool+", "tool-", "subagent+", "subagent-", "turn-end":
+	default:
+		return fmt.Errorf("unknown inflight %q", kind)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	lv := m.live[id]
+	if lv == nil {
+		return nil
+	}
+	switch kind {
+	case "tool+":
+		lv.tools++
+	case "tool-":
+		lv.tools = max(0, lv.tools-1)
+	case "subagent+":
+		lv.subagents++
+	case "subagent-":
+		lv.subagents = max(0, lv.subagents-1)
+	case "turn-end":
+		lv.tools = 0
 	}
 	return nil
 }
@@ -996,6 +1039,11 @@ func effective(lv *live, now time.Time) (string, string) {
 	case StatusApproval:
 		return StatusApproval, "hook"
 	case StatusWaiting:
+		if lv.tools+lv.subagents > 0 {
+			// Work is still running, so the waiting hook is early (a
+			// notification while a tool runs, or a Stop before a subagent ends).
+			return StatusWorking, "hook"
+		}
 		return StatusWaiting, "hook"
 	case StatusWorking:
 		// Trust the hook: a long silent tool call (tests, builds, subagents)

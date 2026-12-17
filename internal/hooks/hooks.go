@@ -29,6 +29,25 @@ const (
 // their hooks must not run, or capture would recurse.
 const CaptureEnv = "AIMESSAGE_CAPTURE"
 
+// In-flight events: a tool or subagent starting or ending. They report the
+// work the daemon counts, so a session stays working while it runs even after
+// a waiting hook arrives.
+const (
+	toolStart     = "tool-start"
+	toolEnd       = "tool-end"
+	subagentStart = "subagent-start"
+	subagentStop  = "subagent-stop"
+)
+
+// Inflight kinds sent in the state body. The daemon reads these exact strings.
+const (
+	inflightToolStart     = "tool+"
+	inflightToolEnd       = "tool-"
+	inflightSubagentStart = "subagent+"
+	inflightSubagentEnd   = "subagent-"
+	inflightTurnEnd       = "turn-end"
+)
+
 // Run handles `aimessage hook ...`. It fails open: a missing daemon exits 0.
 // State events need AIMESSAGE_SESSION; memory events run for any agent.
 func Run(args []string, stdin io.Reader) error {
@@ -54,19 +73,28 @@ func Run(args []string, stdin io.Reader) error {
 		// Claude also sends Notification when it has been idle for a while.
 		event = Waiting
 	}
-	if key != "" && recently(key, event) {
+	if key != "" && !counts(event) && recently(key, event) {
 		return nil
 	}
 	switch event {
 	case Working, Waiting, Approval:
-		postState(session, event)
+		postState(session, event, "", false)
 	case "prompt":
-		postState(session, Working, true)
+		postState(session, Working, "", true)
 		printMemory(event, session, payload.SessionID, payload.Cwd, body)
+	case toolStart:
+		postState(session, Working, inflightToolStart, false)
+	case toolEnd:
+		postState(session, Working, inflightToolEnd, false)
+	case subagentStart:
+		postState(session, Working, inflightSubagentStart, false)
+	case subagentStop:
+		// No state of its own: the turn is still the main agent's to end.
+		postState(session, "", inflightSubagentEnd, false)
 	case "stop":
 		// A block means the agent keeps going, so it is not waiting yet.
 		if !printMemory(event, session, payload.SessionID, payload.Cwd, body) {
-			postState(session, Waiting)
+			postState(session, Waiting, inflightTurnEnd, false)
 		}
 		runTokens("claude_code", event, session, body)
 	case "session-end":
@@ -80,16 +108,36 @@ func Run(args []string, stdin io.Reader) error {
 	return nil
 }
 
-// postState reports a state change. prompted marks the user having just sent a prompt.
-func postState(session, state string, prompted ...bool) {
+// postState reports a state change and/or an in-flight change. An empty state
+// or inflight is left out of the body. prompted marks the user having just sent
+// a prompt.
+func postState(session, state, inflight string, prompted bool) {
 	if session == "" {
 		return
 	}
-	body := map[string]any{"state": state}
-	if len(prompted) > 0 && prompted[0] {
+	body := map[string]any{}
+	if state != "" {
+		body["state"] = state
+	}
+	if inflight != "" {
+		body["inflight"] = inflight
+	}
+	if prompted {
 		body["prompted"] = true
 	}
 	_ = client.DoWithin(3*time.Second, http.MethodPost, "/v1/sessions/"+session+"/state", body, nil)
+}
+
+// counts reports whether an event moves the daemon's in-flight counters. Those
+// are never deduped: two quick tool starts are two tools, and a dropped start
+// would leave its end to drive the count negative. Grok's double delivery
+// counts twice on both sides, so the totals still balance.
+func counts(event string) bool {
+	switch event {
+	case toolStart, toolEnd, subagentStart, subagentStop:
+		return true
+	}
+	return false
 }
 
 // printMemory runs a memory hook through the daemon, or directly against the
@@ -208,11 +256,15 @@ func ClaudeSettings(exe string) map[string]any {
 	}
 	settings := map[string]any{"hooks": map[string]any{
 		"UserPromptSubmit": hook("prompt"),
-		"PreToolUse":       hook(Working),
-		"PostToolUse":      hook(Working),
-		"Stop":             hook("stop"),
-		"SessionEnd":       hook("session-end"),
-		"Notification":     hook(Approval),
+		"PreToolUse":       hook(toolStart),
+		"PostToolUse":      hook(toolEnd),
+		// A tool that fails still ends; without this its count would stick.
+		"PostToolUseFailure": hook(toolEnd),
+		"SubagentStart":      hook(subagentStart),
+		"SubagentStop":       hook(subagentStop),
+		"Stop":               hook("stop"),
+		"SessionEnd":         hook("session-end"),
+		"Notification":       hook(Approval),
 	}}
 	// Claude only tells its status line command how much of the 5 hour and
 	// weekly limits is used, so every session carries aimessage's, unless the

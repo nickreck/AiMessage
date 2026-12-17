@@ -854,6 +854,18 @@ func TestViewingReplacesTheSet(t *testing.T) {
 	}
 }
 
+// The state route takes in-flight counts alone, or with a state, and refuses
+// an unknown kind or an empty body.
+func TestSessionStateTakesInflight(t *testing.T) {
+	h := newHarness(t)
+	a := h.newSession("a")
+	path := "/v1/sessions/" + a.ID + "/state"
+	h.want(200, "POST", path, map[string]string{"inflight": "tool+"}, nil)
+	h.want(200, "POST", path, map[string]string{"state": "working", "inflight": "subagent+"}, nil)
+	h.want(400, "POST", path, map[string]string{"inflight": "bogus"}, nil)
+	h.want(400, "POST", path, map[string]string{}, nil)
+}
+
 func TestToolInstallRoutes(t *testing.T) {
 	h := newHarness(t)
 	var list ToolList
