@@ -633,3 +633,20 @@ cat >/dev/null
 		t.Fatalf("line = %q", got[0])
 	}
 }
+
+func TestLaunchPermissionMode(t *testing.T) {
+	cases := []struct {
+		argv []string
+		want string
+	}{
+		{[]string{"claude", "--permission-mode", "auto", "-p"}, "auto"},
+		{[]string{"claude", "--permission-mode=plan"}, "plan"},
+		{[]string{"claude", "-p"}, ""},
+		{[]string{"claude", "--permission-mode"}, ""},
+	}
+	for _, c := range cases {
+		if got := launchPermissionMode(c.argv); got != c.want {
+			t.Errorf("%v: got %q, want %q", c.argv, got, c.want)
+		}
+	}
+}
