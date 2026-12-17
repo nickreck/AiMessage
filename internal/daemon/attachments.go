@@ -16,6 +16,11 @@ import (
 // maxAttachmentBytes bounds one attached file.
 const maxAttachmentBytes = 25 << 20
 
+// maxChatSendBytes bounds a chat send body: four max-size attachments as base64 (4/3 of the
+// raw bytes) plus 1 MB for the JSON around them. The 2 MB default in readJSON is far too small
+// for a pasted screenshot.
+const maxChatSendBytes = 4*maxAttachmentBytes*4/3 + 1<<20
+
 // saveAttachments writes what the user attached to the session's folder under the state
 // directory, so the agent can open it by path, and returns it for the message.
 func saveAttachments(session string, in []ChatAttachment) ([]chat.Attachment, error) {
