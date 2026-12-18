@@ -41,13 +41,21 @@ func TestBundleContaining(t *testing.T) {
 }
 
 func TestEveryCommandDispatches(t *testing.T) {
-	for _, name := range []string{"repo", "todos", "switch", "ship", "attach", "history"} {
+	for _, name := range []string{"repo", "todos", "switch", "ship", "attach", "history", "work"} {
 		if !isCommand(name) {
 			t.Errorf("%s is not routed", name)
 		}
 	}
 	if isCommand("fix") {
 		t.Error("a prompt word must fall through to one shot")
+	}
+}
+
+func TestHelpTextListsTheWorkCommands(t *testing.T) {
+	for _, verb := range []string{"work new", "work ls", "work show", "work plan", "work answer", "work message", "work chat", "work autonomy", "work approve", "work pause", "work cap", "work cancel", "work restart", "work graph", "work pieces", "work piece retry", "work piece skip", "work pr retry", "work route simulate", "work route show", "work rubric show", "work rubric set", "work rubric reset"} {
+		if !strings.Contains(helpText, "aimessage "+verb) {
+			t.Errorf("--help lacks %q", verb)
+		}
 	}
 }
 

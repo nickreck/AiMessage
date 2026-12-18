@@ -191,10 +191,12 @@ struct FileBubble: View {
 final class PasteMonitor {
     private var token: Any?
 
-    func start(add: @escaping @MainActor ([DraftAttachment]) -> Void) {
+    /// `when` lets a screen that shares the window with another chat (side by side) take a paste only
+    /// while its own composer has the focus.
+    func start(when: @escaping @MainActor () -> Bool = { true }, add: @escaping @MainActor ([DraftAttachment]) -> Void) {
         stop()
         token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            MainActor.assumeIsolated { Self.handle(event, add) } ? nil : event
+            MainActor.assumeIsolated { when() && Self.handle(event, add) } ? nil : event
         }
     }
 

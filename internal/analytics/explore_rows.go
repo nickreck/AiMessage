@@ -17,6 +17,8 @@ import (
 type sessionIndex struct {
 	byID       map[string]store.Session
 	byProvider map[string]store.Session
+	// works maps a work item's id to its title, for the work dimension.
+	works map[string]string
 }
 
 func newSessionIndex(st *store.Store) (*sessionIndex, error) {
@@ -24,7 +26,14 @@ func newSessionIndex(st *store.Store) (*sessionIndex, error) {
 	if err != nil {
 		return nil, err
 	}
-	x := &sessionIndex{byID: map[string]store.Session{}, byProvider: map[string]store.Session{}}
+	x := &sessionIndex{byID: map[string]store.Session{}, byProvider: map[string]store.Session{}, works: map[string]string{}}
+	works, err := st.ListWork(true)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range works {
+		x.works[w.ID] = w.Title
+	}
 	for _, s := range list {
 		x.byID[s.ID] = s
 		if s.ProviderSession != "" {
@@ -60,6 +69,39 @@ func (x *sessionIndex) label(id string) string {
 		return id[:i+1] + id[i+1:i+9]
 	}
 	return id
+}
+
+// workLabel names the work item a session belongs to, "" for one that is not part of any.
+func (x *sessionIndex) workLabel(s store.Session) string {
+	if s.WorkID == "" {
+		return ""
+	}
+	if title, ok := x.works[s.WorkID]; ok {
+		return fmt.Sprintf("%s (%s)", title, short(s.WorkID))
+	}
+	return "work " + short(s.WorkID)
+}
+
+// workIDLabel names a work item by id.
+func (x *sessionIndex) workIDLabel(id string) string {
+	if title, ok := x.works[id]; ok {
+		return fmt.Sprintf("%s (%s)", title, short(id))
+	}
+	return "work " + short(id)
+}
+
+// roleLabel is the session's role for the role dimension: quick, manager, worker, or ordinary.
+func roleLabel(s store.Session) string {
+	if s.Role == "" {
+		return "ordinary"
+	}
+	return s.Role
+}
+
+// setWork fills the work and role dimensions from a session.
+func (x *sessionIndex) setWork(r *frow, s store.Session) {
+	r.d["work"] = x.workLabel(s)
+	r.d["role"] = roleLabel(s)
 }
 
 func short(id string) string {
@@ -108,6 +150,8 @@ func buildRows(st *store.Store, cfg config.Config, prices usage.Table, dataset s
 		return meetingRows(st, cfg, q)
 	case "memory":
 		return memoryRows(st, q)
+	case "requests":
+		return requestRows(st, cfg, q)
 	}
 	return nil, nil, fmt.Errorf("unknown dataset %q", dataset)
 }
@@ -138,6 +182,7 @@ func factRow(f store.Fact, x *sessionIndex, loc *time.Location) *frow {
 			r.d["branch"] = s.Branch
 		}
 		r.d["pr"] = prLabel(s.PRNumber)
+		x.setWork(r, s)
 	}
 	return r
 }
@@ -198,6 +243,13 @@ func activityRows(st *store.Store, cfg config.Config, prices usage.Table, q Quer
 		}
 		if s, ok := x.find(m.session); ok && !m.history {
 			r.d["effort"] = s.Effort
+		}
+		if s, ok := x.find(m.session); ok {
+			x.setWork(r, s)
+		} else if id, ok := strings.CutPrefix(m.session, "work:"); ok && !m.history {
+			// Time on a request page, attributed to the request itself.
+			r.d["work"], r.d["role"] = x.workIDLabel(id), "request page"
+			r.d["session"] = "Request page"
 		}
 		r.add("typed_sec", float64(m.typed))
 		r.add("viewed_sec", float64(m.viewed))
@@ -408,6 +460,7 @@ func sessionRows(st *store.Store, cfg config.Config, prices usage.Table, q Query
 		r.stamp(s.StartedAt.In(loc))
 		r.d["repo"], r.d["branch"], r.d["agent"], r.d["model"], r.d["effort"] = s.Repo, s.Branch, s.Tool, s.Model, s.Effort
 		r.d["session"] = fmt.Sprintf("%s (%s)", s.Name, short(s.ID))
+		x.setWork(r, s)
 		r.d["status"] = s.Status
 		r.d["state"] = map[bool]string{true: "closed", false: "open"}[s.Closed]
 		r.d["pr_state"] = s.PRState

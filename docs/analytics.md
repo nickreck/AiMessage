@@ -9,6 +9,8 @@ aimessage analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to D
 aimessage analytics import
 aimessage analytics explore [DATASET] --by DIM[,DIM] --measure M[,M] [--where DIM=A,B] ...
 aimessage analytics schema [DATASET]
+aimessage analytics report [--month|--quarter|--year] [-p N] [--csv|--json]
+aimessage analytics delivery [--month|--quarter|--year] [-p N] [--csv|--json]
 aimessage timesheet            # same as analytics --view time
 ```
 
@@ -66,8 +68,8 @@ aimessage analytics explore prs --by labels --measure prs,avg_time_to_merge_sec,
 
 | Dataset | One row is | Dimensions beyond day, week, month, hour and weekday | Measures include |
 | --- | --- | --- | --- |
-| `activity` | A minute of one session, split by model, tool and effort | repo, category, branch, pr, session, agent, model, tool_name, effort, entrypoint, subagent, source, permission_mode, tier | typed, watched and agent time; prompts and their length; replies, turns; tool calls, errors and refusals; input, output, cache read, cache write and thinking tokens; spend; web searches; lines written and replaced; your commits; and ratios such as cache hit rate, tool error rate and spend per prompt |
-| `sessions` | A session started in the window | repo, branch, session, agent, model, effort, status, state, pr_state, has_pr | lifetime and time spent working, waiting on you and waiting for approval; prompts; tokens, spend, tool calls; commits and lines; pull requests, merged, comments and failing CI; model fallbacks |
+| `activity` | A minute of one session, split by model, tool and effort | repo, category, branch, pr, session, work, role, agent, model, tool_name, effort, entrypoint, subagent, source, permission_mode, tier | typed, watched and agent time; prompts and their length; replies, turns; tool calls, errors and refusals; input, output, cache read, cache write and thinking tokens; spend; web searches; lines written and replaced; your commits; and ratios such as cache hit rate, tool error rate and spend per prompt |
+| `sessions` | A session started in the window | repo, branch, session, work, role, agent, model, effort, status, state, pr_state, has_pr | lifetime and time spent working, waiting on you and waiting for approval; prompts; tokens, spend, tool calls; commits and lines; pull requests, merged, comments and failing CI; model fallbacks |
 | `commits` | A commit on a session branch | repo, branch, session, agent, author | commits, lines added and removed, files, average size |
 | `prs` | A pull request recorded against a session | repo, session, agent, state, draft, review, ci, author, base, labels | size, commits, comments, failing checks, time to merge, merge rate |
 | `todos` | A to-do created in the window | repo, priority, state, tag, has_session | to-dos, done, time to finish |
@@ -81,7 +83,45 @@ Notes on the numbers:
 - Sub-agents (the Agent tool) keep their own transcripts, which are read too; group by `subagent` to see how much of your tokens and spend they take.
 - Lines written and replaced are estimated from the Edit, MultiEdit and Write tool calls (the new text's lines and the old text's lines). They are not a diff.
 - Time per model is the model that produced the most output in that minute; minutes with no transcript show `(none)`.
+- `work` and `role` split activity and sessions by [structured work](work.md). `work` is the work item's title and a short id, so a work item's manager and worker add up under it, and the Tokens and Workflow tabs in the Mac app list spend and time per work item. `role` is `manager`, `worker`, `quick` or `ordinary` for every other session. Both read `(none)` for a transcript AiMessage never started.
 - Session time spent working, waiting and waiting for approval comes from the status changes AiMessage logs from now on, so older sessions show zero for it. Commit size and a pull request's time to merge, size and labels fill in the next time a session's activity refreshes.
+
+## Business report
+
+For a business reader rather than a developer: units are requests, dollars and hours, and there are no tokens, sessions, models or branches in it. The Mac app shows it as the Report; `aimessage analytics report [--month|--quarter|--year] [-p N]` prints a short summary (`--json` the whole report, `--csv` the request list).
+
+`GET /v1/analytics/business?period=month|quarter|year&page=N[&format=csv]` (default `month`; page 0 is the current window, 1 the one before; quarters and years are calendar ones, in local time). Every number comes with `previous`, the same figure for the window before. `format=csv` returns the `requests` list as `text/csv` with the same columns as the JSON rows. The response is described in [`api/openapi.json`](../api/openapi.json); the parts are:
+
+- `headline`: requests `delivered`, `cancelled` and `in_progress` (open at the end of the window), `spend_usd`, `cost_per_delivered_usd` (what the requests delivered in the window cost over their whole life, divided by how many), `avg_lead_time_sec`, `owner_sec` (your time), `agent_sec`, `agent_hours_per_owner_hour` and `waiting_on_you_sec` (open questions plus approvals waiting for you).
+- `budget`: this calendar month's spend on requests, projected linearly to month end, and the month budget (the total of the `monthly_budget` setting, `null` when none is set).
+- `spend_by_project`, `spend_by_type` and `spend_by_stage`. Stages are planning (the planner's session), building (builders), checking (reviewers) and redoing work. Redoing work is what builders and reviewers spent after a piece's first attempt (a retry or an escalation) and on fix rounds after a review asked for changes; it comes out of building and checking, so the four add up to the total. `rework` gives its dollars and share of the spend.
+- `time_by_type`: for the requests delivered in the window, average lead time and where it went. Lead time is split so that each moment is in exactly one stage, in this priority: waiting on you (an open owner question), awaiting approval (an approval request not yet answered), checking (a review running, or the request being verified), building, planning. The parts add up to the lead time. This is `StageTimeline` in `internal/analytics`.
+- `weekly` (Monday weeks inside the window), `predictability` and `notes`. Predictability: how many delivered requests had an estimate and whether their spend landed within it, over it or under it; `first_try_pct` is the share of accepted pieces with no rejection, retry or escalation; `merged_pct` the share of delivered pull requests that are merged.
+- `requests`: every request that was created, delivered or cancelled in the window or was in progress during it. Spend, your time and agent time on a row are over the whole life of the request, and so can be larger than its share of the window. `state` is `delivered`, `cancelled` or `in_progress`.
+
+Your time is the typed and viewed time on the request's sessions (planner, builders, reviewers) plus the time its request page was on screen in the Factory view (the app sends `work_ids` to `POST /v1/viewing` for that). Within a minute it is the larger of typed and viewed across those, never more than 60 seconds.
+
+A request's type is chosen by the planner when it completes the work (`complete_work`, see [the factory](factory.md#request-type)). Work that ended without one (cancelled, or older than the tag) is guessed in the report from its piece kinds and shown with `type_source` `guessed`; the guess is not stored. Open untagged work reads "Not tagged yet". Time by stage is only known for requests run since the request log recorded phases.
+
+The `requests` dataset in Explore has one row per request, with the project, type, who chose the type, state and shape as dimensions, and the report's numbers (inside the window) as measures, so any figure in the report can be traced:
+
+```bash
+aimessage analytics explore requests --by type --measure requests,delivered,spend,rework_spend,avg_lead_time_sec --month
+```
+
+### Delivery report
+
+The same Report sheet has a second view for a project manager: "Delivery" (the default) next to "Costs" (the report above). It says what is in flight and whether it is on track, what is stuck and on whom, when things will land, where requests wait, how much the scope changes and how reliable delivery is, in plain words (requests and tasks; no tokens, sessions, models or branches). `aimessage analytics delivery [--month|--quarter|--year] [-p N]` prints a summary (`--json` the whole report, `--csv` the in-flight list).
+
+`GET /v1/analytics/delivery?period=month|quarter|year&page=N[&format=csv]` takes the same window as the business report and reuses its request facts and `StageTimeline`. Empty lists are `[]`. The parts:
+
+- `now` is as of now, not tied to the window. `in_flight` has one row per open request: `stage` (`planning`, `awaiting_approval`, `building`, `checking` or `waiting_on_you`, with `stage_label` in words), `age_sec`, `tasks_total` and `tasks_done` (merged or skipped), `expected_finish_p50` and `expected_finish_p85` and `health` with `health_reasons`. `waiting_on_you` is `{count, oldest_sec, items: [{id, title, project, kind: approval|question, since, wait_sec}]}`. `projects` has per project the open, blocked, at-risk and waiting counts, requests delivered in the window, their average time to finish and the worst health of its open requests.
+- Expected finish is now plus what is left of the p50 and p85 time to finish (created to delivered) of delivered requests of the same type, or of all types when the type has fewer than 3, less the request's age and never earlier than now, as local `YYYY-MM-DD` dates. Both are `null` with fewer than 3 delivered requests to learn from. Percentiles are nearest-rank.
+- Health: `blocked` when a task is blocked or failed, or an open owner question is of kind `piece_blocked`, `piece_failed`, `merge_conflict` or `pr_failed`. Otherwise `at_risk` when the oldest approval or question has waited more than 24 hours, a `stalled` entry was written in the last 24 hours, the request is older than the p85 of similar requests, or its spend is above its estimate's high end. Otherwise `on_track`. `health_reasons` says why in plain sentences.
+- `headline` (each with `previous`): `started`, `finished`, `throughput_per_week`, `cycle_time_p50_sec`, `cycle_time_p85_sec`, `avg_approval_response_sec` and `avg_answer_response_sec` (for approvals and questions asked in the window and since answered), `plan_changes_after_approval` (requests in the window whose plan was revised after its first approval), `first_try_pct` and `delivered_not_merged` (requests delivered in the window whose pull request is not merged).
+- `flow.weekly` is requests started and finished per Monday week; `flow.wip_daily` is how many requests were in each stage at the end of each day (planning, waiting on you, building, checking, from `StageTimeline`).
+- `cycle_by_type`: delivered count, p50 and p85 time to finish per type. `bottlenecks`: for requests delivered in the window, each stage's average time and share of the time to finish (planning, waiting for your approval, building, checking, waiting on your answers); `blocked_task_sec` is the time tasks sat blocked on an open `piece_blocked` question.
+- `scope_quality`: average tasks per request, tasks added after approval (tasks in the latest plan that were not in the plan version first approved), review rounds per task, and the window's merge conflicts, failed tasks, escalated tasks and plan revisions (version 2 onwards).
 
 ## What is collected
 

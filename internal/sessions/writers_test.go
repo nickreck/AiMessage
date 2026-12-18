@@ -29,6 +29,10 @@ func TestStatusFieldsHaveOneWriter(t *testing.T) {
 				if strings.HasPrefix(strings.TrimSpace(line), "//") {
 					continue
 				}
+				// "out" is an API reply struct (the routing preview), not a session record.
+				if strings.Contains(line, "out.Status") {
+					continue
+				}
 				if writes.MatchString(line) {
 					t.Errorf("%s:%d writes a status field outside transition.go: %s", f, i+1, strings.TrimSpace(line))
 				}

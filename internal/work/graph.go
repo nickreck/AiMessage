@@ -1,0 +1,654 @@
+package work
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/nickreck/aimessage/internal/factory"
+	"github.com/nickreck/aimessage/internal/pricing"
+	"github.com/nickreck/aimessage/internal/store"
+)
+
+// Ledger entry kinds the plan graph adds.
+const (
+	// KindRouting records how one piece was routed: the inputs, the reason and the assignment.
+	KindRouting = "routing"
+	// KindPlanGraded records the graded plan: its grade and the total estimated cost range.
+	KindPlanGraded = "plan_graded"
+)
+
+// RoutingEnv is what routing needs from the world, supplied by the daemon: the configuration in
+// force, what is installed and rate limited, the prices and what the work may still spend.
+type RoutingEnv struct {
+	Config factory.Config
+	Avail  factory.Availability
+	Prices factory.Prices
+	Budget factory.Budget
+}
+
+// PieceView is a piece of the stored graph with its grade and routing, as the API shows it.
+type PieceView struct {
+	ID         string   `json:"id"`
+	Title      string   `json:"title"`
+	Kind       string   `json:"kind"`
+	Scope      []string `json:"scope"`
+	Acceptance []string `json:"acceptance"`
+	DependsOn  []string `json:"depends_on"`
+	// Skills are the ids of the skills the piece's builder is given; always an array.
+	Skills     []string `json:"skills"`
+	Risk       string   `json:"risk"`
+	EstContext string   `json:"est_context"`
+	// Facts are the planner's answers to the rubric and ReviewRequirements its requirements for the reviewer.
+	// Both are empty on a graph from before the fact rubric, which instead carries the old
+	// sub-scores and holistic grade it was given (LegacyScores, PlannerGrade).
+	Facts              map[string]factory.FactAnswer `json:"facts,omitempty"`
+	ReviewRequirements []string                      `json:"review_requirements,omitempty"`
+	factory.LegacyScores
+	PlannerGrade int    `json:"planner_grade,omitempty"`
+	Rationale    string `json:"rationale,omitempty"`
+	// Grade is the final grade; GradeDetail shows how it was reached, as stored.
+	Grade       int           `json:"grade"`
+	GradeDetail factory.Grade `json:"grade_detail"`
+	Tier        int           `json:"tier"`
+	// Status is planned or blocked (V1b adds the running states).
+	Status        string              `json:"status"`
+	BlockedReason string              `json:"blocked_reason,omitempty"`
+	Model         string              `json:"model,omitempty"`
+	Effort        string              `json:"effort,omitempty"`
+	EstLowMicros  int64               `json:"est_low_micros"`
+	EstHighMicros int64               `json:"est_high_micros"`
+	EstLowUSD     float64             `json:"est_low_usd"`
+	EstHighUSD    float64             `json:"est_high_usd"`
+	Overridden    bool                `json:"overridden,omitempty"`
+	Assignment    *factory.Assignment `json:"assignment,omitempty"`
+	// Lifecycle (V1b): the builder session, its branch and worktree, the attempts and escalations
+	// so far, what the builders cost (filled in by the daemon from usage) and the merge.
+	Session       string `json:"session,omitempty"`
+	Branch        string `json:"branch,omitempty"`
+	Worktree      string `json:"worktree,omitempty"`
+	Attempts      int    `json:"attempts"`
+	Escalations   int    `json:"escalations"`
+	Rejections    int    `json:"rejections"`
+	MergeAttempts int    `json:"merge_attempts"`
+	// ReviewRound is how many reviews were asked for; ReviewerSession is the piece's reviewer and
+	// Review its newest submitted review.
+	ReviewRound     int          `json:"review_round"`
+	ReviewerSession string       `json:"reviewer_session,omitempty"`
+	Review          *ReviewBrief `json:"review,omitempty"`
+	CostMicros      int64        `json:"cost_micros"`
+	CostUSD         float64      `json:"cost_usd"`
+	MergedSHA       string       `json:"merged_sha,omitempty"`
+	FailReason      string       `json:"fail_reason,omitempty"`
+	StartedAt       *time.Time   `json:"started_at,omitempty"`
+	FinishedAt      *time.Time   `json:"finished_at,omitempty"`
+}
+
+// ReviewBrief is a piece's newest review: GET /v1/work/{id}/pieces/{piece}/reviews has them all.
+type ReviewBrief struct {
+	Round    int               `json:"round"`
+	Verdict  string            `json:"verdict"`
+	Findings []factory.Finding `json:"findings"`
+	Summary  string            `json:"summary,omitempty"`
+}
+
+// GraphView is a stored plan graph with its routing: GET /v1/work/{id}/graph and the graph of
+// GET /v1/work/{id}.
+type GraphView struct {
+	// Version is the plan version the graph belongs to; PlanVersion is the newest plan version.
+	Version     int `json:"version"`
+	PlanVersion int `json:"plan_version"`
+	// RubricVersion is the rubric the graph was graded with; 0 is the old five sub-scores.
+	// RubricHash identifies the rubrics of the work item it was graded with (empty on a graph
+	// from before rubrics were recorded).
+	RubricVersion int    `json:"rubric_version"`
+	RubricHash    string `json:"rubric_hash,omitempty"`
+	// Stale is true when the plan has been revised since the graph was submitted.
+	Stale            bool        `json:"stale,omitempty"`
+	PlanGrade        int         `json:"plan_grade"`
+	PlanGradeReasons []string    `json:"plan_grade_reasons,omitempty"`
+	MaxPieceGrade    int         `json:"max_piece_grade"`
+	EstLowMicros     int64       `json:"est_low_micros"`
+	EstHighMicros    int64       `json:"est_high_micros"`
+	EstLowUSD        float64     `json:"est_low_usd"`
+	EstHighUSD       float64     `json:"est_high_usd"`
+	Blocked          int         `json:"blocked"`
+	CreatedAt        time.Time   `json:"created_at"`
+	Pieces           []PieceView `json:"pieces"`
+}
+
+// pricingProbe is the usage a model is priced with to find out whether it has a price at all.
+var pricingProbe = pricing.UsageBreakdown{Input: 1000}
+
+func usdOf(micros int64) float64 { return float64(micros) / 1e6 }
+
+// Graph is the newest stored graph of a work item with its pieces, or nil when the planner has
+// not submitted one.
+func (s *Service) Graph(workID string) (*GraphView, error) {
+	w, err := s.Store.GetWork(workID)
+	if err != nil {
+		return nil, err
+	}
+	return s.graphView(w, 0)
+}
+
+// graphView builds the view of the newest graph at or below maxVersion (0 means any).
+func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
+	g, ok, err := s.Store.LatestGraph(w.ID, maxVersion)
+	if err != nil || !ok {
+		return nil, err
+	}
+	var graph factory.Graph
+	if err := json.Unmarshal([]byte(g.GraphJSON), &graph); err != nil {
+		return nil, fmt.Errorf("stored graph of %s is damaged: %w", w.ID, err)
+	}
+	rows, err := s.Store.Pieces(w.ID, g.Version)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]store.WorkPiece{}
+	for _, r := range rows {
+		byID[r.ID] = r
+	}
+	v := &GraphView{RubricVersion: graph.RubricVersion, RubricHash: graph.RubricHash, Version: g.Version, PlanVersion: w.PlanVersion, Stale: g.Version < w.PlanVersion, PlanGrade: g.PlanGrade, CreatedAt: g.CreatedAt, Pieces: []PieceView{}}
+	final := make([]int, 0, len(graph.Pieces))
+	latest := s.latestReviews(w.ID)
+	for _, p := range graph.Pieces {
+		row := byID[p.ID]
+		pv := PieceView{ID: p.ID, Title: p.Title, Kind: string(p.Kind), Scope: nonNil(p.Scope), Acceptance: nonNil(p.Acceptance), DependsOn: nonNil(p.DependsOn), Skills: nonNil(p.Skills),
+			Risk: string(p.Risk), EstContext: string(p.EstContext), Facts: p.Facts, ReviewRequirements: nonNil(p.Review), LegacyScores: p.LegacyScores, PlannerGrade: p.Grade, Rationale: p.Rationale,
+			Grade: row.Grade, Tier: row.Tier, Status: row.Status, BlockedReason: row.BlockedReason, Model: row.Model, Effort: row.Effort,
+			EstLowMicros: row.EstLowMicros, EstHighMicros: row.EstHighMicros, EstLowUSD: usdOf(row.EstLowMicros), EstHighUSD: usdOf(row.EstHighMicros),
+			Overridden: row.Overridden, Session: row.SessionID, Branch: row.Branch, Worktree: row.Worktree, Attempts: row.Attempts, Escalations: row.Escalations,
+			Rejections: row.Rejections, MergeAttempts: row.MergeAttempts, MergedSHA: row.MergedSHA, FailReason: row.FailReason, StartedAt: row.StartedAt, FinishedAt: row.FinishedAt}
+		_ = json.Unmarshal([]byte(row.GradeJSON), &pv.GradeDetail)
+		pv.ReviewRound, pv.ReviewerSession = row.ReviewRound, row.ReviewerSession
+		if rv, ok := latest[p.ID]; ok {
+			pv.Review = &ReviewBrief{Round: rv.Round, Verdict: rv.Verdict, Findings: rv.Findings, Summary: rv.Summary}
+		}
+		if row.AssignmentJSON != "" {
+			var a factory.Assignment
+			if json.Unmarshal([]byte(row.AssignmentJSON), &a) == nil {
+				pv.Assignment = &a
+			}
+		}
+		final = append(final, row.Grade)
+		v.EstLowMicros += row.EstLowMicros
+		v.EstHighMicros += row.EstHighMicros
+		if row.Status == store.PieceStatusBlocked {
+			v.Blocked++
+		}
+		v.Pieces = append(v.Pieces, pv)
+	}
+	plan := factory.GradePlan(graph, final)
+	v.PlanGradeReasons, v.MaxPieceGrade = plan.Reasons, plan.Max
+	v.EstLowUSD, v.EstHighUSD = usdOf(v.EstLowMicros), usdOf(v.EstHighMicros)
+	return v, nil
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
+// estimateData is what an approval request carries so the owner sees the cost before approving.
+func estimateData(v *GraphView) map[string]any {
+	return map[string]any{
+		"estimate_low_usd": v.EstLowUSD, "estimate_high_usd": v.EstHighUSD,
+		"estimate_low_micros": v.EstLowMicros, "estimate_high_micros": v.EstHighMicros,
+		"plan_grade": v.PlanGrade, "pieces": len(v.Pieces), "blocked_pieces": v.Blocked,
+	}
+}
+
+// graphEstimate is the estimate data of the graph stored for exactly this plan version, or nil.
+func (s *Service) graphEstimate(w store.Work, version int) map[string]any {
+	g, ok, _ := s.Store.GetGraph(w.ID, version)
+	if !ok {
+		return nil
+	}
+	v, err := s.graphView(w, g.Version)
+	if err != nil || v == nil || v.Version != version {
+		return nil
+	}
+	return estimateData(v)
+}
+
+// refreshApprovalEstimate puts the current estimate into the open handoff approval request of a
+// plan version, so a graph submitted after submit_plan (or an override) still shows its cost.
+func (s *Service) refreshApprovalEstimate(w store.Work, version int) {
+	est := s.graphEstimate(w, version)
+	if est == nil {
+		return
+	}
+	items, _ := s.Store.OwnerItems(w.ID)
+	refs, _ := s.planSkills(w, version)
+	if refs == nil {
+		refs = []SkillRef{}
+	}
+	for _, it := range items {
+		if it.Kind != KindApprovalRequest || it.Data["kind"] != "handoff" {
+			continue
+		}
+		if v, _ := it.Data["version"].(float64); int(v) == version {
+			_ = s.Store.MergeEntryData(it.ID, est)
+			if had, _ := it.Data["skills"].([]any); len(had) > 0 || len(refs) > 0 {
+				_ = s.Store.MergeEntryData(it.ID, map[string]any{"skills": refs})
+			}
+		}
+	}
+}
+
+func (s *Service) routingEnv(w store.Work) (RoutingEnv, error) {
+	if s.Routing == nil {
+		return RoutingEnv{}, errors.New("routing is not available on this daemon")
+	}
+	return s.Routing(w), nil
+}
+
+// graphPlanVersion is the plan version a graph submitted now belongs to: the proposed revision if
+// one waits, else the current plan.
+func (s *Service) graphPlanVersion(workID string) (int, error) {
+	if p, ok, _ := s.Store.PlanInState(workID, store.PlanProposed); ok {
+		return p.Version, nil
+	}
+	if p, ok, _ := s.Store.PlanInState(workID, store.PlanCurrent); ok {
+		return p.Version, nil
+	}
+	return 0, errors.New("there is no plan yet: write it with update_plan first, then slice it")
+}
+
+func shortHash(parts ...[]byte) string {
+	h := sha256.New()
+	for _, p := range parts {
+		h.Write(p)
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}
+
+// routePieces grades and routes every piece of a valid graph, respecting the owner's overrides.
+func (s *Service) routePieces(w store.Work, g *factory.Graph, env RoutingEnv) ([]factory.Grade, factory.PlanGradeResult, []factory.Assignment, error) {
+	workID := w.ID
+	// Grading uses the rubrics recorded on the work item, never the settings of now.
+	rub := RubricsOf(w)
+	skills := s.allowedSkills(w)
+	used := map[string]bool{}
+	for _, p := range g.Pieces {
+		for _, id := range p.Skills {
+			used[id] = true
+		}
+	}
+	warnIgnoredRisk(w.ID, skills, used, rub.Grading)
+	grades, plan := factory.GradeGraphWith(*g, rub.Grading, rub.Sensitive, skillRiskOf(skills))
+	// Risk and context are derived from the graded facts; they are stored with the graph, with the
+	// version and hash of the rubrics they were graded with.
+	g.RubricVersion, g.RubricHash = factory.RubricVersion, RubricHashOf(w)
+	for i := range g.Pieces {
+		g.Pieces[i].Risk, g.Pieces[i].EstContext = grades[i].Risk, grades[i].Context
+	}
+	overrides, err := s.Store.PieceOverrides(workID)
+	if err != nil {
+		return nil, plan, nil, err
+	}
+	out := make([]factory.Assignment, len(g.Pieces))
+	for i, p := range g.Pieces {
+		req := factory.RequestOf(p, grades[i].Final)
+		if o, ok := overrides[p.ID]; ok {
+			out[i] = factory.Override(req, o.Model, o.Effort, env.Config, env.Avail, env.Prices)
+			continue
+		}
+		out[i] = factory.Route(req, env.Config, env.Avail, env.Prices, env.Budget)
+	}
+	return grades, plan, out, nil
+}
+
+func pieceRow(workID string, version int, p factory.Piece, gr factory.Grade, a factory.Assignment) (store.WorkPiece, error) {
+	aj, err := json.Marshal(a)
+	if err != nil {
+		return store.WorkPiece{}, err
+	}
+	gj, err := json.Marshal(gr)
+	if err != nil {
+		return store.WorkPiece{}, err
+	}
+	row := store.WorkPiece{WorkID: workID, ID: p.ID, Version: version, Kind: string(p.Kind), Grade: gr.Final, Tier: a.Tier, Model: a.Model, Effort: a.Effort,
+		EstLowMicros: a.EstLowMicros, EstHighMicros: a.EstHighMicros, Status: store.PieceStatusPlanned, Overridden: a.Overridden,
+		AssignmentJSON: string(aj), GradeJSON: string(gj)}
+	if a.Blocked() {
+		row.Status, row.BlockedReason = store.PieceStatusBlocked, a.Reason
+	}
+	return row, nil
+}
+
+func routingEntryData(version int, p factory.Piece, gr factory.Grade, a factory.Assignment) map[string]any {
+	return map[string]any{
+		"piece": p.ID, "title": p.Title, "version": version, "kind": string(p.Kind),
+		"inputs": map[string]any{"kind": string(a.Request.Kind), "grade": a.Request.Grade, "risk": string(a.Request.Risk), "context": string(a.Request.Context),
+			"computed_grade": gr.Computed, "floor": gr.Floor, "mean": gr.Mean},
+		"grade": gr.Final, "tier": a.Tier, "tier_steps": a.TierSteps, "status": a.Status,
+		"model": a.Model, "effort": a.Effort, "tool": a.Tool, "overridden": a.Overridden,
+		"est_low_micros": a.EstLowMicros, "est_high_micros": a.EstHighMicros,
+		"est_low_usd": usdOf(a.EstLowMicros), "est_high_usd": usdOf(a.EstHighMicros),
+		"reason": a.Reason, "considered": a.Considered, "assignment": a, "grade_detail": gr,
+	}
+}
+
+func routingTitle(p factory.Piece, a factory.Assignment) string {
+	if a.Blocked() {
+		return fmt.Sprintf("Piece %s blocked at tier %d", p.ID, a.Tier)
+	}
+	return fmt.Sprintf("Piece %s: %s/%s (tier %d)", p.ID, a.Model, orDefault(a.Effort, "default"), a.Tier)
+}
+
+func orDefault(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
+}
+
+// submitPlanGraph validates, grades and routes a graph and stores it against the plan version.
+func (s *Service) submitPlanGraph(workID string, args map[string]any, idem string) (any, error) {
+	w, err := s.open(workID)
+	if err != nil {
+		return nil, err
+	}
+	env, err := s.routingEnv(w)
+	if err != nil {
+		return nil, err
+	}
+	raw := args["graph"]
+	if raw == nil {
+		if _, ok := args["pieces"]; ok {
+			raw = map[string]any{"pieces": args["pieces"]}
+		}
+	}
+	if raw == nil {
+		return nil, errors.New("graph is required: {\"pieces\": [...]}")
+	}
+	if text, ok := raw.(string); ok { // some clients send the object as a JSON string
+		var decoded any
+		if json.Unmarshal([]byte(text), &decoded) == nil {
+			raw = decoded
+		}
+	}
+	rawJSON, err := json.Marshal(raw)
+	if err != nil {
+		return nil, fmt.Errorf("graph is not valid JSON: %w", err)
+	}
+	graph, errs := factory.ParseGraph(rawJSON)
+	allowed := s.allowedSkills(w)
+	if len(errs) == 0 {
+		errs = factory.Validate(graph, RubricsOf(w).Grading)
+		errs = append(errs, factory.ValidateSkills(graph, skillIDs(allowed))...)
+	}
+	if len(errs) > 0 {
+		return nil, fmt.Errorf("the graph was not stored; fix these %d problem(s) and submit it again:\n- %s", len(errs), strings.Join(errs, "\n- "))
+	}
+	version, err := s.graphPlanVersion(workID)
+	if err != nil {
+		return nil, err
+	}
+	// After handoff a graph for the approved plan changes what is built: it follows the same
+	// gate as a plan revision, so one the policy makes the owner approve needs a new plan version.
+	if w.ApprovedVersion > 0 && version <= w.ApprovedVersion {
+		if _, has, _ := s.Store.GetGraph(workID, version); has && ParsePolicy(w.PolicyJSON, w.Autonomy).Disposition(ClassPlanRevision) == Ask {
+			return nil, conflict("the plan was handed off with its graph and the policy makes the owner approve plan revisions: revise the plan with update_plan (the owner approves it), then submit the graph for the new version")
+		}
+	}
+	// A graph that adds access after the plan was handed off must not slip past the owner.
+	if w.ApprovedVersion > 0 && version <= w.ApprovedVersion && ParsePolicy(w.PolicyJSON, w.Autonomy).Disposition(ClassRisky) == Ask {
+		had := map[string]bool{}
+		oldRefs, _ := s.planSkills(w, version)
+		for _, r := range oldRefs {
+			had[r.ID] = true
+		}
+		var added []string
+		for _, r := range graphSkillRefs(graph, skillByID(allowed)) {
+			if !r.ReadOnly && !had[r.ID] {
+				added = append(added, r.Name)
+			}
+		}
+		if len(added) > 0 {
+			return nil, conflict("the plan was already handed off and this graph gives builders access to more than the approved one (%s): revise the plan with update_plan (the owner approves it), then submit the graph for the new version", strings.Join(added, ", "))
+		}
+	}
+	grades, plan, assignments, err := s.routePieces(w, &graph, env)
+	if err != nil {
+		return nil, err
+	}
+	graphJSON, _ := json.Marshal(graph)
+	rows := make([]store.WorkPiece, len(graph.Pieces))
+	for i, p := range graph.Pieces {
+		if rows[i], err = pieceRow(workID, version, p, grades[i], assignments[i]); err != nil {
+			return nil, err
+		}
+	}
+	routed, _ := json.Marshal(rows)
+	hash := shortHash(graphJSON, routed)
+	same := s.sameAsStored(workID, version, string(graphJSON), rows)
+	if !same {
+		if have, _ := s.Store.Pieces(workID, version); len(have) > 0 {
+			for _, h := range have {
+				switch h.Status {
+				case store.PieceStatusBuilding, store.PieceStatusReviewing, store.PieceStatusVerifying, store.PieceStatusMerged, store.PieceStatusFailed, store.PieceStatusSkipped:
+					return nil, conflict("piece %q of this graph is already %s: a graph that is being built is not replaced; revise the plan and slice it again for the new version", h.ID, h.Status)
+				}
+			}
+		}
+		if err := s.Store.SaveGraph(store.WorkGraph{WorkID: workID, Version: version, GraphJSON: string(graphJSON), PlanGrade: plan.Grade}, rows); err != nil {
+			return nil, err
+		}
+	}
+	view, err := s.graphView(w, version)
+	if err != nil || view == nil {
+		return nil, fmt.Errorf("the graph was stored but could not be read back: %v", err)
+	}
+	// The ledger: one routing entry per piece and the graded plan. Keys include a hash of the graph
+	// and its routing, so a graph that is routed the same again writes nothing new.
+	created := false
+	if !same {
+		for i, p := range graph.Pieces {
+			a := assignments[i]
+			_, c, err := s.appendEntry(w, store.WorkEntry{Kind: KindRouting, FromRole: RoleSystem, ToRole: RoleOwner, Title: routingTitle(p, a), Body: a.Reason,
+				Data: routingEntryData(version, p, grades[i], a), IdemKey: key(workID, "graph:"+hash+":"+p.ID, "")})
+			if err != nil {
+				return nil, err
+			}
+			created = created || c
+		}
+		gradedData := estimateData(view)
+		gradedData["version"], gradedData["max_piece_grade"], gradedData["reasons"] = version, plan.Max, plan.Reasons
+		gradedData["hash"] = hash
+		_, c, err := s.appendEntry(w, store.WorkEntry{Kind: KindPlanGraded, FromRole: RoleSystem, ToRole: RoleOwner,
+			Title: fmt.Sprintf("Plan graded %d of 5", plan.Grade),
+			Body:  fmt.Sprintf("%d piece(s), estimated %s to %s.", len(view.Pieces), USDText(view.EstLowMicros), USDText(view.EstHighMicros)),
+			Data:  gradedData, IdemKey: key(workID, "graded:"+hash, "")})
+		if err != nil {
+			return nil, err
+		}
+		created = created || c
+	}
+	s.syncBlockedQuestions(w, version, graph, assignments)
+	s.refreshApprovalEstimate(w, version)
+	if !same {
+		s.changed(workID)
+	}
+	reply := map[string]any{"status": "stored", "version": version, "plan_grade": plan.Grade, "max_piece_grade": plan.Max,
+		"estimate_low_usd": view.EstLowUSD, "estimate_high_usd": view.EstHighUSD, "blocked": view.Blocked, "unchanged": same}
+	if len(plan.Reasons) > 0 {
+		reply["plan_grade_reasons"] = plan.Reasons
+	}
+	pieces := make([]map[string]any, 0, len(view.Pieces))
+	for _, pv := range view.Pieces {
+		pieces = append(pieces, map[string]any{"id": pv.ID, "grade": pv.Grade, "tier": pv.Tier, "status": pv.Status, "model": pv.Model, "effort": pv.Effort,
+			"est_low_usd": pv.EstLowUSD, "est_high_usd": pv.EstHighUSD})
+	}
+	reply["pieces"] = pieces
+	switch {
+	case view.Blocked > 0:
+		reply["note"] = "Some pieces could not be routed (see blocked_reason in get_work_state); the owner was asked. Code chooses models, never you."
+	case same:
+		reply["note"] = "This graph was already stored; nothing changed."
+	default:
+		reply["note"] = "Stored and routed. If the plan is ready, call submit_plan: the owner sees the estimated cost when they approve."
+	}
+	return reply, nil
+}
+
+// sameAsStored reports whether the graph and its routing are what is stored for the version.
+func (s *Service) sameAsStored(workID string, version int, graphJSON string, rows []store.WorkPiece) bool {
+	old, ok, _ := s.Store.GetGraph(workID, version)
+	if !ok || old.GraphJSON != graphJSON {
+		return false
+	}
+	have, err := s.Store.Pieces(workID, version)
+	if err != nil || len(have) != len(rows) {
+		return false
+	}
+	for i, r := range rows {
+		h := have[i]
+		if h.ID != r.ID || h.AssignmentJSON != r.AssignmentJSON || h.GradeJSON != r.GradeJSON || h.Overridden != r.Overridden {
+			return false
+		}
+	}
+	return true
+}
+
+// syncBlockedQuestions asks the owner about each blocked piece (once) and withdraws the questions
+// of pieces that route now.
+func (s *Service) syncBlockedQuestions(w store.Work, version int, g factory.Graph, as []factory.Assignment) {
+	blocked := map[string]factory.Assignment{}
+	for i, p := range g.Pieces {
+		if as[i].Blocked() {
+			blocked[p.ID] = as[i]
+		}
+	}
+	items, _ := s.Store.OwnerItems(w.ID)
+	for _, it := range items {
+		if it.Kind == KindOwnerQuestion && it.Data["kind"] == "piece_blocked" {
+			if id, _ := it.Data["piece"].(string); blocked[id].Status == "" {
+				_, _ = s.Store.ResolveEntry(it.ID, s.now())
+			}
+		}
+	}
+	for _, p := range g.Pieces {
+		a, ok := blocked[p.ID]
+		if !ok {
+			continue
+		}
+		q := fmt.Sprintf("Piece %q (%s) cannot be given a builder: %s", p.ID, p.Title, a.Reason)
+		_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindOwnerQuestion, FromRole: RoleSystem, ToRole: RoleOwner, Title: store.Excerpt(q, 140), Body: q,
+			Data: map[string]any{"kind": "piece_blocked", "piece": p.ID, "version": version, "reason": a.Reason, "context": q,
+				"questions": []any{map[string]any{"question": fmt.Sprintf("How should piece %q proceed?", p.ID), "header": "Decision",
+					"options": []any{map[string]any{"label": "I will choose a model for it", "description": "Pick one on the piece; routing respects your choice."},
+						map[string]any{"label": "Wait until a model is available"}}}}},
+			IdemKey: key(w.ID, fmt.Sprintf("blocked:v%d:%s:%s", version, p.ID, shortHash([]byte(a.Reason))), "")})
+	}
+}
+
+// RoutePiece records the owner's choice of model and effort for a piece of the newest graph. The
+// choice stands whenever the graph is routed again.
+func (s *Service) RoutePiece(workID, pieceID, model, effort string) (*GraphView, error) {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return nil, err
+	}
+	env, err := s.routingEnv(w)
+	if err != nil {
+		return nil, err
+	}
+	model, effort = strings.TrimSpace(model), strings.TrimSpace(effort)
+	switch {
+	case model == "":
+		return nil, fmt.Errorf("%w: model is required", ErrBadRequest)
+	case !factory.ValidEffort(effort):
+		return nil, fmt.Errorf("%w: effort %q is not one of %s", ErrBadRequest, effort, strings.Join(factory.Efforts, ", "))
+	}
+	if _, ok := env.Prices.Cost(model, pricingProbe, 1); !ok {
+		return nil, fmt.Errorf("%w: unknown model %q (no price is known for it)", ErrBadRequest, model)
+	}
+	g, ok, err := s.Store.LatestGraph(workID, 0)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, conflict("this work has no plan graph yet")
+	}
+	var graph factory.Graph
+	if err := json.Unmarshal([]byte(g.GraphJSON), &graph); err != nil {
+		return nil, err
+	}
+	piece, found := graph.Piece(pieceID)
+	if !found {
+		return nil, fmt.Errorf("%w: no piece %q in the plan graph", ErrBadRequest, pieceID)
+	}
+	row, ok, err := s.Store.GetPiece(workID, g.Version, pieceID)
+	if err != nil || !ok {
+		return nil, fmt.Errorf("piece %q has no routing row", pieceID)
+	}
+	switch row.Status {
+	case store.PieceStatusBuilding, store.PieceStatusReviewing, store.PieceStatusVerifying, store.PieceStatusMerged, store.PieceStatusSkipped:
+		return nil, conflict("piece %q is %s: its route can no longer be changed (escalation moves it up by itself)", pieceID, row.Status)
+	}
+	var gr factory.Grade
+	_ = json.Unmarshal([]byte(row.GradeJSON), &gr)
+	a := factory.Override(factory.RequestOf(piece, row.Grade), model, effort, env.Config, env.Avail, env.Prices)
+	updated, err := pieceRow(workID, g.Version, piece, gr, a)
+	if err != nil {
+		return nil, err
+	}
+	if row.Status == store.PieceStatusReady && updated.Status == store.PieceStatusPlanned {
+		updated.Status = store.PieceStatusReady
+	}
+	if err := s.Store.UpdatePiece(updated); err != nil {
+		return nil, err
+	}
+	data := routingEntryData(g.Version, piece, gr, a)
+	data["previous"] = map[string]any{"model": row.Model, "effort": row.Effort, "overridden": row.Overridden}
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindRouting, FromRole: RoleOwner, ToRole: RoleOwner, Title: routingTitle(piece, a), Body: a.Reason, Data: data}); err != nil {
+		return nil, err
+	}
+	s.syncBlockedQuestionsAfterOverride(w, pieceID)
+	s.refreshApprovalEstimate(w, g.Version)
+	s.changed(workID)
+	return s.graphView(w, g.Version)
+}
+
+// syncBlockedQuestionsAfterOverride withdraws the blocked-piece question of a piece the owner
+// has now routed by hand.
+func (s *Service) syncBlockedQuestionsAfterOverride(w store.Work, pieceID string) {
+	items, _ := s.Store.OwnerItems(w.ID)
+	for _, it := range items {
+		if it.Kind == KindOwnerQuestion && it.Data["kind"] == "piece_blocked" && it.Data["piece"] == pieceID {
+			_, _ = s.Store.ResolveEntry(it.ID, s.now())
+		}
+	}
+}
+
+// InterimRoute is the model and effort for the single worker of V1a: the route of the piece with
+// the highest grade (then tier) of the graph that was approved. ok is false when there is no graph
+// or its top piece is blocked, and the worker keeps the work_worker_* settings.
+func (s *Service) InterimRoute(w store.Work) (model, effort string, ok bool) {
+	v, err := s.graphView(w, w.ApprovedVersion)
+	if err != nil || v == nil {
+		return "", "", false
+	}
+	best := -1
+	for i, p := range v.Pieces {
+		if best < 0 || p.Grade > v.Pieces[best].Grade || (p.Grade == v.Pieces[best].Grade && p.Tier > v.Pieces[best].Tier) {
+			best = i
+		}
+	}
+	if best < 0 || v.Pieces[best].Status == store.PieceStatusBlocked || v.Pieces[best].Model == "" {
+		return "", "", false
+	}
+	return v.Pieces[best].Model, v.Pieces[best].Effort, true
+}

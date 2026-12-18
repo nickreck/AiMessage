@@ -257,6 +257,92 @@
         ],
         "type": "object"
       },
+      "Assignment": {
+        "properties": {
+          "considered": {
+            "items": {
+              "$ref": "#/components/schemas/Considered"
+            },
+            "type": "array"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "escalations": {
+            "items": {
+              "$ref": "#/components/schemas/Escalation"
+            },
+            "type": "array"
+          },
+          "est_high_micros": {
+            "type": "integer"
+          },
+          "est_low_micros": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "overridden": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/FactoryRequest"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "integer"
+          },
+          "tier_steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "considered",
+          "est_high_micros",
+          "est_low_micros",
+          "reason",
+          "request",
+          "status",
+          "tier",
+          "tier_steps"
+        ],
+        "type": "object"
+      },
+      "Bottleneck": {
+        "properties": {
+          "avg_sec": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "share_pct": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "avg_sec",
+          "key",
+          "label",
+          "share_pct"
+        ],
+        "type": "object"
+      },
       "BranchStat": {
         "properties": {
           "agent_sec": {
@@ -281,6 +367,333 @@
           "repo",
           "typed_sec",
           "viewed_sec"
+        ],
+        "type": "object"
+      },
+      "BusinessBudget": {
+        "properties": {
+          "month_budget_usd": {
+            "type": "number"
+          },
+          "month_projection_usd": {
+            "type": "number"
+          },
+          "month_spend_usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "month_projection_usd",
+          "month_spend_usd"
+        ],
+        "type": "object"
+      },
+      "BusinessHeadline": {
+        "properties": {
+          "agent_hours_per_owner_hour": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "agent_sec": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "avg_lead_time_sec": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "cancelled": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "cost_per_delivered_usd": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "delivered": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "in_progress": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "owner_sec": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "spend_usd": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "waiting_on_you_sec": {
+            "$ref": "#/components/schemas/Metric"
+          }
+        },
+        "required": [
+          "agent_hours_per_owner_hour",
+          "agent_sec",
+          "avg_lead_time_sec",
+          "cancelled",
+          "cost_per_delivered_usd",
+          "delivered",
+          "in_progress",
+          "owner_sec",
+          "spend_usd",
+          "waiting_on_you_sec"
+        ],
+        "type": "object"
+      },
+      "BusinessReport": {
+        "properties": {
+          "budget": {
+            "$ref": "#/components/schemas/BusinessBudget"
+          },
+          "from": {
+            "type": "string"
+          },
+          "headline": {
+            "$ref": "#/components/schemas/BusinessHeadline"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "period": {
+            "type": "string"
+          },
+          "predictability": {
+            "$ref": "#/components/schemas/Predictability"
+          },
+          "previous_from": {
+            "type": "string"
+          },
+          "previous_to": {
+            "type": "string"
+          },
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/BusinessRequest"
+            },
+            "type": "array"
+          },
+          "rework": {
+            "$ref": "#/components/schemas/BusinessRework"
+          },
+          "spend_by_project": {
+            "items": {
+              "$ref": "#/components/schemas/SpendGroup"
+            },
+            "type": "array"
+          },
+          "spend_by_stage": {
+            "items": {
+              "$ref": "#/components/schemas/StageSpend"
+            },
+            "type": "array"
+          },
+          "spend_by_type": {
+            "items": {
+              "$ref": "#/components/schemas/SpendGroup"
+            },
+            "type": "array"
+          },
+          "time_by_type": {
+            "items": {
+              "$ref": "#/components/schemas/TypeTime"
+            },
+            "type": "array"
+          },
+          "to": {
+            "type": "string"
+          },
+          "weekly": {
+            "items": {
+              "$ref": "#/components/schemas/WeekStat"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "budget",
+          "from",
+          "headline",
+          "notes",
+          "period",
+          "predictability",
+          "previous_from",
+          "previous_to",
+          "requests",
+          "rework",
+          "spend_by_project",
+          "spend_by_stage",
+          "spend_by_type",
+          "time_by_type",
+          "to",
+          "weekly"
+        ],
+        "type": "object"
+      },
+      "BusinessRequest": {
+        "properties": {
+          "agent_sec": {
+            "type": "integer"
+          },
+          "delivered_at": {
+            "type": "string"
+          },
+          "est_high_usd": {
+            "type": "number"
+          },
+          "est_low_usd": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lead_time_sec": {
+            "type": "integer"
+          },
+          "owner_sec": {
+            "type": "integer"
+          },
+          "pr_merged": {
+            "type": "boolean"
+          },
+          "pr_number": {
+            "type": "integer"
+          },
+          "pr_url": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "spend_usd": {
+            "type": "number"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "type_label": {
+            "type": "string"
+          },
+          "type_source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_sec",
+          "id",
+          "lead_time_sec",
+          "owner_sec",
+          "pr_merged",
+          "pr_number",
+          "pr_url",
+          "project",
+          "spend_usd",
+          "started_at",
+          "state",
+          "title",
+          "type",
+          "type_label",
+          "type_source"
+        ],
+        "type": "object"
+      },
+      "BusinessRework": {
+        "properties": {
+          "share_pct": {
+            "type": "number"
+          },
+          "spend_usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "share_pct",
+          "spend_usd"
+        ],
+        "type": "object"
+      },
+      "Candidate": {
+        "properties": {
+          "effort": {
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "type": "object"
+      },
+      "Category": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/Fact"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "weight": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "description",
+          "facts",
+          "id",
+          "label",
+          "weight"
+        ],
+        "type": "object"
+      },
+      "CategoryScore": {
+        "properties": {
+          "code": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "score": {
+            "type": "integer"
+          },
+          "yes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "id",
+          "score",
+          "yes"
         ],
         "type": "object"
       },
@@ -326,6 +739,47 @@
         "required": [
           "data",
           "name"
+        ],
+        "type": "object"
+      },
+      "ChatItem": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "question_id": {
+            "type": "integer"
+          },
+          "questions": {},
+          "reply_to": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "from",
+          "id",
+          "kind",
+          "text"
         ],
         "type": "object"
       },
@@ -381,6 +835,28 @@
         ],
         "type": "object"
       },
+      "ChatView": {
+        "properties": {
+          "last_read": {
+            "type": "integer"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ChatItem"
+            },
+            "type": "array"
+          },
+          "unread": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "last_read",
+          "messages",
+          "unread"
+        ],
+        "type": "object"
+      },
       "Check": {
         "properties": {
           "name": {
@@ -430,6 +906,41 @@
           "enabled",
           "host_ready",
           "store_url"
+        ],
+        "type": "object"
+      },
+      "CodeFactBindings": {
+        "properties": {
+          "cross_cutting": {
+            "type": "string"
+          },
+          "cross_cutting_areas": {
+            "type": "integer"
+          },
+          "layer_areas": {
+            "type": "integer"
+          },
+          "several_files": {
+            "type": "string"
+          },
+          "shared_code_dependents": {
+            "type": "integer"
+          },
+          "spans_layers": {
+            "type": "string"
+          },
+          "touches_shared_code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "cross_cutting",
+          "cross_cutting_areas",
+          "layer_areas",
+          "several_files",
+          "shared_code_dependents",
+          "spans_layers",
+          "touches_shared_code"
         ],
         "type": "object"
       },
@@ -549,6 +1060,12 @@
           "setup_complete": {
             "type": "boolean"
           },
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/Skill"
+            },
+            "type": "array"
+          },
           "switch_summary": {
             "type": "boolean"
           },
@@ -584,6 +1101,84 @@
               "type": "integer"
             },
             "type": "object"
+          },
+          "work_autonomy": {
+            "type": "integer"
+          },
+          "work_consult_limit": {
+            "type": "integer"
+          },
+          "work_cost_cap_usd": {
+            "type": "number"
+          },
+          "work_grading_rubric": {
+            "$ref": "#/components/schemas/GradingRubric"
+          },
+          "work_loop_rounds": {
+            "type": "integer"
+          },
+          "work_manager_effort": {
+            "type": "string"
+          },
+          "work_manager_model": {
+            "type": "string"
+          },
+          "work_max_builders": {
+            "type": "integer"
+          },
+          "work_planner_effort": {
+            "type": "string"
+          },
+          "work_planner_model": {
+            "type": "string"
+          },
+          "work_question_rubric": {
+            "$ref": "#/components/schemas/QuestionRubric"
+          },
+          "work_review_rounds": {
+            "type": "integer"
+          },
+          "work_review_rubric": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "type": "array"
+          },
+          "work_reviewer_effort": {
+            "type": "string"
+          },
+          "work_reviewer_model": {
+            "type": "string"
+          },
+          "work_routing": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/Candidate"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "work_routing_weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "work_sensitive_paths": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "work_token_estimates": {
+            "$ref": "#/components/schemas/Estimates"
+          },
+          "work_worker_effort": {
+            "type": "string"
+          },
+          "work_worker_model": {
+            "type": "string"
           },
           "worktree_copy": {
             "items": {
@@ -621,6 +1216,7 @@
           "schemes",
           "session_view",
           "setup_complete",
+          "skills",
           "switch_summary",
           "timesheet_categories",
           "timesheet_idle_min",
@@ -629,7 +1225,90 @@
           "version",
           "window_budget",
           "window_token_budget",
+          "work_autonomy",
+          "work_consult_limit",
+          "work_cost_cap_usd",
+          "work_loop_rounds",
+          "work_manager_effort",
+          "work_manager_model",
+          "work_max_builders",
+          "work_planner_effort",
+          "work_planner_model",
+          "work_review_rounds",
+          "work_review_rubric",
+          "work_reviewer_effort",
+          "work_reviewer_model",
+          "work_routing",
+          "work_sensitive_paths",
+          "work_worker_effort",
+          "work_worker_model",
           "worktree_copy"
+        ],
+        "type": "object"
+      },
+      "Considered": {
+        "properties": {
+          "chosen": {
+            "type": "boolean"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "est_high_micros": {
+            "type": "integer"
+          },
+          "est_low_micros": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "rejected": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "eligible",
+          "model"
+        ],
+        "type": "object"
+      },
+      "ContextRule": {
+        "properties": {
+          "rules": {
+            "items": {
+              "$ref": "#/components/schemas/LevelRule"
+            },
+            "type": "array"
+          },
+          "scope_entries_over": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "rules",
+          "scope_entries_over"
+        ],
+        "type": "object"
+      },
+      "ContextRules": {
+        "properties": {
+          "large": {
+            "$ref": "#/components/schemas/ContextRule"
+          },
+          "medium": {
+            "$ref": "#/components/schemas/ContextRule"
+          }
+        },
+        "required": [
+          "large",
+          "medium"
         ],
         "type": "object"
       },
@@ -713,6 +1392,12 @@
           "set_default": {
             "type": "boolean"
           },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "tool": {
             "type": "string"
           },
@@ -741,6 +1426,33 @@
           "set_default",
           "tool",
           "work_id"
+        ],
+        "type": "object"
+      },
+      "CycleType": {
+        "properties": {
+          "delivered": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "p50_sec": {
+            "type": "integer"
+          },
+          "p85_sec": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "delivered",
+          "key",
+          "label",
+          "p50_sec",
+          "p85_sec"
         ],
         "type": "object"
       },
@@ -820,6 +1532,298 @@
         },
         "required": [
           "model"
+        ],
+        "type": "object"
+      },
+      "Deliverable": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "url"
+        ],
+        "type": "object"
+      },
+      "DeliveryFlow": {
+        "properties": {
+          "weekly": {
+            "items": {
+              "$ref": "#/components/schemas/FlowWeek"
+            },
+            "type": "array"
+          },
+          "wip_daily": {
+            "items": {
+              "$ref": "#/components/schemas/WIPDay"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "weekly",
+          "wip_daily"
+        ],
+        "type": "object"
+      },
+      "DeliveryHeadline": {
+        "properties": {
+          "avg_answer_response_sec": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "avg_approval_response_sec": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "cycle_time_p50_sec": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "cycle_time_p85_sec": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "delivered_not_merged": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "finished": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "first_try_pct": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "plan_changes_after_approval": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "started": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "throughput_per_week": {
+            "$ref": "#/components/schemas/Metric"
+          }
+        },
+        "required": [
+          "avg_answer_response_sec",
+          "avg_approval_response_sec",
+          "cycle_time_p50_sec",
+          "cycle_time_p85_sec",
+          "delivered_not_merged",
+          "finished",
+          "first_try_pct",
+          "plan_changes_after_approval",
+          "started",
+          "throughput_per_week"
+        ],
+        "type": "object"
+      },
+      "DeliveryInFlight": {
+        "properties": {
+          "age_sec": {
+            "type": "integer"
+          },
+          "expected_finish_p50": {
+            "type": "string"
+          },
+          "expected_finish_p85": {
+            "type": "string"
+          },
+          "health": {
+            "type": "string"
+          },
+          "health_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "stage_label": {
+            "type": "string"
+          },
+          "tasks_done": {
+            "type": "integer"
+          },
+          "tasks_total": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "type_label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "age_sec",
+          "health",
+          "health_reasons",
+          "id",
+          "project",
+          "stage",
+          "stage_label",
+          "tasks_done",
+          "tasks_total",
+          "title",
+          "type",
+          "type_label"
+        ],
+        "type": "object"
+      },
+      "DeliveryNow": {
+        "properties": {
+          "in_flight": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryInFlight"
+            },
+            "type": "array"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryProject"
+            },
+            "type": "array"
+          },
+          "waiting_on_you": {
+            "$ref": "#/components/schemas/WaitingOnYou"
+          }
+        },
+        "required": [
+          "in_flight",
+          "projects",
+          "waiting_on_you"
+        ],
+        "type": "object"
+      },
+      "DeliveryProject": {
+        "properties": {
+          "active": {
+            "type": "integer"
+          },
+          "at_risk": {
+            "type": "integer"
+          },
+          "avg_cycle_sec": {
+            "type": "integer"
+          },
+          "blocked": {
+            "type": "integer"
+          },
+          "delivered_in_window": {
+            "type": "integer"
+          },
+          "health": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "waiting_on_you": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "at_risk",
+          "avg_cycle_sec",
+          "blocked",
+          "delivered_in_window",
+          "health",
+          "key",
+          "label",
+          "waiting_on_you"
+        ],
+        "type": "object"
+      },
+      "DeliveryReport": {
+        "properties": {
+          "blocked_task_sec": {
+            "type": "integer"
+          },
+          "bottlenecks": {
+            "items": {
+              "$ref": "#/components/schemas/Bottleneck"
+            },
+            "type": "array"
+          },
+          "cycle_by_type": {
+            "items": {
+              "$ref": "#/components/schemas/CycleType"
+            },
+            "type": "array"
+          },
+          "flow": {
+            "$ref": "#/components/schemas/DeliveryFlow"
+          },
+          "from": {
+            "type": "string"
+          },
+          "headline": {
+            "$ref": "#/components/schemas/DeliveryHeadline"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "now": {
+            "$ref": "#/components/schemas/DeliveryNow"
+          },
+          "period": {
+            "type": "string"
+          },
+          "previous_from": {
+            "type": "string"
+          },
+          "previous_to": {
+            "type": "string"
+          },
+          "scope_quality": {
+            "$ref": "#/components/schemas/ScopeQuality"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "blocked_task_sec",
+          "bottlenecks",
+          "cycle_by_type",
+          "flow",
+          "from",
+          "headline",
+          "notes",
+          "now",
+          "period",
+          "previous_from",
+          "previous_to",
+          "scope_quality",
+          "to"
         ],
         "type": "object"
       },
@@ -936,6 +1940,68 @@
         ],
         "type": "object"
       },
+      "Escalation": {
+        "properties": {
+          "from_tier": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "to_tier": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from_tier",
+          "reason",
+          "to_tier"
+        ],
+        "type": "object"
+      },
+      "Estimates": {
+        "properties": {
+          "context_scale": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "effort_scale": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "grade": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Tokens"
+            },
+            "type": "object"
+          },
+          "high_factor": {
+            "type": "number"
+          },
+          "kind_scale": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "low_factor": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "context_scale",
+          "effort_scale",
+          "grade",
+          "high_factor",
+          "kind_scale",
+          "low_factor"
+        ],
+        "type": "object"
+      },
       "FacetValue": {
         "properties": {
           "rows": {
@@ -951,6 +2017,91 @@
         ],
         "type": "object"
       },
+      "Fact": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "type": "integer"
+          },
+          "question": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "level",
+          "question"
+        ],
+        "type": "object"
+      },
+      "FactAnswer": {
+        "properties": {
+          "evidence": {
+            "type": "string"
+          },
+          "yes": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "yes"
+        ],
+        "type": "object"
+      },
+      "FactResult": {
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "evidence": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "level": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "set_by": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "category",
+          "id",
+          "level",
+          "set_by"
+        ],
+        "type": "object"
+      },
+      "FactoryRequest": {
+        "properties": {
+          "context": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "risk": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "context",
+          "grade",
+          "kind",
+          "risk"
+        ],
+        "type": "object"
+      },
       "FileChange": {
         "properties": {
           "path": {
@@ -963,6 +2114,88 @@
         "required": [
           "path",
           "status"
+        ],
+        "type": "object"
+      },
+      "Finding": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "requirement": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "severity",
+          "what"
+        ],
+        "type": "object"
+      },
+      "Floor": {
+        "properties": {
+          "at_least": {
+            "type": "integer"
+          },
+          "category": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "at_least",
+          "category",
+          "grade"
+        ],
+        "type": "object"
+      },
+      "FlowWeek": {
+        "properties": {
+          "finished": {
+            "type": "integer"
+          },
+          "started": {
+            "type": "integer"
+          },
+          "week_start": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "finished",
+          "started",
+          "week_start"
+        ],
+        "type": "object"
+      },
+      "Gate": {
+        "properties": {
+          "disposition": {
+            "type": "string"
+          },
+          "if_important": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "disposition"
         ],
         "type": "object"
       },
@@ -1011,6 +2244,152 @@
         ],
         "type": "object"
       },
+      "Grade": {
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/CategoryScore"
+            },
+            "type": "array"
+          },
+          "computed": {
+            "type": "integer"
+          },
+          "context": {
+            "type": "string"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/FactResult"
+            },
+            "type": "array"
+          },
+          "final": {
+            "type": "integer"
+          },
+          "floor": {
+            "type": "integer"
+          },
+          "mean": {
+            "type": "number"
+          },
+          "risk": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "categories",
+          "computed",
+          "final",
+          "floor",
+          "mean"
+        ],
+        "type": "object"
+      },
+      "GradingRubric": {
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            },
+            "type": "array"
+          },
+          "code_facts": {
+            "$ref": "#/components/schemas/CodeFactBindings"
+          },
+          "context": {
+            "$ref": "#/components/schemas/ContextRules"
+          },
+          "floors": {
+            "items": {
+              "$ref": "#/components/schemas/Floor"
+            },
+            "type": "array"
+          },
+          "risk": {
+            "$ref": "#/components/schemas/RiskRules"
+          }
+        },
+        "required": [
+          "categories",
+          "code_facts",
+          "context",
+          "floors",
+          "risk"
+        ],
+        "type": "object"
+      },
+      "GraphView": {
+        "properties": {
+          "blocked": {
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "est_high_micros": {
+            "type": "integer"
+          },
+          "est_high_usd": {
+            "type": "number"
+          },
+          "est_low_micros": {
+            "type": "integer"
+          },
+          "est_low_usd": {
+            "type": "number"
+          },
+          "max_piece_grade": {
+            "type": "integer"
+          },
+          "pieces": {
+            "items": {
+              "$ref": "#/components/schemas/PieceView"
+            },
+            "type": "array"
+          },
+          "plan_grade": {
+            "type": "integer"
+          },
+          "plan_grade_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "plan_version": {
+            "type": "integer"
+          },
+          "rubric_hash": {
+            "type": "string"
+          },
+          "rubric_version": {
+            "type": "integer"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "blocked",
+          "created_at",
+          "est_high_micros",
+          "est_high_usd",
+          "est_low_micros",
+          "est_low_usd",
+          "max_piece_grade",
+          "pieces",
+          "plan_grade",
+          "plan_version",
+          "rubric_version",
+          "version"
+        ],
+        "type": "object"
+      },
       "Group": {
         "properties": {
           "keys": {
@@ -1029,6 +2408,33 @@
         "required": [
           "keys",
           "values"
+        ],
+        "type": "object"
+      },
+      "Health": {
+        "properties": {
+          "last_reconcile_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "panics": {
+            "type": "integer"
+          },
+          "restarts": {
+            "type": "integer"
+          },
+          "rounds": {
+            "type": "integer"
+          },
+          "send_failures": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "panics",
+          "restarts",
+          "rounds",
+          "send_failures"
         ],
         "type": "object"
       },
@@ -1117,6 +2523,23 @@
           "files_scanned",
           "minutes",
           "pruned"
+        ],
+        "type": "object"
+      },
+      "Integration": {
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "tip": {
+            "type": "string"
+          },
+          "worktree": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "branch"
         ],
         "type": "object"
       },
@@ -1209,6 +2632,24 @@
         ],
         "type": "object"
       },
+      "ItemResult": {
+        "properties": {
+          "evidence": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "result"
+        ],
+        "type": "object"
+      },
       "Kinds": {
         "properties": {
           "cache_read": {
@@ -1241,6 +2682,53 @@
           "output",
           "total"
         ],
+        "type": "object"
+      },
+      "LevelRule": {
+        "properties": {
+          "at_least": {
+            "type": "integer"
+          },
+          "category": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at_least",
+          "category"
+        ],
+        "type": "object"
+      },
+      "MCPServer": {
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "command": {
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "type": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "Measure": {
@@ -1309,6 +2797,21 @@
           "id",
           "parts",
           "role"
+        ],
+        "type": "object"
+      },
+      "Metric": {
+        "properties": {
+          "previous": {
+            "type": "number"
+          },
+          "value": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "previous",
+          "value"
         ],
         "type": "object"
       },
@@ -1395,6 +2898,39 @@
           "to",
           "tools",
           "total"
+        ],
+        "type": "object"
+      },
+      "NoneFactClass": {
+        "properties": {
+          "class": {
+            "type": "string"
+          },
+          "fact": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "class",
+          "fact"
+        ],
+        "type": "object"
+      },
+      "NoneRule": {
+        "properties": {
+          "by_fact": {
+            "items": {
+              "$ref": "#/components/schemas/NoneFactClass"
+            },
+            "type": "array"
+          },
+          "default_class": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "by_fact",
+          "default_class"
         ],
         "type": "object"
       },
@@ -1597,6 +3133,36 @@
         ],
         "type": "object"
       },
+      "Page": {
+        "properties": {
+          "epoch": {
+            "type": "string"
+          },
+          "has_newer": {
+            "type": "boolean"
+          },
+          "has_older": {
+            "type": "boolean"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "type": "array"
+          },
+          "seq": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "epoch",
+          "has_newer",
+          "has_older",
+          "messages",
+          "seq"
+        ],
+        "type": "object"
+      },
       "Part": {
         "properties": {
           "done": {
@@ -1671,6 +3237,241 @@
         ],
         "type": "object"
       },
+      "PieceCounts": {
+        "properties": {
+          "blocked": {
+            "type": "integer"
+          },
+          "building": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "merged": {
+            "type": "integer"
+          },
+          "planned": {
+            "type": "integer"
+          },
+          "ready": {
+            "type": "integer"
+          },
+          "reviewing": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "verifying": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "blocked",
+          "building",
+          "failed",
+          "merged",
+          "planned",
+          "ready",
+          "reviewing",
+          "skipped",
+          "verifying"
+        ],
+        "type": "object"
+      },
+      "PieceView": {
+        "properties": {
+          "acceptance": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ambiguity": {
+            "type": "integer"
+          },
+          "assignment": {
+            "$ref": "#/components/schemas/Assignment"
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "blocked_reason": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "breadth": {
+            "type": "integer"
+          },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "escalations": {
+            "type": "integer"
+          },
+          "est_context": {
+            "type": "string"
+          },
+          "est_high_micros": {
+            "type": "integer"
+          },
+          "est_high_usd": {
+            "type": "number"
+          },
+          "est_low_micros": {
+            "type": "integer"
+          },
+          "est_low_usd": {
+            "type": "number"
+          },
+          "facts": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FactAnswer"
+            },
+            "type": "object"
+          },
+          "fail_reason": {
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "grade": {
+            "type": "integer"
+          },
+          "grade_detail": {
+            "$ref": "#/components/schemas/Grade"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "merge_attempts": {
+            "type": "integer"
+          },
+          "merged_sha": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "novelty": {
+            "type": "integer"
+          },
+          "overridden": {
+            "type": "boolean"
+          },
+          "planner_grade": {
+            "type": "integer"
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "rejections": {
+            "type": "integer"
+          },
+          "review": {
+            "$ref": "#/components/schemas/ReviewBrief"
+          },
+          "review_requirements": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "review_round": {
+            "type": "integer"
+          },
+          "reviewer_session": {
+            "type": "string"
+          },
+          "risk": {
+            "type": "string"
+          },
+          "risk_score": {
+            "type": "integer"
+          },
+          "scope": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "session": {
+            "type": "string"
+          },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "verifiability": {
+            "type": "integer"
+          },
+          "worktree": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "acceptance",
+          "attempts",
+          "cost_micros",
+          "cost_usd",
+          "depends_on",
+          "escalations",
+          "est_context",
+          "est_high_micros",
+          "est_high_usd",
+          "est_low_micros",
+          "est_low_usd",
+          "grade",
+          "grade_detail",
+          "id",
+          "kind",
+          "merge_attempts",
+          "rejections",
+          "review_round",
+          "risk",
+          "scope",
+          "skills",
+          "status",
+          "tier",
+          "title"
+        ],
+        "type": "object"
+      },
       "PinRequest": {
         "properties": {
           "pinned": {
@@ -1679,6 +3480,75 @@
         },
         "required": [
           "pinned"
+        ],
+        "type": "object"
+      },
+      "Policy": {
+        "properties": {
+          "discovery": {
+            "type": "string"
+          },
+          "gates": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Gate"
+            },
+            "type": "object"
+          },
+          "level": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plan_detail": {
+            "type": "string"
+          },
+          "questions": {
+            "type": "string"
+          },
+          "supervision": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "discovery",
+          "gates",
+          "level",
+          "name",
+          "plan_detail",
+          "questions",
+          "supervision"
+        ],
+        "type": "object"
+      },
+      "Predictability": {
+        "properties": {
+          "estimated": {
+            "type": "integer"
+          },
+          "first_try_pct": {
+            "type": "number"
+          },
+          "merged_pct": {
+            "type": "number"
+          },
+          "over": {
+            "type": "integer"
+          },
+          "under": {
+            "type": "integer"
+          },
+          "within": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "estimated",
+          "first_try_pct",
+          "merged_pct",
+          "over",
+          "under",
+          "within"
         ],
         "type": "object"
       },
@@ -1727,6 +3597,29 @@
         ],
         "type": "object"
       },
+      "PresetInfo": {
+        "properties": {
+          "groups": {
+            "$ref": "#/components/schemas/WorkGroups"
+          },
+          "level": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/Policy"
+          }
+        },
+        "required": [
+          "groups",
+          "level",
+          "name",
+          "policy"
+        ],
+        "type": "object"
+      },
       "Question": {
         "properties": {
           "header": {
@@ -1748,6 +3641,194 @@
         "required": [
           "options",
           "question"
+        ],
+        "type": "object"
+      },
+      "QuestionFact": {
+        "properties": {
+          "forces_class": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "important": {
+            "type": "boolean"
+          },
+          "question": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "important",
+          "question"
+        ],
+        "type": "object"
+      },
+      "QuestionRow": {
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "answered_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "asked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "asker_model": {
+            "type": "string"
+          },
+          "asker_role": {
+            "type": "string"
+          },
+          "asker_session": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          },
+          "context": {
+            "type": "string"
+          },
+          "delivered": {
+            "type": "string"
+          },
+          "disposition": {
+            "type": "string"
+          },
+          "effective_class": {
+            "type": "string"
+          },
+          "facts": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object"
+          },
+          "held": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "owner_answer": {
+            "type": "string"
+          },
+          "owner_answered_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "owner_question": {
+            "type": "integer"
+          },
+          "piece": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "wait_seconds": {
+            "type": "integer"
+          },
+          "went_to_owner": {
+            "type": "boolean"
+          },
+          "work_id": {
+            "type": "string"
+          },
+          "work_title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "asked_at",
+          "asker_role",
+          "held",
+          "id",
+          "kind",
+          "question",
+          "status",
+          "wait_seconds",
+          "went_to_owner",
+          "work_id",
+          "work_title"
+        ],
+        "type": "object"
+      },
+      "QuestionRubric": {
+        "properties": {
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionFact"
+            },
+            "type": "array"
+          },
+          "none_rule": {
+            "$ref": "#/components/schemas/NoneRule"
+          }
+        },
+        "required": [
+          "facts",
+          "none_rule"
+        ],
+        "type": "object"
+      },
+      "QuestionsReply": {
+        "properties": {
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionRow"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/QuestionsSummary"
+          }
+        },
+        "required": [
+          "questions",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "QuestionsSummary": {
+        "properties": {
+          "answered_alone": {
+            "type": "integer"
+          },
+          "answered_and_told": {
+            "type": "integer"
+          },
+          "asked": {
+            "type": "integer"
+          },
+          "median_wait_seconds": {
+            "type": "number"
+          },
+          "sent_to_owner": {
+            "type": "integer"
+          },
+          "waiting": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "answered_alone",
+          "answered_and_told",
+          "asked",
+          "median_wait_seconds",
+          "sent_to_owner",
+          "waiting"
         ],
         "type": "object"
       },
@@ -1808,6 +3889,9 @@
           },
           "path": {
             "type": "string"
+          },
+          "title": {
+            "type": "string"
           }
         },
         "required": [
@@ -1823,6 +3907,9 @@
           },
           "path": {
             "type": "string"
+          },
+          "title": {
+            "type": "string"
           }
         },
         "required": [
@@ -1837,6 +3924,9 @@
             "type": "string"
           },
           "path": {
+            "type": "string"
+          },
+          "title": {
             "type": "string"
           },
           "url": {
@@ -1860,6 +3950,17 @@
         "required": [
           "active",
           "repos"
+        ],
+        "type": "object"
+      },
+      "RepoPatchRequest": {
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
         ],
         "type": "object"
       },
@@ -1907,6 +4008,529 @@
           "cols",
           "rows"
         ],
+        "type": "object"
+      },
+      "ReviewBrief": {
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "type": "array"
+          },
+          "round": {
+            "type": "integer"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "findings",
+          "round",
+          "verdict"
+        ],
+        "type": "object"
+      },
+      "ReviewItem": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "when": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "question"
+        ],
+        "type": "object"
+      },
+      "ReviewView": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "entry": {
+            "type": "integer"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "type": "array"
+          },
+          "integration": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemResult"
+            },
+            "type": "array"
+          },
+          "model": {
+            "type": "string"
+          },
+          "piece": {
+            "type": "string"
+          },
+          "reviewer_session": {
+            "type": "string"
+          },
+          "round": {
+            "type": "integer"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "tip": {
+            "type": "string"
+          },
+          "unverified": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unverified_required": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "entry",
+          "findings",
+          "items",
+          "round",
+          "verdict"
+        ],
+        "type": "object"
+      },
+      "RiskRules": {
+        "properties": {
+          "high": {
+            "items": {
+              "$ref": "#/components/schemas/LevelRule"
+            },
+            "type": "array"
+          },
+          "medium": {
+            "items": {
+              "$ref": "#/components/schemas/LevelRule"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "high",
+          "medium"
+        ],
+        "type": "object"
+      },
+      "RoutingCustomized": {
+        "properties": {
+          "estimates": {
+            "type": "boolean"
+          },
+          "grading_rubric": {
+            "type": "boolean"
+          },
+          "question_rubric": {
+            "type": "boolean"
+          },
+          "review_rubric": {
+            "type": "boolean"
+          },
+          "sensitive_paths": {
+            "type": "boolean"
+          },
+          "table": {
+            "type": "boolean"
+          },
+          "weights": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "estimates",
+          "grading_rubric",
+          "question_rubric",
+          "review_rubric",
+          "sensitive_paths",
+          "table",
+          "weights"
+        ],
+        "type": "object"
+      },
+      "RoutingDefaults": {
+        "properties": {
+          "estimates": {
+            "$ref": "#/components/schemas/Estimates"
+          },
+          "grading_rubric": {
+            "$ref": "#/components/schemas/GradingRubric"
+          },
+          "sensitive_paths": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "table": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/Candidate"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "estimates",
+          "grading_rubric",
+          "sensitive_paths",
+          "table",
+          "weights"
+        ],
+        "type": "object"
+      },
+      "RoutingModel": {
+        "properties": {
+          "input_per_mtok": {
+            "type": "number"
+          },
+          "installed": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "output_per_mtok": {
+            "type": "number"
+          },
+          "rate_limited": {
+            "type": "boolean"
+          },
+          "resolved": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "input_per_mtok",
+          "installed",
+          "model",
+          "output_per_mtok",
+          "rate_limited",
+          "resolved",
+          "tool"
+        ],
+        "type": "object"
+      },
+      "RoutingPlanner": {
+        "properties": {
+          "effort": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "effort",
+          "model"
+        ],
+        "type": "object"
+      },
+      "RoutingReply": {
+        "properties": {
+          "contexts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "customized": {
+            "$ref": "#/components/schemas/RoutingCustomized"
+          },
+          "decision_classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/RoutingDefaults"
+          },
+          "efforts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "estimates": {
+            "$ref": "#/components/schemas/Estimates"
+          },
+          "grading_rubric": {
+            "$ref": "#/components/schemas/GradingRubric"
+          },
+          "grading_rubric_default": {
+            "$ref": "#/components/schemas/GradingRubric"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/RoutingModel"
+            },
+            "type": "array"
+          },
+          "planner": {
+            "$ref": "#/components/schemas/RoutingPlanner"
+          },
+          "question_rubric": {
+            "$ref": "#/components/schemas/QuestionRubric"
+          },
+          "question_rubric_default": {
+            "$ref": "#/components/schemas/QuestionRubric"
+          },
+          "review_rubric": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "type": "array"
+          },
+          "review_rubric_default": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "type": "array"
+          },
+          "risks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rubric": {
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            },
+            "type": "array"
+          },
+          "rubric_version": {
+            "type": "integer"
+          },
+          "sensitive_paths": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "table": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/Candidate"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "contexts",
+          "customized",
+          "decision_classes",
+          "defaults",
+          "efforts",
+          "estimates",
+          "grading_rubric",
+          "grading_rubric_default",
+          "kinds",
+          "models",
+          "planner",
+          "question_rubric",
+          "question_rubric_default",
+          "review_rubric",
+          "review_rubric_default",
+          "risks",
+          "rubric",
+          "rubric_version",
+          "sensitive_paths",
+          "table",
+          "weights"
+        ],
+        "type": "object"
+      },
+      "RoutingSaveRequest": {
+        "properties": {
+          "estimates": {
+            "$ref": "#/components/schemas/Estimates"
+          },
+          "grading_rubric": {
+            "$ref": "#/components/schemas/GradingRubric"
+          },
+          "question_rubric": {
+            "$ref": "#/components/schemas/QuestionRubric"
+          },
+          "reset": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "review_rubric": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "type": "array"
+          },
+          "sensitive_paths": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "table": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/Candidate"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "RoutingSimulateReply": {
+        "properties": {
+          "assignment": {
+            "$ref": "#/components/schemas/Assignment"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/Considered"
+            },
+            "type": "array"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "est_high_usd": {
+            "type": "number"
+          },
+          "est_low_usd": {
+            "type": "number"
+          },
+          "grade": {
+            "$ref": "#/components/schemas/Grade"
+          },
+          "model": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/FactoryRequest"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "integer"
+          },
+          "tier_steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assignment",
+          "candidates",
+          "est_high_usd",
+          "est_low_usd",
+          "reason",
+          "request",
+          "status",
+          "tier",
+          "tier_steps"
+        ],
+        "type": "object"
+      },
+      "RoutingSimulateRequest": {
+        "properties": {
+          "budget_usd": {
+            "type": "number"
+          },
+          "context": {
+            "type": "string"
+          },
+          "facts": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object"
+          },
+          "grade": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "risk": {
+            "type": "string"
+          }
+        },
         "type": "object"
       },
       "Schema": {
@@ -1959,6 +4583,71 @@
           "muted",
           "name",
           "warning"
+        ],
+        "type": "object"
+      },
+      "ScopeQuality": {
+        "properties": {
+          "avg_review_rounds_per_task": {
+            "type": "number"
+          },
+          "avg_tasks_per_request": {
+            "type": "number"
+          },
+          "escalated_tasks": {
+            "type": "integer"
+          },
+          "failed_tasks": {
+            "type": "integer"
+          },
+          "merge_conflicts": {
+            "type": "integer"
+          },
+          "plan_revisions": {
+            "type": "integer"
+          },
+          "tasks_added_after_approval": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "avg_review_rounds_per_task",
+          "avg_tasks_per_request",
+          "escalated_tasks",
+          "failed_tasks",
+          "merge_conflicts",
+          "plan_revisions",
+          "tasks_added_after_approval"
+        ],
+        "type": "object"
+      },
+      "SecretRequest": {
+        "properties": {
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "value"
+        ],
+        "type": "object"
+      },
+      "SecretStatus": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "set": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "ref",
+          "set"
         ],
         "type": "object"
       },
@@ -2351,6 +5040,12 @@
           "role": {
             "type": "string"
           },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "started_at": {
             "format": "date-time",
             "type": "string"
@@ -2536,6 +5231,9 @@
           "commit": {
             "type": "boolean"
           },
+          "draft": {
+            "type": "boolean"
+          },
           "message": {
             "type": "string"
           },
@@ -2579,8 +5277,323 @@
         ],
         "type": "object"
       },
+      "Skill": {
+        "properties": {
+          "allow_commands": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mcp_servers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MCPServer"
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plugin": {
+            "type": "boolean"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "risk": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "allow_commands",
+          "created_at",
+          "description",
+          "env",
+          "id",
+          "mcp_servers",
+          "name",
+          "plugin",
+          "projects",
+          "read_only",
+          "risk"
+        ],
+        "type": "object"
+      },
+      "SkillImportReply": {
+        "properties": {
+          "allow_commands": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "imported_skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mcp_servers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MCPServer"
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plugin": {
+            "type": "boolean"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "risk": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "secrets": {
+            "items": {
+              "$ref": "#/components/schemas/SecretStatus"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "allow_commands",
+          "created_at",
+          "description",
+          "env",
+          "id",
+          "imported_skills",
+          "mcp_servers",
+          "name",
+          "plugin",
+          "projects",
+          "read_only",
+          "risk",
+          "secrets"
+        ],
+        "type": "object"
+      },
+      "SkillImportRequest": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "read_only": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "SkillList": {
+        "properties": {
+          "skills": {
+            "items": {
+              "$ref": "#/components/schemas/SkillView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "skills"
+        ],
+        "type": "object"
+      },
+      "SkillPatch": {
+        "properties": {
+          "allow_commands": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "mcp_servers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MCPServer"
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "risk": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "SkillView": {
+        "properties": {
+          "allow_commands": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "env": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "id": {
+            "type": "string"
+          },
+          "mcp_servers": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/MCPServer"
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plugin": {
+            "type": "boolean"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "read_only": {
+            "type": "boolean"
+          },
+          "risk": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "secrets": {
+            "items": {
+              "$ref": "#/components/schemas/SecretStatus"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "allow_commands",
+          "created_at",
+          "description",
+          "env",
+          "id",
+          "mcp_servers",
+          "name",
+          "plugin",
+          "projects",
+          "read_only",
+          "risk",
+          "secrets"
+        ],
+        "type": "object"
+      },
       "Snapshot": {
         "properties": {
+          "active": {
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "type": "array"
+          },
           "code": {
             "type": "integer"
           },
@@ -2597,6 +5610,9 @@
             "type": "string"
           },
           "exited": {
+            "type": "boolean"
+          },
+          "has_older": {
             "type": "boolean"
           },
           "messages": {
@@ -2635,6 +5651,75 @@
           "seq",
           "status",
           "usage"
+        ],
+        "type": "object"
+      },
+      "SpendGroup": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "requests": {
+            "type": "integer"
+          },
+          "spend_usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "requests",
+          "spend_usd"
+        ],
+        "type": "object"
+      },
+      "StageSeconds": {
+        "properties": {
+          "awaiting_approval_sec": {
+            "type": "integer"
+          },
+          "building_sec": {
+            "type": "integer"
+          },
+          "checking_sec": {
+            "type": "integer"
+          },
+          "planning_sec": {
+            "type": "integer"
+          },
+          "waiting_on_you_sec": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "awaiting_approval_sec",
+          "building_sec",
+          "checking_sec",
+          "planning_sec",
+          "waiting_on_you_sec"
+        ],
+        "type": "object"
+      },
+      "StageSpend": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "spend_usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "spend_usd"
         ],
         "type": "object"
       },
@@ -2695,6 +5780,9 @@
           },
           "title": {
             "type": "string"
+          },
+          "work_id": {
+            "type": "string"
           }
         },
         "type": "object"
@@ -2714,6 +5802,29 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "Tokens": {
+        "properties": {
+          "cache_read": {
+            "type": "integer"
+          },
+          "input": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "integer"
+          },
+          "requests": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cache_read",
+          "input",
+          "output",
+          "requests"
+        ],
         "type": "object"
       },
       "ToolInfo": {
@@ -2888,6 +5999,53 @@
         ],
         "type": "object"
       },
+      "ToolSpec": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "inputSchema": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "inputSchema",
+          "name"
+        ],
+        "type": "object"
+      },
+      "TypeTime": {
+        "properties": {
+          "avg_lead_time_sec": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "requests": {
+            "type": "integer"
+          },
+          "stages": {
+            "$ref": "#/components/schemas/StageSeconds"
+          }
+        },
+        "required": [
+          "avg_lead_time_sec",
+          "key",
+          "label",
+          "requests",
+          "stages"
+        ],
+        "type": "object"
+      },
       "Usage": {
         "properties": {
           "cache_create": {
@@ -2969,6 +6127,109 @@
         ],
         "type": "object"
       },
+      "WIPDay": {
+        "properties": {
+          "building": {
+            "type": "integer"
+          },
+          "checking": {
+            "type": "integer"
+          },
+          "day": {
+            "type": "string"
+          },
+          "planning": {
+            "type": "integer"
+          },
+          "waiting_on_you": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "building",
+          "checking",
+          "day",
+          "planning",
+          "waiting_on_you"
+        ],
+        "type": "object"
+      },
+      "WaitingItem": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "wait_sec": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "project",
+          "since",
+          "title",
+          "wait_sec"
+        ],
+        "type": "object"
+      },
+      "WaitingOnYou": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingItem"
+            },
+            "type": "array"
+          },
+          "oldest_sec": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "items",
+          "oldest_sec"
+        ],
+        "type": "object"
+      },
+      "WeekStat": {
+        "properties": {
+          "avg_lead_time_sec": {
+            "type": "integer"
+          },
+          "delivered": {
+            "type": "integer"
+          },
+          "spend_usd": {
+            "type": "number"
+          },
+          "week_start": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "avg_lead_time_sec",
+          "delivered",
+          "spend_usd",
+          "week_start"
+        ],
+        "type": "object"
+      },
       "WeekdayStat": {
         "properties": {
           "agent_sec": {
@@ -3038,6 +6299,847 @@
           "label",
           "spend",
           "total_tokens"
+        ],
+        "type": "object"
+      },
+      "Work": {
+        "properties": {
+          "approved_version": {
+            "type": "integer"
+          },
+          "autonomy": {
+            "type": "integer"
+          },
+          "base": {
+            "type": "string"
+          },
+          "closed": {
+            "type": "boolean"
+          },
+          "cost_cap_micros": {
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "integration_branch": {
+            "type": "string"
+          },
+          "integration_reviewer": {
+            "type": "string"
+          },
+          "integration_worktree": {
+            "type": "string"
+          },
+          "manager_session": {
+            "type": "string"
+          },
+          "objective": {
+            "type": "string"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "plan_version": {
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "shape": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "type_label": {
+            "type": "string"
+          },
+          "type_reason": {
+            "type": "string"
+          },
+          "type_source": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "worker_session": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved_version",
+          "autonomy",
+          "closed",
+          "created_at",
+          "id",
+          "objective",
+          "phase",
+          "plan_version",
+          "repo",
+          "title",
+          "type",
+          "type_label",
+          "type_reason",
+          "type_source",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "WorkAnswerRequest": {
+        "properties": {
+          "answers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "entry": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "you_decide": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "entry"
+        ],
+        "type": "object"
+      },
+      "WorkApproveRequest": {
+        "properties": {
+          "raise_to": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version"
+        ],
+        "type": "object"
+      },
+      "WorkAutonomyRequest": {
+        "properties": {
+          "level": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "level"
+        ],
+        "type": "object"
+      },
+      "WorkCallReply": {
+        "properties": {
+          "result": {}
+        },
+        "required": [
+          "result"
+        ],
+        "type": "object"
+      },
+      "WorkCallRequest": {
+        "properties": {
+          "arguments": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "idem_key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "session",
+          "token"
+        ],
+        "type": "object"
+      },
+      "WorkChatReadRequest": {
+        "properties": {
+          "up_to": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "up_to"
+        ],
+        "type": "object"
+      },
+      "WorkCost": {
+        "properties": {
+          "cap": {
+            "type": "string"
+          },
+          "cap_micros": {
+            "type": "integer"
+          },
+          "cost": {
+            "type": "string"
+          },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "lower_bound": {
+            "type": "boolean"
+          },
+          "percent": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cost"
+        ],
+        "type": "object"
+      },
+      "WorkCreateRequest": {
+        "properties": {
+          "attachments": {
+            "items": {
+              "$ref": "#/components/schemas/CreateAttachment"
+            },
+            "type": "array"
+          },
+          "autonomy": {
+            "type": "integer"
+          },
+          "base": {
+            "type": "string"
+          },
+          "branch": {
+            "type": "string"
+          },
+          "confirm_budget": {
+            "type": "boolean"
+          },
+          "cost_cap_usd": {
+            "type": "number"
+          },
+          "manager_effort": {
+            "type": "string"
+          },
+          "manager_model": {
+            "type": "string"
+          },
+          "objective": {
+            "type": "string"
+          },
+          "planner_effort": {
+            "type": "string"
+          },
+          "planner_model": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "shape": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "objective",
+          "repo"
+        ],
+        "type": "object"
+      },
+      "WorkDetail": {
+        "properties": {
+          "chat_unread": {
+            "type": "integer"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/WorkCost"
+          },
+          "deliverables": {
+            "items": {
+              "$ref": "#/components/schemas/Deliverable"
+            },
+            "type": "array"
+          },
+          "graph": {
+            "$ref": "#/components/schemas/GraphView"
+          },
+          "groups": {
+            "$ref": "#/components/schemas/WorkGroups"
+          },
+          "health": {
+            "$ref": "#/components/schemas/Health"
+          },
+          "integration": {
+            "$ref": "#/components/schemas/Integration"
+          },
+          "needs_you": {
+            "type": "integer"
+          },
+          "open_consults": {
+            "items": {
+              "$ref": "#/components/schemas/WorkEntry"
+            },
+            "type": "array"
+          },
+          "open_items": {
+            "items": {
+              "$ref": "#/components/schemas/WorkEntry"
+            },
+            "type": "array"
+          },
+          "piece_counts": {
+            "$ref": "#/components/schemas/PieceCounts"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/WorkPlan"
+          },
+          "plan_grade": {
+            "type": "integer"
+          },
+          "planner_effort": {
+            "type": "string"
+          },
+          "planner_model": {
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/Policy"
+          },
+          "proposed_plan": {
+            "$ref": "#/components/schemas/WorkPlan"
+          },
+          "rubrics": {
+            "$ref": "#/components/schemas/WorkRubrics"
+          },
+          "sessions": {
+            "items": {
+              "$ref": "#/components/schemas/SessionsRow"
+            },
+            "type": "array"
+          },
+          "work": {
+            "$ref": "#/components/schemas/Work"
+          }
+        },
+        "required": [
+          "chat_unread",
+          "cost",
+          "deliverables",
+          "groups",
+          "health",
+          "needs_you",
+          "open_consults",
+          "open_items",
+          "piece_counts",
+          "policy",
+          "rubrics",
+          "sessions",
+          "work"
+        ],
+        "type": "object"
+      },
+      "WorkEntries": {
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/WorkEntry"
+            },
+            "type": "array"
+          },
+          "last": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "last"
+        ],
+        "type": "object"
+      },
+      "WorkEntry": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "delivered_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from_role": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "reply_to": {
+            "type": "integer"
+          },
+          "resolved_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "to_role": {
+            "type": "string"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "id",
+          "kind",
+          "work_id"
+        ],
+        "type": "object"
+      },
+      "WorkGraphReply": {
+        "properties": {
+          "graph": {
+            "$ref": "#/components/schemas/GraphView"
+          }
+        },
+        "type": "object"
+      },
+      "WorkGroups": {
+        "properties": {
+          "asks_first": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "decides_alone": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "decides_and_tells": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "asks_first",
+          "decides_alone",
+          "decides_and_tells"
+        ],
+        "type": "object"
+      },
+      "WorkHandoffRequest": {
+        "properties": {
+          "confirm_budget": {
+            "type": "boolean"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "WorkList": {
+        "properties": {
+          "work": {
+            "items": {
+              "$ref": "#/components/schemas/WorkSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "work"
+        ],
+        "type": "object"
+      },
+      "WorkMessageRequest": {
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "WorkPieceReviewsReply": {
+        "properties": {
+          "piece": {
+            "type": "string"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "piece",
+          "reviews"
+        ],
+        "type": "object"
+      },
+      "WorkPieceRouteRequest": {
+        "properties": {
+          "effort": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
+        ],
+        "type": "object"
+      },
+      "WorkPieceSkipRequest": {
+        "properties": {
+          "confirm": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "confirm"
+        ],
+        "type": "object"
+      },
+      "WorkPlan": {
+        "properties": {
+          "body": {
+            "type": "string"
+          },
+          "change_class": {
+            "type": "string"
+          },
+          "change_note": {
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "created_at",
+          "state",
+          "version",
+          "work_id"
+        ],
+        "type": "object"
+      },
+      "WorkPlans": {
+        "properties": {
+          "plans": {
+            "items": {
+              "$ref": "#/components/schemas/WorkPlan"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "plans"
+        ],
+        "type": "object"
+      },
+      "WorkPolicyReply": {
+        "properties": {
+          "classes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "default": {
+            "type": "integer"
+          },
+          "dispositions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "presets": {
+            "items": {
+              "$ref": "#/components/schemas/PresetInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "classes",
+          "default",
+          "dispositions",
+          "presets"
+        ],
+        "type": "object"
+      },
+      "WorkRubrics": {
+        "properties": {
+          "current_hash": {
+            "type": "string"
+          },
+          "differs": {
+            "type": "boolean"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "shipped": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "current_hash",
+          "differs",
+          "hash",
+          "shipped"
+        ],
+        "type": "object"
+      },
+      "WorkShapeRequest": {
+        "properties": {
+          "shape": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "shape"
+        ],
+        "type": "object"
+      },
+      "WorkSummary": {
+        "properties": {
+          "approved_version": {
+            "type": "integer"
+          },
+          "autonomy": {
+            "type": "integer"
+          },
+          "base": {
+            "type": "string"
+          },
+          "chat_unread": {
+            "type": "integer"
+          },
+          "closed": {
+            "type": "boolean"
+          },
+          "cost_cap_micros": {
+            "type": "integer"
+          },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "cost_usd": {
+            "type": "number"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deliverables": {
+            "items": {
+              "$ref": "#/components/schemas/Deliverable"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "integration_branch": {
+            "type": "string"
+          },
+          "integration_reviewer": {
+            "type": "string"
+          },
+          "integration_worktree": {
+            "type": "string"
+          },
+          "manager_session": {
+            "type": "string"
+          },
+          "manager_status": {
+            "type": "string"
+          },
+          "needs_you": {
+            "type": "integer"
+          },
+          "objective": {
+            "type": "string"
+          },
+          "paused": {
+            "type": "boolean"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "piece_counts": {
+            "$ref": "#/components/schemas/PieceCounts"
+          },
+          "pieces_done": {
+            "type": "integer"
+          },
+          "pieces_total": {
+            "type": "integer"
+          },
+          "plan_grade": {
+            "type": "integer"
+          },
+          "plan_version": {
+            "type": "integer"
+          },
+          "planner_effort": {
+            "type": "string"
+          },
+          "planner_model": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "shape": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "type_label": {
+            "type": "string"
+          },
+          "type_reason": {
+            "type": "string"
+          },
+          "type_source": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "worker_session": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "approved_version",
+          "autonomy",
+          "chat_unread",
+          "closed",
+          "cost_micros",
+          "cost_usd",
+          "created_at",
+          "deliverables",
+          "id",
+          "needs_you",
+          "objective",
+          "phase",
+          "piece_counts",
+          "pieces_done",
+          "pieces_total",
+          "plan_version",
+          "repo",
+          "title",
+          "type",
+          "type_label",
+          "type_reason",
+          "type_source",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "WorkToolsReply": {
+        "properties": {
+          "tools": {
+            "items": {
+              "$ref": "#/components/schemas/ToolSpec"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "tools"
+        ],
+        "type": "object"
+      },
+      "WorkToolsRequest": {
+        "properties": {
+          "session": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "session",
+          "token"
         ],
         "type": "object"
       },
@@ -3231,6 +7333,112 @@
           }
         },
         "summary": "Time and spend report. csv=1 returns the Hours table as text/csv instead. no_history=1 leaves out time imported from Claude Code transcripts, grok logs and git; idle is the idle threshold in minutes; refresh=1 imports history first."
+      }
+    },
+    "/v1/analytics/business": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessReport"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The business report for a month, quarter or year (period, default month; page 0 is the current one, 1 the one before): requests delivered, spend, lead time, your time against the agents' time, spend by project, type and stage with rework, time by stage, weekly trend, estimate accuracy and the request list, each number with the previous window's value. format=csv returns the request list as text/csv."
+      }
+    },
+    "/v1/analytics/delivery": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryReport"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The delivery report for a project manager (period month, quarter or year, default month; page 0 is the current one): what is in flight and whether it is on track (stage, tasks done, expected finish, health), what waits on the owner, the projects, and for the window requests started and finished, time to finish, work in progress by stage, where requests wait, how often plans changed and how reliable delivery was, each number with the previous window's value. format=csv returns the in-flight list as text/csv."
       }
     },
     "/v1/analytics/explore": {
@@ -3940,6 +8148,51 @@
           }
         ],
         "summary": "DELETE /v1/repos/{name}"
+      },
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepoPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Repo"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Set a repo's display name (title, 1 to 60 characters); an empty title clears it. The name stays the identifier."
       }
     },
     "/v1/repos/{name}/branches": {
@@ -4280,7 +8533,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "A chat session's conversation as it is now: messages made of text, thinking and tool parts, working or idle, tool calls waiting for an answer. seq is the sequence number of the last change included; changes after it arrive on GET /v1/events as type chat events (session, seq and the change), and a gap in seq, or a different epoch (the agent was restarted), means a change was missed, so fetch this again. 404 when the session is not a running chat."
+        "summary": "A chat session's conversation as it is now: messages made of text, thinking and tool parts, working or idle, tool calls waiting for an answer. seq is the sequence number of the last change included; changes after it arrive on GET /v1/events as type chat events (session, seq and the change), and a gap in seq, or a different epoch (the agent was restarted), means a change was missed, so fetch this again. With limit (at most 500) only the last limit messages come back, has_older says earlier ones exist, and active holds earlier messages that still have a running tool call or background command. 404 when the session is not a running chat."
       }
     },
     "/v1/sessions/{id}/chat/interrupt": {
@@ -4311,6 +8564,43 @@
           }
         },
         "summary": "Stop the turn a chat session is working on; the conversation stays open."
+      }
+    },
+    "/v1/sessions/{id}/chat/messages": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "A page of a chat session's thread: up to limit (at most 500) messages immediately before or after the message named by before or after (give exactly one), in thread order, with has_older, has_newer, seq and epoch. 404 for an unknown message."
       }
     },
     "/v1/sessions/{id}/chat/permission": {
@@ -5080,6 +9370,313 @@
         "summary": "POST /v1/shell/history"
       }
     },
+    "/v1/skills": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillList"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The skill library: each skill with whether its secrets are set (never their values)."
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Skill"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Add a skill (instructions are added by import). Settings hold secret references (keychain:NAME, env:NAME), never values; a literal credential is refused. 409 when the id exists."
+      }
+    },
+    "/v1/skills/import": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillImportReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Add a skill from a folder or .zip on this Mac: a Claude Code skill folder (with SKILL.md), a folder of skills, or a plugin folder. The files are copied into $AIMESSAGE_HOME/skills/ID/plugin. 400 for path traversal in a zip, a source over the size limit, or nothing to import; 409 when the id exists."
+      }
+    },
+    "/v1/skills/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Remove a skill, its files and its keychain items. 409 while an open session uses it."
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "One skill, with secrets: [{name, ref, set}]."
+      },
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Change the fields of a skill that are sent (id and plugin cannot change)."
+      }
+    },
+    "/v1/skills/{id}/secrets/{name}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretStatus"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Remove a keychain secret of the skill."
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretStatus"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Set a keychain secret the skill refers to (keychain:NAME). Write-only: the value is stored in the macOS login Keychain and never returned. 404 when the skill has no such reference."
+      }
+    },
     "/v1/terminals": {
       "post": {
         "summary": "POST /v1/terminals"
@@ -5463,6 +10060,1390 @@
     "/v1/viewing": {
       "post": {
         "summary": "POST /v1/viewing"
+      }
+    },
+    "/v1/work": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "all",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkList"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Open work items (all=1 adds closed ones), newest first, each with the count of items waiting on the owner and its manager's status."
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkCreateRequest"
+              }
+            }
+          },
+          "description": "objective and repo are required. autonomy is 1 to 9 (0 uses the work_autonomy setting). shape is empty (the manager judges), solution, outcome, experiment or exploratory. planner_model and planner_effort choose the planner (a Claude chat model; 400 otherwise) and override work_planner_model and work_planner_effort, which fall back to work_manager_model and work_manager_effort; manager_model and manager_effort are the older names of the same fields. Attachments are saved and their paths sent to the manager.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Create a work item: its row, a read-only manager session (role manager, policy readonly, work_id set) in a scratch checkout of repo at base, and the kickoff message the orchestrator delivers. 409 with budget_warning when over budget; resend with confirm_budget true."
+      }
+    },
+    "/v1/work/call": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkCallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkCallReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "A tool call forwarded by `aimessage work-mcp` for a work session. Authenticated by session and per-launch token; tools are filtered by the session's role. Not for the app."
+      }
+    },
+    "/v1/work/policy": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPolicyReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The nine autonomy presets: each resolved policy (decision class by disposition matrix and the four dials as text) and its three display groups (decides alone, decides and tells you, asks first). The app does not duplicate the matrix."
+      }
+    },
+    "/v1/work/questions": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionsReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Questions builders and workers asked their planner, across every work item, newest first (limit 1 to 1000, default 200), each with who asked, the planner's answer, the class and facts the planner stated, what the daemon decided (answered, told you, held for you), whether it went to the owner and how the answer was delivered. The summary counts them: asked, answered alone, answered and told, sent to the owner, still waiting, and the median wait in seconds."
+      }
+    },
+    "/v1/work/routing": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The routing configuration in force (table of tier to candidates, rubric weights, token estimates), the shipped defaults, what is customized, the default planner, and the models a table can name with their price and whether they can run now."
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Save routing settings: table, weights and estimates each replace that part when present; reset lists parts to return to the defaults. 400 with every problem for an unknown model, tier, effort or kind."
+      }
+    },
+    "/v1/work/routing/simulate": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingSimulateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingSimulateReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Route a hypothetical piece with the configuration and availability in force: the tier and how it was derived, the chosen model and effort, every candidate considered with why it was rejected, and the cost range. Give grade, or rubric (the five sub-scores)."
+      }
+    },
+    "/v1/work/tools": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkToolsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkToolsReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The tool list of a work session, with the schemas of submit_plan_graph and answer_worker generated from the rubrics recorded on its work item. Authenticated by session and per-launch token, like /v1/work/call. Not for the app."
+      }
+    },
+    "/v1/work/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "One work item with its resolved policy, current plan, proposed plan, open owner items, sessions and summed cost."
+      }
+    },
+    "/v1/work/{id}/answer": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkAnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Answer an open owner_question with answers (keyed by question text), text, or you_decide (delegates that one decision). The answer reaches the manager as a message, once. 400 when already answered."
+      }
+    },
+    "/v1/work/{id}/approve": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Approve a plan version that an approval_request entry asks about: the handoff (phase ready) or a proposed revision (it becomes current). Approving what is already approved changes nothing; 400 for a version that is not waiting."
+      }
+    },
+    "/v1/work/{id}/autonomy": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkAutonomyRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Move the autonomy slider: re-resolves and stores the policy, writes an autonomy_changed entry and delivers the new policy to the manager as a message. Same level again changes nothing."
+      }
+    },
+    "/v1/work/{id}/cancel": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Cancel: phase cancelled, the item closes, its sessions close and the manager's scratch worktree is force-removed."
+      }
+    },
+    "/v1/work/{id}/cap": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "POST /v1/work/{id}/cap"
+      }
+    },
+    "/v1/work/{id}/chat": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The owner's conversation with the planner, oldest first: your messages and answers, and the planner's replies, questions and updates. unread counts the planner's items after last_read."
+      }
+    },
+    "/v1/work/{id}/chat/read": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkChatReadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Mark the chat read up to a ledger entry id (up_to). The marker only moves forward."
+      }
+    },
+    "/v1/work/{id}/close": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Close the item: its sessions close and the manager's scratch worktree is force-removed."
+      }
+    },
+    "/v1/work/{id}/entries": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "after",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkEntries"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The ledger, oldest first: entries with an id above after (default 0), at most limit. last is the cursor for the next call. Kinds and their data are in docs/work.md."
+      }
+    },
+    "/v1/work/{id}/graph": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkGraphReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The newest plan graph of the item: each piece with its sub-scores, grade, tier, assignment (model, effort, reason, candidates considered) and estimated cost range, the plan grade and the total estimate. graph is null until the planner submits one."
+      }
+    },
+    "/v1/work/{id}/handoff-session": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkHandoffRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsRow"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Interim handoff: start an ordinary chat session in the item's repository (role quick, work_id set) whose first message is the current plan. 409 with budget_warning when over budget; 409 when there is no plan."
+      }
+    },
+    "/v1/work/{id}/message": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Send the manager a message from the owner."
+      }
+    },
+    "/v1/work/{id}/pause": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Pause: the orchestrator delivers nothing and the manager's turn is interrupted. The phase is kept."
+      }
+    },
+    "/v1/work/{id}/pieces/{piece}/retry": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "piece",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Run a failed or blocked piece again: its counters are cleared, its route is decided afresh when it starts and its branch is kept. Withdraws the decisions about the piece. 409 when the piece is not failed or blocked."
+      }
+    },
+    "/v1/work/{id}/pieces/{piece}/reviews": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "piece",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPieceReviewsReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Every independent review a piece got, oldest first: the round, the verdict (computed in code from the item results and findings: changes_requested when a required item or the planner's requirement failed or a finding is a blocker or major, else approved), the pass, fail or na result with evidence of every item, the findings with severity, file, line and fix, and the reviewer's summary. 404 for an unknown piece."
+      }
+    },
+    "/v1/work/{id}/pieces/{piece}/route": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "piece",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkPieceRouteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Override the route of a piece: the model and effort the owner chooses. It is recorded as a routing entry and routing respects it whenever the graph is routed again. 400 for an unknown model, effort or piece."
+      }
+    },
+    "/v1/work/{id}/pieces/{piece}/skip": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "piece",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkPieceSkipRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Drop a piece: it counts as done for the pieces that depend on it, which go ahead without it. confirm must be true (409 otherwise, listing the dependents)."
+      }
+    },
+    "/v1/work/{id}/plans": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPlans"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Every plan version, oldest first, each with its state (current, proposed, superseded, rejected)."
+      }
+    },
+    "/v1/work/{id}/plans/{version}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPlan"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "One plan version."
+      }
+    },
+    "/v1/work/{id}/pr/retry": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Try again to push the integration branch and open the pull request after it failed (the pr_failed decision is withdrawn). 409 unless the work is done, built by pieces and has no pull request yet."
+      }
+    },
+    "/v1/work/{id}/questions": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionsReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The same for one work item, oldest first."
+      }
+    },
+    "/v1/work/{id}/reject": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkApproveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Decline a plan version with a reason; the manager is told and revises."
+      }
+    },
+    "/v1/work/{id}/restart": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "POST /v1/work/{id}/restart"
+      }
+    },
+    "/v1/work/{id}/resume": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Resume a paused work item."
+      }
+    },
+    "/v1/work/{id}/shape": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkShapeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Correct the kind of objective (solution, outcome, experiment, exploratory, or empty for the manager to judge); the manager is told."
       }
     },
     "/v1/worktrees": {

@@ -211,7 +211,37 @@ public struct ChatState: Equatable, Sendable {
     private var queued: [Data] = []
     private var index: [String: Int] = [:]
 
+    /// The most messages the thread holds at once. Scrolling loads more at one end and drops
+    /// the same number from the other, so a very long conversation stays light to draw.
+    public static let windowCap = 150
+    /// How many messages the first snapshot asks for.
+    public static let initialLimit = 60
+    /// How many messages one page of scrolling asks for. `initialLimit` plus a page fits the cap.
+    public static let pageSize = 50
+
+    /// Messages exist before the first one held.
+    public private(set) var hasOlder = false
+    /// Messages exist after the last one held: the window has been scrolled away from the live end.
+    public private(set) var hasNewer = false
+    /// Messages dropped from the window that the running-work strip still needs (see `needsActivity`).
+    public private(set) var active: [ChatMessage] = []
+
+    /// What `ChatActivity.running` should scan: the window plus what fell out of it but is still running.
+    public var activityMessages: [ChatMessage] { active.isEmpty ? messages : active + messages }
+
     public init() {}
+
+    /// The same rule as the daemon's `NeedsActivity`: a tool call without a result, a command
+    /// started in the background that has not finished, or a call that stops one.
+    public static func needsActivity(_ m: ChatMessage) -> Bool {
+        m.parts.contains { p in
+            guard p.kind == .tool else { return false }
+            if !p.done || p.tool == "KillShell" || p.tool == "TaskStop" { return true }
+            guard p.tool == "Bash", !p.finished, let data = p.input.data(using: .utf8),
+                  let args = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return false }
+            return (args["run_in_background"] as? Bool) == true
+        }
+    }
 
     public enum Applied: Equatable, Sendable {
         case applied
@@ -227,6 +257,8 @@ public struct ChatState: Equatable, Sendable {
         let held = queued.compactMap { try? JSONSerialization.jsonObject(with: $0) as? JSON }
         self = ChatState()
         for m in snap.list("messages").compactMap(ChatMessage.init) { put(m) }
+        hasOlder = snap.bool("has_older")
+        active = snap.list("active").compactMap(ChatMessage.init)
         permissions = snap.list("permissions").compactMap(ChatPermission.init)
         working = snap.str("status") == "working"
         costUSD = snap.double("cost_usd") ?? 0
@@ -262,7 +294,7 @@ public struct ChatState: Equatable, Sendable {
         seq = n
         switch event.str("type") {
         case "message":
-            if let m = ChatMessage(event.obj("message")) { put(m) }
+            if let m = ChatMessage(event.obj("message")) { live(m) }
         case "status":
             working = event.str("status") == "working"
             // The daemon sends the running totals with the change that ends a turn.
@@ -295,6 +327,67 @@ public struct ChatState: Equatable, Sendable {
     /// Forgets the thread, for a session that is about to be reloaded.
     public mutating func reset() { self = ChatState() }
 
+    /// A message from the event stream: updates it where it is held, adds a new one only at the
+    /// live end of the thread.
+    private mutating func live(_ m: ChatMessage) {
+        if index[m.id] != nil {
+            put(m)
+        } else if let i = active.firstIndex(where: { $0.id == m.id }) {
+            if ChatState.needsActivity(m) { active[i] = m } else { active.remove(at: i) }
+        } else if !hasNewer {
+            put(m)
+            if messages.count > ChatState.windowCap { dropFront(messages.count - ChatState.windowCap) }
+        }
+    }
+
+    /// Adds an older page at the front. Returns false when it held nothing new.
+    @discardableResult
+    public mutating func prepend(_ page: JSON) -> Bool {
+        let fresh = page.list("messages").compactMap(ChatMessage.init).filter { index[$0.id] == nil }
+        hasOlder = page.bool("has_older")
+        guard !fresh.isEmpty else { return false }
+        active.removeAll { a in fresh.contains { $0.id == a.id } }
+        messages = fresh + messages
+        reindex()
+        if messages.count > ChatState.windowCap { dropEnd(messages.count - ChatState.windowCap) }
+        return true
+    }
+
+    /// Adds a newer page at the end. Returns true when the window now reaches the live end but the
+    /// page is older than changes already applied, so the caller should fetch the thread again.
+    @discardableResult
+    public mutating func appendNewer(_ page: JSON) -> Bool {
+        let fresh = page.list("messages").compactMap(ChatMessage.init).filter { index[$0.id] == nil }
+        hasNewer = page.bool("has_newer")
+        active.removeAll { a in fresh.contains { $0.id == a.id } }
+        messages += fresh
+        reindex()
+        if messages.count > ChatState.windowCap { dropFront(messages.count - ChatState.windowCap) }
+        return !hasNewer && Int(page.int("seq") ?? 0) < seq
+    }
+
+    private mutating func dropFront(_ n: Int) {
+        keepActive(messages.prefix(n))
+        messages.removeFirst(n)
+        hasOlder = true
+        reindex()
+    }
+
+    private mutating func dropEnd(_ n: Int) {
+        keepActive(messages.suffix(n))
+        messages.removeLast(n)
+        hasNewer = true
+        reindex()
+    }
+
+    private mutating func keepActive(_ dropped: ArraySlice<ChatMessage>) {
+        active += dropped.filter { m in ChatState.needsActivity(m) && !active.contains { $0.id == m.id } }
+    }
+
+    private mutating func reindex() {
+        index = Dictionary(uniqueKeysWithValues: messages.enumerated().map { ($1.id, $0) })
+    }
+
     private mutating func put(_ m: ChatMessage) {
         if let i = index[m.id] {
             messages[i] = m
@@ -307,13 +400,13 @@ public struct ChatState: Equatable, Sendable {
     /// The user message the "Delivered" caption belongs under: the last one, once the
     /// agent has taken it, and only while nothing has been said back since.
     public var deliveredID: String? {
-        guard let last = messages.last(where: { $0.role != .system }), last.role == .user, last.delivered else { return nil }
+        guard !hasNewer, let last = messages.last(where: { $0.role != .system }), last.role == .user, last.delivered else { return nil }
         return last.id
     }
 
     /// Whether to show the typing dots: the agent is working but has not written anything visible yet.
     public var typing: Bool {
-        guard working else { return false }
+        guard working, !hasNewer else { return false }
         guard let last = messages.last(where: { $0.role != .system }) else { return true }
         return last.role == .user || (last.role == .assistant && last.streaming && !last.hasContent)
     }

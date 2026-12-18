@@ -39,9 +39,12 @@ struct SessionHeader: View {
         HStack(spacing: AppSpacing.lg) {
             avatar
             VStack(alignment: .leading, spacing: 1) {
-                Text(sessionName)
-                    .font(.callout.weight(.semibold))
-                    .lineLimit(1).truncationMode(.middle)
+                HStack(spacing: AppSpacing.sm) {
+                    Text(sessionName)
+                        .font(.callout.weight(.semibold))
+                        .lineLimit(1).truncationMode(.middle)
+                    roleChip
+                }
                 HStack(spacing: AppSpacing.sm) {
                     HStack(spacing: 4) {
                         Circle().fill(tone).frame(width: 6, height: 6)
@@ -68,14 +71,26 @@ struct SessionHeader: View {
 
     /// Model and repository. Git state lives on the session overview, not here.
     private var detail: String {
-        [modelLabel, session?.repo ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        [modelDetail, session?.repo ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// The model by the name the model picker uses; the provider's name when no model is known yet.
+    /// This is the model answering now, which the agent updates with every reply.
     private var modelLabel: String {
         let id = state.model.isEmpty ? (session?.model ?? "") : state.model
-        if !id.isEmpty { return models.first { $0.str("id") == id }.map(ModelChoice.label) ?? id }
+        if !id.isEmpty { return label(for: id) }
         return session?.tool.capitalized ?? ""
+    }
+
+    /// What the header says about the model. "Opus to plan, Sonnet to execute" is a pair, so it
+    /// also says which one is answering now: Opus only plans while the session is in plan mode.
+    private var modelDetail: String {
+        guard let chosen = session?.model, chosen == "opusplan", !state.model.isEmpty else { return modelLabel }
+        return "\(label(for: chosen)) · running \(modelLabel)"
+    }
+
+    private func label(for id: String) -> String {
+        models.first { $0.str("id") == id }.map(ModelChoice.label) ?? id
     }
 
     private var statusText: String {
@@ -156,9 +171,62 @@ struct SessionHeader: View {
 
     private var controls: some View {
         HStack(spacing: AppSpacing.sm) {
+            workControl
             chromeControl
             overviewControl
-            if !state.permissionMode.isEmpty { modeMenu }
+            if session?.isRestricted != true, !state.permissionMode.isEmpty {
+                modeMenu
+            } else if session?.isReadOnly == true {
+                lockedPill("Read-only", symbol: "lock.fill", help: "This session can read and run tests but cannot change files. The permission mode is fixed.")
+            } else if session?.isWorkAgent == true {
+                lockedPill("Set by work", symbol: "list.bullet.clipboard", help: "The work item sets how this agent asks for permission.")
+            }
+        }
+    }
+
+    /// A fixed label where the permission-mode menu would be.
+    private func lockedPill(_ text: String, symbol: String, help: String) -> some View {
+        HeaderControl {
+            HStack(spacing: 5) {
+                Image(systemName: symbol)
+                Text(text).fontWeight(.medium)
+            }
+        }
+        .help(help)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(text)
+    }
+
+    /// Goes to the work item this session belongs to.
+    @ViewBuilder
+    private var workControl: some View {
+        if let s = session, !s.workID.isEmpty {
+            Button { AppModel.shared.openWork(s.workID) } label: {
+                HeaderControl {
+                    HStack(spacing: 5) {
+                        Image(systemName: "list.bullet.clipboard")
+                        Text(AppModel.shared.works.first { $0.id == s.workID }?.title ?? "Open work")
+                            .fontWeight(.medium).lineLimit(1).truncationMode(.tail).frame(maxWidth: 180)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .help("Open the work item this session belongs to")
+            .accessibilityLabel("Open work")
+        }
+    }
+
+    /// Manager, Worker or Quick, next to the name.
+    @ViewBuilder
+    private var roleChip: some View {
+        if let chip = session.flatMap({ WorkRole.chip($0.role) }) {
+            Text(chip)
+                .font(.caption.weight(.semibold))
+                .padding(.horizontal, 6).padding(.vertical, 1)
+                .foregroundStyle(theme.accent)
+                .background(theme.accent.opacity(0.15), in: Capsule())
+                .fixedSize()
+                .accessibilityLabel("Role: \(chip)")
         }
     }
 

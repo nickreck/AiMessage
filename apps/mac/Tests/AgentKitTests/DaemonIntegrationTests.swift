@@ -142,6 +142,124 @@ final class DaemonIntegrationTests: XCTestCase {
         XCTAssertFalse(after.contains("proj"))
     }
 
+    // MARK: Work
+
+    func testWorkPolicyCreateDetailEntriesAndClose() async throws {
+        let policy = try await d.json("GET", "/v1/work/policy")
+        let set = WorkPolicySet(policy)
+        XCTAssertEqual(set.presets.map(\.level), Array(1...9))
+        XCTAssertEqual(set.name(5), "Balanced")
+        XCTAssertEqual(set.defaultLevel, 5)
+        XCTAssertTrue(set.presets.allSatisfy { $0.gates.count == 6 }, "every preset carries its six gates")
+        XCTAssertTrue(set.presets.allSatisfy { $0.groups.count == 3 })
+        XCTAssertFalse(set.groups(9)[2].items.isEmpty, "Strict asks about something")
+
+        let repo = d.work + "/workproj"
+        try FileManager.default.createDirectory(atPath: repo, withIntermediateDirectories: true)
+        try d.git(["init", "-q", "-b", "main"], in: repo)
+        try "hi".write(toFile: repo + "/a.txt", atomically: true, encoding: .utf8)
+        try d.git(["add", "."], in: repo)
+        try d.git(["commit", "-q", "-m", "init"], in: repo)
+        _ = try await d.json("POST", "/v1/repos", ["path": repo])
+
+        let made = try await d.json("POST", "/v1/work", ["repo": "workproj", "objective": "Make the thing faster", "autonomy": 7,
+                                                          "title": "Faster thing"])
+        let created = try XCTUnwrap(WorkDetail(made), "\(made)")
+        let id = created.work.id
+        XCTAssertFalse(id.isEmpty)
+        XCTAssertEqual(created.work.title, "Faster thing")
+        XCTAssertEqual(created.level, 7)
+        XCTAssertEqual(created.work.phase, "planning")
+
+        let detailJSON = try await d.json("GET", "/v1/work/\(id)")
+        let detail = try XCTUnwrap(WorkDetail(detailJSON))
+        XCTAssertEqual(detail.work.id, id)
+        XCTAssertEqual(detail.policyName, "Close")
+        XCTAssertEqual(detail.work.objective, "Make the thing faster")
+
+        let list = try await d.json("GET", "/v1/work").list("work").compactMap(WorkItem.init)
+        XCTAssertTrue(list.contains { $0.id == id })
+
+        // The ledger starts with the kickoff; reading it again from the cursor adds nothing.
+        var feed = WorkFeed()
+        feed.merge(page: try await d.json("GET", "/v1/work/\(id)/entries?after=0&limit=200"))
+        XCTAssertFalse(feed.entries.isEmpty)
+        XCTAssertEqual(feed.entries.first?.kind, "directive")
+        let before = feed.entries.count
+        feed.merge(page: try await d.json("GET", feed.path(work: id)))
+        XCTAssertEqual(feed.entries.count, before)
+
+        let plans = try await d.json("GET", "/v1/work/\(id)/plans")
+        XCTAssertNotNil(plans["plans"] as? [Any])
+
+        // Changing the slider re-resolves the policy and writes a ledger entry.
+        let changedJSON = try await d.json("POST", "/v1/work/\(id)/autonomy", ["level": 1])
+        let changed = try XCTUnwrap(WorkDetail(changedJSON))
+        XCTAssertEqual(changed.level, 1)
+        XCTAssertEqual(changed.policyName, "Free rein")
+        feed.merge(page: try await d.json("GET", feed.path(work: id)))
+        XCTAssertTrue(feed.entries.contains { $0.kind == "autonomy_changed" })
+
+        await expectHTTP(404) { try await d.json("GET", "/v1/work/nope") }
+        // A to-do planned as this work item shows the link, and closing the work finishes it.
+        let todo = try await d.json("POST", "/v1/todos", ["title": "plan the faster thing"])
+        let todoID = todo.str("id")
+        let linked = try await d.json("POST", "/v1/todos/\(todoID)", ["work_id": id])
+        XCTAssertEqual(linked.str("work_id"), id)
+        var viewed = try await d.json("GET", "/v1/todos").list("todos").first { $0.str("id") == todoID }
+        XCTAssertEqual(viewed?.obj("work_link").str("work_id"), id)
+        XCTAssertEqual(viewed?.bool("done"), false)
+        await expectHTTP(400) { try await d.json("POST", "/v1/todos/\(todoID)", ["work_id": "nope"]) }
+        _ = try await d.json("POST", "/v1/work/\(id)/close", [:])
+        let after = try await d.json("GET", "/v1/work").list("work").compactMap(WorkItem.init)
+        viewed = try await d.json("GET", "/v1/todos").list("todos").first { $0.str("id") == todoID }
+        XCTAssertEqual(viewed?.bool("done"), true, "closing the work finishes its to-do")
+        XCTAssertFalse(after.contains { $0.id == id }, "a closed item leaves the open list")
+        await expectHTTP(409) { try await d.json("POST", "/v1/work/\(id)/autonomy", ["level": 2]) }
+    }
+
+    /// The New request composer's payload creates a request the shell can list, group and read back; a closed one
+    /// is only in the list with all=1.
+    func testNewRequestPayloadCreatesAndListsRequest() async throws {
+        let repo = d.work + "/requestproj"
+        try FileManager.default.createDirectory(atPath: repo, withIntermediateDirectories: true)
+        try d.git(["init", "-q", "-b", "main"], in: repo)
+        try "hi".write(toFile: repo + "/a.txt", atomically: true, encoding: .utf8)
+        try d.git(["add", "."], in: repo)
+        try d.git(["commit", "-q", "-m", "init"], in: repo)
+        _ = try await d.json("POST", "/v1/repos", ["path": repo])
+
+        var draft = RequestDraft()
+        draft.objective = "Add a dark mode switch to the settings page"
+        draft.project = "requestproj"
+        draft.level = 2
+        draft.budgetText = "7.50"
+        XCTAssertTrue(draft.canStart)
+        let made = try await d.json("POST", "/v1/work", draft.workBody())
+        let created = try XCTUnwrap(WorkDetail(made), "\(made)")
+        let id = created.work.id
+        XCTAssertEqual(created.work.repo, "requestproj")
+        XCTAssertEqual(created.work.objective, "Add a dark mode switch to the settings page")
+        XCTAssertEqual(created.level, 2)
+        XCTAssertEqual(created.capUSD ?? 0, 7.5, accuracy: 0.001, "the budget field is the request's budget")
+
+        let list = try await d.json("GET", "/v1/work?all=1").list("work").compactMap(WorkItem.init)
+        let item = try XCTUnwrap(list.first { $0.id == id })
+        XCTAssertEqual(RequestGrouping.kind(of: item), .inProgress)
+        let summary = RequestSummaries.make(work: item, detail: created)
+        XCTAssertEqual(summary.stage, "Planning")
+        XCTAssertEqual(summary.project, "requestproj")
+        XCTAssertEqual(summary.budgetUSD ?? 0, 7.5, accuracy: 0.001)
+
+        _ = try await d.json("POST", "/v1/work/\(id)/close", [:])
+        let open = try await d.json("GET", "/v1/work").list("work").compactMap(WorkItem.init)
+        XCTAssertFalse(open.contains { $0.id == id })
+        let all = try await d.json("GET", "/v1/work?all=1").list("work").compactMap(WorkItem.init)
+        let closed = try XCTUnwrap(all.first { $0.id == id })
+        XCTAssertTrue(closed.isReadOnly)
+        XCTAssertEqual(RequestGrouping.kind(of: closed), .cancelled)
+    }
+
     // MARK: Sessions
 
     func testPreflightCreateRenameHistoryReopenForget() async throws {

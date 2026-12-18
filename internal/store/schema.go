@@ -249,4 +249,124 @@ var migrations = []string{
 	`ALTER TABLE sessions ADD COLUMN role TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE sessions ADD COLUMN work_id TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE sessions ADD COLUMN policy TEXT NOT NULL DEFAULT ''`,
+	// Work items (structured work): the item, its versioned plans and its ledger of events.
+	`CREATE TABLE work (
+	   id TEXT PRIMARY KEY,
+	   title TEXT NOT NULL DEFAULT '',
+	   repo TEXT NOT NULL DEFAULT '',
+	   base TEXT NOT NULL DEFAULT '',
+	   objective TEXT NOT NULL DEFAULT '',
+	   shape TEXT NOT NULL DEFAULT '',
+	   autonomy INTEGER NOT NULL DEFAULT 3,
+	   policy_json TEXT NOT NULL DEFAULT '',
+	   phase TEXT NOT NULL DEFAULT 'planning',
+	   paused INTEGER NOT NULL DEFAULT 0,
+	   manager_session TEXT NOT NULL DEFAULT '',
+	   worker_session TEXT NOT NULL DEFAULT '',
+	   plan_version INTEGER NOT NULL DEFAULT 0,
+	   approved_version INTEGER NOT NULL DEFAULT 0,
+	   created_at INTEGER NOT NULL,
+	   updated_at INTEGER NOT NULL,
+	   closed INTEGER NOT NULL DEFAULT 0
+	 );
+	 CREATE TABLE work_plans (
+	   work_id TEXT NOT NULL,
+	   version INTEGER NOT NULL,
+	   body TEXT NOT NULL DEFAULT '',
+	   change_note TEXT NOT NULL DEFAULT '',
+	   change_class TEXT NOT NULL DEFAULT '',
+	   state TEXT NOT NULL,
+	   created_at INTEGER NOT NULL,
+	   PRIMARY KEY (work_id, version)
+	 );
+	 CREATE UNIQUE INDEX work_plans_one_proposed ON work_plans(work_id) WHERE state = 'proposed';
+	 CREATE TABLE work_entries (
+	   id INTEGER PRIMARY KEY AUTOINCREMENT,
+	   work_id TEXT NOT NULL,
+	   at INTEGER NOT NULL,
+	   kind TEXT NOT NULL,
+	   from_role TEXT NOT NULL DEFAULT '',
+	   to_role TEXT NOT NULL DEFAULT '',
+	   title TEXT NOT NULL DEFAULT '',
+	   class TEXT NOT NULL DEFAULT '',
+	   body TEXT NOT NULL DEFAULT '',
+	   data TEXT NOT NULL DEFAULT '',
+	   reply_to INTEGER NOT NULL DEFAULT 0,
+	   delivered_at INTEGER,
+	   resolved_at INTEGER,
+	   idem_key TEXT UNIQUE
+	 );
+	 CREATE INDEX work_entries_work ON work_entries(work_id, id);`,
+	// Work hardening: an optional per-work cost cap (micro-dollars, 0 = use the config default) and
+	// the loop guard's persisted state (JSON), so restarts neither lose nor double count rounds.
+	`ALTER TABLE work ADD COLUMN cost_cap_micros INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work ADD COLUMN loop_state TEXT NOT NULL DEFAULT '';`,
+	`ALTER TABLE todos ADD COLUMN work_id TEXT NOT NULL DEFAULT ''`,
+	// The plan graph (v2): one graph per plan version as the planner submitted it, and one row per
+	// piece with its grade, routing (model, effort, estimate) and status.
+	`CREATE TABLE work_graphs (
+	   work_id TEXT NOT NULL,
+	   version INTEGER NOT NULL,
+	   graph_json TEXT NOT NULL,
+	   plan_grade INTEGER NOT NULL DEFAULT 0,
+	   created_at INTEGER NOT NULL,
+	   PRIMARY KEY (work_id, version)
+	 );
+	 CREATE TABLE work_pieces (
+	   work_id TEXT NOT NULL,
+	   id TEXT NOT NULL,
+	   version INTEGER NOT NULL,
+	   kind TEXT NOT NULL DEFAULT '',
+	   grade INTEGER NOT NULL DEFAULT 0,
+	   tier INTEGER NOT NULL DEFAULT 0,
+	   model TEXT NOT NULL DEFAULT '',
+	   effort TEXT NOT NULL DEFAULT '',
+	   est_low_micros INTEGER NOT NULL DEFAULT 0,
+	   est_high_micros INTEGER NOT NULL DEFAULT 0,
+	   status TEXT NOT NULL DEFAULT 'planned',
+	   blocked_reason TEXT NOT NULL DEFAULT '',
+	   overridden INTEGER NOT NULL DEFAULT 0,
+	   assignment_json TEXT NOT NULL DEFAULT '',
+	   grade_json TEXT NOT NULL DEFAULT '',
+	   PRIMARY KEY (work_id, version, id)
+	 );`,
+	// Piece lifecycle (v2 builders): the builder session, its branch and worktree, the counters that
+	// drive escalation, the merge into the integration branch, and the work's integration branch.
+	`ALTER TABLE work_pieces ADD COLUMN session_id TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work_pieces ADD COLUMN branch TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work_pieces ADD COLUMN worktree TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work_pieces ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN escalations INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN rejections INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN merge_attempts INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN accepted INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN merged_sha TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work_pieces ADD COLUMN started_at INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN finished_at INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN fail_reason TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work ADD COLUMN integration_branch TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work ADD COLUMN integration_worktree TEXT NOT NULL DEFAULT '';`,
+	// Autonomy slider went from 5 to 9 positions: the old position n is now 2n-1, so each work item
+	// keeps the same preset. The stored policy's level follows when it is a JSON object with one.
+	`UPDATE work SET autonomy = autonomy * 2 - 1 WHERE autonomy BETWEEN 1 AND 5;
+	 UPDATE work SET policy_json = json_set(policy_json, '$.level', json_extract(policy_json, '$.level') * 2 - 1)
+	   WHERE CASE WHEN json_valid(policy_json) AND json_type(policy_json) = 'object'
+	     THEN json_type(policy_json, '$.level') = 'integer' AND json_extract(policy_json, '$.level') BETWEEN 1 AND 5
+	     ELSE 0 END`,
+	// Review (v2): each piece has an independent reviewer session and a count of review rounds; the
+	// work item has a reviewer of the whole integration branch.
+	`ALTER TABLE work_pieces ADD COLUMN review_round INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN reviewer_session TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work ADD COLUMN integration_reviewer TEXT NOT NULL DEFAULT '';`,
+	// Skills a session was given: a JSON array of skill library ids.
+	`ALTER TABLE sessions ADD COLUMN skills TEXT NOT NULL DEFAULT ''`,
+	// Rubrics (v2): the rubrics in force when a work item was created, so editing the settings never
+	// changes a request that exists. Empty means the shipped rubrics.
+	`ALTER TABLE work ADD COLUMN rubrics_json TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work ADD COLUMN rubrics_hash TEXT NOT NULL DEFAULT '';`,
+	// Request type: the planner tags a request when it completes it (feature, fix, improvement,
+	// maintenance, investigation); type_source is planner or guessed.
+	`ALTER TABLE work ADD COLUMN type TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work ADD COLUMN type_source TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work ADD COLUMN type_reason TEXT NOT NULL DEFAULT ''`,
 }

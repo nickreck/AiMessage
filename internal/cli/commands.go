@@ -80,6 +80,10 @@ func dispatch(cmd string, args []string) int {
 		err = withDaemonErr(func() error { return promptsCmd(args) })
 	case "todos", "todo":
 		err = withDaemonErr(func() error { return todosCmd(args) })
+	case "work":
+		err = withDaemonErr(func() error { return workCmd(args) })
+	case "skill", "skills":
+		err = withDaemonErr(func() error { return skillCmd(args) })
 	case "attach", "open":
 		err = withDaemonErr(func() error {
 			if len(args) == 0 {
@@ -596,7 +600,11 @@ func repoCmd(args []string) error {
 				if r.Name == body.Active {
 					mark = "*"
 				}
-				fmt.Fprintf(w, "%s %s\t%s\n", mark, r.Name, r.Path)
+				label := r.Name
+				if r.Title != "" {
+					label = r.Name + " (" + r.Title + ")"
+				}
+				fmt.Fprintf(w, "%s %s\t%s\n", mark, label, r.Path)
 			}
 			return w.Flush()
 		})
@@ -633,10 +641,23 @@ func repoCmd(args []string) error {
 		return withDaemonErr(func() error {
 			return client.Do(http.MethodDelete, "/v1/repos/"+url.PathEscape(args[1]), nil, nil)
 		})
+	case "rename":
+		if len(args) == 3 && args[2] == "--clear" {
+			return withDaemonErr(func() error {
+				return printJSON("PATCH", "/v1/repos/"+url.PathEscape(args[1]), map[string]string{"title": ""})
+			})
+		}
+		if len(args) < 3 {
+			return usageErr("repo rename NAME TITLE | repo rename NAME --clear")
+		}
+		title := strings.Join(args[2:], " ")
+		return withDaemonErr(func() error {
+			return printJSON("PATCH", "/v1/repos/"+url.PathEscape(args[1]), map[string]string{"title": title})
+		})
 	case "use":
 		return repoUse(args[1:])
 	default:
-		return usageErr("repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME|use NAME|--none")
+		return usageErr("repo ls|add PATH [NAME]|clone URL [NAME]|rename NAME TITLE|rm NAME|use NAME|--none")
 	}
 }
 

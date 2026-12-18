@@ -1,6 +1,7 @@
 package sessions
 
 import (
+	"fmt"
 	"os"
 	"regexp"
 	"strings"
@@ -52,6 +53,11 @@ func (m *Manager) ChangeModel(id, model, tool string, confirm bool, summary stri
 	row, err := m.Get(id)
 	if err != nil {
 		return Row{}, err
+	}
+	if QuietRole(row.Session) {
+		// A work agent's model is chosen by the work item's settings; Retry, the rate-limit fallback
+		// and the work restart route keep working because they do not go through here.
+		return Row{}, errRestricted("Changing the model")
 	}
 	cfg, err := m.store.LoadConfig()
 	if err != nil {
@@ -137,6 +143,21 @@ func (m *Manager) Reopen(id string) (Row, error) {
 }
 
 func (m *Manager) relaunch(rec store.Session, rules string, resume bool) (Row, error) {
+	m.mu.Lock()
+	if m.relaunching[rec.ID] {
+		m.mu.Unlock()
+		return Row{}, fmt.Errorf("session %s is already being relaunched", rec.ID)
+	}
+	if m.relaunching == nil {
+		m.relaunching = map[string]bool{}
+	}
+	m.relaunching[rec.ID] = true
+	m.mu.Unlock()
+	defer func() {
+		m.mu.Lock()
+		delete(m.relaunching, rec.ID)
+		m.mu.Unlock()
+	}()
 	m.mu.Lock()
 	var old runner
 	if lv := m.live[rec.ID]; lv != nil && lv.proc != nil {

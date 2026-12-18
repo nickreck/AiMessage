@@ -13,8 +13,10 @@ struct TitleBudgetBar: View {
         let resets = resetsText(to: model.budget.str("to"))
         Button { model.present(.analytics) } label: {
             ViewThatFits(in: .horizontal) {
-                content(lines, resets: resets, showResets: true).fixedSize()
-                content(lines, resets: resets, showResets: false).fixedSize()
+                // As the bar narrows, the progress bars go first: the reset times are what you look here for.
+                content(lines, resets: resets, showResets: true, showBars: true).fixedSize()
+                content(lines, resets: resets, showResets: true, showBars: false).fixedSize()
+                content(lines, resets: resets, showResets: false, showBars: false).fixedSize()
                 title.fixedSize()
             }
             .padding(.horizontal, AppSpacing.xl)
@@ -34,13 +36,13 @@ struct TitleBudgetBar: View {
     }
 
     @ViewBuilder
-    private func content(_ lines: [BudgetLine], resets: String, showResets: Bool) -> some View {
+    private func content(_ lines: [BudgetLine], resets: String, showResets: Bool, showBars: Bool) -> some View {
         if lines.isEmpty {
             title
         } else {
             HStack(spacing: AppSpacing.xl) {
                 HStack(spacing: AppSpacing.page) {
-                    ForEach(lines.indices, id: \.self) { i in line(lines[i], resets: resets, showResets: showResets) }
+                    ForEach(lines.indices, id: \.self) { i in line(lines[i], resets: resets, showResets: showResets, showBars: showBars) }
                 }
                 .padding(.horizontal, AppSpacing.xl).padding(.vertical, 3)
                 .background(Capsule().fill(Color.primary.opacity(0.06)))
@@ -48,7 +50,7 @@ struct TitleBudgetBar: View {
         }
     }
 
-    private func line(_ l: BudgetLine, resets: String, showResets: Bool) -> some View {
+    private func line(_ l: BudgetLine, resets: String, showResets: Bool, showBars: Bool) -> some View {
         let tokenMode = model.budget.str("mode") == "tokens"
         let windows = l.windows
         return HStack(spacing: AppSpacing.sm) {
@@ -58,26 +60,30 @@ struct TitleBudgetBar: View {
                     .font(AppFont.body.monospacedDigit()).foregroundStyle(.secondary)
             }
             ForEach(windows.indices, id: \.self) { i in
-                window(windows[i], tokenMode: tokenMode, showResets: showResets, monthly: windows.count == 1, resets: resets)
+                window(windows[i], tokenMode: tokenMode, showResets: showResets, showBars: showBars, monthly: windows.count == 1, resets: resets)
             }
         }
         .help(sentence(l, tokenMode: tokenMode))
     }
 
     /// One window: cost is "$spent of $budget", tokens is "used of allotment", each with a progress bar.
-    private func window(_ w: BudgetWindow, tokenMode: Bool, showResets: Bool, monthly: Bool, resets: String) -> some View {
+    private func window(_ w: BudgetWindow, tokenMode: Bool, showResets: Bool, showBars: Bool, monthly: Bool, resets: String) -> some View {
         let tint = model.theme.tone(w.tone(tokenMode: tokenMode))
         let used = tokenMode ? "\(Fmt.tokens(w.tokens))" : (w.spendLabel == "unavailable" ? "spend unavailable" : w.spendLabel)
         let cap = tokenMode ? w.tokenBudget.map { Fmt.tokens($0) } : w.spendBudget.map { Fmt.dollars($0) }
         return HStack(spacing: AppSpacing.sm) {
             if !monthly { Text(w.label).font(AppFont.body).foregroundStyle(.secondary) }
             if tokenMode, w.tokenBudget == nil, let left = w.percentLeft, let ratio = w.ratio(tokenMode: true) {
-                ProgressView(value: min(max(ratio, 0), 1))
-                    .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
+                if showBars {
+                    ProgressView(value: min(max(ratio, 0), 1))
+                        .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
+                }
                 Text("\(left)% left").font(AppFont.body.monospacedDigit()).foregroundStyle(tint)
             } else if let ratio = w.ratio(tokenMode: tokenMode), let cap {
-                ProgressView(value: min(max(ratio, 0), 1))
-                    .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
+                if showBars {
+                    ProgressView(value: min(max(ratio, 0), 1))
+                        .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
+                }
                 Text("\(used) of \(cap)").font(AppFont.body.monospacedDigit()).foregroundStyle(tint)
             } else {
                 Text(cap == nil ? (tokenMode ? "\(used) tokens · limit unknown" : "\(used) · no limit") : used)
@@ -125,35 +131,40 @@ struct MainToolbar: ToolbarContent {
     @ObservedObject var model: AppModel
 
     var body: some ToolbarContent {
-        // Two bubbles: watch and find sessions, configure the app. Starting sessions lives in the sidebar.
-        // Fewer bubbles keeps the bar narrow enough for the centred title to clear it.
+        // Both views have Analytics, Settings and the palette; To-dos and the More menu are the Developer view's (the menu bar
+        // has every one of their items). Few bubbles keeps the bar narrow enough for the centred title to clear it, and
+        // narrow enough that AppKit never folds the right-hand items into a ">>" menu at the smallest window width.
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.analytics) } label: { Label("Analytics", systemImage: "chart.xyaxis.line") }
                 .help(model.tip("Analytics", "analytics"))
-            Button { model.present(.todos) } label: { Label("To-dos", systemImage: "checklist") }
-                .help(model.tip("To-dos", "todos"))
+            if model.developerView {
+                Button { model.present(.todos) } label: { Label("To-dos", systemImage: "checklist") }
+                    .help(model.tip("To-dos", "todos"))
+            }
             Button { model.present(.palette) } label: { Label("Command palette", systemImage: "magnifyingglass") }
                 .help(model.tip("Command palette", "palette"))
         }
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.openSettings?() } label: { Label("Settings", systemImage: "gearshape") }
                 .help(model.tip("Settings", "settings"))
-            Menu {
-                Button { model.present(.doctor) } label: { Label("Doctor", systemImage: "stethoscope") }
-                Button { model.present(.memory) } label: { Label("Memory", systemImage: "brain") }
-                Button { model.present(.issue) } label: { Label("Report an Issue", systemImage: "ladybug") }
-                Button { Task { await model.reload() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                Button { Task { await model.checkUpdate(userInitiated: true) } } label: {
-                    Label("Check for Updates", systemImage: "arrow.down.circle")
+            if model.developerView {
+                Menu {
+                    Button { model.present(.doctor) } label: { Label("Doctor", systemImage: "stethoscope") }
+                    Button { model.present(.memory) } label: { Label("Memory", systemImage: "brain") }
+                    Button { model.present(.issue) } label: { Label("Report an Issue", systemImage: "ladybug") }
+                    Button { Task { await model.reload() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                    Button { Task { await model.checkUpdate(userInitiated: true) } } label: {
+                        Label("Check for Updates", systemImage: "arrow.down.circle")
+                    }
+                    Divider()
+                    Button { model.present(.help) } label: { Label("Keyboard Shortcuts", systemImage: "questionmark.circle") }
+                    Divider()
+                    Button { NSApp.terminate(nil) } label: { Label("Quit", systemImage: "power") }
+                } label: {
+                    Label("More", systemImage: "ellipsis")
                 }
-                Divider()
-                Button { model.present(.help) } label: { Label("Keyboard Shortcuts", systemImage: "questionmark.circle") }
-                Divider()
-                Button { NSApp.terminate(nil) } label: { Label("Quit (stops sessions)", systemImage: "power") }
-            } label: {
-                Label("More", systemImage: "ellipsis")
+                .help("More: Doctor, Memory, Refresh, Updates, Help, Quit")
             }
-            .help("More: Doctor, Memory, Refresh, Updates, Help, Quit")
         }
     }
 }
@@ -184,7 +195,7 @@ private final class TitlebarHostingView<Content: View>: NSHostingView<Content> {
 private final class PinnedTitleHost: NSHostingView<PinnedTitle> {
     override func mouseDown(with event: NSEvent) { titlebarMouseDown(event, super.mouseDown) }
     /// Space reserved on each side for the sidebar button / traffic lights and toolbar buttons.
-    static let sideReserve: CGFloat = 330
+    static let sideReserve: CGFloat = 345
     static let minTitleWidth: CGFloat = 130
     override func layout() {
         super.layout()
@@ -237,24 +248,30 @@ struct SessionControls: View {
     @EnvironmentObject var model: AppModel
 
     private var canSplit: Bool {
-        guard let id = model.open?.sessionID else { return false }
-        return model.isCompare(id) && model.comparePartner(of: id) != nil
+        model.canSplit
     }
 
     var body: some View {
-        HStack(spacing: AppSpacing.hairline) {
-            control("sidebar.leading", model.tip("Show or hide sessions", "sidebar")) { model.toggleSidebar() }
-            control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
-                    model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
-                model.splitCompare.toggle()
+        HStack(spacing: 0) {
+            // The sidebar and side-by-side buttons are the Developer view's; the Factory sidebar is a rail that follows the pointer.
+            if model.developerView {
+                HStack(spacing: AppSpacing.hairline) {
+                    control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
+                    control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
+                            model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
+                        model.splitCompare.toggle()
+                    }
+                    .disabled(!canSplit)
+                }
+                .padding(.horizontal, 3)
+                .padding(.vertical, 3)
+                .modifier(ToolbarBubble())
+                .padding(.horizontal, AppSpacing.sm)
+                .frame(maxHeight: .infinity)
             }
-            .disabled(!canSplit)
+            // The view switch lives here, not in the toolbar, so it stays put and shows in both views.
+            ViewSwitch()
         }
-        .padding(.horizontal, 3)
-        .padding(.vertical, 3)
-        .modifier(ToolbarBubble())
-        .padding(.horizontal, AppSpacing.sm)
-        .frame(maxHeight: .infinity)
     }
 
     private func control(_ symbol: String, _ tip: String, action: @escaping () -> Void) -> some View {
@@ -323,11 +340,32 @@ enum SidebarAccessory {
         window.addTitlebarAccessoryViewController(vc)
     }
 
-    /// Hides the system's own sidebar toggle items so only ours shows.
+    /// Hides the system's own sidebar toggle items so only ours shows, and keeps them hidden. AppKit puts the item
+    /// back to visible whenever the toolbar re-syncs (for instance when a text field takes focus), and a visible
+    /// zero-width item counts as clipped, so the toolbar grows a ">>" overflow chevron next to search.
     static func hideSystemToggle(in window: NSWindow) {
-        for item in window.toolbar?.items ?? [] where item.itemIdentifier.rawValue.contains("toggleSidebar") {
+        hideNow(in: window)
+        guard objc_getAssociatedObject(window, &watchKey) == nil else { return }
+        let token = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: window, queue: .main) { note in
+            guard let window = note.object as? NSWindow else { return }
+            MainActor.assumeIsolated { hideNow(in: window) }
+        }
+        objc_setAssociatedObject(window, &watchKey, WatchToken(token), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    private static func hideNow(in window: NSWindow) {
+        for item in window.toolbar?.items ?? [] where item.itemIdentifier.rawValue.contains("toggleSidebar") && !item.isHidden {
             item.isHidden = true
         }
+    }
+
+    private static var watchKey: UInt8 = 0
+
+    /// Removes the observer when the window goes away.
+    private final class WatchToken {
+        let token: NSObjectProtocol
+        init(_ token: NSObjectProtocol) { self.token = token }
+        deinit { NotificationCenter.default.removeObserver(token) }
     }
 }
 
@@ -344,7 +382,7 @@ struct HintBar: View {
                 if let id = model.open?.sessionID {
                     hint("back", "overview")
                     hint("palette", "go to…")
-                    hint("new", "new")
+                    hint("new", model.developerView ? "new" : "new request")
                     HStack(spacing: AppSpacing.xs) {
                         KeyChip(text: "⌘[")
                         KeyChip(text: "⌘]")
@@ -352,6 +390,14 @@ struct HintBar: View {
                     }
                     if model.isCompare(id), model.comparePartner(of: id) != nil {
                         Text(model.splitCompare ? "side by side" : "one at a time")
+                    }
+                } else if model.open?.workID != nil {
+                    hint("palette", "go to…")
+                    hint("new", "new request")
+                    HStack(spacing: AppSpacing.xs) {
+                        KeyChip(text: "⌘[")
+                        KeyChip(text: "⌘]")
+                        Text("previous · next")
                     }
                 } else if model.open != nil {
                     hint("back", "overview")
@@ -363,12 +409,17 @@ struct HintBar: View {
                         Text("move")
                     }
                     hint("open", "open")
-                    hint("new", "new session")
-                    hint("quick", "quick task")
-                    hint("compare", "compare")
-                    hint("ship", "ship")
+                    if model.developerView {
+                        hint("new", "new session")
+                        hint("quick", "quick task")
+                        hint("compare", "compare")
+                        hint("ship", "ship")
+                    } else {
+                        hint("new", "new request")
+                    }
                     hint("search", "search")
                     hint("palette", "everything")
+                    hint("developer", model.viewMode.other == .developer ? "developer view" : "factory view")
                 }
                 hint("hints", "click anything")
                 hint("help", "help")
@@ -484,19 +535,29 @@ struct LoadingView: View {
     }
 }
 
+/// Shown instead of Home when the daemon cannot be reached.
 struct EmptyHome: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
+        ContentUnavailableView {
+            Label("Can't reach the AiMessage daemon", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(model.status)
+        } actions: {
+            Button("Restart daemon") { Task { await model.ensureDaemon(); await model.reload() } }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The Developer view's empty state, as in release 1.21.0: shown when no session is selected.
+struct DeveloperEmptyHome: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
         if model.loaded && model.status != "Ready" {
-            ContentUnavailableView {
-                Label("Can't reach the AiMessage daemon", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(model.status)
-            } actions: {
-                Button("Restart daemon") { Task { await model.ensureDaemon(); await model.reload() } }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            EmptyHome()
         } else {
             VStack(spacing: AppSpacing.xxl) {
                 Image(systemName: "terminal").font(.system(size: 40)).foregroundStyle(.secondary)

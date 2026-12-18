@@ -77,17 +77,18 @@ type Message struct {
 	// Delivered is set on a user message once the agent has started answering it.
 	Delivered bool `json:"delivered,omitempty"`
 	// Source says who a user-role message came from when it was not typed by the owner:
-	// "manager", "worker" or "system". Empty means the owner.
+	// "manager", "worker", "reviewer" or "system". Empty means the owner.
 	Source string    `json:"source,omitempty"`
 	At     time.Time `json:"at"`
 }
 
 // Message sources besides the owner.
 const (
-	SourceOwner   = "owner"
-	SourceManager = "manager"
-	SourceWorker  = "worker"
-	SourceSystem  = "system"
+	SourceOwner    = "owner"
+	SourceManager  = "manager"
+	SourceWorker   = "worker"
+	SourceReviewer = "reviewer"
+	SourceSystem   = "system"
 )
 
 // Permission is a tool call waiting for the user to allow or deny it. When the
@@ -197,6 +198,11 @@ type Snapshot struct {
 	ContextWindow int64   `json:"context_window,omitempty"`
 	// PermissionMode is how the agent decides whether to ask before a tool runs.
 	PermissionMode string `json:"permission_mode,omitempty"`
+	// HasOlder is set on a windowed snapshot (see Windowed) when messages came before the first one.
+	HasOlder bool `json:"has_older,omitempty"`
+	// Active holds messages before a windowed snapshot's first one that a client still needs
+	// for what is running: an unfinished tool call or a background command (see NeedsActivity).
+	Active []Message `json:"active,omitempty"`
 }
 
 func (m Message) clone() Message {

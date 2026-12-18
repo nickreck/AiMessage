@@ -45,7 +45,16 @@ func gh(dir string, args ...string) (string, error) {
 // Create opens a pull request and returns its number and URL. gh pr create
 // prints the new PR's URL, so the details come from a follow-up view.
 func Create(dir, base, title, body string) (PR, error) {
-	out, err := gh(dir, "pr", "create", "--base", base, "--title", title, "--body", body)
+	return CreateDraft(dir, base, title, body, false)
+}
+
+// CreateDraft is Create, opening the pull request as a draft when draft is true.
+func CreateDraft(dir, base, title, body string, draft bool) (PR, error) {
+	args := []string{"pr", "create", "--base", base, "--title", title, "--body", body}
+	if draft {
+		args = append(args, "--draft")
+	}
+	out, err := gh(dir, args...)
 	if err != nil {
 		return PR{}, err
 	}

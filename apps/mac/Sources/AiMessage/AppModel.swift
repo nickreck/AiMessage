@@ -8,18 +8,27 @@ final class AppModel: ObservableObject {
     static let shared = AppModel()
 
     @Published private(set) var sessions: [Session] = []
+    /// The open work items (GET /v1/work), newest first as the daemon sends them.
+    @Published var works: [WorkItem] = []
+    /// The autonomy presets (GET /v1/work/policy); empty until first loaded.
+    @Published var policySet = WorkPolicySet()
     @Published private(set) var budget: JSON = [:]
+    /// Display names of the projects that have one, by project name (the repo's identifier).
+    @Published private(set) var projectTitles: [String: String] = [:]
     @Published private(set) var settings: JSON = [:] {
         didSet { syncAppAppearance() }
     }
     /// Per-session PR/CI and cost figures for the session list.
     @Published private(set) var stats: [String: SessionStat] = [:]
+    /// What the sidebar highlights: a request ("w:<id>") or a session id. Nothing selected (the Factory view's start box) at first.
     @Published var selectedID: String?
     @Published var open: OpenTarget? {
         didSet { if open != oldValue { Task { await reportViewing() } } }
     }
     /// The two sessions of the last compare run, and whether they show side by side.
     @Published var comparePair: [String] = []
+    /// The manager and worker sessions of a work item opened side by side; empty when none is.
+    @Published var workPair: [String] = []
     @Published var splitCompare = true {
         didSet { if splitCompare != oldValue { Task { await reportViewing() } } }
     }
@@ -30,9 +39,60 @@ final class AppModel: ObservableObject {
     @Published var query = ""
     @Published var searchActive = false
     @Published var focusSearch = false
-    /// Bumped to open the sidebar's Quick panel; the start bar watches it.
+    /// Set by New request: the start box takes it and puts the cursor in its box.
+    @Published var composeFocusPending = false
+    /// Bumped to open the Developer view's Quick panel; the start bar watches it.
     @Published var quickRequest = 0
+    /// Which complete experience the window shows. Remembered between launches; the old "Show developer view"
+    /// toggle migrates to Developer on first read.
+    @Published private(set) var viewMode = ViewMode.resolve(
+        stored: UserDefaults.standard.string(forKey: ViewMode.storageKey),
+        legacyDeveloper: UserDefaults.standard.object(forKey: ViewMode.legacyKey) as? Bool)
+    var developerView: Bool { viewMode == .developer }
+
+    /// Switches between Factory and Developer. A selection that does not exist in the other mode
+    /// falls back (Factory: nothing selected, the start box; Developer: the first session or the empty state), and a sheet that belongs
+    /// to the mode being left is closed.
+    func setViewMode(_ mode: ViewMode) {
+        guard mode != viewMode else { return }
+        UserDefaults.standard.set(mode.rawValue, forKey: ViewMode.storageKey)
+        UserDefaults.standard.removeObject(forKey: ViewMode.legacyKey)
+        switch sheet {
+        case .newRequest where mode == .developer, .newSession where mode == .factory: sheet = nil
+        default: break
+        }
+        viewMode = mode
+        workPair = []
+        open = nil
+        selectedID = mode.selection(after: selectedID, sessions: visible.map(\.id))
+        query = ""
+        updateBadge()
+    }
+
+    func toggleViewMode() { setViewMode(viewMode.other) }
+
     @Published var columns: NavigationSplitViewVisibility = .all
+    /// The Factory view's sidebar is the slim rail; this is whether it is expanded over the page into the request list.
+    /// It follows the pointer (railPointer); there is no button and nothing is remembered.
+    @Published var railExpanded = false
+    private var railHover = RailHover()
+    private var railTimer: Task<Void, Never>?
+    private var railMenuObservers: [NSObjectProtocol] = []
+    /// The Factory view's project filter: a project name, or "" for every project. Remembered across launches.
+    @Published var projectFilter = UserDefaults.standard.string(forKey: AppModel.projectFilterKey) ?? "" {
+        didSet {
+            guard projectFilter != oldValue else { return }
+            UserDefaults.standard.set(projectFilter, forKey: Self.projectFilterKey)
+            earlierShown = RequestList.earlierPage
+        }
+    }
+    static let projectFilterKey = "factory.projectFilter"
+    /// How many finished requests the list shows under "Earlier"; "Show more" raises it.
+    @Published var earlierShown = RequestList.earlierPage
+    /// The skill library, for naming the skills a task uses. Empty until a request page asks for it.
+    @Published private(set) var skillLibrary: [SkillItem] = []
+    /// The projects, by name, in the order the daemon lists them.
+    @Published private(set) var projectNames: [String] = []
     /// True after the first attempt to load sessions, whether or not it worked.
     @Published private(set) var loaded = false
     /// True once the settings (and so the colour scheme) have been read, or the attempt failed. The window stays hidden until then.
@@ -62,19 +122,84 @@ final class AppModel: ObservableObject {
         return c
     }
 
+    /// Stops following a session's thread when nothing shows it: the request page's live box follows
+    /// one agent at a time and lets go of it when it moves on. A session that is open stays followed.
+    func releaseChat(for id: String) {
+        guard selectedID != id, splitPartner != id else { return }
+        chats[id] = nil
+    }
+
     /// After the stream reconnects, anything may have been missed.
     private func resyncChats() {
         for c in chats.values { Task { await c.load() } }
     }
 
+    // MARK: Work controllers
+
+    /// One controller per work item, kept for the life of the app so the ledger keeps merging while off screen.
+    private var workControllers: [String: WorkController] = [:]
+
+    func workController(for id: String) -> WorkController {
+        if let c = workControllers[id] { return c }
+        let c = WorkController(workID: id, client: client)
+        workControllers[id] = c
+        return c
+    }
+
+    /// Refetches every work item the app has looked at: after a reconnect, events may have been missed.
+    func resyncWork() {
+        for c in workControllers.values { Task { await c.refresh() } }
+    }
+
+    func workChanged(_ id: String) {
+        workControllers[id]?.receive()
+    }
+
     // MARK: Derived state
 
+    /// Fast lane requests: quick sessions that belong to no planned request. They are requests in the business shell.
+    var fastLane: [FastLaneItem] {
+        if let fixed = SnapshotFixture.shellFast { return fixed }
+        return sessions.filter { $0.isQuick && $0.workID.isEmpty }.map {
+            FastLaneItem(id: $0.id, name: $0.name, project: $0.repo, status: $0.status, exited: $0.exited,
+                         updatedAt: $0.startedAt, costUSD: stats[$0.id]?.costUSD)
+        }
+    }
+
+    /// Every request, planned or quick, as the list shows it (before the project filter and the search).
+    var requestItems: [RequestItem] { RequestList.items(works: works, fast: fastLane) }
+
+    /// The Factory view's request list: filtered by project, narrowed by the search, in order.
+    var requestLayout: RequestListLayout {
+        RequestList.layout(requestItems, project: projectFilter, query: query, earlierShown: earlierShown, titles: projectTitles)
+    }
+
+    /// The sessions the Developer view lists, narrowed by the sidebar search.
     var visible: [Session] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return q.isEmpty ? sessions : sessions.filter { $0.searchText.contains(q) }
     }
 
+    /// The sessions of the developer view, in display order (every session, each work agent too). The search narrows it.
+    var sidebarEntries: [SidebarEntry] {
+        SidebarEntry.build(sessions: sessions, works: [], query: query)
+    }
+
+    /// The ids ⌘-number, j/k and next/previous walk, in display order.
+    var navIDs: [String] {
+        viewMode.navOrder(requests: requestLayout.ids, sessions: visible.map(\.id))
+    }
+
+    /// Decisions waiting on you across all requests: open questions and approvals, plus fast lane runs waiting for approval.
+    var needsYouCount: Int {
+        WorkNeeds.total(works) + fastLane.filter { $0.status == "approval" && !$0.exited }.count
+    }
+
     var selected: Session? { sessions.first { $0.id == selectedID } }
+    var selectedWork: WorkItem? {
+        guard let id = SidebarID.workID(selectedID) else { return nil }
+        return works.first { $0.id == id }
+    }
 
     func session(_ id: String) -> Session? { sessions.first { $0.id == id } }
 
@@ -173,9 +298,39 @@ final class AppModel: ObservableObject {
 
     func reload() async {
         await reloadSessions()
+        await reloadWorks()
         await reloadStats()
         await reloadBudget()
         await reloadSettings()
+        await reloadProjects()
+    }
+
+    func reloadSkills() async {
+        if SnapshotFixture.useFixtures { skillLibrary = SkillItem.list(SnapshotFixture.skills); return }
+        guard let obj = try? await getJSON("/v1/skills") else { return }
+        let next = SkillItem.list(obj)
+        if next != skillLibrary { skillLibrary = next }
+    }
+
+    /// What to show for a project: its display name, else its name.
+    func projectTitle(_ name: String) -> String { ProjectNames.title(name, titles: projectTitles) }
+
+    func reloadProjects() async {
+        guard let obj = try? await client.json("GET", "/v1/repos") as? JSON else { return }
+        let repos = SnapshotFixture.shellProjects ?? obj.list("repos")
+        let next = ProjectNames.titles(from: repos)
+        if next != projectTitles { projectTitles = next }
+        let names = repos.map { $0.str("name") }
+        if names != projectNames { projectNames = names }
+        // A filter on a project that was removed would show an empty list with no way to see why.
+        if !projectFilter.isEmpty, !names.contains(projectFilter) { projectFilter = "" }
+    }
+
+    /// Sets a project's display name; an empty title goes back to showing its name.
+    func renameProject(_ name: String, to title: String) async throws {
+        let path = "/v1/repos/" + (name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name)
+        _ = try await client.json("PATCH", path, ["title": title])
+        await reloadProjects()
     }
 
     func reloadSessions() async {
@@ -188,12 +343,19 @@ final class AppModel: ObservableObject {
             status = "\(error)"
         }
         loaded = true
-        if let id = selectedID, session(id) == nil { selectedID = nil }
+        // A selection that is gone falls back: Factory to the start box; Developer (which lists only sessions) to the first one.
+        if let id = selectedID, session(id) == nil, developerView || SidebarID.isSession(id) {
+            selectedID = viewMode.selection(after: nil, sessions: visible.map(\.id))
+        }
         if let id = open?.sessionID, session(id) == nil { open = nil }
         if !comparePair.isEmpty {
             let kept = comparePair.filter { session($0) != nil }
             let pruned = kept.count < 2 ? [] : kept
             if pruned != comparePair { comparePair = pruned }
+        }
+        if !workPair.isEmpty {
+            let pruned = SplitPairing.pruned(workPair) { session($0) != nil }
+            if pruned != workPair { workPair = pruned }
         }
         updateBadge()
     }
@@ -232,6 +394,7 @@ final class AppModel: ObservableObject {
             try? await Task.sleep(for: .milliseconds(150))
             if Task.isCancelled { return }
             await reloadSessions()
+            await reloadWorks()
             await reloadBudget()
         }
     }
@@ -246,9 +409,13 @@ final class AppModel: ObservableObject {
                     status = "Ready"
                     scheduleReload()
                     resyncChats()
+                    resyncWork()
                 case "chat":
                     let change = ev.obj("data")
                     chats[change.str("session")]?.receive(change)
+                case "work":
+                    workChanged(ev.obj("data").str("id"))
+                    scheduleReload()
                 case "session", "git":
                     scheduleReload()
                 case "quit":
@@ -286,30 +453,155 @@ final class AppModel: ObservableObject {
         openSession(id)
     }
 
-    /// Opens the nth visible session (1-based).
+    /// Opens the nth row of the sidebar (1-based): a request or a session.
     func jump(to n: Int) {
-        let list = visible
-        guard n >= 1, n <= list.count else { return }
-        openSession(list[n - 1].id)
+        guard let id = ShellNav.jump(navIDs, to: n) else { return }
+        openItem(id)
     }
 
-    /// Opens the Quick panel in the sidebar's start bar, showing the sidebar first if it is hidden.
+    /// The words for the nth row (1-based) of the sidebar, for the Go menu; nil past the last row.
+    func navTitle(row n: Int) -> String? {
+        guard let id = ShellNav.jump(navIDs, to: n) else { return nil }
+        if let w = SidebarID.workID(id) { return workItem(w)?.title }
+        return session(id)?.name
+    }
+
+    /// Opens a sidebar row by its id: a request's page, or a session.
+    func openItem(_ id: String) {
+        if let work = SidebarID.workID(id) { openWork(work) } else { openSession(id) }
+    }
+
+    /// Opens the Quick panel in the Developer view's start bar, showing the sidebar first if it is hidden.
     func openQuick() {
         if columns == .detailOnly { columns = .all }
         quickRequest += 1
     }
 
+    /// New request: shows the start box on the right and puts the cursor in it, the one way to start work.
+    func newRequest() {
+        if developerView { setViewMode(.factory) }
+        workPair = []
+        selectedID = nil
+        open = nil
+        composeFocusPending = true
+        if columns == .detailOnly { columns = .all }
+    }
+
+    /// Opens an agent of a request (or any session) in the developer view's chat or terminal. Works with the toggle off.
+    func openInDeveloperView(_ sessionID: String) { openSession(sessionID) }
+
+    /// The sidebar toggle: hides and shows the Developer view's session list. The Factory view has none: its rail follows the pointer.
     func toggleSidebar() {
+        guard developerView else { return }
         withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { columns = columns == .detailOnly ? .all : .detailOnly }
+    }
+
+    // MARK: Factory rail hover
+
+    private static var railNow: Double { ProcessInfo.processInfo.systemUptime }
+
+    /// The pointer entered or left the rail panel (its one hover region).
+    func railPointer(_ inside: Bool) {
+        railHover.pointer(inside: inside, at: Self.railNow)
+        railSync()
+    }
+
+    /// Keyboard focus in the panel's search field keeps it open.
+    func railFocus(_ on: Bool) {
+        railHover.focus(on, at: Self.railNow)
+        railSync()
+    }
+
+    /// A request was chosen: collapse at once.
+    func collapseRail() {
+        railHover.collapse(at: Self.railNow)
+        railSync()
+    }
+
+    /// Menus (the project filter, a row's context menu) are windows of their own, so the pointer leaves the panel while one is
+    /// open. Any menu tracking holds the panel open until it closes.
+    func watchRailMenus() {
+        guard railMenuObservers.isEmpty else { return }
+        let center = NotificationCenter.default
+        railMenuObservers = [
+            center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.railHover.hold(true, at: Self.railNow)
+                    self.railSync()
+                }
+            },
+            center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.railHover.hold(false, at: Self.railNow)
+                    self.railSync()
+                }
+            },
+        ]
+    }
+
+    /// Publishes the state and wakes at the next deadline.
+    private func railSync() {
+        railTimer?.cancel()
+        railTimer = nil
+        railHover.tick(at: Self.railNow)
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if railHover.expanded != railExpanded {
+            withAnimation(AppMotion.play(AppMotion.expand, reduce: reduce)) { railExpanded = railHover.expanded }
+        }
+        guard let deadline = railHover.deadline else { return }
+        let wait = max(0, deadline - Self.railNow)
+        railTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait + 0.001))
+            guard !Task.isCancelled else { return }
+            self?.railSync()
+        }
     }
 
     // MARK: Viewing, badge, notifications
 
-    /// The compare partner of the open session while the split view is on.
+    /// Every pair that can be shown side by side: a compare run's two lanes, a work item's manager and worker.
+    private var pairs: [[String]] { [comparePair, workPair] }
+
+    /// The partner of the open session (its compare lane, or the other agent of its work item) while the split view is on.
     var splitPartner: String? {
-        guard splitCompare, let id = open?.sessionID, comparePair.count == 2, comparePair.contains(id) else { return nil }
-        let other = comparePair.first { $0 != id }
-        return other.flatMap { session($0) != nil ? $0 : nil }
+        SplitPairing.partner(of: open?.sessionID, in: pairs, enabled: splitCompare) { session($0) != nil }
+    }
+
+    /// The sessions drawn as lanes of the split view, in the pair's order; empty when the open session is shown alone.
+    var splitLanes: [String] {
+        SplitPairing.pair(containing: open?.sessionID, in: pairs, enabled: splitCompare) { session($0) != nil } ?? []
+    }
+
+    /// True when the open session has a partner to show next to it, whether or not the split is on.
+    var canSplit: Bool {
+        SplitPairing.canSplit(open: open?.sessionID, in: pairs) { session($0) != nil }
+    }
+
+    /// A work item's manager and worker session ids, manager first; nil until the worker has started.
+    func workPair(for workID: String) -> [String]? {
+        SplitPairing.workPair(sessions.filter { $0.workID == workID }.map { ($0.id, $0.role) })
+    }
+
+    /// The work item the selected session or the open page belongs to.
+    var currentWorkID: String? {
+        if let id = open?.workID { return id }
+        if let id = SidebarID.workID(selectedID) { return id }
+        let sid = open?.sessionID ?? selectedID
+        return sid.flatMap { session($0) }.flatMap { $0.workID.isEmpty ? nil : $0.workID }
+    }
+
+    /// Shows a work item's manager and worker next to each other, starting on the manager.
+    func openWorkSideBySide(_ workID: String) {
+        guard let pair = workPair(for: workID) else {
+            toast = "The builder has not started yet."
+            return
+        }
+        workPair = pair
+        splitCompare = true
+        selectedID = pair[0]
+        open = .session(pair[0])
     }
 
     /// True when the user can actually see the main window: the app is frontmost, not hidden,
@@ -328,13 +620,21 @@ final class AppModel: ObservableObject {
         return [id] + (splitPartner.map { [$0] } ?? [])
     }
 
+    /// Request pages on screen right now (the Factory view's WorkView), while the app is frontmost.
+    var viewingWorkIDs: [String] {
+        guard windowIsShowing, !developerView, let id = open?.workID ?? SidebarID.workID(selectedID) else { return [] }
+        return [id]
+    }
+
     /// Tells the daemon which sessions are visible so it only notifies about the others.
     /// The daemon forgets a session a few seconds after the last report, so going quiet is enough
     /// to start notifications again. The call runs off the main actor.
     func reportViewing() async {
         let ids = viewingIDs
-        if ids.isEmpty { return }
-        _ = try? await client.post("/v1/viewing", ["ids": ids])
+        let works = viewingWorkIDs
+        if ids.isEmpty && works.isEmpty { return }
+        // `work_ids` is the request pages on screen, which the daemon counts as the owner's time on that request; older daemons ignore it.
+        _ = try? await client.post("/v1/viewing", works.isEmpty ? ["ids": ids] : ["ids": ids, "work_ids": works])
     }
 
     private func startViewingLoop() {
@@ -357,24 +657,44 @@ final class AppModel: ObservableObject {
     }
 
     func updateBadge() {
-        let count = sessions.filter(\.needsAttention).count
+        if !developerView {
+            // The Dock icon counts the requests waiting on you, in or out of the app, and clears at zero.
+            NSApp.dockTile.badgeLabel = RequestList.dockBadge(waiting: RequestList.waitingCount(requestItems))
+            return
+        }
+        // A manager or worker is driven by its work item: it waits between turns by design, so only
+        // the work item's own "needs you" items count for it.
+        let count = sessions.filter { $0.needsAttention && !$0.isWorkAgent }.count + WorkNeeds.total(works)
         NSApp.dockTile.badgeLabel = NSApp.isActive || count == 0 ? nil : "\(count)"
     }
 
     private func notify(_ data: JSON) {
         guard notifyEnabled, Bundle.main.bundleIdentifier != nil else { return }
-        let id = data.str("id")
-        if viewingIDs.contains(id) { return }
         let content = UNMutableNotificationContent()
-        content.title = data.str("name").isEmpty ? "Session" : data.str("name")
-        switch data.str("status") {
-        case "approval": content.body = "Needs approval"
-        case "finished": content.body = "Finished"
-        default: content.body = "Waiting for you"
-        }
-        content.userInfo = ["session": id]
         content.sound = .default
-        let request = UNNotificationRequest(identifier: "aimessage-\(id)", content: content, trigger: nil)
+        let request: UNNotificationRequest
+        if data.str("kind") == "work" {
+            // The id of a work notification is the WORK id, not a session id; the text comes from the entry kind.
+            let id = data.str("id")
+            if windowIsShowing, open?.workID == id { return }
+            content.title = data.str("name").isEmpty ? "Request" : data.str("name")
+            // The entry behind it says more than its kind (a budget approval is not a plan approval, the closing report is a delivery).
+            let known = workControllers[id]?.feed.entries.first { String($0.id) == data.str("entry_id") }
+            content.body = known.map { WorkNeeds.notification(entry: $0) } ?? WorkNeeds.notification(entryKind: data.str("entry"))
+            content.userInfo = ["work": id]
+            request = UNNotificationRequest(identifier: "aimessage-work-\(id)-\(data.str("entry_id"))", content: content, trigger: nil)
+        } else {
+            let id = data.str("id")
+            if viewingIDs.contains(id) { return }
+            content.title = data.str("name").isEmpty ? "Request" : data.str("name")
+            switch data.str("status") {
+            case "approval": content.body = "Needs your approval"
+            case "finished": content.body = "Delivered"
+            default: content.body = "Waiting for you"
+            }
+            content.userInfo = ["session": id]
+            request = UNNotificationRequest(identifier: "aimessage-\(id)", content: content, trigger: nil)
+        }
         let center = UNUserNotificationCenter.current()
         Task {
             // While the app is connected the daemon stays quiet, so a notification the system
@@ -413,6 +733,7 @@ final class AppModel: ObservableObject {
     }
 
     func openSession(_ id: String) {
+        if !workPair.contains(id) { workPair = [] }
         selectedID = id
         open = .session(id)
     }
@@ -421,26 +742,24 @@ final class AppModel: ObservableObject {
         open = nil
     }
 
-    /// Flips between the open session and its overview page.
+    /// Flips between the open session and its overview page. A work item's page is its own overview.
     func toggleOverview() {
+        if open?.workID != nil || !SidebarID.isSession(selectedID) { return }
         if open != nil { open = nil } else if let id = selectedID { openSession(id) }
     }
 
     func move(_ delta: Int) {
-        let list = visible
-        guard !list.isEmpty else { return }
-        let index = list.firstIndex { $0.id == selectedID }.map { $0 + delta } ?? (delta > 0 ? 0 : list.count - 1)
-        selectedID = list[max(0, min(list.count - 1, index))].id
+        if let next = ShellNav.move(navIDs, from: selectedID, by: delta) { selectedID = next }
     }
 
     func selectEdge(first: Bool) {
-        let list = visible
-        selectedID = (first ? list.first : list.last)?.id
+        let list = navIDs
+        selectedID = first ? list.first : list.last
     }
 
     func cycleOpen(_ delta: Int) {
         move(delta)
-        if open != nil, let id = selectedID { openSession(id) }
+        if open != nil, let id = selectedID { openItem(id) }
     }
 
     func present(_ kind: SheetKind) {

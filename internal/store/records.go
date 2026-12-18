@@ -84,6 +84,8 @@ type Todo struct {
 	Prompt    string `json:"prompt,omitempty"`
 	Priority  int    `json:"priority,omitempty"`
 	SessionID string `json:"session_id,omitempty"`
+	// WorkID links the structured work item planned from this to-do ("Plan as work").
+	WorkID string `json:"work_id,omitempty"`
 	// Tags are user-defined categories, like PR labels.
 	Tags []string `json:"tags,omitempty"`
 	// IssueNumber, IssueURL and IssueState tie the to-do to a GitHub issue in
@@ -358,12 +360,12 @@ func (s *Store) SaveTodo(td Todo) error {
 		raw, _ := json.Marshal(tags)
 		tagsJSON = string(raw)
 	}
-	_, err := s.DB.Exec(`INSERT INTO todos(id, repo, title, notes, prompt, priority, session_id, done, done_at, created_at, tags, issue_number, issue_url, issue_state) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	_, err := s.DB.Exec(`INSERT INTO todos(id, repo, title, notes, prompt, priority, session_id, done, done_at, created_at, tags, issue_number, issue_url, issue_state, work_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET repo=excluded.repo, title=excluded.title, notes=excluded.notes, prompt=excluded.prompt,
 		 priority=excluded.priority, session_id=excluded.session_id, done=excluded.done, done_at=excluded.done_at, tags=excluded.tags,
-		 issue_number=excluded.issue_number, issue_url=excluded.issue_url, issue_state=excluded.issue_state`,
+		 issue_number=excluded.issue_number, issue_url=excluded.issue_url, issue_state=excluded.issue_state, work_id=excluded.work_id`,
 		td.ID, td.Repo, td.Title, td.Notes, td.Prompt, td.Priority, td.SessionID, done, doneAt, td.CreatedAt.Unix(), tagsJSON,
-		td.IssueNumber, td.IssueURL, td.IssueState)
+		td.IssueNumber, td.IssueURL, td.IssueState, td.WorkID)
 	return err
 }
 
@@ -371,7 +373,7 @@ func (s *Store) SaveTodo(td Todo) error {
 // priority, then oldest), finished ones last (most recently finished first).
 // An empty repo returns every todo.
 func (s *Store) ListTodos(repo string) ([]Todo, error) {
-	q := `SELECT id, repo, title, notes, prompt, priority, session_id, done, done_at, created_at, tags, issue_number, issue_url, issue_state FROM todos`
+	q := `SELECT id, repo, title, notes, prompt, priority, session_id, done, done_at, created_at, tags, issue_number, issue_url, issue_state, work_id FROM todos`
 	var args []any
 	if repo != "" {
 		q += ` WHERE repo = ?`
@@ -389,7 +391,7 @@ func (s *Store) ListTodos(repo string) ([]Todo, error) {
 		var done int
 		var at, doneAt int64
 		var tags string
-		if err := rows.Scan(&td.ID, &td.Repo, &td.Title, &td.Notes, &td.Prompt, &td.Priority, &td.SessionID, &done, &doneAt, &at, &tags, &td.IssueNumber, &td.IssueURL, &td.IssueState); err != nil {
+		if err := rows.Scan(&td.ID, &td.Repo, &td.Title, &td.Notes, &td.Prompt, &td.Priority, &td.SessionID, &done, &doneAt, &at, &tags, &td.IssueNumber, &td.IssueURL, &td.IssueState, &td.WorkID); err != nil {
 			return nil, err
 		}
 		if tags != "" {

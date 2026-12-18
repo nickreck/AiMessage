@@ -233,6 +233,103 @@ final class ChatTests: XCTestCase {
         XCTAssertFalse(s.loaded)
     }
 
+    // MARK: windowed thread
+
+    private func msgs(_ range: ClosedRange<Int>) -> String {
+        range.map { message("m\($0)", "user", "t\($0)") }.joined(separator: ",")
+    }
+
+    private func page(_ range: ClosedRange<Int>, older: Bool = false, newer: Bool = false, seq: Int = 1) -> JSON {
+        json(#"{"seq":\#(seq),"epoch":"e1","has_older":\#(older),"has_newer":\#(newer),"messages":[\#(msgs(range))]}"#)
+    }
+
+    private func windowed(_ range: ClosedRange<Int>, older: Bool = true, extra: String = "") -> ChatState {
+        var s = ChatState()
+        s.load(json(#"{"seq":1,"epoch":"e1","status":"idle","has_older":\#(older),\#(extra)"messages":[\#(msgs(range))]}"#))
+        return s
+    }
+
+    func testLoadReadsHasOlder() {
+        let s = windowed(100...119)
+        XCTAssertTrue(s.hasOlder)
+        XCTAssertFalse(s.hasNewer)
+        XCTAssertEqual(s.messages.count, 20)
+    }
+
+    func testPrependAddsOlderMessagesAndTrimsTheEnd() {
+        var s = windowed(100...219)  // 120 held
+        XCTAssertTrue(s.prepend(page(70...99, older: true)))
+        XCTAssertEqual(s.messages.count, 150)
+        XCTAssertEqual(s.messages.first?.id, "m70")
+        XCTAssertFalse(s.hasNewer)
+        XCTAssertTrue(s.prepend(page(40...69, older: false)))
+        XCTAssertEqual(s.messages.count, ChatState.windowCap)
+        XCTAssertEqual(s.messages.first?.id, "m40")
+        XCTAssertEqual(s.messages.last?.id, "m189")
+        XCTAssertTrue(s.hasNewer)
+        XCTAssertFalse(s.hasOlder)
+        // the index still finds messages after the shuffle
+        s.apply(event(2, "message", #""message":\#(message("m50", "user", "changed"))"#))
+        XCTAssertEqual(s.messages.first(where: { $0.id == "m50" })?.text, "changed")
+        XCTAssertFalse(s.prepend(page(40...69)), "duplicates add nothing")
+    }
+
+    func testAppendNewerTrimsTheFront() {
+        var s = windowed(0...149)
+        s.prepend(page(0...0))  // no-op duplicate
+        XCTAssertFalse(s.appendNewer(page(150...179, newer: false)))
+        XCTAssertEqual(s.messages.count, ChatState.windowCap)
+        XCTAssertEqual(s.messages.first?.id, "m30")
+        XCTAssertTrue(s.hasOlder)
+        XCTAssertFalse(s.hasNewer)
+    }
+
+    func testAppendNewerAsksForAReloadWhenItMayHaveMissedChanges() {
+        var s = windowed(0...9)
+        s.apply(event(2, "status", #""status":"working""#))
+        XCTAssertTrue(s.appendNewer(page(10...12, seq: 1)))
+    }
+
+    func testLiveMessageTrimsTheFrontAtTheCap() {
+        var s = windowed(0...149)
+        s.apply(event(2, "message", #""message":\#(message("new", "assistant", "hi"))"#))
+        XCTAssertEqual(s.messages.count, ChatState.windowCap)
+        XCTAssertEqual(s.messages.first?.id, "m1")
+        XCTAssertEqual(s.messages.last?.id, "new")
+        XCTAssertTrue(s.hasOlder)
+    }
+
+    func testLiveNewMessageIsIgnoredWhileScrolledAwayFromTheEnd() {
+        var s = windowed(0...199)
+        s.prepend(page(0...0))
+        XCTAssertFalse(s.hasNewer)
+        var t = windowed(100...159)
+        t.prepend(page(50...99, older: true))
+        t.prepend(page(0...49, older: true))
+        XCTAssertTrue(t.hasNewer)
+        let before = t.messages.map(\.id)
+        XCTAssertEqual(t.apply(event(2, "message", #""message":\#(message("new", "assistant", "hi"))"#)), .applied)
+        XCTAssertEqual(t.messages.map(\.id), before)
+        XCTAssertEqual(t.seq, 2, "the sequence still advances")
+        XCTAssertNil(t.deliveredID)
+        XCTAssertFalse(t.typing)
+    }
+
+    func testATrimmedBackgroundCommandStaysInTheActivityScan() {
+        let bg = #"{"id":"bg","role":"assistant","at":"2026-12-15T10:00:00Z","parts":[{"type":"tool","tool_id":"t1","tool":"Bash","done":true,"input":"{\"command\":\"make serve\",\"run_in_background\":true}"}]}"#
+        var s = windowed(0...148, extra: #""active":[\#(bg)],"#)
+        XCTAssertEqual(s.active.map(\.id), ["bg"])
+        XCTAssertEqual(ChatActivity.running(in: s.activityMessages, working: false).count, 1)
+        // trimmed out of the window by live messages
+        var t = ChatState()
+        t.load(json(#"{"seq":1,"epoch":"e1","status":"idle","messages":[\#(bg),\#(msgs(0...148))]}"#))
+        t.apply(event(2, "message", #""message":\#(message("n1", "assistant", "a"))"#))
+        t.apply(event(3, "message", #""message":\#(message("n2", "assistant", "b"))"#))
+        XCTAssertFalse(t.messages.contains { $0.id == "bg" })
+        XCTAssertEqual(ChatActivity.running(in: t.activityMessages, working: false).count, 1)
+        s.reset()
+    }
+
     func testARestartedAgentIsAGapEvenWhenTheNumbersLookRight() {
         var s = ChatState()
         s.load(json(#"{"seq":5,"epoch":"old","status":"idle","messages":[]}"#))

@@ -12,24 +12,57 @@ final class ChatController: ObservableObject {
     let sessionID: String
     private let client: DaemonClient
     private var loading = false
+    /// True while a page of older or newer messages is on its way.
+    @Published private(set) var paging = false
 
     init(sessionID: String, client: DaemonClient) {
         self.sessionID = sessionID
         self.client = client
     }
 
-    /// Fetches the whole thread. Changes that arrive meanwhile are held and applied after it.
+    /// Fetches the newest messages (the thread holds a sliding window, see `ChatState.windowCap`). Changes that arrive meanwhile are held and applied after it.
     func load() async {
         if loading { return }
         loading = true
         defer { loading = false }
         do {
-            let snap = try await client.json("GET", "/v1/sessions/\(sessionID)/chat") as? JSON ?? [:]
+            let snap = try await client.json("GET", "/v1/sessions/\(sessionID)/chat?limit=\(ChatState.initialLimit)") as? JSON ?? [:]
             loadError = nil
             if state.load(snap) == .gap { Task { await load() } }
         } catch {
             loadError = (error as? DaemonError)?.description ?? error.localizedDescription
         }
+    }
+
+    /// Loads the page before the first message held. Returns the id that was first, so the view
+    /// can keep the reader's place on it, or nil when nothing was added.
+    func loadOlder() async -> String? {
+        guard !loading, !paging, state.hasOlder, let first = state.messages.first?.id else { return nil }
+        paging = true
+        defer { paging = false }
+        guard let page = await fetchPage("before", first), page.str("epoch") == state.epoch, state.messages.first?.id == first else { return nil }
+        return state.prepend(page) ? first : nil
+    }
+
+    /// Loads the page after the last message held. Returns the id that was last, or nil.
+    func loadNewer() async -> String? {
+        guard !loading, !paging, state.hasNewer, let last = state.messages.last?.id else { return nil }
+        paging = true
+        defer { paging = false }
+        guard let page = await fetchPage("after", last), page.str("epoch") == state.epoch, state.messages.last?.id == last else { return nil }
+        let stale = state.appendNewer(page)
+        if stale { Task { await load() } }
+        return last
+    }
+
+    private func fetchPage(_ direction: String, _ id: String) async -> JSON? {
+        let q = id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? id
+        return try? await client.json("GET", "/v1/sessions/\(sessionID)/chat/messages?\(direction)=\(q)&limit=\(ChatState.pageSize)") as? JSON
+    }
+
+    /// Back to the live end of a thread that was scrolled away from it.
+    func jumpToLatest() async {
+        if state.hasNewer { await load() }
     }
 
     /// One `chat` event from the daemon's stream.
@@ -93,7 +126,7 @@ let senderBlue = Color(red: 0.04, green: 0.52, blue: 1.0)
 
 /// The motion of the thread, in one place so it can be tuned. Everything is short, and a reader who
 /// has asked the system to reduce motion gets no movement at all.
-private enum ChatMotion {
+enum ChatMotion {
     /// A bubble landing in its spot: a quick spring with a little give, like Messages.
     static let pop = Animation.spring(response: 0.42, dampingFraction: 0.72)
     /// Things that change in place: a caption, a status icon, the Stop button. Shared selection timing.
@@ -105,7 +138,7 @@ private enum ChatMotion {
 }
 
 /// Scales (and optionally lifts) a view from a corner as it appears, and back into it as it goes.
-private struct PopTransition: Transition {
+struct PopTransition: Transition {
     var anchor: UnitPoint
     var scale: CGFloat
     /// How far below its place it starts, in points: a sent message rises from the input box.
@@ -148,6 +181,8 @@ struct ChatScreen: View {
                 .overlay(alignment: .top) {
                     if !activity.isEmpty {
                         PinnedActivity(items: activity, stop: { chat.stop($0) }) { a in
+                            // A message that has left the window is not drawn, so there is nowhere to scroll.
+                            guard state.messages.contains(where: { $0.id == a.messageID }) else { return }
                             withAnimation(motion(ChatMotion.soft)) { position.scrollTo(id: a.messageID, anchor: .center) }
                         }
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -161,15 +196,15 @@ struct ChatScreen: View {
             try? await Task.sleep(for: .milliseconds(400))
             animated = true
         }
-        .onAppear { focusSoon(); pasteMonitor.start { add($0) } }
+        .onAppear { focusSoon(); pasteMonitor.start(when: { model.splitPartner == nil || composing }) { add($0) } }
         .onDisappear { pasteMonitor.stop() }
     }
 
     private func motion(_ a: Animation) -> Animation? { ChatMotion.play(a, reduceMotion) }
-    private var threadMotion: Animation? { animated ? motion(ChatMotion.pop) : nil }
+    private var threadMotion: Animation? { animated && !chat.paging ? motion(ChatMotion.pop) : nil }
 
     private var state: ChatState { chat.state }
-    private var activity: [ChatActivity] { state.exited ? [] : ChatActivity.running(in: state.messages, working: state.working) }
+    private var activity: [ChatActivity] { state.exited ? [] : ChatActivity.running(in: state.activityMessages, working: state.working) }
 
     // MARK: Thread
 
@@ -181,6 +216,11 @@ struct ChatScreen: View {
                 } else if state.messages.isEmpty && !state.typing {
                     emptyThread
                 }
+                if state.loaded && state.hasOlder {
+                    // Reaching the top loads the page before it.
+                    ChatSpinner(color: .secondary, size: 14).padding(.vertical, 12)
+                        .onAppear { Task { await pageOlder() } }
+                }
                 ForEach(Array(state.messages.enumerated()), id: \.element.id) { i, m in
                     MessageRow(message: m, first: isFirstOfRun(i), last: isLastOfRun(i),
                                showDelivered: state.deliveredID == m.id)
@@ -190,6 +230,10 @@ struct ChatScreen: View {
                         .transition(m.role == .user
                             ? PopTransition(anchor: .bottomTrailing, scale: 0.5, rise: 64)
                             : PopTransition(anchor: .bottomLeading, scale: 0.8, rise: 12))
+                }
+                if state.hasNewer {
+                    ChatSpinner(color: .secondary, size: 14).padding(.vertical, 12)
+                        .onAppear { Task { await pageNewer() } }
                 }
                 if state.typing {
                     // The typing bubble opens from its corner, and closes back into it.
@@ -216,9 +260,9 @@ struct ChatScreen: View {
             if away != awayFromBottom { withAnimation(motion(ChatMotion.quick)) { awayFromBottom = away } }
         }
         .overlay(alignment: .bottomTrailing) {
-            if awayFromBottom {
+            if awayFromBottom || state.hasNewer {
                 Button {
-                    withAnimation(motion(ChatMotion.soft)) { position.scrollTo(edge: .bottom) }
+                    jumpToLatest()
                 } label: {
                     Image(systemName: "arrow.down")
                         .font(.system(size: 13, weight: .semibold))
@@ -230,6 +274,24 @@ struct ChatScreen: View {
                 .help("Jump to the latest message")
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
+        }
+    }
+
+    /// Loads older messages and puts the reader back on the one they were looking at, with no animation.
+    private func pageOlder() async {
+        guard let id = await chat.loadOlder() else { return }
+        position.scrollTo(id: id, anchor: .top)
+    }
+
+    private func pageNewer() async {
+        guard let id = await chat.loadNewer() else { return }
+        position.scrollTo(id: id, anchor: .bottom)
+    }
+
+    private func jumpToLatest() {
+        Task {
+            await chat.jumpToLatest()
+            withAnimation(motion(ChatMotion.soft)) { position.scrollTo(edge: .bottom) }
         }
     }
 
@@ -279,7 +341,7 @@ struct ChatScreen: View {
             ForEach(state.permissions) { p in
                 Group {
                     if p.isQuestion {
-                        QuestionCard(permission: p, submit: { chat.answer(p, answers: $0) }, skip: { chat.answer(p, allow: false) })
+                        QuestionCard(questions: p.questions, submit: { chat.answer(p, answers: $0) }, skip: { chat.answer(p, allow: false) })
                     } else {
                         PermissionCard(permission: p, allow: { chat.answer(p, allow: true) }, deny: { chat.answer(p, allow: false) })
                     }
@@ -290,6 +352,10 @@ struct ChatScreen: View {
                 exitedBar.transition(.opacity)
             } else {
                 composer.transition(.opacity)
+                if let hint = WorkRole.composerHint(role: model.session(sessionID)?.role ?? "") {
+                    Text(hint).font(AppFont.meta).foregroundStyle(theme.muted)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
             }
         }
         .animation(motion(ChatMotion.pop), value: state.permissions.map(\.id))
@@ -336,14 +402,8 @@ struct ChatScreen: View {
             .padding(.vertical, 7)
             .frame(minHeight: ComposerMetrics.control, alignment: .leading)
             .frame(maxWidth: ComposerMetrics.maxWidth, alignment: .leading)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous))
-            // The whole pill is a click target, not just the text line inside it.
-            .contentShape(RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous))
+            .inputSurface(focused: composing, highlighted: dropTargeted)
             .onTapGesture { composing = true }
-            .overlay(
-                RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous)
-                    .strokeBorder(dropTargeted ? senderBlue : theme.text.opacity(composing ? 0.3 : 0.12), lineWidth: dropTargeted ? 2 : 1)
-            )
             .animation(motion(ChatMotion.quick), value: composing)
             .animation(motion(ChatMotion.quick), value: dropTargeted)
             if state.working {
@@ -393,7 +453,7 @@ struct ChatScreen: View {
         attachments = []
         sent += 1
         // Sending is a request to see the answer, wherever the thread was scrolled to.
-        withAnimation(motion(ChatMotion.soft)) { position.scrollTo(edge: .bottom) }
+        jumpToLatest()
     }
 
     private func focusSoon() {
@@ -458,6 +518,9 @@ private struct MessageRow: View, Equatable {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, AppSpacing.sm)
+        } else if mine, let label = WorkRole.sourceLabel(message.source) {
+            // Not typed by the owner: a labelled row that reads as part of the work, not as the owner's bubble.
+            sourceRow(label)
         } else {
             VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
                 ForEach(MessageBlock.blocks(in: message.parts)) { block in
@@ -476,6 +539,30 @@ private struct MessageRow: View, Equatable {
                     Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(message.text) }
                 }
             }
+        }
+    }
+
+    /// A message from the manager, the worker or the system: full width, labelled, quiet.
+    private func sourceRow(_ label: String) -> some View {
+        let text = WorkRole.stripSourceTag(message.text)
+        return VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            Label(label, systemImage: message.source == "system" ? "gearshape" : "arrow.turn.down.right")
+                .font(AppFont.meta.weight(.semibold))
+                .foregroundStyle(theme.muted)
+            if text.isEmpty {
+                Text("(no text)").font(AppFont.meta).foregroundStyle(theme.muted)
+            } else {
+                MarkdownText(text: text).font(AppFont.body).foregroundStyle(theme.text.opacity(0.85)).textSelection(.enabled)
+            }
+        }
+        .padding(.horizontal, AppSpacing.xxl).padding(.vertical, AppSpacing.lg)
+        .frame(maxWidth: ChatMetrics.maxWidth, alignment: .leading)
+        .background(theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).strokeBorder(theme.border.opacity(0.6), lineWidth: 0.5))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .contextMenu {
+            if !text.isEmpty { Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(text) } }
         }
     }
 
@@ -587,7 +674,7 @@ enum ComposerMetrics {
 /// there is. Text that fits on one line gives a snug bubble; longer text widens it up to the cap and
 /// then wraps. A fixed frame can't do this, because a block inside (code) that asks for all the
 /// width would pull the whole bubble out to the cap.
-private struct BubbleWidth: ViewModifier {
+struct BubbleWidth: ViewModifier {
     let max: CGFloat
     let trailing: Bool
     /// False for a wall of text, which always fills the bubble to the cap: measuring its one-line
@@ -867,11 +954,18 @@ private struct PermissionCard: View {
 
 /// An agent asking the user something: each question with its options to pick from, and a field
 /// for an answer of one's own. Sending is possible once every question has an answer.
-private struct QuestionCard: View {
+struct QuestionCard: View {
     @Environment(\.appTheme) private var theme
-    let permission: ChatPermission
+    let questions: [ChatQuestion]
     let submit: ([String: String]) -> Void
     let skip: () -> Void
+    /// The label of the button that skips; a work question has no skip, only "You decide".
+    var skipLabel = "Skip"
+    var showsSkip = true
+    /// Hands the decision back to the asker. Shown as a button next to Send when set.
+    var decide: (() -> Void)?
+    /// Why the question is asked, shown above the questions.
+    var context = ""
     @State private var answers = ChatAnswers()
     @State private var typed: [String: String] = [:]
 
@@ -879,22 +973,30 @@ private struct QuestionCard: View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             HStack(spacing: AppSpacing.sm) {
                 Image(systemName: "questionmark.bubble.fill").foregroundStyle(senderBlue)
-                Text(permission.questions.count > 1 ? "A few questions" : "A question").fontWeight(.semibold)
+                Text(questions.count > 1 ? "A few questions" : "A question").fontWeight(.semibold)
                 Spacer()
-                Button("Skip", action: skip).buttonStyle(.borderless).foregroundStyle(theme.muted)
+                if showsSkip { Button(skipLabel, action: skip).buttonStyle(.borderless).foregroundStyle(theme.muted) }
+            }
+            if !context.isEmpty {
+                Text(context).font(AppFont.body).foregroundStyle(theme.muted).fixedSize(horizontal: false, vertical: true)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.xxl) {
-                    ForEach(permission.questions, id: \.question) { q in question(q) }
+                    ForEach(questions, id: \.question) { q in question(q) }
                 }
             }
             .frame(maxHeight: 340)
             HStack {
                 Spacer()
-                Button("Send answers") { submit(answers.reply(for: permission.questions)) }
+                if let decide {
+                    Button("You decide", action: decide)
+                        .buttonStyle(.bordered)
+                        .help("Leave this one to the manager")
+                }
+                Button("Send answers") { submit(answers.reply(for: questions)) }
                     .buttonStyle(.borderedProminent)
                     .tint(senderBlue)
-                    .disabled(!answers.complete(for: permission.questions))
+                    .disabled(!answers.complete(for: questions))
             }
         }
         .padding(AppSpacing.xl)
