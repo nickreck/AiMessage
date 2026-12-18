@@ -91,6 +91,23 @@ type Service struct {
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
 	waiters map[int64][]chan struct{}
+	// noGraphOK lets submit_plan hand off without a graph, like work from before graphs were
+	// required. Tests of the worker flow use it (SetNoGraphOK); nothing else does.
+	noGraphOK bool
+}
+
+// SetNoGraphOK allows or forbids submit_plan without a graph for the plan version. Only tests
+// call it.
+func (s *Service) SetNoGraphOK(ok bool) {
+	s.mu.Lock()
+	s.noGraphOK = ok
+	s.mu.Unlock()
+}
+
+func (s *Service) graphOptional() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.noGraphOK
 }
 
 func (s *Service) now() time.Time {
@@ -602,6 +619,9 @@ func planReply(version, state any, duplicate bool) map[string]any {
 	return out
 }
 
+// ErrGraphRequired is what submit_plan answers when the plan version has no graph.
+const ErrGraphRequired = "grade and slice the plan with submit_plan_graph first; a small change is one piece"
+
 func (s *Service) submitPlan(workID, idem string) (any, error) {
 	w, err := s.open(workID)
 	if err != nil {
@@ -616,6 +636,11 @@ func (s *Service) submitPlan(workID, idem string) (any, error) {
 	}
 	if w.ApprovedVersion == cur.Version {
 		return map[string]any{"status": "ready", "version": cur.Version, "note": "This plan version is already handed off."}, nil
+	}
+	if _, has, err := s.Store.GetGraph(workID, cur.Version); err != nil {
+		return nil, err
+	} else if !has && !s.graphOptional() {
+		return nil, errors.New(ErrGraphRequired)
 	}
 	items, _ := s.Store.OwnerItems(workID)
 	for _, it := range items {

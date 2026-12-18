@@ -143,6 +143,15 @@ func (w *workHarness) toolWithToken(sessionID, token, name string, args map[stri
 func (w *workHarness) mustTool(sessionID, name string, args map[string]any, idem string) map[string]any {
 	w.t.Helper()
 	code, res := w.tool(sessionID, name, args, idem)
+	if name == "submit_plan" && code == 400 && strings.Contains(w.lastBody, work.ErrGraphRequired) {
+		// submit_plan needs a graph for the plan version, and a graph makes the work run per piece.
+		// Tests of the single worker flow only care about the handoff, so they hand off as work from
+		// before graphs did.
+		svc := w.srv.workSvc()
+		svc.SetNoGraphOK(true)
+		defer svc.SetNoGraphOK(false)
+		code, res = w.tool(sessionID, name, args, idem)
+	}
 	if code != 200 {
 		w.t.Fatalf("%s: %d %s", name, code, w.lastBody)
 	}

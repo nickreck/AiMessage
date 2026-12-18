@@ -9,7 +9,7 @@ final class RoutingTests: XCTestCase {
             "3": [["model": "sonnet", "effort": "medium", "kinds": ["ui", "backend"]]], "4": [["model": "opus", "effort": "medium"]],
             "5": [["model": "opus", "effort": "high"]],
         ]
-        let weights: JSON = ["breadth": 0.25, "ambiguity": 0.25, "risk_score": 0.2, "novelty": 0.15, "verifiability": 0.15]
+        let weights: JSON = ["ambiguity": 0.2, "blast_radius": 0.15, "security": 0.15, "external_impact": 0.1, "cost": 0.05, "latency": 0.05, "novelty": 0.15, "verifiability": 0.15]
         var grade: JSON = [:]
         for g in 1...5 { grade[String(g)] = ["input": 1000 * g, "output": 500 * g, "cache_read": 20000, "requests": 3] as JSON }
         let estimates: JSON = ["grade": grade, "kind_scale": ["docs": 0.5, "ui": 1], "effort_scale": ["low": 0.7, "high": 1.4],
@@ -27,7 +27,7 @@ final class RoutingTests: XCTestCase {
         XCTAssertTrue(c.customized)
         XCTAssertEqual(c.current.table[2]?.map(\.model), ["haiku", "sonnet"])
         XCTAssertEqual(c.current.table[3]?.first?.kinds, ["ui", "backend"])
-        XCTAssertEqual(c.current.weights["risk_score"], 0.2)
+        XCTAssertEqual(c.current.weights["security"], 0.15)
         XCTAssertEqual(c.current.tokens[3], TokenEstimate(input: 3000, output: 1500, cacheRead: 20000, requests: 3))
         XCTAssertEqual(c.current.kindScale["docs"], 0.5)
         XCTAssertEqual(c.current.highFactor, 2.0)
@@ -51,10 +51,10 @@ final class RoutingTests: XCTestCase {
         var d = c.current
         XCTAssertNil(d.saveBody(against: c.current), "nothing changed, nothing to send")
         XCTAssertTrue(d.problems.isEmpty)
-        d.weights["breadth"] = 0.5
+        d.weights["blast_radius"] = 0.5
         let body = try XCTUnwrap(d.saveBody(against: c.current))
         XCTAssertEqual(Set(body.keys), ["weights"])
-        XCTAssertEqual(body.obj("weights").double("breadth"), 0.5)
+        XCTAssertEqual(body.obj("weights").double("blast_radius"), 0.5)
         d.add(tier: 1, model: "sonnet", effort: "low")
         d.tokens[2]?.input = 99
         let both = try XCTUnwrap(d.saveBody(against: c.current))
@@ -80,11 +80,11 @@ final class RoutingTests: XCTestCase {
 
     func testChecksBeforeSending() {
         var d = RoutingConfig(reply()).current
-        d.weights = ["breadth": 0, "ambiguity": 0]
+        d.weights = ["blast_radius": 0, "ambiguity": 0]
         XCTAssertTrue(d.problems.contains("At least one weight must be above zero."))
-        d.weights["breadth"] = -1
+        d.weights["blast_radius"] = -1
         XCTAssertTrue(d.problems.contains("Weights cannot be negative."))
-        d.weights["breadth"] = 1
+        d.weights["blast_radius"] = 1
         d.lowFactor = 3
         XCTAssertEqual(d.problems.count, 1)
         d.lowFactor = 0.6
@@ -93,9 +93,9 @@ final class RoutingTests: XCTestCase {
     }
 
     func testWeightShareIsAPercentOfTheTotal() {
-        let d = RoutingDraft(weights: ["breadth": 1, "ambiguity": 1, "risk_score": 2])
-        XCTAssertEqual(d.weightShare("risk_score"), 50)
-        XCTAssertEqual(d.weightShare("breadth"), 25)
+        let d = RoutingDraft(weights: ["blast_radius": 1, "ambiguity": 1, "security": 2])
+        XCTAssertEqual(d.weightShare("security"), 50)
+        XCTAssertEqual(d.weightShare("blast_radius"), 25)
         XCTAssertEqual(d.weightShare("novelty"), 0)
     }
 

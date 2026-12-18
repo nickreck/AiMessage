@@ -211,7 +211,7 @@ struct RoutingPane: View {
                 }
             }
         } header: { Text("How pieces are graded") } footer: {
-            Text("Each piece is scored from 1 to 5 on these five questions. The weights say how much each counts. They do not have to add up to anything.")
+            Text("Each piece is scored from 1 to 5 on each of these eight, from yes or no facts about it. The weights say how much each counts. They do not have to add up to anything.")
         }
     }
 

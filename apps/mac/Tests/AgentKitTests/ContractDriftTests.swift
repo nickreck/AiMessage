@@ -196,13 +196,13 @@ final class ContractDriftTests: XCTestCase {
     ]
 
     /// What the routing editor reads from GET and POST /v1/work/routing.
-    static let routingKeys = ["table", "weights.breadth", "weights.ambiguity", "weights.risk_score", "weights.novelty",
-                              "weights.verifiability", "estimates.grade", "estimates.kind_scale", "estimates.effort_scale",
+    static let routingKeys = ["table", "weights.ambiguity", "weights.blast_radius", "weights.security", "weights.external_impact",
+                              "weights.cost", "weights.latency", "weights.novelty", "weights.verifiability", "rubric", "sensitive_paths", "estimates.grade", "estimates.kind_scale", "estimates.effort_scale",
                               "estimates.context_scale", "estimates.low_factor", "estimates.high_factor",
                               // `defaults` is the factory's own Config, which the generated spec names Config like the
                               // daemon settings, so its fields are not described there; the app reads table, weights, estimates.
                               "defaults",
-                              "customized.table", "customized.weights", "customized.estimates",
+                              "customized.table", "customized.weights", "customized.estimates", "customized.sensitive_paths",
                               "models[].model", "models[].tool", "models[].installed", "models[].rate_limited",
                               "models[].input_per_mtok", "kinds", "risks", "contexts", "efforts"]
 
@@ -252,7 +252,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/{id}/restart", ["role"]),
         ("POST", "/v1/work/{id}/pieces/{piece}/route", ["model", "effort"]),
         ("POST", "/v1/work/{id}/pieces/{piece}/skip", ["confirm"]),
-        ("POST", "/v1/work/routing", ["table", "weights", "estimates", "reset"]),
+        ("POST", "/v1/work/routing", ["table", "weights", "estimates", "sensitive_paths", "reset"]),
         ("POST", "/v1/work/routing/simulate", ["kind", "grade", "risk", "context", "budget_usd"]),
     ]
 

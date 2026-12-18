@@ -84,6 +84,8 @@ type RoutingCustomized struct {
 	Table     bool `json:"table"`
 	Weights   bool `json:"weights"`
 	Estimates bool `json:"estimates"`
+	// SensitivePaths is true when work_sensitive_paths is set.
+	SensitivePaths bool `json:"sensitive_paths"`
 }
 
 // RoutingPlanner is the default planner for new requests.
@@ -99,7 +101,13 @@ type RoutingReply struct {
 	Weights   factory.Weights   `json:"weights"`
 	Estimates factory.Estimates `json:"estimates"`
 	// Defaults are the shipped values, for "Reset to defaults".
-	Defaults   factory.Config    `json:"defaults"`
+	Defaults factory.Config `json:"defaults"`
+	// Rubric is the fact rubric every piece is graded with, and SensitivePaths the glob to fact
+	// map in force: a scope entry that reaches a glob sets its fact.
+	Rubric         []factory.Category `json:"rubric"`
+	RubricVersion  int                `json:"rubric_version"`
+	SensitivePaths map[string]string  `json:"sensitive_paths"`
+	// Customized says which parts the settings override.
 	Customized RoutingCustomized `json:"customized"`
 	Planner    RoutingPlanner    `json:"planner"`
 	// Models are the models the table can name, with their price and whether they can run now.
@@ -112,26 +120,27 @@ type RoutingReply struct {
 }
 
 // RoutingSaveRequest is POST /v1/work/routing. Each field present replaces that part of the
-// configuration; Reset lists parts to return to the defaults ("table", "weights", "estimates" or
-// "all").
+// configuration; Reset lists parts to return to the defaults ("table", "weights", "estimates",
+// "sensitive_paths" or "all").
 type RoutingSaveRequest struct {
 	Table     factory.Table      `json:"table,omitempty"`
 	Weights   *factory.Weights   `json:"weights,omitempty"`
 	Estimates *factory.Estimates `json:"estimates,omitempty"`
-	Reset     []string           `json:"reset,omitempty"`
+	// SensitivePaths replaces the glob to fact map when present (an empty map means none).
+	SensitivePaths map[string]string `json:"sensitive_paths,omitempty"`
+	Reset          []string          `json:"reset,omitempty"`
 }
 
-// RoutingSimulateRequest is POST /v1/work/routing/simulate: give a grade or the five sub-scores.
+// RoutingSimulateRequest is POST /v1/work/routing/simulate: give a grade or the rubric facts that are true.
 type RoutingSimulateRequest struct {
 	// Kind defaults to backend, Risk to low and Context to medium.
 	Kind    string `json:"kind,omitempty"`
 	Grade   int    `json:"grade,omitempty"`
 	Risk    string `json:"risk,omitempty"`
 	Context string `json:"context,omitempty"`
-	// Rubric grades the piece from its sub-scores instead; PlannerGrade is the planner's own
-	// holistic grade, which can only raise the result.
-	Rubric       *factory.Rubric `json:"rubric,omitempty"`
-	PlannerGrade int             `json:"planner_grade,omitempty"`
+	// Facts grades the piece from rubric facts instead (fact id to its answer; unlisted facts
+	// are no), and then derives its risk and context from the result.
+	Facts map[string]bool `json:"facts,omitempty"`
 	// BudgetUSD, when set, is the remaining budget to route within (0 and absent: unlimited).
 	BudgetUSD float64 `json:"budget_usd,omitempty"`
 }
@@ -214,7 +223,8 @@ func (s *Server) routingReply(cfg config.Config) RoutingReply {
 	}
 	return RoutingReply{
 		Table: eff.Table, Weights: eff.Weights, Estimates: eff.Estimates, Defaults: factory.DefaultConfig(),
-		Customized: RoutingCustomized{Table: len(cfg.WorkRouting) > 0, Weights: cfg.WorkRoutingWeights != nil, Estimates: cfg.WorkTokenEstimates != nil},
+		Rubric: factory.Rubric(), RubricVersion: factory.RubricVersion, SensitivePaths: eff.Sensitive,
+		Customized: RoutingCustomized{Table: len(cfg.WorkRouting) > 0, Weights: cfg.WorkRoutingWeights != nil, Estimates: cfg.WorkTokenEstimates != nil, SensitivePaths: cfg.WorkSensitivePaths != nil},
 		Planner:    RoutingPlanner{Model: cfg.PlannerModel(), Effort: cfg.PlannerEffort()},
 		Models:     models, Kinds: kinds, Risks: risks, Contexts: ctxs, Efforts: append([]string(nil), factory.Efforts...),
 	}
@@ -232,9 +242,9 @@ func (s *Server) saveRouting(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, part := range req.Reset {
 		switch part {
-		case "all", "table", "weights", "estimates":
+		case "all", "table", "weights", "estimates", "sensitive_paths":
 		default:
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("reset: %q is not table, weights, estimates or all", part))
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("reset: %q is not table, weights, estimates, sensitive_paths or all", part))
 			return
 		}
 	}
@@ -249,6 +259,9 @@ func (s *Server) saveRouting(w http.ResponseWriter, r *http.Request) {
 			if part == "all" || part == "estimates" {
 				c.WorkTokenEstimates = nil
 			}
+			if part == "all" || part == "sensitive_paths" {
+				c.WorkSensitivePaths = nil
+			}
 		}
 		if len(req.Table) > 0 {
 			c.WorkRouting = req.Table
@@ -258,6 +271,9 @@ func (s *Server) saveRouting(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.Estimates != nil {
 			c.WorkTokenEstimates = req.Estimates
+		}
+		if req.SensitivePaths != nil {
+			c.WorkSensitivePaths = req.SensitivePaths
 		}
 		return nil
 	})
@@ -292,27 +308,28 @@ func (s *Server) simulateRouting(w http.ResponseWriter, r *http.Request) {
 	case !factory.ValidContext(ctx):
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("context %q is not one of small, medium, large", ctx))
 		return
-	case req.Rubric == nil && (req.Grade < 1 || req.Grade > 5):
-		writeErr(w, http.StatusBadRequest, "give a grade of 1 to 5, or a rubric with the five sub-scores")
+	case req.Facts == nil && (req.Grade < 1 || req.Grade > 5):
+		writeErr(w, http.StatusBadRequest, "give a grade of 1 to 5, or facts (rubric fact ids that are true)")
 		return
-	case req.PlannerGrade < 0 || req.PlannerGrade > 5 || req.BudgetUSD < 0:
-		writeErr(w, http.StatusBadRequest, "planner_grade must be 0 to 5 and budget_usd 0 or more")
+	case req.BudgetUSD < 0:
+		writeErr(w, http.StatusBadRequest, "budget_usd must be 0 or more")
 		return
 	}
 	cfg := configOf(s.store)
 	rc := cfg.RoutingConfig()
 	out := RoutingSimulateReply{}
 	grade := req.Grade
-	if req.Rubric != nil {
-		piece := factory.Piece{Rubric: *req.Rubric, Grade: req.PlannerGrade}
-		for _, sc := range []int{piece.Breadth, piece.Ambiguity, piece.RiskScore, piece.Novelty, piece.Verifiability} {
-			if sc < 1 || sc > 5 {
-				writeErr(w, http.StatusBadRequest, "every rubric sub-score must be 1 to 5")
+	if req.Facts != nil {
+		piece := factory.Piece{Facts: factory.NoFacts()}
+		for id, yes := range req.Facts {
+			if _, _, ok := factory.FactLookup(id); !ok {
+				writeErr(w, http.StatusBadRequest, fmt.Sprintf("%q is not a fact of the rubric", id))
 				return
 			}
+			piece.Facts[id] = factory.FactAnswer{Yes: yes, Evidence: "simulated"}
 		}
-		g := factory.GradePiece(piece, rc.Weights)
-		out.Grade, grade = &g, g.Final
+		g := factory.GradePiece(piece, 0, rc.Weights, rc.Sensitive)
+		out.Grade, grade, risk, ctx = &g, g.Final, g.Risk, g.Context
 	}
 	var budget factory.Budget
 	if req.BudgetUSD > 0 {

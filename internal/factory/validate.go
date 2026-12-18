@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 )
 
@@ -54,12 +55,10 @@ func Validate(g Graph) []string {
 		if !ValidKind(p.Kind) {
 			add("%s: kind %q is not one of %s", label, p.Kind, joinKinds())
 		}
-		if !ValidRisk(p.Risk) {
-			add("%s: risk %q is not one of low, medium, high", label, p.Risk)
+		if p.Risk != "" || p.EstContext != "" || p.LegacyScores != (LegacyScores{}) || p.Grade != 0 {
+			add("%s: risk, est_context, breadth, ambiguity, risk_score, novelty, verifiability and grade are gone: answer the rubric facts instead (code derives the grade, risk and context)", label)
 		}
-		if !ValidContext(p.EstContext) {
-			add("%s: est_context %q is not one of small, medium, large", label, p.EstContext)
-		}
+		errs = append(errs, validateFacts(label, p)...)
 		if blank(p.Acceptance) {
 			add("%s: acceptance is empty: list at least one criterion a builder can verify", label)
 		}
@@ -77,16 +76,6 @@ func Validate(g Graph) []string {
 				add("%s: scope has an empty entry", label)
 				break
 			}
-		}
-		for _, sc := range subScores(p.Rubric) {
-			if sc.value == 0 {
-				add("%s: sub-score %s is missing (1 to 5)", label, sc.name)
-			} else if sc.value < 1 || sc.value > 5 {
-				add("%s: sub-score %s is %d, outside 1 to 5", label, sc.name, sc.value)
-			}
-		}
-		if p.Grade != 0 && (p.Grade < 1 || p.Grade > 5) {
-			add("%s: grade is %d, outside 1 to 5", label, p.Grade)
 		}
 	}
 
@@ -131,14 +120,37 @@ func Validate(g Graph) []string {
 	return errs
 }
 
-type subScore struct {
-	name  string
-	value int
-}
-
-// subScores lists the rubric in its fixed order.
-func subScores(r Rubric) []subScore {
-	return []subScore{{"breadth", r.Breadth}, {"ambiguity", r.Ambiguity}, {"risk_score", r.RiskScore}, {"novelty", r.Novelty}, {"verifiability", r.Verifiability}}
+// validateFacts checks a piece answers every fact of the rubric, only those, and gives evidence for
+// every yes. It lists every problem.
+func validateFacts(label string, p Piece) []string {
+	var errs []string
+	var missing []string
+	for _, c := range rubric {
+		for _, f := range c.Facts {
+			if _, ok := p.Facts[f.ID]; !ok {
+				missing = append(missing, f.ID)
+			}
+		}
+	}
+	if len(missing) > 0 {
+		errs = append(errs, fmt.Sprintf("%s: %d fact(s) are not answered: %s (answer every fact of the rubric, yes or no)", label, len(missing), strings.Join(missing, ", ")))
+	}
+	ids := make([]string, 0, len(p.Facts))
+	for id := range p.Facts {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		a := p.Facts[id]
+		if _, _, ok := FactLookup(id); !ok {
+			errs = append(errs, fmt.Sprintf("%s: %q is not a fact of the rubric", label, id))
+			continue
+		}
+		if a.Yes && strings.TrimSpace(a.Evidence) == "" {
+			errs = append(errs, fmt.Sprintf("%s: fact %s is yes but has no evidence: say what in the repository or the plan shows it", label, id))
+		}
+	}
+	return errs
 }
 
 func pieceLabel(i int, p Piece) string {

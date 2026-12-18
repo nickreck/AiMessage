@@ -96,7 +96,7 @@ Rules for the pieces:
 
 ` + RubricText + `
 
-The grade of a piece is computed from your sub-scores (a weighted mean, rounded); your own holistic grade can only raise it. Score honestly: inflated scores cost the owner money, deflated ones send hard work to a weak builder. If the tool returns problems it stored nothing: fix every one and call it again. Submitting the same graph twice is harmless. If you revise the plan later, submit the graph again for the new version.`,
+Code grades each piece from your facts: each category scores the highest level among its true facts, the categories are weighted into a mean, and a piece that touches security or external impact has a minimum grade. Code also sets some facts itself from the scope and the graph (several files, shared code, layers, sensitive paths such as auth, secrets, the schema and the API contract) and only ever raises a grade with them. Answer the facts honestly with evidence: a yes that is not true costs the owner money, a no that is not true sends hard work to a weak builder. You cannot give a grade, and models never grade. submit_plan refuses until a graph exists for the current plan version; a small change is one piece. If the tool returns problems it stored nothing: fix every one and call it again. Submitting the same graph twice is harmless. If you revise the plan later, submit the graph again for the new version.`,
 
 		`# Tools, not prose
 
