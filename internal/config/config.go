@@ -118,13 +118,57 @@ type Config struct {
 	// WorkConsultLimit is how many consults one piece's builder may send the planner before the
 	// piece is escalated to a stronger builder (1 to 100, default 4; 0 means the default).
 	WorkConsultLimit int `json:"work_consult_limit"`
+	// WorkReviewerModel and WorkReviewerEffort are the model and effort of the independent
+	// reviewer of each piece (default sonnet, medium). WorkReviewRounds is how many times the
+	// planner may send a piece back after a review before it moves to a stronger builder (1 to
+	// 10, default 3). WorkReviewRubric replaces the shipped review items; null uses the shipped
+	// ones. See docs/factory.md.
+	WorkReviewerModel  string               `json:"work_reviewer_model"`
+	WorkReviewerEffort string               `json:"work_reviewer_effort"`
+	WorkReviewRounds   int                  `json:"work_review_rounds"`
+	WorkReviewRubric   []factory.ReviewItem `json:"work_review_rubric"`
 }
 
 // Defaults of the builder settings.
 const (
 	DefaultWorkMaxBuilders  = 3
 	DefaultWorkConsultLimit = 4
+	DefaultReviewerModel    = "sonnet"
+	DefaultReviewerEffort   = "medium"
+	DefaultReviewRounds     = 3
 )
+
+// ReviewerModel is work_reviewer_model with its default applied.
+func (c Config) ReviewerModel() string {
+	if c.WorkReviewerModel == "" {
+		return DefaultReviewerModel
+	}
+	return c.WorkReviewerModel
+}
+
+// ReviewerEffort is work_reviewer_effort with its default applied.
+func (c Config) ReviewerEffort() string {
+	if c.WorkReviewerEffort == "" {
+		return DefaultReviewerEffort
+	}
+	return c.WorkReviewerEffort
+}
+
+// ReviewRounds is work_review_rounds with its default applied.
+func (c Config) ReviewRounds() int {
+	if c.WorkReviewRounds <= 0 {
+		return DefaultReviewRounds
+	}
+	return c.WorkReviewRounds
+}
+
+// ReviewItems is the review rubric in force: work_review_rubric, or the shipped items when null.
+func (c Config) ReviewItems() []factory.ReviewItem {
+	if len(c.WorkReviewRubric) > 0 {
+		return c.WorkReviewRubric
+	}
+	return factory.ShippedReviewItems()
+}
 
 // MaxBuilders is work_max_builders with its default applied.
 func (c Config) MaxBuilders() int {
@@ -212,6 +256,9 @@ func Default() Config {
 		WorkLoopRounds:      6,
 		WorkMaxBuilders:     DefaultWorkMaxBuilders,
 		WorkConsultLimit:    DefaultWorkConsultLimit,
+		WorkReviewerModel:   DefaultReviewerModel,
+		WorkReviewerEffort:  DefaultReviewerEffort,
+		WorkReviewRounds:    DefaultReviewRounds,
 		PrSummary:           true,
 		SwitchSummary:       true,
 		TimesheetIdleMin:    5,
@@ -495,7 +542,15 @@ func Validate(c *Config) error {
 	if c.WorkConsultLimit < 0 || c.WorkConsultLimit > 100 {
 		return fmt.Errorf("work_consult_limit must be 1 to 100")
 	}
-	for _, e := range []struct{ key, effort string }{{"work_manager_effort", c.WorkManagerEffort}, {"work_planner_effort", c.WorkPlannerEffort}, {"work_worker_effort", c.WorkWorkerEffort}} {
+	if c.WorkReviewRounds < 0 || c.WorkReviewRounds > 10 {
+		return fmt.Errorf("work_review_rounds must be 1 to 10")
+	}
+	if c.WorkReviewRubric != nil {
+		if errs := factory.ValidateReviewItems(c.WorkReviewRubric); len(errs) > 0 {
+			return fmt.Errorf("work_review_rubric: %s", strings.Join(errs, "; "))
+		}
+	}
+	for _, e := range []struct{ key, effort string }{{"work_manager_effort", c.WorkManagerEffort}, {"work_planner_effort", c.WorkPlannerEffort}, {"work_worker_effort", c.WorkWorkerEffort}, {"work_reviewer_effort", c.WorkReviewerEffort}} {
 		if err := agents.ValidEffort(agents.Claude, e.effort); err != nil {
 			return fmt.Errorf("%s: %w", e.key, err)
 		}

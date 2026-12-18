@@ -746,6 +746,21 @@
           "work_planner_model": {
             "type": "string"
           },
+          "work_review_rounds": {
+            "type": "integer"
+          },
+          "work_review_rubric": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "type": "array"
+          },
+          "work_reviewer_effort": {
+            "type": "string"
+          },
+          "work_reviewer_model": {
+            "type": "string"
+          },
           "work_routing": {
             "additionalProperties": {
               "items": {
@@ -826,6 +841,10 @@
           "work_max_builders",
           "work_planner_effort",
           "work_planner_model",
+          "work_review_rounds",
+          "work_review_rubric",
+          "work_reviewer_effort",
+          "work_reviewer_model",
           "work_routing",
           "work_sensitive_paths",
           "work_worker_effort",
@@ -2905,6 +2924,27 @@
         "required": [
           "cols",
           "rows"
+        ],
+        "type": "object"
+      },
+      "ReviewItem": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "when": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "question"
         ],
         "type": "object"
       },
