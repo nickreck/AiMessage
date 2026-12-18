@@ -575,8 +575,8 @@ func (o *Orchestrator) noteResume(w store.Work, st *runState) {
 	}
 }
 
-// sourceOf is the message source an entry is delivered under.
-func sourceOf(e store.WorkEntry) string {
+// SourceOf is the message source an entry is delivered under.
+func SourceOf(e store.WorkEntry) string {
 	switch e.FromRole {
 	case RoleOwner, RoleManager, RoleWorker, RoleReviewer:
 		return e.FromRole
@@ -628,7 +628,7 @@ func (o *Orchestrator) deliverTo(w store.Work, role, session string, info Sessio
 		if o.o.Service != nil && !o.o.Service.Deliverable(e) {
 			continue
 		}
-		msgID, err := o.o.Agents.Send(session, EntryText(e), sourceOf(e))
+		msgID, err := o.o.Agents.Send(session, EntryText(e), SourceOf(e))
 		if err != nil {
 			o.sendFailed(w, role, err, as) // the session went away; try again after a delay
 			return

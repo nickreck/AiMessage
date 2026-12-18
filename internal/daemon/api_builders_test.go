@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickreck/aimessage/internal/chat"
+	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/work"
 )
@@ -524,5 +526,49 @@ func TestPieceRetrySkipAndPRRetryRoutes(t *testing.T) {
 	w.want(200, "POST", "/v1/work/"+id+"/pieces/a/skip", WorkPieceSkipRequest{Confirm: true}, nil)
 	if p := w.pieceView(id, "a"); p.Status != "skipped" {
 		t.Fatalf("%+v", p)
+	}
+}
+
+// The verdict a reviewer submits must reach the planner's conversation through the real session
+// and chat path (not a fake Agents.Send), tagged "[from reviewer]", and the piece moves on once
+// the planner accepts it.
+func TestReviewVerdictReachesThePlannerThroughTheRealChat(t *testing.T) {
+	w := newBuildersHarness(t)
+	id, mgr := w.buildersGraph()
+	a := w.waitPiece(id, "a", "building")
+	w.commitBuilder(t, a, "pkg/a/a.txt", "a\n")
+	w.mustTool(a.Session, "report_done", map[string]any{"summary": "built a"}, "")
+	w.reviewPiece(id, "a", true)
+	ch, err := w.srv.sess.Chat(mgr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.pump("the planner's conversation holds the reviewer's message", func() bool {
+		for _, m := range ch.Snapshot().Messages {
+			if m.Source == chat.SourceReviewer && len(m.Parts) > 0 && strings.Contains(m.Parts[0].Text, "[from reviewer]") {
+				return true
+			}
+		}
+		return false
+	})
+	w.mustTool(mgr, "accept_piece", map[string]any{"piece": "a", "note": "fine"}, "")
+	w.waitPiece(id, "a", "merged")
+}
+
+// Every source the orchestrator can deliver an entry under must be accepted by the chat layer,
+// so a new role cannot silently break delivery.
+func TestEveryWorkSourceIsAcceptedByChatSendAs(t *testing.T) {
+	h := newHarness(t)
+	useChatAgent(t, h)
+	mgr := h.create(sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Role: "manager", Name: "m"})
+	ch, err := h.srv.sess.Chat(mgr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []string{work.RoleOwner, work.RoleManager, work.RoleWorker, work.RoleReviewer, work.RoleSystem, "", "something-else"} {
+		src := work.SourceOf(store.WorkEntry{FromRole: r})
+		if _, err := ch.SendAs("hello", src); err != nil {
+			t.Errorf("role %q -> source %q is rejected: %v", r, src, err)
+		}
 	}
 }

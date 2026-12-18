@@ -634,6 +634,18 @@ cat >/dev/null
 	}
 }
 
+func TestSendAsAcceptsTheReviewer(t *testing.T) {
+	ch := start(t, fakeAgent(t, `while IFS= read -r l; do :; done`), Options{})
+	id, err := ch.SendAs("verdict", SourceReviewer)
+	if err != nil || id == "" {
+		t.Fatalf("%q %v", id, err)
+	}
+	m := ch.Snapshot().Messages[0]
+	if m.Source != SourceReviewer || m.Parts[0].Text != "[from reviewer] verdict" {
+		t.Errorf("%+v", m)
+	}
+}
+
 func TestSendAsTagsAndStampsTheSource(t *testing.T) {
 	ch := start(t, fakeAgent(t, `while IFS= read -r l; do :; done`), Options{})
 	t.Cleanup(func() { _ = ch.Kill() })
