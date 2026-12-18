@@ -20,7 +20,7 @@ enum Snapshot {
             for (i, id) in pages.enumerated() {
                 let url = URL(fileURLWithPath: dir).appendingPathComponent("\(i + 1)-\(id.replacingOccurrences(of: ":", with: "-")).png")
                 if id.hasPrefix("sheet:new") {
-                    AppModel.shared.newRequest()
+                    AppModel.shared.present(.newRequest)
                     try? await Task.sleep(for: .seconds(2.5))
                     write(to: url, sheet: true)
                     AppModel.shared.sheet = nil
