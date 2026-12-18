@@ -669,8 +669,27 @@ func (m *Manager) pumpChat(id string, ch *chat.Chat) {
 			// exit code is not news. The new agent's thread replaces it.
 			continue
 		}
+		switch e.Type {
+		case chat.EventStatus, chat.EventPermission, chat.EventResolved:
+			// Show an approval or a finished turn as it happens, not at the next tick.
+			if !m.isRetired(ch) {
+				m.observeChat(id, ch)
+			}
+		}
 		m.bus.Publish(events.Event{Type: "chat", Data: ChatEvent{Session: id, Event: e}})
 	}
+}
+
+// observeChat reports a conversation's current state to its session's machine.
+func (m *Manager) observeChat(id string, ch *chat.Chat) {
+	m.mu.Lock()
+	lv := m.live[id]
+	current := lv != nil && lv.chat == ch
+	m.mu.Unlock()
+	if !current {
+		return
+	}
+	_ = m.Report(id, chatEvents(ch)...)
 }
 
 func (m *Manager) isRetired(ch *chat.Chat) bool {

@@ -53,19 +53,11 @@ func (m *Manager) settleLocked(lv *live, now time.Time) status.Transition {
 	return tr
 }
 
-// ignoredForChat reports whether a conversation drops an event. A chat knows
-// what it is doing from its own stream, so the in-flight counters the hooks
-// report are not used for it.
-func ignoredForChat(ev status.Event) bool {
-	if ev.Source != hookSource {
-		return false
-	}
-	switch ev.Kind {
-	case status.ToolStarted, status.ToolEnded, status.SubagentStarted, status.SubagentEnded, status.ToolsCleared:
-		return true
-	}
-	return false
-}
+// ignoredForChat reports whether a conversation drops an event. A chat reads
+// what it is doing from its own stream, which is the only feed for it, so
+// whatever an agent's hooks report is ignored (keyed on having a stream, not on
+// which agent runs it).
+func ignoredForChat(ev status.Event) bool { return ev.Source == hookSource }
 
 // commit records and announces what a transition did. It does nothing unless the
 // public status changed.
