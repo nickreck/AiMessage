@@ -25,6 +25,12 @@ enum Snapshot {
                     write(to: url, sheet: true)
                     AppModel.shared.sheet = nil
                     try? await Task.sleep(for: .seconds(1))
+                } else if id == "fixture:request" {
+                    let c = AppModel.shared.workController(for: SnapshotFixture.workID)
+                    SnapshotFixture.load(into: c)
+                    AppModel.shared.openWork(SnapshotFixture.workID)
+                    try? await Task.sleep(for: .seconds(1.5))
+                    write(to: url)
                 } else {
                     AppModel.shared.openItem(id)
                     try? await Task.sleep(for: .seconds(1.5))

@@ -68,6 +68,7 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/work/routing"), ("POST", "/v1/work/routing"), ("POST", "/v1/work/routing/simulate"),
         ("POST", "/v1/work/{id}/pieces/{piece}/route"), ("POST", "/v1/work/{id}/pieces/{piece}/retry"),
         ("POST", "/v1/work/{id}/pieces/{piece}/skip"), ("POST", "/v1/work/{id}/pr/retry"),
+        ("GET", "/v1/work/{id}/pieces/{piece}/reviews"), ("GET", "/v1/work/{id}/questions"), ("GET", "/v1/work/questions"),
     ]
 
     func testEveryCallTheAppMakesExistsInTheSpec() {
@@ -190,19 +191,33 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/w1/pr/retry", workDetailKeys),
         ("GET", "/v1/work/routing", routingKeys),
         ("POST", "/v1/work/routing", routingKeys),
-        ("POST", "/v1/work/routing/simulate", ["tier", "tier_steps", "status", "model", "effort", "reason", "est_low_usd", "est_high_usd",
+        ("GET", "/v1/work/w1/pieces/p1/reviews", ["piece", "reviews[].entry", "reviews[].round", "reviews[].verdict", "reviews[].items[].id",
+                                                  "reviews[].items[].result", "reviews[].findings[].severity", "reviews[].findings[].file",
+                                                  "reviews[].findings[].line", "reviews[].findings[].what", "reviews[].findings[].fix", "reviews[].summary"]),
+        ("GET", "/v1/work/w1/questions", questionKeys),
+        ("GET", "/v1/work/questions", questionKeys),
+        ("POST", "/v1/work/routing/simulate", ["grade.final", "grade.risk", "grade.categories[].id", "grade.categories[].score", "tier", "tier_steps", "status", "model", "effort", "reason", "est_low_usd", "est_high_usd",
                                                "candidates[].model", "candidates[].effort", "candidates[].eligible",
                                                "candidates[].rejected", "candidates[].chosen"]),
     ]
 
+    /// What the Questions section and the Analytics Questions tab read.
+    static let questionKeys = ["questions[].id", "questions[].work_id", "questions[].work_title", "questions[].piece", "questions[].asker_role",
+                               "questions[].asker_model", "questions[].question", "questions[].context", "questions[].asked_at",
+                               "questions[].answer", "questions[].wait_seconds", "questions[].disposition", "questions[].went_to_owner",
+                               "questions[].owner_answer", "questions[].status", "summary.asked", "summary.answered_alone",
+                               "summary.answered_and_told", "summary.sent_to_owner", "summary.waiting", "summary.median_wait_seconds"]
+
     /// What the routing editor reads from GET and POST /v1/work/routing.
     static let routingKeys = ["table", "weights.ambiguity", "weights.blast_radius", "weights.security", "weights.external_impact",
-                              "weights.cost", "weights.latency", "weights.novelty", "weights.verifiability", "rubric", "sensitive_paths", "estimates.grade", "estimates.kind_scale", "estimates.effort_scale",
+                              "weights.cost", "weights.latency", "weights.novelty", "weights.verifiability", "rubric[].id", "rubric[].facts[].id", "rubric[].facts[].question", "rubric[].facts[].level",
+                              "review_rubric[].id", "review_rubric[].question", "review_rubric[].required", "review_rubric[].when",
+                              "review_rubric_default[].id", "sensitive_paths", "estimates.grade", "estimates.kind_scale", "estimates.effort_scale",
                               "estimates.context_scale", "estimates.low_factor", "estimates.high_factor",
                               // `defaults` is the factory's own Config, which the generated spec names Config like the
                               // daemon settings, so its fields are not described there; the app reads table, weights, estimates.
                               "defaults",
-                              "customized.table", "customized.weights", "customized.estimates", "customized.sensitive_paths",
+                              "customized.table", "customized.weights", "customized.estimates", "customized.sensitive_paths", "customized.review_rubric",
                               "models[].model", "models[].tool", "models[].installed", "models[].rate_limited",
                               "models[].input_per_mtok", "kinds", "risks", "contexts", "efforts"]
 
@@ -213,7 +228,15 @@ final class ContractDriftTests: XCTestCase {
                             "graph.pieces[].grade", "graph.pieces[].tier", "graph.pieces[].model", "graph.pieces[].effort",
                             "graph.pieces[].overridden", "graph.pieces[].depends_on", "graph.pieces[].est_low_micros",
                             "graph.pieces[].est_high_micros", "graph.pieces[].cost_micros", "graph.pieces[].blocked_reason",
-                            "graph.pieces[].fail_reason", "graph.pieces[].escalations",
+                            "graph.pieces[].fail_reason", "graph.pieces[].escalations", "graph.pieces[].rejections",
+                            "graph.pieces[].review_round", "graph.pieces[].review.round", "graph.pieces[].review.verdict",
+                            "graph.pieces[].review.findings[].severity", "graph.pieces[].review.findings[].what",
+                            "graph.pieces[].grade_detail.final", "graph.pieces[].grade_detail.floor", "graph.pieces[].grade_detail.risk",
+                            "graph.pieces[].grade_detail.categories[].id", "graph.pieces[].grade_detail.categories[].score",
+                            "graph.pieces[].grade_detail.categories[].yes", "graph.pieces[].grade_detail.categories[].code",
+                            "graph.pieces[].grade_detail.facts[].id", "graph.pieces[].grade_detail.facts[].category",
+                            "graph.pieces[].grade_detail.facts[].set_by", "graph.pieces[].grade_detail.facts[].evidence",
+                            "graph.pieces[].grade_detail.facts[].reason", "graph.pieces[].assignment.reason",
                             "graph.pieces[].assignment.considered[].model", "graph.pieces[].assignment.considered[].effort",
                             "graph.pieces[].assignment.considered[].eligible", "graph.pieces[].assignment.considered[].rejected",
                             "graph.pieces[].assignment.considered[].est_low_micros",
@@ -253,7 +276,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/{id}/pieces/{piece}/route", ["model", "effort"]),
         ("POST", "/v1/work/{id}/pieces/{piece}/skip", ["confirm"]),
         ("POST", "/v1/work/routing", ["table", "weights", "estimates", "sensitive_paths", "reset"]),
-        ("POST", "/v1/work/routing/simulate", ["kind", "grade", "risk", "context", "budget_usd"]),
+        ("POST", "/v1/work/routing/simulate", ["kind", "grade", "risk", "context", "facts", "budget_usd"]),
     ]
 
     func testResponseKeysTheAppReadsExist() {

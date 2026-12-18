@@ -14,9 +14,15 @@ final class RoutingTests: XCTestCase {
         for g in 1...5 { grade[String(g)] = ["input": 1000 * g, "output": 500 * g, "cache_read": 20000, "requests": 3] as JSON }
         let estimates: JSON = ["grade": grade, "kind_scale": ["docs": 0.5, "ui": 1], "effort_scale": ["low": 0.7, "high": 1.4],
                                "context_scale": ["small": 0.6], "low_factor": 0.6, "high_factor": 2.0]
+        let sensitive: JSON = ["**/auth/**": "touches_auth_or_permissions", ".github/workflows/**": "irreversible_or_publishes_outside"]
         return ["table": table, "weights": weights, "estimates": estimates,
-                "defaults": ["table": table, "weights": weights, "estimates": estimates] as JSON,
-                "customized": ["table": customized, "weights": false, "estimates": false] as JSON,
+                "defaults": ["table": table, "weights": weights, "estimates": estimates, "sensitive_paths": sensitive] as JSON,
+                "customized": ["table": customized, "weights": false, "estimates": false, "review_rubric": true] as JSON,
+                "sensitive_paths": sensitive,
+                "rubric": [["id": "security", "facts": [["id": "touches_auth_or_permissions", "question": "Changes authentication", "level": 4]] as [JSON]],
+                           ["id": "external_impact", "facts": [["id": "irreversible_or_publishes_outside", "question": "Publishes", "level": 5]] as [JSON]]] as [JSON],
+                "review_rubric": [["id": "tests_pass", "question": "Tests pass", "required": true], ["id": "security", "question": "No leaks", "required": true, "when": "security >= 3"]] as [JSON],
+                "review_rubric_default": [["id": "tests_pass", "question": "Tests pass", "required": true]] as [JSON],
                 "models": [["model": "haiku", "tool": "claude", "installed": true, "rate_limited": false, "input_per_mtok": 1.0],
                            ["model": "opus", "tool": "claude", "installed": false, "rate_limited": false, "input_per_mtok": 5.0]] as [JSON],
                 "kinds": ["ui", "docs"], "risks": ["low", "high"], "contexts": ["small", "large"], "efforts": ["low", "high"]]
@@ -128,5 +134,75 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(b.int("grade"), 5, "clamped to 1 to 5")
         XCTAssertNil(b["budget_usd"])
         XCTAssertEqual(RoutingSimulationRequest.body(kind: "ui", grade: 0, risk: "low", context: "small", budgetUSD: 2).int("grade"), 1)
+    }
+
+    func testReadsTheRubricAndSensitivePaths() throws {
+        let c = RoutingConfig(reply())
+        XCTAssertEqual(c.rubric.map(\.name), ["Security", "Outside effects"])
+        XCTAssertEqual(c.factIDs, ["touches_auth_or_permissions", "irreversible_or_publishes_outside"])
+        XCTAssertEqual(c.question(of: "touches_auth_or_permissions"), "Changes authentication")
+        XCTAssertEqual(c.question(of: "unknown_fact"), "Unknown fact")
+        XCTAssertEqual(c.current.sensitive.map(\.path), ["**/auth/**", ".github/workflows/**"], "listed by pattern")
+        XCTAssertEqual(c.current.sensitive.map(\.fact), ["touches_auth_or_permissions", "irreversible_or_publishes_outside"])
+        XCTAssertEqual(c.current.sensitiveJSON.str("**/auth/**"), "touches_auth_or_permissions")
+    }
+
+    func testSensitivePathsAreEditedAndOnlySentWhenChanged() throws {
+        let c = RoutingConfig(reply())
+        var d = c.current
+        XCTAssertNil(d.saveBody(against: c.current))
+        d.addSensitive(path: "internal/store/schema.go", fact: "changes_stored_data_or_schema")
+        let body = try XCTUnwrap(d.saveBody(against: c.current))
+        XCTAssertEqual(Set(body.keys), ["sensitive_paths"])
+        XCTAssertEqual(body.obj("sensitive_paths").str("internal/store/schema.go"), "changes_stored_data_or_schema")
+        XCTAssertEqual(body.obj("sensitive_paths").count, 3)
+        d.sensitive.removeAll()
+        XCTAssertEqual(try XCTUnwrap(d.saveBody(against: c.current)).obj("sensitive_paths").count, 0, "an empty list is sent: no sensitive paths")
+        d = c.current
+        d.addSensitive(path: "  ", fact: "x")
+        XCTAssertFalse(d.problems.isEmpty)
+        d = c.current
+        d.addSensitive(path: "**/auth/**", fact: "x")
+        XCTAssertTrue(d.problems.contains { $0.contains("twice") })
+    }
+
+    func testReadsTheReviewRubric() {
+        let c = RoutingConfig(reply())
+        XCTAssertTrue(c.reviewRubricCustomized)
+        XCTAssertEqual(c.reviewRubric.map(\.id), ["tests_pass", "security"])
+        XCTAssertEqual(c.reviewRubricDefault.count, 1)
+        XCTAssertTrue(c.reviewRubric[0].required)
+        XCTAssertEqual(c.reviewRubric[0].whenText, "")
+        XCTAssertEqual(c.reviewRubric[1].whenText, "Only when Security scores 3 or more")
+        XCTAssertTrue(RoutingConfig([:]).reviewRubric.isEmpty)
+    }
+
+    func testReviewerSettings() {
+        XCTAssertEqual(ReviewSettings(settings: [:]), ReviewSettings(model: "sonnet", effort: "medium", rounds: "3"), "unset shows the defaults")
+        let saved = ReviewSettings(settings: ["work_reviewer_model": "opus", "work_reviewer_effort": "high", "work_review_rounds": 5])
+        XCTAssertEqual(saved.model, "opus")
+        XCTAssertEqual(saved.rounds, "5")
+        var s = saved
+        XCTAssertTrue(s.changes(from: saved).isEmpty)
+        s.rounds = "2"
+        s.model = "sonnet"
+        XCTAssertEqual(s.changes(from: saved).map(\.0), ["work_reviewer_model", "work_review_rounds"])
+        XCTAssertEqual(s.changes(from: saved).last?.1 as? Int, 2)
+        for bad in ["0", "11", "x", ""] { s.rounds = bad; XCTAssertNotNil(s.roundsError, bad) }
+        for ok in ["1", "10"] { s.rounds = ok; XCTAssertNil(s.roundsError, ok) }
+    }
+
+    func testSimulationTakesFactsNotSubScores() throws {
+        let body = RoutingSimulationRequest.body(kind: "backend", facts: ["handles_secrets_or_credentials", "cross_cutting"])
+        XCTAssertNil(body["grade"], "no grade, no sub-scores: the facts decide")
+        XCTAssertEqual(body.obj("facts").bool("cross_cutting"), true)
+        XCTAssertEqual(body.obj("facts").count, 2)
+        XCTAssertNil(body["budget_usd"])
+        XCTAssertEqual(RoutingSimulationRequest.body(kind: "ui", facts: [], budgetUSD: 2)["budget_usd"] as? Double, 2)
+        let sim = RoutingSimulation(["status": "routed", "model": "opus", "effort": "high", "tier": 5,
+                                     "grade": ["final": 5, "risk": "high", "categories": [["id": "security", "score": 5], ["id": "cost", "score": 1]] as [JSON]] as JSON])
+        XCTAssertEqual(sim.gradeText, "Grade 5 · High risk")
+        XCTAssertEqual(sim.raisedText, "Security 5")
+        XCTAssertEqual(RoutingSimulation(["tier": 2]).gradeText, "")
     }
 }

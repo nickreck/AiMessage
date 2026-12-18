@@ -86,6 +86,8 @@ type RoutingCustomized struct {
 	Estimates bool `json:"estimates"`
 	// SensitivePaths is true when work_sensitive_paths is set.
 	SensitivePaths bool `json:"sensitive_paths"`
+	// ReviewRubric is true when work_review_rubric is set.
+	ReviewRubric bool `json:"review_rubric"`
 }
 
 // RoutingPlanner is the default planner for new requests.
@@ -107,6 +109,10 @@ type RoutingReply struct {
 	Rubric         []factory.Category `json:"rubric"`
 	RubricVersion  int                `json:"rubric_version"`
 	SensitivePaths map[string]string  `json:"sensitive_paths"`
+	// ReviewRubric is the list the independent reviewers check in force (work_review_rubric or the
+	// shipped items) and ReviewRubricDefault the shipped items, for "Reset".
+	ReviewRubric        []factory.ReviewItem `json:"review_rubric"`
+	ReviewRubricDefault []factory.ReviewItem `json:"review_rubric_default"`
 	// Customized says which parts the settings override.
 	Customized RoutingCustomized `json:"customized"`
 	Planner    RoutingPlanner    `json:"planner"`
@@ -224,7 +230,8 @@ func (s *Server) routingReply(cfg config.Config) RoutingReply {
 	return RoutingReply{
 		Table: eff.Table, Weights: eff.Weights, Estimates: eff.Estimates, Defaults: factory.DefaultConfig(),
 		Rubric: factory.Rubric(), RubricVersion: factory.RubricVersion, SensitivePaths: eff.Sensitive,
-		Customized: RoutingCustomized{Table: len(cfg.WorkRouting) > 0, Weights: cfg.WorkRoutingWeights != nil, Estimates: cfg.WorkTokenEstimates != nil, SensitivePaths: cfg.WorkSensitivePaths != nil},
+		ReviewRubric: cfg.ReviewItems(), ReviewRubricDefault: factory.ShippedReviewItems(),
+		Customized: RoutingCustomized{Table: len(cfg.WorkRouting) > 0, Weights: cfg.WorkRoutingWeights != nil, Estimates: cfg.WorkTokenEstimates != nil, SensitivePaths: cfg.WorkSensitivePaths != nil, ReviewRubric: len(cfg.WorkReviewRubric) > 0},
 		Planner:    RoutingPlanner{Model: cfg.PlannerModel(), Effort: cfg.PlannerEffort()},
 		Models:     models, Kinds: kinds, Risks: risks, Contexts: ctxs, Efforts: append([]string(nil), factory.Efforts...),
 	}

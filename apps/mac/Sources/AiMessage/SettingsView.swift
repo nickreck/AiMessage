@@ -30,6 +30,41 @@ func saveSettings(_ model: AppModel, _ pairs: [(String, Any?)]) async -> String 
     return ""
 }
 
+/// The picker the planner, builder and reviewer settings share: the Claude models the installed agents offer,
+/// and "Agent's own default" for an empty choice.
+struct ClaudeModelPicker: View {
+    let label: String
+    @Binding var selection: String
+    let models: [JSON]
+    /// What an empty choice is called; the reviewer's default is a named model, so it passes its own text.
+    var emptyLabel = "Agent's own default"
+
+    var body: some View {
+        let claude = ModelChoice.ordered(models, tool: "claude")
+        Picker(label, selection: $selection) {
+            Text(emptyLabel).tag("")
+            if !selection.isEmpty && !claude.contains(where: { $0.str("id") == selection }) {
+                Text(selection).tag(selection)
+            }
+            ForEach(Array(claude.enumerated()), id: \.offset) { _, m in Text(ModelChoice.label(m)).tag(m.str("id")) }
+        }
+    }
+}
+
+/// How hard the agent thinks, for the same three settings.
+struct ClaudeEffortPicker: View {
+    let label: String
+    @Binding var selection: String
+
+    var body: some View {
+        Picker(label, selection: $selection) {
+            ForEach(ModelChoice.efforts(tool: "claude"), id: \.id) { e in
+                Text(e.label).tag(e.id == ModelChoice.defaultEffort ? "" : e.id)
+            }
+        }
+    }
+}
+
 /// The error line, a "Saved" confirmation that fades after about two seconds, and a trailing Save button (Command-S).
 struct StatusRow: View {
     let error: String
@@ -212,22 +247,11 @@ private struct GeneralPane: View {
     }
 
     private func workModelPicker(_ label: String, selection: Binding<String>) -> some View {
-        let claude = ModelChoice.ordered(models, tool: "claude")
-        return Picker(label, selection: selection) {
-            Text("Agent's own default").tag("")
-            if !selection.wrappedValue.isEmpty && !claude.contains(where: { $0.str("id") == selection.wrappedValue }) {
-                Text(selection.wrappedValue).tag(selection.wrappedValue)
-            }
-            ForEach(Array(claude.enumerated()), id: \.offset) { _, m in Text(ModelChoice.label(m)).tag(m.str("id")) }
-        }
+        ClaudeModelPicker(label: label, selection: selection, models: models)
     }
 
     private func workEffortPicker(_ label: String, selection: Binding<String>) -> some View {
-        Picker(label, selection: selection) {
-            ForEach(ModelChoice.efforts(tool: "claude"), id: \.id) { e in
-                Text(e.label).tag(e.id == ModelChoice.defaultEffort ? "" : e.id)
-            }
-        }
+        ClaudeEffortPicker(label: label, selection: selection)
     }
 
     private func flag(_ key: String, default def: Bool) -> Binding<Bool> {

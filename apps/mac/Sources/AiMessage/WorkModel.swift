@@ -66,6 +66,8 @@ final class WorkController: ObservableObject {
     @Published private(set) var plans: [WorkPlan] = []
     @Published private(set) var loadError: String?
     @Published private(set) var loaded = false
+    /// What the builders and reviewers asked the planner (empty until fetched, or from an older daemon).
+    @Published private(set) var questions = QuestionList()
     /// Stalled and violation notices up to this entry id have been dismissed.
     @Published var dismissedNotice: Int64 = 0
 
@@ -110,6 +112,10 @@ final class WorkController: ObservableObject {
                 if page.list("entries").count < 200 || feed.last == before { break }
             }
             await refreshPlans()
+            if let obj = try? await client.json("GET", "/v1/work/\(workID)/questions") as? JSON {
+                let list = QuestionList(obj)
+                if list != questions { questions = list }
+            }
         } catch {
             loadError = errorText(error)
         }
@@ -133,6 +139,15 @@ final class WorkController: ObservableObject {
         loadError = nil
         loaded = true
         receive()
+    }
+
+    /// Fills the controller from fixed data, for the preview-only snapshot page (SnapshotFixture).
+    func seed(detail d: JSON, entries: [JSON], questions q: JSON) {
+        detail = WorkDetail(d)
+        feed.merge(page: ["entries": entries, "last": Int64(entries.count)])
+        questions = QuestionList(q)
+        loadError = nil
+        loaded = true
     }
 
     func plan(version: Int) -> WorkPlan? { plans.first { $0.version == version } ?? detail?.plan.flatMap { $0.version == version ? $0 : nil } }

@@ -444,6 +444,16 @@ func TestRoutingSettingsAPI(t *testing.T) {
 	if sim.Model != "opus" || sim.Effort != "low" || sim.Tier != 3 {
 		t.Fatalf("custom table: %+v", sim)
 	}
+	// The review rubric is shown with its shipped default, and tells when it is customised.
+	if r.Customized.ReviewRubric || len(r.ReviewRubric) == 0 || len(r.ReviewRubric) != len(r.ReviewRubricDefault) {
+		t.Fatalf("review rubric by default: %+v", r.ReviewRubric)
+	}
+	w.want(200, "POST", "/v1/settings", SettingRequest{Key: "work_review_rubric", Value: `[{"id":"only","question":"Is it right?","required":true}]`}, nil)
+	w.want(200, "GET", "/v1/work/routing", nil, &r)
+	if !r.Customized.ReviewRubric || len(r.ReviewRubric) != 1 || len(r.ReviewRubricDefault) < 2 {
+		t.Fatalf("custom review rubric: %+v", r)
+	}
+	w.want(200, "POST", "/v1/settings", SettingRequest{Key: "work_review_rubric", Value: "null"}, nil)
 	w.want(200, "POST", "/v1/work/routing", RoutingSaveRequest{Reset: []string{"all"}}, &r)
 	if r.Customized.Table || r.Customized.Weights || r.Table[3][0].Model != "sonnet" {
 		t.Fatalf("reset: %+v", r.Customized)

@@ -68,6 +68,9 @@ private struct PieceRowView: View {
             HStack(spacing: AppSpacing.sm) {
                 TonePill(text: piece.kindText, tone: .quiet)
                 if !piece.gradeText.isEmpty { TonePill(text: piece.gradeText, tone: .quiet) }
+                if !piece.breakdown.riskText.isEmpty && piece.breakdown.risk != "low" {
+                    TonePill(text: piece.breakdown.riskText, tone: piece.breakdown.risk == "high" ? .bad : .wait)
+                }
                 Text(piece.builderText + (piece.overridden ? " (your choice)" : ""))
                     .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -78,6 +81,8 @@ private struct PieceRowView: View {
             if !needs.isEmpty && !piece.isFinished {
                 Text(needs).font(AppFont.meta).foregroundStyle(.tertiary)
             }
+            PieceReviewBlock(controller: controller, piece: piece).padding(.top, AppSpacing.sm)
+            PieceGradeDetail(piece: piece)
             if !piece.problem.isEmpty {
                 Text(ActivityText.plain(piece.problem)).font(AppFont.meta).foregroundStyle(theme.bad)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
