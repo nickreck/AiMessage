@@ -54,6 +54,15 @@ func (s *Store) EntriesOfKind(workID, kind string) ([]WorkEntry, error) {
 	return s.queryEntries(`SELECT `+entryCols+` FROM work_entries WHERE work_id = ? AND kind = ? ORDER BY id`, workID, kind)
 }
 
+// RecentConsults lists consults across every work item, newest first, at most limit (all when
+// limit is not positive).
+func (s *Store) RecentConsults(limit int) ([]WorkEntry, error) {
+	if limit <= 0 {
+		limit = -1
+	}
+	return s.queryEntries(`SELECT `+entryCols+` FROM work_entries WHERE kind = 'consult' ORDER BY id DESC LIMIT ?`, limit)
+}
+
 // OpenConsults are the consults that have no answer yet, oldest first.
 func (s *Store) OpenConsults(workID string) ([]WorkEntry, error) {
 	return s.queryEntries(`SELECT `+entryCols+` FROM work_entries c WHERE c.work_id = ? AND c.kind = 'consult'

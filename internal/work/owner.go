@@ -60,6 +60,9 @@ func (s *Service) AnswerQuestion(workID string, entryID int64, a Answer) (store.
 	default:
 		return store.WorkEntry{}, errors.New("give answers, text or you_decide")
 	}
+	if cid, ok := q.Data["consult"]; ok {
+		data["consult"] = cid // the question was a worker's consult: the manager answers it with answer_worker now
+	}
 	if ok, err := s.Store.ResolveEntry(entryID, s.now()); err != nil {
 		return store.WorkEntry{}, err
 	} else if !ok {

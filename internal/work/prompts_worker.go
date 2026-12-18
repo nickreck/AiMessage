@@ -94,7 +94,7 @@ func WorkerBootstrapPrompt(w store.Work, plan store.WorkPlan, digest []DigestEnt
 // WorkerStartedText tells the manager that the worker started and how to look at its work.
 func WorkerStartedText(worktree, branch string) string {
 	return fmt.Sprintf("The worker was started on the approved plan. Its worktree is %s (branch %s). You can read it with Read, Grep and Glob (once your session is relaunched; until then use git), and always with read-only git commands such as `git -C %s diff`, `git -C %s log`, `git -C %s status`. You cannot write there. "+
-		"The worker consults you with messages that start \"[from worker]\"; answer each with answer_worker(consult_id, answer), never in chat prose. "+
+		"The worker consults you with messages that start \"[from worker]\"; answer each with answer_worker(consult_id, answer, class, facts), never in chat prose. "+
 		"When the worker stops without reporting done you are told (worker_idle): look at its work, then instruct_worker or complete_work. When it reports done, verify it against the acceptance criteria, then instruct_worker with what is missing or complete_work with your report to the owner.",
 		worktree, branch, worktree, worktree, worktree)
 }
@@ -118,6 +118,7 @@ func ConsultText(e store.WorkEntry) string {
 	if context != "" {
 		b.WriteString("\nContext from the worker:\n" + context + "\n")
 	}
-	fmt.Fprintf(&b, "\nAnswer with answer_worker(consult_id=%d, answer=...). A reply in chat text does not reach the worker. If this is beyond your authority under the autonomy policy, put it to the owner with ask_owner (pass consult_id=%d) and answer the worker when the owner has answered.", e.ID, e.ID)
+	fmt.Fprintf(&b, "\nAnswer with answer_worker(consult_id=%d, answer=..., class=..., facts={...}). A reply in chat text does not reach the worker. "+
+		"State honestly the class of the question (or none for a pure fact lookup) and the five facts (changes_acceptance_or_scope, irreversible_or_external, security_relevant, adds_cost, owner_preference_only): the daemon decides from them and the autonomy policy whether the owner must be asked, and holds your answer as a recommendation when so (you then get status held and, later, the owner's answer: call answer_worker again). You can still put a question to the owner yourself with ask_owner (pass consult_id=%d).", e.ID, e.ID)
 	return b.String()
 }

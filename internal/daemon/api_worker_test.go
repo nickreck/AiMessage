@@ -267,7 +267,7 @@ func TestConsultInBandAndSlowOverTheDaemon(t *testing.T) {
 	res := w.consultAs(id, "c-fast", "Cache or not?")
 	c := w.waitConsult(id)
 	w.pump("the consult reaches the manager", func() bool { return w.delivered(fmt.Sprintf("Consult #%d from the worker", c.ID)) >= 1 })
-	w.mustTool(mgr, "answer_worker", map[string]any{"consult_id": float64(c.ID), "answer": "Cache it, ttl 60s."}, "")
+	w.mustTool(mgr, "answer_worker", map[string]any{"consult_id": float64(c.ID), "answer": "Cache it, ttl 60s.", "class": "none", "facts": noFacts()}, "")
 	if r := <-res; r["status"] != "answered" || r["answer"] != "Cache it, ttl 60s." {
 		t.Fatalf("%v", r)
 	}
@@ -284,7 +284,7 @@ func TestConsultInBandAndSlowOverTheDaemon(t *testing.T) {
 		t.Fatalf("%v", r)
 	}
 	slow := w.waitConsult(id)
-	w.mustTool(mgr, "answer_worker", map[string]any{"consult_id": float64(slow.ID), "answer": "Use the v2 API."}, "")
+	w.mustTool(mgr, "answer_worker", map[string]any{"consult_id": float64(slow.ID), "answer": "Use the v2 API.", "class": "none", "facts": noFacts()}, "")
 	w.pump("the answer arrives as a message", func() bool { return w.delivered("Use the v2 API.") >= 1 })
 	for i := 0; i < 3; i++ {
 		w.pump("tick", func() bool { return true })
@@ -333,7 +333,7 @@ func TestDaemonRestartMidConsultLosesNothingAndDuplicatesNothing(t *testing.T) {
 		t.Fatalf("the consult must not be duplicated: %d", len(cs))
 	}
 	// The manager answers after the restart: one message, delivered once.
-	w.mustTool(mgr, "answer_worker", map[string]any{"consult_id": float64(c.ID), "answer": "Keep the table name."}, "")
+	w.mustTool(mgr, "answer_worker", map[string]any{"consult_id": float64(c.ID), "answer": "Keep the table name.", "class": "none", "facts": noFacts()}, "")
 	w.pump("the answer reaches the worker", func() bool { return w.delivered("Keep the table name.") >= 1 })
 	for i := 0; i < 3; i++ {
 		w.pump("tick", func() bool { return true })
