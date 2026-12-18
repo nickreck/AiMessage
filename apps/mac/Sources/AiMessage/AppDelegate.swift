@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
         KeyGate.install()
         Task { await model.boot() }
+        Snapshot.runIfAsked()
     }
 
     /// Closing the last window always quits (asking first if sessions are running); AiMessage
