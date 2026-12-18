@@ -56,6 +56,7 @@ struct NewWorkSheet: View {
     @State private var managerEffort = ""
     @State private var workerModel = ""
     @State private var workerEffort = ""
+    @State private var costCap = ""
 
     @State private var error = ""
     @State private var busy = false
@@ -225,9 +226,21 @@ struct NewWorkSheet: View {
             } header: { Text("Worker") } footer: {
                 Text("The worker starts by itself once the plan is handed off, and runs on this model and effort.")
             }
+            Section {
+                LabeledContent("Cost cap (dollars)") {
+                    TextField("", text: $costCap, prompt: Text(defaultCapPrompt)).frame(width: 90).multilineTextAlignment(.trailing)
+                }
+            } header: { Text("Cost") } footer: {
+                Text("Optional. The work pauses at the cap and asks you before it spends more; you get a warning at 80%. Leave empty to use the Settings default.")
+            }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+    }
+
+    private var defaultCapPrompt: String {
+        let d = model.settings.double("work_cost_cap_usd") ?? 0
+        return d > 0 ? "Default \(WorkCostCap.raiseText(d))" : "None"
     }
 
     private func modelPicker(_ label: String, selection: Binding<String>, models: [JSON]) -> some View {
@@ -380,6 +393,12 @@ struct NewWorkSheet: View {
     }
 
     private func start(confirm: Bool) async {
+        let capText = costCap.trimmingCharacters(in: .whitespaces)
+        let cap = WorkCostCap.parseCap(capText)
+        if !capText.isEmpty && cap == nil {
+            error = "The cost cap must be a number of dollars, 0 or more."
+            return
+        }
         busy = true
         error = ""
         defer { busy = false }
@@ -387,7 +406,7 @@ struct NewWorkSheet: View {
             repo: repo, objective: objective.trimmingCharacters(in: .whitespacesAndNewlines),
             title: title.trimmingCharacters(in: .whitespaces), base: base, branch: prBranch, shape: shape,
             autonomy: level, managerModel: managerModel, managerEffort: managerEffort,
-            attachments: attachments, confirmBudget: confirm)
+            attachments: attachments, costCapUSD: cap, confirmBudget: confirm)
         switch outcome {
         case .created(let id):
             await onCreated?(id)

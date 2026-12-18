@@ -190,7 +190,8 @@ final class ContractDriftTests: XCTestCase {
                                  "policy.level", "policy.name", "plan.version", "plan.body", "plan.change_note", "plan.change_class",
                                  "plan.state", "plan.created_at", "proposed_plan.version", "open_items", "needs_you", "open_consults", "sessions",
                                  "groups.decides_alone", "groups.decides_and_tells", "groups.asks_first",
-                                 "cost.cost", "cost.cost_micros", "cost.lower_bound"]
+                                 "cost.cost", "cost.cost_micros", "cost.lower_bound", "cost.cap_micros", "cost.cap", "cost.percent",
+                                 "health.rounds", "health.restarts", "health.send_failures", "health.panics", "health.last_reconcile_at"]
 
     /// Keys the app sends in requests, for routes whose body has a schema.
     static let requestKeys: [(String, String, [String])] = [
@@ -203,7 +204,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/memory/search", ["query"]),
         ("POST", "/v1/tools/{tool}/set", ["field", "value"]),
         ("POST", "/v1/work", ["repo", "objective", "title", "base", "branch", "shape", "autonomy", "manager_model", "manager_effort",
-                              "attachments", "confirm_budget"]),
+                              "attachments", "confirm_budget", "cost_cap_usd"]),
         ("POST", "/v1/work/{id}/autonomy", ["level"]),
         ("POST", "/v1/work/{id}/answer", ["entry", "answers", "text", "you_decide"]),
         ("POST", "/v1/work/{id}/message", ["text"]),

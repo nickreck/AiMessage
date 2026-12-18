@@ -171,6 +171,7 @@ struct WorkMenu: View {
                     }
                 }
             }
+            Button("Cost Cap…") { askCostCap(work) }
             Divider()
             Button("Cancel Work…") {
                 if confirmAction("Cancel \u{201C}\(work.title)\u{201D}?", "The manager stops and its scratch copy is removed. The ledger and plan stay readable.", "Cancel Work") {
@@ -185,6 +186,36 @@ struct WorkMenu: View {
             }
         }
     }
+
+    /// A small field for this item's own cost cap in dollars. 0 removes it.
+    private func askCostCap(_ work: WorkItem) {
+        let current = model.workController(for: work.id).detail
+        let initial = current?.capUSD.map { WorkCostCap.raiseText($0) } ?? ""
+        let message = (current?.costCapLine.map { "Now: \($0). " } ?? "No cap is in force. ")
+            + "Dollars at list price for the manager, the worker and the sessions started from the plan. 0 removes this item's own cap, so the Settings default applies."
+        guard let text = promptText("Cost cap for \u{201C}\(work.title)\u{201D}", message, "Set Cap", initial: initial, placeholder: "Dollars, for example 5") else { return }
+        guard let usd = WorkCostCap.parseCap(text), !text.trimmingCharacters(in: .whitespaces).isEmpty else {
+            model.toast = "Use a number of dollars, 0 or more."
+            return
+        }
+        Task { await model.setWorkCap(work.id, usd: usd) }
+    }
+}
+
+/// A modal with one text field; nil when cancelled.
+@MainActor
+func promptText(_ title: String, _ message: String, _ button: String, initial: String = "", placeholder: String = "") -> String? {
+    let alert = NSAlert()
+    alert.messageText = title
+    alert.informativeText = message
+    alert.addButton(withTitle: button)
+    alert.addButton(withTitle: "Not Now")
+    let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+    field.stringValue = initial
+    field.placeholderString = placeholder
+    alert.accessoryView = field
+    alert.window.initialFirstResponder = field
+    return alert.runModal() == .alertFirstButtonReturn ? field.stringValue : nil
 }
 
 /// A modal yes or no for an action that ends something.

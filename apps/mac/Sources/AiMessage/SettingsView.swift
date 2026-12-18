@@ -68,6 +68,8 @@ private struct GeneralValues: Equatable {
     var managerEffort = ""
     var workerModel = ""
     var workerEffort = ""
+    var loopRounds = ""
+    var costCap = ""
 }
 
 private func isIssueRepo(_ t: String) -> Bool {
@@ -85,6 +87,17 @@ private struct GeneralPane: View {
     /// The default autonomy for new work. It saves the moment it is changed, like the switches.
     @State private var autonomy = 3
 
+    private var loopRoundsError: String? {
+        let t = values.loopRounds.trimmingCharacters(in: .whitespaces)
+        guard let n = Int(t), n >= 0, n <= 1000 else { return "Use a whole number from 0 (off) to 1000." }
+        return nil
+    }
+
+    private var costCapError: String? {
+        let r = parseAmount(values.costCap)
+        return r.valid && (r.value ?? 0) <= 1_000_000 ? nil : "Use a number of dollars, 0 or more."
+    }
+
     private var issueRepoError: String? {
         let t = values.issueRepo.trimmingCharacters(in: .whitespaces)
         return t.isEmpty || isIssueRepo(t) ? nil : "Use the form owner/name."
@@ -96,7 +109,7 @@ private struct GeneralPane: View {
     }
 
     private var dirty: Bool { values != initial }
-    private var valid: Bool { issueRepoError == nil && idleError == nil }
+    private var valid: Bool { issueRepoError == nil && idleError == nil && loopRoundsError == nil && costCapError == nil }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -133,8 +146,16 @@ private struct GeneralPane: View {
                     workEffortPicker("Manager effort", selection: $values.managerEffort)
                     workModelPicker("Worker model", selection: $values.workerModel)
                     workEffortPicker("Worker effort", selection: $values.workerEffort)
+                    LabeledContent("Pause after this many rounds without progress") {
+                        TextField("", text: $values.loopRounds).frame(width: 80).multilineTextAlignment(.trailing)
+                    }
+                    if let loopRoundsError { Text(loopRoundsError).font(AppFont.meta).foregroundStyle(.red) }
+                    LabeledContent("Cost cap per work item (dollars)") {
+                        TextField("", text: $values.costCap, prompt: Text("None")).frame(width: 80).multilineTextAlignment(.trailing)
+                    }
+                    if let costCapError { Text(costCapError).font(AppFont.meta).foregroundStyle(.red) }
                 } header: { Text("Work") } footer: {
-                    Text("New work starts at this autonomy and with these agents; the sheet can change them each time. Both agents run on Claude. The worker's model and effort apply when the plan is handed off.")
+                    Text("New work starts at this autonomy and with these agents; the sheet can change them each time. Both agents run on Claude. The worker's model and effort apply when the plan is handed off. When the manager and the worker go back and forth for the rounds above without the worker's branch changing, the work pauses and asks you (0 turns this off). The cost cap pauses a work item and asks you at 100%, with a warning at 80%; a cap given when the work is created or from its menu wins. 0 or empty means no cap.")
                 }
 
                 Section {
@@ -175,7 +196,7 @@ private struct GeneralPane: View {
             autonomy = model.policySet.resolve(Int(model.settings.int("work_autonomy") ?? 0))
         }
         .onChange(of: ["repos_dir", "model", "issue_repo", "timesheet_idle_min", "work_manager_model", "work_manager_effort",
-                       "work_worker_model", "work_worker_effort"].map { model.settings.str($0) }) { _, _ in if !dirty { load() } }
+                       "work_worker_model", "work_worker_effort", "work_loop_rounds", "work_cost_cap_usd"].map { model.settings.str($0) }) { _, _ in if !dirty { load() } }
     }
 
     private func workModelPicker(_ label: String, selection: Binding<String>) -> some View {
@@ -210,7 +231,9 @@ private struct GeneralPane: View {
             model: model.settings.str("model"),
             issueRepo: model.settings.str("issue_repo"), idle: model.settings.str("timesheet_idle_min"),
             managerModel: model.settings.str("work_manager_model"), managerEffort: model.settings.str("work_manager_effort"),
-            workerModel: model.settings.str("work_worker_model"), workerEffort: model.settings.str("work_worker_effort"))
+            workerModel: model.settings.str("work_worker_model"), workerEffort: model.settings.str("work_worker_effort"),
+            loopRounds: model.settings["work_loop_rounds"] == nil ? "6" : String(model.settings.int("work_loop_rounds") ?? 6),
+            costCap: (model.settings.double("work_cost_cap_usd") ?? 0) > 0 ? WorkCostCap.raiseText(model.settings.double("work_cost_cap_usd") ?? 0) : "")
         values = v
         initial = v
         autonomy = model.policySet.resolve(Int(model.settings.int("work_autonomy") ?? 0))
@@ -218,13 +241,15 @@ private struct GeneralPane: View {
 
     private func save() async {
         saved = false
-        guard valid, let minutes = Int(values.idle.trimmingCharacters(in: .whitespaces)) else { return }
+        guard valid, let minutes = Int(values.idle.trimmingCharacters(in: .whitespaces)),
+              let rounds = Int(values.loopRounds.trimmingCharacters(in: .whitespaces)) else { return }
         let snapshot = values
         error = await saveSettings(model, [
             ("repos_dir", snapshot.reposDir), ("model", snapshot.model), ("timesheet_idle_min", minutes),
             ("issue_repo", snapshot.issueRepo.trimmingCharacters(in: .whitespaces)),
             ("work_manager_model", snapshot.managerModel), ("work_manager_effort", snapshot.managerEffort),
             ("work_worker_model", snapshot.workerModel), ("work_worker_effort", snapshot.workerEffort),
+            ("work_loop_rounds", rounds), ("work_cost_cap_usd", parseAmount(snapshot.costCap).value ?? 0),
         ])
         if error.isEmpty { initial = snapshot }
         saved = error.isEmpty

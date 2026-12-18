@@ -210,6 +210,16 @@ public struct WorkEntry: Identifiable, @unchecked Sendable {
     public var isCompletion: Bool { kind == "checkpoint" && data.bool("completion") }
     /// A budget approval: the worker was not started because the monthly budget warning is active.
     public var isBudgetRequest: Bool { kind == "approval_request" && approvalKind == "budget" }
+    /// A budget approval raised by the cost cap (100% of the cap): approving may raise the cap.
+    public var isCostCapRequest: Bool { isBudgetRequest && data.bool("cost_cap") }
+    /// The 80% warning of the cost cap.
+    public var isCostCapWarning: Bool { kind == "checkpoint" && data.str("checkpoint_kind") == "cost_cap" }
+    /// The loop guard's question: Continue, Redirect or Cancel the work.
+    public var isLoopGuard: Bool { kind == "owner_question" && data.str("kind") == "loop_guard" }
+    /// The owner's message to the worker, mirrored to the manager.
+    public var isMirroredOwnerMessage: Bool { kind == "directive" && data.bool("mirrored") }
+    /// The manager refreshed its checkout of the worker's branch.
+    public var isRefresh: Bool { kind == "progress" && data.bool("refreshed") }
     /// The warning text of a budget approval request.
     public var budgetWarning: String { data.str("warning").isEmpty ? body : data.str("warning") }
     /// "A session was closed": an owner question whose options are Resume, Restart the session and Close the work.
@@ -269,6 +279,10 @@ public struct WorkDetail: Sendable {
     public let costText: String
     public let costMicros: Int64?
     public let costLowerBound: Bool
+    /// The cost cap in force (the item's own or the setting): micro-dollars, its text ("$5.00") and the share spent.
+    public let capMicros: Int64?
+    public let capLabel: String
+    public let capPercent: Int?
     /// What the orchestrator reports about the item; nil from a daemon that does not send it.
     public let health: WorkSupervision.Health?
 
@@ -297,6 +311,9 @@ public struct WorkDetail: Sendable {
         costText = spendText(cost.str("cost"))
         costMicros = cost.int("cost_micros")
         costLowerBound = cost.bool("lower_bound")
+        capMicros = cost.int("cap_micros")
+        capLabel = cost.str("cap")
+        capPercent = cost.int("percent").map { Int($0) }
         health = WorkSupervision.Health(j.obj("health"))
     }
 
@@ -304,6 +321,11 @@ public struct WorkDetail: Sendable {
     public var costLabel: String {
         costLowerBound && costText != "unavailable" ? "at least " + costText : costText
     }
+
+    /// "$1.20 of $5.00 (24%)", nil without a cap.
+    public var costCapLine: String? { WorkCostCap.line(cost: costLabel, cap: capLabel, percent: capPercent) }
+    /// The cap in dollars, for suggesting a raise.
+    public var capUSD: Double? { capMicros.map { Double($0) / 1_000_000 } }
 }
 
 // MARK: Ledger cursor
@@ -680,7 +702,12 @@ public enum WorkFeedView {
             return Row(symbol: "moon.zzz", headline: "Worker ended a turn without reporting", detail: "", quiet: true)
         case "checkpoint":
             let kind = d.str("checkpoint_kind")
-            let word = kind.isEmpty ? "Checkpoint" : kind.prefix(1).uppercased() + kind.dropFirst()
+            let spaced = kind.replacingOccurrences(of: "_", with: " ")
+            let word = kind.isEmpty ? "Checkpoint" : spaced.prefix(1).uppercased() + spaced.dropFirst()
+            if e.isCostCapWarning {
+                let detail = [e.body, WorkSupervision.capText(e) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
+                return Row(symbol: "dollarsign.circle", headline: e.title.isEmpty ? word : "\(word): \(e.title)", detail: detail)
+            }
             return Row(symbol: "flag", headline: e.title.isEmpty ? word : "\(word): \(e.title)", detail: e.body)
         case "decision":
             let how: String
@@ -705,7 +732,7 @@ public enum WorkFeedView {
         case "approval_request":
             if e.isBudgetRequest {
                 let detail = [e.budgetWarning, WorkSupervision.capText(e) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
-                return Row(symbol: "dollarsign.circle", headline: "Asked you to approve starting the worker", detail: detail)
+                return Row(symbol: "dollarsign.circle", headline: e.isCostCapRequest ? "The cost cap was reached" : "Asked you to approve starting the worker", detail: detail)
             }
             let what = e.approvalKind == "plan_revision" ? "a plan revision" : "the plan"
             return Row(symbol: "hand.raised", headline: "Asked you to approve \(what) (v\(e.version))", detail: "")
@@ -722,6 +749,10 @@ public enum WorkFeedView {
         case "autonomy_changed":
             let name = d.str("name")
             return Row(symbol: "slider.horizontal.3", headline: name.isEmpty ? "Autonomy changed" : "Autonomy set to \(name)", detail: "")
+        case "directive" where e.isMirroredOwnerMessage:
+            let prefix = "The owner told the worker:"
+            let text = e.body.hasPrefix(prefix) ? String(e.body.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines) : e.body
+            return Row(symbol: "arrow.turn.up.right", headline: "You told the worker, and the manager was told", detail: text)
         case "directive":
             let from = e.fromRole == "owner" ? "You to the manager" : (e.title.isEmpty ? "Message to the manager" : e.title)
             return Row(symbol: "text.bubble", headline: from, detail: e.body)
@@ -731,6 +762,10 @@ public enum WorkFeedView {
             return Row(symbol: "exclamationmark.triangle", headline: "Stalled: " + WorkNeeds.noticeTitle(e), detail: detail)
         case "violation":
             return Row(symbol: "lock.trianglebadge.exclamationmark", headline: e.title.isEmpty ? "Read-only violation" : e.title, detail: e.body)
+        case "progress" where e.isRefresh:
+            let sha = String(d.str("sha").prefix(7))
+            return Row(symbol: "arrow.triangle.2.circlepath", headline: sha.isEmpty ? "Manager refreshed its checkout" : "Manager refreshed its checkout to " + sha,
+                       detail: d.str("ref"))
         case "progress":
             if d.bool("pr_ended") { return Row(symbol: "arrow.triangle.merge", headline: "The worker's pull request ended", detail: e.body) }
             if d.bool("done") {

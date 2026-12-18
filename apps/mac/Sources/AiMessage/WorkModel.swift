@@ -177,12 +177,13 @@ extension AppModel {
     /// Creates a work item and opens its page. A budget warning comes back so the sheet can confirm it.
     func createWork(repo: String, objective: String, title: String = "", base: String = "", branch: String = "", shape: String = "",
                     autonomy: Int, managerModel: String = "", managerEffort: String = "",
-                    attachments: [DraftAttachment] = [], confirmBudget: Bool = false) async -> WorkCreateOutcome {
+                    attachments: [DraftAttachment] = [], costCapUSD: Double? = nil, confirmBudget: Bool = false) async -> WorkCreateOutcome {
         var body: JSON = [
             "repo": repo, "objective": objective, "title": title, "base": base, "branch": branch, "shape": shape,
             "autonomy": autonomy, "manager_model": managerModel, "manager_effort": managerEffort,
             "confirm_budget": confirmBudget,
         ]
+        if let cap = costCapUSD, cap > 0 { body["cost_cap_usd"] = cap }
         if !attachments.isEmpty { body["attachments"] = Self.createAttachments(attachments) }
         do {
             let obj = try await postJSON("/v1/work", body)
@@ -245,8 +246,16 @@ extension AppModel {
     }
 
     @discardableResult
-    func approvePlan(_ id: String, version: Int) async -> Bool {
-        await workAction(id) { try await self.postJSON("/v1/work/\(id)/approve", ["version": version]) }
+    func approvePlan(_ id: String, version: Int, raiseTo: Double? = nil) async -> Bool {
+        var body: JSON = ["version": version]
+        if let raiseTo { body["raise_to"] = raiseTo }
+        return await workAction(id) { try await self.postJSON("/v1/work/\(id)/approve", body) }
+    }
+
+    /// Sets this item's own cost cap in dollars; 0 removes it, so the setting applies again.
+    @discardableResult
+    func setWorkCap(_ id: String, usd: Double) async -> Bool {
+        await workAction(id) { try await self.postJSON("/v1/work/\(id)/cap", ["usd": usd]) }
     }
 
     @discardableResult

@@ -122,7 +122,7 @@ struct WorkView: View {
         if WorkSupervision.isLoop(e) {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 if let n = WorkSupervision.loopRoundCount(e) {
-                    Text("\(n) rounds without the worker's branch changing").font(AppFont.meta).foregroundStyle(.secondary)
+                    Text("\(n) rounds in a row without the worker's branch changing").font(AppFont.meta).foregroundStyle(.secondary)
                 }
                 ForEach(Array(rounds.enumerated()), id: \.offset) { _, line in
                     Text(line).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(3)
@@ -164,6 +164,12 @@ struct WorkView: View {
                     ForEach(items, id: \.id) { e in
                         if e.isBudgetRequest {
                             BudgetCard(controller: controller, entry: e)
+                        } else if e.isLoopGuard {
+                            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                                OwnerQuestionCard(workID: controller.workID, entry: e)
+                                Text("To redirect, type the new direction under \u{201C}Something else\u{201D}. The manager receives it as your directive.")
+                                    .font(AppFont.meta).foregroundStyle(.secondary)
+                            }
                         } else if e.kind == "approval_request" {
                             ApprovalCard(controller: controller, entry: e)
                         } else {
@@ -277,6 +283,17 @@ struct WorkView: View {
             Text("Spent " + detail.costLabel).font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
         }) {
             VStack(alignment: .leading, spacing: 0) {
+                if let line = detail.costCapLine {
+                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                        Text(line).font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
+                        ProgressView(value: WorkCostCap.fraction(percent: detail.capPercent))
+                            .tint((detail.capPercent ?? 0) >= 100 ? theme.bad : ((detail.capPercent ?? 0) >= 80 ? theme.wait : theme.accent))
+                            .controlSize(.small)
+                    }
+                    .padding(.horizontal, AppSpacing.xl).padding(.vertical, AppSpacing.md)
+                    .help("What the work has cost against its cost cap, at list prices")
+                    Divider()
+                }
                 if let split = WorkCostSplit.split(detail.sessions.map { ($0.role, model.stats[$0.id]?.costUSD) }) {
                     Text(WorkCostSplit.text(split, hasWorker: detail.sessions.contains { $0.role == "worker" }))
                         .font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
@@ -583,12 +600,16 @@ private struct BudgetCard: View {
     @ObservedObject var controller: WorkController
     let entry: WorkEntry
     @State private var busy = false
+    @State private var raise = ""
+
+    private var capUSD: Double? { entry.data.double("cap_usd") }
+    private var raiseResult: WorkCostCap.Raise { WorkCostCap.parseRaise(raise, cap: capUSD) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             HStack(spacing: AppSpacing.sm) {
                 Image(systemName: "dollarsign.circle.fill").foregroundStyle(theme.wait)
-                Text("Start the worker over budget?").fontWeight(.semibold)
+                Text(entry.isCostCapRequest ? "Raise the cost cap?" : "Start the worker over budget?").fontWeight(.semibold)
                 TonePill(text: "plan v\(entry.version)", tone: .wait)
                 Spacer()
             }
@@ -596,17 +617,37 @@ private struct BudgetCard: View {
             if let cap = WorkSupervision.capText(entry) {
                 Text(cap).font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
             }
-            Text("Approving starts the worker. Rejecting pauses the work.").font(AppFont.meta).foregroundStyle(.secondary)
+            if entry.isCostCapRequest {
+                HStack {
+                    Text("Raise cap to $")
+                    TextField("", text: $raise, prompt: Text(capUSD.map { WorkCostCap.raiseText(WorkCostCap.suggestedRaise(cap: $0)) } ?? "50% more"))
+                        .frame(width: 90).multilineTextAlignment(.trailing).textFieldStyle(.roundedBorder)
+                    if case .invalid(let why) = raiseResult { Text(why).font(AppFont.meta).foregroundStyle(theme.bad) }
+                    Spacer()
+                }
+                Text("Approving raises the cap and resumes the work; empty raises it by half. Rejecting keeps the work paused: resume it, raise the cap from the work menu, or cancel.")
+                    .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
+                Text("Approving starts the worker. Rejecting pauses the work.").font(AppFont.meta).foregroundStyle(.secondary)
+            }
             HStack {
                 Spacer()
-                Button("Reject") { act { await model.rejectPlan(controller.workID, version: entry.version, reason: "Over budget") } }
-                Button("Approve") { act { await model.approvePlan(controller.workID, version: entry.version) } }
-                    .buttonStyle(.borderedProminent)
+                Button("Reject") { act { await model.rejectPlan(controller.workID, version: entry.version, reason: entry.isCostCapRequest ? "Cost cap not raised" : "Over budget") } }
+                Button("Approve") {
+                    var raiseTo: Double?
+                    if entry.isCostCapRequest, case .to(let v) = raiseResult { raiseTo = v }
+                    act { await model.approvePlan(controller.workID, version: entry.version, raiseTo: raiseTo) }
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled({ if case .invalid = raiseResult { return true } else { return false } }())
             }
             .disabled(busy)
         }
         .padding(AppSpacing.xl)
         .background(theme.wait.opacity(0.12), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+        .onAppear {
+            if raise.isEmpty, entry.isCostCapRequest, let cap = capUSD { raise = WorkCostCap.raiseText(WorkCostCap.suggestedRaise(cap: cap)) }
+        }
     }
 
     private func act(_ work: @escaping () async -> Bool) {
