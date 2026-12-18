@@ -59,6 +59,21 @@ type PieceView struct {
 	EstHighUSD    float64             `json:"est_high_usd"`
 	Overridden    bool                `json:"overridden,omitempty"`
 	Assignment    *factory.Assignment `json:"assignment,omitempty"`
+	// Lifecycle (V1b): the builder session, its branch and worktree, the attempts and escalations
+	// so far, what the builders cost (filled in by the daemon from usage) and the merge.
+	Session       string     `json:"session,omitempty"`
+	Branch        string     `json:"branch,omitempty"`
+	Worktree      string     `json:"worktree,omitempty"`
+	Attempts      int        `json:"attempts"`
+	Escalations   int        `json:"escalations"`
+	Rejections    int        `json:"rejections"`
+	MergeAttempts int        `json:"merge_attempts"`
+	CostMicros    int64      `json:"cost_micros"`
+	CostUSD       float64    `json:"cost_usd"`
+	MergedSHA     string     `json:"merged_sha,omitempty"`
+	FailReason    string     `json:"fail_reason,omitempty"`
+	StartedAt     *time.Time `json:"started_at,omitempty"`
+	FinishedAt    *time.Time `json:"finished_at,omitempty"`
 }
 
 // GraphView is a stored plan graph with its routing: GET /v1/work/{id}/graph and the graph of
@@ -122,7 +137,8 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 			Risk: string(p.Risk), EstContext: string(p.EstContext), Rubric: p.Rubric, PlannerGrade: p.Grade, Rationale: p.Rationale,
 			Grade: row.Grade, Tier: row.Tier, Status: row.Status, BlockedReason: row.BlockedReason, Model: row.Model, Effort: row.Effort,
 			EstLowMicros: row.EstLowMicros, EstHighMicros: row.EstHighMicros, EstLowUSD: usdOf(row.EstLowMicros), EstHighUSD: usdOf(row.EstHighMicros),
-			Overridden: row.Overridden}
+			Overridden: row.Overridden, Session: row.SessionID, Branch: row.Branch, Worktree: row.Worktree, Attempts: row.Attempts, Escalations: row.Escalations,
+			Rejections: row.Rejections, MergeAttempts: row.MergeAttempts, MergedSHA: row.MergedSHA, FailReason: row.FailReason, StartedAt: row.StartedAt, FinishedAt: row.FinishedAt}
 		_ = json.Unmarshal([]byte(row.GradeJSON), &pv.GradeDetail)
 		if row.AssignmentJSON != "" {
 			var a factory.Assignment
@@ -345,6 +361,14 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 	hash := shortHash(graphJSON, routed)
 	same := s.sameAsStored(workID, version, string(graphJSON), rows)
 	if !same {
+		if have, _ := s.Store.Pieces(workID, version); len(have) > 0 {
+			for _, h := range have {
+				switch h.Status {
+				case store.PieceStatusBuilding, store.PieceStatusVerifying, store.PieceStatusMerged, store.PieceStatusFailed, store.PieceStatusSkipped:
+					return nil, conflict("piece %q of this graph is already %s: a graph that is being built is not replaced; revise the plan and slice it again for the new version", h.ID, h.Status)
+				}
+			}
+		}
 		if err := s.Store.SaveGraph(store.WorkGraph{WorkID: workID, Version: version, GraphJSON: string(graphJSON), PlanGrade: plan.Grade}, rows); err != nil {
 			return nil, err
 		}
@@ -497,12 +521,19 @@ func (s *Service) RoutePiece(workID, pieceID, model, effort string) (*GraphView,
 	if err != nil || !ok {
 		return nil, fmt.Errorf("piece %q has no routing row", pieceID)
 	}
+	switch row.Status {
+	case store.PieceStatusBuilding, store.PieceStatusVerifying, store.PieceStatusMerged, store.PieceStatusSkipped:
+		return nil, conflict("piece %q is %s: its route can no longer be changed (escalation moves it up by itself)", pieceID, row.Status)
+	}
 	var gr factory.Grade
 	_ = json.Unmarshal([]byte(row.GradeJSON), &gr)
 	a := factory.Override(factory.RequestOf(piece, row.Grade), model, effort, env.Config, env.Avail, env.Prices)
 	updated, err := pieceRow(workID, g.Version, piece, gr, a)
 	if err != nil {
 		return nil, err
+	}
+	if row.Status == store.PieceStatusReady && updated.Status == store.PieceStatusPlanned {
+		updated.Status = store.PieceStatusReady
 	}
 	if err := s.Store.UpdatePiece(updated); err != nil {
 		return nil, err

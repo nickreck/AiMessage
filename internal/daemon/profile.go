@@ -61,9 +61,7 @@ func (s *Server) managerProfile(sess store.Session) agents.Profile {
 	// launch, so a manager that was running when the worker started gets it at its next relaunch and
 	// is told the path in a message meanwhile). It is never writable: the manager's sandbox only
 	// writes its own scratch tree. The owner's attachments are readable.
-	if dir := s.workerWorktree(w); dir != "" {
-		prof.AddDirs = append(prof.AddDirs, dir)
-	}
+	prof.AddDirs = append(prof.AddDirs, s.workerWorktrees(w)...)
 	if dir := workAttachmentsDir(w.ID); dir != "" {
 		prof.AddDirs = append(prof.AddDirs, dir)
 	}
@@ -103,8 +101,16 @@ func (s *Server) workerProfile(sess store.Session) agents.Profile {
 	if err != nil {
 		return agents.Profile{Err: fmt.Errorf("worker session %s: mcp config: %w", sess.ID, err)}
 	}
+	prompt := work.WorkerPrompt(w, plan)
+	if p, ok, _ := s.store.PieceBySession(w.ID, sess.ID); ok {
+		// One builder per piece: its prompt is the plan for context and this piece as the task. The
+		// piece is read from the database at every launch, so a resumed or relaunched builder keeps it.
+		if gx, err := s.workSvc().ExecGraph(w); err == nil && gx != nil {
+			prompt = work.BuilderPrompt(w, plan, s.workSvc().BuilderPieceFor(w, gx, p))
+		}
+	}
 	return agents.Profile{
-		AppendSystemPrompt: work.WorkerPrompt(w, plan),
+		AppendSystemPrompt: prompt,
 		DisallowedTools:    []string{"AskUserQuestion"},
 		AllowedTools:       []string{workToolsAllow, "mcp__aimessage-memory__*"},
 		MCPConfig:          mcp,

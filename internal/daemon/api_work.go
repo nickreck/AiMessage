@@ -523,7 +523,13 @@ func (s *Server) answerSessionClosed(id string, q store.WorkEntry, req WorkAnswe
 		_, err = s.finishWork(id, false)
 	case strings.Contains(choice, "restart"):
 		role, _ := q.Data["role"].(string)
-		err = s.restartWorkRole(id, role)
+		piece := ""
+		if sid, _ := q.Data["session"].(string); sid != "" {
+			if p, ok, _ := s.store.PieceBySession(id, sid); ok {
+				piece = p.ID
+			}
+		}
+		err = s.restartWorkRole(id, role, piece)
 	default:
 		if err = s.reopenWorkSessions(wk); err == nil {
 			_, err = s.workSvc().SetPaused(id, false)
@@ -626,7 +632,7 @@ func (s *Server) workPause(w http.ResponseWriter, r *http.Request) {
 
 // interruptWork stops the turn in progress of both agents of a work item.
 func (s *Server) interruptWork(wk store.Work) {
-	for _, sid := range []string{wk.ManagerSession, wk.WorkerSession} {
+	for _, sid := range s.workSessionIDs(wk) {
 		if sid == "" {
 			continue
 		}
@@ -665,6 +671,7 @@ func (s *Server) finishWork(id string, cancel bool) (store.Work, error) {
 	if err != nil {
 		return wk, err
 	}
+	defer s.teardownWork(wk, cancel)
 	for _, sid := range []string{wk.ManagerSession, wk.WorkerSession} {
 		if sid != "" {
 			_ = workAgents{m: s.sess, srv: s}.Close(sid)
@@ -677,6 +684,8 @@ func (s *Server) finishWork(id string, cancel bool) (store.Work, error) {
 type WorkRestartRequest struct {
 	// Role is manager or worker.
 	Role string `json:"role"`
+	// Piece names the piece whose builder to restart, when the work is built by pieces (role worker).
+	Piece string `json:"piece,omitempty"`
 }
 
 // workRestart relaunches the manager or the worker on a fresh conversation built from the plan and
@@ -689,11 +698,12 @@ func (s *Server) workRestart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	err := s.restartWorkRole(id, req.Role)
+	err := s.restartWorkRole(id, req.Role, req.Piece)
 	s.replyWork(w, id, err)
 }
 
-func (s *Server) restartWorkRole(id, role string) error {
+// restartWorkRole relaunches the manager, the single worker or, with piece, that piece's builder.
+func (s *Server) restartWorkRole(id, role, piece string) error {
 	wk, err := s.store.GetWork(id)
 	if err != nil {
 		return err
@@ -705,7 +715,14 @@ func (s *Server) restartWorkRole(id, role string) error {
 	if o == nil {
 		return errors.New("the work orchestrator is not running")
 	}
-	if err := o.RestartRole(id, role); err != nil {
+	if role == work.RoleWorker && wk.IntegrationBranch != "" {
+		if piece == "" {
+			return fmt.Errorf("%w: piece is required: this work item is built by pieces", work.ErrBadRequest)
+		}
+		if err := o.RestartPiece(id, piece); err != nil {
+			return err
+		}
+	} else if err := o.RestartRole(id, role); err != nil {
 		return err
 	}
 	if _, err := s.workSvc().SetPaused(id, false); err != nil {
@@ -719,7 +736,7 @@ func (s *Server) restartWorkRole(id, role string) error {
 // reopenWorkSessions reopens the sessions of a work item that were closed by hand, on their own
 // conversations.
 func (s *Server) reopenWorkSessions(wk store.Work) error {
-	for _, sid := range []string{wk.ManagerSession, wk.WorkerSession} {
+	for _, sid := range s.workSessionIDs(wk) {
 		if sid == "" {
 			continue
 		}
@@ -786,7 +803,7 @@ func (s *Server) workCall(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "not authorized")
 		return
 	}
-	out, err := s.workSvc().Call(sess.WorkID, sess.Role, req.Name, req.Arguments, req.IdemKey)
+	out, err := s.workSvc().CallSession(sess.WorkID, sess.Role, sess.ID, req.Name, req.Arguments, req.IdemKey)
 	if err != nil {
 		workErr(w, err)
 		return
