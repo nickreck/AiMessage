@@ -106,12 +106,17 @@ func SupervisionTools() []ToolSpec {
 		{
 			Name:        "instruct_worker",
 			Description: "Send the worker instructions: what to do next after it went idle, or exactly what is missing after you verified its report. Sending it back after it reported done returns the work to implementing.",
-			InputSchema: object(props{"message": tStr("The instructions.")}, "message"),
+			InputSchema: object(props{"message": tStr("The instructions."), "piece": tStr("When the work is built by several builders: the id of the piece whose builder you are instructing. Required then.")}, "message"),
+		},
+		{
+			Name:        "accept_piece",
+			Description: "Accept a piece after you verified it against ITS acceptance criteria (only when work is built by pieces). The daemon then merges the piece's branch into the integration branch; if that conflicts, the builder is told to resolve it. If the piece is not right, use instruct_worker(piece, message) instead: a piece sent back twice moves to a stronger builder.",
+			InputSchema: object(props{"piece": tStr("The piece's id."), "note": tStr("What you verified and how.")}, "piece"),
 		},
 		{
 			Name:        "refresh_workspace",
 			Description: "Check the worker's branch tip (or ref, a commit or branch) out into your own scratch folder, detached and clean, so you can run its tests and builds against its committed work. The daemon does it; you never run git checkout. Uncommitted changes in the worker's tree are not included: read those with read-only git in its worktree. Refused while the tripwire has an unreported change in your folder.",
-			InputSchema: object(props{"ref": tStr("A commit or branch to check out instead of the worker's branch tip.")}),
+			InputSchema: object(props{"ref": tStr("A commit or branch to check out instead of the worker's branch tip."), "piece": tStr("When the work is built by pieces: a piece id, to check out that piece's branch. With no ref and no piece the INTEGRATION branch is checked out: use that to verify the integrated result.")}),
 		},
 		{
 			Name:        "complete_work",

@@ -97,6 +97,8 @@ type Request struct {
 	Title   string `json:"title"`
 	Body    string `json:"body"`
 	Base    string `json:"base"`
+	// Draft opens the pull request as a draft.
+	Draft bool `json:"draft,omitempty"`
 }
 
 // Result is what shipping changed.
@@ -133,7 +135,7 @@ func Run(dir, branch string, req Request) (Result, error) {
 		if title == "" {
 			title = branch
 		}
-		pr, err := github.Create(dir, base, title, req.Body)
+		pr, err := github.CreateDraft(dir, base, title, req.Body, req.Draft)
 		if err != nil {
 			return res, err
 		}

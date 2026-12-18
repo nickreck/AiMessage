@@ -191,11 +191,29 @@ func (s *Service) OwnerItems(workID string) ([]store.WorkEntry, error) {
 // Call runs a work tool for a session of the given role. idem is the caller's idempotency key
 // (empty for none): calling again with the same key repeats the first call's effect, not its twin.
 func (s *Service) Call(workID, role, name string, args map[string]any, idem string) (any, error) {
-	if args == nil {
-		args = map[string]any{}
+	return s.CallSession(workID, role, "", name, args, idem)
+}
+
+// CallSession is Call for a known session. A builder's session is mapped to the piece it serves
+// (work_pieces.session_id), so its tools act on that piece; a worker session that serves no piece
+// of a work item that runs a plan graph (a builder that was replaced) has no tools.
+func (s *Service) CallSession(workID, role, session, name string, args map[string]any, idem string) (any, error) {
+	clean := make(map[string]any, len(args)+1)
+	for k, v := range args {
+		if k != pieceArg {
+			clean[k] = v
+		}
 	}
+	args = clean
 	if !ToolAllowed(role, name) {
 		return nil, fmt.Errorf("tool %q is not available to this session", name)
+	}
+	if role == RoleWorker && session != "" {
+		if p, ok, _ := s.Store.PieceBySession(workID, session); ok {
+			args[pieceArg] = p.ID
+		} else if w, err := s.Store.GetWork(workID); err == nil && w.IntegrationBranch != "" && session != w.WorkerSession {
+			return nil, errors.New("this builder no longer serves a piece: it was replaced or its piece is done")
+		}
 	}
 	if name == "consult_manager" {
 		return s.consultManager(workID, args, idem) // waits: it must not hold the work item's lock
@@ -203,7 +221,9 @@ func (s *Service) Call(workID, role, name string, args map[string]any, idem stri
 	defer s.lock(workID)()
 	switch name {
 	case "get_plan":
-		return s.getPlan(workID)
+		return s.getPlan(workID, str(args, pieceArg))
+	case "accept_piece":
+		return s.acceptPiece(workID, args, idem)
 	case "report_progress":
 		return s.reportProgress(workID, args, idem)
 	case "report_done":
@@ -276,8 +296,20 @@ func (s *Service) getWorkState(workID string) (any, error) {
 		open = append(open, map[string]any{"id": it.ID, "kind": it.Kind, "title": it.Title, "class": it.Class})
 	}
 	out["open_items"] = open
-	if w.WorkerSession != "" {
-		out["worker_session"] = w.WorkerSession
+	if rows, _ := s.PieceRows(w); len(rows) > 0 {
+		out["piece_counts"] = CountPieces(rows)
+		out["integration_branch"] = w.IntegrationBranch
+		pieces := make([]map[string]any, 0, len(rows))
+		for _, r := range rows {
+			pieces = append(pieces, map[string]any{"id": r.ID, "status": r.Status, "model": r.Model, "effort": r.Effort, "branch": r.Branch, "worktree": r.Worktree,
+				"rejections": r.Rejections, "escalations": r.Escalations, "accepted": r.Accepted, "merged_sha": r.MergedSHA})
+		}
+		out["pieces"] = pieces
+	}
+	if w.WorkerSession != "" || w.IntegrationBranch != "" {
+		if w.WorkerSession != "" {
+			out["worker_session"] = w.WorkerSession
+		}
 		consults, _ := s.Store.OpenConsults(workID)
 		oc := make([]map[string]any, 0, len(consults))
 		for _, c := range consults {

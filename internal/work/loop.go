@@ -79,6 +79,8 @@ func RoundKind(e store.WorkEntry) string {
 		return "consult_answer"
 	case KindWorkerIdle:
 		return "worker_idle"
+	case KindPieceDone:
+		return "worker_done"
 	case KindProgress:
 		if done, _ := e.Data["done"].(bool); done {
 			return "worker_done"
@@ -162,7 +164,7 @@ func (s *Service) LoopObserve(workID string, limit int, fp func() string) (st Lo
 		return st, false, err
 	}
 	st = ParseLoopState(w.LoopState)
-	if limit <= 0 || w.Paused || w.WorkerSession == "" || st.Tripped {
+	if limit <= 0 || w.Paused || (w.WorkerSession == "" && w.IntegrationBranch == "") || st.Tripped {
 		return st, false, nil
 	}
 	entries, err := s.Store.ListEntries(workID, st.After, 0)
