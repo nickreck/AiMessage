@@ -160,23 +160,51 @@ private struct NavRow: View {
     }
 }
 
-/// Projects and History, pinned under the list. A real sidebar list of two rows, so the type, spacing,
-/// icons and highlight are exactly those of Home and the requests above.
+/// Projects and History, pinned under the list: two rows of one fixed height, each centred in its own
+/// highlight, with the same type and icon column as the list above.
 private struct PinnedNav: View {
     @EnvironmentObject var model: AppModel
-    @State private var hoveredID: String?
+
+    static let rowHeight: CGFloat = 30
 
     var body: some View {
-        let theme = model.theme
-        List(selection: $model.selectedID) {
-            NavRow(page: .projects).selectable(SidebarID.page(.projects), hovered: $hoveredID)
-            NavRow(page: .history).selectable(SidebarID.page(.history), hovered: $hoveredID)
+        VStack(spacing: AppSpacing.hairline) {
+            PinnedNavRow(page: .projects)
+            PinnedNavRow(page: .history)
         }
-        .scrollDisabled(true)
-        .scrollContentBackground(theme.isSystem ? .automatic : .hidden)
-        .background(theme.isSystem ? Color.clear : theme.surface)
-        .contentMargins(.vertical, AppSpacing.sm, for: .scrollContent)
-        .frame(height: 2 * 28 + 2 * AppSpacing.sm + 4)
+        .padding(.horizontal, AppSpacing.lg)
+        .padding(.vertical, AppSpacing.md)
+        .background(model.theme.isSystem ? Color.clear : model.theme.surface)
+    }
+}
+
+private struct PinnedNavRow: View {
+    @EnvironmentObject var model: AppModel
+    @State private var hovered = false
+    let page: ShellPage
+
+    var body: some View {
+        let selected = model.selectedID == SidebarID.page(page)
+        HStack(spacing: AppSpacing.md) {
+            Image(systemName: page.symbol).frame(width: 16).foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(page.title)
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 13))
+        .padding(.horizontal, 12 + AppSpacing.sm)
+        .frame(maxWidth: .infinity)
+        .frame(height: PinnedNav.rowHeight, alignment: .center)
+        .background(
+            RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
+                .fill(selected ? model.theme.accent.opacity(0.28) : (hovered ? Color.primary.opacity(0.06) : Color.clear))
+        )
+        .contentShape(Rectangle())
+        .onTapGesture { model.openItem(SidebarID.page(page)) }
+        .onHover { hovered = $0 }
+        .appAnimation(AppMotion.select, value: selected)
+        .appAnimation(AppMotion.hover, value: hovered)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
     }
 }
 
