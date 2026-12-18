@@ -12,24 +12,57 @@ final class ChatController: ObservableObject {
     let sessionID: String
     private let client: DaemonClient
     private var loading = false
+    /// True while a page of older or newer messages is on its way.
+    @Published private(set) var paging = false
 
     init(sessionID: String, client: DaemonClient) {
         self.sessionID = sessionID
         self.client = client
     }
 
-    /// Fetches the whole thread. Changes that arrive meanwhile are held and applied after it.
+    /// Fetches the newest messages (the thread holds a sliding window, see `ChatState.windowCap`). Changes that arrive meanwhile are held and applied after it.
     func load() async {
         if loading { return }
         loading = true
         defer { loading = false }
         do {
-            let snap = try await client.json("GET", "/v1/sessions/\(sessionID)/chat") as? JSON ?? [:]
+            let snap = try await client.json("GET", "/v1/sessions/\(sessionID)/chat?limit=\(ChatState.initialLimit)") as? JSON ?? [:]
             loadError = nil
             if state.load(snap) == .gap { Task { await load() } }
         } catch {
             loadError = (error as? DaemonError)?.description ?? error.localizedDescription
         }
+    }
+
+    /// Loads the page before the first message held. Returns the id that was first, so the view
+    /// can keep the reader's place on it, or nil when nothing was added.
+    func loadOlder() async -> String? {
+        guard !loading, !paging, state.hasOlder, let first = state.messages.first?.id else { return nil }
+        paging = true
+        defer { paging = false }
+        guard let page = await fetchPage("before", first), page.str("epoch") == state.epoch, state.messages.first?.id == first else { return nil }
+        return state.prepend(page) ? first : nil
+    }
+
+    /// Loads the page after the last message held. Returns the id that was last, or nil.
+    func loadNewer() async -> String? {
+        guard !loading, !paging, state.hasNewer, let last = state.messages.last?.id else { return nil }
+        paging = true
+        defer { paging = false }
+        guard let page = await fetchPage("after", last), page.str("epoch") == state.epoch, state.messages.last?.id == last else { return nil }
+        let stale = state.appendNewer(page)
+        if stale { Task { await load() } }
+        return last
+    }
+
+    private func fetchPage(_ direction: String, _ id: String) async -> JSON? {
+        let q = id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? id
+        return try? await client.json("GET", "/v1/sessions/\(sessionID)/chat/messages?\(direction)=\(q)&limit=\(ChatState.pageSize)") as? JSON
+    }
+
+    /// Back to the live end of a thread that was scrolled away from it.
+    func jumpToLatest() async {
+        if state.hasNewer { await load() }
     }
 
     /// One `chat` event from the daemon's stream.
@@ -148,6 +181,8 @@ struct ChatScreen: View {
                 .overlay(alignment: .top) {
                     if !activity.isEmpty {
                         PinnedActivity(items: activity, stop: { chat.stop($0) }) { a in
+                            // A message that has left the window is not drawn, so there is nowhere to scroll.
+                            guard state.messages.contains(where: { $0.id == a.messageID }) else { return }
                             withAnimation(motion(ChatMotion.soft)) { position.scrollTo(id: a.messageID, anchor: .center) }
                         }
                         .transition(.move(edge: .top).combined(with: .opacity))
@@ -166,10 +201,10 @@ struct ChatScreen: View {
     }
 
     private func motion(_ a: Animation) -> Animation? { ChatMotion.play(a, reduceMotion) }
-    private var threadMotion: Animation? { animated ? motion(ChatMotion.pop) : nil }
+    private var threadMotion: Animation? { animated && !chat.paging ? motion(ChatMotion.pop) : nil }
 
     private var state: ChatState { chat.state }
-    private var activity: [ChatActivity] { state.exited ? [] : ChatActivity.running(in: state.messages, working: state.working) }
+    private var activity: [ChatActivity] { state.exited ? [] : ChatActivity.running(in: state.activityMessages, working: state.working) }
 
     // MARK: Thread
 
@@ -181,6 +216,11 @@ struct ChatScreen: View {
                 } else if state.messages.isEmpty && !state.typing {
                     emptyThread
                 }
+                if state.loaded && state.hasOlder {
+                    // Reaching the top loads the page before it.
+                    ChatSpinner(color: .secondary, size: 14).padding(.vertical, 12)
+                        .onAppear { Task { await pageOlder() } }
+                }
                 ForEach(Array(state.messages.enumerated()), id: \.element.id) { i, m in
                     MessageRow(message: m, first: isFirstOfRun(i), last: isLastOfRun(i),
                                showDelivered: state.deliveredID == m.id)
@@ -190,6 +230,10 @@ struct ChatScreen: View {
                         .transition(m.role == .user
                             ? PopTransition(anchor: .bottomTrailing, scale: 0.5, rise: 64)
                             : PopTransition(anchor: .bottomLeading, scale: 0.8, rise: 12))
+                }
+                if state.hasNewer {
+                    ChatSpinner(color: .secondary, size: 14).padding(.vertical, 12)
+                        .onAppear { Task { await pageNewer() } }
                 }
                 if state.typing {
                     // The typing bubble opens from its corner, and closes back into it.
@@ -216,9 +260,9 @@ struct ChatScreen: View {
             if away != awayFromBottom { withAnimation(motion(ChatMotion.quick)) { awayFromBottom = away } }
         }
         .overlay(alignment: .bottomTrailing) {
-            if awayFromBottom {
+            if awayFromBottom || state.hasNewer {
                 Button {
-                    withAnimation(motion(ChatMotion.soft)) { position.scrollTo(edge: .bottom) }
+                    jumpToLatest()
                 } label: {
                     Image(systemName: "arrow.down")
                         .font(.system(size: 13, weight: .semibold))
@@ -230,6 +274,24 @@ struct ChatScreen: View {
                 .help("Jump to the latest message")
                 .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
+        }
+    }
+
+    /// Loads older messages and puts the reader back on the one they were looking at, with no animation.
+    private func pageOlder() async {
+        guard let id = await chat.loadOlder() else { return }
+        position.scrollTo(id: id, anchor: .top)
+    }
+
+    private func pageNewer() async {
+        guard let id = await chat.loadNewer() else { return }
+        position.scrollTo(id: id, anchor: .bottom)
+    }
+
+    private func jumpToLatest() {
+        Task {
+            await chat.jumpToLatest()
+            withAnimation(motion(ChatMotion.soft)) { position.scrollTo(edge: .bottom) }
         }
     }
 
@@ -391,7 +453,7 @@ struct ChatScreen: View {
         attachments = []
         sent += 1
         // Sending is a request to see the answer, wherever the thread was scrolled to.
-        withAnimation(motion(ChatMotion.soft)) { position.scrollTo(edge: .bottom) }
+        jumpToLatest()
     }
 
     private func focusSoon() {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -466,4 +467,42 @@ func TestReadJSONLimitRejectsAnOversizedBody(t *testing.T) {
 	if err := readJSONLimit(r, &dest, 64); err != nil || dest["text"] != "ok" {
 		t.Fatalf("got %v, %v", err, dest)
 	}
+}
+
+func TestChatWindowAndPages(t *testing.T) {
+	h := newHarness(t)
+	useChatAgent(t, h)
+	row := h.newChat("t0")
+	waitFor(t, "first answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: t0" })
+	for i := 1; i < 3; i++ {
+		tag := fmt.Sprint("t", i)
+		h.want(200, "POST", "/v1/sessions/"+row.ID+"/chat/send", ChatSendRequest{Text: tag}, nil)
+		waitFor(t, "answer "+tag, func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: "+tag })
+	}
+	full := h.chatSnapshot(row.ID)
+	if len(full.Messages) != 6 || full.HasOlder {
+		t.Fatalf("no limit must return everything: %d %v", len(full.Messages), full.HasOlder)
+	}
+	var win chat.Snapshot
+	h.want(200, "GET", "/v1/sessions/"+row.ID+"/chat?limit=2", nil, &win)
+	if len(win.Messages) != 2 || !win.HasOlder || win.Messages[0].ID != full.Messages[4].ID {
+		t.Fatalf("window %+v", win)
+	}
+	h.want(400, "GET", "/v1/sessions/"+row.ID+"/chat?limit=x", nil, nil)
+	h.want(400, "GET", "/v1/sessions/"+row.ID+"/chat?limit=0", nil, nil)
+
+	base := "/v1/sessions/" + row.ID + "/chat/messages"
+	var p chat.Page
+	h.want(200, "GET", base+"?before="+full.Messages[4].ID+"&limit=3", nil, &p)
+	if len(p.Messages) != 3 || p.Messages[0].ID != full.Messages[1].ID || !p.HasOlder || !p.HasNewer {
+		t.Fatalf("before %+v", p)
+	}
+	h.want(200, "GET", base+"?after="+full.Messages[3].ID+"&limit=5", nil, &p)
+	if len(p.Messages) != 2 || p.Messages[1].ID != full.Messages[5].ID || p.HasNewer || !p.HasOlder {
+		t.Fatalf("after %+v", p)
+	}
+	h.want(404, "GET", base+"?before=nope&limit=3", nil, nil)
+	h.want(400, "GET", base+"?limit=3", nil, nil)
+	h.want(400, "GET", base+"?before=a&after=b&limit=3", nil, nil)
+	h.want(400, "GET", base+"?before="+full.Messages[4].ID, nil, nil)
 }
