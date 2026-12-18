@@ -17,6 +17,8 @@ A graph is **required**: `submit_plan` is refused until a graph exists for the c
 
 ## Pieces
 
+The Mac app calls a piece a **task** everywhere (the Tasks section of the request page, "2 of 4 tasks"); the API, the CLI and this page keep the name piece.
+
 Each piece of the graph has:
 
 | Field | Meaning |

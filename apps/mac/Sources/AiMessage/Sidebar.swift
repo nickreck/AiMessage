@@ -160,7 +160,7 @@ private struct NavRow: View {
     }
 }
 
-/// A request in the sidebar: its title, project and stage, what it has cost, and "n of m pieces" when the plan has pieces.
+/// A request in the sidebar: its title, project and stage, what it has cost, and "n of m tasks" when the plan has tasks.
 struct RequestRowView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme

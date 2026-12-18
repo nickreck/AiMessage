@@ -125,7 +125,7 @@ struct RoutingPane: View {
             if let config = editor.config {
                 Form {
                     Section {
-                        Text("Each piece of a request is graded from 1 to 5 on yes or no facts about it, and the grade picks a level. The cheapest builder listed for that level that can run right now takes the piece.")
+                        Text("Each task of a request is graded from 1 to 5 on yes or no facts about it, and the grade picks a level. The cheapest builder listed for that level that can run right now takes the task.")
                             .font(AppFont.body).foregroundStyle(.secondary)
                     }
                     ForEach(RoutingDraft.tiers, id: \.self) { tier in tierSection(tier, config) }
@@ -174,7 +174,7 @@ struct RoutingPane: View {
     // MARK: Builders by level
 
     private func tierName(_ tier: Int) -> String {
-        ["Level 1: simplest pieces", "Level 2: easy pieces", "Level 3: ordinary pieces", "Level 4: demanding pieces", "Level 5: hardest pieces"][tier - 1]
+        ["Level 1: simplest tasks", "Level 2: easy tasks", "Level 3: ordinary tasks", "Level 4: demanding tasks", "Level 5: hardest tasks"][tier - 1]
     }
 
     private func tierSection(_ tier: Int, _ config: RoutingConfig) -> some View {
@@ -189,7 +189,7 @@ struct RoutingPane: View {
             }
             .menuStyle(.borderlessButton).fixedSize()
         } header: { Text(tierName(tier)) } footer: {
-            if tier == 1 { Text("When more than one builder is listed, the one that costs least takes the piece. A tie goes to the one listed first.") }
+            if tier == 1 { Text("When more than one builder is listed, the one that costs least takes the task. A tie goes to the one listed first.") }
         }
     }
 
@@ -210,8 +210,8 @@ struct RoutingPane: View {
                 ForEach(config.efforts, id: \.self) { e in Text(PieceText.effort(e).capitalized).tag(e) }
             }
             .labelsHidden().frame(maxWidth: 130)
-            Menu(c.kinds.isEmpty ? "Any piece" : "\(c.kinds.count) kind\(c.kinds.count == 1 ? "" : "s")") {
-                Button("Any piece") { bind.wrappedValue.kinds = [] }
+            Menu(c.kinds.isEmpty ? "Any task" : "\(c.kinds.count) kind\(c.kinds.count == 1 ? "" : "s")") {
+                Button("Any task") { bind.wrappedValue.kinds = [] }
                 Divider()
                 ForEach(config.kinds, id: \.self) { k in
                     Toggle(PieceText.kind(k), isOn: Binding(
@@ -224,7 +224,7 @@ struct RoutingPane: View {
                 }
             }
             .menuStyle(.borderlessButton).fixedSize()
-            .help("Limit this builder to some kinds of piece")
+            .help("Limit this builder to some kinds of task")
             Spacer(minLength: 0)
             Button { editor.draft.move(tier: tier, uid: c.uid, by: -1) } label: { Image(systemName: "chevron.up") }
                 .disabled(editor.draft.table[tier]?.first?.uid == c.uid)
@@ -243,7 +243,7 @@ struct RoutingPane: View {
     /// The facts a piece is graded on, read only: the planner answers each one yes or no with evidence.
     private func rubricSection(_ config: RoutingConfig) -> some View {
         Section {
-            DisclosureGroup("The facts a piece is graded on", isExpanded: $openRubric) {
+            DisclosureGroup("The facts a task is graded on", isExpanded: $openRubric) {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
                     ForEach(config.rubric) { c in
                         VStack(alignment: .leading, spacing: AppSpacing.xs) {
@@ -280,7 +280,7 @@ struct RoutingPane: View {
             }
             .buttonStyle(.borderless)
         } header: { Text("Sensitive paths") } footer: {
-            Text(verbatim: "When a piece may touch a file matching a pattern, the fact beside it counts as yes, whatever the planner said. Patterns look like **/auth/** or internal/store/schema.go.")
+            Text(verbatim: "When a task may touch a file matching a pattern, the fact beside it counts as yes, whatever the planner said. Patterns look like **/auth/** or internal/store/schema.go.")
         }
     }
 
@@ -339,7 +339,7 @@ struct RoutingPane: View {
                 .padding(.top, AppSpacing.sm)
             }
         } header: { Text("Review") } footer: {
-            Text("When a builder says a piece is done, a separate reviewer checks it against this list and the planner's own requirements. The planner then sends it back or accepts it. After this many send-backs a piece moves to a stronger builder. The list ships with AiMessage. It can be changed in the settings file.")
+            Text("When a builder says a task is done, a separate reviewer checks it against this list and the planner's own requirements. The planner then sends it back or accepts it. After this many send-backs a task moves to a stronger builder. The list ships with AiMessage. It can be changed in the settings file.")
         }
     }
 
@@ -360,8 +360,8 @@ struct RoutingPane: View {
                     }
                 }
             }
-        } header: { Text("How pieces are graded") } footer: {
-            Text("Each piece is scored from 1 to 5 on each of these eight, from yes or no facts about it. The weights say how much each counts. They do not have to add up to anything.")
+        } header: { Text("How tasks are graded") } footer: {
+            Text("Each task is scored from 1 to 5 on each of these eight, from yes or no facts about it. The weights say how much each counts. They do not have to add up to anything.")
         }
     }
 
@@ -371,7 +371,7 @@ struct RoutingPane: View {
 
     private var estimatesSection: some View {
         Section {
-            DisclosureGroup("How much work a piece is expected to be", isExpanded: $openEstimates) {
+            DisclosureGroup("How much work a task is expected to be", isExpanded: $openEstimates) {
                 ForEach(RoutingDraft.tiers, id: \.self) { grade in
                     VStack(alignment: .leading, spacing: AppSpacing.xs) {
                         Text("Grade \(grade)").font(AppFont.label)
@@ -383,7 +383,7 @@ struct RoutingPane: View {
                         }
                     }
                 }
-                scaleGroup("By kind of piece", \.kindScale, order: editor.config?.kinds ?? [], name: PieceText.kind)
+                scaleGroup("By kind of task", \.kindScale, order: editor.config?.kinds ?? [], name: PieceText.kind)
                 scaleGroup("By how hard the builder thinks", \.effortScale, order: editor.config?.efforts ?? [], name: { PieceText.effort($0).capitalized })
                 scaleGroup("By how much there is to read", \.contextScale, order: editor.config?.contexts ?? [], name: RoutingSimulationRequest.contextText)
                 HStack(spacing: AppSpacing.md) {
@@ -424,10 +424,10 @@ struct RoutingPane: View {
 
     private func simulateSection(_ config: RoutingConfig) -> some View {
         Section {
-            Picker("Kind of piece", selection: $simKind) {
+            Picker("Kind of task", selection: $simKind) {
                 ForEach(config.kinds, id: \.self) { Text(PieceText.kind($0)).tag($0) }
             }
-            DisclosureGroup("Facts that are true for this piece (\(simFacts.count))", isExpanded: $openSim) {
+            DisclosureGroup("Facts that are true for this task (\(simFacts.count))", isExpanded: $openSim) {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
                     ForEach(config.rubric) { c in
                         VStack(alignment: .leading, spacing: AppSpacing.xs) {
@@ -454,7 +454,7 @@ struct RoutingPane: View {
             ErrorLine(text: editor.simulationError)
             if let sim = editor.simulation { simulationResult(sim) }
         } header: { Text("Try it") } footer: {
-            Text("Tick the facts that are true for a piece and see how it grades and who would build it right now. Every fact you leave unticked counts as no.")
+            Text("Tick the facts that are true for a task and see how it grades and who would build it right now. Every fact you leave unticked counts as no.")
         }
     }
 

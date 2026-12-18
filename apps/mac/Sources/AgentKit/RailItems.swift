@@ -8,7 +8,7 @@ public struct RailItem: Identifiable, Equatable, Sendable {
     /// The selection id, the same as the sidebar row's.
     public let id: String
     public let title: String
-    /// Where it stands, in words: "Building · 2 of 5 pieces", "Waiting for your approval".
+    /// Where it stands, in words: "Building · 2 of 5 tasks", "Waiting for your approval".
     public let status: String
     /// One capital letter for the middle of the ring.
     public let monogram: String
