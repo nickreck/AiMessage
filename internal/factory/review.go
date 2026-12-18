@@ -28,6 +28,11 @@ const (
 	ResultPass = "pass"
 	ResultFail = "fail"
 	ResultNA   = "na"
+	// ResultUnverified is for an item the reviewer could not check (a command the read-only guard
+	// refused, a tool it lacks). It is allowed for any item, required or not, and needs evidence saying
+	// what was tried and why it could not run. It does not ask for changes: the builder cannot fix the
+	// reviewer's sandbox. The planner is told, and covers it when accepting.
+	ResultUnverified = "unverified"
 )
 
 // Review verdicts.
@@ -153,6 +158,24 @@ func RequirementItems(reqs []string) []ReviewItem {
 	return out
 }
 
+// Unverified returns the ids of the items the reviewer could not check, and those of them that are
+// required, in the order of items.
+func Unverified(items []ReviewItem, results []ItemResult) (all, required []string) {
+	by := map[string]string{}
+	for _, r := range results {
+		by[r.ID] = r.Result
+	}
+	for _, it := range items {
+		if by[it.ID] == ResultUnverified {
+			all = append(all, it.ID)
+			if it.Required {
+				required = append(required, it.ID)
+			}
+		}
+	}
+	return all, required
+}
+
 // ItemResult is a reviewer's result for one item.
 type ItemResult struct {
 	ID       string `json:"id"`
@@ -172,7 +195,8 @@ type Finding struct {
 
 // Verdict computes the verdict of a review. items are every item the review had to answer (the
 // applicable rubric items and the planner's requirements from RequirementItems). Every item needs
-// a result of pass, fail or na (na is not allowed for a required item), every result needs
+// a result of pass, fail, unverified or na (na is not allowed for a required item; unverified is allowed
+// for any item and does not by itself ask for changes), every result needs
 // evidence, and every finding a known severity and a description; anything else is a problem and
 // there is no verdict. The verdict is changes_requested when a required item failed or a finding
 // is a blocker or major, otherwise approved. A failed item that is not required does not change
@@ -191,11 +215,11 @@ func Verdict(items []ReviewItem, results []ItemResult, findings []Finding) (verd
 		known[it.ID] = true
 		r, ok := byID[it.ID]
 		if !ok {
-			problems = append(problems, fmt.Sprintf("item %q has no result: answer it with pass, fail or na", it.ID))
+			problems = append(problems, fmt.Sprintf("item %q has no result: answer it with pass, fail, unverified or na", it.ID))
 			continue
 		}
 		switch r.Result {
-		case ResultPass:
+		case ResultPass, ResultUnverified:
 		case ResultFail:
 			changes = changes || it.Required
 		case ResultNA:
@@ -203,7 +227,7 @@ func Verdict(items []ReviewItem, results []ItemResult, findings []Finding) (verd
 				problems = append(problems, fmt.Sprintf("item %q is required: it cannot be na", it.ID))
 			}
 		default:
-			problems = append(problems, fmt.Sprintf("item %q: result %q must be pass, fail or na", it.ID, r.Result))
+			problems = append(problems, fmt.Sprintf("item %q: result %q must be pass, fail, unverified or na", it.ID, r.Result))
 		}
 		if strings.TrimSpace(r.Evidence) == "" {
 			problems = append(problems, fmt.Sprintf("item %q needs evidence: the command you ran or the code you read", it.ID))

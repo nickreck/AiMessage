@@ -130,7 +130,7 @@ func SupervisionTools() []ToolSpec {
 		{
 			Name:        "accept_piece",
 			Description: "Accept a piece after its independent review (only when work is built by pieces). It is refused until the reviewer has reported on the piece's current round. The daemon then merges the piece's branch into the integration branch; if that conflicts, the builder is told to resolve it. When the review asked for changes you may still accept, but only with waive: your reason, which is recorded and shown to the owner. If the piece is not right, use instruct_worker(piece, message) instead: a piece sent back as many times as work_review_rounds allows moves to a stronger builder.",
-			InputSchema: object(props{"piece": tStr("The piece's id."), "note": tStr("What you verified and how."), "waive": tStr("Required when the latest review asked for changes: why you accept the piece anyway.")}, "piece"),
+			InputSchema: object(props{"piece": tStr("The piece's id."), "note": tStr("What you verified and how. Required when the review lists required items the reviewer could not check: say how you covered them (it may say you rely on the builder's reported output)."), "waive": tStr("Required when the latest review asked for changes: why you accept the piece anyway.")}, "piece"),
 		},
 		{
 			Name:        "refresh_workspace",
@@ -140,7 +140,7 @@ func SupervisionTools() []ToolSpec {
 		{
 			Name:        "complete_work",
 			Description: "Declare the work done after you verified it against the plan's acceptance criteria. Your report goes to the owner; both sessions are closed and the worker's branch is left for the owner to review and merge. When the work was built by two or more pieces it is refused until the whole integrated change has been reviewed; if that review asked for changes you must give waive.",
-			InputSchema: object(props{"report": tStr("What was done, how you verified it, what the owner should know or decide next."), "waive": tStr("Required when the review of the whole change asked for changes: why you complete the work anyway.")}, "report"),
+			InputSchema: object(props{"report": tStr("What was done, how you verified it, what the owner should know or decide next."), "waive": tStr("Required when the review of the whole change asked for changes: why you complete the work anyway."), "unverified_note": tStr("Required when the review of the whole change lists required items the reviewer could not check: how you covered them.")}, "report"),
 		},
 	}
 }
@@ -191,7 +191,7 @@ func ReviewerTools() []ToolSpec {
 	}, "severity", "what")
 	item := object(props{
 		"id":       tStr("The id of the item."),
-		"result":   tEnum("pass, fail, or na (not allowed for a required item).", "pass", "fail", "na"),
+		"result":   tEnum("pass, fail, unverified (you could not check it, for example the read-only guard refused the command; allowed for any item) or na (not allowed for a required item).", "pass", "fail", "unverified", "na"),
 		"evidence": tStr("The command you ran and what it showed, or the code you read."),
 	}, "id", "result", "evidence")
 	return []ToolSpec{
@@ -211,7 +211,7 @@ func ReviewerTools() []ToolSpec {
 		},
 		{
 			Name: "submit_review",
-			Description: "Report your review. Give a result (pass, fail or na) with evidence for EVERY item and requirement of the review, and a finding for everything wrong. Code computes the verdict from them: a failed required item, or any blocker or major finding, asks for changes. " +
+			Description: "Report your review. Give a result (pass, fail, unverified or na) with evidence for EVERY item and requirement of the review, and a finding for everything wrong. Code computes the verdict from them: a failed required item, or any blocker or major finding, asks for changes; unverified does not, but the planner is told. " +
 				"An incomplete review is refused with every problem listed: fix them all and call again.",
 			InputSchema: object(props{
 				"items":    props{"type": "array", "items": item, "description": "One entry per item and per planner requirement (req-1, req-2, ...) of this review."},

@@ -140,6 +140,11 @@ struct PieceReviewBlock: View {
                     } icon: { Image(systemName: "exclamationmark.bubble") }
                     .font(AppFont.meta).foregroundStyle(.secondary)
                 }
+                if let cover = ReviewCoverNote.of(piece: piece.id, in: controller.feed.entries), !(current?.unchecked.isEmpty ?? true) {
+                    Label { Text("How the planner covered it: " + cover).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+                        icon: { Image(systemName: "text.badge.checkmark") }
+                        .font(AppFont.meta).foregroundStyle(.secondary)
+                }
                 if piece.reviewRound > 1 || earlier.count > 1 {
                     DisclosureGroup("All rounds", isExpanded: $showEarlier) {
                         ReviewHistory(reviews: earlier).frame(maxWidth: .infinity, alignment: .leading).padding(.top, AppSpacing.sm)
@@ -177,6 +182,20 @@ struct ReviewFindings: View {
                             Text(f.what).font(AppFont.meta).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                             if !f.fix.isEmpty {
                                 Text("Fix: " + f.fix).font(AppFont.meta).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                            }
+                        }
+                    }
+                }
+            }
+            if !review.unchecked.isEmpty {
+                VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                    Text("Could not check").font(AppFont.label)
+                    ForEach(Array(review.unchecked.enumerated()), id: \.offset) { _, u in
+                        VStack(alignment: .leading, spacing: AppSpacing.hairline) {
+                            Text(u.what).font(AppFont.meta)
+                            if !u.evidence.isEmpty {
+                                Text(u.evidence).font(AppFont.meta).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                             }
                         }
@@ -233,6 +252,11 @@ struct WholeChangeReviewCard: View {
                         ReviewFindings(review: review)
                         if review.findings.isEmpty && review.summary.isEmpty && review.checksText.isEmpty {
                             Text("The reviewer found nothing to change.").font(AppFont.meta).foregroundStyle(.secondary)
+                        }
+                        if let cover = ReviewCoverNote.wholeChange(in: controller.feed.entries), !review.unchecked.isEmpty {
+                            Label { Text("How the planner covered it: " + cover).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+                                icon: { Image(systemName: "text.badge.checkmark") }
+                                .font(AppFont.meta).foregroundStyle(.secondary)
                         }
                         if let why = ReviewWaiver.wholeChange(in: controller.feed.entries), !review.approved {
                             Label { Text("The planner finished anyway: " + why).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }

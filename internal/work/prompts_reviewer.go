@@ -22,7 +22,7 @@ Your working folder is a read-only checkout of the code under review, at a commi
 
 # What to check
 
-Every review has a list of items (and, for a piece, the planner's own requirements named req-1, req-2, and so on). For EACH one decide pass, fail or na, with evidence: the command you ran and what it showed, or the code you read (file and what it does). A result without evidence is refused. na is only for an item that does not apply, never for a required item. Check the actual diff, not the builder's summary: read every changed file, check the paths against the piece's scope, and check each acceptance criterion by running something or reading the code that makes it true. Then list findings: each with a severity (blocker: wrong or unsafe; major: must change before it is merged; minor: worth a note), the file and line, which item or requirement it belongs to, what is wrong and what would fix it. Do not pad the list: say what is true, no more and no less. Do not review taste the repository's own rules do not ask for.
+Every review has a list of items (and, for a piece, the planner's own requirements named req-1, req-2, and so on). For EACH one decide pass, fail, unverified or na, with evidence: the command you ran and what it showed, or the code you read (file and what it does). A result without evidence is refused. na is only for an item that does not apply, never for a required item. Run every check you can. If the read-only guard refuses a command (for example one that runs a script), do not try to work around it: mark the item unverified with evidence that names the command and the refusal, and never mark it pass. unverified is allowed for any item; it does not ask for changes, but the planner is told and covers it. Check the actual diff, not the builder's summary: read every changed file, check the paths against the piece's scope, and check each acceptance criterion by running something or reading the code that makes it true. Then list findings: each with a severity (blocker: wrong or unsafe; major: must change before it is merged; minor: worth a note), the file and line, which item or requirement it belongs to, what is wrong and what would fix it. Do not pad the list: say what is true, no more and no less. Do not review taste the repository's own rules do not ask for.
 
 # Reporting
 
@@ -131,6 +131,32 @@ func findingLines(fs []factory.Finding) string {
 	return b.String()
 }
 
+// unverifiedLines tells the planner plainly which items the reviewer could not check, and why.
+func unverifiedLines(v ReviewView) string {
+	if len(v.Unverified) == 0 {
+		return ""
+	}
+	evidence := map[string]string{}
+	for _, it := range v.Items {
+		evidence[it.ID] = it.Evidence
+	}
+	req := map[string]bool{}
+	for _, id := range v.UnverifiedRequired {
+		req[id] = true
+	}
+	var b strings.Builder
+	b.WriteString("\nThe reviewer could not check:\n")
+	for _, id := range v.Unverified {
+		mark := ""
+		if req[id] {
+			mark = " (required)"
+		}
+		fmt.Fprintf(&b, "- %s%s: %s\n", id, mark, store.Excerpt(evidence[id], 400))
+	}
+	b.WriteString("This does not by itself ask for changes: the builder cannot fix the reviewer's sandbox. Check these yourself or rely on the builder's reported output.\n")
+	return b.String()
+}
+
 func failedItemLines(items []factory.ItemResult) string {
 	var b strings.Builder
 	for _, it := range items {
@@ -152,12 +178,16 @@ func ReviewResultText(pieceID, title string, v ReviewView, left int) string {
 	if f := failedItemLines(v.Items); f != "" {
 		b.WriteString("\nItems that failed:\n" + f)
 	}
+	b.WriteString(unverifiedLines(v))
 	b.WriteString("\nFindings:\n" + findingLines(v.Findings))
 	fmt.Fprintf(&b, "\nYou decide; the review is evidence, not an order. Check what you doubt (the reviewer's checkout is read-only and yours is refresh_workspace(piece=%q)). Then either:\n", pieceID)
 	fmt.Fprintf(&b, "- instruct_worker(piece=%q, message=...) with the fixes you agree with: the SAME builder session picks them up, fixes them and reports done again, which starts the next review round (%d more send-backs before the piece moves to a stronger builder); or\n", pieceID, left)
 	fmt.Fprintf(&b, "- accept_piece(piece=%q, note=...) to merge it.", pieceID)
 	if v.Verdict == factory.VerdictChangesRequested {
 		b.WriteString(" The review asked for changes, so accepting needs waive=<why you accept it anyway>; that reason is recorded and shown to the owner.")
+	}
+	if len(v.UnverifiedRequired) > 0 {
+		b.WriteString(" Required items came back unverified, so accepting also needs note=<how you covered them>; it may say you rely on the builder's reported output.")
 	}
 	return b.String()
 }
@@ -173,10 +203,14 @@ func IntegrationResultText(v ReviewView) string {
 		b.WriteString("\nItems that failed:\n" + f)
 	}
 	b.WriteString("\nFindings:\n" + findingLines(v.Findings))
+	b.WriteString(unverifiedLines(v))
 	if v.Verdict == factory.VerdictChangesRequested {
 		b.WriteString("\nThe pieces are merged already and the findings are not sent to the builders. Check what you doubt, put what is really wrong to the owner with ask_owner, or complete_work(report, waive=<why you complete the work anyway>): the waiver is shown to the owner.")
 	} else {
 		b.WriteString("\nYou can now complete_work(report) when your own verification is done.")
+	}
+	if len(v.UnverifiedRequired) > 0 {
+		b.WriteString(" Required items came back unverified, so complete_work also needs unverified_note=<how you covered them>.")
 	}
 	return b.String()
 }

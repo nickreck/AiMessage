@@ -103,6 +103,25 @@ final class ReviewsAndQuestionsTests: XCTestCase {
         WorkEntry(["id": id, "kind": kind, "body": body, "data": data])!
     }
 
+    func testItemsTheReviewerCouldNotCheckAndThePlannersNote() throws {
+        let review = try XCTUnwrap(PieceReview([
+            "verdict": "approved", "round": 1,
+            "items": [["id": "tests_pass", "result": "pass", "evidence": "e"],
+                      ["id": "acceptance_met", "result": "unverified", "evidence": "scripts/demo-env.sh up was refused by the read-only guard"]] as [JSON],
+        ]))
+        XCTAssertEqual(review.unchecked.count, 1)
+        XCTAssertEqual(review.unchecked.first?.evidence, "scripts/demo-env.sh up was refused by the read-only guard")
+        XCTAssertEqual(review.checksText, "1 check passed, 1 could not be checked")
+        let entries = [
+            entry(1, "piece_accepted", data: ["piece": "a", "note": "ok"]),
+            entry(2, "piece_accepted", data: ["piece": "b", "unverified": ["acceptance_met"], "unverified_note": "relying on the builder's output"]),
+            entry(3, "checkpoint", data: ["completion": true, "unverified_note": "builders ran it"]),
+        ]
+        XCTAssertNil(ReviewCoverNote.of(piece: "a", in: entries))
+        XCTAssertEqual(ReviewCoverNote.of(piece: "b", in: entries), "relying on the builder's output")
+        XCTAssertEqual(ReviewCoverNote.wholeChange(in: entries), "builders ran it")
+    }
+
     func testWaiverAndWholeChangeReviewComeFromTheLedger() {
         let entries = [
             entry(1, "piece_accepted", data: ["piece": "a", "note": "ok"]),

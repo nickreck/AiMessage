@@ -608,6 +608,14 @@ func (s *Service) acceptPiece(workID string, args map[string]any, idem string) (
 			return nil, fmt.Errorf("piece %q has no review for round %d yet: the reviewer's verdict arrives as a message, then you decide", id, row.ReviewRound)
 		}
 		data["review_round"], data["verdict"] = rv.Round, rv.Verdict
+		if len(rv.UnverifiedRequired) > 0 {
+			if strings.TrimSpace(note) == "" {
+				return nil, fmt.Errorf("the reviewer could not check required items of piece %q (%s): accept with note=<how you covered them>; it may say you rely on the builder's reported output", id, strings.Join(rv.UnverifiedRequired, ", "))
+			}
+			data["unverified"], data["unverified_note"] = rv.UnverifiedRequired, note
+		} else if len(rv.Unverified) > 0 {
+			data["unverified"] = rv.Unverified
+		}
 		if rv.Verdict == factory.VerdictChangesRequested {
 			waive := str(args, "waive")
 			if waive == "" {

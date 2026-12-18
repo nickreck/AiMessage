@@ -89,7 +89,27 @@ type ReviewView struct {
 	Reviewer    string               `json:"reviewer_session,omitempty"`
 	Model       string               `json:"model,omitempty"`
 	Tip         string               `json:"tip,omitempty"`
-	At          time.Time            `json:"at"`
+	// Unverified lists the items the reviewer could not check; UnverifiedRequired those of them that are required.
+	Unverified         []string  `json:"unverified,omitempty"`
+	UnverifiedRequired []string  `json:"unverified_required,omitempty"`
+	At                 time.Time `json:"at"`
+}
+
+// stringList reads a list of strings from ledger data (a []string, or a decoded JSON list).
+func stringList(x any) []string {
+	switch l := x.(type) {
+	case []string:
+		return l
+	case []any:
+		var out []string
+		for _, i := range l {
+			if s, ok := i.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
 }
 
 func reviewViewOf(e store.WorkEntry) ReviewView {
@@ -106,6 +126,8 @@ func reviewViewOf(e store.WorkEntry) ReviewView {
 	v.Reviewer, _ = e.Data["reviewer_session"].(string)
 	v.Model, _ = e.Data["model"].(string)
 	v.Tip, _ = e.Data["tip"].(string)
+	v.Unverified = stringList(e.Data["unverified"])
+	v.UnverifiedRequired = stringList(e.Data["unverified_required"])
 	if raw, err := json.Marshal(e.Data["items"]); err == nil {
 		_ = json.Unmarshal(raw, &v.Items)
 	}
@@ -436,6 +458,10 @@ func (s *Service) submitReview(w store.Work, args map[string]any, idem string) (
 	data := map[string]any{"piece": pieceID, "round": row.ReviewRound, "verdict": verdict, "items": ra.Items, "findings": nonNilFindings(ra.Findings), "summary": ra.Summary,
 		"reviewer_session": row.ReviewerSession, "model": s.reviewerModel(w.ID, row.ReviewerSession)}
 	v := ReviewView{Piece: pieceID, Round: row.ReviewRound, Verdict: verdict, Items: ra.Items, Findings: ra.Findings, Summary: ra.Summary}
+	v.Unverified, v.UnverifiedRequired = factory.Unverified(items, ra.Items)
+	if len(v.Unverified) > 0 {
+		data["unverified"], data["unverified_required"] = v.Unverified, v.UnverifiedRequired
+	}
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindReview, FromRole: RoleReviewer, ToRole: RoleManager,
 		Title: fmt.Sprintf("Review of %s, round %d: %s", pieceID, row.ReviewRound, verdict),
 		Body:  ReviewResultText(pieceID, piece.Title, v, s.reviewRoundsLeft(row)), Data: data,
@@ -485,11 +511,15 @@ func (s *Service) submitIntegrationReview(w store.Work, session string, ra revie
 		round = int(n)
 	}
 	v := ReviewView{Integration: true, Round: round, Verdict: verdict, Items: ra.Items, Findings: ra.Findings, Summary: ra.Summary, Tip: tip}
+	v.Unverified, v.UnverifiedRequired = factory.Unverified(factory.IntegrationReviewItems(), ra.Items)
+	data := map[string]any{"piece": "", "integration": true, "round": round, "tip": tip, "verdict": verdict, "items": ra.Items, "findings": nonNilFindings(ra.Findings), "summary": ra.Summary,
+		"reviewer_session": session, "model": s.reviewerModel(w.ID, session)}
+	if len(v.Unverified) > 0 {
+		data["unverified"], data["unverified_required"] = v.Unverified, v.UnverifiedRequired
+	}
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindReview, FromRole: RoleReviewer, ToRole: RoleManager,
 		Title: fmt.Sprintf("Review of the whole change, round %d: %s", round, verdict),
-		Body:  IntegrationResultText(v),
-		Data: map[string]any{"piece": "", "integration": true, "round": round, "tip": tip, "verdict": verdict, "items": ra.Items, "findings": nonNilFindings(ra.Findings), "summary": ra.Summary,
-			"reviewer_session": session, "model": s.reviewerModel(w.ID, session)},
+		Body:  IntegrationResultText(v), Data: data,
 		IdemKey: fmt.Sprintf("intreviewdone:%s:%s", w.ID, tip)})
 	if err != nil {
 		return nil, err
