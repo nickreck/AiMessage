@@ -5,9 +5,9 @@ extension AppModel {
     /// Starts a fast-lane request: no planning, one cheap builder, in the background. On success it
     /// remembers the project and tells the owner where it shows. Conflicts, budget warnings and
     /// failures come back for the caller to show.
-    func startFast(repo: String, text: String, confirmBudget: Bool = false, attachments: [DraftAttachment] = []) async -> CreateOutcome {
+    func startFast(repo: String, text: String, model chosen: String = "", confirmBudget: Bool = false, attachments: [DraftAttachment] = []) async -> CreateOutcome {
         let models = (try? await getJSON("/v1/models").list("models")) ?? []
-        let builder = PlannerChoices.fastLaneModel(models)
+        let builder = chosen.isEmpty ? PlannerChoices.fastLaneModel(models) : chosen
         let tool = builder.isEmpty ? "claude" : (models.first { $0.str("id") == builder }?.str("tool") ?? "claude")
         let outcome = await create(
             repo: repo, model: builder, tool: tool, name: FastStart.title(text),
@@ -22,9 +22,14 @@ extension AppModel {
 }
 
 enum FastStartMemory {
+    static let modelKey = "fastStart.model"
     static func remember(project: String, defaults: UserDefaults = .standard) {
         defaults.set(project, forKey: RequestMemory.projectKey)
         defaults.set(project, forKey: QuickStartMemory.repoKey)
+    }
+
+    static func model(ids: [String], fallback: String, defaults: UserDefaults = .standard) -> String {
+        FastStart.model(remembered: defaults.string(forKey: modelKey), fallback: fallback, ids: ids)
     }
 
     static func project(names: [String], defaults: UserDefaults = .standard) -> String {
@@ -41,6 +46,8 @@ struct FastStartField: View {
     @State private var text = ""
     @State private var project = ""
     @State private var projects: [String] = []
+    @State private var models: [JSON] = []
+    @State private var modelID = ""
     @State private var busy = false
     @State private var error = ""
     @State private var budgetWarning = ""
@@ -59,16 +66,25 @@ struct FastStartField: View {
                     .help("Starts a small fix right away with one quick builder and no planning.")
                 if busy { ProgressView().controlSize(.small) }
             }
-            if projects.count > 1 {
-                Menu {
-                    ForEach(projects, id: \.self) { name in
-                        Button(name) { project = name; FastStartMemory.remember(project: name) }
+            HStack(spacing: AppSpacing.xs) {
+                if !projects.isEmpty {
+                    Text("in").font(AppFont.note).foregroundStyle(.tertiary)
+                    PickerChip(text: project, symbol: "folder", help: "Choose the project for the quick fix") {
+                        ForEach(projects, id: \.self) { name in
+                            Button(name) { project = name; FastStartMemory.remember(project: name) }
+                        }
                     }
-                } label: {
-                    Label(project, systemImage: "folder").font(AppFont.note).foregroundStyle(.secondary)
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("The project the quick fix is made in")
+                if !models.isEmpty {
+                    Text("with").font(AppFont.note).foregroundStyle(.tertiary)
+                    PickerChip(text: ModelNames.friendly(modelID), symbol: nil, help: "Choose the model for the quick fix") {
+                        ForEach(models.indices, id: \.self) { i in
+                            let id = models[i].str("id")
+                            Button(ModelNames.friendly(id)) { modelID = id; UserDefaults.standard.set(id, forKey: FastStartMemory.modelKey) }
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
             }
             if !error.isEmpty {
                 Text(error).font(AppFont.note).foregroundStyle(theme.bad)
@@ -96,6 +112,13 @@ struct FastStartField: View {
         guard let list = try? await RepoSteps.repos(model).repos else { return }
         projects = list.map { $0.str("name") }
         if project.isEmpty || !projects.contains(project) { project = FastStartMemory.project(names: projects) }
+        if let list = try? await model.getJSON("/v1/models").list("models") {
+            models = list
+            let ids = list.map { $0.str("id") }
+            if modelID.isEmpty || !ids.contains(modelID) {
+                modelID = FastStartMemory.model(ids: ids, fallback: PlannerChoices.fastLaneModel(list))
+            }
+        }
     }
 
     private func go(confirm: Bool) async {
@@ -105,11 +128,48 @@ struct FastStartField: View {
         busy = true
         error = ""
         defer { busy = false }
-        switch await model.startFast(repo: project, text: request, confirmBudget: confirm) {
+        switch await model.startFast(repo: project, text: request, model: modelID, confirmBudget: confirm) {
         case .started: text = ""
         case .conflicts(let list): error = list.joined(separator: "\n")
         case .budgetWarning(let msg): budgetWarning = msg; showBudget = true
         case .failed(let msg): error = msg
         }
+    }
+}
+
+/// A menu that reads as a button: a quiet pill that outlines and tints when hovered, with a chevron.
+struct PickerChip<Items: View>: View {
+    @Environment(\.appTheme) private var theme
+    @State private var hovered = false
+    let text: String
+    let symbol: String?
+    let help: String
+    @ViewBuilder var items: Items
+
+    var body: some View {
+        Menu { items } label: {
+            HStack(spacing: AppSpacing.xs) {
+                if let symbol { Image(systemName: symbol).imageScale(.small) }
+                Text(text).lineLimit(1).truncationMode(.middle)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.tertiary)
+            }
+            .font(AppFont.note)
+            .foregroundStyle(hovered ? Color.primary : Color.secondary)
+            .padding(.horizontal, AppSpacing.sm).padding(.vertical, 3)
+            .background(
+                RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
+                    .fill(hovered ? theme.accent.opacity(0.14) : Color.primary.opacity(0.05))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
+                    .strokeBorder(hovered ? theme.accent.opacity(0.7) : Color.primary.opacity(0.12), lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .onHover { hovered = $0 }
+        .appAnimation(AppMotion.hover, value: hovered)
+        .help(help)
+        .accessibilityLabel(help)
     }
 }

@@ -16,4 +16,10 @@ final class FastStartTests: XCTestCase {
         XCTAssertEqual(FastStart.title("   "), "")
         XCTAssertTrue(FastStart.title(String(repeating: "x", count: 100)).hasSuffix("..."))
     }
+
+    func testModelFallsBackWhenRememberedOneIsGone() {
+        XCTAssertEqual(FastStart.model(remembered: "opus", fallback: "haiku", ids: ["haiku", "opus"]), "opus")
+        XCTAssertEqual(FastStart.model(remembered: "gone", fallback: "haiku", ids: ["haiku", "opus"]), "haiku")
+        XCTAssertEqual(FastStart.model(remembered: nil, fallback: "haiku", ids: ["haiku"]), "haiku")
+    }
 }

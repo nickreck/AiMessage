@@ -95,6 +95,12 @@ public enum FastStart {
         return names.first ?? ""
     }
 
+    /// The model to use: the last one the owner chose if it is still offered, else the fallback (the cheap default).
+    public static func model(remembered: String?, fallback: String, ids: [String]) -> String {
+        if let r = remembered, !r.isEmpty, ids.contains(r) { return r }
+        return fallback
+    }
+
     /// The request's title: its first line, shortened. Empty text gives "".
     public static func title(_ text: String) -> String {
         var d = RequestDraft()
