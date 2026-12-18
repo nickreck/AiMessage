@@ -838,7 +838,7 @@ struct PaletteSheet: View {
             })
         }
         for w in m.works where !m.developerView {
-            let sub = [w.repo, w.phaseWithPause, w.needsYou > 0 ? "\(w.needsYou) need you" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+            let sub = [m.projectTitle(w.repo), w.phaseWithPause, w.needsYou > 0 ? "\(w.needsYou) need you" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
             out.append(Item(id: "w-" + w.id, group: "Requests", icon: "list.bullet.clipboard", title: w.title, subtitle: sub, hint: "") {
                 m.openWork(w.id); m.sheet = nil
             })

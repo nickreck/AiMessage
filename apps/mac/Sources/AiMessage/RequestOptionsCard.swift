@@ -2,7 +2,7 @@ import AgentKit
 import SwiftUI
 
 /// How involved, who plans and the budget, as rows of one card, in the style of System Settings.
-/// Shared by the Home composer's Options and the New request sheet.
+/// Used by the New request sheet; the Home box shows `PlanOptionsCard` instead.
 struct RequestOptionsCard: View {
     @EnvironmentObject var model: AppModel
     @Binding var draft: RequestDraft
@@ -67,11 +67,7 @@ struct RequestOptionsCard: View {
     }
 
     private func optionLabel(_ title: String, _ hint: String, help: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
-            Text(title).font(AppFont.label)
-            Text(hint).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
-        }
-        .help(help)
+        RequestOptionLabel(title: title, hint: hint, help: help)
     }
 
     /// Choosing a planner here stops the app's default from replacing it when settings load later.
@@ -79,8 +75,60 @@ struct RequestOptionsCard: View {
         Binding(get: { draft.plannerModel }, set: { draft.plannerModel = $0; pickedPlanner = true })
     }
 
-    private var defaultBudgetPrompt: String {
-        let d = model.settings.double("work_cost_cap_usd") ?? 0
+    private var defaultBudgetPrompt: String { RequestBudget.prompt(model.settings) }
+}
+
+/// How involved and the budget, in a card that sits under the Home box while "Plan first" is chosen. The planner model
+/// is picked in the chip next to the mode, so it is not here.
+struct PlanOptionsCard: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var draft: RequestDraft
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                RequestOptionLabel(title: "How involved", hint: "Change it any time while it works.",
+                                   help: "You can change this at any time while it works. Questions already waiting stay open.")
+                AutonomySlider(level: $draft.level, policy: model.policySet, showSummary: false, showKeyHint: false, showExamples: true)
+                    .padding(.horizontal, AppSpacing.xs)
+            }
+            .padding(AppSpacing.xl)
+            Divider()
+            HStack(alignment: .center, spacing: AppSpacing.xl) {
+                RequestOptionLabel(title: "Budget", hint: "Asks before spending more.",
+                                   help: "The request pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
+                Spacer(minLength: AppSpacing.lg)
+                Text("$").foregroundStyle(.secondary)
+                TextField("", text: $draft.budgetText, prompt: Text(RequestBudget.prompt(model.settings)))
+                    .textFieldStyle(.roundedBorder).frame(width: 110).multilineTextAlignment(.trailing)
+                    .accessibilityLabel("Budget in dollars")
+            }
+            .padding(AppSpacing.xl)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overviewCardBackground()
+    }
+}
+
+/// A row's name with its one-line hint.
+struct RequestOptionLabel: View {
+    let title: String
+    let hint: String
+    let help: String
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
+            Text(title).font(AppFont.label)
+            Text(hint).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .help(help)
+    }
+}
+
+enum RequestBudget {
+    /// The budget box's grey text: the default from Settings, or "No limit".
+    static func prompt(_ settings: JSON) -> String {
+        let d = settings.double("work_cost_cap_usd") ?? 0
         return d > 0 ? WorkCostCap.raiseText(d) : "No limit"
     }
 }

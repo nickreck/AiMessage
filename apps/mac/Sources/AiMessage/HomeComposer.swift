@@ -2,8 +2,8 @@ import AgentKit
 import AppKit
 import SwiftUI
 
-/// The one place to start work: the request box with a project, a mode (plan first, or a quick fix) and Options.
-/// Home shows it as the hero when nothing is active and at the top of the page otherwise.
+/// The one place to start work: the request box with a project, a mode (plan first, or a quick fix) and the model for
+/// that mode. In Plan first, How involved and Budget sit under the box, always visible.
 struct HomeComposer: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
@@ -22,7 +22,6 @@ struct HomeComposer: View {
     @State private var builderID = ""
     /// True once you choose a builder here; until then it follows the app's model as settings load.
     @State private var pickedBuilder = false
-    @State private var showOptions = false
     @State private var busy = false
     @State private var error = ""
     @State private var budgetWarning = ""
@@ -33,6 +32,7 @@ struct HomeComposer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             if loaded && projects.isEmpty { addProject } else { box }
+            if loaded && !projects.isEmpty && mode == .plan { PlanOptionsCard(draft: $draft) }
             if mode == .plan, !draft.budgetText.trimmingCharacters(in: .whitespaces).isEmpty, draft.budgetUSD == nil {
                 ErrorLine(text: "The budget should be a number of dollars, like 20.")
             }
@@ -56,9 +56,9 @@ struct HomeComposer: View {
 
     private var box: some View {
         RequestComposer(objective: $draft.objective, project: $draft.project, attachments: $attachments,
-                        names: names, busy: busy, canStart: draft.canStart, minLines: minLines,
+                        names: names, titles: model.projectTitles, busy: busy, canStart: draft.canStart, minLines: minLines,
                         placeholder: mode.placeholder, sendHelp: mode.sendHelp,
-                        chips: AnyView(HStack(spacing: AppSpacing.xs) { modeChip; optionsChip }), focusTrigger: focusTrigger,
+                        chips: AnyView(HStack(spacing: AppSpacing.xs) { modeChip; modelChip }), focusTrigger: focusTrigger,
                         onStart: { Task { await start(confirm: false) } },
                         onAddFolder: addFolder, onAddURL: addFromURL)
     }
@@ -81,44 +81,51 @@ struct HomeComposer: View {
         }
     }
 
-    private var optionsChip: some View {
-        OptionsChip(help: mode == .plan ? "How involved, planner and budget" : "Choose the builder") { showOptions.toggle() }
-            .popover(isPresented: $showOptions, arrowEdge: .top) { optionsPopover }
+    // MARK: The model for the mode
+
+    /// The models this mode picks from: Claude models for the planner (it is read-only, which only Claude can enforce), every model for the builder.
+    private var choices: [JSON] { mode == .plan ? PlannerChoices.models(models) : ModelChoice.ordered(models) }
+    private var chosenModel: String { mode == .plan ? draft.plannerModel : builderID }
+    private var modelName: String { chosenModel.isEmpty ? "Default model" : ModelNames.friendly(chosenModel) }
+
+    private func pickModel(_ id: String) {
+        if mode == .plan {
+            draft.plannerModel = id
+            pickedPlanner = true
+        } else {
+            builderID = id
+            pickedBuilder = true
+        }
     }
 
-    private var optionsPopover: some View {
-        Group {
+    /// One control: the planner in Plan first, the builder in Quick fix. Its label is the chosen model's friendly name.
+    private var modelChip: some View {
+        PickerChip(text: modelName, symbol: "cpu",
+                   help: mode == .plan ? "Which model plans the work" : "Which model makes the change") {
+            Section(mode == .plan ? "Planner: reads your project and writes the plan" : "Builder: makes the change right away") {
+                if !chosenModel.isEmpty && !choices.contains(where: { $0.str("id") == chosenModel }) {
+                    modelButton(chosenModel)
+                }
+                ForEach(Array(choices.enumerated()), id: \.offset) { _, m in modelButton(m.str("id")) }
+            }
             if mode == .plan {
-                RequestOptionsCard(draft: $draft, models: models, pickedPlanner: $pickedPlanner)
-            } else {
-                builderRow
+                Divider()
+                Menu("How much care") {
+                    ForEach(ModelChoice.efforts(tool: "claude"), id: \.id) { e in
+                        let value = e.id == ModelChoice.defaultEffort ? "" : e.id
+                        Button { draft.plannerEffort = value } label: {
+                            if draft.plannerEffort == value { Label(e.label, systemImage: "checkmark") } else { Text(e.label) }
+                        }
+                    }
+                }
             }
         }
-        .environmentObject(model)
-        .frame(width: 540)
-        .padding(AppSpacing.lg)
     }
 
-    private var builderRow: some View {
-        HStack(alignment: .center, spacing: AppSpacing.xl) {
-            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
-                Text("Builder").font(AppFont.label)
-                Text("Makes the change right away.").font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer(minLength: AppSpacing.lg)
-            Picker("Builder", selection: Binding(get: { builderID }, set: { builderID = $0; pickedBuilder = true })) {
-                if !builderID.isEmpty && !models.contains(where: { $0.str("id") == builderID }) {
-                    Text(ModelNames.friendly(builderID)).tag(builderID)
-                }
-                ForEach(Array(models.enumerated()), id: \.offset) { _, m in
-                    Text(ModelNames.friendly(m.str("id"))).tag(m.str("id"))
-                }
-            }
-            .labelsHidden().fixedSize()
+    private func modelButton(_ id: String) -> some View {
+        Button { pickModel(id) } label: {
+            if id == chosenModel { Label(ModelNames.friendly(id), systemImage: "checkmark") } else { Text(ModelNames.friendly(id)) }
         }
-        .padding(AppSpacing.xl)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overviewCardBackground()
     }
 
     // MARK: Talking to the daemon
@@ -160,24 +167,26 @@ struct HomeComposer: View {
     }
 
     private func addFolder() {
-        guard let path = RepoSteps.chooseFolder(model) else { return }
-        Task { await add(path: path) }
+        guard let path = RepoSteps.chooseFolder(model),
+              let title = RepoSteps.askName(suggested: ProjectNames.suggested(from: path)) else { return }
+        Task { await add(path: path, title: title) }
     }
 
     private func addFromURL() {
         guard let url = promptText("Copy a project from the web", "A git address. It is copied into your projects folder.", "Add", placeholder: "https://github.com/owner/repo.git") else { return }
         let trimmed = url.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return }
-        Task { await add(url: trimmed) }
+        guard !trimmed.isEmpty, let title = RepoSteps.askName(suggested: ProjectNames.suggested(from: trimmed)) else { return }
+        Task { await add(url: trimmed, title: title) }
     }
 
-    private func add(path: String = "", url: String = "") async {
+    private func add(path: String = "", url: String = "", title: String = "") async {
         busy = true
         error = ""
         defer { busy = false }
         do {
-            let added = try await RepoSteps.add(model, path: path, url: url)
+            let added = try await RepoSteps.add(model, path: path, url: url, title: title)
             projects = added.repos
+            await model.reloadProjects()
             draft.project = added.name
             FastStartMemory.remember(project: added.name)
             focusTrigger += 1
@@ -219,35 +228,5 @@ struct HomeComposer: View {
         draft.objective = ""
         attachments = []
         mode = .plan
-    }
-}
-
-/// A quiet chip that opens a popover: the same look as `PickerChip`, without a menu.
-private struct OptionsChip: View {
-    @Environment(\.appTheme) private var theme
-    @State private var hovered = false
-    let help: String
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: AppSpacing.xs) {
-                Image(systemName: "slider.horizontal.3").imageScale(.small)
-                Text("Options")
-            }
-            .font(AppFont.note)
-            .foregroundStyle(hovered ? Color.primary : Color.secondary)
-            .padding(.horizontal, AppSpacing.sm).padding(.vertical, 3)
-            .background(RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
-                .fill(hovered ? theme.accent.opacity(0.14) : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
-                .strokeBorder(hovered ? theme.accent.opacity(0.7) : Color.clear, lineWidth: 1))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovered = $0 }
-        .appAnimation(AppMotion.hover, value: hovered)
-        .help(help)
-        .accessibilityLabel("Options")
     }
 }

@@ -15,6 +15,8 @@ struct RequestComposer: View {
     @Binding var project: String
     @Binding var attachments: [DraftAttachment]
     let names: [String]
+    /// Display names by project name; a project without one is shown by its name.
+    var titles: [String: String] = [:]
     let busy: Bool
     let canStart: Bool
     var minLines = 3
@@ -63,8 +65,8 @@ struct RequestComposer: View {
                 .buttonStyle(IconButtonStyle(tint: theme.muted))
                 .help("Attach screenshots, logs or a screen recording, or paste or drop them here")
                 .accessibilityLabel("Attach")
-                PickerChip(text: project.isEmpty ? "Choose a project" : project, symbol: "folder", help: "Choose the project") {
-                    ForEach(names, id: \.self) { name in Button(name) { project = name } }
+                PickerChip(text: project.isEmpty ? "Choose a project" : ProjectNames.title(project, titles: titles), symbol: "folder", help: "Choose the project") {
+                    ForEach(names, id: \.self) { name in Button(ProjectNames.title(name, titles: titles)) { project = name } }
                     if !names.isEmpty { Divider() }
                     Button("Add a project…") { onAddFolder() }
                     Button("Copy from a web address…") { onAddURL() }

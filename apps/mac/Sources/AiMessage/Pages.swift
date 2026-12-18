@@ -47,204 +47,16 @@ private struct LaneHeader: View {
 
 // MARK: - Home
 
-/// The factory floor: what needs you, what is being built, and what was delivered.
+/// Home is only the place to start something: the new-task box. What is going on lives in the rail, Needs you and History.
 struct HomeView: View {
     @EnvironmentObject var model: AppModel
-
-    private var inProgress: [WorkItem] { HomeLanes.inProgress(model.works) }
-    private var delivered: [WorkItem] { HomeLanes.delivered(model.works) }
-    private var fast: [FastLaneItem] { model.fastLane }
-    private var refreshKey: String {
-        (inProgress + delivered).map { "\($0.id)/\($0.phase)/\($0.needsYou)/\($0.updatedAt)" }.joined(separator: ",")
-    }
 
     var body: some View {
         if model.loaded && model.status != "Ready" {
             EmptyHome()
-        } else if HomeLanes.needsStart(works: model.works, fast: fast) {
-            // Nothing is active: lead with the start box, and keep what was delivered underneath.
-            StartHere { deliveredLane }
-                .task(id: refreshKey) {
-                    for w in delivered { await model.workController(for: w.id).refresh() }
-                }
         } else {
-            PageColumn {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Home").font(.title.bold())
-                    Spacer()
-                }
-                HomeComposer(minLines: 2, needsProject: .constant(false))
-                DecisionsLane(title: "Needs you", showsEmpty: false)
-                inProgressLane
-                deliveredLane
-            }
-            .task(id: refreshKey) {
-                for w in inProgress + delivered { await model.workController(for: w.id).refresh() }
-            }
+            StartHere()
         }
-    }
-
-    @ViewBuilder
-    private var inProgressLane: some View {
-        let running = fast.filter { $0.group == .inProgress || $0.group == .waiting }
-        VStack(alignment: .leading, spacing: AppSpacing.xl) {
-            LaneHeader(title: "In progress", count: inProgress.count + running.count)
-            if inProgress.isEmpty && running.isEmpty {
-                Text("Nothing is being built right now.").font(AppFont.body).foregroundStyle(.secondary)
-            }
-            ForEach(inProgress) { w in RequestCard(controller: model.workController(for: w.id), work: w) }
-            ForEach(running, id: \.id) { f in FastLaneCard(item: f) }
-        }
-    }
-
-    @ViewBuilder
-    private var deliveredLane: some View {
-        let done = fast.filter { $0.group == .delivered }.prefix(3)
-        if !delivered.isEmpty || !done.isEmpty {
-            VStack(alignment: .leading, spacing: AppSpacing.xl) {
-                LaneHeader(title: "Delivered", count: delivered.count + done.count)
-                ForEach(delivered) { w in DeliveredCard(controller: model.workController(for: w.id), work: w) }
-                ForEach(Array(done), id: \.id) { f in FastLaneCard(item: f) }
-            }
-        }
-    }
-}
-
-/// A request in progress: title, project, where it is, what it has cost against its budget, and the latest news.
-private struct RequestCard: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.appTheme) private var theme
-    @ObservedObject var controller: WorkController
-    let work: WorkItem
-
-    var body: some View {
-        let s = RequestSummaries.make(work: controller.detail?.work ?? work, detail: controller.detail, entries: controller.feed.entries,
-                                      fallbackSpend: nil)
-        Button { model.openWork(work.id) } label: {
-            VStack(alignment: .leading, spacing: AppSpacing.md) {
-                HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
-                    Text(s.title).font(AppFont.label).lineLimit(1)
-                    if s.needsYou > 0 { TonePill(text: "\(s.needsYou) for you", tone: .bad) }
-                    Spacer()
-                    Text(s.project).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
-                }
-                CompactStepper(index: s.stageIndex, count: s.stageCount, paused: s.paused, label: s.stage)
-                HStack(spacing: AppSpacing.xl) {
-                    if !s.spendLine.isEmpty { Text(s.spendLine).font(AppFont.meta.monospacedDigit()) }
-                    if let pieces = s.pieces { Text(pieces.text).font(AppFont.meta) }
-                    if s.planner != "the default model" { Text("Planner: " + s.planner).font(AppFont.meta) }
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(.secondary)
-                if let fraction = s.spendFraction {
-                    ProgressView(value: fraction).controlSize(.small)
-                        .tint(fraction >= 1 ? theme.bad : (fraction >= 0.8 ? theme.wait : theme.accent))
-                }
-                if !s.lastActivity.isEmpty {
-                    Text(s.lastActivity).font(AppFont.meta).foregroundStyle(.tertiary).lineLimit(1)
-                }
-            }
-            .padding(AppSpacing.xl)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overviewCardBackground()
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu { WorkMenu(work: work) }
-    }
-}
-
-/// The six stages as small dots with the current stage's name.
-private struct CompactStepper: View {
-    @Environment(\.appTheme) private var theme
-    let index: Int?
-    let count: Int
-    let paused: Bool
-    let label: String
-
-    var body: some View {
-        HStack(spacing: AppSpacing.md) {
-            HStack(spacing: AppSpacing.xs) {
-                ForEach(0..<count, id: \.self) { i in
-                    Capsule()
-                        .fill(i <= (index ?? -1) ? (paused ? theme.wait : theme.accent) : Color.primary.opacity(0.14))
-                        .frame(width: 18, height: 4)
-                }
-            }
-            Text(label).font(AppFont.meta.weight(.medium))
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Stage: \(label)")
-    }
-}
-
-/// A delivered request: its deliverable links, what it cost and how long it took.
-private struct DeliveredCard: View {
-    @EnvironmentObject var model: AppModel
-    @ObservedObject var controller: WorkController
-    let work: WorkItem
-
-    var body: some View {
-        let s = RequestSummaries.make(work: controller.detail?.work ?? work, detail: controller.detail, entries: controller.feed.entries)
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            HStack(alignment: .firstTextBaseline) {
-                Button { model.openWork(work.id) } label: { Text(s.title).font(AppFont.label).lineLimit(1) }
-                    .buttonStyle(.plain)
-                Spacer()
-                Text(s.project).font(AppFont.meta).foregroundStyle(.secondary)
-            }
-            HStack(spacing: AppSpacing.xl) {
-                ForEach(s.deliverables) { link in
-                    if let url = URL(string: link.url) {
-                        Link(destination: url) { Label(link.label, systemImage: "arrow.up.right.square") }
-                    }
-                }
-                if s.deliverables.isEmpty { Text("No link recorded").foregroundStyle(.tertiary) }
-                Spacer(minLength: 0)
-                if !s.spendLine.isEmpty { Text(s.spendLine).monospacedDigit() }
-                if !s.duration.isEmpty { Text(s.duration) }
-            }
-            .font(AppFont.meta).foregroundStyle(.secondary)
-        }
-        .padding(AppSpacing.xl)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overviewCardBackground()
-    }
-}
-
-/// A fast lane request: one quick builder, no plan.
-private struct FastLaneCard: View {
-    @EnvironmentObject var model: AppModel
-    let item: FastLaneItem
-
-    var body: some View {
-        let session = model.session(item.id)
-        Button { model.openSession(item.id) } label: {
-            VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
-                    Image(systemName: "bolt.fill").foregroundStyle(.secondary)
-                    Text(item.name).font(AppFont.label).lineLimit(1)
-                    TonePill(text: "Quick fix", tone: .quiet)
-                    Spacer()
-                    Text(item.project).font(AppFont.meta).foregroundStyle(.secondary)
-                }
-                HStack(spacing: AppSpacing.xl) {
-                    Text(item.stage).font(AppFont.meta.weight(.medium))
-                    if let cost = model.stats[item.id]?.costUSD { Text(Fmt.dollars(cost)).font(AppFont.meta.monospacedDigit()) }
-                    if let url = session.flatMap({ $0.prURL.isEmpty ? nil : URL(string: $0.prURL) }) {
-                        Link(destination: url) { Label("Deliverable", systemImage: "arrow.up.right.square") }.font(AppFont.meta)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .foregroundStyle(.secondary)
-            }
-            .padding(AppSpacing.xl)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .overviewCardBackground()
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .contextMenu { FastLaneMenu(item: item) }
     }
 }
 
@@ -303,7 +115,7 @@ private struct RequestDecisions: View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             HStack(alignment: .firstTextBaseline) {
                 Text(work.title).font(AppFont.label).lineLimit(1)
-                Text(work.repo).font(AppFont.meta).foregroundStyle(.secondary)
+                Text(model.projectTitle(work.repo)).font(AppFont.meta).foregroundStyle(.secondary)
                 Spacer()
                 Button("Open request") { model.openWork(work.id) }.buttonStyle(.borderless).font(AppFont.meta)
             }
@@ -348,6 +160,10 @@ struct ProjectsPage: View {
     @State private var selected: String?
     @State private var error = ""
     @State private var busy = false
+    /// The project being renamed, and what is typed so far.
+    @State private var renaming: String?
+    @State private var renameText = ""
+    @FocusState private var renameFocused: Bool
 
     private var spend: [String: Double] {
         var out: [String: Double] = [:]
@@ -357,7 +173,7 @@ struct ProjectsPage: View {
         return out
     }
 
-    private var projects: [ProjectSummary] { Projects.summarize(repos: repos, works: model.works, spend: spend) }
+    private var projects: [ProjectSummary] { Projects.summarize(repos: repos, works: model.works, spend: spend, titles: model.projectTitles) }
 
     var body: some View {
         PageColumn {
@@ -378,19 +194,7 @@ struct ProjectsPage: View {
             }
             ForEach(projects) { p in
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                    Button { selected = selected == p.name ? nil : p.name } label: {
-                        HStack(spacing: AppSpacing.xl) {
-                            IconTile(symbol: "folder", size: 32)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(p.name).font(AppFont.label)
-                                Text(p.line).font(AppFont.meta).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: selected == p.name ? "chevron.up" : "chevron.down").foregroundStyle(.tertiary)
-                        }
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                    header(of: p)
                     if selected == p.name { requests(of: p) }
                 }
                 .padding(AppSpacing.xl)
@@ -399,6 +203,70 @@ struct ProjectsPage: View {
             }
         }
         .task { await load() }
+    }
+
+    /// The card's top row: the project's name and counts (click to open), with a pencil to rename it.
+    @ViewBuilder
+    private func header(of p: ProjectSummary) -> some View {
+        if renaming == p.name {
+            HStack(spacing: AppSpacing.xl) {
+                IconTile(symbol: "folder", size: 32)
+                VStack(alignment: .leading, spacing: 2) {
+                    TextField("Project name", text: $renameText, prompt: Text(p.name))
+                        .textFieldStyle(.roundedBorder)
+                        .focused($renameFocused)
+                        .onSubmit { Task { await saveRename(p.name) } }
+                        .onExitCommand { renaming = nil }
+                        .accessibilityLabel("Project name")
+                    Text("Return saves, Esc cancels. Leave it empty to show \(p.name).")
+                        .font(AppFont.meta).foregroundStyle(.secondary)
+                }
+                Button("Save") { Task { await saveRename(p.name) } }
+                Button("Cancel") { renaming = nil }.buttonStyle(.borderless)
+            }
+        } else {
+            HStack(spacing: AppSpacing.md) {
+                Button { selected = selected == p.name ? nil : p.name } label: {
+                    HStack(spacing: AppSpacing.xl) {
+                        IconTile(symbol: "folder", size: 32)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(p.title).font(AppFont.label).lineLimit(1)
+                            Text(p.line).font(AppFont.meta).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                Button { startRename(p) } label: { Image(systemName: "pencil") }
+                    .buttonStyle(.borderless).foregroundStyle(.secondary)
+                    .help("Rename this project").accessibilityLabel("Rename \(p.title)")
+                Button { selected = selected == p.name ? nil : p.name } label: {
+                    Image(systemName: selected == p.name ? "chevron.up" : "chevron.down").foregroundStyle(.tertiary)
+                }
+                .buttonStyle(.plain).accessibilityLabel(selected == p.name ? "Hide requests" : "Show requests")
+            }
+        }
+    }
+
+    private func startRename(_ p: ProjectSummary) {
+        renameText = p.title
+        renaming = p.name
+        renameFocused = true
+    }
+
+    private func saveRename(_ name: String) async {
+        let typed = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard typed.count <= ProjectNames.maxLength else {
+            error = "A project name can be at most \(ProjectNames.maxLength) characters."
+            return
+        }
+        error = ""
+        do {
+            // Typing the repo's own name, or nothing, goes back to showing the name.
+            try await model.renameProject(name, to: typed == name ? "" : typed)
+            renaming = nil
+        } catch { self.error = errorText(error) }
     }
 
     @ViewBuilder
@@ -424,11 +292,12 @@ struct ProjectsPage: View {
                 }
             }
             HStack {
-                Button("New request in \(p.name)") {
+                Button("New request in \(p.title)") {
                     UserDefaults.standard.set(p.name, forKey: RequestMemory.projectKey)
                     model.newRequest()
                 }
                 .buttonStyle(.borderless)
+                Button("Rename…") { startRename(p) }.buttonStyle(.borderless)
                 if !p.path.isEmpty {
                     Button("Show in Finder") { model.revealInFinder(path: p.path) }.buttonStyle(.borderless)
                 }
@@ -441,28 +310,31 @@ struct ProjectsPage: View {
         do {
             let r = try await RepoSteps.repos(model)
             repos = r.repos.map { ($0.str("name"), $0.str("path")) }
+            await model.reloadProjects()
         } catch { self.error = "Could not load projects: \(errorText(error))" }
     }
 
     private func addFolder() {
-        guard let path = RepoSteps.chooseFolder(model) else { return }
-        Task { await add(path: path) }
+        guard let path = RepoSteps.chooseFolder(model),
+              let title = RepoSteps.askName(suggested: ProjectNames.suggested(from: path)) else { return }
+        Task { await add(path: path, title: title) }
     }
 
     private func addFromURL() {
         guard let url = promptText("Copy a project from the web", "A git address. It is copied into your projects folder.", "Add", placeholder: "https://github.com/owner/repo.git") else { return }
         let trimmed = url.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return }
-        Task { await add(url: trimmed) }
+        guard !trimmed.isEmpty, let title = RepoSteps.askName(suggested: ProjectNames.suggested(from: trimmed)) else { return }
+        Task { await add(url: trimmed, title: title) }
     }
 
-    private func add(path: String = "", url: String = "") async {
+    private func add(path: String = "", url: String = "", title: String = "") async {
         busy = true
         error = ""
         defer { busy = false }
         do {
-            let added = try await RepoSteps.add(model, path: path, url: url)
+            let added = try await RepoSteps.add(model, path: path, url: url, title: title)
             repos = added.repos.map { ($0.str("name"), $0.str("path")) }
+            await model.reloadProjects()
             selected = added.name
         } catch { self.error = errorText(error) }
     }
@@ -501,7 +373,7 @@ struct HistoryPage: View {
                             Image(systemName: row.isFast ? "bolt.fill" : "list.bullet.clipboard").foregroundStyle(.secondary).frame(width: 16)
                             Text(row.title).lineLimit(1)
                             Spacer(minLength: AppSpacing.lg)
-                            Text(row.project).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
+                            Text(model.projectTitle(row.project)).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
                             Text(row.stage).font(AppFont.meta).foregroundStyle(.tertiary).lineLimit(1)
                         }
                         .padding(.vertical, AppSpacing.md)

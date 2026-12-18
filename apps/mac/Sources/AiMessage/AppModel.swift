@@ -13,6 +13,8 @@ final class AppModel: ObservableObject {
     /// The autonomy presets (GET /v1/work/policy); empty until first loaded.
     @Published var policySet = WorkPolicySet()
     @Published private(set) var budget: JSON = [:]
+    /// Display names of the projects that have one, by project name (the repo's identifier).
+    @Published private(set) var projectTitles: [String: String] = [:]
     @Published private(set) var settings: JSON = [:] {
         didSet { syncAppAppearance() }
     }
@@ -282,6 +284,23 @@ final class AppModel: ObservableObject {
         await reloadStats()
         await reloadBudget()
         await reloadSettings()
+        await reloadProjects()
+    }
+
+    /// What to show for a project: its display name, else its name.
+    func projectTitle(_ name: String) -> String { ProjectNames.title(name, titles: projectTitles) }
+
+    func reloadProjects() async {
+        guard let obj = try? await client.json("GET", "/v1/repos") as? JSON else { return }
+        let next = ProjectNames.titles(from: obj.list("repos"))
+        if next != projectTitles { projectTitles = next }
+    }
+
+    /// Sets a project's display name; an empty title goes back to showing its name.
+    func renameProject(_ name: String, to title: String) async throws {
+        let path = "/v1/repos/" + (name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name)
+        _ = try await client.json("PATCH", path, ["title": title])
+        await reloadProjects()
     }
 
     func reloadSessions() async {
