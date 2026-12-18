@@ -26,10 +26,32 @@ enum ReportColor {
 /// The Factory view's Analytics: the business report in a sheet.
 struct BusinessReportSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject var model: AppModel
+    /// Delivery (for a project manager) opens first; Costs is the original report, unchanged.
+    @State private var view = ReportKind.delivery
+
+    enum ReportKind: String { case delivery = "Delivery", costs = "Costs" }
 
     var body: some View {
         VStack(spacing: 0) {
-            BusinessReportView()
+            Picker("Report", selection: $view) {
+                Text("Delivery").tag(ReportKind.delivery)
+                Text("Costs").tag(ReportKind.costs)
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .padding(.top, AppSpacing.xl)
+            .accessibilityLabel("Report view")
+            switch view {
+            case .delivery:
+                DeliveryReportView(onOpen: { id in
+                    model.selectedID = SidebarID.work(id)
+                    model.open = nil
+                    model.workPair = []
+                    dismiss()
+                })
+            case .costs:
+                BusinessReportView()
+            }
             Divider()
             HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
                 .padding(.horizontal, AppSpacing.section).padding(.vertical, AppSpacing.xl)
@@ -387,12 +409,12 @@ struct BusinessReportBody: View {
 
 // MARK: Pieces
 
-private struct ReportCard<Content: View>: View {
+struct ReportCard<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View { OverviewCard { content.padding(AppSpacing.xxl) } }
 }
 
-private struct ReportSection<Content: View>: View {
+struct ReportSection<Content: View>: View {
     let title: String
     let note: String
     @ViewBuilder var content: Content
@@ -410,7 +432,7 @@ private struct ReportSection<Content: View>: View {
 }
 
 /// One headline figure and how it moved. The arrow always shows the direction; colour only when better or worse is clear.
-private struct ReportTile: View {
+struct ReportTile: View {
     @Environment(\.appTheme) private var theme
     let label: String
     let value: String
@@ -443,7 +465,7 @@ private struct ReportTile: View {
     }
 }
 
-private struct ReportStat: View {
+struct ReportStat: View {
     let label: String
     let value: String
     let detail: String
@@ -458,7 +480,7 @@ private struct ReportStat: View {
     }
 }
 
-private struct ReportChartBlock<Content: View>: View {
+struct ReportChartBlock<Content: View>: View {
     let title: String
     @ViewBuilder var content: Content
     var body: some View {
@@ -470,7 +492,7 @@ private struct ReportChartBlock<Content: View>: View {
     }
 }
 
-private struct ReportLegend: View {
+struct ReportLegend: View {
     let color: Color
     let text: String
     var tick = false
@@ -484,7 +506,7 @@ private struct ReportLegend: View {
 }
 
 /// A row of items that wraps.
-private struct ReportFlowRow<Content: View>: View {
+struct ReportFlowRow<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
         HStack(spacing: AppSpacing.page) { content }
@@ -492,7 +514,7 @@ private struct ReportFlowRow<Content: View>: View {
 }
 
 /// A list of thin horizontal bars with the figure at the end. A bar is rounded at its data end only.
-private struct ReportBarList: View {
+struct ReportBarList: View {
     struct Row { let label: String; let value: Double; let text: String; let detail: String; var highlight = false }
     let title: String
     let rows: [Row]
@@ -526,7 +548,7 @@ private struct ReportBarList: View {
 }
 
 /// One horizontal bar cut into stages, a 2pt gap between them. All bars share one scale so lengths compare.
-private struct ReportStackedBar: View {
+struct ReportStackedBar: View {
     let segments: [(String, Color, Double)]
     let scale: Double
 

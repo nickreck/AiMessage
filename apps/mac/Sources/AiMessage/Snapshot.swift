@@ -11,7 +11,7 @@ import SwiftUI
 /// "list:search" (a search typed) and "list:more" (every finished request shown). "settings:projects" draws Settings > Projects.
 /// AIMESSAGE_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and AIMESSAGE_SNAPSHOT_APPEARANCE=dark
 /// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request without a daemon and "fixture:request:open"
-/// the same with every collapsible section open, "fixture:chat" the same with the planner chat panel open; "fixture:report" (the Factory view's business report; its PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
+/// the same with every collapsible section open, "fixture:chat" the same with the planner chat panel open; "fixture:delivery" (the delivery report), "fixture:report" (the Factory view's business report; its PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
 /// (the Routing pane) are drawn from fixed data too. These pages are drawn in an offscreen window of that size, so a long page
 /// is not cut off by the screen.
 /// AIMESSAGE_SNAPSHOT_WINDOW=WxH sets the live window's content size (820 is the narrowest it goes), and <dir>/toolbar.txt then says
@@ -146,6 +146,8 @@ enum Snapshot {
             let report = BusinessReport(SnapshotFixture.businessReport)
             _ = BusinessReportExport.writePDF(report, theme: model.theme, to: url.deletingPathExtension().appendingPathExtension("pdf"))
             page = AnyView(BusinessReportView().padding(.bottom, AppSpacing.wide).environmentObject(model).frame(width: width, height: height, alignment: .top))
+        } else if id == "fixture:delivery" {
+            page = AnyView(DeliveryReportView(onOpen: { _ in }).padding(.bottom, AppSpacing.wide).environmentObject(model).frame(width: width, height: height, alignment: .top))
         } else if id == "fixture:questions" {
             page = AnyView(QuestionsPanel().padding(AppSpacing.section).environmentObject(model).frame(width: width, height: height, alignment: .top))
         } else {
