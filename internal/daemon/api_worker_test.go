@@ -501,7 +501,7 @@ func TestWorkerAndManagerSessionsKeepTheirRoleRules(t *testing.T) {
 	id, mgr := w.handOff(1)
 	row := w.waitWorker(id)
 	w.want(400, "POST", "/v1/sessions/"+row.ID+"/mode", ModeRequest{Mode: "terminal"}, nil)
-	w.want(400, "POST", "/v1/sessions/"+row.ID+"/model", map[string]string{"model": "grok-4"}, nil)
+	w.want(409, "POST", "/v1/sessions/"+row.ID+"/model", map[string]string{"model": "grok-4"}, nil)
 	_ = mgr
 	for _, a := range row.Actions {
 		if a == "view" {
