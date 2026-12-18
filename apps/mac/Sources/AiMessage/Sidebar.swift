@@ -41,10 +41,13 @@ struct Rail: View {
         .background(theme.isSystem ? Color.clear : theme.surface)
         // The hairline and a gap live in the top safe area, so rows (and their
         // highlight) start below them instead of being drawn under the search field.
+        // The hairline, then a gap, live in the top safe area, so the first row's highlight never touches it.
         .safeAreaInset(edge: .top, spacing: 0) {
-            Rectangle().fill(theme.border).frame(height: 1)
+            VStack(spacing: 0) {
+                Rectangle().fill(theme.border).frame(height: 1)
+                Color.clear.frame(height: AppSpacing.md)
+            }
         }
-        .contentMargins(.top, AppSpacing.sm, for: .scrollContent)
         .modifier(RailSearch(visible: showsSearch, query: $model.query, focused: $searchFocused) {
             let first = model.requestGroups.first?.rows.first?.id
             if !model.query.isEmpty, let first { model.selectedID = first }
