@@ -50,7 +50,8 @@ struct RootView: View {
                     .overlay(alignment: .leading) { Rectangle().fill(theme.border).frame(width: 1) }
             }
             .toolbar(removing: .sidebarToggle)
-            HintBar()
+            // The key hints are for the Developer view; the Factory view is for people who point and click.
+            if model.developerView { HintBar() }
         }
         .themed(theme)
         // Every scrolling area gets the same behaviour: a real scroll bar, no bounce when the

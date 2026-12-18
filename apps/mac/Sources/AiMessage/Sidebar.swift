@@ -49,12 +49,7 @@ struct Rail: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
                 Rectangle().fill(theme.border).frame(height: 1)
-                VStack(spacing: AppSpacing.hairline) {
-                    PinnedNavRow(page: .projects)
-                    PinnedNavRow(page: .history)
-                }
-                .padding(.horizontal, AppSpacing.md)
-                .padding(.vertical, AppSpacing.sm)
+                PinnedNav()
             }
         }
         .searchable(text: $model.query, placement: .sidebar, prompt: "Search")
@@ -131,7 +126,7 @@ struct NewRequestButton: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(KeyButtonStyle(key: model.firstKey("new"), prominent: true))
+        .buttonStyle(KeyButtonStyle(key: "", prominent: true))
         .padding(.horizontal, AppSpacing.xl)
         .padding(.top, AppSpacing.xl)
         .padding(.bottom, AppSpacing.md)
@@ -165,27 +160,22 @@ private struct NavRow: View {
     }
 }
 
-/// Projects or History, pinned under the list: the same row as the pages above, with its own highlight.
-private struct PinnedNavRow: View {
+/// Projects and History, pinned under the list. A real sidebar list of two rows, so the type, spacing,
+/// icons and highlight are exactly those of Home and the requests above.
+private struct PinnedNav: View {
     @EnvironmentObject var model: AppModel
-    @State private var hovered = false
-    let page: ShellPage
+    @State private var hoveredID: String?
 
     var body: some View {
-        let selected = model.selectedID == SidebarID.page(page)
-        NavRow(page: page)
-            .font(.system(size: 13))
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
-                    .fill(selected ? model.theme.accent.opacity(0.28) : (hovered ? Color.primary.opacity(0.06) : Color.clear))
-            )
-            .contentShape(Rectangle())
-            .onTapGesture { model.openItem(SidebarID.page(page)) }
-            .onHover { hovered = $0 }
-            .appAnimation(AppMotion.select, value: selected)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
+        let theme = model.theme
+        List(selection: $model.selectedID) {
+            NavRow(page: .projects).selectable(SidebarID.page(.projects), hovered: $hoveredID)
+            NavRow(page: .history).selectable(SidebarID.page(.history), hovered: $hoveredID)
+        }
+        .scrollDisabled(true)
+        .scrollContentBackground(theme.isSystem ? .automatic : .hidden)
+        .background(theme.isSystem ? Color.clear : theme.surface)
+        .frame(height: 84)
     }
 }
 

@@ -118,7 +118,7 @@ private struct FirstRequest: View {
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: 440)
             Button { model.newRequest() } label: { Text("New request") }
-                .buttonStyle(KeyButtonStyle(key: model.firstKey("new"), prominent: true))
+                .buttonStyle(KeyButtonStyle(key: "", prominent: true))
             Text("Everything you start shows up here, and under Requests on the left.").font(AppFont.meta).foregroundStyle(.tertiary)
         }
         .padding(30)
