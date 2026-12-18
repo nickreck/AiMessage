@@ -671,6 +671,9 @@
           "work_autonomy": {
             "type": "integer"
           },
+          "work_consult_limit": {
+            "type": "integer"
+          },
           "work_cost_cap_usd": {
             "type": "number"
           },
@@ -682,6 +685,9 @@
           },
           "work_manager_model": {
             "type": "string"
+          },
+          "work_max_builders": {
+            "type": "integer"
           },
           "work_planner_effort": {
             "type": "string"
@@ -755,10 +761,12 @@
           "window_budget",
           "window_token_budget",
           "work_autonomy",
+          "work_consult_limit",
           "work_cost_cap_usd",
           "work_loop_rounds",
           "work_manager_effort",
           "work_manager_model",
+          "work_max_builders",
           "work_planner_effort",
           "work_planner_model",
           "work_routing",
@@ -988,6 +996,30 @@
         },
         "required": [
           "model"
+        ],
+        "type": "object"
+      },
+      "Deliverable": {
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "url"
         ],
         "type": "object"
       },
@@ -1500,6 +1532,23 @@
           "files_scanned",
           "minutes",
           "pruned"
+        ],
+        "type": "object"
+      },
+      "Integration": {
+        "properties": {
+          "branch": {
+            "type": "string"
+          },
+          "tip": {
+            "type": "string"
+          },
+          "worktree": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "branch"
         ],
         "type": "object"
       },
@@ -2054,6 +2103,45 @@
         ],
         "type": "object"
       },
+      "PieceCounts": {
+        "properties": {
+          "blocked": {
+            "type": "integer"
+          },
+          "building": {
+            "type": "integer"
+          },
+          "failed": {
+            "type": "integer"
+          },
+          "merged": {
+            "type": "integer"
+          },
+          "planned": {
+            "type": "integer"
+          },
+          "ready": {
+            "type": "integer"
+          },
+          "skipped": {
+            "type": "integer"
+          },
+          "verifying": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "blocked",
+          "building",
+          "failed",
+          "merged",
+          "planned",
+          "ready",
+          "skipped",
+          "verifying"
+        ],
+        "type": "object"
+      },
       "PieceView": {
         "properties": {
           "acceptance": {
@@ -2068,11 +2156,23 @@
           "assignment": {
             "$ref": "#/components/schemas/Assignment"
           },
+          "attempts": {
+            "type": "integer"
+          },
           "blocked_reason": {
+            "type": "string"
+          },
+          "branch": {
             "type": "string"
           },
           "breadth": {
             "type": "integer"
+          },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "cost_usd": {
+            "type": "number"
           },
           "depends_on": {
             "items": {
@@ -2082,6 +2182,9 @@
           },
           "effort": {
             "type": "string"
+          },
+          "escalations": {
+            "type": "integer"
           },
           "est_context": {
             "type": "string"
@@ -2098,6 +2201,13 @@
           "est_low_usd": {
             "type": "number"
           },
+          "fail_reason": {
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "grade": {
             "type": "integer"
           },
@@ -2108,6 +2218,12 @@
             "type": "string"
           },
           "kind": {
+            "type": "string"
+          },
+          "merge_attempts": {
+            "type": "integer"
+          },
+          "merged_sha": {
             "type": "string"
           },
           "model": {
@@ -2125,6 +2241,9 @@
           "rationale": {
             "type": "string"
           },
+          "rejections": {
+            "type": "integer"
+          },
           "risk": {
             "type": "string"
           },
@@ -2137,6 +2256,13 @@
             },
             "type": "array"
           },
+          "session": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          },
           "status": {
             "type": "string"
           },
@@ -2148,13 +2274,20 @@
           },
           "verifiability": {
             "type": "integer"
+          },
+          "worktree": {
+            "type": "string"
           }
         },
         "required": [
           "acceptance",
           "ambiguity",
+          "attempts",
           "breadth",
+          "cost_micros",
+          "cost_usd",
           "depends_on",
+          "escalations",
           "est_context",
           "est_high_micros",
           "est_high_usd",
@@ -2164,7 +2297,9 @@
           "grade_detail",
           "id",
           "kind",
+          "merge_attempts",
           "novelty",
+          "rejections",
           "risk",
           "risk_score",
           "scope",
@@ -3382,6 +3517,9 @@
           "commit": {
             "type": "boolean"
           },
+          "draft": {
+            "type": "boolean"
+          },
           "message": {
             "type": "string"
           },
@@ -3964,6 +4102,12 @@
           "id": {
             "type": "string"
           },
+          "integration_branch": {
+            "type": "string"
+          },
+          "integration_worktree": {
+            "type": "string"
+          },
           "manager_session": {
             "type": "string"
           },
@@ -4182,6 +4326,12 @@
           "cost": {
             "$ref": "#/components/schemas/WorkCost"
           },
+          "deliverables": {
+            "items": {
+              "$ref": "#/components/schemas/Deliverable"
+            },
+            "type": "array"
+          },
           "graph": {
             "$ref": "#/components/schemas/GraphView"
           },
@@ -4190,6 +4340,9 @@
           },
           "health": {
             "$ref": "#/components/schemas/Health"
+          },
+          "integration": {
+            "$ref": "#/components/schemas/Integration"
           },
           "needs_you": {
             "type": "integer"
@@ -4205,6 +4358,9 @@
               "$ref": "#/components/schemas/WorkEntry"
             },
             "type": "array"
+          },
+          "piece_counts": {
+            "$ref": "#/components/schemas/PieceCounts"
           },
           "plan": {
             "$ref": "#/components/schemas/WorkPlan"
@@ -4236,11 +4392,13 @@
         },
         "required": [
           "cost",
+          "deliverables",
           "groups",
           "health",
           "needs_you",
           "open_consults",
           "open_items",
+          "piece_counts",
           "policy",
           "sessions",
           "work"
@@ -4408,6 +4566,17 @@
         ],
         "type": "object"
       },
+      "WorkPieceSkipRequest": {
+        "properties": {
+          "confirm": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "confirm"
+        ],
+        "type": "object"
+      },
       "WorkPlan": {
         "properties": {
           "body": {
@@ -4516,11 +4685,29 @@
           "cost_cap_micros": {
             "type": "integer"
           },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "cost_usd": {
+            "type": "number"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
           },
+          "deliverables": {
+            "items": {
+              "$ref": "#/components/schemas/Deliverable"
+            },
+            "type": "array"
+          },
           "id": {
+            "type": "string"
+          },
+          "integration_branch": {
+            "type": "string"
+          },
+          "integration_worktree": {
             "type": "string"
           },
           "manager_session": {
@@ -4541,8 +4728,26 @@
           "phase": {
             "type": "string"
           },
+          "piece_counts": {
+            "$ref": "#/components/schemas/PieceCounts"
+          },
+          "pieces_done": {
+            "type": "integer"
+          },
+          "pieces_total": {
+            "type": "integer"
+          },
+          "plan_grade": {
+            "type": "integer"
+          },
           "plan_version": {
             "type": "integer"
+          },
+          "planner_effort": {
+            "type": "string"
+          },
+          "planner_model": {
+            "type": "string"
           },
           "repo": {
             "type": "string"
@@ -4565,11 +4770,17 @@
           "approved_version",
           "autonomy",
           "closed",
+          "cost_micros",
+          "cost_usd",
           "created_at",
+          "deliverables",
           "id",
           "needs_you",
           "objective",
           "phase",
+          "piece_counts",
+          "pieces_done",
+          "pieces_total",
           "plan_version",
           "repo",
           "title",
@@ -7725,6 +7936,51 @@
         "summary": "Pause: the orchestrator delivers nothing and the manager's turn is interrupted. The phase is kept."
       }
     },
+    "/v1/work/{id}/pieces/{piece}/retry": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "piece",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Run a failed or blocked piece again: its counters are cleared, its route is decided afresh when it starts and its branch is kept. Withdraws the decisions about the piece. 409 when the piece is not failed or blocked."
+      }
+    },
     "/v1/work/{id}/pieces/{piece}/route": {
       "post": {
         "parameters": [
@@ -7778,6 +8034,61 @@
           }
         },
         "summary": "Override the route of a piece: the model and effort the owner chooses. It is recorded as a routing entry and routing respects it whenever the graph is routed again. 400 for an unknown model, effort or piece."
+      }
+    },
+    "/v1/work/{id}/pieces/{piece}/skip": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "piece",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkPieceSkipRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Drop a piece: it counts as done for the pieces that depend on it, which go ahead without it. confirm must be true (409 otherwise, listing the dependents)."
       }
     },
     "/v1/work/{id}/plans": {
@@ -7860,6 +8171,43 @@
           }
         },
         "summary": "One plan version."
+      }
+    },
+    "/v1/work/{id}/pr/retry": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Try again to push the integration branch and open the pull request after it failed (the pr_failed decision is withdrawn). 409 unless the work is done, built by pieces and has no pull request yet."
       }
     },
     "/v1/work/{id}/reject": {

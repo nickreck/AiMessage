@@ -52,7 +52,7 @@ func TestEveryCommandDispatches(t *testing.T) {
 }
 
 func TestHelpTextListsTheWorkCommands(t *testing.T) {
-	for _, verb := range []string{"work new", "work ls", "work show", "work plan", "work answer", "work message", "work autonomy", "work approve", "work pause", "work cap", "work cancel", "work restart", "work graph", "work route simulate", "work route show"} {
+	for _, verb := range []string{"work new", "work ls", "work show", "work plan", "work answer", "work message", "work autonomy", "work approve", "work pause", "work cap", "work cancel", "work restart", "work graph", "work pieces", "work piece retry", "work piece skip", "work pr retry", "work route simulate", "work route show"} {
 		if !strings.Contains(helpText, "aimessage "+verb) {
 			t.Errorf("--help lacks %q", verb)
 		}
