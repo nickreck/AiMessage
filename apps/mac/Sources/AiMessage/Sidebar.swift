@@ -66,13 +66,11 @@ struct Rail: View {
                 PinnedNav()
             }
         }
-        .searchable(text: $model.query, placement: .sidebar, prompt: "Search")
-        .searchFocused($searchFocused)
-        .onSubmit(of: .search) {
+        .modifier(RailSearch(visible: showsSearch, query: $model.query, focused: $searchFocused) {
             let first = model.requestGroups.first?.rows.first?.id
             if !model.query.isEmpty, let first { model.selectedID = first }
             if let id = model.selectedID { model.openItem(id) }
-        }
+        })
         .onChange(of: model.focusSearch) { _, on in
             if on {
                 searchFocused = true
@@ -81,6 +79,13 @@ struct Rail: View {
         }
         .onChange(of: searchFocused) { _, on in model.searchActive = on }
     }
+
+    /// Search earns its place once there is a list to search. Until then it is only another box at the top.
+    private var showsSearch: Bool {
+        model.works.count + model.fastLane.count >= Self.searchThreshold || !model.query.isEmpty
+    }
+
+    static let searchThreshold = 8
 
     private func isOpen(_ row: RequestRow) -> Bool {
         switch row.source {
@@ -94,6 +99,26 @@ struct Rail: View {
         switch row.source {
         case .work(let w): WorkMenu(work: w)
         case .fast(let f): FastLaneMenu(item: f)
+        }
+    }
+}
+
+/// The sidebar search field, present only when `visible`.
+private struct RailSearch: ViewModifier {
+    let visible: Bool
+    @Binding var query: String
+    var focused: FocusState<Bool>.Binding
+    let onSubmit: () -> Void
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if visible {
+            content
+                .searchable(text: $query, placement: .sidebar, prompt: "Search")
+                .searchFocused(focused)
+                .onSubmit(of: .search, onSubmit)
+        } else {
+            content
         }
     }
 }

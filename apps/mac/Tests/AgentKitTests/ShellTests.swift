@@ -269,6 +269,15 @@ final class ShellTests: XCTestCase {
         XCTAssertNil(ShellNav.jump(ids, to: 99))
     }
 
+    func testSidebarCanFoldWaitingIntoInProgress() {
+        let works = [work("a", phase: "implementing", updated: "2026-12-17T12:00:00Z"), work("b", needs: 2, updated: "2026-12-17T08:00:00Z"),
+                     work("c", phase: "implementing", updated: "2026-12-17T10:00:00Z")]
+        let groups = RequestGrouping.groups(works: works, separateWaiting: false)
+        XCTAssertEqual(groups.map(\.kind), [.inProgress], "no separate Waiting for you group")
+        XCTAssertEqual(groups[0].rows.map(\.id), ["w:b", "w:a", "w:c"], "what needs you leads, then newest first")
+        XCTAssertEqual(groups[0].rows[0].needsYou, 2, "the row still carries its badge count")
+    }
+
     func testHistoryListsEveryPastRequestNewestFirst() {
         var works = [work("a", phase: "implementing"), work("b", phase: "done"), work("c", phase: "done", extra: ["closed": true])]
         for i in 0..<20 { works.append(work("old\(i)", phase: "done")) }

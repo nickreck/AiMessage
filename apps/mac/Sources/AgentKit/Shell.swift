@@ -152,23 +152,30 @@ public enum RequestGrouping {
 
     /// Requests in their groups, each newest change first, empty groups left out. The search narrows
     /// titles and projects. Delivered and cancelled lists are cut to the newest few; the full list is `past`.
-    public static func groups(works: [WorkItem], fast: [FastLaneItem] = [], query: String = "", showClosed: Bool = true) -> [RequestGroup] {
+    public static func groups(works: [WorkItem], fast: [FastLaneItem] = [], query: String = "", showClosed: Bool = true, separateWaiting: Bool = true) -> [RequestGroup] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         var buckets: [RequestGroupKind: [(date: Date, row: RequestRow)]] = [:]
         for w in works where q.isEmpty || w.searchText.contains(q) {
             let row = RequestRow(id: SidebarID.work(w.id), source: .work(w), title: w.title, project: w.repo,
                                  stage: w.phaseWithPause, needsYou: w.isReadOnly ? 0 : w.needsYou)
-            buckets[kind(of: w), default: []].append((SessionOrder.date(w.updatedAt) ?? .distantPast, row))
+            var k = kind(of: w)
+            if !separateWaiting && k == .waiting { k = .inProgress }
+            buckets[k, default: []].append((SessionOrder.date(w.updatedAt) ?? .distantPast, row))
         }
         for f in fast where q.isEmpty || [f.name, f.project].joined(separator: " ").lowercased().contains(q) {
             let row = RequestRow(id: f.id, source: .fast(f), title: f.name, project: f.project, stage: f.stage, needsYou: f.status == "approval" && !f.exited ? 1 : 0)
-            buckets[f.group, default: []].append((SessionOrder.date(f.updatedAt) ?? .distantPast, row))
+            var k = f.group
+            if !separateWaiting && k == .waiting { k = .inProgress }
+            buckets[k, default: []].append((SessionOrder.date(f.updatedAt) ?? .distantPast, row))
         }
         // What is waiting on you comes first. Closed requests only show when asked for (the sidebar leaves them to History).
         let order: [RequestGroupKind] = showClosed ? [.waiting, .inProgress, .delivered, .cancelled] : [.waiting, .inProgress, .delivered]
         return order.compactMap { kind in
             var list = (buckets[kind] ?? []).enumerated().sorted { a, b in
-                a.element.date != b.element.date ? a.element.date > b.element.date : a.offset < b.offset
+                // With waiting merged into In progress, what needs you leads, then newest first.
+                let (x, y) = (a.element.row.needsYou > 0, b.element.row.needsYou > 0)
+                if !separateWaiting && x != y { return x }
+                return a.element.date != b.element.date ? a.element.date > b.element.date : a.offset < b.offset
             }.map(\.element.row)
             if kind == .delivered { list = Array(list.prefix(deliveredLimit)) }
             if kind == .cancelled { list = Array(list.prefix(cancelledLimit)) }

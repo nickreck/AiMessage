@@ -22,14 +22,9 @@ extension AppModel {
 }
 
 enum FastStartMemory {
-    static let modelKey = "fastStart.model"
     static func remember(project: String, defaults: UserDefaults = .standard) {
         defaults.set(project, forKey: RequestMemory.projectKey)
         defaults.set(project, forKey: QuickStartMemory.repoKey)
-    }
-
-    static func model(ids: [String], fallback: String, defaults: UserDefaults = .standard) -> String {
-        FastStart.model(remembered: defaults.string(forKey: modelKey), fallback: fallback, ids: ids)
     }
 
     static func project(names: [String], defaults: UserDefaults = .standard) -> String {
@@ -83,7 +78,7 @@ struct FastStartField: View {
                         PickerChip(text: ModelNames.friendly(modelID), symbol: nil, help: "Choose the model for the quick fix") {
                             ForEach(models.indices, id: \.self) { i in
                                 let id = models[i].str("id")
-                                Button(ModelNames.friendly(id)) { modelID = id; UserDefaults.standard.set(id, forKey: FastStartMemory.modelKey) }
+                                Button(ModelNames.friendly(id)) { modelID = id }
                             }
                         }
                     }
@@ -124,7 +119,9 @@ struct FastStartField: View {
             models = list
             let ids = list.map { $0.str("id") }
             if modelID.isEmpty || !ids.contains(modelID) {
-                modelID = FastStartMemory.model(ids: ids, fallback: PlannerChoices.fastLaneModel(list))
+                // The app's own default (Opus Plan unless you changed it), not a cheaper model. A pick here
+                // is for this field only; it does not become the new default.
+                modelID = list.first { $0.bool("default") }?.str("id") ?? PlannerChoices.fastLaneModel(list)
             }
         }
     }
