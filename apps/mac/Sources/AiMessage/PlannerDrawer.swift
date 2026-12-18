@@ -7,6 +7,9 @@ import SwiftUI
 /// mind about the design or adding requirements.
 struct PlannerDrawer: View {
     static let width: CGFloat = 420
+    /// The composer pill's least height. At the session composer's 32pt the glass surface's hairline draws stray ticks at both
+    /// ends of the pill (its radius of 18 leaves no straight side); from 44pt up it is clean.
+    static let fieldHeight: CGFloat = 44
 
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
@@ -128,31 +131,36 @@ struct PlannerDrawer: View {
     private var composer: some View {
         VStack(spacing: AppSpacing.sm) {
             HStack(alignment: .bottom, spacing: AppSpacing.md) {
-                TextField(readOnly ? "Read-only" : "Message the planner", text: $draft, axis: .vertical)
-                    .textFieldStyle(.plain)
-                    .lineLimit(1...6)
-                    .focused($composing)
-                    .focusEffectDisabled()
-                    .disabled(readOnly)
-                    .padding(.horizontal, AppSpacing.xxl).padding(.vertical, 7)
-                    .frame(minHeight: ComposerMetrics.control, alignment: .leading)
-                    .inputSurface(focused: composing)
-                    .onTapGesture { if !readOnly { composing = true } }
-                    // Return sends; Shift-Return adds a line.
-                    .onKeyPress(.return, phases: .down) { press in
-                        if press.modifiers.contains(.shift) {
-                            if let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
-                                editor.insertNewlineIgnoringFieldEditor(nil)
-                            } else {
-                                draft += "\n"
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    TextField(readOnly ? "Read-only" : "Message the planner", text: $draft, axis: .vertical)
+                        .textFieldStyle(.plain)
+                        .lineLimit(1...6)
+                        .focused($composing)
+                        .focusEffectDisabled()
+                        .disabled(readOnly)
+                        // Return sends; Shift-Return adds a line.
+                        .onKeyPress(.return, phases: .down) { press in
+                            if press.modifiers.contains(.shift) {
+                                if let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
+                                    editor.insertNewlineIgnoringFieldEditor(nil)
+                                } else {
+                                    draft += "\n"
+                                }
+                                return .handled
                             }
+                            send()
                             return .handled
                         }
-                        send()
-                        return .handled
-                    }
+                }
+                    .padding(.horizontal, AppSpacing.xxl)
+                    .padding(.vertical, 7)
+                    .frame(minHeight: Self.fieldHeight, alignment: .leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .inputSurface(focused: composing)
+                    .onTapGesture { if !readOnly { composing = true } }
                 SendButton(enabled: canSend, busy: sending, help: "Send (Return)") { send() }
                     .accessibilityLabel("Send")
+                    .padding(.bottom, (Self.fieldHeight - 26) / 2)
             }
             if readOnly {
                 Text("This request is read-only, so the planner takes no new messages.")

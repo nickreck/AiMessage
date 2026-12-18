@@ -9,6 +9,7 @@ struct WorkView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
     @Environment(\.appTheme) private var theme
+    @Environment(\.colorScheme) private var scheme
 
     @State private var level = 5
     @State private var chatOpen = SnapshotFixture.openChat
@@ -74,7 +75,7 @@ struct WorkView: View {
     private var drawer: some View {
         if chatOpen {
             ZStack(alignment: .leading) {
-                Color.black.opacity(0.14)
+                Rectangle().fill(Color.black.opacity(scheme == .dark ? 0.42 : 0.22))
                     .contentShape(Rectangle())
                     .onTapGesture { setChat(false) }
                     .accessibilityHidden(true)

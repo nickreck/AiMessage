@@ -7,7 +7,7 @@ import SwiftUI
 /// settle, and writes <dir>/<n>-<id>.png of the whole window, title bar included.
 /// AIMESSAGE_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and AIMESSAGE_SNAPSHOT_APPEARANCE=dark
 /// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request without a daemon and "fixture:request:open"
-/// the same with every collapsible section open, and "fixture:chat" the same with the planner chat drawer open; "fixture:questions" (the Analytics Questions tab) and "settings:routing"
+/// the same with every collapsible section open, "fixture:chat" the same with the planner chat drawer open ("fixture:chat:sidebar" adds the pinned sidebar); "fixture:questions" (the Analytics Questions tab) and "settings:routing"
 /// (the Routing pane) are drawn from fixed data too. These pages are drawn in an offscreen window of that size, so a long page
 /// is not cut off by the screen.
 /// "sheet:new" opens the New request sheet and pictures it ("sheet:new-options" is the same: the options are always shown).
@@ -57,7 +57,7 @@ enum Snapshot {
     private static func writeFixture(_ id: String, want: CGSize?, to url: URL) async {
         SnapshotFixture.useFixtures = true
         SnapshotFixture.openAll = id.hasSuffix(":open") || id == "fixture:questions" || id == "settings:routing"
-        SnapshotFixture.openChat = id == "fixture:chat"
+        SnapshotFixture.openChat = id.hasPrefix("fixture:chat")
         defer {
             SnapshotFixture.useFixtures = false
             SnapshotFixture.openAll = false
@@ -73,7 +73,17 @@ enum Snapshot {
         } else {
             let c = model.workController(for: SnapshotFixture.workID)
             SnapshotFixture.load(into: c)
-            page = AnyView(WorkView(controller: c).environmentObject(model).frame(width: width, height: height, alignment: .top))
+            let work = WorkView(controller: c).environmentObject(model)
+            if id == "fixture:chat:sidebar" {
+                // The chat drawer over the request page with the sidebar pinned: the drawer must sit right of it.
+                page = AnyView(HStack(spacing: 0) {
+                    Rail().environmentObject(model).frame(width: AppLayout.sidebarIdeal)
+                    Divider()
+                    work.frame(maxWidth: .infinity)
+                }.frame(width: width, height: height, alignment: .top))
+            } else {
+                page = AnyView(work.frame(width: width, height: height, alignment: .top))
+            }
         }
         await writeOffscreen(AnyView(page.background(Color(nsColor: .windowBackgroundColor)).themed(model.theme)), to: url)
     }
