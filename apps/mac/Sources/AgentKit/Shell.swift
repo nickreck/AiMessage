@@ -54,7 +54,7 @@ public enum RequestGroupKind: String, CaseIterable, Sendable {
         case .waiting: return "Waiting for you"
         case .inProgress: return "In progress"
         case .delivered: return "Delivered"
-        case .cancelled: return "Cancelled"
+        case .cancelled: return "Closed"
         }
     }
 }
@@ -127,8 +127,8 @@ public enum RequestGrouping {
     public static let cancelledLimit = 5
 
     public static func kind(of w: WorkItem) -> RequestGroupKind {
-        if w.isCancelled { return .cancelled }
-        if w.closed || w.phase == WorkPhase.done.rawValue { return .delivered }
+        if w.phase == WorkPhase.done.rawValue { return .delivered }
+        if w.isReadOnly { return .cancelled }
         if w.needsYou > 0 { return .waiting }
         return .inProgress
     }
@@ -158,19 +158,6 @@ public enum RequestGrouping {
         }
     }
 
-    /// The order the sidebar shows the groups in: those that need you come first.
-    public static func sidebarOrder(_ groups: [RequestGroup]) -> [RequestGroup] {
-        groups.sorted { rank($0.kind) < rank($1.kind) }
-    }
-
-    private static func rank(_ k: RequestGroupKind) -> Int {
-        switch k {
-        case .waiting: return 0
-        case .inProgress: return 1
-        case .delivered: return 2
-        case .cancelled: return 3
-        }
-    }
 }
 
 // MARK: Navigation order
@@ -180,7 +167,7 @@ public enum ShellNav {
     /// as the groups list them, Projects, Spend, then the sessions of the developer view when it is shown.
     public static func order(groups: [RequestGroup], sessions: [String], developer: Bool) -> [String] {
         var ids = [SidebarID.page(.home), SidebarID.page(.needs)]
-        ids += RequestGrouping.sidebarOrder(groups).flatMap { $0.rows.map(\.id) }
+        ids += groups.flatMap { $0.rows.map(\.id) }
         ids += [SidebarID.page(.projects), SidebarID.page(.spend)]
         if developer { ids += sessions }
         return ids

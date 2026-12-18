@@ -69,7 +69,7 @@ struct Rail: View {
         .searchable(text: $model.query, placement: .sidebar, prompt: "Search")
         .searchFocused($searchFocused)
         .onSubmit(of: .search) {
-            let first = RequestGrouping.sidebarOrder(model.requestGroups).first?.rows.first?.id
+            let first = model.requestGroups.first?.rows.first?.id
             if !model.query.isEmpty, let first { model.selectedID = first }
             if let id = model.selectedID { model.openItem(id) }
         }
