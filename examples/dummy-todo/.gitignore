@@ -1,0 +1,5 @@
+# Built binaries and test artifacts
+/dummy-todo
+*.exe
+*.test
+*.out
