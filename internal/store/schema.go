@@ -358,4 +358,6 @@ var migrations = []string{
 	`ALTER TABLE work_pieces ADD COLUMN review_round INTEGER NOT NULL DEFAULT 0;
 	 ALTER TABLE work_pieces ADD COLUMN reviewer_session TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE work ADD COLUMN integration_reviewer TEXT NOT NULL DEFAULT '';`,
+	// Skills a session was given: a JSON array of skill library ids.
+	`ALTER TABLE sessions ADD COLUMN skills TEXT NOT NULL DEFAULT ''`,
 }

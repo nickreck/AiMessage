@@ -65,6 +65,9 @@ type CreateRequest struct {
 	Role   string `json:"role"`
 	WorkID string `json:"work_id"`
 	Policy string `json:"policy"`
+	// Skills are ids from the skill library to give the session. A read-only session (planner,
+	// reviewer, read-only policy) is refused any skill that is not read-only.
+	Skills []string `json:"skills,omitempty"`
 	// ID, when set, is the id the new session gets (the daemon needs it to save attachments first).
 	ID string `json:"-"`
 	// Attachments are images and files sent with the first prompt (chat sessions only), in the
@@ -161,6 +164,16 @@ func ValidPolicy(policy string) bool { return policy == "" || policy == PolicyRe
 func Restricted(rec store.Session) bool {
 	return rec.Role == RoleManager || rec.Role == RoleWorker || rec.Role == RoleReviewer || rec.Policy == PolicyReadOnly
 }
+
+// ReadOnlySession reports whether a session works read-only: the planner (manager), the reviewer
+// and any session with the read-only policy. Only read-only skills may be given to these.
+func ReadOnlySession(rec store.Session) bool {
+	return rec.Role == RoleManager || rec.Role == RoleReviewer || rec.Policy == PolicyReadOnly
+}
+
+// MCPConfigPath is the per-session --mcp-config file; it may hold resolved secrets, so it is
+// mode 0600 and removed when the session closes.
+func MCPConfigPath(id string) string { return filepath.Join(paths.StateDir(), "mcp-"+id+".json") }
 
 // QuietRole reports whether a session's role leaves notifying the owner and the memory hooks
 // to something else (the work item): a manager, worker or reviewer.
@@ -407,6 +420,17 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		Branch: pre.Branch, BaseBranch: req.Base, ProviderSession: req.ProviderSession,
 		LastPromptAt: now,
 	}
+	if len(req.Skills) > 0 {
+		if pre.Tool != agents.Claude {
+			return Row{}, errors.New("skills need Claude")
+		}
+		sess.Skills = append([]string(nil), req.Skills...)
+		if req.NoRepo {
+			if err := cfg.CheckSessionSkills(req.Skills, "", ReadOnlySession(sess)); err != nil {
+				return Row{}, err
+			}
+		}
+	}
 	if sess.Name == "" {
 		sess.Name = firstWords(req.Prompt, 6)
 	}
@@ -421,6 +445,9 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		}
 		sess.Repo, sess.RepoPath = repo.Name, repo.Path
 		dir = repo.Path
+		if err := cfg.CheckSessionSkills(req.Skills, repo.Name, ReadOnlySession(sess)); err != nil {
+			return Row{}, err
+		}
 		if scratchRequest(req) {
 			base := req.Base
 			if base == "" {
@@ -1010,6 +1037,7 @@ func (m *Manager) Close(id string) error {
 		return err
 	}
 	m.event(id, "closed", "", "", "")
+	_ = os.Remove(MCPConfigPath(id)) // may hold resolved skill secrets
 	m.mu.Lock()
 	delete(m.live, id)
 	delete(m.typed, id)
@@ -1031,6 +1059,7 @@ func (m *Manager) Remove(id string) error {
 	if lv != nil && lv.proc != nil {
 		_ = lv.proc.Kill()
 	}
+	_ = os.Remove(MCPConfigPath(id))
 	_ = os.Remove(chatHistoryPath(id))
 	if rec, err := m.store.GetSession(id); err == nil && rec.Policy == PolicyReadOnly {
 		if readonly.IsScratch(rec.Worktree) && rec.RepoPath != "" {

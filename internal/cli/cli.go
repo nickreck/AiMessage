@@ -108,7 +108,7 @@ func isCommand(name string) bool {
 	case "usage", "budget", "analytics", "timesheet", "config", "models", "model", "status",
 		"repo", "worktrees", "tools", "meetings", "memory", "issue", "feedback", "bug", "prompts",
 		"todos", "todo", "attach", "open", "kill", "close", "rm", "retry", "reopen", "rename", "pin", "unpin",
-		"switch", "diff", "ship", "history", "cost", "session", "work":
+		"switch", "diff", "ship", "history", "cost", "session", "work", "skill", "skills":
 		return true
 	}
 	return false
@@ -746,6 +746,8 @@ Setup
   aimessage repo use NAME           set the current repo (checked against repo ls)
   aimessage repo use --none         clear it; "repo use" alone prints it
   aimessage worktrees ls|prune|rm PATH [--force]
+  aimessage skill list|add ID NAME|import PATH|rm ID    the skill library (docs/skills.md)
+  aimessage skill secret set ID NAME|rm ID NAME         a skill's credential; "set" reads the value from stdin
   aimessage models [--refresh] [filter]   aimessage model ID [tool]
   aimessage tool claude|grok|auto         aimessage tools [check|add|remove claude|grok]
   aimessage config show|get KEY|set KEY VALUE|edit|path

@@ -27,6 +27,7 @@ import (
 	"github.com/nickreck/aimessage/internal/memory"
 	"github.com/nickreck/aimessage/internal/paths"
 	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/skills"
 	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/version"
 	"github.com/nickreck/aimessage/internal/work"
@@ -71,6 +72,12 @@ type Server struct {
 	// workCostEvery overrides how often a work item's cost is summed for its cap (tests).
 	workCostEvery atomic.Int64
 	workTokens    workTokens
+
+	// secrets holds skill credentials (the macOS Keychain; a test sets an in-memory fake).
+	secretsMu sync.Mutex
+	secrets   skills.Store
+	// skillsMu serializes changes to the skill library.
+	skillsMu sync.Mutex
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -226,6 +233,14 @@ func (s *Server) routeTable() []route {
 		{"GET /v1/health", s.health},
 		{"GET /v1/events", s.events},
 		{"POST /v1/quit", s.quitHandler},
+		{"GET /v1/skills", s.listSkills},
+		{"POST /v1/skills", s.createSkill},
+		{"POST /v1/skills/import", s.importSkill},
+		{"GET /v1/skills/{id}", s.getSkill},
+		{"PATCH /v1/skills/{id}", s.patchSkill},
+		{"DELETE /v1/skills/{id}", s.deleteSkill},
+		{"PUT /v1/skills/{id}/secrets/{name}", s.setSecret},
+		{"DELETE /v1/skills/{id}/secrets/{name}", s.deleteSecret},
 		{"POST /v1/viewing", s.viewing},
 		{"GET /v1/sessions", s.listSessions},
 		{"POST /v1/sessions", s.createSession},

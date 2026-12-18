@@ -98,6 +98,8 @@ type Config struct {
 	// ReadonlyAllowCommands are extra commands a read-only session may run, each a command
 	// prefix such as "make lint" or "./scripts/ci". The read-only guard allows them.
 	ReadonlyAllowCommands []string `json:"readonly_allow_commands"`
+	// Skills is the skill library: plugin folders, MCP servers and secret references a session can be given.
+	Skills []Skill `json:"skills"`
 	// WorkAutonomy is the autonomy slider a new work item starts at, 1 (free rein) to 9 (strict); 5 is balanced. Configs before version 2 used
 	// 1 to 5 and are converted once (see Upgrade).
 	WorkAutonomy int `json:"work_autonomy"`
@@ -586,6 +588,9 @@ func Validate(c *Config) error {
 		if strings.TrimSpace(cmd) == "" {
 			return fmt.Errorf("readonly_allow_commands must not contain an empty command")
 		}
+	}
+	if err := ValidateSkills(c.Skills); err != nil {
+		return err
 	}
 	if c.TimesheetIdleMin < 0 {
 		return fmt.Errorf("timesheet_idle_min must be >= 0")

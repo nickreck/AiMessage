@@ -18,6 +18,11 @@ const workToolsAllow = "mcp__aimessage-work__*"
 // profileFor is what a session's role and policy add to its Claude launch. It is the
 // Manager.Profile hook: every launch, restore and retry asks it again from the stored row.
 func (s *Server) profileFor(sess store.Session) agents.Profile {
+	return s.withSkills(sess, s.roleProfile(sess))
+}
+
+// roleProfile is the profile of the session's role and policy, before its skills are added.
+func (s *Server) roleProfile(sess store.Session) agents.Profile {
 	if sess.Role == sessions.RoleManager {
 		return s.managerProfile(sess)
 	}

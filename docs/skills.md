@@ -1,0 +1,85 @@
+# Skills
+
+A skill gives a session something it can use beyond the code: how to query the database, or how to look at AWS. It bundles three things:
+
+| Part | What it is | Where it lives |
+| --- | --- | --- |
+| Instructions | A Claude Code plugin: skills (`skills/<name>/SKILL.md`) and whatever scripts they use | `~/.aimessage/skills/<id>/plugin/` |
+| Tools | MCP servers, in the shape of Claude's `--mcp-config` file | `mcp_servers` in the skill's settings entry |
+| Credentials | References to secrets (a keychain item or an environment variable), never the values | `env` and the servers' `env` and `headers` |
+
+The library is the `skills` setting; each entry is a skill. Add skills with the CLI (`aimessage skill ...`), the API (`/v1/skills`) or, once it exists, the Skills pane in the Mac app's Settings.
+
+## A skill's entry
+
+```json
+{
+  "id": "prod-db",
+  "name": "Production database (read replica)",
+  "description": "Query the read replica with the pg tools.",
+  "projects": ["api", "web"],
+  "read_only": true,
+  "plugin": true,
+  "mcp_servers": {
+    "pg": {"command": "pg-mcp", "args": ["--ro"], "env": {"PGPASSWORD": "keychain:replica-password"}}
+  },
+  "env": {"AWS_PROFILE_TOKEN": "env:AWS_TOKEN"},
+  "allow_commands": ["./scripts/replica-query"],
+  "risk": [],
+  "created_at": "2026-12-18T10:00:00Z"
+}
+```
+
+- `id` is a slug (lowercase letters, digits, dashes). It names the folder and the keychain service. Ids, names and MCP server names are unique across the library.
+- `projects` is `["*"]` for every project, or repo names. A session in another project is refused the skill.
+- `read_only` says the skill cannot change anything outside the session. See the rule below.
+- `plugin` is true when the skill has a plugin folder (set by import).
+- `mcp_servers` maps a server name to Claude's server shape: `command`, `args`, `env` for a stdio server; `type` (`http` or `sse`), `url`, `headers` for a remote one. A value in `env` or `headers` written as a secret reference is replaced by the secret when the session starts.
+- `env` maps variable names of the agent process to secret references. A reference is required here: a literal value is refused. `PATH`, `HOME`, `SHELL`, `NODE_OPTIONS`, `LD_*`, `DYLD_*` and `AIMESSAGE_*` cannot be set.
+- `allow_commands` are command prefixes the [read-only guard](sessions.md#read-only-sessions) may allow in a read-only session that has this skill, for the skill's scripts (like `readonly_allow_commands`, but only for sessions with the skill).
+- `risk` is a list of text reserved for the planner's skill picking.
+
+## Importing the instructions
+
+```bash
+aimessage skill import ~/Downloads/pg-skill            # a skill folder (has SKILL.md)
+aimessage skill import ~/skills --id team --read-only    # a folder of skills
+aimessage skill import ./my-plugin.zip --id my-plugin    # a whole plugin, or a .zip of any of these
+```
+
+The files are copied into `~/.aimessage/skills/<id>/plugin/`, never linked, so the source can go. If the plugin has no `.claude-plugin/plugin.json`, a minimal one is written. A zip with an absolute path, a `..` path, a backslash or a symlink is refused, and a source over 50 MB or 5000 files is refused. Importing creates the skill entry; add servers and credentials with `skill add`, `PATCH /v1/skills/{id}` or the `skills` setting.
+
+## Credentials
+
+Settings, prompts, the ledger, logs and transcripts never hold a credential. A secret is written as a reference:
+
+- `keychain:NAME` is a generic password in the macOS login Keychain, service `AiMessage skill <id>`, account `NAME`. Set it with `echo -n VALUE | aimessage skill secret set <id> NAME` (the value is read from standard input and handed to `security -i` on its input, so it never appears in a command line). Only names the skill refers to can be set. Nothing returns a value: `GET /v1/skills/{id}` shows `secrets: [{name, ref, set}]`.
+- `env:NAME` is read from the daemon's environment when a session starts. Start the daemon with the variable set.
+
+At launch the daemon resolves the references of the skills a session was given and puts the values in two places only: one per-session MCP config file (mode 0600, in the state folder, removed when the session closes) and the agent process's environment. A skill whose secret is not set stops the session from starting, with an error that names the missing secret.
+
+The agent can of course read what its own tools and environment give it. Give a session only the credentials it needs, and prefer a read-only role (a database user that can only read).
+
+## What a session gets
+
+A session created with `skills: ["prod-db"]` (`sessions.CreateRequest.skills`) starts Claude with `--plugin-dir` for each skill that has a plugin, one `--mcp-config` file with the work server (when the session has one) and the skills' servers, the resolved `env` in its environment, and the skills' tools (`mcp__<server>__*`) allowed. The session row lists its `skills`.
+
+## Read-only rule
+
+The planner, the reviewer and any session with the read-only policy may only be given skills with `read_only: true`. A write skill is refused with an error, never silently dropped. For such a session the skills' MCP tools are added to its allow list and the skills' `allow_commands` to its guard; the guard, the deny rules and the sandbox are otherwise unchanged. Marking a skill read-only is your promise that its tools cannot change anything: AiMessage cannot check that for you, so give a read-only skill a read-only credential.
+
+A read-only session's Bash runs in a sandbox, so a skill script that needs the network or writes outside the scratch checkout may fail there; the skill's MCP servers are not sandboxed that way.
+
+## Commands
+
+```text
+aimessage skill list
+aimessage skill add ID NAME [--description TEXT] [--project REPO]... [--read-only]
+                            [--env VAR=keychain:NAME|env:NAME]... [--mcp FILE] [--allow-command CMD]...
+aimessage skill import PATH [--id ID] [--name NAME] [--description TEXT] [--project REPO]... [--read-only]
+aimessage skill rm ID
+aimessage skill secret set ID NAME      # value on standard input
+aimessage skill secret rm ID NAME
+```
+
+`--mcp FILE` reads Claude's `{"mcpServers": {...}}` file; write secret references in it, not values. `skill rm` also deletes the skill's files and keychain items, and answers 409 while an open session uses the skill.
