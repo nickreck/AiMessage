@@ -54,7 +54,7 @@ struct Rail: View {
                     PinnedNavRow(page: .history)
                 }
                 .padding(.horizontal, AppSpacing.md)
-                .padding(.vertical, AppSpacing.md)
+                .padding(.vertical, AppSpacing.sm)
             }
         }
         .searchable(text: $model.query, placement: .sidebar, prompt: "Search")
@@ -132,8 +132,8 @@ struct NewRequestButton: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(KeyButtonStyle(key: model.firstKey("new"), prominent: true))
-        .padding(.horizontal, AppSpacing.md)
-        .padding(.top, AppSpacing.lg)
+        .padding(.horizontal, AppSpacing.xl)
+        .padding(.top, AppSpacing.xl)
         .padding(.bottom, AppSpacing.md)
         .help(model.tip("New request", "new"))
         .accessibilityLabel("New request")
@@ -149,7 +149,7 @@ private struct NavRow: View {
     var body: some View {
         HStack(spacing: AppSpacing.md) {
             Image(systemName: page.symbol).frame(width: 16).foregroundStyle(.secondary).accessibilityHidden(true)
-            Text(page.title).fontWeight(.medium)
+            Text(page.title)
             Spacer(minLength: 0)
             if badge > 0 {
                 Text("\(badge)")
@@ -174,6 +174,7 @@ private struct PinnedNavRow: View {
     var body: some View {
         let selected = model.selectedID == SidebarID.page(page)
         NavRow(page: page)
+            .font(.system(size: 13))
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
@@ -244,13 +245,11 @@ struct RequestRowView: View {
                             .accessibilityLabel("\(row.needsYou) waiting for you")
                     }
                 }
-                Text([row.stage, pieces].compactMap { $0 }.joined(separator: " · "))
-                    .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
                 HStack(spacing: AppSpacing.sm) {
-                    Text(row.project.isEmpty ? " " : row.project)
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text([row.stage, pieces, row.project.isEmpty ? nil : row.project].compactMap { $0 }.joined(separator: " · "))
+                        .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                     Spacer(minLength: 0)
-                    if let spend { Text(Fmt.dollars(spend)).font(.caption.monospacedDigit()).foregroundStyle(.secondary).layoutPriority(1) }
+                    if let spend { Text(Fmt.dollars(spend)).font(AppFont.meta.monospacedDigit()).foregroundStyle(.tertiary).layoutPriority(1) }
                 }
             }
             Spacer(minLength: 0)

@@ -54,45 +54,53 @@ struct FastStartField: View {
     @State private var showBudget = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            HStack(spacing: AppSpacing.sm) {
-                TextField("Quick fix, then Return", text: $text)
-                    .textFieldStyle(.roundedBorder)
-                    .font(AppFont.meta)
-                    .focused($focused)
-                    .disabled(busy)
-                    .onSubmit { Task { await go(confirm: false) } }
-                    .accessibilityLabel("Fast start")
-                    .help("Starts a small fix right away with one quick builder and no planning.")
-                if busy { ProgressView().controlSize(.small) }
-            }
-            HStack(spacing: AppSpacing.xs) {
-                if !projects.isEmpty {
-                    Text("in").font(AppFont.note).foregroundStyle(.tertiary)
-                    PickerChip(text: project, symbol: "folder", help: "Choose the project for the quick fix") {
-                        ForEach(projects, id: \.self) { name in
-                            Button(name) { project = name; FastStartMemory.remember(project: name) }
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            // One quiet card: the line to type in, and under it where and with what it will run.
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                HStack(spacing: AppSpacing.sm) {
+                    TextField("Quick fix, then Return", text: $text)
+                        .textFieldStyle(.plain)
+                        .font(AppFont.body)
+                        .focusEffectDisabled()
+                        .focused($focused)
+                        .disabled(busy)
+                        .onSubmit { Task { await go(confirm: false) } }
+                        .accessibilityLabel("Fast start")
+                        .help("Starts a small fix right away with one quick builder and no planning.")
+                    if busy { ProgressView().controlSize(.small) }
+                }
+                .padding(.horizontal, AppSpacing.lg).padding(.top, AppSpacing.md)
+                HStack(spacing: AppSpacing.xs) {
+                    if !projects.isEmpty {
+                        PickerChip(text: project, symbol: "folder", help: "Choose the project for the quick fix") {
+                            ForEach(projects, id: \.self) { name in
+                                Button(name) { project = name; FastStartMemory.remember(project: name) }
+                            }
                         }
                     }
-                }
-                if !models.isEmpty {
-                    Text("with").font(AppFont.note).foregroundStyle(.tertiary)
-                    PickerChip(text: ModelNames.friendly(modelID), symbol: nil, help: "Choose the model for the quick fix") {
-                        ForEach(models.indices, id: \.self) { i in
-                            let id = models[i].str("id")
-                            Button(ModelNames.friendly(id)) { modelID = id; UserDefaults.standard.set(id, forKey: FastStartMemory.modelKey) }
+                    if !models.isEmpty {
+                        Text("with").font(AppFont.note).foregroundStyle(.tertiary)
+                        PickerChip(text: ModelNames.friendly(modelID), symbol: nil, help: "Choose the model for the quick fix") {
+                            ForEach(models.indices, id: \.self) { i in
+                                let id = models[i].str("id")
+                                Button(ModelNames.friendly(id)) { modelID = id; UserDefaults.standard.set(id, forKey: FastStartMemory.modelKey) }
+                            }
                         }
                     }
+                    Spacer(minLength: 0)
                 }
-                Spacer(minLength: 0)
+                .padding(.horizontal, AppSpacing.sm).padding(.bottom, AppSpacing.sm)
             }
+            .background(RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous).fill(Color.primary.opacity(0.05)))
+            .overlay(RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
+                .strokeBorder(focused ? theme.accent.opacity(0.8) : Color.primary.opacity(0.1), lineWidth: 1))
             if !error.isEmpty {
                 Text(error).font(AppFont.note).foregroundStyle(theme.bad)
                     .lineLimit(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
         }
-        .padding(.horizontal, AppSpacing.md)
-        .padding(.bottom, AppSpacing.lg)
+        .padding(.horizontal, AppSpacing.xl)
+        .padding(.bottom, AppSpacing.md)
         .task { await loadProjects() }
         .onChange(of: focused) { _, on in
             model.fastActive = on
@@ -137,7 +145,7 @@ struct FastStartField: View {
     }
 }
 
-/// A menu that reads as a button: a quiet pill that outlines and tints when hovered, with a chevron.
+/// A menu that reads as a button: quiet text with a chevron at rest, an outlined, tinted pill when hovered.
 struct PickerChip<Items: View>: View {
     @Environment(\.appTheme) private var theme
     @State private var hovered = false
@@ -158,11 +166,11 @@ struct PickerChip<Items: View>: View {
             .padding(.horizontal, AppSpacing.sm).padding(.vertical, 3)
             .background(
                 RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
-                    .fill(hovered ? theme.accent.opacity(0.14) : Color.primary.opacity(0.05))
+                    .fill(hovered ? theme.accent.opacity(0.14) : Color.clear)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
-                    .strokeBorder(hovered ? theme.accent.opacity(0.7) : Color.primary.opacity(0.12), lineWidth: 1)
+                    .strokeBorder(hovered ? theme.accent.opacity(0.7) : Color.clear, lineWidth: 1)
             )
             .contentShape(Rectangle())
         }
