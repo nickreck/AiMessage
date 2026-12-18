@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nickreck/aimessage/internal/github"
+	"github.com/nickreck/aimessage/internal/status"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
@@ -138,8 +139,9 @@ func TestRecordPRKeepsChecksAndComments(t *testing.T) {
 	if _, err := Refresh(st, session(), dir); err != nil {
 		t.Fatal(err)
 	}
-	if err := RecordPR(st, "s1", github.PR{Number: 7, URL: "https://github.com/o/r/pull/7", State: "MERGED"}); err != nil {
-		t.Fatal(err)
+	tr, err := RecordPR(st, "s1", github.PR{Number: 7, URL: "https://github.com/o/r/pull/7", State: "OPEN"}, status.PREvent{Kind: status.PRMergedHere})
+	if err != nil || tr.To != status.PRMerged || !tr.Ended {
+		t.Fatalf("%+v %v", tr, err)
 	}
 	prs, _ := st.ListPRs("s1")
 	if prs[0].State != "MERGED" || prs[0].Title != "Speed up CI" || len(prs[0].Comments) != 3 || prs[0].CI != "failing" {
@@ -310,5 +312,56 @@ esac`)
 	}
 	if a.Error != "" || len(a.PRs) != 2 {
 		t.Fatalf("PRs from both branches expected, got %+v (error %q)", a.PRs, a.Error)
+	}
+}
+
+// A merge made here ends a PR the store has never seen; a PR already merged is not ended twice.
+func TestRecordPRMergeHere(t *testing.T) {
+	st := openStore(t)
+	pr := github.PR{Number: 9, URL: "https://github.com/o/r/pull/9", State: "OPEN"}
+	tr, err := RecordPR(st, "s1", pr, status.PREvent{Kind: status.PRMergedHere})
+	if err != nil || tr.From != status.PRNone || tr.To != status.PRMerged || !tr.Ended {
+		t.Fatalf("%+v %v", tr, err)
+	}
+	tr, _ = RecordPR(st, "s1", pr, status.PREvent{Kind: status.PRSeenOpen})
+	if !tr.Rejected || tr.To != status.PRMerged {
+		t.Fatalf("a lagging view must not reopen a merged PR: %+v", tr)
+	}
+	prs, _ := st.ListPRs("s1")
+	if len(prs) != 1 || prs[0].State != "MERGED" {
+		t.Fatalf("%+v", prs)
+	}
+	if tr, err := RecordPR(st, "s1", github.PR{}, status.PREvent{Kind: status.PRCreated}); err != nil || tr != (status.PRTransition{}) {
+		t.Fatalf("a PR without a number records nothing: %+v %v", tr, err)
+	}
+}
+
+// The session row says MERGED but a lagging view still says OPEN: the PR stays merged and nothing closes.
+func TestRefreshRejectsAStaleOpenReport(t *testing.T) {
+	stubPR(t, "OPEN")
+	dir := repo(t)
+	st := openStore(t)
+	sess := session()
+	sess.PRNumber, sess.PRState = 5, "MERGED"
+	a, err := Refresh(st, sess, dir)
+	if err != nil || ShouldClose(a) {
+		t.Fatalf("%v %+v", err, a.NewlyClosed)
+	}
+	prs, _ := st.ListPRs("s1")
+	if len(prs) != 1 || prs[0].State != "MERGED" {
+		t.Fatalf("stored %+v", prs)
+	}
+}
+
+func TestPREventFor(t *testing.T) {
+	for in, want := range map[string]status.PRKind{"OPEN": status.PRSeenOpen, "merged": status.PRSeenMerged, "CLOSED": status.PRSeenClosed} {
+		if ev, ok := PREventFor(in); !ok || ev.Kind != want {
+			t.Errorf("%s: %+v %v", in, ev, ok)
+		}
+	}
+	for _, in := range []string{"", "DRAFT"} {
+		if _, ok := PREventFor(in); ok {
+			t.Errorf("%q is not an event", in)
+		}
 	}
 }

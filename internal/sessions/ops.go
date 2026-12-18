@@ -239,12 +239,19 @@ func (m *Manager) Targets() []Target {
 }
 
 // SetPR stores or clears the pull request on a session.
-func (m *Manager) SetPR(id string, pr github.PR) error {
+// state is what the PR machine decided; the raw state on pr is not stored.
+func (m *Manager) SetPR(id string, pr github.PR, state status.PRState) error {
 	return m.update(id, func(rec *store.Session) {
 		rec.PRNumber = pr.Number
 		rec.PRURL = pr.URL
-		rec.PRState = pr.State
+		writePRState(rec, state)
 		rec.PRBase = pr.Base
 		rec.PRHead = pr.Head
 	})
+}
+
+// SetPRState updates only the state of the session's pull request, after a
+// refresh saw it change on the code host.
+func (m *Manager) SetPRState(id string, state status.PRState) error {
+	return m.update(id, func(rec *store.Session) { writePRState(rec, state) })
 }

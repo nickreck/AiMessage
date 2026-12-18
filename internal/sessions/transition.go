@@ -21,6 +21,9 @@ func writeRecord(rec *store.Session, s status.Session) {
 	rec.ExitCode = s.ExitCode
 }
 
+// writePRState stores the pull request state the PR machine decided.
+func writePRState(rec *store.Session, state status.PRState) { rec.PRState = string(state) }
+
 // applyLocked feeds events to a live session's machine and writes the result to
 // its record. It returns one transition spanning all of them. Callers hold m.mu.
 func (m *Manager) applyLocked(lv *live, now time.Time, evs ...status.Event) status.Transition {
