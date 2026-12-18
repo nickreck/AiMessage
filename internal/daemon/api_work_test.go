@@ -562,11 +562,15 @@ func TestWorkProfileSurvivesRetryFallbackAndRestore(t *testing.T) {
 	}
 
 	// A restart restores the manager through the same profile.
+	before := len(got)
+	if before != 2 {
+		t.Fatalf("create and retry are two launches, got %d", before)
+	}
 	w.restart(t, mgr)
-	got = w.waitRoLaunches(3)
-	wantManagerArgv(t, "restore", got[2])
-	if !strings.Contains(got[2], "--resume") {
-		t.Errorf("restore should resume: %s", got[2])
+	got = w.waitRoLaunches(before + 1)
+	wantManagerArgv(t, "restore", got[before])
+	if !strings.Contains(got[before], "--resume") {
+		t.Errorf("restore should resume: %s", got[before])
 	}
 	wantReadonlySettings(t, "restore", mgr, w.repo)
 	if code, _ := w.tool(mgr, "get_work_state", nil, ""); code != 200 {

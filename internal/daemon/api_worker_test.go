@@ -180,11 +180,17 @@ func TestWorkerProfileSurvivesRetryFallbackAndRestore(t *testing.T) {
 		t.Fatalf("the worker's token works after a relaunch: %d %v", code, res)
 	}
 
+	// Exactly two launches so far: a retry must not also be answered by the orchestrator's own
+	// relaunch of a session it wrongly thought had died (that fresh copy has no transcript).
+	before := len(w.workerLaunches())
+	if before != 2 {
+		t.Fatalf("create and retry are two launches, got %d: %v", before, w.workerLaunches())
+	}
 	w.restart(t, mgr, wk)
-	got = w.waitWorkerLaunches(3)
-	wantWorkerArgv(t, "restore", got[2])
-	if !strings.Contains(got[2], "--resume") {
-		t.Errorf("restore should resume: %s", got[2])
+	got = w.waitWorkerLaunches(before + 1)
+	wantWorkerArgv(t, "restore", got[before])
+	if !strings.Contains(got[before], "--resume") {
+		t.Errorf("restore should resume: %s", got[before])
 	}
 	if code, _ := w.tool(wk, "get_plan", nil, ""); code != 200 {
 		t.Fatalf("the token keeps working after a restart: %d", code)

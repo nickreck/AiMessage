@@ -37,10 +37,14 @@ func (m *Manager) Liveness(sessionID string) Liveness {
 		m.mu.Unlock()
 		return out
 	}
+	busy := m.relaunching[sessionID]
 	m.mu.Unlock()
 	rec, err := m.store.GetSession(sessionID)
 	if err != nil {
 		return Liveness{}
+	}
+	if busy { // being replaced right now: not dead, so nobody should relaunch it again
+		return Liveness{Exists: true, Closed: rec.Closed, Status: rec.Status}
 	}
 	// Not live: closed, or it could not be restored (its status says stopped).
 	return Liveness{Exists: true, Closed: rec.Closed, Exited: true, Status: rec.Status}
