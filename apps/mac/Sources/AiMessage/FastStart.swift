@@ -121,7 +121,9 @@ struct FastStartField: View {
             if modelID.isEmpty || !ids.contains(modelID) {
                 // The app's own default (Opus Plan unless you changed it), not a cheaper model. A pick here
                 // is for this field only; it does not become the new default.
-                modelID = list.first { $0.bool("default") }?.str("id") ?? PlannerChoices.fastLaneModel(list)
+                let configured = model.settings.str("model")
+                modelID = ids.contains(configured) ? configured
+                    : (PlannerChoices.models(list).first { $0.bool("default") }?.str("id") ?? PlannerChoices.fastLaneModel(list))
             }
         }
     }

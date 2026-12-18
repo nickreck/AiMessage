@@ -298,8 +298,11 @@ public enum HomeLanes {
         return Array(sorted.prefix(limit))
     }
 
-    /// True when there is nothing at all to show, so Home invites the first request.
-    public static func isEmpty(works: [WorkItem], fast: [FastLaneItem]) -> Bool { works.isEmpty && fast.isEmpty }
+    /// True when Home has nothing to show in its lanes (closed requests live in History, not here),
+    /// so it invites a request instead of showing two empty lists.
+    public static func isEmpty(works: [WorkItem], fast: [FastLaneItem]) -> Bool {
+        inProgress(works).isEmpty && delivered(works).isEmpty && fast.isEmpty
+    }
 }
 
 // MARK: Projects

@@ -391,6 +391,7 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(HomeLanes.delivered(works, limit: 1).map(\.id), ["d"])
         XCTAssertTrue(HomeLanes.isEmpty(works: [], fast: []))
         XCTAssertFalse(HomeLanes.isEmpty(works: works, fast: []))
+        XCTAssertTrue(HomeLanes.isEmpty(works: [work("x", phase: "cancelled", extra: ["closed": true])], fast: []), "a closed request shows nowhere on Home, so Home is still empty")
         XCTAssertFalse(HomeLanes.isEmpty(works: [], fast: [FastLaneItem(id: "s", name: "n", project: "p", status: "working", exited: false)]))
     }
 
