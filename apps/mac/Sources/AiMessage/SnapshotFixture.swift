@@ -20,24 +20,44 @@ enum SnapshotFixture {
     /// True while the snapshot hook wants the planner chat drawer open ("fixture:chat").
     static var openChat = false
 
-    /// Preview snapshots of the whole window (AIMESSAGE_SNAPSHOT_RAIL=1): requests that stand in for the daemon's list, so the
-    /// rail and the sidebar have something to show. nil otherwise.
+    /// Preview snapshots of the whole window (AIMESSAGE_SNAPSHOT_LIST=1): requests, quick fixes and projects that stand in for the
+    /// daemon's lists, so the request list has something to show. nil otherwise.
     static var shellWorks: [WorkItem]?
+    static var shellFast: [FastLaneItem]?
+    static var shellProjects: [JSON]?
+
+    /// An ISO time this long before now, so the list's times read the same whenever the snapshot is taken.
+    private static func ago(_ seconds: Double) -> String {
+        ISO8601DateFormatter().string(from: Date().addingTimeInterval(-seconds))
+    }
+
+    static func makeShellProjects() -> [JSON] {
+        [["name": "web", "title": "Storefront", "path": "/tmp/web"], ["name": "api", "title": "", "path": "/tmp/api"]]
+    }
+
+    static func makeShellFast() -> [FastLaneItem] {
+        [FastLaneItem(id: "fx-q1", name: "Fix the typo on the pricing page", project: "web", status: "working", exited: false, updatedAt: ago(40 * 60)),
+         FastLaneItem(id: "fx-q2", name: "Make the logo link home", project: "web", status: "waiting", exited: true, updatedAt: ago(30 * 3600))]
+    }
 
     static func makeShellWorks() -> [WorkItem] {
-        func w(_ id: String, _ title: String, _ phase: String, needs: Int = 0, at: String, pieces: (Int, Int)? = nil, repo: String = "web") -> JSON {
-            var j: JSON = ["id": id, "title": title, "repo": repo, "phase": phase, "needs_you": needs,
-                           "created_at": "2026-12-18T07:00:00Z", "updated_at": at, "manager_status": "working"]
+        func w(_ id: String, _ title: String, _ phase: String, needs: Int = 0, at: Double, pieces: (Int, Int)? = nil, repo: String = "web", closed: Bool = false) -> JSON {
+            var j: JSON = ["id": id, "title": title, "repo": repo, "phase": phase, "needs_you": needs, "closed": closed,
+                           "created_at": ago(at + 3600), "updated_at": ago(at), "manager_status": "working"]
             if let pieces { j["pieces_total"] = pieces.1; j["pieces_done"] = pieces.0 }
             return j
         }
+        let min = 60.0, hour = 3600.0, day = 86400.0
         let list: [JSON] = [
-            w(workID, "Add a login page with lockout", "implementing", needs: 1, at: "2026-12-18T10:30:00Z", pieces: (2, 5)),
-            w("fx-2", "Speed up the search results", "implementing", at: "2026-12-18T10:20:00Z", pieces: (4, 5), repo: "api"),
-            w("fx-3", "Dark mode for settings", "planning", at: "2026-12-18T10:10:00Z"),
-            w("fx-4", "Export invoices as CSV", "verifying", at: "2026-12-18T10:00:00Z", pieces: (3, 3), repo: "api"),
-            w("fx-5", "Rename the Team page", "awaiting_approval", needs: 1, at: "2026-12-18T09:50:00Z"),
-            w("fx-6", "Fix the broken footer link", "done", at: "2026-12-17T16:00:00Z"),
+            w("fx-2", "Speed up the search results", "implementing", at: 8 * min, pieces: (4, 5), repo: "api"),
+            w(workID, "Add a login page with lockout", "implementing", needs: 1, at: 25 * min, pieces: (2, 4)),
+            w("fx-3", "Dark mode for settings", "planning", at: 55 * min),
+            w("fx-5", "Rename the Team page", "awaiting_approval", needs: 2, at: 3 * hour),
+            w("fx-4", "Export invoices as CSV", "verifying", at: 5 * hour, pieces: (3, 3), repo: "api"),
+            w("fx-6", "Fix the broken footer link", "done", at: 1.2 * day),
+            w("fx-7", "Add a refund button to orders", "done", at: 3 * day, repo: "api"),
+            w("fx-8", "Try a new checkout flow", "cancelled", at: 4 * day, closed: true),
+            w("fx-9", "Update the privacy page text", "done", at: 9 * day),
         ]
         return list.compactMap(WorkItem.init)
     }

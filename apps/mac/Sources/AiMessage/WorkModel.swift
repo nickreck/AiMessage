@@ -190,7 +190,7 @@ extension AppModel {
         var next = obj.list("work").compactMap(WorkItem.init)
         if let fixed = SnapshotFixture.shellWorks { next = fixed }
         if next != works { works = next }
-        if let id = SidebarID.workID(selectedID), !next.contains(where: { $0.id == id }) { selectedID = SidebarID.page(.home) }
+        if let id = SidebarID.workID(selectedID), !next.contains(where: { $0.id == id }) { selectedID = nil }
         if let id = open?.workID, !next.contains(where: { $0.id == id }) { open = nil }
         updateBadge()
     }

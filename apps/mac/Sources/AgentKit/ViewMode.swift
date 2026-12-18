@@ -21,13 +21,13 @@ public enum ViewMode: String, CaseIterable, Sendable {
         return legacyDeveloper == true ? .developer : .factory
     }
 
-    /// The selection to hold after switching to this mode. Factory has Home and requests, no sessions:
-    /// a session falls back to Home. Developer has only sessions: anything else falls back to the first
+    /// The selection to hold after switching to this mode. Factory has requests, no sessions:
+    /// a session falls back to nothing selected (the start box). Developer has only sessions: anything else falls back to the first
     /// listed session, or nothing (the empty state) when there is none.
     public func selection(after current: String?, sessions: [String]) -> String? {
         switch self {
         case .factory:
-            guard let current, !SidebarID.isSession(current) else { return SidebarID.page(.home) }
+            guard let current, !SidebarID.isSession(current) else { return nil }
             return current
         case .developer:
             if let current, sessions.contains(current) { return current }
@@ -35,10 +35,10 @@ public enum ViewMode: String, CaseIterable, Sendable {
         }
     }
 
-    /// The rows j, k, next, previous and Command-number walk in this mode.
-    public func navOrder(groups: [RequestGroup], sessions: [String]) -> [String] {
+    /// The rows j, k, next, previous and Command-number walk in this mode: the request list's rows in Factory, the sessions in Developer.
+    public func navOrder(requests: [String], sessions: [String]) -> [String] {
         switch self {
-        case .factory: return ShellNav.order(groups: groups, sessions: [], developer: false)
+        case .factory: return requests
         case .developer: return sessions
         }
     }

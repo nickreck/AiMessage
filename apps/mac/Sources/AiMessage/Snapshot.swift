@@ -4,8 +4,11 @@ import SwiftUI
 
 /// Saves pictures of the main window, for checking layout without a screen recording permission.
 /// Preview builds only, and only when AIMESSAGE_SNAPSHOT_DIR is set: it selects each id in
-/// AIMESSAGE_SNAPSHOT_PAGES (comma separated, default the Factory pages), waits for the page to
+/// AIMESSAGE_SNAPSHOT_PAGES (comma separated, default the request list pages), waits for the page to
 /// settle, and writes <dir>/<n>-<id>.png of the whole window, title bar included.
+/// With AIMESSAGE_SNAPSHOT_LIST=1 the request list is filled with fixture requests, quick fixes and projects. Its pages: "list" (nothing
+/// selected: the start box), "list:selected" (the fixture request open), "list:compose" (New request), "list:filtered" (one project),
+/// "list:search" (a search typed) and "list:more" (every finished request shown). "settings:projects" draws Settings > Projects.
 /// AIMESSAGE_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and AIMESSAGE_SNAPSHOT_APPEARANCE=dark
 /// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request without a daemon and "fixture:request:open"
 /// the same with every collapsible section open, "fixture:chat" the same with the planner chat panel open; "fixture:questions" (the Analytics Questions tab) and "settings:routing"
@@ -20,12 +23,16 @@ enum Snapshot {
         let env = ProcessInfo.processInfo.environment
         guard let dir = env["AIMESSAGE_SNAPSHOT_DIR"], !dir.isEmpty,
               (Bundle.main.bundleURL.lastPathComponent).contains("Preview") else { return }
-        let pages = (env["AIMESSAGE_SNAPSHOT_PAGES"] ?? "p:home,p:needs,p:projects,p:history")
+        let pages = (env["AIMESSAGE_SNAPSHOT_PAGES"] ?? "list,list:selected,list:compose,list:filtered,list:search")
             .split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
         let size = (env["AIMESSAGE_SNAPSHOT_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
         let want = size.count == 2 ? CGSize(width: size[0], height: size[1]) : nil
         if env["AIMESSAGE_SNAPSHOT_APPEARANCE"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
-        if env["AIMESSAGE_SNAPSHOT_RAIL"] == "1" { SnapshotFixture.shellWorks = SnapshotFixture.makeShellWorks() }
+        if env["AIMESSAGE_SNAPSHOT_LIST"] == "1" {
+            SnapshotFixture.shellWorks = SnapshotFixture.makeShellWorks()
+            SnapshotFixture.shellFast = SnapshotFixture.makeShellFast()
+            SnapshotFixture.shellProjects = SnapshotFixture.makeShellProjects()
+        }
         let windowSize = (env["AIMESSAGE_SNAPSHOT_WINDOW"] ?? "").split(separator: "x").compactMap { Double($0) }
         Task { @MainActor in
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
@@ -42,28 +49,41 @@ enum Snapshot {
                     write(to: url, sheet: true)
                     AppModel.shared.sheet = nil
                     try? await Task.sleep(for: .seconds(1))
-                } else if id.hasPrefix("ui:") {
-                    // "ui:rail" shows the Factory view's rail as it rests and "ui:rail:open" the wide panel it opens into (preview builds
-                    // only, since no pointer is there); "ui:request" and "ui:chat" open the fixture request.
+                } else if id.hasPrefix("list") {
                     let model = AppModel.shared
+                    model.projectFilter = ""
+                    model.query = ""
+                    model.earlierShown = RequestList.earlierPage
+                    SnapshotFixture.useFixtures = true
+                    SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
+                    await model.reloadProjects()
                     switch id {
-                    case "ui:rail": model.railHover.focus(false)
-                    case "ui:rail:open": model.railHover.focus(true)
-                    case "ui:rail:path": model.railHover.focus(false); await drivePointer()
-                    default:
-                        model.railHover.focus(false)
-                        SnapshotFixture.useFixtures = true
-                        SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
-                        model.openItem(SidebarID.page(.home))
-                        try? await Task.sleep(for: .seconds(0.8))
-                        SnapshotFixture.openChat = id == "ui:chat"
-                        model.openItem(SidebarID.work(SnapshotFixture.workID))
+                    case "list:selected": model.openItem(SidebarID.work(SnapshotFixture.workID))
+                    case "list:compose": model.newRequest()
+                    case "list:filtered": model.projectFilter = "api"; model.selectedID = nil; model.open = nil
+                    case "list:search": model.selectedID = nil; model.open = nil; model.query = "login"; model.focusSearch = true
+                    case "list:more": model.selectedID = nil; model.open = nil; model.earlierShown = 99
+                    default: model.selectedID = nil; model.open = nil
                     }
                     try? await Task.sleep(for: .seconds(2))
                     write(to: url)
                     logToolbar(id, dir: dir)
+                    model.projectFilter = ""
+                    model.query = ""
+                } else if id.hasPrefix("ui:") {
+                    // "ui:request" and "ui:chat" open the fixture request.
+                    let model = AppModel.shared
+                    SnapshotFixture.useFixtures = true
+                    SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
+                    model.selectedID = nil
+                    try? await Task.sleep(for: .seconds(0.8))
+                    SnapshotFixture.openChat = id == "ui:chat"
+                    model.openItem(SidebarID.work(SnapshotFixture.workID))
+                    try? await Task.sleep(for: .seconds(2))
+                    write(to: url)
+                    logToolbar(id, dir: dir)
                     SnapshotFixture.openChat = false
-                } else if id.hasPrefix("fixture:") || id == "settings:routing" {
+                } else if id.hasPrefix("fixture:") || id.hasPrefix("settings:") {
                     await writeFixture(id, want: want, to: url)
                 } else {
                     AppModel.shared.openItem(id)
@@ -74,41 +94,6 @@ enum Snapshot {
             }
             FileManager.default.createFile(atPath: (dir as NSString).appendingPathComponent("done"), contents: Data())
         }
-    }
-
-    /// Moves the real cursor along off rail, Home icon (rest 1s), right into the panel, back over the rail edge, off; the hover trace
-    /// (AIMESSAGE_DEBUG_RAIL) then shows what the rail's hover regions did. Needs the window on screen.
-    private static func drivePointer() async {
-        guard let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.sheetParent == nil }),
-              let screen = w.screen else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        w.makeKeyAndOrderFront(nil)
-        try? await Task.sleep(for: .seconds(1))
-        // Window-content coordinates: x from the left edge, y below the top of the content area.
-        var cur = CGPoint(x: 700, y: 400)
-        func move(_ x: CGFloat, _ y: CGFloat, _ label: String) async {
-            RailDebug.log("-- pointer to \(label) (\(Int(x)),\(Int(y)))")
-            let from = cur
-            for i in 1...8 {
-                let t = CGFloat(i) / 8
-                let q = CGPoint(x: from.x + (x - from.x) * t, y: from.y + (y - from.y) * t)
-                cur = q
-                let local = NSPoint(x: q.x, y: w.contentLayoutRect.maxY - q.y)
-                // A mouseMoved event sent straight to the window, and the real cursor moved to the same place when a display is there.
-                let screenPoint = w.convertPoint(toScreen: local)
-                CGWarpMouseCursorPosition(CGPoint(x: screenPoint.x, y: screen.frame.maxY - screenPoint.y))
-                if let e = NSEvent.mouseEvent(with: .mouseMoved, location: local, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                              windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { w.sendEvent(e) }
-                try? await Task.sleep(for: .milliseconds(25))
-            }
-        }
-        try? await Task.sleep(for: .seconds(2)); await move(500, 300, "off rail"); try? await Task.sleep(for: .seconds(0.6))
-        await move(30, 34, "Home icon"); try? await Task.sleep(for: .seconds(1))
-        await move(150, 34, "panel (Home row)"); try? await Task.sleep(for: .seconds(1))
-        await move(230, 140, "panel lower"); try? await Task.sleep(for: .seconds(0.8))
-        await move(58, 140, "rail edge"); try? await Task.sleep(for: .seconds(0.8))
-        await move(30, 140, "rail"); try? await Task.sleep(for: .seconds(0.8))
-        await move(500, 300, "off"); try? await Task.sleep(for: .seconds(1))
     }
 
     /// Appends the window width, the toolbar's items and whether it shows its ">>" overflow chevron to <dir>/toolbar.txt.
@@ -140,7 +125,10 @@ enum Snapshot {
         let model = AppModel.shared
         let width = want?.width ?? 1000, height = want?.height ?? 1600
         let page: AnyView
-        if id == "settings:routing" {
+        if id == "settings:projects" {
+            await model.reloadProjects()
+            page = AnyView(ProjectsPane().environmentObject(model).frame(width: 680, height: 420, alignment: .top))
+        } else if id == "settings:routing" {
             page = AnyView(RoutingPane().environmentObject(model).frame(width: 680, height: height, alignment: .top))
         } else if id == "fixture:questions" {
             page = AnyView(QuestionsPanel().padding(AppSpacing.section).environmentObject(model).frame(width: width, height: height, alignment: .top))

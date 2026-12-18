@@ -41,6 +41,9 @@ struct HomeComposer: View {
         }
         .task { await load() }
         .onChange(of: model.composeFocusPending) { _, _ in takeFocus() }
+        .onChange(of: model.projectFilter) { _, _ in if loaded { presetProject() } }
+        // A project added or removed in Settings shows up here at once.
+        .onChange(of: model.projectNames) { _, _ in Task { await reloadProjects() } }
         .onChange(of: model.settings.str("model")) { _, _ in if loaded { followAppModel() } }
         .onChange(of: model.settings.str("work_planner_model")) { _, _ in if loaded { applyDefaultPlanner() } }
         .onChange(of: loaded && projects.isEmpty) { _, none in needsProject = none }
@@ -144,8 +147,23 @@ struct HomeComposer: View {
         followAppModel()
         draft.plannerEffort = d.string(forKey: RequestMemory.effortKey) ?? PlannerChoices.defaultEffort(settings: model.settings)
         draft.budgetText = d.string(forKey: RequestMemory.budgetKey) ?? ""
-        if draft.project.isEmpty || !names.contains(draft.project) { draft.project = FastStartMemory.project(names: names) }
+        presetProject()
         takeFocus()
+    }
+
+    /// The project box starts on the list's project filter when one is set; otherwise on the last project used.
+    private func presetProject() {
+        if !model.projectFilter.isEmpty, names.contains(model.projectFilter) {
+            draft.project = model.projectFilter
+        } else if draft.project.isEmpty || !names.contains(draft.project) {
+            draft.project = FastStartMemory.project(names: names)
+        }
+    }
+
+    private func reloadProjects() async {
+        guard loaded, let repos = try? await RepoSteps.repos(model).repos else { return }
+        projects = repos
+        presetProject()
     }
 
     private func applyDefaultPlanner() {

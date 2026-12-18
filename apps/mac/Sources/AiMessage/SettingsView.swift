@@ -8,6 +8,7 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             GeneralPane().tabItem { Label("General", systemImage: "gearshape") }
+            ProjectsPane().tabItem { Label("Projects", systemImage: "folder") }
             BudgetPane().tabItem { Label("Budgets", systemImage: "dollarsign.circle") }
             RoutingPane().tabItem { Label("Routing", systemImage: "arrow.triangle.branch") }
             ToolsPane().tabItem { Label("Tools", systemImage: "wrench.and.screwdriver") }

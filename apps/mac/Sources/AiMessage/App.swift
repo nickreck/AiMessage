@@ -72,13 +72,16 @@ struct AppCommands: Commands {
             }
         }
         CommandGroup(after: .sidebar) {
-            Button("Show or Hide Sidebar") { model.toggleSidebar() }.shortcut("sidebar", in: km).disabled(!model.developerView)
+            Button("Show or Hide Sidebar") { model.toggleSidebar() }.shortcut("sidebar", in: km)
             Button("Command Palette") { model.present(.palette) }.shortcut("palette", in: km)
             Button(model.viewMode.other == .developer ? "Switch to Developer View" : "Switch to Factory View") { model.toggleViewMode() }
                 .shortcut("developer", in: km)
             Divider()
         }
         if !model.developerView {
+            CommandGroup(after: .textEditing) {
+                Button("Search Requests") { model.columns = .all; model.focusSearch = true }.keyboardShortcut("f", modifiers: .command)
+            }
             CommandMenu("Go") {
                 ForEach(1...9, id: \.self) { n in
                     Button(model.navTitle(row: n) ?? "—") { model.jump(to: n) }

@@ -1,46 +1,15 @@
 import Foundation
 
-// The business shell's navigation and the data behind Home, Projects and the request cards.
+// The business shell's selection ids, request kinds and the data behind the request cards and Settings > Projects.
 // Pure logic only; the views are in Sources/AiMessage.
 
-// MARK: Pages
-
-/// The pages of the left navigation that are not a request or a session.
-public enum ShellPage: String, CaseIterable, Sendable {
-    case home, needs, projects, history
-
-    public var title: String {
-        switch self {
-        case .home: return "Home"
-        case .needs: return "Needs you"
-        case .projects: return "Projects"
-        case .history: return "History"
-        }
-    }
-
-    public var symbol: String {
-        switch self {
-        case .home: return "house"
-        case .needs: return "bell.badge"
-        case .projects: return "folder"
-        case .history: return "clock.arrow.circlepath"
-        }
-    }
-}
+// MARK: Selection ids
 
 extension SidebarID {
-    /// A page is selected by "p:<name>", as a request is by "w:<id>".
-    public static func page(_ p: ShellPage) -> String { "p:" + p.rawValue }
-
-    public static func pageOf(_ selection: String?) -> ShellPage? {
-        guard let s = selection, s.hasPrefix("p:") else { return nil }
-        return ShellPage(rawValue: String(s.dropFirst(2)))
-    }
-
-    /// True for any selection that is not a session: a page or a request.
+    /// True for any selection that is a session: not a request ("w:<id>").
     public static func isSession(_ selection: String?) -> Bool {
         guard let s = selection else { return false }
-        return !s.hasPrefix("p:") && !s.hasPrefix("w:")
+        return !s.hasPrefix("w:")
     }
 }
 
@@ -98,106 +67,18 @@ public struct FastLaneItem: Equatable, Sendable {
     }
 }
 
-/// One row of the Requests list: a planned request, or a fast lane one.
-public struct RequestRow: Identifiable, Equatable, Sendable {
-    public enum Source: Equatable, Sendable {
-        case work(WorkItem)
-        case fast(FastLaneItem)
-    }
-
-    /// The selection id: "w:<id>" for a planned request, the session id for a fast lane one.
-    public let id: String
-    public let source: Source
-    public let title: String
-    public let project: String
-    public let stage: String
-    public let needsYou: Int
-
-    public var isFast: Bool { if case .fast = source { return true } else { return false } }
-}
-
-public struct RequestGroup: Equatable, Sendable {
-    public let kind: RequestGroupKind
-    public let rows: [RequestRow]
-    public var title: String { kind.title }
-}
-
 public enum RequestGrouping {
-    public static let deliveredLimit = 5
-    public static let cancelledLimit = 5
-
     public static func kind(of w: WorkItem) -> RequestGroupKind {
         if w.phase == WorkPhase.done.rawValue { return .delivered }
         if w.isReadOnly { return .cancelled }
         if w.needsYou > 0 { return .waiting }
         return .inProgress
     }
-
-    /// Every delivered or closed request, newest change first, with no cut-off: what the History page lists.
-    public static func past(works: [WorkItem], fast: [FastLaneItem] = [], query: String = "") -> [RequestRow] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        var rows: [(date: Date, row: RequestRow)] = []
-        for w in works where [.delivered, .cancelled].contains(kind(of: w)) && (q.isEmpty || w.searchText.contains(q)) {
-            rows.append((SessionOrder.date(w.updatedAt) ?? .distantPast,
-                         RequestRow(id: SidebarID.work(w.id), source: .work(w), title: w.title, project: w.repo, stage: w.phaseWithPause, needsYou: 0)))
-        }
-        for f in fast where f.group == .delivered && (q.isEmpty || [f.name, f.project].joined(separator: " ").lowercased().contains(q)) {
-            rows.append((SessionOrder.date(f.updatedAt) ?? .distantPast,
-                         RequestRow(id: f.id, source: .fast(f), title: f.name, project: f.project, stage: f.stage, needsYou: 0)))
-        }
-        return rows.enumerated().sorted { a, b in
-            a.element.date != b.element.date ? a.element.date > b.element.date : a.offset < b.offset
-        }.map(\.element.row)
-    }
-
-    /// Requests in their groups, each newest change first, empty groups left out. The search narrows
-    /// titles and projects. Delivered and cancelled lists are cut to the newest few; the full list is `past`.
-    public static func groups(works: [WorkItem], fast: [FastLaneItem] = [], query: String = "", showClosed: Bool = true, separateWaiting: Bool = true) -> [RequestGroup] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        var buckets: [RequestGroupKind: [(date: Date, row: RequestRow)]] = [:]
-        for w in works where q.isEmpty || w.searchText.contains(q) {
-            let row = RequestRow(id: SidebarID.work(w.id), source: .work(w), title: w.title, project: w.repo,
-                                 stage: w.phaseWithPause, needsYou: w.isReadOnly ? 0 : w.needsYou)
-            var k = kind(of: w)
-            if !separateWaiting && k == .waiting { k = .inProgress }
-            buckets[k, default: []].append((SessionOrder.date(w.updatedAt) ?? .distantPast, row))
-        }
-        for f in fast where q.isEmpty || [f.name, f.project].joined(separator: " ").lowercased().contains(q) {
-            let row = RequestRow(id: f.id, source: .fast(f), title: f.name, project: f.project, stage: f.stage, needsYou: f.status == "approval" && !f.exited ? 1 : 0)
-            var k = f.group
-            if !separateWaiting && k == .waiting { k = .inProgress }
-            buckets[k, default: []].append((SessionOrder.date(f.updatedAt) ?? .distantPast, row))
-        }
-        // What is waiting on you comes first. Closed requests only show when asked for (the sidebar leaves them to History).
-        let order: [RequestGroupKind] = showClosed ? [.waiting, .inProgress, .delivered, .cancelled] : [.waiting, .inProgress, .delivered]
-        return order.compactMap { kind in
-            var list = (buckets[kind] ?? []).enumerated().sorted { a, b in
-                // With waiting merged into In progress, what needs you leads, then newest first.
-                let (x, y) = (a.element.row.needsYou > 0, b.element.row.needsYou > 0)
-                if !separateWaiting && x != y { return x }
-                return a.element.date != b.element.date ? a.element.date > b.element.date : a.offset < b.offset
-            }.map(\.element.row)
-            if kind == .delivered { list = Array(list.prefix(deliveredLimit)) }
-            if kind == .cancelled { list = Array(list.prefix(cancelledLimit)) }
-            return list.isEmpty ? nil : RequestGroup(kind: kind, rows: list)
-        }
-    }
-
 }
 
-// MARK: Navigation order
+// MARK: Navigation
 
 public enum ShellNav {
-    /// Every row j, k, next, previous and Command-number walk, top to bottom: Home, Needs you, Projects,
-    /// History, then the requests as the groups list them, then the sessions of the developer view when it is shown.
-    public static func order(groups: [RequestGroup], sessions: [String], developer: Bool) -> [String] {
-        var ids = [SidebarID.page(.home), SidebarID.page(.needs)]
-        ids += [SidebarID.page(.projects), SidebarID.page(.history)]
-        ids += groups.flatMap { $0.rows.map(\.id) }
-        if developer { ids += sessions }
-        return ids
-    }
-
     /// The selection after moving `delta` rows from `current`; stops at the ends, and starts at an end
     /// when nothing (or something no longer listed) is selected.
     public static func move(_ ids: [String], from current: String?, by delta: Int) -> String? {
@@ -208,12 +89,6 @@ public enum ShellNav {
 
     /// The nth row (1-based) for Command-number.
     public static func jump(_ ids: [String], to n: Int) -> String? { n >= 1 && n <= ids.count ? ids[n - 1] : nil }
-
-    /// A selection that no longer exists falls back to Home: pages always exist, a request or session must be listed.
-    public static func valid(_ selection: String?, among ids: [String]) -> String? {
-        guard let s = selection else { return nil }
-        return ids.contains(s) || SidebarID.pageOf(s) != nil ? s : nil
-    }
 }
 
 // MARK: Request summaries (Home cards and the request page header)

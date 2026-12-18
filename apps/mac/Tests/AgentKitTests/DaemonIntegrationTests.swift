@@ -245,8 +245,7 @@ final class DaemonIntegrationTests: XCTestCase {
 
         let list = try await d.json("GET", "/v1/work?all=1").list("work").compactMap(WorkItem.init)
         let item = try XCTUnwrap(list.first { $0.id == id })
-        let groups = RequestGrouping.groups(works: list)
-        XCTAssertEqual(groups.first { $0.rows.contains { $0.id == SidebarID.work(id) } }?.kind, .inProgress)
+        XCTAssertEqual(RequestGrouping.kind(of: item), .inProgress)
         let summary = RequestSummaries.make(work: item, detail: created)
         XCTAssertEqual(summary.stage, "Planning")
         XCTAssertEqual(summary.project, "requestproj")

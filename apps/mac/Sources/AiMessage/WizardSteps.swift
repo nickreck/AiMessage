@@ -82,6 +82,7 @@ struct StartStep: View {
 @MainActor
 enum RepoSteps {
     static func repos(_ model: AppModel) async throws -> (repos: [JSON], active: String) {
+        if let fixed = SnapshotFixture.shellProjects { return (fixed, "") }
         let r = try await model.getJSON("/v1/repos")
         return (r.list("repos"), r.str("active"))
     }
@@ -104,7 +105,7 @@ enum RepoSteps {
     /// an emptied box falls back to the suggestion.
     @MainActor
     static func askName(suggested: String) -> String? {
-        guard let typed = promptText("Name this project", "Pick a name you will recognise. You can change it later on the Projects page.",
+        guard let typed = promptText("Name this project", "Pick a name you will recognise. You can change it later in Settings, under Projects.",
                                      "Add", initial: suggested, placeholder: "Project name") else { return nil }
         let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         return String((t.isEmpty ? suggested : t).prefix(ProjectNames.maxLength))

@@ -131,13 +131,13 @@ struct MainToolbar: ToolbarContent {
     @ObservedObject var model: AppModel
 
     var body: some ToolbarContent {
-        // The Factory view keeps search only: Analytics and Settings are on its icon rail, and To-dos and the
-        // More menu are the Developer view's (the menu bar has every one of their items).
-        // Fewer bubbles keeps the bar narrow enough for the centred title to clear it.
+        // Both views have Analytics, Settings and the palette; To-dos and the More menu are the Developer view's (the menu bar
+        // has every one of their items). Few bubbles keeps the bar narrow enough for the centred title to clear it, and
+        // narrow enough that AppKit never folds the right-hand items into a ">>" menu at the smallest window width.
         ToolbarItemGroup(placement: .primaryAction) {
+            Button { model.present(.analytics) } label: { Label("Analytics", systemImage: "chart.xyaxis.line") }
+                .help(model.tip("Analytics", "analytics"))
             if model.developerView {
-                Button { model.present(.analytics) } label: { Label("Analytics", systemImage: "chart.xyaxis.line") }
-                    .help(model.tip("Analytics", "analytics"))
                 Button { model.present(.todos) } label: { Label("To-dos", systemImage: "checklist") }
                     .help(model.tip("To-dos", "todos"))
             }
@@ -145,9 +145,9 @@ struct MainToolbar: ToolbarContent {
                 .help(model.tip("Command palette", "palette"))
         }
         ToolbarItemGroup(placement: .primaryAction) {
+            Button { model.openSettings?() } label: { Label("Settings", systemImage: "gearshape") }
+                .help(model.tip("Settings", "settings"))
             if model.developerView {
-                Button { model.openSettings?() } label: { Label("Settings", systemImage: "gearshape") }
-                    .help(model.tip("Settings", "settings"))
                 Menu {
                     Button { model.present(.doctor) } label: { Label("Doctor", systemImage: "stethoscope") }
                     Button { model.present(.memory) } label: { Label("Memory", systemImage: "brain") }
@@ -253,21 +253,22 @@ struct SessionControls: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            if model.developerView {
-                HStack(spacing: AppSpacing.hairline) {
-                    control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
+            // The sidebar button is in both views (it hides the session list or the request list); side by side is the Developer view's.
+            HStack(spacing: AppSpacing.hairline) {
+                control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
+                if model.developerView {
                     control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
                             model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
                         model.splitCompare.toggle()
                     }
                     .disabled(!canSplit)
                 }
-                .padding(.horizontal, 3)
-                .padding(.vertical, 3)
-                .modifier(ToolbarBubble())
-                .padding(.horizontal, AppSpacing.sm)
-                .frame(maxHeight: .infinity)
             }
+            .padding(.horizontal, 3)
+            .padding(.vertical, 3)
+            .modifier(ToolbarBubble())
+            .padding(.horizontal, AppSpacing.sm)
+            .frame(maxHeight: .infinity)
             // The view switch lives here, not in the toolbar, so it stays put and shows in both views.
             ViewSwitch()
         }

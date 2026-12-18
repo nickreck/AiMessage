@@ -227,51 +227,20 @@ final class ShellTests: XCTestCase {
 
     // MARK: Navigation
 
-    func testPageSelectionIDs() {
-        XCTAssertEqual(SidebarID.page(.home), "p:home")
-        XCTAssertEqual(SidebarID.pageOf("p:needs"), .needs)
-        XCTAssertNil(SidebarID.pageOf("p:nope"))
-        XCTAssertNil(SidebarID.pageOf("w:p:home"))
-        XCTAssertNil(SidebarID.pageOf(nil))
+    func testSelectionIDs() {
         XCTAssertEqual(SidebarID.workID("w:abc"), "abc")
-        XCTAssertNil(SidebarID.workID("p:home"))
+        XCTAssertNil(SidebarID.workID("deadbeef"))
         XCTAssertTrue(SidebarID.isSession("deadbeef"))
-        XCTAssertFalse(SidebarID.isSession("p:home"))
         XCTAssertFalse(SidebarID.isSession("w:1"))
         XCTAssertFalse(SidebarID.isSession(nil))
     }
 
-    func testRequestGrouping() {
-        let works = [
-            work("a", phase: "implementing", updated: "2026-12-17T09:00:00Z"),
-            work("b", phase: "planning", needs: 2, updated: "2026-12-17T08:00:00Z"),
-            work("c", phase: "done", extra: ["closed": true]),
-            work("d", phase: "cancelled", extra: ["closed": true]),
-            work("e", phase: "planning", updated: "2026-12-17T11:00:00Z"),
-            work("f", phase: "implementing", needs: 1, extra: ["paused": true]),
-        ]
-        let groups = RequestGrouping.groups(works: works)
-        XCTAssertEqual(groups.map(\.kind), [.waiting, .inProgress, .delivered, .cancelled], "what waits on you comes first")
-        XCTAssertEqual(RequestGrouping.groups(works: works, showClosed: false).map(\.kind), [.waiting, .inProgress, .delivered], "the sidebar leaves closed ones to History")
-        XCTAssertEqual(groups[1].rows.map(\.id), ["w:e", "w:a"], "newest change first")
-        XCTAssertEqual(groups[0].rows.map(\.id).sorted(), ["w:b", "w:f"])
-        XCTAssertEqual(groups[2].rows.map(\.id), ["w:c"])
-        XCTAssertEqual(groups[3].rows.map(\.id), ["w:d"])
+    func testRequestKinds() {
         XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "done")), .delivered, "a done request is delivered even before it closes")
         XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "planning", extra: ["closed": true])), .cancelled, "closed before it was delivered is not delivered")
+        XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "planning", needs: 2)), .waiting)
+        XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "implementing")), .inProgress)
         XCTAssertEqual(RequestGroupKind.cancelled.title, "Closed")
-        XCTAssertEqual(groups[0].rows.first { $0.id == "w:b" }?.needsYou, 2)
-    }
-
-    func testRequestGroupingSearchAndLimits() {
-        let works = (0..<20).map { work("d\($0)", phase: "done", updated: String(format: "2026-12-17T10:%02d:00Z", $0), extra: ["closed": true]) }
-        let groups = RequestGrouping.groups(works: works)
-        XCTAssertEqual(groups.count, 1)
-        XCTAssertEqual(groups[0].rows.count, RequestGrouping.deliveredLimit)
-        XCTAssertEqual(groups[0].rows.first?.id, "w:d19", "the newest delivered requests are kept")
-        let found = RequestGrouping.groups(works: [work("a"), work("b", repo: "docs")], query: " DOCS ")
-        XCTAssertEqual(found.flatMap { $0.rows.map(\.id) }, ["w:b"])
-        XCTAssertTrue(RequestGrouping.groups(works: [work("a")], query: "zzz").isEmpty)
     }
 
     func testFastLaneRequestsGroupByStatus() {
@@ -281,53 +250,24 @@ final class ShellTests: XCTestCase {
             FastLaneItem(id: "s3", name: "Copy", project: "app", status: "waiting", exited: false),
             FastLaneItem(id: "s4", name: "Old", project: "app", status: "working", exited: true),
         ]
-        let groups = RequestGrouping.groups(works: [], fast: fast)
-        XCTAssertEqual(groups.first { $0.kind == .inProgress }?.rows.map(\.id), ["s1"])
-        XCTAssertEqual(groups.first { $0.kind == .waiting }?.rows.map(\.id), ["s2"])
-        XCTAssertEqual(Set(groups.first { $0.kind == .delivered }?.rows.map(\.id) ?? []), ["s3", "s4"])
-        XCTAssertEqual(groups.first { $0.kind == .inProgress }?.rows.first?.stage, "Building")
-        XCTAssertTrue(groups[0].rows[0].isFast)
+        XCTAssertEqual(fast.map(\.group), [.inProgress, .waiting, .delivered, .delivered])
+        XCTAssertEqual(fast[0].stage, "Building")
     }
 
-    func testNavigationOrderAndMovement() {
-        let works = [work("a", phase: "implementing"), work("b", needs: 1), work("c", phase: "done", extra: ["closed": true])]
-        let groups = RequestGrouping.groups(works: works)
-        let ids = ShellNav.order(groups: groups, sessions: ["s1", "s2"], developer: false)
-        XCTAssertEqual(ids, ["p:home", "p:needs", "p:projects", "p:history", "w:b", "w:a", "w:c"],
-                       "requests in the order the groups list them; sessions only in the developer view")
-        let dev = ShellNav.order(groups: groups, sessions: ["s1", "s2"], developer: true)
-        XCTAssertEqual(Array(dev.suffix(2)), ["s1", "s2"])
-        XCTAssertEqual(ShellNav.move(ids, from: "p:home", by: 1), "p:needs")
+    func testMovementAndJump() {
+        let ids = ["w:b", "w:a", "w:c"]
+        XCTAssertEqual(ShellNav.move(ids, from: "w:b", by: 1), "w:a")
         XCTAssertEqual(ShellNav.move(ids, from: "w:c", by: 1), "w:c", "stops at the end")
-        XCTAssertEqual(ShellNav.move(ids, from: "p:home", by: -1), "p:home", "stops at the start")
-        XCTAssertEqual(ShellNav.move(ids, from: nil, by: 1), "p:home")
+        XCTAssertEqual(ShellNav.move(ids, from: "w:b", by: -1), "w:b", "stops at the start")
+        XCTAssertEqual(ShellNav.move(ids, from: nil, by: 1), "w:b")
         XCTAssertEqual(ShellNav.move(ids, from: nil, by: -1), "w:c")
-        XCTAssertEqual(ShellNav.move(ids, from: "gone", by: 1), "p:home")
-        XCTAssertEqual(ShellNav.move(ids, from: "p:home", by: 9), "w:c", "half pages clamp")
+        XCTAssertEqual(ShellNav.move(ids, from: "gone", by: 1), "w:b")
+        XCTAssertEqual(ShellNav.move(ids, from: "w:b", by: 9), "w:c", "half pages clamp")
         XCTAssertNil(ShellNav.move([], from: nil, by: 1))
-        XCTAssertEqual(ShellNav.jump(ids, to: 1), "p:home")
-        XCTAssertEqual(ShellNav.jump(ids, to: 3), "p:projects")
-        XCTAssertEqual(ShellNav.jump(ids, to: 5), "w:b")
+        XCTAssertEqual(ShellNav.jump(ids, to: 1), "w:b")
+        XCTAssertEqual(ShellNav.jump(ids, to: 3), "w:c")
         XCTAssertNil(ShellNav.jump(ids, to: 0))
         XCTAssertNil(ShellNav.jump(ids, to: 99))
-    }
-
-    func testSidebarCanFoldWaitingIntoInProgress() {
-        let works = [work("a", phase: "implementing", updated: "2026-12-17T12:00:00Z"), work("b", needs: 2, updated: "2026-12-17T08:00:00Z"),
-                     work("c", phase: "implementing", updated: "2026-12-17T10:00:00Z")]
-        let groups = RequestGrouping.groups(works: works, separateWaiting: false)
-        XCTAssertEqual(groups.map(\.kind), [.inProgress], "no separate Waiting for you group")
-        XCTAssertEqual(groups[0].rows.map(\.id), ["w:b", "w:a", "w:c"], "what needs you leads, then newest first")
-        XCTAssertEqual(groups[0].rows[0].needsYou, 2, "the row still carries its badge count")
-    }
-
-    func testHistoryListsEveryPastRequestNewestFirst() {
-        var works = [work("a", phase: "implementing"), work("b", phase: "done"), work("c", phase: "done", extra: ["closed": true])]
-        for i in 0..<20 { works.append(work("old\(i)", phase: "done")) }
-        let rows = RequestGrouping.past(works: works)
-        XCTAssertEqual(rows.count, 22, "no cut-off, unlike the sidebar's delivered list; live requests left out")
-        XCTAssertFalse(rows.contains { $0.id == "w:a" })
-        XCTAssertEqual(RequestGrouping.past(works: works, query: "zzz").count, 0)
     }
 
     func testStartModesUsePlainWords() {
@@ -342,15 +282,6 @@ final class ShellTests: XCTestCase {
             }
         }
         XCTAssertNotEqual(StartMode.plan.placeholder, StartMode.quick.placeholder)
-    }
-
-    func testSelectionValidity() {
-        let ids = ["p:home", "w:a", "s1"]
-        XCTAssertEqual(ShellNav.valid("p:history", among: ids), "p:history", "pages always exist")
-        XCTAssertEqual(ShellNav.valid("w:a", among: ids), "w:a")
-        XCTAssertNil(ShellNav.valid("w:gone", among: ids))
-        XCTAssertNil(ShellNav.valid("s9", among: ids))
-        XCTAssertNil(ShellNav.valid(nil, among: ids))
     }
 
     // MARK: Cards, lanes, projects
