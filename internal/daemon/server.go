@@ -495,12 +495,16 @@ func (s *Server) cancelIdleQuit(reason string) {
 func (s *Server) viewing(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		IDs []string `json:"ids"`
+		// WorkIDs are the work items whose request page is on screen; their viewed minutes are
+		// attributed to the work.
+		WorkIDs []string `json:"work_ids"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	s.sess.SetViewing(body.IDs)
+	s.sess.SetViewingWork(body.WorkIDs)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

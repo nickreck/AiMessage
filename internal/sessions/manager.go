@@ -119,6 +119,8 @@ type Manager struct {
 	relaunching map[string]bool
 	terms       map[string]*term
 	viewing     map[string]time.Time
+	// viewingWork holds the work items whose request page a client shows, with when it last said so.
+	viewingWork map[string]time.Time
 	typed       map[string]time.Time
 	// now is the clock every status decision reads. It is guarded by mu:
 	// SetClock swaps it while the daemon's tick loop may be reading it.
@@ -239,7 +241,7 @@ func New(st *store.Store, bus *events.Bus, exe string) *Manager {
 	return &Manager{
 		store: st, bus: bus, exe: exe,
 		live: map[string]*live{}, terms: map[string]*term{},
-		viewing: map[string]time.Time{}, typed: map[string]time.Time{},
+		viewing: map[string]time.Time{}, viewingWork: map[string]time.Time{}, typed: map[string]time.Time{},
 		now: time.Now,
 	}
 }
@@ -1117,6 +1119,44 @@ func (m *Manager) SetViewing(ids []string) {
 	}
 }
 
+// SetViewingWork replaces the set of work items whose request page is on screen. Each tick one
+// of them is on screen, a viewed second is recorded against the work (activity session id
+// WorkViewSession(id)), so the time the owner spends on a request page counts as theirs.
+func (m *Manager) SetViewingWork(ids []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	m.viewingWork = make(map[string]time.Time, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			m.viewingWork[id] = now
+		}
+	}
+}
+
+// WorkViewSession is the activity session id under which viewed time of a work item's request
+// page is recorded.
+func WorkViewSession(workID string) string { return "work:" + workID }
+
+// recordWorkViewing adds a viewed second for every work item still on screen.
+func (m *Manager) recordWorkViewing(now time.Time, bucket int64) {
+	m.mu.Lock()
+	var ids []string
+	for id, t := range m.viewingWork {
+		if now.Sub(t) < 4*time.Second {
+			ids = append(ids, id)
+		}
+	}
+	m.mu.Unlock()
+	for _, id := range ids {
+		repo := ""
+		if w, err := m.store.GetWork(id); err == nil {
+			repo = w.Repo
+		}
+		_ = m.store.AddActivity(store.Activity{Bucket: bucket, SessionID: WorkViewSession(id), Repo: repo, ViewedSec: 1})
+	}
+}
+
 // isViewed reports whether a client showed the session recently. Callers hold mu.
 func (m *Manager) isViewed(id string, now time.Time) bool {
 	t, ok := m.viewing[id]
@@ -1137,6 +1177,9 @@ func (m *Manager) Tick() {
 	}
 	m.mu.Unlock()
 	bucket := now.Unix() / 60
+	if cfg.ActivityLog {
+		m.recordWorkViewing(now, bucket)
+	}
 	for _, id := range ids {
 		m.mu.Lock()
 		lv := m.live[id]

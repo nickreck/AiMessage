@@ -29,7 +29,7 @@ The socket path must fit in 103 bytes on macOS, see [Troubleshooting](troublesho
 
 While at least one client holds this stream open (the Mac app), the daemon leaves desktop notifications to it; with none, the daemon posts them itself.
 
-A slow client can miss events; re-list sessions if unsure. Clients tell the daemon what is on screen with `POST /v1/viewing {"ids": [...]}`, repeated while visible (entries expire after 4 seconds).
+A slow client can miss events; re-list sessions if unsure. Clients tell the daemon what is on screen with `POST /v1/viewing {"ids": [...], "work_ids": [...]}`, repeated while visible (entries expire after 4 seconds). `work_ids` are the work items whose request page is on screen: each second one is, a viewed second is recorded against that work (activity session `work:<id>`), which counts as the owner's time on the request in the business report.
 
 ## Attach frames
 

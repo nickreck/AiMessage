@@ -81,6 +81,14 @@ func (x *sessionIndex) workLabel(s store.Session) string {
 	return "work " + short(s.WorkID)
 }
 
+// workIDLabel names a work item by id.
+func (x *sessionIndex) workIDLabel(id string) string {
+	if title, ok := x.works[id]; ok {
+		return fmt.Sprintf("%s (%s)", title, short(id))
+	}
+	return "work " + short(id)
+}
+
 // roleLabel is the session's role for the role dimension: quick, manager, worker, or ordinary.
 func roleLabel(s store.Session) string {
 	if s.Role == "" {
@@ -232,6 +240,13 @@ func activityRows(st *store.Store, cfg config.Config, prices usage.Table, q Quer
 		}
 		if s, ok := x.find(m.session); ok && !m.history {
 			r.d["effort"] = s.Effort
+		}
+		if s, ok := x.find(m.session); ok {
+			x.setWork(r, s)
+		} else if id, ok := strings.CutPrefix(m.session, "work:"); ok && !m.history {
+			// Time on a request page, attributed to the request itself.
+			r.d["work"], r.d["role"] = x.workIDLabel(id), "request page"
+			r.d["session"] = "Request page"
 		}
 		r.add("typed_sec", float64(m.typed))
 		r.add("viewed_sec", float64(m.viewed))
