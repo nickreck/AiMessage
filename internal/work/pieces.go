@@ -1077,7 +1077,7 @@ func (s *Service) RecordDeliverable(workID, url string, number int, title, state
 		return err
 	}
 	_, _, err = s.appendEntry(w, store.WorkEntry{Kind: KindDeliverable, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Pull request opened: " + title,
-		Body: url, Data: map[string]any{"kind": "pr", "url": url, "number": number, "title": title, "state": state, "branch": w.IntegrationBranch, "notify": true},
+		Body: url, Data: map[string]any{"kind": "pr", "url": url, "pr_url": url, "number": number, "title": title, "state": state, "branch": w.IntegrationBranch, "notify": true},
 		IdemKey: "deliverable:pr:" + workID})
 	s.changed(workID)
 	return err

@@ -41,7 +41,11 @@ Work (a read-only manager plans, you steer with an autonomy slider)
   aimessage work pause|resume WORK
   aimessage work cancel|close WORK
   aimessage work cap WORK USD        this item's cost cap in dollars (0 removes it; --cap USD at "work new")
-  aimessage work restart WORK manager|worker   relaunch a session fresh from the plan and ledger
+  aimessage work restart WORK manager|worker [PIECE]   relaunch a session fresh from the plan and ledger (PIECE: that builder)
+  aimessage work pieces WORK [--json]   every piece: status, builder model, cost, branch
+  aimessage work piece retry WORK PIECE   run a failed or blocked piece again
+  aimessage work piece skip WORK PIECE --confirm   drop a piece; its dependents go ahead without it
+  aimessage work pr retry WORK        try again to open the pull request of a finished request
   aimessage work graph WORK [--json]   the plan graph: each piece's grade, tier, builder model and estimated cost
   aimessage work route WORK PIECE MODEL [EFFORT]   choose the model for a piece yourself (routing keeps it)
   aimessage work route show [--json]   the routing table, weights and default planner
