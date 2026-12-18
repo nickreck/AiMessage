@@ -12,6 +12,7 @@ struct AutonomySlider: View {
     let policy: WorkPolicySet
     var enabled = true
     var showSummary = true
+    var showKeyHint = true
     var onCommit: ((Int) -> Void)?
 
     @Environment(\.appTheme) private var theme
@@ -53,7 +54,7 @@ struct AutonomySlider: View {
                     guard enabled else { return }
                     nudge(direction == .increment ? 1 : -1)
                 }
-            if enabled {
+            if enabled && showKeyHint {
                 Text("Arrow keys or h and l change it when the slider has focus").font(AppFont.note).foregroundStyle(.tertiary)
             }
             if showSummary { summary }

@@ -7,10 +7,12 @@ import SwiftUI
 struct StartHere<Below: View>: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
-    @FocusState private var focused: Bool
+    @State private var attachments: [DraftAttachment] = []
+    @State private var focusTrigger = 0
     @State private var draft = RequestDraft()
     @State private var projects: [JSON] = []
     @State private var loaded = false
+    @State private var plannerModels: [JSON] = []
     @State private var busy = false
     @State private var error = ""
     @State private var budgetWarning = ""
@@ -39,6 +41,8 @@ struct StartHere<Below: View>: View {
             .padding(.top, 72)
         }
         .task { await load() }
+        .onChange(of: model.settings.str("model")) { _, _ in if loaded { applyDefaultPlanner() } }
+        .onChange(of: model.settings.str("work_planner_model")) { _, _ in if loaded { applyDefaultPlanner() } }
         .sheet(isPresented: $showBudget) {
             BudgetConfirm(message: budgetWarning,
                           onConfirm: { showBudget = false; Task { await start(confirm: true) } },
@@ -57,46 +61,10 @@ struct StartHere<Below: View>: View {
     // MARK: The box
 
     private var startBox: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            TextField("Describe what you want built", text: $draft.objective, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.body)
-                .lineLimit(3...10)
-                .focused($focused)
-                .focusEffectDisabled()
-                .disabled(busy)
-                .accessibilityLabel("What do you want built?")
-                // Return starts, as in the chat and the quick fix; Shift-Return adds a line.
-                .onKeyPress(.return, phases: .down) { press in
-                    if press.modifiers.contains(.shift) {
-                        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
-                            editor.insertNewlineIgnoringFieldEditor(nil)
-                        } else {
-                            draft.objective += "\n"
-                        }
-                        return .handled
-                    }
-                    Task { await start(confirm: false) }
-                    return .handled
-                }
-            HStack(spacing: AppSpacing.sm) {
-                PickerChip(text: draft.project, symbol: "folder", help: "Choose the project") {
-                    ForEach(names, id: \.self) { name in Button(name) { draft.project = name } }
-                    Divider()
-                    Button("Add a project…") { addFolder() }
-                }
-                .padding(.leading, -AppSpacing.sm)
-                Spacer()
-                SendButton(enabled: draft.canStart, busy: busy, help: "Start the request") {
-                    Task { await start(confirm: false) }
-                }
-                .keyboardShortcut(.return, modifiers: .command)
-            }
-        }
-        .padding(.leading, AppSpacing.page).padding(.trailing, AppSpacing.md)
-        .padding(.top, AppSpacing.xxl).padding(.bottom, AppSpacing.md)
-        .inputSurface(focused: focused)
-        .onTapGesture { focused = true }
+        RequestComposer(objective: $draft.objective, project: $draft.project, attachments: $attachments,
+                        names: names, busy: busy, canStart: draft.canStart, focusTrigger: focusTrigger,
+                        onStart: { Task { await start(confirm: false) } },
+                        onAddFolder: addFolder, onAddURL: addFromURL)
     }
 
     private var addProject: some View {
@@ -133,11 +101,16 @@ struct StartHere<Below: View>: View {
         if let list = try? await RepoSteps.repos(model).repos { projects = list }
         loaded = true
         draft.level = model.policySet.resolve(d.object(forKey: RequestMemory.levelKey) as? Int ?? Int(model.settings.int("work_autonomy") ?? 0))
-        draft.plannerModel = d.string(forKey: RequestMemory.plannerKey) ?? PlannerChoices.defaultPlanner(models, settings: model.settings)
-        if draft.plannerModel.isEmpty { draft.plannerModel = PlannerChoices.defaultPlanner(models, settings: model.settings) }
+        d.removeObject(forKey: "newRequest.planner")  // an old saved planner no longer sticks
+        plannerModels = models
+        applyDefaultPlanner()
         draft.plannerEffort = d.string(forKey: RequestMemory.effortKey) ?? PlannerChoices.defaultEffort(settings: model.settings)
         draft.budgetText = d.string(forKey: RequestMemory.budgetKey) ?? ""
         if draft.project.isEmpty || !names.contains(draft.project) { draft.project = FastStartMemory.project(names: names) }
+    }
+
+    private func applyDefaultPlanner() {
+        draft.plannerModel = PlannerChoices.defaultPlanner(plannerModels, settings: model.settings)
     }
 
     private func addFolder() {
@@ -161,7 +134,7 @@ struct StartHere<Below: View>: View {
             projects = added.repos
             draft.project = added.name
             FastStartMemory.remember(project: added.name)
-            focused = true
+            focusTrigger += 1
         } catch { self.error = errorText(error) }
     }
 
@@ -173,11 +146,12 @@ struct StartHere<Below: View>: View {
         let outcome = await model.createWork(
             repo: draft.project, objective: draft.objective.trimmingCharacters(in: .whitespacesAndNewlines),
             autonomy: draft.level, managerModel: draft.plannerModel, managerEffort: draft.plannerEffort,
-            costCapUSD: draft.budgetUSD, confirmBudget: confirm)
+            attachments: attachments, costCapUSD: draft.budgetUSD, confirmBudget: confirm)
         switch outcome {
         case .created(let id):
             FastStartMemory.remember(project: draft.project)
             draft.objective = ""
+            attachments = []
             model.openWork(id)
         case .budgetWarning(let text): budgetWarning = text; showBudget = true
         case .failed(let text): error = text

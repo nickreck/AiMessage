@@ -4,12 +4,9 @@ import AppKit
 /// Preview builds only, and only when AIMESSAGE_SNAPSHOT_DIR is set: it selects each id in
 /// AIMESSAGE_SNAPSHOT_PAGES (comma separated, default the Factory pages), waits for the page to
 /// settle, and writes <dir>/<n>-<id>.png of the whole window, title bar included.
-/// "sheet:new" opens the New request sheet and pictures it; "sheet:new-options" opens it with Options shown.
+/// "sheet:new" opens the New request sheet and pictures it ("sheet:new-options" is the same: the options are always shown).
 @MainActor
 enum Snapshot {
-    /// Set while a snapshot wants the New request sheet's Options shown.
-    static var expandOptions = false
-
     static func runIfAsked() {
         let env = ProcessInfo.processInfo.environment
         guard let dir = env["AIMESSAGE_SNAPSHOT_DIR"], !dir.isEmpty,
@@ -23,12 +20,10 @@ enum Snapshot {
             for (i, id) in pages.enumerated() {
                 let url = URL(fileURLWithPath: dir).appendingPathComponent("\(i + 1)-\(id.replacingOccurrences(of: ":", with: "-")).png")
                 if id.hasPrefix("sheet:new") {
-                    expandOptions = id == "sheet:new-options"
                     AppModel.shared.newRequest()
                     try? await Task.sleep(for: .seconds(2.5))
                     write(to: url, sheet: true)
                     AppModel.shared.sheet = nil
-                    expandOptions = false
                     try? await Task.sleep(for: .seconds(1))
                 } else {
                     AppModel.shared.openItem(id)

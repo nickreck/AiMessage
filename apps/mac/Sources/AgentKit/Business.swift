@@ -14,6 +14,7 @@ public enum ModelNames {
     public static func friendly(_ id: String) -> String {
         var raw = id.trimmingCharacters(in: .whitespaces).lowercased()
         if raw.isEmpty { return "the default model" }
+        if raw == "opusplan" { return "Opus Plan" }
         if let bracket = raw.firstIndex(of: "[") { raw = String(raw[..<bracket]) }
         var tokens = raw.split { $0 == "-" || $0 == "_" || $0 == " " }.map(String.init)
         if tokens.first == "claude" { tokens.removeFirst() }

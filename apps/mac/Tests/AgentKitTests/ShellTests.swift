@@ -27,6 +27,7 @@ final class ShellTests: XCTestCase {
     // MARK: Model names
 
     func testFriendlyModelNames() {
+        XCTAssertEqual(ModelNames.friendly("opusplan"), "Opus Plan")
         XCTAssertEqual(ModelNames.friendly("claude-opus-5-5"), "Opus 5.5")
         XCTAssertEqual(ModelNames.friendly("claude-sonnet-4-5-20250929"), "Sonnet 4.5")
         XCTAssertEqual(ModelNames.friendly("claude-haiku-4-5"), "Haiku 4.5")
