@@ -162,7 +162,7 @@ struct RootView: View {
         case .changeModel(let id): ChangeModelSheet(sessionID: id)
         case .rename(let id): RenameSheet(sessionID: id)
         case .diff(let id): DiffSheet(sessionID: id)
-        case .analytics: AnalyticsSheet()
+        case .analytics: if model.developerView { AnalyticsSheet() } else { BusinessReportSheet() }
         case .memory: MemorySheet()
         case .todos: TodoSheet()
         case .palette: PaletteSheet()

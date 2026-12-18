@@ -532,13 +532,21 @@ final class AppModel: ObservableObject {
         return [id] + (splitPartner.map { [$0] } ?? [])
     }
 
+    /// Request pages on screen right now (the Factory view's WorkView), while the app is frontmost.
+    var viewingWorkIDs: [String] {
+        guard windowIsShowing, !developerView, let id = open?.workID ?? SidebarID.workID(selectedID) else { return [] }
+        return [id]
+    }
+
     /// Tells the daemon which sessions are visible so it only notifies about the others.
     /// The daemon forgets a session a few seconds after the last report, so going quiet is enough
     /// to start notifications again. The call runs off the main actor.
     func reportViewing() async {
         let ids = viewingIDs
-        if ids.isEmpty { return }
-        _ = try? await client.post("/v1/viewing", ["ids": ids])
+        let works = viewingWorkIDs
+        if ids.isEmpty && works.isEmpty { return }
+        // `work_ids` is the request pages on screen, which the daemon counts as the owner's time on that request; older daemons ignore it.
+        _ = try? await client.post("/v1/viewing", works.isEmpty ? ["ids": ids] : ["ids": ids, "work_ids": works])
     }
 
     private func startViewingLoop() {
