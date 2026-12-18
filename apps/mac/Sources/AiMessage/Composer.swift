@@ -44,7 +44,7 @@ struct NewRequestSheet: View {
     @State private var busy = false
     @State private var budgetWarning = ""
     @State private var showBudget = false
-    @State private var optionsOpen = false
+    @State private var optionsOpen = Snapshot.expandOptions
 
     private var planners: [JSON] { PlannerChoices.models(models) }
 
