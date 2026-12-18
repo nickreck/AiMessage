@@ -14,6 +14,8 @@ import (
 
 type sentRecord struct {
 	session, text, source, id string
+	// chat is the conversation the message went into.
+	chat string
 }
 
 // fakeAgents is the session side of the orchestrator: scripted sessions and a log of what was done to them.
@@ -32,12 +34,21 @@ type fakeAgents struct {
 	startErr  error
 	budget    string
 	n         int
+	// prints are the worktree fingerprints sessions report; interrupted logs Interrupt calls.
+	prints map[string]string
+	// sendErr makes every Send fail (and counts the attempts); panicOn makes Info panic for a session.
+	sendErr      error
+	sendAttempts int
+	panicOn      string
+	restartIDs   []string
+	cost         CostReading
+	interrupted  []string
 	// onResume changes the session when it is resumed (a new conversation, no longer exited).
 	onResume func(f *fakeAgents, id string)
 }
 
 func newFakeAgents() *fakeAgents {
-	return &fakeAgents{info: map[string]SessionInfo{}, delivered: map[string]bool{}, cutOff: map[string]bool{}, last: map[string][2]string{}}
+	return &fakeAgents{info: map[string]SessionInfo{}, delivered: map[string]bool{}, cutOff: map[string]bool{}, last: map[string][2]string{}, prints: map[string]string{}}
 }
 
 func (f *fakeAgents) set(id string, si SessionInfo) {
@@ -46,16 +57,27 @@ func (f *fakeAgents) set(id string, si SessionInfo) {
 	f.info[id] = si
 }
 
-func (f *fakeAgents) Info(id string) SessionInfo { f.mu.Lock(); defer f.mu.Unlock(); return f.info[id] }
+func (f *fakeAgents) Info(id string) SessionInfo {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.panicOn == id {
+		panic("boom in " + id)
+	}
+	return f.info[id]
+}
 func (f *fakeAgents) Send(id, text, source string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.info[id].Exited {
 		return "", errors.New("exited")
 	}
+	if f.sendErr != nil {
+		f.sendAttempts++
+		return "", f.sendErr
+	}
 	f.n++
 	mid := fmt.Sprintf("m%d", f.n)
-	f.sends = append(f.sends, sentRecord{id, text, source, mid})
+	f.sends = append(f.sends, sentRecord{id, text, source, mid, f.info[id].ChatID})
 	return mid, nil
 }
 func (f *fakeAgents) Delivered(id, msgID string) bool {
@@ -86,6 +108,7 @@ func (f *fakeAgents) Resume(id string) error {
 func (f *fakeAgents) Restart(id, prompt string) error {
 	f.mu.Lock()
 	f.restarts = append(f.restarts, prompt)
+	f.restartIDs = append(f.restartIDs, id)
 	f.mu.Unlock()
 	f.set(id, SessionInfo{Exists: true, ChatID: fmt.Sprintf("fresh-%d", len(f.restarts))})
 	return nil
@@ -113,6 +136,25 @@ func (f *fakeAgents) Close(id string) error {
 }
 func (f *fakeAgents) BudgetWarning() string { f.mu.Lock(); defer f.mu.Unlock(); return f.budget }
 
+func (f *fakeAgents) Fingerprint(id string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.prints[id]
+}
+
+func (f *fakeAgents) Cost(workID string) CostReading {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.cost
+}
+
+func (f *fakeAgents) Interrupt(id string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.interrupted = append(f.interrupted, id)
+	return nil
+}
+
 func (f *fakeAgents) sendsTo(id string) []sentRecord {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -134,6 +176,12 @@ type orchFixture struct {
 	orch   *Orchestrator
 	tick   chan time.Time
 	now    time.Time
+	limit  int // the loop guard limit
+	// capDefault is the default cost cap in micro-dollars.
+	capDefault int64
+	seq        int
+	// backoff is the retry delay; zero in most tests so reconciles can follow each other.
+	backoff func(int) time.Duration
 }
 
 func newOrch(t *testing.T) *orchFixture {
@@ -143,7 +191,7 @@ func newOrch(t *testing.T) *orchFixture {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	f := &orchFixture{st: st, agents: newFakeAgents(), tick: make(chan time.Time), now: time.Unix(1_700_000_000, 0)}
+	f := &orchFixture{backoff: func(int) time.Duration { return 0 }, st: st, agents: newFakeAgents(), tick: make(chan time.Time), now: time.Unix(1_700_000_000, 0)}
 	f.svc = &Service{Store: st}
 	pol := Resolve(3)
 	if err := st.SaveWork(store.Work{ID: "w1", Title: "T", Repo: "r", Objective: "ship the thing", Autonomy: 3, PolicyJSON: pol.Marshal(), Phase: PhasePlanning, ManagerSession: "m1"}); err != nil {
@@ -156,7 +204,8 @@ func newOrch(t *testing.T) *orchFixture {
 
 // newOrchestrator replaces the orchestrator, as a daemon restart does: its memory is gone, the database stays.
 func (f *orchFixture) newOrchestrator() {
-	f.orch = NewOrchestrator(Options{Store: f.st, Service: f.svc, Agents: f.agents, Tick: f.tick, Now: func() time.Time { return f.now }})
+	f.orch = NewOrchestrator(Options{Store: f.st, Service: f.svc, Agents: f.agents, Tick: f.tick, Now: func() time.Time { return f.now }, LoopRounds: func() int { return f.limit },
+		CostCap: func() int64 { return f.capDefault }, Backoff: f.backoff})
 }
 
 func (f *orchFixture) kickoff(t *testing.T) store.WorkEntry {

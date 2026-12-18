@@ -68,7 +68,9 @@ type Server struct {
 	workOnce    sync.Once
 	workService *work.Service
 	orch        atomic.Pointer[work.Orchestrator]
-	workTokens  workTokens
+	// workCostEvery overrides how often a work item's cost is summed for its cap (tests).
+	workCostEvery atomic.Int64
+	workTokens    workTokens
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -350,6 +352,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/{id}/cancel", s.workCancel},
 		{"POST /v1/work/{id}/close", s.workClose},
 		{"POST /v1/work/{id}/restart", s.workRestart},
+		{"POST /v1/work/{id}/cap", s.workCap},
 		{"POST /v1/work/{id}/handoff-session", s.workHandoffSession},
 		{"GET /v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")

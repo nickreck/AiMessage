@@ -27,7 +27,7 @@ import (
 func workAgent(t *testing.T) string {
 	t.Helper()
 	s := strings.Replace(chatAgent, `echo "$@" >> "$AIMESSAGE_HOME/argv.log"`,
-		`echo "$@" >> "$AIMESSAGE_HOME/argv.log"; env | grep '^AIMESSAGE_WORK_' | sort >> "$AIMESSAGE_HOME/env.log"`, 1)
+		`printf "%s\n" "$*" > "$AIMESSAGE_HOME/argv.tmp.$$"; cat "$AIMESSAGE_HOME/argv.tmp.$$" >> "$AIMESSAGE_HOME/argv.log"; rm -f "$AIMESSAGE_HOME/argv.tmp.$$"; env | grep '^AIMESSAGE_WORK_' | sort >> "$AIMESSAGE_HOME/env.log"`, 1)
 	s = strings.Replace(s, `case "$line" in *'"type":"user"'*) ;; *) continue;; esac`,
 		`case "$line" in *'"type":"user"'*) ;; *) continue;; esac; printf '%s\n' "$line" >> "$AIMESSAGE_HOME/msgs.log"`, 1)
 	if !strings.Contains(s, "msgs.log") || !strings.Contains(s, "env.log") {
@@ -347,7 +347,7 @@ func TestWorkPlanningLoopEndToEnd(t *testing.T) {
 
 	// The owner's answer reaches the agent exactly once, and the item closes.
 	w.want(200, "POST", "/v1/work/"+id+"/answer", WorkAnswerRequest{Entry: qid, Answers: map[string]string{"Cache in Redis or in memory?": "memory"}}, nil)
-	w.want(400, "POST", "/v1/work/"+id+"/answer", WorkAnswerRequest{Entry: qid, Text: "again"}, nil)
+	w.want(409, "POST", "/v1/work/"+id+"/answer", WorkAnswerRequest{Entry: qid, Text: "again"}, nil)
 	w.pump("answer delivered", func() bool {
 		for _, e := range w.entriesOf(id) {
 			if e.Kind == "owner_answer" && e.DeliveredAt != nil {
@@ -486,7 +486,7 @@ func TestWorkSubmitApproveAndInterimHandoff(t *testing.T) {
 	if d.Work.Phase != "awaiting_approval" || d.NeedsYou != 1 || d.OpenItems[0].Kind != "approval_request" {
 		t.Fatalf("%+v", d)
 	}
-	w.want(400, "POST", "/v1/work/"+id+"/approve", WorkApproveRequest{Version: 7}, nil)
+	w.want(409, "POST", "/v1/work/"+id+"/approve", WorkApproveRequest{Version: 7}, nil)
 	w.want(200, "POST", "/v1/work/"+id+"/approve", WorkApproveRequest{Version: 1}, &d)
 	if (d.Work.Phase != "ready" && d.Work.Phase != "implementing") || d.Work.ApprovedVersion != 1 || d.NeedsYou != 0 {
 		t.Fatalf("%+v", d.Work)

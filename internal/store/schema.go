@@ -297,4 +297,8 @@ var migrations = []string{
 	   idem_key TEXT UNIQUE
 	 );
 	 CREATE INDEX work_entries_work ON work_entries(work_id, id);`,
+	// Work hardening: an optional per-work cost cap (micro-dollars, 0 = use the config default) and
+	// the loop guard's persisted state (JSON), so restarts neither lose nor double count rounds.
+	`ALTER TABLE work ADD COLUMN cost_cap_micros INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work ADD COLUMN loop_state TEXT NOT NULL DEFAULT '';`,
 }

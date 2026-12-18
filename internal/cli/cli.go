@@ -715,15 +715,17 @@ Sessions
 Work (a read-only manager plans, you steer with an autonomy slider)
   aimessage work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5]
                      [--shape solution|outcome|experiment|exploratory] [-m MODEL] [--effort E]
-                     [--attach FILE]... [--json]
+                     [--attach FILE]... [--cap USD] [--json]
   aimessage work ls [--all] [--json]
   aimessage work show WORK [--json]   phase, autonomy, what needs you, sessions, worker status, consults, cost
   aimessage work plan WORK [VERSION]
   aimessage work answer WORK ENTRY TEXT|--you-decide
   aimessage work message WORK TEXT
   aimessage work autonomy WORK 1-5
-  aimessage work approve|reject WORK [VERSION] [--reason TEXT]
-  aimessage work cancel WORK
+  aimessage work approve|reject WORK [VERSION] [--reason TEXT] [--raise-to USD]
+  aimessage work pause|resume WORK
+  aimessage work cancel|close WORK
+  aimessage work cap WORK USD        this item's cost cap in dollars (0 removes it; --cap USD at "work new")
   aimessage work restart WORK manager|worker   relaunch a session fresh from the plan and ledger
 
 Setup

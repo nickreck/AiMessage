@@ -34,6 +34,8 @@ type WorkCreateRequest struct {
 	// Attachments are saved and their paths go to the manager in its first message.
 	Attachments   []sessions.CreateAttachment `json:"attachments,omitempty"`
 	ConfirmBudget bool                        `json:"confirm_budget,omitempty"`
+	// CostCapUSD is this item's own cost cap in dollars; 0 uses the work_cost_cap_usd setting.
+	CostCapUSD float64 `json:"cost_cap_usd,omitempty"`
 }
 
 // WorkSummary is one item of GET /v1/work.
@@ -56,6 +58,11 @@ type WorkCost struct {
 	CostMicros *int64 `json:"cost_micros,omitempty"`
 	Cost       string `json:"cost"`
 	LowerBound bool   `json:"lower_bound,omitempty"`
+	// CapMicros and Cap are the cost cap in force (the item's own, else the work_cost_cap_usd
+	// setting); absent when there is none. Percent is the cost as a share of the cap.
+	CapMicros int64  `json:"cap_micros,omitempty"`
+	Cap       string `json:"cap,omitempty"`
+	Percent   int    `json:"percent,omitempty"`
 }
 
 // WorkDetail is GET /v1/work/{id}, and what every owner action answers with.
@@ -75,6 +82,8 @@ type WorkDetail struct {
 	// Sessions are the work item's sessions: the manager, and any session started from its plan.
 	Sessions []sessions.Row `json:"sessions"`
 	Cost     WorkCost       `json:"cost"`
+	// Health is what the orchestrator knows of how the item is going, for debugging.
+	Health work.Health `json:"health"`
 }
 
 // WorkEntries is GET /v1/work/{id}/entries. Last is the id of the newest entry returned (or the
@@ -123,6 +132,14 @@ type WorkMessageRequest struct {
 type WorkApproveRequest struct {
 	Version int    `json:"version"`
 	Reason  string `json:"reason,omitempty"`
+	// RaiseTo, for approving a cost cap request, is the new cap in dollars; absent raises it by half.
+	RaiseTo float64 `json:"raise_to,omitempty"`
+}
+
+// WorkCapRequest is POST /v1/work/{id}/cap: this item's own cost cap in dollars; 0 removes it, so
+// the work_cost_cap_usd setting applies again.
+type WorkCapRequest struct {
+	USD float64 `json:"usd"`
 }
 
 // WorkShapeRequest is POST /v1/work/{id}/shape.
@@ -169,7 +186,7 @@ func workErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNoWork):
 		writeErr(w, http.StatusNotFound, err.Error())
-	case errors.Is(err, work.ErrClosed):
+	case errors.Is(err, work.ErrClosed), errors.Is(err, work.ErrConflict):
 		writeErr(w, http.StatusConflict, err.Error())
 	default:
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -259,6 +276,16 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 	d.OpenConsults, _ = s.store.OpenConsults(wk.ID)
 	d.Sessions = s.workSessions(wk.ID)
 	d.Cost = s.workCost(d.Sessions)
+	if limit := work.EffectiveCap(wk, work.MicrosOfUSD(configOf(s.store).WorkCostCapUSD)); limit > 0 {
+		d.Cost.CapMicros, d.Cost.Cap = limit, work.USDText(limit)
+		if d.Cost.CostMicros != nil {
+			d.Cost.Percent = int(*d.Cost.CostMicros * 100 / limit)
+		}
+	}
+	if o := s.orch.Load(); o != nil {
+		d.Health = o.Health(wk.ID)
+	}
+	d.Health.Rounds = work.ParseLoopState(wk.LoopState).Rounds
 	return d
 }
 
@@ -301,6 +328,9 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 	case strings.TrimSpace(req.Repo) == "":
 		writeErr(w, http.StatusBadRequest, "repo is required")
 		return
+	case req.CostCapUSD < 0 || req.CostCapUSD != req.CostCapUSD || req.CostCapUSD > 1e6:
+		writeErr(w, http.StatusBadRequest, "cost_cap_usd must be 0 (use the setting) to 1000000")
+		return
 	case !work.ValidShape(req.Shape):
 		writeErr(w, http.StatusBadRequest, "shape must be solution, outcome, experiment, exploratory or empty")
 		return
@@ -335,7 +365,7 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wk := store.Work{ID: workID, Title: title, Repo: req.Repo, Base: base, Objective: objective, Shape: req.Shape, Autonomy: level,
-		PolicyJSON: pol.Marshal(), Phase: work.PhasePlanning, ManagerSession: mgrID}
+		PolicyJSON: pol.Marshal(), Phase: work.PhasePlanning, ManagerSession: mgrID, CostCapMicros: work.MicrosOfUSD(req.CostCapUSD)}
 	if err := s.store.SaveWork(wk); err != nil {
 		removeAttachments(workID)
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -443,6 +473,10 @@ func (s *Server) workAnswer(w http.ResponseWriter, r *http.Request) {
 		s.replyWork(w, id, s.answerSessionClosed(id, q, req))
 		return
 	}
+	if q, err := s.store.GetEntry(req.Entry); err == nil && q.WorkID == id && q.Kind == work.KindOwnerQuestion && q.Data["kind"] == "loop_guard" {
+		s.replyWork(w, id, s.answerLoopGuard(id, q, req))
+		return
+	}
 	_, err := s.workSvc().AnswerQuestion(id, req.Entry, work.Answer{Answers: req.Answers, Text: req.Text, YouDecide: req.YouDecide})
 	s.replyWork(w, id, err)
 }
@@ -451,7 +485,7 @@ func (s *Server) workAnswer(w http.ResponseWriter, r *http.Request) {
 // session, close the work, or (anything else) resume.
 func (s *Server) answerSessionClosed(id string, q store.WorkEntry, req WorkAnswerRequest) error {
 	if q.ResolvedAt != nil {
-		return fmt.Errorf("question #%d is already answered", q.ID)
+		return fmt.Errorf("%w: question #%d is already answered", work.ErrConflict, q.ID)
 	}
 	choice := strings.ToLower(req.Text)
 	for _, v := range req.Answers {
@@ -472,6 +506,34 @@ func (s *Server) answerSessionClosed(id string, q store.WorkEntry, req WorkAnswe
 			_, err = s.workSvc().SetPaused(id, false)
 		}
 	}
+	return err
+}
+
+// answerLoopGuard carries out the owner's choice on the loop guard's question: Continue resets the
+// counter and resumes, Cancel ends the work, and anything else is a redirection, delivered to the
+// manager as the owner's directive.
+func (s *Server) answerLoopGuard(id string, q store.WorkEntry, req WorkAnswerRequest) error {
+	if q.ResolvedAt != nil {
+		return fmt.Errorf("%w: question #%d is already answered", work.ErrConflict, q.ID)
+	}
+	text := strings.TrimSpace(req.Text)
+	for _, v := range req.Answers {
+		text = strings.TrimSpace(text + " " + v)
+	}
+	if req.YouDecide {
+		text = "continue"
+	}
+	low := strings.ToLower(text)
+	switch {
+	case strings.HasPrefix(low, "continue"):
+		_, err := s.workSvc().LoopContinue(id)
+		return err
+	case strings.HasPrefix(low, "cancel"):
+		_, err := s.finishWork(id, true)
+		return err
+	}
+	text = strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(text, "Redirect:"), "Redirect"))
+	_, err := s.workSvc().LoopRedirect(id, text)
 	return err
 }
 
@@ -504,7 +566,18 @@ func (s *Server) workApprove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	_, err := s.workSvc().Approve(id, req.Version)
+	_, err := s.workSvc().ApproveRaise(id, req.Version, req.RaiseTo)
+	s.replyWork(w, id, err)
+}
+
+func (s *Server) workCap(w http.ResponseWriter, r *http.Request) {
+	var req WorkCapRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	id := r.PathValue("id")
+	_, err := s.workSvc().SetCap(id, req.USD)
 	s.replyWork(w, id, err)
 }
 
@@ -522,12 +595,22 @@ func (s *Server) workReject(w http.ResponseWriter, r *http.Request) {
 func (s *Server) workPause(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	wk, err := s.workSvc().SetPaused(id, true)
-	if err == nil && wk.ManagerSession != "" {
-		if ch, cerr := s.sess.Chat(wk.ManagerSession); cerr == nil {
-			_ = ch.Interrupt() // stop the turn in progress; the conversation stays open
-		}
+	if err == nil {
+		s.interruptWork(wk) // stop the turns in progress; the conversations stay open
 	}
 	s.replyWork(w, id, err)
+}
+
+// interruptWork stops the turn in progress of both agents of a work item.
+func (s *Server) interruptWork(wk store.Work) {
+	for _, sid := range []string{wk.ManagerSession, wk.WorkerSession} {
+		if sid == "" {
+			continue
+		}
+		if ch, err := s.sess.Chat(sid); err == nil {
+			_ = ch.Interrupt()
+		}
+	}
 }
 
 func (s *Server) workResume(w http.ResponseWriter, r *http.Request) {
