@@ -249,7 +249,7 @@ struct SessionControls: View {
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: AppSpacing.hairline) {
-                control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
+                control("sidebar.leading", model.tip(model.developerView ? "Show or hide the sidebar" : model.sidebarAutoHide ? "Pin the sidebar" : "Hide the sidebar until the pointer reaches the left edge", "sidebar")) { model.toggleSidebar() }
                 if model.developerView {
                     control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
                             model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
