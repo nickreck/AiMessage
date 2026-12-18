@@ -10,7 +10,7 @@ import SwiftUI
 /// reason this builder was chosen. Closed until asked for.
 struct PieceGradeDetail: View {
     let piece: PieceRow
-    @State private var open = false
+    @State private var open = SnapshotFixture.openAll
 
     var body: some View {
         let b = piece.breakdown
@@ -100,7 +100,7 @@ struct PieceReviewBlock: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
     let piece: PieceRow
-    @State private var showEarlier = false
+    @State private var showEarlier = SnapshotFixture.openAll
     @State private var earlier: [PieceReview] = []
 
     private var limit: Int { Int(model.settings.int("work_review_rounds") ?? 3) }
@@ -127,7 +127,7 @@ struct PieceReviewBlock: View {
                 }
                 if let waiver {
                     Label {
-                        Text("The planner accepted it although changes were asked: " + waiver.reason)
+                        Text("Accepted anyway: " + waiver.reason)
                             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     } icon: { Image(systemName: "exclamationmark.bubble") }
                     .font(AppFont.meta).foregroundStyle(.secondary)
@@ -139,6 +139,7 @@ struct PieceReviewBlock: View {
                     .font(AppFont.meta)
                     .task(id: "\(showEarlier)-\(piece.reviewRound)-\(piece.review?.id ?? 0)") {
                         guard showEarlier else { return }
+                        if SnapshotFixture.useFixtures { earlier = piece.review.map { [$0] } ?? []; return }
                         if let obj = try? await model.getJSON("/v1/work/\(controller.workID)/pieces/\(piece.id)/reviews") {
                             earlier = PieceReview.list(obj)
                         }
@@ -209,7 +210,7 @@ private struct ReviewHistory: View {
 /// The review of the integrated change, shown on the request page once it exists.
 struct WholeChangeReviewCard: View {
     @ObservedObject var controller: WorkController
-    @State private var open = false
+    @State private var open = SnapshotFixture.openAll
 
     var body: some View {
         if let review = PieceReview.wholeChange(controller.feed.entries) {
@@ -244,12 +245,14 @@ struct WholeChangeReviewCard: View {
 /// Every question a builder or reviewer put to the planner on this request, closed until asked for.
 struct QuestionsSection: View {
     @ObservedObject var controller: WorkController
-    @AppStorage("request.questionsExpanded") private var open = false
+    @AppStorage("request.questionsExpanded") private var storedOpen = false
+    @State private var forced = SnapshotFixture.openAll
+    private var open: Binding<Bool> { Binding(get: { storedOpen || forced }, set: { storedOpen = $0; forced = false }) }
 
     var body: some View {
         let list = controller.questions
         if !list.items.isEmpty {
-            DisclosureGroup(isExpanded: $open) {
+            DisclosureGroup(isExpanded: open) {
                 OverviewCard {
                     QuestionRows(items: list.items, showRequest: false)
                 }
@@ -287,7 +290,7 @@ private struct QuestionRowView: View {
     @Environment(\.dismiss) private var dismiss
     let question: QuestionItem
     let showRequest: Bool
-    @State private var open = false
+    @State private var open = SnapshotFixture.openAll
 
     var body: some View {
         DisclosureGroup(isExpanded: $open) {
@@ -304,6 +307,7 @@ private struct QuestionRowView: View {
                     .buttonStyle(.link).font(AppFont.meta)
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, AppSpacing.sm)
         } label: {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {

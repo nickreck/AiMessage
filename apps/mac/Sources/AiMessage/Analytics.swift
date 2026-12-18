@@ -1027,6 +1027,7 @@ struct QuestionsPanel: View {
     }
 
     private func load() async {
+        if SnapshotFixture.useFixtures { list = QuestionList(SnapshotFixture.questions(all: true)); return }
         do { list = QuestionList(try await model.getJSON("/v1/work/questions?limit=200")); error = "" }
         catch { self.error = errorText(error) }
     }

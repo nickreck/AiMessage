@@ -8,6 +8,57 @@ import Foundation
 enum SnapshotFixture {
     static let workID = "fixture-request"
 
+    /// True while the snapshot hook draws a page that would otherwise ask the daemon (preview builds only).
+    static var useFixtures = false
+    /// True while the snapshot hook wants every collapsible section open.
+    static var openAll = false
+
+    /// The routing reply, as GET /v1/work/routing sends it, with a customized table and sensitive paths.
+    static var routing: JSON {
+        let table: JSON = [
+            "1": [["model": "claude-haiku-4-5", "effort": "low"]],
+            "2": [["model": "claude-haiku-4-5", "effort": "medium"], ["model": "claude-sonnet-4-5", "effort": "low"]],
+            "3": [["model": "claude-sonnet-4-5", "effort": "medium", "kinds": ["ui", "backend"]], ["model": "claude-sonnet-4-5", "effort": "high"]],
+            "4": [["model": "claude-opus-4-5", "effort": "medium"]],
+            "5": [["model": "claude-opus-4-5", "effort": "high"]],
+        ]
+        let weights: JSON = ["ambiguity": 0.2, "blast_radius": 0.15, "security": 0.15, "external_impact": 0.1, "cost": 0.05, "latency": 0.05, "novelty": 0.15, "verifiability": 0.15]
+        var grade: JSON = [:]
+        for g in 1...5 { grade[String(g)] = ["input": 40_000 * g, "output": 8_000 * g, "cache_read": 200_000 * g, "requests": 6 * g] as JSON }
+        let estimates: JSON = ["grade": grade, "kind_scale": ["docs": 0.5, "ui": 1, "backend": 1.1, "test": 0.8], "effort_scale": ["low": 0.7, "medium": 1, "high": 1.4],
+                               "context_scale": ["small": 0.6, "medium": 1, "large": 1.6], "low_factor": 0.6, "high_factor": 2.0]
+        let sensitive: JSON = ["**/auth/**": "touches_auth_or_permissions", ".github/workflows/**": "irreversible_or_publishes_outside",
+                               "migrations/**": "changes_stored_data_or_schema", "**/*.env": "handles_secrets"]
+        let facts = { (cat: String, rows: [(String, String, Int)]) -> JSON in
+            ["id": cat, "facts": rows.map { ["id": $0.0, "question": $0.1, "level": $0.2] as JSON }]
+        }
+        return ["table": table, "weights": weights, "estimates": estimates, "sensitive_paths": sensitive,
+                "defaults": ["table": table, "weights": weights, "estimates": estimates, "sensitive_paths": ["**/auth/**": "touches_auth_or_permissions"]] as JSON,
+                "customized": ["table": true, "weights": false, "estimates": false, "sensitive_paths": true, "review_rubric": false] as JSON,
+                "rubric": [facts("ambiguity", [("small_choices_only", "Only small choices are left open", 2), ("design_choice_open", "A real design choice is still open", 4)]),
+                           facts("security", [("touches_auth_or_permissions", "Changes who may sign in or what they may do", 4), ("handles_secrets", "Handles secrets or keys", 5)]),
+                           facts("external_impact", [("changes_public_api_or_cli", "Changes a public API or command", 3), ("irreversible_or_publishes_outside", "Publishes something or cannot be undone", 5)])] as [JSON],
+                "review_rubric": [["id": "tests_pass", "question": "The tests pass", "required": true],
+                                  ["id": "matches_plan", "question": "The change does what the plan says and nothing more", "required": true],
+                                  ["id": "security", "question": "No secrets or unchecked input", "required": true, "when": "security >= 3"]] as [JSON],
+                "review_rubric_default": [["id": "tests_pass", "question": "The tests pass", "required": true]] as [JSON],
+                "models": [["model": "claude-haiku-4-5", "tool": "claude", "installed": true, "rate_limited": false, "input_per_mtok": 1.0],
+                           ["model": "claude-sonnet-4-5", "tool": "claude", "installed": true, "rate_limited": false, "input_per_mtok": 3.0],
+                           ["model": "claude-opus-4-5", "tool": "claude", "installed": true, "rate_limited": false, "input_per_mtok": 5.0]] as [JSON],
+                "kinds": ["ui", "backend", "refactor", "test", "docs", "investigation", "infra", "other"], "risks": ["low", "medium", "high"],
+                "contexts": ["small", "medium", "large"], "efforts": ["low", "medium", "high", "xhigh", "max"]]
+    }
+
+    /// What POST /v1/work/routing/simulate answers for two true facts.
+    static var simulation: JSON {
+        ["status": "ok", "model": "claude-opus-4-5", "effort": "medium", "tier": 4, "tier_steps": ["Level 4 from the grade"],
+         "reason": "Level 4: Opus 4.5 is the cheapest builder at this level that can run.", "est_low_usd": 0.4, "est_high_usd": 1.3,
+         "grade": ["final": 4, "risk": "high", "categories": [["id": "security", "score": 4, "yes": ["touches_auth_or_permissions"], "code": []],
+                                                             ["id": "external_impact", "score": 3, "yes": ["changes_public_api_or_cli"], "code": []]] as [JSON]] as JSON,
+         "candidates": [["model": "claude-opus-4-5", "effort": "medium", "eligible": true, "chosen": true],
+                        ["model": "claude-sonnet-4-5", "effort": "high", "eligible": false, "rejected": "below the level"]] as [JSON]]
+    }
+
     static func load(into c: WorkController) {
         let fact = { (id: String, cat: String, level: Int, by: String, why: String) -> JSON in
             ["id": id, "category": cat, "level": level, "set_by": by, by == "code" ? "reason" : "evidence": why]
@@ -73,7 +124,12 @@ enum SnapshotFixture {
              "data": ["piece": "", "integration": true, "round": 1, "verdict": "changes_requested", "summary": "The pieces fit together, but the login screen does not call the new endpoint yet.",
                       "findings": [["severity": "major", "file": "Sources/Login.swift", "line": 55, "what": "The screen still posts to /v1/session.", "fix": "Post to /v1/login."]] as [JSON]] as JSON],
         ]
-        let questions: JSON = [
+        c.seed(detail: detail, entries: entries, questions: questions(all: false))
+    }
+
+    /// The questions of the request, or (all) the same plus a few from other requests, as the Analytics tab lists them.
+    static func questions(all: Bool) -> JSON {
+        return [
             "questions": [
                 ["id": 31, "work_id": workID, "work_title": "Add login", "piece": "login", "asker_role": "builder", "asker_model": "claude-sonnet-4-5",
                  "question": "Should a wrong password lock the account after five tries?", "context": "I am writing the login handler and the plan does not say.",
@@ -87,6 +143,5 @@ enum SnapshotFixture {
             ] as [JSON],
             "summary": ["asked": 3, "answered_alone": 1, "answered_and_told": 1, "sent_to_owner": 1, "waiting": 1, "median_wait_seconds": 32.0] as JSON,
         ]
-        c.seed(detail: detail, entries: entries, questions: questions)
     }
 }

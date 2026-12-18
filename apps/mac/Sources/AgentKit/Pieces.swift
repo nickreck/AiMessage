@@ -374,7 +374,8 @@ public enum PieceDecisions {
         case "piece_started": return ("play.circle", with("A builder started a piece"), "")
         case "piece_done": return ("checkmark.circle", with("A builder finished a piece"), d.str("summary"))
         case "piece_accepted":
-            return d.bool("waived") ? ("checkmark.seal", with("A piece was accepted although the review asked for changes"), d.str("waive_reason"))
+            let why = d.str("waive_reason")
+            return d.bool("waived") ? ("checkmark.seal", why.isEmpty ? with("Accepted anyway") : "Accepted anyway: " + why, "")
                 : ("checkmark.seal", with("A piece passed review"), d.str("note"))
         case "review":
             let verdict = ReviewText.verdict(d.str("verdict")).lowercased()

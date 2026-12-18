@@ -13,7 +13,9 @@ struct WorkView: View {
     @State private var level = 5
     @State private var draft = ""
     @State private var sending = false
-    @AppStorage("request.agentsExpanded") private var agentsOpen = false
+    @AppStorage("request.agentsExpanded") private var storedAgentsOpen = false
+    @State private var detailsOpen = SnapshotFixture.openAll
+    private var agentsOpen: Binding<Bool> { Binding(get: { storedAgentsOpen || SnapshotFixture.openAll }, set: { storedAgentsOpen = $0 }) }
 
     private var work: WorkItem? { controller.detail?.work ?? model.workItem(controller.workID) }
     private var readOnly: Bool { work?.isReadOnly ?? true }
@@ -146,7 +148,7 @@ struct WorkView: View {
     @ViewBuilder
     private func details(_ detail: WorkDetail) -> some View {
         if let health = detail.health {
-            DisclosureGroup("Details") {
+            DisclosureGroup("Details", isExpanded: $detailsOpen) {
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
                     ForEach(Array(health.lines().enumerated()), id: \.offset) { _, line in
                         HStack {
@@ -276,7 +278,7 @@ struct WorkView: View {
 
     private func agents(_ detail: WorkDetail) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
-            DisclosureGroup(isExpanded: $agentsOpen) {
+            DisclosureGroup(isExpanded: agentsOpen) {
                 OverviewCard {
                     VStack(alignment: .leading, spacing: 0) {
                         if detail.sessions.isEmpty {
@@ -639,7 +641,7 @@ struct ApprovalCard: View {
     @Environment(\.appTheme) private var theme
     @ObservedObject var controller: WorkController
     let entry: WorkEntry
-    @State private var showBody = false
+    @State private var showBody = SnapshotFixture.openAll
     @State private var rejecting = false
     @State private var reason = ""
     @State private var busy = false
@@ -838,7 +840,7 @@ private struct PlanCard: View {
     @State private var version: Int?
     @State private var diffBase: Int?
     @State private var starting = false
-    @State private var showFull = false
+    @State private var showFull = SnapshotFixture.openAll
 
     private var shown: WorkPlan? {
         if let version, let p = controller.plan(version: version) { return p }
@@ -932,7 +934,7 @@ private struct PlanCard: View {
 private struct FeedCard: View {
     @ObservedObject var controller: WorkController
     @State private var filters = WorkFeedFilter.all
-    @State private var showQuiet = false
+    @State private var showQuiet = SnapshotFixture.openAll
     @State private var limit = 40
 
     var body: some View {
@@ -986,7 +988,7 @@ private struct FeedRow: View {
     let entry: WorkEntry
     let now: Date
     let ledger: [WorkEntry]
-    @State private var expanded = false
+    @State private var expanded = SnapshotFixture.openAll
 
     var body: some View {
         let row = ActivityText.row(entry, entries: ledger)
