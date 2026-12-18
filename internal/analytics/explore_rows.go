@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/status"
 	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/usage"
 )
@@ -438,7 +439,7 @@ func sessionRows(st *store.Store, cfg config.Config, prices usage.Table, q Query
 		r.d["has_pr"] = yesNo(hasPR)
 		for _, p := range prs[s.ID] {
 			r.add("prs", 1)
-			if p.State == "MERGED" {
+			if status.ParsePRState(p.State) == status.PRMerged {
 				r.add("prs_merged", 1)
 			}
 			r.add("pr_comments", float64(len(p.Comments)))
@@ -520,15 +521,15 @@ func prRows(st *store.Store, q Query) ([]frow, []string, error) {
 			r.d["draft"] = yesNo(p.Draft)
 			r.d["labels"] = strings.Join(p.Labels, ", ")
 			r.add("prs", 1)
-			switch p.State {
-			case "MERGED":
+			switch status.ParsePRState(p.State) {
+			case status.PRMerged:
 				r.add("merged", 1)
 				if !p.MergedAt.IsZero() && !p.CreatedAt.IsZero() {
 					r.add("time_to_merge_sec", p.MergedAt.Sub(p.CreatedAt).Seconds())
 				}
-			case "CLOSED":
+			case status.PRClosed:
 				r.add("closed_unmerged", 1)
-			case "OPEN":
+			case status.PROpen:
 				r.add("open", 1)
 			}
 			r.add("additions", float64(p.Additions))

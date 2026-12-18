@@ -795,7 +795,7 @@ func (s *Server) worthPolling(sess store.Session) bool {
 	if sess.Policy == sessions.PolicyReadOnly {
 		return false
 	}
-	if recap.HasOpenPR(s.store, sess.ID) || (sess.PRNumber > 0 && sess.PRState == "OPEN") {
+	if recap.HasOpenPR(s.store, sess.ID) || (sess.PRNumber > 0 && status.ParsePRState(sess.PRState) == status.PROpen) {
 		return true
 	}
 	if sess.Branch == "" || sess.Branch == sess.BaseBranch {
@@ -953,7 +953,7 @@ type SessionListStats struct {
 // currentPR picks the PR a session is about: the newest open one, else the newest.
 func currentPR(prs []store.SessionPR) (store.SessionPR, bool) {
 	for _, p := range prs {
-		if strings.EqualFold(p.State, "OPEN") {
+		if status.ParsePRState(p.State) == status.PROpen {
 			return p, true
 		}
 	}
@@ -1042,10 +1042,10 @@ func (s *Server) cleanupClosed(sess store.Session) {
 	}
 	merged := false
 	for _, p := range prs {
-		switch p.State {
-		case "MERGED":
+		switch status.ParsePRState(p.State) {
+		case status.PRMerged:
 			merged = true
-		case "OPEN":
+		case status.PROpen:
 			return
 		}
 	}

@@ -11,7 +11,7 @@ import (
 // Status is written in one place. Anything that changes a session's Status,
 // HookState or StatusSource outside transition.go bypasses the state machine.
 func TestStatusFieldsHaveOneWriter(t *testing.T) {
-	writes := regexp.MustCompile(`\.(Status|HookState|StatusSource)\s*=[^=]`)
+	writes := regexp.MustCompile(`\.(Status|HookState|StatusSource|PRState)\s*=[^=]`)
 	for _, dir := range []string{".", "../daemon", "../recap"} {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		if err != nil {
