@@ -73,7 +73,10 @@ struct SessionHeader: View {
 
     /// The model by the name the model picker uses; the provider's name when no model is known yet.
     private var modelLabel: String {
-        let id = state.model.isEmpty ? (session?.model ?? "") : state.model
+        let chosen = session?.model ?? ""
+        // "Opus to plan, Sonnet to execute" is a pair, not one model. The running model the
+        // agent reports is only half of it and flips with the mode, so keep the choice shown.
+        let id = state.model.isEmpty || chosen == "opusplan" ? chosen : state.model
         if !id.isEmpty { return models.first { $0.str("id") == id }.map(ModelChoice.label) ?? id }
         return session?.tool.capitalized ?? ""
     }
