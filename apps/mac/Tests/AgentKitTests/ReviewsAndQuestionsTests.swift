@@ -122,8 +122,8 @@ final class ReviewsAndQuestionsTests: XCTestCase {
 
     func testActivityLinesForReviews() {
         let waived = entry(2, "piece_accepted", data: ["piece": "b", "waived": true, "waive_reason": "why"])
-        XCTAssertEqual(PieceDecisions.activity(waived)?.headline, "A piece was accepted although the review asked for changes: b")
-        XCTAssertEqual(PieceDecisions.activity(waived)?.detail, "why")
+        XCTAssertEqual(PieceDecisions.activity(waived)?.headline, "Accepted anyway: why")
+        XCTAssertEqual(PieceDecisions.activity(waived)?.detail, "")
         let review = entry(3, "review", data: ["integration": true, "verdict": "approved"])
         XCTAssertEqual(PieceDecisions.activity(review)?.headline, "The whole change was reviewed: approved")
     }

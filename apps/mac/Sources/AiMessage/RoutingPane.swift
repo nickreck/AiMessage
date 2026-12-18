@@ -22,6 +22,13 @@ final class RoutingEditorModel: ObservableObject {
     var canSave: Bool { dirty && !busy && draft.problems.isEmpty && review.roundsError == nil }
 
     func load(_ model: AppModel) async {
+        if SnapshotFixture.useFixtures {
+            apply(RoutingConfig(SnapshotFixture.routing))
+            review = ReviewSettings(model: "sonnet", effort: "medium", rounds: "3")
+            loadedReview = review
+            simulation = RoutingSimulation(SnapshotFixture.simulation)
+            return
+        }
         do {
             apply(RoutingConfig(try await model.getJSON("/v1/work/routing")))
             models = (try? await model.getJSON("/v1/models").list("models")) ?? models
@@ -107,7 +114,11 @@ struct RoutingPane: View {
     @StateObject private var editor = RoutingEditorModel()
     @State private var confirmReset = false
     @State private var simKind = "backend"
-    @State private var simFacts: Set<String> = []
+    @State private var simFacts: Set<String> = SnapshotFixture.useFixtures ? ["touches_auth_or_permissions", "changes_public_api_or_cli"] : []
+    @State private var openRubric = SnapshotFixture.openAll
+    @State private var openReview = SnapshotFixture.openAll
+    @State private var openEstimates = SnapshotFixture.openAll
+    @State private var openSim = SnapshotFixture.openAll
 
     var body: some View {
         VStack(spacing: 0) {
@@ -232,7 +243,7 @@ struct RoutingPane: View {
     /// The facts a piece is graded on, read only: the planner answers each one yes or no with evidence.
     private func rubricSection(_ config: RoutingConfig) -> some View {
         Section {
-            DisclosureGroup("The facts a piece is graded on") {
+            DisclosureGroup("The facts a piece is graded on", isExpanded: $openRubric) {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
                     ForEach(config.rubric) { c in
                         VStack(alignment: .leading, spacing: AppSpacing.xs) {
@@ -246,6 +257,7 @@ struct RoutingPane: View {
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, AppSpacing.sm)
             }
         } footer: {
@@ -268,7 +280,7 @@ struct RoutingPane: View {
             }
             .buttonStyle(.borderless)
         } header: { Text("Sensitive paths") } footer: {
-            Text("When a piece may touch a file matching a pattern, the fact beside it counts as yes, whatever the planner said. Patterns look like **/auth/** or internal/store/schema.go.")
+            Text(verbatim: "When a piece may touch a file matching a pattern, the fact beside it counts as yes, whatever the planner said. Patterns look like **/auth/** or internal/store/schema.go.")
         }
     }
 
@@ -280,7 +292,7 @@ struct RoutingPane: View {
                 editor.draft.sensitive[i] = new
             })
         return HStack(spacing: AppSpacing.md) {
-            TextField("Pattern", text: bind.path).textFieldStyle(.roundedBorder).font(AppFont.code)
+            TextField("Pattern", text: bind.path).textFieldStyle(.roundedBorder).font(AppFont.code).labelsHidden()
             Picker("Fact", selection: bind.fact) {
                 if !bind.wrappedValue.fact.isEmpty && !config.factIDs.contains(bind.wrappedValue.fact) {
                     Text(RubricText.sentence(bind.wrappedValue.fact)).tag(bind.wrappedValue.fact)
@@ -307,7 +319,7 @@ struct RoutingPane: View {
                 TextField("", text: $editor.review.rounds).frame(width: 60).multilineTextAlignment(.trailing)
             }
             if let problem = editor.review.roundsError { Text(problem).font(AppFont.meta).foregroundStyle(.red) }
-            DisclosureGroup("What the reviewer checks") {
+            DisclosureGroup("What the reviewer checks", isExpanded: $openReview) {
                 VStack(alignment: .leading, spacing: AppSpacing.md) {
                     ForEach(config.reviewRubric) { item in
                         VStack(alignment: .leading, spacing: AppSpacing.hairline) {
@@ -323,6 +335,7 @@ struct RoutingPane: View {
                             .buttonStyle(.borderless).disabled(editor.busy)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, AppSpacing.sm)
             }
         } header: { Text("Review") } footer: {
@@ -358,7 +371,7 @@ struct RoutingPane: View {
 
     private var estimatesSection: some View {
         Section {
-            DisclosureGroup("How much work a piece is expected to be") {
+            DisclosureGroup("How much work a piece is expected to be", isExpanded: $openEstimates) {
                 ForEach(RoutingDraft.tiers, id: \.self) { grade in
                     VStack(alignment: .leading, spacing: AppSpacing.xs) {
                         Text("Grade \(grade)").font(AppFont.label)
@@ -414,7 +427,7 @@ struct RoutingPane: View {
             Picker("Kind of piece", selection: $simKind) {
                 ForEach(config.kinds, id: \.self) { Text(PieceText.kind($0)).tag($0) }
             }
-            DisclosureGroup("Facts that are true for this piece (\(simFacts.count))") {
+            DisclosureGroup("Facts that are true for this piece (\(simFacts.count))", isExpanded: $openSim) {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
                     ForEach(config.rubric) { c in
                         VStack(alignment: .leading, spacing: AppSpacing.xs) {
@@ -428,6 +441,7 @@ struct RoutingPane: View {
                         }
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.top, AppSpacing.sm)
             }
             HStack {
