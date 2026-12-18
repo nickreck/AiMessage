@@ -216,3 +216,22 @@ func TestDeleteUsageSourceSince(t *testing.T) {
 		t.Fatalf("want the older legacy row and the capture row kept, got %d", len(rows))
 	}
 }
+
+// A config saved before version 2 holds the old 1 to 5 autonomy; loading converts it once.
+func TestLoadConfigConvertsTheOldAutonomyScale(t *testing.T) {
+	s := openTest(t)
+	if _, err := s.DB.Exec(`INSERT INTO settings(key, value) VALUES('config', ?)`, `{"version":1,"work_autonomy":4}`); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.LoadConfig()
+	if err != nil || got.WorkAutonomy != 7 || got.Version != 2 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if err := s.SaveConfig(got); err != nil {
+		t.Fatal(err)
+	}
+	again, err := s.LoadConfig()
+	if err != nil || again.WorkAutonomy != 7 {
+		t.Fatalf("a saved, converted config is not converted again: %+v %v", again, err)
+	}
+}

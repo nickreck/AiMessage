@@ -286,6 +286,7 @@ struct TerminalScreen: View {
         switch target {
         case .session(let id): return model.session(id)?.name ?? "Session"
         case .helper(_, let title): return title
+        case .work: return "Work"
         }
     }
 

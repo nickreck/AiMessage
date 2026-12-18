@@ -1,0 +1,658 @@
+package work
+
+import (
+	"fmt"
+	"log/slog"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/nickreck/aimessage/internal/factory"
+	"github.com/nickreck/aimessage/internal/gitx"
+	"github.com/nickreck/aimessage/internal/id"
+	"github.com/nickreck/aimessage/internal/store"
+)
+
+// The execution engine of a work item with a plan graph: instead of one worker, one builder per
+// piece, started by the scheduler as their dependencies are merged, each in its own worktree and
+// branch cut from the integration branch, merged into it by the daemon when the planner accepts
+// them. Everything here reads the database and git and does what is still undone, so a reconcile
+// after a restart picks up exactly where the last one stopped.
+
+const (
+	defaultMaxBuilders  = 3
+	defaultConsultLimit = 4
+	// maxMergeErrors is how many failed merge attempts (git errors, not conflicts) in a row are
+	// retried before the owner is told once.
+	maxMergeErrors = 5
+)
+
+func (o *Orchestrator) maxBuilders() int {
+	if o.o.MaxBuilders != nil {
+		if n := o.o.MaxBuilders(); n > 0 {
+			return n
+		}
+	}
+	return defaultMaxBuilders
+}
+
+// reviewRounds is work_review_rounds: how many send-backs a piece's builder gets after a review
+// before the piece moves to a stronger builder.
+func (o *Orchestrator) reviewRounds() int {
+	if o.o.ReviewRounds != nil {
+		if n := o.o.ReviewRounds(); n > 0 {
+			return n
+		}
+	}
+	return o.o.Service.reviewRounds()
+}
+
+func (o *Orchestrator) consultLimit() int {
+	if o.o.ConsultLimit != nil {
+		if n := o.o.ConsultLimit(); n > 0 {
+			return n
+		}
+	}
+	return defaultConsultLimit
+}
+
+// builderSessions are the sessions of the work item's pieces that have a builder now.
+func (o *Orchestrator) builderSessions(w store.Work) []string {
+	if w.IntegrationBranch == "" || o.o.Service == nil {
+		return nil
+	}
+	rows, _ := o.o.Service.PieceRows(w)
+	var out []string
+	for _, r := range rows {
+		if r.SessionID != "" && r.Status != store.PieceStatusMerged && r.Status != store.PieceStatusSkipped && r.Status != store.PieceStatusFailed {
+			out = append(out, r.SessionID)
+		}
+	}
+	return out
+}
+
+// combinedFingerprint is the loop guard's view of all builders at once: it changes when any
+// builder's tree changes.
+func (o *Orchestrator) combinedFingerprint(w store.Work) string {
+	var parts []string
+	rows, _ := o.o.Service.PieceRows(w)
+	for _, r := range rows {
+		if r.SessionID == "" || !factory.Running(r.Status) {
+			continue
+		}
+		if fp := o.o.Agents.Fingerprint(r.SessionID); fp != "" {
+			parts = append(parts, r.ID+":"+fp)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	sort.Strings(parts)
+	return Fingerprint(strings.Join(parts, "|"), "", "")
+}
+
+// reconcileGraph drives a work item that has a plan graph. It reports false when the work item has
+// none (or runs the single worker of V1a), which reconcileWorker then handles.
+func (o *Orchestrator) reconcileGraph(w store.Work, st *runState) bool {
+	svc := o.o.Service
+	if svc == nil {
+		return false
+	}
+	gx, err := svc.ExecGraph(w)
+	if err != nil {
+		slog.Warn("work: reading the plan graph", "work", w.ID, "err", err)
+		return false
+	}
+	if gx == nil {
+		return false
+	}
+	if w.Phase != PhaseReady && w.Phase != PhaseImplementing && w.Phase != PhaseVerifying {
+		return true
+	}
+	if w.Phase == PhaseReady {
+		if !svc.BudgetGate(w, o.o.Agents.BudgetWarning()) {
+			return true // the owner is asked; their approval wakes this again
+		}
+		nw, _, err := svc.BeginBuilding(w.ID)
+		if err != nil {
+			return true
+		}
+		w = nw
+	}
+	if !o.ensureIntegration(&w, st) {
+		return true
+	}
+	reload := func() *ExecGraph {
+		if x, err := svc.ExecGraph(w); err == nil && x != nil {
+			return x
+		}
+		return gx
+	}
+	_, _ = svc.PromoteReady(w.ID)
+	gx = reload()
+	kick := st.kickWrk
+	for _, row := range gx.Rows {
+		if row.Status == store.PieceStatusBuilding || row.Status == store.PieceStatusReviewing || row.Status == store.PieceStatusVerifying {
+			o.driveBuilder(w, gx, row, st, kick)
+		}
+	}
+	for _, row := range gx.Rows {
+		if row.Status == store.PieceStatusReviewing {
+			o.driveReviewer(w, gx, row, st)
+		}
+	}
+	st.kickWrk = false
+	gx = reload()
+	for _, row := range gx.Rows {
+		if row.Status == store.PieceStatusVerifying && row.Accepted {
+			o.mergePiece(w, row, st)
+		}
+	}
+	_, _ = svc.PromoteReady(w.ID)
+	gx = reload()
+	o.schedule(w, gx, st)
+	gx = reload()
+	o.sweepSessions(w, gx, st)
+	_ = svc.CheckIntegrationReady(w.ID)
+	if nw, err := o.o.Store.GetWork(w.ID); err == nil && nw.Phase == PhaseVerifying {
+		if gx = reload(); gx.AllDone() && needsIntegrationReview(gx) {
+			o.driveIntegrationReviewer(nw, gx, st)
+		}
+	}
+	return true
+}
+
+// ensureIntegration makes sure the work item has its integration branch and worktree. The branch
+// name is recorded before anything is created, so a crash in between is repaired, not repeated.
+func (o *Orchestrator) ensureIntegration(w *store.Work, st *runState) bool {
+	if w.IntegrationBranch == "" {
+		name := "agent/" + gitx.Slug(w.Title) + "-" + gitx.ShortID()
+		nw, _, err := o.o.Store.SetIntegration(w.ID, name, "")
+		if err != nil {
+			return false
+		}
+		*w = nw
+	}
+	if st.intReady && w.IntegrationWorktree != "" {
+		return true
+	}
+	if o.o.Now().Before(st.intNext) {
+		return false
+	}
+	wt, err := o.o.Agents.PrepareIntegration(*w, w.IntegrationBranch)
+	if err != nil {
+		slog.Warn("work: preparing the integration branch", "work", w.ID, "err", err)
+		st.intFails++
+		st.intNext = o.o.Now().Add(o.backoff(st.intFails))
+		if st.intFails == maxFailures {
+			_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The integration branch could not be prepared",
+				Body: "Creating the integration branch " + w.IntegrationBranch + " failed " + fmt.Sprint(st.intFails) + " times: " + err.Error() + ". The daemon keeps trying.", IdemKey: "stalled:integration:" + w.ID})
+		}
+		return false
+	}
+	st.intFails = 0
+	nw, _, err := o.o.Store.SetIntegration(w.ID, "", wt)
+	if err != nil {
+		return false
+	}
+	*w = nw
+	st.intReady = true
+	_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Integration branch ready",
+		Body: fmt.Sprintf("Pieces are merged into %s as they are accepted; one pull request is opened for it when the work is complete.", w.IntegrationBranch),
+		Data: map[string]any{"integration_branch": w.IntegrationBranch, "integration_worktree": wt}, IdemKey: "integration:" + w.ID})
+	return true
+}
+
+// driveBuilder looks after one running piece: its session (created, relaunched, resumed), what is
+// addressed to it, whether it went quiet, and whether it should move to a stronger builder.
+func (o *Orchestrator) driveBuilder(w store.Work, gx *ExecGraph, row store.WorkPiece, st *runState, kick bool) {
+	pr := st.piece(row.ID)
+	sid := row.SessionID
+	if sid == "" {
+		return
+	}
+	wi := o.o.Agents.Info(sid)
+	if !wi.Exists {
+		if _, started, _ := o.o.Store.EntryByIdem("piecestarted:" + sid); started {
+			o.sessionClosed(w, RoleWorker, sid) // it ran and was removed: not ours to recreate
+			return
+		}
+		o.startBuilder(w, gx, row, st)
+		return
+	}
+	if wi.Closed {
+		o.sessionClosed(w, RoleWorker, sid)
+		return
+	}
+	if !row.Accepted && row.Status != store.PieceStatusReviewing {
+		if row.Rejections >= o.reviewRounds() {
+			o.escalate(w, row, st, fmt.Sprintf("the planner sent it back %d times after a review", row.Rejections))
+			return
+		}
+		if n := o.o.Service.PieceConsults(w.ID, row.ID); n > o.consultLimit() {
+			o.escalate(w, row, st, fmt.Sprintf("the builder sent %d consults, over the limit of %d", n, o.consultLimit()))
+			return
+		}
+	}
+	if wi.Exited {
+		if pr.as.failures >= maxFailures {
+			o.escalate(w, row, st, "the builder's session kept ending")
+			return
+		}
+		o.handleExit(w, RoleWorker, sid, &pr.as)
+		return
+	}
+	if wi.Settled {
+		pr.as.failures, pr.as.retried, pr.as.gaveUp = 0, false, false
+	}
+	if pr.as.resumedFor != wi.ChatID {
+		pr.as.resumedFor = wi.ChatID
+		for k, sm := range pr.as.sent {
+			if sm.chat != wi.ChatID {
+				delete(pr.as.sent, k)
+			}
+		}
+		if pr.as.skipResumed {
+			pr.as.skipResumed = false
+		} else {
+			o.sendPieceResumed(w, gx, row, false)
+			kick = false
+		}
+	}
+	if kick {
+		o.sendPieceResumed(w, gx, row, true)
+	}
+	o.deliver(w, RoleWorker, sid, wi, &pr.as, row.ID)
+	o.idlePiece(w, row, wi)
+}
+
+// sendPieceResumed tells a live builder the daemon restarted (or the owner resumed the work).
+func (o *Orchestrator) sendPieceResumed(w store.Work, gx *ExecGraph, row store.WorkPiece, afterPaused bool) {
+	var open []int64
+	cs, _ := o.o.Store.OpenConsults(w.ID)
+	for _, c := range cs {
+		if p, _ := c.Data["piece"].(string); p == row.ID {
+			open = append(open, c.ID)
+		}
+	}
+	version := w.ApprovedVersion
+	var plan *store.WorkPlan
+	if p, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent); ok {
+		version, plan = p.Version, &p
+	}
+	text := BuilderResumedMessage(row.ID, open, o.o.Agents.CutOff(row.SessionID), version)
+	if afterPaused {
+		text = afterPause(text)
+	}
+	text += "\n\n" + WorkerStateText(w, plan)
+	if _, err := o.o.Agents.Send(row.SessionID, text, RoleSystem); err != nil {
+		slog.Debug("work: resumed message not sent to a builder", "work", w.ID, "piece", row.ID, "err", err)
+	}
+}
+
+// idlePiece tells the manager, once per builder turn, that a builder stopped without reporting
+// done and without a consult waiting.
+func (o *Orchestrator) idlePiece(w store.Work, row store.WorkPiece, wi SessionInfo) {
+	if !wi.Settled || row.Status != store.PieceStatusBuilding {
+		return
+	}
+	pending, _ := o.o.Store.PendingDelivery(w.ID, RoleWorker)
+	for _, e := range pending {
+		if p, _ := e.Data["piece"].(string); p == row.ID {
+			return
+		}
+	}
+	cs, _ := o.o.Store.OpenConsults(w.ID)
+	for _, c := range cs {
+		if p, _ := c.Data["piece"].(string); p == row.ID {
+			return
+		}
+	}
+	msgID, text := o.o.Agents.LastAssistant(row.SessionID)
+	if msgID == "" {
+		return
+	}
+	_, created, err := o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindWorkerIdle, FromRole: RoleSystem, ToRole: RoleManager,
+		Title: "The builder of " + row.ID + " stopped",
+		Body: fmt.Sprintf("The builder of piece %q ended its turn without reporting done and without a consult waiting. Its last words: %s\nLook at what it did (git -C %s log, diff), then instruct_worker(piece=%q, message=...) with what to do next.",
+			row.ID, store.Excerpt(text, 400), row.Worktree, row.ID),
+		Data: map[string]any{"message": msgID, "piece": row.ID}, IdemKey: fmt.Sprintf("idle:%s:%s", w.ID, msgID)})
+	if err == nil && created {
+		o.o.Service.wake(w.ID)
+	}
+}
+
+// startBuilder creates the session the piece claimed. It is retried each reconcile and, after
+// maxFailures in a row, reported to the owner.
+func (o *Orchestrator) startBuilder(w store.Work, gx *ExecGraph, row store.WorkPiece, st *runState) {
+	pr := st.piece(row.ID)
+	if pr.startGaveUp || o.o.Now().Before(pr.startNext) {
+		return
+	}
+	plan, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent)
+	if !ok {
+		return
+	}
+	o.sweepSessions(w, gx, st) // a replaced builder is gone before its branch is used again
+	piece, _ := gx.Graph.Piece(row.ID)
+	bp := o.o.Service.BuilderPieceFor(w, gx, row)
+	spec := BuilderSpec{Piece: row.ID, SessionID: row.SessionID, Name: fmt.Sprintf("Build %s: %s", row.ID, piece.Title), Model: row.Model, Effort: row.Effort, Base: w.IntegrationBranch, Skills: o.o.Service.BuilderSkills(w, gx, row.ID)}
+	if row.Branch != "" {
+		// An earlier builder worked on this branch (escalation or retry): the new one continues on it.
+		spec.Branch = row.Branch
+		reason := "The previous builder of this piece was replaced by a stronger one."
+		if row.Escalations == 0 {
+			reason = "The owner asked for this piece to be run again."
+		}
+		spec.Kickoff = BuilderBootstrapPrompt(w, plan, bp, o.o.Agents.BranchSummary(w, row.Branch), o.o.Service.PieceNotes(w.ID, row.ID), reason)
+	} else {
+		spec.Kickoff = BuilderKickoff(w, plan, bp)
+	}
+	worktree, branch, err := o.o.Agents.StartBuilder(w, spec)
+	if err != nil {
+		slog.Warn("work: starting a builder", "work", w.ID, "piece", row.ID, "err", err)
+		pr.startFails++
+		pr.startNext = o.o.Now().Add(o.backoff(pr.startFails))
+		if pr.startFails >= maxFailures && !pr.startGaveUp {
+			pr.startGaveUp = true
+			_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "A builder could not be started",
+				Body:    fmt.Sprintf("Starting the builder of piece %q failed %d times: %s", row.ID, pr.startFails, err.Error()),
+				IdemKey: fmt.Sprintf("stalled:start:%s:%s:%d", w.ID, row.ID, row.Attempts)})
+		}
+		return
+	}
+	pr.startFails = 0
+	pr.as.skipResumed = true // its first message is the kickoff
+	pr.as.sent = map[int64]sentMsg{}
+	if err := o.o.Service.PieceStarted(w.ID, row.ID, row.SessionID, worktree, branch); err != nil {
+		slog.Warn("work: recording a builder", "work", w.ID, "piece", row.ID, "err", err)
+	}
+}
+
+// startPiece starts the builder of one ready piece: its route is decided now, with the budget as
+// it is now; a piece nothing can take becomes blocked with a decision for the owner.
+func (o *Orchestrator) startPiece(w store.Work, pieceID string, st *runState) {
+	svc := o.o.Service
+	gx, err := svc.ExecGraph(w)
+	if err != nil || gx == nil {
+		return
+	}
+	row, ok := gx.Row(pieceID)
+	if !ok || row.Status != store.PieceStatusReady {
+		return
+	}
+	a, err := svc.RouteForStart(w, gx, row)
+	if err != nil {
+		slog.Warn("work: routing a piece", "work", w.ID, "piece", pieceID, "err", err)
+		return
+	}
+	if a.Blocked() {
+		if err := svc.BlockPiece(w.ID, pieceID, a); err != nil {
+			slog.Warn("work: blocking a piece", "work", w.ID, "piece", pieceID, "err", err)
+		}
+		return
+	}
+	claimed, won, err := svc.ClaimPiece(w.ID, pieceID, a, id.New())
+	if err != nil || !won {
+		return
+	}
+	if gx2, err := svc.ExecGraph(w); err == nil && gx2 != nil {
+		gx = gx2
+	}
+	delete(st.pieces, pieceID) // a fresh attempt starts with a fresh memory
+	o.startBuilder(w, gx, claimed, st)
+}
+
+// schedule starts the pieces factory.Next picks.
+func (o *Orchestrator) schedule(w store.Work, gx *ExecGraph, st *runState) {
+	if w.Paused || w.Phase != PhaseImplementing {
+		return
+	}
+	var budget factory.Budget
+	if env, err := o.o.Service.routingEnv(w); err == nil {
+		budget = env.Budget
+	}
+	for _, pid := range factory.Next(gx.Graph, gx.States(), factory.Limits{MaxBuilders: o.maxBuilders(), Budget: budget}) {
+		o.startPiece(w, pid, st)
+	}
+}
+
+// escalate moves a piece to a stronger builder, or fails it when it cannot go higher. The replaced
+// builder is closed by the normal path, after what it left uncommitted was saved on its branch.
+func (o *Orchestrator) escalate(w store.Work, row store.WorkPiece, st *runState, reason string) {
+	res, err := o.o.Service.EscalatePiece(w.ID, row.ID, reason)
+	if err != nil {
+		slog.Warn("work: escalating a piece", "work", w.ID, "piece", row.ID, "err", err)
+		return
+	}
+	delete(st.pieces, row.ID)
+	if res.OldSession != "" {
+		o.closeBuilder(w, res.OldSession, true, st)
+	}
+}
+
+// closeBuilder closes a builder session by the normal close path, committing its uncommitted work
+// to its branch first when salvage is set.
+func (o *Orchestrator) closeBuilder(w store.Work, session string, salvage bool, st *runState) {
+	info := o.o.Agents.Info(session)
+	if !info.Exists || info.Closed {
+		if st.swept == nil {
+			st.swept = map[string]bool{}
+		}
+		st.swept[session] = true
+		return
+	}
+	if salvage {
+		if note, err := o.o.Agents.Salvage(session); err != nil {
+			slog.Warn("work: saving a builder's uncommitted work", "work", w.ID, "session", session, "err", err)
+		} else if note != "" {
+			_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Saved a builder's uncommitted work", Body: note,
+				IdemKey: "salvage:" + session})
+		}
+	}
+	if err := o.o.Agents.Close(session); err != nil {
+		slog.Debug("work: closing a builder", "work", w.ID, "session", session, "err", err)
+		return
+	}
+	if st.swept == nil {
+		st.swept = map[string]bool{}
+	}
+	st.swept[session] = true
+}
+
+// sweepSessions closes the builder sessions that no longer serve a piece: those of merged,
+// skipped, failed and replaced builders. It is what makes escalation and merging crash safe.
+func (o *Orchestrator) sweepSessions(w store.Work, gx *ExecGraph, st *runState) {
+	all, err := o.o.Store.PieceSessionMap(w.ID)
+	if err != nil {
+		return
+	}
+	for _, row := range gx.Rows {
+		for _, sid := range all[row.ID] {
+			if st.swept[sid] || (sid == row.SessionID && row.Status != store.PieceStatusMerged && row.Status != store.PieceStatusSkipped && row.Status != store.PieceStatusFailed) {
+				continue
+			}
+			o.closeBuilder(w, sid, row.Status != store.PieceStatusMerged, st)
+		}
+	}
+	// A piece's reviewer goes when the piece is done with: merged, skipped or failed.
+	revs, _ := o.o.Store.ReviewSessionMap(w.ID)
+	for _, row := range gx.Rows {
+		if row.Status != store.PieceStatusMerged && row.Status != store.PieceStatusSkipped && row.Status != store.PieceStatusFailed {
+			continue
+		}
+		for _, sid := range append(revs[row.ID], row.ReviewerSession) {
+			if sid != "" && !st.swept[sid] {
+				o.closeBuilder(w, sid, false, st)
+			}
+		}
+	}
+}
+
+// mergePiece merges an accepted piece into the integration branch. The orchestrator is the only
+// caller and runs once per work item at a time, which is the per-work lock on merges. A conflict
+// is handed to the builder (then the owner); a merge commit that is already there counts as done.
+func (o *Orchestrator) mergePiece(w store.Work, row store.WorkPiece, st *runState) {
+	pr := st.piece(row.ID)
+	if o.o.Now().Before(pr.mergeNext) {
+		return
+	}
+	svc := o.o.Service
+	title := row.ID
+	if gx, _ := svc.ExecGraph(w); gx != nil {
+		if p, ok := gx.Graph.Piece(row.ID); ok {
+			title = p.Title
+		}
+	}
+	out, err := o.o.Agents.MergePiece(w, row, fmt.Sprintf("Merge piece %s: %s", row.ID, title))
+	if err != nil {
+		slog.Warn("work: merging a piece", "work", w.ID, "piece", row.ID, "err", err)
+		pr.mergeFails++
+		pr.mergeNext = o.o.Now().Add(o.backoff(pr.mergeFails))
+		if pr.mergeFails >= maxMergeErrors && !pr.mergeStall {
+			pr.mergeStall = true
+			_, _, _ = svc.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "A piece could not be merged",
+				Body:    fmt.Sprintf("Merging piece %q into %s failed %d times: %s. The daemon keeps trying.", row.ID, w.IntegrationBranch, pr.mergeFails, err.Error()),
+				IdemKey: fmt.Sprintf("stalled:merge:%s:%s", w.ID, row.ID)})
+		}
+		return
+	}
+	pr.mergeFails = 0
+	if out.Reset != "" {
+		_, _, _ = svc.Record(w.ID, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The integration worktree was reset",
+			Body: "Before merging piece " + row.ID + " the integration worktree held " + out.Reset + ", which was discarded: only the daemon writes there.",
+			Data: map[string]any{"piece": row.ID, "found": out.Reset}, IdemKey: fmt.Sprintf("integrationreset:%s:%s:%d", w.ID, row.ID, row.MergeAttempts)})
+	}
+	if out.Conflict {
+		if _, err := svc.MergeConflict(w.ID, row.ID, out.Files); err != nil {
+			slog.Warn("work: recording a merge conflict", "work", w.ID, "piece", row.ID, "err", err)
+		}
+		return
+	}
+	if err := svc.PieceMerged(w.ID, row.ID, out.SHA); err != nil {
+		slog.Warn("work: recording a merge", "work", w.ID, "piece", row.ID, "err", err)
+		return
+	}
+	if row.SessionID != "" {
+		o.closeBuilder(w, row.SessionID, false, st)
+	}
+}
+
+// relaunchPiece starts a builder's session again on a fresh conversation built from its piece, the
+// plan, what its branch holds and what the planner said so far.
+func (o *Orchestrator) relaunchPiece(w store.Work, session string, as *agentState) error {
+	svc := o.o.Service
+	row, ok, _ := o.o.Store.PieceBySession(w.ID, session)
+	if !ok {
+		return fmt.Errorf("session %s serves no piece of work %s", session, w.ID)
+	}
+	gx, err := svc.ExecGraph(w)
+	if err != nil || gx == nil {
+		return fmt.Errorf("work %s has no plan graph to bootstrap a builder from", w.ID)
+	}
+	plan, found, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent)
+	if !found {
+		return fmt.Errorf("work %s has no current plan to bootstrap a builder from", w.ID)
+	}
+	prompt := BuilderBootstrapPrompt(w, plan, svc.BuilderPieceFor(w, gx, row), o.o.Agents.Summary(session), svc.PieceNotes(w.ID, row.ID), "")
+	if err := o.o.Agents.Restart(session, prompt); err != nil {
+		return err
+	}
+	pending, _ := o.o.Store.PendingDelivery(w.ID, RoleWorker)
+	for _, e := range pending {
+		if p, _ := e.Data["piece"].(string); p != row.ID || e.Kind == KindConsultAnswer {
+			continue // another piece's, or an answer only handed over in full by staying pending
+		}
+		_, _ = o.o.Store.ClaimDelivery(e.ID, o.o.Now())
+	}
+	as.sent = map[int64]sentMsg{}
+	as.skipResumed = true
+	return nil
+}
+
+// RestartPiece relaunches the builder of a piece on a fresh conversation (the owner's "restart the
+// session"). It works for a session that was closed by hand too.
+func (o *Orchestrator) RestartPiece(workID, pieceID string) error {
+	st := o.stateFor(workID)
+	st.run.Lock()
+	defer st.run.Unlock()
+	w, err := o.o.Store.GetWork(workID)
+	if err != nil {
+		return err
+	}
+	gx, err := o.o.Service.ExecGraph(w)
+	if err != nil {
+		return err
+	}
+	if gx == nil {
+		return conflict("this work item has no plan graph")
+	}
+	row, ok := gx.Row(pieceID)
+	if !ok || row.SessionID == "" {
+		return conflict("piece %q has no builder session", pieceID)
+	}
+	pr := st.piece(pieceID)
+	pr.as.failures, pr.as.retried, pr.as.gaveUp, pr.as.nextTry = 0, false, false, time.Time{}
+	if err := o.relaunchPiece(w, row.SessionID, &pr.as); err != nil {
+		return err
+	}
+	st.count(&st.restarts)
+	return nil
+}
+
+// RestartSession relaunches the session of a work item by id, whichever role it has: the manager,
+// the single worker or a builder.
+func (o *Orchestrator) RestartSession(workID, session string) error {
+	w, err := o.o.Store.GetWork(workID)
+	if err != nil {
+		return err
+	}
+	switch {
+	case session == w.ManagerSession:
+		return o.RestartRole(workID, RoleManager)
+	case session == w.WorkerSession:
+		return o.RestartRole(workID, RoleWorker)
+	case session != "" && session == w.IntegrationReviewer:
+		return o.RestartReviewer(workID, "", session)
+	}
+	if p, ok, _ := o.o.Store.PieceByReviewer(workID, session); ok {
+		return o.RestartReviewer(workID, p.ID, session)
+	}
+	if p, ok, _ := o.o.Store.PieceBySession(workID, session); ok {
+		return o.RestartPiece(workID, p.ID)
+	}
+	return conflict("session %s does not belong to this work item", session)
+}
+
+// shipGate says whether a completed work item may be closed: with an integration branch, only once
+// its pull request is open. It opens it (once; a failure raises a decision and waits for the
+// owner's retry), and never touches the branch otherwise.
+func (o *Orchestrator) shipGate(w store.Work) bool {
+	svc := o.o.Service
+	if svc == nil || w.IntegrationBranch == "" {
+		return true
+	}
+	if len(svc.Deliverables(w.ID)) > 0 {
+		return true
+	}
+	if _, open := svc.openPRDecision(w.ID); open {
+		return false
+	}
+	gx, _ := svc.ExecGraph(w)
+	var plan *store.WorkPlan
+	if p, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent); ok {
+		plan = &p
+	}
+	title, body := PRText(w, plan, gx, o.o.Agents.PieceCosts(w), svc.CompletionReport(w.ID))
+	pr, err := o.o.Agents.OpenPR(w, title, body)
+	if err != nil {
+		slog.Warn("work: opening the pull request", "work", w.ID, "err", err)
+		svc.PRFailed(w.ID, err)
+		return false
+	}
+	if err := svc.RecordDeliverable(w.ID, pr.URL, pr.Number, firstNonEmpty(pr.Title, title), orDefault(pr.State, "OPEN")); err != nil {
+		slog.Warn("work: recording the pull request", "work", w.ID, "err", err)
+		return false
+	}
+	return true
+}

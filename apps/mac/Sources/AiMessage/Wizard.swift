@@ -60,7 +60,7 @@ struct NewSessionSheet: View {
     @State private var busy = false
     @FocusState private var textFocused: Bool
 
-    private static let none = "@none"
+    private static let none = StartChoice.none
 
     private var steps: [Step] {
         let branch: [Step] = (repoChosen && repo.isEmpty) ? [] : [.start]
@@ -207,46 +207,10 @@ struct NewSessionSheet: View {
                 .textFieldStyle(.roundedBorder).focused($textFocused)
                 .onSubmit { Task { await submit() } }
         case (.repo, _):
-            VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                PickList(ids: repoIDs, selection: $sel, activate: { _ in Task { await submit() } },
-                         search: { id in
-                             guard let r = repos.first(where: { $0.str("name") == id }) else { return "no repo" }
-                             return r.str("name") + " " + r.str("path")
-                         }) { id in
-                    if let r = repos.first(where: { $0.str("name") == id }) {
-                        VStack(alignment: .leading) {
-                            Text(r.str("name"))
-                            if !r.str("path").isEmpty { Text(r.str("path")).font(AppFont.meta).foregroundStyle(.secondary) }
-                        }
-                    } else {
-                        VStack(alignment: .leading) {
-                            Text("No repo")
-                            Text("A scratch folder, no worktree").font(AppFont.meta).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                HStack(spacing: AppSpacing.xxl) {
-                    Button { enter(.repo, .clone) } label: { Label("Clone a repo from a URL…", systemImage: "arrow.down.circle") }
-                        .buttonStyle(.bordered)
-                    Button(action: chooseRepoFolder) { Label("Add a repo from this Mac…", systemImage: "folder.badge.plus") }
-                        .buttonStyle(.bordered)
-                }
-            }
+            RepoStep(repos: repos, selection: $sel, activate: { _ in Task { await submit() } },
+                     clone: { enter(.repo, .clone) }, addFolder: chooseRepoFolder)
         case (.start, _):
-            PickList(ids: startIDs, selection: $sel, activate: { _ in Task { await submit() } },
-                     search: { id in id == Self.none ? "scratch new" : (prFor(id).map { "#\($0.str("number")) \($0.str("title")) \($0.str("head"))" } ?? id) }) { id in
-                if id == Self.none {
-                    VStack(alignment: .leading) {
-                        Text("Start from scratch")
-                        Text("A new branch off the repo's default branch").font(AppFont.meta).foregroundStyle(.secondary)
-                    }
-                } else if let pr = prFor(id) {
-                    VStack(alignment: .leading) {
-                        Text("#\(pr.str("number")) \(pr.str("title"))")
-                        Text(pr.str("head")).font(AppFont.meta).foregroundStyle(.secondary)
-                    }
-                }
-            }
+            StartStep(prs: prs, selection: $sel, activate: { _ in Task { await submit() } })
         case (.model, .effort), (.second, .effort):
             EffortPickList(tool: lane.tool, selection: $sel) { _ in Task { await submit() } }
         case (.model, .other), (.second, .other):
@@ -294,11 +258,7 @@ struct NewSessionSheet: View {
         }
     }
 
-    private var startIDs: [String] { [Self.none] + prs.map { $0.str("number") } }
-
     private func prFor(_ id: String) -> JSON? { prs.first { $0.str("number") == id } }
-
-    private var repoIDs: [String] { repos.map { $0.str("name") } + [Self.none] }
 
     private var footer: some View {
         HStack {
@@ -465,9 +425,9 @@ struct NewSessionSheet: View {
     private func load() async {
         guard !loaded else { return }
         do {
-            let r = try await model.getJSON("/v1/repos")
-            repos = r.list("repos")
-            activeRepo = r.str("active")
+            let r = try await RepoSteps.repos(model)
+            repos = r.repos
+            activeRepo = r.active
         } catch { self.error = "Could not load repositories: \(errorText(error))" }
         loaded = true
         let keep = error
@@ -503,20 +463,13 @@ struct NewSessionSheet: View {
         busy = true
         defer { busy = false }
         do {
-            let r = try await model.getJSON("/v1/repos/\(repo)/prs")
-            prs = r.list("prs")
+            prs = try await RepoSteps.prs(model, repo: repo)
         } catch { self.error = "Could not load pull requests: \(errorText(error))" }
     }
 
     private func chooseRepoFolder() {
-        let p = NSOpenPanel()
-        p.canChooseDirectories = true
-        p.canChooseFiles = false
-        p.message = "Choose a git repo"
-        let reposDir = (model.settings.str("repos_dir") as NSString).expandingTildeInPath
-        if !reposDir.isEmpty, FileManager.default.fileExists(atPath: reposDir) { p.directoryURL = URL(fileURLWithPath: reposDir) }
-        guard p.runModal() == .OK, let url = p.url else { return }
-        Task { await addRepo(path: url.path) }
+        guard let path = RepoSteps.chooseFolder(model) else { return }
+        Task { await addRepo(path: path) }
     }
 
     private func addRepo(path: String = "", url: String = "") async {
@@ -524,15 +477,13 @@ struct NewSessionSheet: View {
         error = ""
         defer { busy = false }
         do {
-            let body: JSON = url.isEmpty ? ["path": path] : ["url": url]
-            let r = try await model.postJSON("/v1/repos", body)
-            let list = try await model.getJSON("/v1/repos")
-            repos = list.list("repos")
-            repo = r.str("name")
+            let added = try await RepoSteps.add(model, path: path, url: url)
+            repos = added.repos
+            repo = added.name
             repoChosen = false
-            activeRepo = r.str("name")
+            activeRepo = added.name
             enter(.repo, .pick)
-            sel = r.str("name")
+            sel = added.name
         } catch { self.error = errorText(error) }
     }
 

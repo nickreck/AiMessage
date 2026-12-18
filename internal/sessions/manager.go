@@ -65,6 +65,9 @@ type CreateRequest struct {
 	Role   string `json:"role"`
 	WorkID string `json:"work_id"`
 	Policy string `json:"policy"`
+	// Skills are ids from the skill library to give the session. A read-only session (planner,
+	// reviewer, read-only policy) is refused any skill that is not read-only.
+	Skills []string `json:"skills,omitempty"`
 	// ID, when set, is the id the new session gets (the daemon needs it to save attachments first).
 	ID string `json:"-"`
 	// Attachments are images and files sent with the first prompt (chat sessions only), in the
@@ -110,9 +113,15 @@ type Manager struct {
 	mu      sync.Mutex
 	live    map[string]*live
 	retired map[*chat.Chat]bool // chats a relaunch ended on purpose
-	terms   map[string]*term
-	viewing map[string]time.Time
-	typed   map[string]time.Time
+	// relaunching holds the sessions a relaunch is replacing right now. Between the old process
+	// ending and the new one registering a session has no live entry, and without this the work
+	// orchestrator reads it as dead and starts a second, fresh copy on top.
+	relaunching map[string]bool
+	terms       map[string]*term
+	viewing     map[string]time.Time
+	// viewingWork holds the work items whose request page a client shows, with when it last said so.
+	viewingWork map[string]time.Time
+	typed       map[string]time.Time
 	// now is the clock every status decision reads. It is guarded by mu:
 	// SetClock swaps it while the daemon's tick loop may be reading it.
 	now      func() time.Time
@@ -132,6 +141,8 @@ const (
 	RoleQuick   = "quick"
 	RoleManager = "manager"
 	RoleWorker  = "worker"
+	// RoleReviewer is the independent, read-only reviewer of a work item's piece or integrated change.
+	RoleReviewer = "reviewer"
 )
 
 // PolicyReadOnly marks a session that must not change files.
@@ -140,7 +151,7 @@ const PolicyReadOnly = "readonly"
 // ValidRole reports whether role is empty or one a session can have.
 func ValidRole(role string) bool {
 	switch role {
-	case "", RoleQuick, RoleManager, RoleWorker:
+	case "", RoleQuick, RoleManager, RoleWorker, RoleReviewer:
 		return true
 	}
 	return false
@@ -153,19 +164,33 @@ func ValidPolicy(policy string) bool { return policy == "" || policy == PolicyRe
 // or one with the read-only policy. Such a session is Claude and chat only, and cannot switch
 // to a terminal, to another tool, to another permission mode or into Chrome.
 func Restricted(rec store.Session) bool {
-	return rec.Role == RoleManager || rec.Role == RoleWorker || rec.Policy == PolicyReadOnly
+	return rec.Role == RoleManager || rec.Role == RoleWorker || rec.Role == RoleReviewer || rec.Policy == PolicyReadOnly
 }
 
+// ReadOnlySession reports whether a session works read-only: the planner (manager), the reviewer
+// and any session with the read-only policy. Only read-only skills may be given to these.
+func ReadOnlySession(rec store.Session) bool {
+	return rec.Role == RoleManager || rec.Role == RoleReviewer || rec.Policy == PolicyReadOnly
+}
+
+// MCPConfigPath is the per-session --mcp-config file; it may hold resolved secrets, so it is
+// mode 0600 and removed when the session closes.
+func MCPConfigPath(id string) string { return filepath.Join(paths.StateDir(), "mcp-"+id+".json") }
+
 // QuietRole reports whether a session's role leaves notifying the owner and the memory hooks
-// to something else (the work item): a manager or worker.
+// to something else (the work item): a manager, worker or reviewer.
 func QuietRole(rec store.Session) bool {
-	return rec.Role == RoleManager || rec.Role == RoleWorker
+	return rec.Role == RoleManager || rec.Role == RoleWorker || rec.Role == RoleReviewer
 }
 
 // errRestricted is the refusal for a change a restricted session does not allow.
 func errRestricted(what string) error {
-	return fmt.Errorf("%s is not available for this session: its role or policy fixes how it runs", what)
+	return fmt.Errorf("%w: %s is not available for this session: its role or policy fixes how it runs", ErrRestricted, what)
 }
+
+// ErrRestricted is wrapped by every refusal of a change a restricted session does not allow; the
+// API answers 409.
+var ErrRestricted = errors.New("restricted session")
 
 // runner is what a session needs from the thing it runs: a terminal
 // (*engine.Proc) or a conversation (*chat.Chat).
@@ -216,7 +241,7 @@ func New(st *store.Store, bus *events.Bus, exe string) *Manager {
 	return &Manager{
 		store: st, bus: bus, exe: exe,
 		live: map[string]*live{}, terms: map[string]*term{},
-		viewing: map[string]time.Time{}, typed: map[string]time.Time{},
+		viewing: map[string]time.Time{}, viewingWork: map[string]time.Time{}, typed: map[string]time.Time{},
 		now: time.Now,
 	}
 }
@@ -370,7 +395,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		return Row{}, fmt.Errorf("%s", strings.Join(pre.Conflicts, "; "))
 	}
 	if !ValidRole(req.Role) {
-		return Row{}, fmt.Errorf("unknown role %q (use quick, manager or worker)", req.Role)
+		return Row{}, fmt.Errorf("unknown role %q (use quick, manager, worker or reviewer)", req.Role)
 	}
 	if !ValidPolicy(req.Policy) {
 		return Row{}, fmt.Errorf("unknown policy %q (use readonly)", req.Policy)
@@ -397,6 +422,17 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		Branch: pre.Branch, BaseBranch: req.Base, ProviderSession: req.ProviderSession,
 		LastPromptAt: now,
 	}
+	if len(req.Skills) > 0 {
+		if pre.Tool != agents.Claude {
+			return Row{}, errors.New("skills need Claude")
+		}
+		sess.Skills = append([]string(nil), req.Skills...)
+		if req.NoRepo {
+			if err := cfg.CheckSessionSkills(req.Skills, "", ReadOnlySession(sess)); err != nil {
+				return Row{}, err
+			}
+		}
+	}
 	if sess.Name == "" {
 		sess.Name = firstWords(req.Prompt, 6)
 	}
@@ -411,6 +447,9 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		}
 		sess.Repo, sess.RepoPath = repo.Name, repo.Path
 		dir = repo.Path
+		if err := cfg.CheckSessionSkills(req.Skills, repo.Name, ReadOnlySession(sess)); err != nil {
+			return Row{}, err
+		}
 		if scratchRequest(req) {
 			base := req.Base
 			if base == "" {
@@ -1000,6 +1039,7 @@ func (m *Manager) Close(id string) error {
 		return err
 	}
 	m.event(id, "closed", "", "", "")
+	_ = os.Remove(MCPConfigPath(id)) // may hold resolved skill secrets
 	m.mu.Lock()
 	delete(m.live, id)
 	delete(m.typed, id)
@@ -1021,6 +1061,7 @@ func (m *Manager) Remove(id string) error {
 	if lv != nil && lv.proc != nil {
 		_ = lv.proc.Kill()
 	}
+	_ = os.Remove(MCPConfigPath(id))
 	_ = os.Remove(chatHistoryPath(id))
 	if rec, err := m.store.GetSession(id); err == nil && rec.Policy == PolicyReadOnly {
 		if readonly.IsScratch(rec.Worktree) && rec.RepoPath != "" {
@@ -1078,6 +1119,44 @@ func (m *Manager) SetViewing(ids []string) {
 	}
 }
 
+// SetViewingWork replaces the set of work items whose request page is on screen. Each tick one
+// of them is on screen, a viewed second is recorded against the work (activity session id
+// WorkViewSession(id)), so the time the owner spends on a request page counts as theirs.
+func (m *Manager) SetViewingWork(ids []string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	now := m.now()
+	m.viewingWork = make(map[string]time.Time, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			m.viewingWork[id] = now
+		}
+	}
+}
+
+// WorkViewSession is the activity session id under which viewed time of a work item's request
+// page is recorded.
+func WorkViewSession(workID string) string { return "work:" + workID }
+
+// recordWorkViewing adds a viewed second for every work item still on screen.
+func (m *Manager) recordWorkViewing(now time.Time, bucket int64) {
+	m.mu.Lock()
+	var ids []string
+	for id, t := range m.viewingWork {
+		if now.Sub(t) < 4*time.Second {
+			ids = append(ids, id)
+		}
+	}
+	m.mu.Unlock()
+	for _, id := range ids {
+		repo := ""
+		if w, err := m.store.GetWork(id); err == nil {
+			repo = w.Repo
+		}
+		_ = m.store.AddActivity(store.Activity{Bucket: bucket, SessionID: WorkViewSession(id), Repo: repo, ViewedSec: 1})
+	}
+}
+
 // isViewed reports whether a client showed the session recently. Callers hold mu.
 func (m *Manager) isViewed(id string, now time.Time) bool {
 	t, ok := m.viewing[id]
@@ -1098,6 +1177,9 @@ func (m *Manager) Tick() {
 	}
 	m.mu.Unlock()
 	bucket := now.Unix() / 60
+	if cfg.ActivityLog {
+		m.recordWorkViewing(now, bucket)
+	}
 	for _, id := range ids {
 		m.mu.Lock()
 		lv := m.live[id]

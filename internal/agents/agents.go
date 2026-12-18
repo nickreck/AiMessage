@@ -63,6 +63,8 @@ type Launch struct {
 	AppendSystemPrompt string
 	// MCPConfig is the path of an extra MCP servers file (--mcp-config).
 	MCPConfig string
+	// PluginDirs are Claude plugin folders (--plugin-dir, repeatable): a skill's instructions.
+	PluginDirs []string
 	// AddDirs are further folders Claude may read (--add-dir).
 	AddDirs []string
 	// Env is extra environment for the agent process, as KEY=VALUE. It is not part of the argv.
@@ -84,6 +86,7 @@ type Profile struct {
 	DisallowedTools    []string
 	AppendSystemPrompt string
 	MCPConfig          string
+	PluginDirs         []string
 	AddDirs            []string
 	Env                []string
 }
@@ -105,6 +108,7 @@ func (p Profile) Apply(l Launch) Launch {
 		l.MCPConfig = p.MCPConfig
 	}
 	l.AddDirs = append(append([]string(nil), l.AddDirs...), p.AddDirs...)
+	l.PluginDirs = append(append([]string(nil), l.PluginDirs...), p.PluginDirs...)
 	l.Env = append(append([]string(nil), l.Env...), p.Env...)
 	return l
 }
@@ -382,6 +386,9 @@ func claudeArgs(l Launch) []string {
 	}
 	if l.MCPConfig != "" {
 		args = append(args, "--mcp-config", l.MCPConfig)
+	}
+	for _, d := range l.PluginDirs {
+		args = append(args, "--plugin-dir", d)
 	}
 	for _, d := range l.AddDirs {
 		args = append(args, "--add-dir", d)

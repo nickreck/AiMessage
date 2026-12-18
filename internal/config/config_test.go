@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -103,4 +104,43 @@ func TestMergeBuiltinSchemes(t *testing.T) {
 			t.Fatalf("%v", names(got))
 		}
 	})
+}
+
+func TestRepoTitleValidation(t *testing.T) {
+	if got, err := CleanRepoTitle("  Shop front  "); err != nil || got != "Shop front" {
+		t.Fatalf("%q %v", got, err)
+	}
+	if got, err := CleanRepoTitle("   "); err != nil || got != "" {
+		t.Fatalf("blank clears: %q %v", got, err)
+	}
+	if _, err := CleanRepoTitle(strings.Repeat("é", 60)); err != nil {
+		t.Fatalf("60 characters is allowed: %v", err)
+	}
+	if _, err := CleanRepoTitle(strings.Repeat("é", 61)); err == nil {
+		t.Fatal("61 characters must fail")
+	}
+	c := Default()
+	c.Repos = []Repo{{Name: "a", Path: "/a", Title: " Alpha "}}
+	if err := Validate(&c); err != nil || c.Repos[0].Title != "Alpha" {
+		t.Fatalf("%v %+v", err, c.Repos)
+	}
+	c.Repos[0].Title = strings.Repeat("x", 61)
+	if err := Validate(&c); err == nil {
+		t.Fatal("long title must fail validation")
+	}
+}
+
+func TestRepoTitleRoundTrip(t *testing.T) {
+	b, err := json.Marshal(Repo{Name: "a", Path: "/a", Title: "Alpha"})
+	if err != nil || !strings.Contains(string(b), `"title":"Alpha"`) {
+		t.Fatalf("%s %v", b, err)
+	}
+	var back Repo
+	if err := json.Unmarshal(b, &back); err != nil || back.Title != "Alpha" {
+		t.Fatalf("%+v %v", back, err)
+	}
+	b, _ = json.Marshal(Repo{Name: "a", Path: "/a"})
+	if strings.Contains(string(b), "title") {
+		t.Fatalf("empty title is omitted: %s", b)
+	}
 }

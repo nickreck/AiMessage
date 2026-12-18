@@ -33,6 +33,10 @@ struct Session: Identifiable, Hashable {
     let chrome: Bool
     /// "quick" for a session started from the Quick panel or a to-do; empty for an ordinary one.
     let role: String
+    /// The work item this session belongs to (its manager, its worker, or a session started from its plan).
+    let workID: String
+    /// "readonly" for a session that cannot change files.
+    let policy: String
 
     init?(_ row: JSON) {
         let id = row.str("id")
@@ -63,11 +67,20 @@ struct Session: Identifiable, Hashable {
         mode = row.str("mode")
         chrome = row.bool("chrome")
         role = row.str("role")
+        workID = row.str("work_id")
+        policy = row.str("policy")
         lastPromptAt = SessionOrder.date(row.str("last_prompt_at"))
     }
 
     var isChat: Bool { mode == "chat" }
     var isQuick: Bool { role == "quick" }
+    var isReadOnly: Bool { policy == "readonly" }
+    /// A manager or worker: driven by its work item, so it never raises its own attention badge or notification.
+    var isWorkAgent: Bool { role == "manager" || role == "worker" || role == "reviewer" }
+
+    var canChangeModel: Bool { WorkRole.canChangeModel(role: role) }
+    /// Chat only and fixed: no terminal view, no other tool, no permission mode switching (the daemon enforces the same).
+    var isRestricted: Bool { WorkRole.isRestricted(role: role, policy: policy) }
     /// Whether the daemon says this session can switch between its terminal and the chat view.
     var workdir: String { worktree.isEmpty ? repoPath : worktree }
     var needsAttention: Bool { status == "waiting" || status == "approval" }
@@ -136,11 +149,14 @@ enum StatusStyle {
 enum OpenTarget: Hashable {
     case session(String)
     case helper(id: String, title: String)
+    /// A work item's page (WorkView).
+    case work(String)
 
     var key: String {
         switch self {
         case .session(let id): return "s:" + id
         case .helper(let id, _): return "t:" + id
+        case .work(let id): return "w:" + id
         }
     }
 
@@ -148,6 +164,7 @@ enum OpenTarget: Hashable {
         switch self {
         case .session(let id): return "/v1/sessions/\(id)/attach"
         case .helper(let id, _): return "/v1/terminals/\(id)/attach"
+        case .work: return ""
         }
     }
 
@@ -155,10 +172,17 @@ enum OpenTarget: Hashable {
         if case .session(let id) = self { return id }
         return nil
     }
+
+    var workID: String? {
+        if case .work(let id) = self { return id }
+        return nil
+    }
 }
 
 enum SheetKind: Identifiable, Hashable {
     case newSession(background: Bool, compare: Bool)
+    /// New request: the objective, project, involvement, planner and budget of a new request.
+    case newRequest
     case ship(String)
     case changeModel(String)
     case rename(String)

@@ -97,6 +97,8 @@ type TodoChange struct {
 	Prompt    *string `json:"prompt,omitempty"`
 	Priority  *int    `json:"priority,omitempty"`
 	SessionID *string `json:"session_id,omitempty"`
+	// WorkID links the work item planned from the to-do; "" unlinks it.
+	WorkID *string `json:"work_id,omitempty"`
 	// Tags replaces the to-do's tags.
 	Tags *[]string `json:"tags,omitempty"`
 	Done *bool     `json:"done,omitempty"`
@@ -120,10 +122,19 @@ type TodoLink struct {
 	CommitSubject string `json:"commit_subject,omitempty"`
 }
 
-// TodoView is a todo with its linked session, as GET /v1/todos returns it.
+// TodoWorkLink is the work item a to-do was planned as.
+type TodoWorkLink struct {
+	WorkID string `json:"work_id"`
+	Title  string `json:"title"`
+	Phase  string `json:"phase"`
+	Closed bool   `json:"closed,omitempty"`
+}
+
+// TodoView is a todo with its linked session and work item, as GET /v1/todos returns it.
 type TodoView struct {
 	store.Todo
-	Link *TodoLink `json:"link,omitempty"`
+	Link     *TodoLink     `json:"link,omitempty"`
+	WorkLink *TodoWorkLink `json:"work_link,omitempty"`
 }
 
 // TodoRunRequest is POST /v1/todos/{id}/run: start a session on the todo.
@@ -144,12 +155,20 @@ type RepoAddRequest struct {
 	Name string `json:"name,omitempty"`
 	Path string `json:"path,omitempty"`
 	URL  string `json:"url,omitempty"`
+	// Title is an optional display name (1 to 60 characters); empty shows the name.
+	Title string `json:"title,omitempty"`
+}
+
+// RepoPatchRequest is PATCH /v1/repos/{name}: sets the display name, or clears it when empty.
+type RepoPatchRequest struct {
+	Title string `json:"title"`
 }
 
 // RepoAddReply is the repo that was added (or already existed).
 type RepoAddReply struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+	Title string `json:"title,omitempty"`
 }
 
 // ChromeRequest is POST /v1/sessions/{id}/chrome: whether Claude may use the browser.

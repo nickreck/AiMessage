@@ -1,0 +1,532 @@
+package work
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/nickreck/aimessage/internal/factory"
+	"github.com/nickreck/aimessage/internal/store"
+)
+
+// Independent review. When a builder reports a piece done, the piece goes to `reviewing`: a
+// read-only reviewer session (one per piece, reused for every round) checks the piece branch
+// against a rubric and reports with submit_review. Code computes the verdict (factory.Verdict);
+// the planner then decides: send the SAME builder back with the fixes it agrees with, or accept.
+// When every piece of a graph with two or more pieces is merged, a reviewer does the same for the
+// whole integration branch before the work can be completed.
+
+// Ledger entry kinds of the review lifecycle.
+const (
+	// KindReviewRequested is addressed to a reviewer: data.piece (or data.integration), data.round.
+	KindReviewRequested = "review_requested"
+	// KindReview is a reviewer's submitted review, addressed to the planner.
+	KindReview = "review"
+	// KindReviewStarted records a reviewer session exists (data.piece, data.session), so what it
+	// costs is attributed to its piece.
+	KindReviewStarted = "review_started"
+)
+
+// RoleReviewer is the ledger role of a reviewer session.
+const RoleReviewer = "reviewer"
+
+// Hidden arguments the daemon sets on a reviewer's tool calls. They are removed from whatever the
+// caller sent.
+const (
+	integrationArg = "__integration"
+	roleArg        = "__role"
+	sessionArg     = "__session"
+)
+
+// defaultReviewRounds is how many times the planner may send a piece back after a review before it
+// moves to a stronger builder (work_review_rounds).
+const defaultReviewRounds = 3
+
+// reviewRounds is work_review_rounds, with its default.
+func (s *Service) reviewRounds() int {
+	if s.ReviewRounds != nil {
+		if n := s.ReviewRounds(); n > 0 {
+			return n
+		}
+	}
+	return defaultReviewRounds
+}
+
+// pieceReviewItems are the items a reviewer of the piece must answer: the rubric items that apply
+// to the piece's grade, then the planner's requirements for the piece (req-1, req-2, ...).
+func (s *Service) pieceReviewItems(w store.Work, gx *ExecGraph, row store.WorkPiece) []factory.ReviewItem {
+	var gr factory.Grade
+	_ = json.Unmarshal([]byte(row.GradeJSON), &gr)
+	items := factory.ReviewItemsFor(RubricsOf(w).Review, gr)
+	if p, ok := gx.Graph.Piece(row.ID); ok {
+		items = append(items, factory.RequirementItems(p.Review)...)
+	}
+	return items
+}
+
+// ReviewView is one submitted review, as the API shows it.
+type ReviewView struct {
+	Entry       int64                `json:"entry"`
+	Piece       string               `json:"piece,omitempty"`
+	Integration bool                 `json:"integration,omitempty"`
+	Round       int                  `json:"round"`
+	Verdict     string               `json:"verdict"`
+	Items       []factory.ItemResult `json:"items"`
+	Findings    []factory.Finding    `json:"findings"`
+	Summary     string               `json:"summary,omitempty"`
+	Reviewer    string               `json:"reviewer_session,omitempty"`
+	Model       string               `json:"model,omitempty"`
+	Tip         string               `json:"tip,omitempty"`
+	// Unverified lists the items the reviewer could not check; UnverifiedRequired those of them that are required.
+	Unverified         []string  `json:"unverified,omitempty"`
+	UnverifiedRequired []string  `json:"unverified_required,omitempty"`
+	At                 time.Time `json:"at"`
+}
+
+// stringList reads a list of strings from ledger data (a []string, or a decoded JSON list).
+func stringList(x any) []string {
+	switch l := x.(type) {
+	case []string:
+		return l
+	case []any:
+		var out []string
+		for _, i := range l {
+			if s, ok := i.(string); ok {
+				out = append(out, s)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func reviewViewOf(e store.WorkEntry) ReviewView {
+	v := ReviewView{Entry: e.ID, At: e.At, Items: []factory.ItemResult{}, Findings: []factory.Finding{}}
+	v.Piece, _ = e.Data["piece"].(string)
+	v.Integration, _ = e.Data["integration"].(bool)
+	if n, ok := e.Data["round"].(float64); ok {
+		v.Round = int(n)
+	} else if n, ok := e.Data["round"].(int); ok {
+		v.Round = n
+	}
+	v.Verdict, _ = e.Data["verdict"].(string)
+	v.Summary, _ = e.Data["summary"].(string)
+	v.Reviewer, _ = e.Data["reviewer_session"].(string)
+	v.Model, _ = e.Data["model"].(string)
+	v.Tip, _ = e.Data["tip"].(string)
+	v.Unverified = stringList(e.Data["unverified"])
+	v.UnverifiedRequired = stringList(e.Data["unverified_required"])
+	if raw, err := json.Marshal(e.Data["items"]); err == nil {
+		_ = json.Unmarshal(raw, &v.Items)
+	}
+	if raw, err := json.Marshal(e.Data["findings"]); err == nil {
+		_ = json.Unmarshal(raw, &v.Findings)
+	}
+	if v.Items == nil {
+		v.Items = []factory.ItemResult{}
+	}
+	if v.Findings == nil {
+		v.Findings = []factory.Finding{}
+	}
+	return v
+}
+
+// Reviews lists the submitted reviews of a piece, oldest first; the empty piece id lists those of
+// the whole integration branch.
+func (s *Service) Reviews(workID, pieceID string) []ReviewView {
+	es, _ := s.Store.EntriesOfKind(workID, KindReview)
+	out := []ReviewView{}
+	for _, e := range es {
+		if p, _ := e.Data["piece"].(string); p == pieceID {
+			out = append(out, reviewViewOf(e))
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Entry < out[j].Entry })
+	return out
+}
+
+// latestReviews maps each piece id to its newest review (the integration review under "").
+func (s *Service) latestReviews(workID string) map[string]ReviewView {
+	es, _ := s.Store.EntriesOfKind(workID, KindReview)
+	out := map[string]ReviewView{}
+	for _, e := range es {
+		p, _ := e.Data["piece"].(string)
+		v := reviewViewOf(e)
+		if cur, ok := out[p]; !ok || v.Entry > cur.Entry {
+			out[p] = v
+		}
+	}
+	return out
+}
+
+// reviewOfRound is the review a piece got in a round.
+func (s *Service) reviewOfRound(workID, pieceID string, round int) (ReviewView, bool) {
+	for _, v := range s.Reviews(workID, pieceID) {
+		if v.Round == round {
+			return v, true
+		}
+	}
+	return ReviewView{}, false
+}
+
+// ClaimReviewer is the one place a piece's reviewer is decided on: under the work item's lock the
+// session id is recorded on the piece when it has none, before any session is created, so a crash
+// in between is repaired, not repeated. Of any number of callers exactly one wins.
+func (s *Service) ClaimReviewer(workID, pieceID, sessionID string) (store.WorkPiece, bool, error) {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return store.WorkPiece{}, false, err
+	}
+	gx, _, err := s.pieceOf(w, pieceID)
+	if err != nil {
+		return store.WorkPiece{}, false, err
+	}
+	row, claimed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusReviewing}, func(p *store.WorkPiece) bool {
+		if p.ReviewerSession != "" {
+			return false
+		}
+		p.ReviewerSession = sessionID
+		return true
+	})
+	if err == nil && claimed {
+		s.changed(workID)
+	}
+	return row, claimed && err == nil, err
+}
+
+// ClaimIntegrationReviewer records the session that reviews the whole integration branch, once.
+func (s *Service) ClaimIntegrationReviewer(workID, sessionID string) (store.Work, bool, error) {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return w, false, err
+	}
+	if w.IntegrationReviewer != "" {
+		return w, false, nil
+	}
+	w, err = s.Store.UpdateWork(workID, func(x *store.Work) error { x.IntegrationReviewer = sessionID; return nil })
+	if err != nil {
+		return w, false, err
+	}
+	s.changed(workID)
+	return w, true, nil
+}
+
+// ReviewerStarted records that a reviewer session exists: the ledger entry its cost is attributed
+// through. pieceID is empty for the reviewer of the whole change.
+func (s *Service) ReviewerStarted(workID, pieceID, sessionID, worktree, model, effort string) {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return
+	}
+	what := "piece " + pieceID
+	if pieceID == "" {
+		what = "the whole change"
+	}
+	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindReviewStarted, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Reviewer started: " + what,
+		Body:    fmt.Sprintf("A reviewer (%s) started on %s.", model, what),
+		Data:    map[string]any{"piece": pieceID, "session": sessionID, "worktree": worktree, "model": model, "effort": effort},
+		IdemKey: "reviewstarted:" + sessionID})
+	s.changed(workID)
+}
+
+// requestPieceReview is the review_requested entry of a round, written by report_done.
+func (s *Service) requestPieceReview(w store.Work, gx *ExecGraph, row store.WorkPiece, round int, summary, verification string) {
+	piece, _ := gx.Graph.Piece(row.ID)
+	var prev *ReviewView
+	if rs := s.Reviews(w.ID, row.ID); len(rs) > 0 {
+		prev = &rs[len(rs)-1]
+	}
+	body := ReviewRequestText(ReviewRequest{Round: round, Piece: s.BuilderPieceFor(w, gx, row), Branch: row.Branch, Items: s.pieceReviewItems(w, gx, row), Previous: prev,
+		DoneSummary: summary, DoneVerification: verification})
+	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review %s, round %d", piece.Title, round), Body: body,
+		Data:    map[string]any{"piece": row.ID, "round": round, "branch": row.Branch},
+		IdemKey: fmt.Sprintf("reviewreq:%s:%s:%d", w.ID, row.ID, round)})
+}
+
+// EnsureReviewRequest writes the request of the piece's current round when it is missing (the
+// daemon stopped between moving the piece to review and writing the request).
+func (s *Service) EnsureReviewRequest(w store.Work, gx *ExecGraph, row store.WorkPiece) {
+	if row.ReviewRound == 0 {
+		return
+	}
+	if _, ok, _ := s.Store.EntryByIdem(fmt.Sprintf("reviewreq:%s:%s:%d", w.ID, row.ID, row.ReviewRound)); ok {
+		return
+	}
+	var summary, verification string
+	done, _ := s.Store.EntriesOfKind(w.ID, KindPieceDone)
+	for _, e := range done {
+		if p, _ := e.Data["piece"].(string); p == row.ID {
+			summary, _ = e.Data["summary"].(string)
+			verification, _ = e.Data["verification"].(string)
+		}
+	}
+	defer s.lock(w.ID)()
+	s.requestPieceReview(w, gx, row, row.ReviewRound, summary, verification)
+	s.wake(w.ID)
+}
+
+// --- the whole-change review ---
+
+// IntegrationTip is the commit the integration branch is at: the newest merge commit of a piece.
+func (s *Service) IntegrationTip(workID string) string {
+	es, _ := s.Store.EntriesOfKind(workID, KindPieceMerged)
+	for i := len(es) - 1; i >= 0; i-- {
+		if sha, _ := es[i].Data["sha"].(string); sha != "" {
+			return sha
+		}
+	}
+	return ""
+}
+
+// needsIntegrationReview says whether the whole change gets a reviewer of its own: only when the
+// graph has two or more pieces (a single piece was reviewed as a whole already).
+func needsIntegrationReview(gx *ExecGraph) bool {
+	return gx != nil && len(gx.Graph.Pieces) >= 2
+}
+
+// integrationReviewOf is the whole-change review of exactly this tip.
+func (s *Service) integrationReviewOf(workID, tip string) (ReviewView, bool) {
+	for _, v := range s.Reviews(workID, "") {
+		if v.Integration && v.Tip == tip {
+			return v, true
+		}
+	}
+	return ReviewView{}, false
+}
+
+// RequestIntegrationReview writes the request for the review of the integration branch at tip
+// (once per tip) and returns it.
+func (s *Service) RequestIntegrationReview(w store.Work, gx *ExecGraph, tip string) (store.WorkEntry, error) {
+	defer s.lock(w.ID)()
+	key := fmt.Sprintf("intreview:%s:%s", w.ID, tip)
+	if e, ok, _ := s.Store.EntryByIdem(key); ok {
+		return e, nil
+	}
+	reqs, _ := s.Store.EntriesOfKind(w.ID, KindReviewRequested)
+	round := 1
+	for _, e := range reqs {
+		if in, _ := e.Data["integration"].(bool); in {
+			round++
+		}
+	}
+	var prev *ReviewView
+	if rs := s.Reviews(w.ID, ""); len(rs) > 0 {
+		prev = &rs[len(rs)-1]
+	}
+	var accept []string
+	for _, p := range gx.Graph.Pieces {
+		for _, a := range p.Acceptance {
+			accept = append(accept, p.ID+": "+a)
+		}
+	}
+	body := ReviewRequestText(ReviewRequest{Round: round, Integration: true, Piece: BuilderPiece{Title: w.Title, Acceptance: accept, Base: w.IntegrationBranch}, Branch: w.IntegrationBranch,
+		Items: integrationItems(w), Previous: prev, Tip: tip})
+	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review the whole change, round %d", round), Body: body,
+		Data: map[string]any{"piece": "", "integration": true, "round": round, "tip": tip, "branch": w.IntegrationBranch}, IdemKey: key})
+	return e, err
+}
+
+// --- the reviewer's tools ---
+
+// reviewerPlan is get_plan for a reviewer: the plan, what is being reviewed, the items to answer
+// and the earlier rounds' findings.
+func (s *Service) reviewerPlan(w store.Work, pieceID string, integration bool) (any, error) {
+	base, err := s.getPlan(w.ID, "")
+	if err != nil {
+		return nil, err
+	}
+	out := base.(map[string]any)
+	if integration {
+		gx, err := s.ExecGraph(w)
+		if err != nil || gx == nil {
+			return nil, errors.New("this work item has no plan graph")
+		}
+		pieces := []map[string]any{}
+		for _, r := range gx.Rows {
+			pieces = append(pieces, s.pieceBrief(w, gx, r))
+		}
+		out["pieces"], out["integration_branch"] = pieces, w.IntegrationBranch
+		out["items"], out["previous_rounds"] = itemViews(integrationItems(w)), s.Reviews(w.ID, "")
+		return out, nil
+	}
+	gx, row, err := s.pieceOf(w, pieceID)
+	if err != nil {
+		return nil, err
+	}
+	out["piece"] = s.pieceBrief(w, gx, row)
+	piece, _ := gx.Graph.Piece(pieceID)
+	reqs := []map[string]any{}
+	for _, it := range factory.RequirementItems(piece.Review) {
+		reqs = append(reqs, map[string]any{"id": it.ID, "requirement": it.Question})
+	}
+	out["review"] = map[string]any{"round": row.ReviewRound, "requirements": reqs, "items": itemViews(s.pieceReviewItems(w, gx, row)), "previous_rounds": s.Reviews(w.ID, pieceID)}
+	return out, nil
+}
+
+func itemViews(items []factory.ReviewItem) []map[string]any {
+	out := []map[string]any{}
+	for _, it := range items {
+		out = append(out, map[string]any{"id": it.ID, "question": it.Question, "required": it.Required})
+	}
+	return out
+}
+
+type reviewArgs struct {
+	Items    []factory.ItemResult `json:"items"`
+	Findings []factory.Finding    `json:"findings"`
+	Summary  string               `json:"summary"`
+}
+
+// parseReviewArgs reads submit_review's arguments, reporting what cannot be read.
+func parseReviewArgs(args map[string]any) (reviewArgs, []string) {
+	var ra reviewArgs
+	raw, err := json.Marshal(map[string]any{"items": args["items"], "findings": args["findings"], "summary": args["summary"]})
+	if err == nil {
+		err = json.Unmarshal(raw, &ra)
+	}
+	if err != nil {
+		return ra, []string{"the review could not be read: items must be a list of {id, result, evidence}, findings a list of {severity, file, line, requirement, what, fix} and summary a string (" + err.Error() + ")"}
+	}
+	var problems []string
+	if args["items"] == nil {
+		problems = append(problems, "items is required: one result for every item of the review")
+	}
+	if strings.TrimSpace(ra.Summary) == "" {
+		problems = append(problems, "summary is required: two or three sentences for the planner")
+	}
+	return ra, problems
+}
+
+func problemsError(problems []string) error {
+	return fmt.Errorf("the review was not accepted; fix every problem below and call submit_review again:\n- %s", strings.Join(problems, "\n- "))
+}
+
+// reviewerModel is the model the reviewer session was started with.
+func (s *Service) reviewerModel(workID, session string) string {
+	if e, ok, _ := s.Store.EntryByIdem("reviewstarted:" + session); ok {
+		m, _ := e.Data["model"].(string)
+		return m
+	}
+	return ""
+}
+
+func (s *Service) submitReview(w store.Work, args map[string]any, idem string) (any, error) {
+	pieceID, integration := str(args, pieceArg), str(args, integrationArg) != ""
+	session := str(args, sessionArg)
+	ra, problems := parseReviewArgs(args)
+	if integration {
+		return s.submitIntegrationReview(w, session, ra, problems)
+	}
+	gx, row, err := s.pieceOf(w, pieceID)
+	if err != nil {
+		return nil, err
+	}
+	switch row.Status {
+	case store.PieceStatusReviewing:
+	default:
+		if v, ok := s.reviewOfRound(w.ID, pieceID, row.ReviewRound); ok && row.ReviewRound > 0 {
+			return map[string]any{"status": "submitted", "verdict": v.Verdict, "note": "This round was reviewed already. End your turn."}, nil
+		}
+		return nil, fmt.Errorf("no review is requested for piece %q now (it is %s): a review request arrives as a message", pieceID, row.Status)
+	}
+	items := s.pieceReviewItems(w, gx, row)
+	verdict, more := factory.Verdict(items, ra.Items, ra.Findings)
+	if problems = append(problems, more...); len(problems) > 0 {
+		return nil, problemsError(problems)
+	}
+	if _, changed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusReviewing}, func(p *store.WorkPiece) bool { p.Status = store.PieceStatusVerifying; return true }); err != nil {
+		return nil, err
+	} else if !changed {
+		return nil, errors.New("the piece is no longer under review")
+	}
+	piece, _ := gx.Graph.Piece(pieceID)
+	data := map[string]any{"piece": pieceID, "round": row.ReviewRound, "verdict": verdict, "items": ra.Items, "findings": nonNilFindings(ra.Findings), "summary": ra.Summary,
+		"reviewer_session": row.ReviewerSession, "model": s.reviewerModel(w.ID, row.ReviewerSession)}
+	v := ReviewView{Piece: pieceID, Round: row.ReviewRound, Verdict: verdict, Items: ra.Items, Findings: ra.Findings, Summary: ra.Summary}
+	v.Unverified, v.UnverifiedRequired = factory.Unverified(items, ra.Items)
+	if len(v.Unverified) > 0 {
+		data["unverified"], data["unverified_required"] = v.Unverified, v.UnverifiedRequired
+	}
+	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindReview, FromRole: RoleReviewer, ToRole: RoleManager,
+		Title: fmt.Sprintf("Review of %s, round %d: %s", pieceID, row.ReviewRound, verdict),
+		Body:  ReviewResultText(pieceID, piece.Title, v, s.reviewRoundsLeft(row)), Data: data,
+		IdemKey: fmt.Sprintf("review:%s:%s:%d", w.ID, pieceID, row.ReviewRound)})
+	if err != nil {
+		return nil, err
+	}
+	s.changed(w.ID)
+	s.wake(w.ID)
+	return map[string]any{"status": "submitted", "entry": e.ID, "verdict": verdict, "note": "The planner decides what happens next. End your turn: if another round is needed you get a new request as a message."}, nil
+}
+
+func nonNilFindings(f []factory.Finding) []factory.Finding {
+	if f == nil {
+		return []factory.Finding{}
+	}
+	return f
+}
+
+// reviewRoundsLeft is how many more send-backs the piece's builder gets before it moves to a
+// stronger one.
+func (s *Service) reviewRoundsLeft(row store.WorkPiece) int {
+	return max(s.reviewRounds()-row.Rejections, 0)
+}
+
+func (s *Service) submitIntegrationReview(w store.Work, session string, ra reviewArgs, problems []string) (any, error) {
+	reqs, _ := s.Store.EntriesOfKind(w.ID, KindReviewRequested)
+	var req store.WorkEntry
+	for _, e := range reqs {
+		if in, _ := e.Data["integration"].(bool); in && e.ID > req.ID {
+			req = e
+		}
+	}
+	if req.ID == 0 {
+		return nil, errors.New("no review of the whole change is requested now")
+	}
+	tip, _ := req.Data["tip"].(string)
+	if v, ok := s.integrationReviewOf(w.ID, tip); ok {
+		return map[string]any{"status": "submitted", "verdict": v.Verdict, "note": "This change was reviewed already. End your turn."}, nil
+	}
+	verdict, more := factory.Verdict(integrationItems(w), ra.Items, ra.Findings)
+	if problems = append(problems, more...); len(problems) > 0 {
+		return nil, problemsError(problems)
+	}
+	round := 1
+	if n, ok := req.Data["round"].(float64); ok {
+		round = int(n)
+	}
+	v := ReviewView{Integration: true, Round: round, Verdict: verdict, Items: ra.Items, Findings: ra.Findings, Summary: ra.Summary, Tip: tip}
+	v.Unverified, v.UnverifiedRequired = factory.Unverified(integrationItems(w), ra.Items)
+	data := map[string]any{"piece": "", "integration": true, "round": round, "tip": tip, "verdict": verdict, "items": ra.Items, "findings": nonNilFindings(ra.Findings), "summary": ra.Summary,
+		"reviewer_session": session, "model": s.reviewerModel(w.ID, session)}
+	if len(v.Unverified) > 0 {
+		data["unverified"], data["unverified_required"] = v.Unverified, v.UnverifiedRequired
+	}
+	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindReview, FromRole: RoleReviewer, ToRole: RoleManager,
+		Title: fmt.Sprintf("Review of the whole change, round %d: %s", round, verdict),
+		Body:  IntegrationResultText(v), Data: data,
+		IdemKey: fmt.Sprintf("intreviewdone:%s:%s", w.ID, tip)})
+	if err != nil {
+		return nil, err
+	}
+	s.changed(w.ID)
+	s.wake(w.ID)
+	return map[string]any{"status": "submitted", "entry": e.ID, "verdict": verdict, "note": "The planner decides what happens next. End your turn."}, nil
+}
+
+// isReviewerConsult says a consult was asked by a reviewer, not by a builder.
+func isReviewerConsult(e store.WorkEntry) bool {
+	role, _ := e.Data["role"].(string)
+	return role == RoleReviewer
+}
+
+// integrationItems are the items of the whole-change review under the rubrics of the work item.
+func integrationItems(w store.Work) []factory.ReviewItem {
+	return factory.IntegrationReviewItemsOf(RubricsOf(w).Review)
+}

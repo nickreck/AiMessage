@@ -22,6 +22,7 @@ Open it with `d` or `shift+cmd+d`. Each row shows a priority (`!!!` high, `!!` m
 | Move | `j` / `k` |
 | Run it as a session | `Enter`, or the play button |
 | Mark done / undo | `space` |
+| Plan it as structured work | `w`, the clipboard button, or **Plan as Work…** in the row's context menu |
 | Edit | `e` |
 | Delete | `d` |
 | Change priority | `p` |
@@ -40,6 +41,12 @@ Finished to-dos sink into a **Completed** group at the bottom. To-dos are local.
 
 Run starts a [quick session](sessions.md#quick-mode) in a fresh worktree on the to-do's repo and links the two. The agent works on its own and asks you at most two questions. The to-do then shows that session's status, last commit and pull request. When the pull request merges, the to-do finishes itself. To link a session you started some other way, use `aimessage todos link ID SESSION`.
 
+## Planning a to-do as work
+
+For a to-do that needs a plan first, press `w` on its row. The New request sheet opens with the to-do's prompt (or notes) as the request and its repo as the project filled in, so you only pick how involved you want to be, the planner and the budget. When the request is created the to-do links to it and its row shows a "Request: title, stage" line. Click it to open the request page.
+
+Closing the work item, or the manager completing it, finishes the to-do. Cancelling the work leaves the to-do open, because nothing was done. As everywhere in to-dos, nothing is synced anywhere: the link lives only on this machine. See [Structured work](work.md).
+
 ## From the command line
 
 ```bash
@@ -57,5 +64,6 @@ aimessage todos --all --tag bug ls       # every repo, only #bug
 ## Related
 
 - [Sessions](sessions.md): what Run starts.
+- [Structured work](work.md): what Plan as work starts.
 - [Analytics](analytics.md): to-dos created, finished and time to finish.
 - [Daemon API](api.md): `/v1/todos`.

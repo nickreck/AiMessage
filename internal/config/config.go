@@ -7,14 +7,32 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/factory"
 )
 
 // Repo is a named checkout the user can start sessions from.
 type Repo struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
+	// Title is the display name shown in the apps; empty means show Name.
+	// Name stays the identifier that work items, sessions and rows refer to.
+	Title string `json:"title,omitempty"`
+}
+
+// MaxRepoTitle is the longest display name a repo can have, in characters.
+const MaxRepoTitle = 60
+
+// CleanRepoTitle trims a display name and checks its length. An empty result
+// is valid and means "show the repo name".
+func CleanRepoTitle(title string) (string, error) {
+	title = strings.TrimSpace(title)
+	if n := utf8.RuneCountInString(title); n > MaxRepoTitle {
+		return "", fmt.Errorf("a project name can be at most %d characters (this one is %d)", MaxRepoTitle, n)
+	}
+	return title, nil
 }
 
 // Scheme is a color palette. Name "system" follows the OS appearance.
@@ -80,6 +98,156 @@ type Config struct {
 	// ReadonlyAllowCommands are extra commands a read-only session may run, each a command
 	// prefix such as "make lint" or "./scripts/ci". The read-only guard allows them.
 	ReadonlyAllowCommands []string `json:"readonly_allow_commands"`
+	// Skills is the skill library: plugin folders, MCP servers and secret references a session can be given.
+	Skills []Skill `json:"skills"`
+	// WorkAutonomy is the autonomy slider a new work item starts at, 1 (free rein) to 9 (strict); 5 is balanced. Configs before version 2 used
+	// 1 to 5 and are converted once (see Upgrade).
+	WorkAutonomy int `json:"work_autonomy"`
+	// WorkManagerModel and WorkManagerEffort are the model and thinking effort of a work item's
+	// manager; WorkWorkerModel and WorkWorkerEffort are the worker's. Empty means the default
+	// model, and the tool's default effort. Work agents are Claude.
+	WorkManagerModel  string `json:"work_manager_model"`
+	WorkManagerEffort string `json:"work_manager_effort"`
+	WorkWorkerModel   string `json:"work_worker_model"`
+	WorkWorkerEffort  string `json:"work_worker_effort"`
+	// WorkPlannerModel and WorkPlannerEffort are the default planner of a new request (the v2
+	// name of the manager). When empty, work_manager_model and work_manager_effort apply, so
+	// settings written before v2 keep working. The planner is always a Claude chat model.
+	WorkPlannerModel  string `json:"work_planner_model"`
+	WorkPlannerEffort string `json:"work_planner_effort"`
+	// WorkRouting maps each tier "1".."5" to its candidate models and efforts; null uses the
+	// shipped table. WorkRoutingWeights are the rubric weights and WorkTokenEstimates the token
+	// table behind the cost estimates; null uses the shipped ones. See docs/factory.md.
+	WorkRouting factory.Table `json:"work_routing"`
+	// WorkRoutingWeights are the category weights of the older settings. A work_grading_rubric
+	// carries its own weights and wins; without one these are folded into the shipped rubric, so a
+	// config written before the rubric was a setting keeps its weights.
+	WorkRoutingWeights *factory.Weights   `json:"work_routing_weights"`
+	WorkTokenEstimates *factory.Estimates `json:"work_token_estimates"`
+	// WorkSensitivePaths maps path globs to the rubric fact a scope entry reaching them sets
+	// (touches_auth_or_permissions and so on); null uses the shipped paths, {} has none.
+	WorkSensitivePaths map[string]string `json:"work_sensitive_paths"`
+	// WorkLoopRounds is how many manager and worker rounds in a row (a consult answered, or the
+	// worker stopping after instructions) may pass without any change in the worker's branch before
+	// the work is paused and the owner asked. 0 turns the loop guard off.
+	WorkLoopRounds int `json:"work_loop_rounds"`
+	// WorkCostCapUSD is the default cost cap of a work item in dollars (the summed cost of its
+	// sessions). 0 means no cap. A work item can carry its own cap.
+	WorkCostCapUSD float64 `json:"work_cost_cap_usd"`
+	// WorkMaxBuilders is how many builder sessions of one work item run at the same time (1 to 8,
+	// default 3; 0 in a config written before the setting existed means the default).
+	WorkMaxBuilders int `json:"work_max_builders"`
+	// WorkConsultLimit is how many consults one piece's builder may send the planner before the
+	// piece is escalated to a stronger builder (1 to 100, default 4; 0 means the default).
+	WorkConsultLimit int `json:"work_consult_limit"`
+	// WorkReviewerModel and WorkReviewerEffort are the model and effort of the independent
+	// reviewer of each piece (default sonnet, medium). WorkReviewRounds is how many times the
+	// planner may send a piece back after a review before it moves to a stronger builder (1 to
+	// 10, default 3). WorkReviewRubric replaces the shipped review items; null uses the shipped
+	// ones. See docs/factory.md.
+	WorkReviewerModel  string               `json:"work_reviewer_model"`
+	WorkReviewerEffort string               `json:"work_reviewer_effort"`
+	WorkReviewRounds   int                  `json:"work_review_rounds"`
+	WorkReviewRubric   []factory.ReviewItem `json:"work_review_rubric"`
+	// WorkGradingRubric is the grading rubric: categories with facts and weights, floors, how risk
+	// and context are derived and which facts code sets. WorkQuestionRubric is the facts
+	// answer_worker requires and the gate rule. Null uses the shipped ones. A work item records the
+	// rubrics in force when it is created. See docs/factory.md.
+	WorkGradingRubric  *factory.GradingRubric  `json:"work_grading_rubric"`
+	WorkQuestionRubric *factory.QuestionRubric `json:"work_question_rubric"`
+}
+
+// Defaults of the builder settings.
+const (
+	DefaultWorkMaxBuilders  = 3
+	DefaultWorkConsultLimit = 4
+	DefaultReviewerModel    = "sonnet"
+	DefaultReviewerEffort   = "medium"
+	DefaultReviewRounds     = 3
+)
+
+// ReviewerModel is work_reviewer_model with its default applied.
+func (c Config) ReviewerModel() string {
+	if c.WorkReviewerModel == "" {
+		return DefaultReviewerModel
+	}
+	return c.WorkReviewerModel
+}
+
+// ReviewerEffort is work_reviewer_effort with its default applied.
+func (c Config) ReviewerEffort() string {
+	if c.WorkReviewerEffort == "" {
+		return DefaultReviewerEffort
+	}
+	return c.WorkReviewerEffort
+}
+
+// ReviewRounds is work_review_rounds with its default applied.
+func (c Config) ReviewRounds() int {
+	if c.WorkReviewRounds <= 0 {
+		return DefaultReviewRounds
+	}
+	return c.WorkReviewRounds
+}
+
+// ReviewItems is the review rubric in force: work_review_rubric, or the shipped items (those
+// whose condition names a category of the grading rubric) when null.
+func (c Config) ReviewItems() []factory.ReviewItem {
+	if len(c.WorkReviewRubric) > 0 {
+		return c.WorkReviewRubric
+	}
+	return factory.ShippedReviewItemsFor(c.GradingRubric())
+}
+
+// GradingRubric is the grading rubric in force: work_grading_rubric; else the shipped rubric with
+// the weights of work_routing_weights when that is set.
+func (c Config) GradingRubric() factory.GradingRubric {
+	if c.WorkGradingRubric != nil {
+		return c.WorkGradingRubric.Clone()
+	}
+	r := factory.DefaultGrading()
+	if c.WorkRoutingWeights != nil {
+		r, _ = r.WithWeights(*c.WorkRoutingWeights)
+	}
+	return r
+}
+
+// QuestionRubric is the question rubric in force: work_question_rubric or the shipped one.
+func (c Config) QuestionRubric() factory.QuestionRubric {
+	if c.WorkQuestionRubric != nil {
+		return c.WorkQuestionRubric.Clone()
+	}
+	return factory.DefaultQuestionRubric()
+}
+
+// SensitivePaths are the sensitive paths in force: work_sensitive_paths, or the shipped paths that
+// name a fact of the grading rubric when null.
+func (c Config) SensitivePaths() map[string]string {
+	if c.WorkSensitivePaths != nil {
+		return c.WorkSensitivePaths
+	}
+	return factory.SensitiveFor(c.GradingRubric())
+}
+
+// Rubrics are all the rubrics in force: what a work item records when it is created.
+func (c Config) Rubrics() factory.Rubrics {
+	return factory.Rubrics{Grading: c.GradingRubric(), Review: c.ReviewItems(), Question: c.QuestionRubric(), Sensitive: c.SensitivePaths()}
+}
+
+// MaxBuilders is work_max_builders with its default applied.
+func (c Config) MaxBuilders() int {
+	if c.WorkMaxBuilders <= 0 {
+		return DefaultWorkMaxBuilders
+	}
+	return c.WorkMaxBuilders
+}
+
+// ConsultLimit is work_consult_limit with its default applied.
+func (c Config) ConsultLimit() int {
+	if c.WorkConsultLimit <= 0 {
+		return DefaultWorkConsultLimit
+	}
+	return c.WorkConsultLimit
 }
 
 // DefaultReadonlyWritePaths are the caches Go, Swift, npm and Cargo builds write.
@@ -132,7 +300,7 @@ func (c Config) DefaultTool() string {
 // Default is a new install's settings.
 func Default() Config {
 	return Config{
-		Version:             1,
+		Version:             2,
 		Model:               "opusplan",
 		Tools:               []string{},
 		MonthlyBudget:       map[string]float64{},
@@ -148,6 +316,13 @@ func Default() Config {
 		AutoFallback:        true,
 		WorktreeCopy:        []string{".env", ".env.*", "*.local"},
 		ReadonlyWritePaths:  DefaultReadonlyWritePaths(),
+		WorkAutonomy:        5,
+		WorkLoopRounds:      6,
+		WorkMaxBuilders:     DefaultWorkMaxBuilders,
+		WorkConsultLimit:    DefaultWorkConsultLimit,
+		WorkReviewerModel:   DefaultReviewerModel,
+		WorkReviewerEffort:  DefaultReviewerEffort,
+		WorkReviewRounds:    DefaultReviewRounds,
 		PrSummary:           true,
 		SwitchSummary:       true,
 		TimesheetIdleMin:    5,
@@ -159,47 +334,63 @@ func Default() Config {
 	}
 }
 
+// ConfigVersion is the current Config.Version. Version 2 moved work_autonomy from the old
+// 1 to 5 slider to the nine position one.
+const ConfigVersion = 2
+
+// Upgrade brings a config read from storage up to ConfigVersion, once: a version 1 work_autonomy
+// n in 1 to 5 becomes 2n-1, so the same preset stays selected on the nine position slider (0, unset,
+// stays 0). A config already at ConfigVersion is untouched, so it cannot convert twice.
+func (c *Config) Upgrade() {
+	if c.Version < 2 {
+		if c.WorkAutonomy >= 1 && c.WorkAutonomy <= 5 {
+			c.WorkAutonomy = 2*c.WorkAutonomy - 1
+		}
+		c.Version = 2
+	}
+}
+
 // DefaultKeymap binds actions to shortcuts. The Mac app and the CLI share it.
 func DefaultKeymap() map[string][]string {
 	return map[string][]string{
-		"new":            {"n", "cmd+n"},
-		"new_background": {"N", "shift+cmd+n"},
-		"quick":          {"a", "shift+cmd+k"},
-		"compare":        {"v"},
-		"view":           {"shift+cmd+e"},
-		"open":           {"enter", "l"},
-		"ship":           {"p", "shift+cmd+g"},
-		"model":          {"c", "shift+cmd+m"},
-		"rename":         {"e"},
-		"close":          {"x"},
-		"history":        {"h", "shift+cmd+y"},
-		"retry":          {"f"},
-		"budget":         {"b"},
-		"usage":          {"u"},
-		"analytics":      {"t", "shift+cmd+t"},
-		"settings":       {"s", "cmd+,"},
-		"refresh":        {"r"},
-		"help":           {"?", "cmd+/"},
-		"quit":           {"q", "cmd+q"},
-		"feedback":       {"!"},
-		"memory":         {"m"},
-		"todos":          {"d", "shift+cmd+d"},
-		"doctor":         {"shift+cmd+o"},
-		"palette":        {"cmd+k"},
-		"sidebar":        {"\\", "cmd+\\"},
-		"back":           {"ctrl+\\"},
-		"next":           {"cmd+]"},
-		"prev":           {"cmd+["},
-		"search":         {"/", "i"},
-		"down":           {"j", "down"},
-		"up":             {"k", "up"},
-		"top":            {"gg", "home"},
-		"bottom":         {"G", "end"},
-		"half_down":      {"ctrl+d", "pgdown"},
-		"half_up":        {"ctrl+u", "pgup"},
-		"hints":          {";"},
-		"command":        {":"},
-		"text_normal":    {"esc", "ctrl+["},
+		"new":         {"n", "cmd+n"},
+		"new_session": {"N", "shift+cmd+n"},
+		"developer":   {"shift+cmd+u"},
+		"compare":     {"v"},
+		"view":        {"shift+cmd+e"},
+		"open":        {"enter", "l"},
+		"ship":        {"p", "shift+cmd+g"},
+		"model":       {"c", "shift+cmd+m"},
+		"rename":      {"e"},
+		"close":       {"x"},
+		"history":     {"h", "shift+cmd+y"},
+		"retry":       {"f"},
+		"budget":      {"b"},
+		"usage":       {"u"},
+		"analytics":   {"t", "shift+cmd+t"},
+		"settings":    {"s", "cmd+,"},
+		"refresh":     {"r"},
+		"help":        {"?", "cmd+/"},
+		"quit":        {"q", "cmd+q"},
+		"feedback":    {"!"},
+		"memory":      {"m"},
+		"todos":       {"d", "shift+cmd+d"},
+		"doctor":      {"shift+cmd+o"},
+		"palette":     {"cmd+k"},
+		"sidebar":     {"\\", "cmd+\\"},
+		"back":        {"ctrl+\\"},
+		"next":        {"cmd+]"},
+		"prev":        {"cmd+["},
+		"search":      {"/", "i"},
+		"down":        {"j", "down"},
+		"up":          {"k", "up"},
+		"top":         {"gg", "home"},
+		"bottom":      {"G", "end"},
+		"half_down":   {"ctrl+d", "pgdown"},
+		"half_up":     {"ctrl+u", "pgup"},
+		"hints":       {";"},
+		"command":     {":"},
+		"text_normal": {"esc", "ctrl+["},
 	}
 }
 
@@ -351,6 +542,13 @@ func expandHome(p string) string {
 
 // Validate checks fields that have a closed set of values.
 func Validate(c *Config) error {
+	for i := range c.Repos {
+		t, err := CleanRepoTitle(c.Repos[i].Title)
+		if err != nil {
+			return fmt.Errorf("repos[%d].title: %w", i, err)
+		}
+		c.Repos[i].Title = t
+	}
 	switch c.UsageMode {
 	case "", "cost", "tokens":
 	default:
@@ -400,10 +598,42 @@ func Validate(c *Config) error {
 			}
 		}
 	}
+	if c.WorkAutonomy < 0 || c.WorkAutonomy > 9 { // 0 is a config written before the setting existed: balanced
+		return fmt.Errorf("work_autonomy must be 1 to 9")
+	}
+	if c.WorkLoopRounds < 0 || c.WorkLoopRounds > 1000 {
+		return fmt.Errorf("work_loop_rounds must be 0 (off) to 1000")
+	}
+	if c.WorkCostCapUSD < 0 || c.WorkCostCapUSD != c.WorkCostCapUSD || c.WorkCostCapUSD > 1e6 {
+		return fmt.Errorf("work_cost_cap_usd must be 0 (no cap) to 1000000")
+	}
+	if c.WorkMaxBuilders < 0 || c.WorkMaxBuilders > 8 {
+		return fmt.Errorf("work_max_builders must be 1 to 8")
+	}
+	if c.WorkConsultLimit < 0 || c.WorkConsultLimit > 100 {
+		return fmt.Errorf("work_consult_limit must be 1 to 100")
+	}
+	if c.WorkReviewRounds < 0 || c.WorkReviewRounds > 10 {
+		return fmt.Errorf("work_review_rounds must be 1 to 10")
+	}
+	if errs := c.validateRubrics(); len(errs) > 0 {
+		return fmt.Errorf("work rubrics: %s", strings.Join(errs, "; "))
+	}
+	for _, e := range []struct{ key, effort string }{{"work_manager_effort", c.WorkManagerEffort}, {"work_planner_effort", c.WorkPlannerEffort}, {"work_worker_effort", c.WorkWorkerEffort}, {"work_reviewer_effort", c.WorkReviewerEffort}} {
+		if err := agents.ValidEffort(agents.Claude, e.effort); err != nil {
+			return fmt.Errorf("%s: %w", e.key, err)
+		}
+	}
+	if errs := c.validateRouting(); len(errs) > 0 {
+		return fmt.Errorf("work routing: %s", strings.Join(errs, "; "))
+	}
 	for _, cmd := range c.ReadonlyAllowCommands {
 		if strings.TrimSpace(cmd) == "" {
 			return fmt.Errorf("readonly_allow_commands must not contain an empty command")
 		}
+	}
+	if err := ValidateSkills(c.Skills); err != nil {
+		return err
 	}
 	if c.TimesheetIdleMin < 0 {
 		return fmt.Errorf("timesheet_idle_min must be >= 0")
@@ -436,4 +666,86 @@ func GetKey(c Config, key string) (string, error) {
 		return "", fmt.Errorf("unknown setting %q", key)
 	}
 	return string(v), nil
+}
+
+// RoutingConfig is the routing configuration in force: each part the settings leave null is the
+// shipped default.
+func (c Config) RoutingConfig() factory.Config {
+	out := factory.DefaultConfig()
+	if len(c.WorkRouting) > 0 {
+		out.Table = c.WorkRouting.Clone()
+	}
+	if c.WorkTokenEstimates != nil {
+		out.Estimates = *c.WorkTokenEstimates
+	}
+	out.Grading = c.GradingRubric()
+	out.Sensitive = c.SensitivePaths()
+	return out
+}
+
+// validateRouting checks the routing settings that are set.
+func (c Config) validateRouting() []string {
+	var errs []string
+	if len(c.WorkRouting) > 0 {
+		errs = append(errs, c.WorkRouting.Validate(factory.CatalogPrices{})...)
+	}
+	if c.WorkRoutingWeights != nil && c.WorkGradingRubric == nil {
+		errs = append(errs, c.WorkRoutingWeights.Validate()...)
+		if _, unknown := factory.DefaultGrading().WithWeights(*c.WorkRoutingWeights); len(unknown) > 0 {
+			errs = append(errs, fmt.Sprintf("work_routing_weights: %s is not a category of the grading rubric", strings.Join(unknown, ", ")))
+		}
+	}
+	if c.WorkTokenEstimates != nil {
+		errs = append(errs, c.WorkTokenEstimates.Validate()...)
+	}
+	return errs
+}
+
+// validateRubrics checks the rubrics in force, every reference between them included, and lists
+// every problem.
+func (c Config) validateRubrics() []string {
+	r := c.Rubrics()
+	var errs []string
+	if c.WorkGradingRubric != nil {
+		errs = append(errs, c.WorkGradingRubric.Validate()...)
+	} else {
+		errs = append(errs, r.Grading.Validate()...)
+	}
+	if c.WorkReviewRubric != nil {
+		errs = append(errs, factory.ValidateReviewItems(c.WorkReviewRubric, r.Grading.CategoryIDs())...)
+	}
+	errs = append(errs, r.Question.Validate()...)
+	errs = append(errs, factory.ValidateSensitivePaths(r.Sensitive, r.Grading)...)
+	errs = append(errs, c.validateSkillRisk(r.Grading)...)
+	return errs
+}
+
+// validateSkillRisk checks that every risk entry of every skill is a fact of the grading rubric in
+// force: those facts are set to yes for a piece that uses the skill.
+func (c Config) validateSkillRisk(g factory.GradingRubric) []string {
+	var errs []string
+	for _, s := range c.Skills {
+		for _, f := range s.Risk {
+			if _, _, ok := g.Fact(f); !ok {
+				errs = append(errs, fmt.Sprintf("skill %s: risk names %q, which is not a fact of the grading rubric (see GET /v1/work/routing for the fact ids)", s.ID, f))
+			}
+		}
+	}
+	return errs
+}
+
+// PlannerModel is the default planner model: work_planner_model, else the older work_manager_model.
+func (c Config) PlannerModel() string {
+	if c.WorkPlannerModel != "" {
+		return c.WorkPlannerModel
+	}
+	return c.WorkManagerModel
+}
+
+// PlannerEffort is the default planner effort: work_planner_effort, else work_manager_effort.
+func (c Config) PlannerEffort() string {
+	if c.WorkPlannerEffort != "" {
+		return c.WorkPlannerEffort
+	}
+	return c.WorkManagerEffort
 }

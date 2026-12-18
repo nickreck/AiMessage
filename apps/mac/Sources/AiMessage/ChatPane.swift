@@ -126,7 +126,7 @@ let senderBlue = Color(red: 0.04, green: 0.52, blue: 1.0)
 
 /// The motion of the thread, in one place so it can be tuned. Everything is short, and a reader who
 /// has asked the system to reduce motion gets no movement at all.
-private enum ChatMotion {
+enum ChatMotion {
     /// A bubble landing in its spot: a quick spring with a little give, like Messages.
     static let pop = Animation.spring(response: 0.42, dampingFraction: 0.72)
     /// Things that change in place: a caption, a status icon, the Stop button. Shared selection timing.
@@ -138,7 +138,7 @@ private enum ChatMotion {
 }
 
 /// Scales (and optionally lifts) a view from a corner as it appears, and back into it as it goes.
-private struct PopTransition: Transition {
+struct PopTransition: Transition {
     var anchor: UnitPoint
     var scale: CGFloat
     /// How far below its place it starts, in points: a sent message rises from the input box.
@@ -196,7 +196,7 @@ struct ChatScreen: View {
             try? await Task.sleep(for: .milliseconds(400))
             animated = true
         }
-        .onAppear { focusSoon(); pasteMonitor.start { add($0) } }
+        .onAppear { focusSoon(); pasteMonitor.start(when: { model.splitPartner == nil || composing }) { add($0) } }
         .onDisappear { pasteMonitor.stop() }
     }
 
@@ -341,7 +341,7 @@ struct ChatScreen: View {
             ForEach(state.permissions) { p in
                 Group {
                     if p.isQuestion {
-                        QuestionCard(permission: p, submit: { chat.answer(p, answers: $0) }, skip: { chat.answer(p, allow: false) })
+                        QuestionCard(questions: p.questions, submit: { chat.answer(p, answers: $0) }, skip: { chat.answer(p, allow: false) })
                     } else {
                         PermissionCard(permission: p, allow: { chat.answer(p, allow: true) }, deny: { chat.answer(p, allow: false) })
                     }
@@ -352,6 +352,10 @@ struct ChatScreen: View {
                 exitedBar.transition(.opacity)
             } else {
                 composer.transition(.opacity)
+                if let hint = WorkRole.composerHint(role: model.session(sessionID)?.role ?? "") {
+                    Text(hint).font(AppFont.meta).foregroundStyle(theme.muted)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
             }
         }
         .animation(motion(ChatMotion.pop), value: state.permissions.map(\.id))
@@ -398,14 +402,8 @@ struct ChatScreen: View {
             .padding(.vertical, 7)
             .frame(minHeight: ComposerMetrics.control, alignment: .leading)
             .frame(maxWidth: ComposerMetrics.maxWidth, alignment: .leading)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous))
-            // The whole pill is a click target, not just the text line inside it.
-            .contentShape(RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous))
+            .inputSurface(focused: composing, highlighted: dropTargeted)
             .onTapGesture { composing = true }
-            .overlay(
-                RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous)
-                    .strokeBorder(dropTargeted ? senderBlue : theme.text.opacity(composing ? 0.3 : 0.12), lineWidth: dropTargeted ? 2 : 1)
-            )
             .animation(motion(ChatMotion.quick), value: composing)
             .animation(motion(ChatMotion.quick), value: dropTargeted)
             if state.working {
@@ -520,6 +518,9 @@ private struct MessageRow: View, Equatable {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, AppSpacing.sm)
+        } else if mine, let label = WorkRole.sourceLabel(message.source) {
+            // Not typed by the owner: a labelled row that reads as part of the work, not as the owner's bubble.
+            sourceRow(label)
         } else {
             VStack(alignment: mine ? .trailing : .leading, spacing: 3) {
                 ForEach(MessageBlock.blocks(in: message.parts)) { block in
@@ -538,6 +539,30 @@ private struct MessageRow: View, Equatable {
                     Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(message.text) }
                 }
             }
+        }
+    }
+
+    /// A message from the manager, the worker or the system: full width, labelled, quiet.
+    private func sourceRow(_ label: String) -> some View {
+        let text = WorkRole.stripSourceTag(message.text)
+        return VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            Label(label, systemImage: message.source == "system" ? "gearshape" : "arrow.turn.down.right")
+                .font(AppFont.meta.weight(.semibold))
+                .foregroundStyle(theme.muted)
+            if text.isEmpty {
+                Text("(no text)").font(AppFont.meta).foregroundStyle(theme.muted)
+            } else {
+                MarkdownText(text: text).font(AppFont.body).foregroundStyle(theme.text.opacity(0.85)).textSelection(.enabled)
+            }
+        }
+        .padding(.horizontal, AppSpacing.xxl).padding(.vertical, AppSpacing.lg)
+        .frame(maxWidth: ChatMetrics.maxWidth, alignment: .leading)
+        .background(theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).strokeBorder(theme.border.opacity(0.6), lineWidth: 0.5))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+        .contextMenu {
+            if !text.isEmpty { Button("Copy", systemImage: "doc.on.doc") { copyToPasteboard(text) } }
         }
     }
 
@@ -649,7 +674,7 @@ enum ComposerMetrics {
 /// there is. Text that fits on one line gives a snug bubble; longer text widens it up to the cap and
 /// then wraps. A fixed frame can't do this, because a block inside (code) that asks for all the
 /// width would pull the whole bubble out to the cap.
-private struct BubbleWidth: ViewModifier {
+struct BubbleWidth: ViewModifier {
     let max: CGFloat
     let trailing: Bool
     /// False for a wall of text, which always fills the bubble to the cap: measuring its one-line
@@ -929,11 +954,18 @@ private struct PermissionCard: View {
 
 /// An agent asking the user something: each question with its options to pick from, and a field
 /// for an answer of one's own. Sending is possible once every question has an answer.
-private struct QuestionCard: View {
+struct QuestionCard: View {
     @Environment(\.appTheme) private var theme
-    let permission: ChatPermission
+    let questions: [ChatQuestion]
     let submit: ([String: String]) -> Void
     let skip: () -> Void
+    /// The label of the button that skips; a work question has no skip, only "You decide".
+    var skipLabel = "Skip"
+    var showsSkip = true
+    /// Hands the decision back to the asker. Shown as a button next to Send when set.
+    var decide: (() -> Void)?
+    /// Why the question is asked, shown above the questions.
+    var context = ""
     @State private var answers = ChatAnswers()
     @State private var typed: [String: String] = [:]
 
@@ -941,22 +973,30 @@ private struct QuestionCard: View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             HStack(spacing: AppSpacing.sm) {
                 Image(systemName: "questionmark.bubble.fill").foregroundStyle(senderBlue)
-                Text(permission.questions.count > 1 ? "A few questions" : "A question").fontWeight(.semibold)
+                Text(questions.count > 1 ? "A few questions" : "A question").fontWeight(.semibold)
                 Spacer()
-                Button("Skip", action: skip).buttonStyle(.borderless).foregroundStyle(theme.muted)
+                if showsSkip { Button(skipLabel, action: skip).buttonStyle(.borderless).foregroundStyle(theme.muted) }
+            }
+            if !context.isEmpty {
+                Text(context).font(AppFont.body).foregroundStyle(theme.muted).fixedSize(horizontal: false, vertical: true)
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.xxl) {
-                    ForEach(permission.questions, id: \.question) { q in question(q) }
+                    ForEach(questions, id: \.question) { q in question(q) }
                 }
             }
             .frame(maxHeight: 340)
             HStack {
                 Spacer()
-                Button("Send answers") { submit(answers.reply(for: permission.questions)) }
+                if let decide {
+                    Button("You decide", action: decide)
+                        .buttonStyle(.bordered)
+                        .help("Leave this one to the manager")
+                }
+                Button("Send answers") { submit(answers.reply(for: questions)) }
                     .buttonStyle(.borderedProminent)
                     .tint(senderBlue)
-                    .disabled(!answers.complete(for: permission.questions))
+                    .disabled(!answers.complete(for: questions))
             }
         }
         .padding(AppSpacing.xl)

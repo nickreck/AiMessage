@@ -1,0 +1,357 @@
+package daemon
+
+import (
+	"crypto/rand"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/chat"
+	"github.com/nickreck/aimessage/internal/events"
+	"github.com/nickreck/aimessage/internal/gitx"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/work"
+)
+
+// workEvery is how often the orchestrator reconciles every open work item: the correctness path.
+// Events and API calls only make it prompt.
+const workEvery = 5 * time.Second
+
+// workTokens holds the per-session token a work session's MCP server presents to the daemon. It is
+// kept in memory and in state/work-token-<session> (mode 0600), so a daemon restart keeps the
+// tokens of sessions that are restored.
+type workTokens struct {
+	mu sync.Mutex
+	m  map[string]string
+}
+
+func tokenPath(session string) string {
+	return filepath.Join(paths.StateDir(), "work-token-"+session)
+}
+
+// token returns the session's token, making and saving one the first time.
+func (t *workTokens) token(session string) (string, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.m == nil {
+		t.m = map[string]string{}
+	}
+	if tok := t.m[session]; tok != "" {
+		return tok, nil
+	}
+	if raw, err := os.ReadFile(tokenPath(session)); err == nil && len(strings.TrimSpace(string(raw))) >= 32 {
+		t.m[session] = strings.TrimSpace(string(raw))
+		return t.m[session], nil
+	}
+	buf := make([]byte, 32)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	tok := hex.EncodeToString(buf)
+	if err := os.MkdirAll(paths.StateDir(), 0o700); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(tokenPath(session), []byte(tok+"\n"), 0o600); err != nil {
+		return "", err
+	}
+	t.m[session] = tok
+	return tok, nil
+}
+
+// valid reports whether tok is the session's token. A session with no token never matches.
+func (t *workTokens) valid(session, tok string) bool {
+	if session == "" || tok == "" {
+		return false
+	}
+	t.mu.Lock()
+	want := t.m[session]
+	if want == "" { // this daemon has not seen the session yet: its token may be on disk
+		if raw, err := os.ReadFile(tokenPath(session)); err == nil {
+			want = strings.TrimSpace(string(raw))
+		}
+	}
+	t.mu.Unlock()
+	if want == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(want), []byte(tok)) == 1
+}
+
+// forget drops a session's token (the work ended).
+func (t *workTokens) forget(session string) {
+	t.mu.Lock()
+	delete(t.m, session)
+	t.mu.Unlock()
+	_ = os.Remove(tokenPath(session))
+}
+
+// workMCPConfig writes the --mcp-config file of a work session: the stdio server `aimessage
+// work-mcp`. The session's environment carries the same values; they are repeated in the file
+// because an MCP client may start its servers with a trimmed environment.
+func workMCPConfig(session, exe, token, role string) (string, error) {
+	cfg := map[string]any{"mcpServers": map[string]any{"aimessage-work": map[string]any{
+		"command": exe,
+		"args":    []string{"work-mcp"},
+		"env": map[string]string{
+			"AIMESSAGE_SESSION": session, "AIMESSAGE_WORK_TOKEN": token, "AIMESSAGE_WORK_ROLE": role,
+			"AIMESSAGE_HOME": paths.Home(), "AIMESSAGE_SOCK": paths.Socket(),
+		},
+	}}}
+	raw, err := json.MarshalIndent(cfg, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	if err := os.MkdirAll(paths.StateDir(), 0o700); err != nil {
+		return "", err
+	}
+	path := filepath.Join(paths.StateDir(), "mcp-"+session+".json")
+	return path, os.WriteFile(path, raw, 0o600)
+}
+
+// workSvc is the work item logic, made on first use so a server built without Run has it too.
+func (s *Server) workSvc() *work.Service {
+	s.workOnce.Do(func() {
+		s.workService = &work.Service{Store: s.store, Changed: s.workChanged, OwnerNeeded: s.workOwnerNeeded, Wake: s.wakeWork, Quit: s.quit, Refresh: s.refreshWorkspace, Routing: s.routingEnv, Skills: s.workSkills,
+			ReviewRounds: func() int { return configOf(s.store).ReviewRounds() }}
+	})
+	return s.workService
+}
+
+// workChanged publishes the `work` event: the app refetches the item.
+func (s *Server) workChanged(id string) {
+	s.workTodoSync(id)
+	s.bus.Publish(events.Event{Type: "work", Data: map[string]string{"id": id}})
+}
+
+// workOwnerNeeded raises a notify event for a new item that waits on the owner. The work item owns
+// notifications for its sessions, so this carries the work item's id and title.
+func (s *Server) workOwnerNeeded(w store.Work, e store.WorkEntry) {
+	s.bus.Publish(events.Event{Type: "notify", Data: map[string]string{
+		"id": w.ID, "work_id": w.ID, "name": w.Title, "status": sessions.StatusWaiting, "kind": "work", "entry": e.Kind, "entry_id": fmt.Sprint(e.ID),
+	}})
+}
+
+// wakeWork asks the orchestrator to look at a work item soon.
+func (s *Server) wakeWork(id string) {
+	if o := s.orch.Load(); o != nil {
+		o.Wake(id)
+	}
+}
+
+// startWork starts the orchestrator. tick is its periodic trigger; nil makes a 5 second ticker.
+// It runs until the daemon quits. Call it after sessions are restored.
+func (s *Server) startWork(tick <-chan time.Time) {
+	if tick == nil {
+		t := time.NewTicker(workEvery)
+		go func() { <-s.quit; t.Stop() }()
+		tick = t.C
+	}
+	o := work.NewOrchestrator(work.Options{Store: s.store, Service: s.workSvc(), Agents: workAgents{m: s.sess, srv: s}, Tick: tick,
+		LoopRounds:   func() int { return configOf(s.store).WorkLoopRounds },
+		MaxBuilders:  func() int { return configOf(s.store).MaxBuilders() },
+		ConsultLimit: func() int { return configOf(s.store).ConsultLimit() },
+		ReviewRounds: func() int { return configOf(s.store).ReviewRounds() },
+		Reviewer: func() (string, string) {
+			cfg := configOf(s.store)
+			return cfg.ReviewerModel(), cfg.ReviewerEffort()
+		},
+		CostCap: func() int64 { return work.MicrosOfUSD(configOf(s.store).WorkCostCapUSD) },
+		CostEvery: func() time.Duration {
+			if d := time.Duration(s.workCostEvery.Load()); d > 0 {
+				return d
+			}
+			return 30 * time.Second
+		}})
+	s.orch.Store(o)
+	go o.Run(s.quit)
+}
+
+// workAgents is the orchestrator's view of the session manager.
+type workAgents struct {
+	m   *sessions.Manager
+	srv *Server
+}
+
+// StartWorker creates the worker session of a work item: an ordinary chat session with the worker
+// role, in its own worktree and a generated branch from the work's start point.
+func (a workAgents) StartWorker(w store.Work, plan store.WorkPlan, sessionID, kickoff string) (string, string, error) {
+	cfg := configOf(a.srv.store)
+	// V1a runs one worker for the whole plan: it gets the route of the plan's top piece, and the
+	// work_worker_* settings when no graph was submitted (or that piece could not be routed).
+	// V1b replaces this with one builder per piece.
+	model, effort := cfg.WorkWorkerModel, cfg.WorkWorkerEffort
+	if m, e, ok := a.srv.workSvc().InterimRoute(w); ok {
+		model, effort = m, e
+	}
+	row, err := a.srv.startSession(sessions.CreateRequest{ID: sessionID, Name: "Implement: " + w.Title, Repo: w.Repo, Base: w.Base, Tool: agents.Claude,
+		Model: model, Effort: effort, Role: sessions.RoleWorker, WorkID: w.ID, Mode: sessions.ModeChat, Prompt: kickoff})
+	if err != nil {
+		return "", "", err
+	}
+	return row.Worktree, row.Branch, nil
+}
+
+// Summary is what a worker's branch holds: its commits and changed files against the start point,
+// and uncommitted changes. It is part of the bootstrap of a relaunched worker.
+func (a workAgents) Summary(id string) string {
+	rec, err := a.srv.store.GetSession(id)
+	if err != nil || rec.Worktree == "" {
+		return ""
+	}
+	dir := rec.Worktree
+	var b strings.Builder
+	base := rec.BaseBranch
+	if base == "" {
+		base = "HEAD"
+	}
+	if out, err := gitx.Run(dir, "log", "--oneline", "-30", base+"..HEAD"); err == nil && strings.TrimSpace(out) != "" {
+		b.WriteString("Commits on the branch:\n" + out + "\n")
+	}
+	if out, err := gitx.Run(dir, "diff", "--stat", base+"...HEAD"); err == nil && strings.TrimSpace(out) != "" {
+		b.WriteString("Changes against " + base + ":\n" + out + "\n")
+	}
+	if out, err := gitx.Run(dir, "status", "--short"); err == nil && strings.TrimSpace(out) != "" {
+		b.WriteString("Uncommitted:\n" + out + "\n")
+	}
+	return b.String()
+}
+
+// Close closes a work session by the normal close path: the process stops, the worktree is
+// removed unless it holds uncommitted work, the branch is kept unless merged.
+func (a workAgents) Close(id string) error {
+	if err := a.m.Close(id); err != nil {
+		return err
+	}
+	if row, err := a.m.Get(id); err == nil {
+		a.srv.cleanupClosed(row.Session)
+	}
+	a.srv.workTokens.forget(id)
+	_ = os.Remove(filepath.Join(paths.StateDir(), "mcp-"+id+".json"))
+	return nil
+}
+
+func (a workAgents) BudgetWarning() string { return a.srv.budgetWarning() }
+
+// Fingerprint is the loop guard's view of a session's worktree: HEAD, the status (which lists
+// untracked files) and the diff of tracked files against HEAD. "" when the tree cannot be read.
+func (a workAgents) Fingerprint(id string) string {
+	rec, err := a.srv.store.GetSession(id)
+	if err != nil || rec.Worktree == "" {
+		return ""
+	}
+	head, err := gitx.Head(rec.Worktree)
+	if err != nil {
+		return ""
+	}
+	status, _ := gitx.Run(rec.Worktree, "status", "--porcelain")
+	diff, _ := gitx.Run(rec.Worktree, "diff", "HEAD")
+	return work.Fingerprint(head, status, diff)
+}
+
+// Cost is the summed cost of the work item's sessions at list price.
+func (a workAgents) Cost(workID string) work.CostReading {
+	c := a.srv.workCost(a.srv.workSessions(workID))
+	if c.CostMicros == nil {
+		return work.CostReading{}
+	}
+	return work.CostReading{Micros: *c.CostMicros, Priced: true, LowerBound: c.LowerBound}
+}
+
+// Interrupt stops the session's turn in progress; the conversation stays open.
+func (a workAgents) Interrupt(id string) error {
+	ch, err := a.m.Chat(id)
+	if err != nil {
+		return err
+	}
+	return ch.Interrupt()
+}
+
+func (a workAgents) Info(id string) work.SessionInfo {
+	l := a.m.Liveness(id)
+	return work.SessionInfo{Exists: l.Exists, Closed: l.Closed, Exited: l.Exited, Settled: l.Settled, ChatID: l.ChatID}
+}
+
+func (a workAgents) Send(id, text, source string) (string, error) {
+	ch, err := a.m.Chat(id)
+	if err != nil {
+		return "", err
+	}
+	return ch.SendAs(text, source)
+}
+
+func (a workAgents) snapshot(id string) (chat.Snapshot, bool) {
+	ch, err := a.m.Chat(id)
+	if err != nil {
+		return chat.Snapshot{}, false
+	}
+	return ch.Snapshot(), true
+}
+
+func (a workAgents) Delivered(id, msgID string) bool {
+	snap, ok := a.snapshot(id)
+	if !ok {
+		return false
+	}
+	for _, m := range snap.Messages {
+		if m.ID == msgID {
+			return m.Delivered
+		}
+	}
+	return false
+}
+
+// CutOff reports a conversation whose last turn did not finish: it ends on a user message nobody
+// answered, a message still streaming, or a tool call without its result.
+func (a workAgents) CutOff(id string) bool {
+	snap, ok := a.snapshot(id)
+	if !ok || len(snap.Messages) == 0 {
+		return false
+	}
+	last := snap.Messages[len(snap.Messages)-1]
+	if last.Role == chat.RoleUser || last.Streaming {
+		return true
+	}
+	for _, p := range last.Parts {
+		if p.Type == chat.PartTool && !p.Done {
+			return true
+		}
+	}
+	return false
+}
+
+func (a workAgents) LastAssistant(id string) (string, string) {
+	snap, ok := a.snapshot(id)
+	if !ok {
+		return "", ""
+	}
+	for i := len(snap.Messages) - 1; i >= 0; i-- {
+		m := snap.Messages[i]
+		if m.Role != chat.RoleAssistant {
+			if m.Role == chat.RoleUser {
+				return "", "" // the newest word is the owner's or the daemon's: nothing of the agent's to judge yet
+			}
+			continue
+		}
+		var b strings.Builder
+		for _, p := range m.Parts {
+			if p.Type == chat.PartText {
+				b.WriteString(p.Text)
+			}
+		}
+		return m.ID, b.String()
+	}
+	return "", ""
+}
+
+func (a workAgents) Resume(id string) error { _, err := a.m.Resume(id); return err }
+
+func (a workAgents) Restart(id, prompt string) error { _, err := a.m.Restart(id, prompt); return err }
