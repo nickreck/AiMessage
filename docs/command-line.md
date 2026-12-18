@@ -54,6 +54,9 @@ Work (a read-only manager plans, you steer with an autonomy slider)
   aimessage work route simulate [--kind K] (--grade 1-5 | --facts FACT,FACT,...)
                      [--risk low|medium|high] [--context small|medium|large] [--budget USD] [--json]
                                       route a hypothetical piece: tier, candidates and why, cost range
+  aimessage work rubric show [grading|review|question]   the rubrics new requests are created with (JSON)
+  aimessage work rubric set FILE    replace rubrics from a JSON file (grading_rubric, review_rubric, question_rubric; - reads stdin)
+  aimessage work rubric reset [grading|review|question|all]   back to the shipped rubric
 
 Setup
   aimessage repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
