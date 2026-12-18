@@ -148,6 +148,8 @@ public struct PieceRow: Identifiable, Equatable, Sendable {
     /// The builder's and the reviewer's agents, when the piece has them.
     public let builderSession: String
     public let reviewerSession: String
+    /// Ids of the skills the piece's builder is given (docs/skills.md); empty when the daemon sends none.
+    public let skills: [String]
 
     public init?(_ j: JSON) {
         let id = j.str("id")
@@ -177,6 +179,7 @@ public struct PieceRow: Identifiable, Equatable, Sendable {
         review = j["review"] is JSON ? PieceReview(j.obj("review")) : nil
         builderSession = j.str("session")
         reviewerSession = j.str("reviewer_session")
+        skills = j.strings("skills")
         let (m, e) = (model, effort)
         var seen = Set<String>()
         choices = assignment.list("considered").compactMap { c in
