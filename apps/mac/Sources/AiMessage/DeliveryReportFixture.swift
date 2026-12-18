@@ -6,7 +6,7 @@ import Foundation
 /// follow from them, and a month of flow. No daemon needed.
 extension SnapshotFixture {
     static var deliveryReport: JSON {
-        func day(_ n: Int) -> String { String(format: "2026-12-%02d", n) }
+        func day(_ n: Int) -> String { n > 31 ? String(format: "2027-01-%02d", n - 31) : String(format: "2026-12-%02d", n) }
         func hrs(_ h: Double) -> Double { h * 3600 }
         // title, project, type label, stage key, stage label, age days, tasks done, total, p50 day, p85 day, health, reasons
         let open: [(String, String, String, String, String, Double, Int, Int, Int?, Int?, String, [String])] = [
