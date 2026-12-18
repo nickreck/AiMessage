@@ -10,7 +10,7 @@ struct WorkView: View {
     @ObservedObject var controller: WorkController
     @Environment(\.appTheme) private var theme
 
-    @State private var level = 3
+    @State private var level = 5
     @State private var draft = ""
     @State private var sending = false
     @AppStorage("request.agentsExpanded") private var agentsOpen = false

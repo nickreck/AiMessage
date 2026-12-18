@@ -438,6 +438,28 @@ public enum WorkNeeds {
 
 // MARK: Autonomy
 
+/// What the policy lets the planner do about one kind of decision.
+public struct WorkGate: Equatable, Sendable {
+    public enum Disposition: String, Sendable { case decide, inform, ask }
+    public let disposition: Disposition
+    /// What an important decision becomes, when that differs (small assumptions are told, important ones asked).
+    public let ifImportant: Disposition?
+    public let note: String
+
+    init?(_ j: JSON) {
+        guard let d = Disposition(rawValue: j.str("disposition")) else { return nil }
+        disposition = d
+        ifImportant = Disposition(rawValue: j.str("if_important"))
+        note = j.str("note")
+    }
+
+    public init(_ disposition: Disposition, ifImportant: Disposition? = nil, note: String = "") {
+        self.disposition = disposition
+        self.ifImportant = ifImportant
+        self.note = note
+    }
+}
+
 /// A slider position as GET /v1/work/policy describes it.
 public struct WorkPreset: Equatable, Sendable {
     public let level: Int
@@ -449,6 +471,8 @@ public struct WorkPreset: Equatable, Sendable {
     public let questions: String
     public let planDetail: String
     public let supervision: String
+    /// What the policy lets it do for each decision class, as the daemon resolved it.
+    public let gates: [String: WorkGate]
 
     init?(_ j: JSON) {
         let level = Int(j.int("level") ?? 0)
@@ -464,6 +488,10 @@ public struct WorkPreset: Equatable, Sendable {
         questions = p.str("questions")
         planDetail = p.str("plan_detail")
         supervision = p.str("supervision")
+        let raw = p.obj("gates")
+        gates = Dictionary(uniqueKeysWithValues: raw.keys.compactMap { key in
+            WorkGate(raw.obj(key)).map { (key, $0) }
+        })
     }
 
     /// The three display groups in order, each with its heading. Empty groups are kept so the three always show.
@@ -475,17 +503,17 @@ public struct WorkPreset: Equatable, Sendable {
 /// The presets of the autonomy slider.
 public struct WorkPolicySet: Equatable, Sendable {
     public static let minLevel = 1
-    public static let maxLevel = 5
+    public static let maxLevel = 9
 
     public let presets: [WorkPreset]
     public let defaultLevel: Int
 
     public init(_ j: JSON) {
         presets = j.list("presets").compactMap(WorkPreset.init).sorted { $0.level < $1.level }
-        defaultLevel = Self.clamp(Int(j.int("default") ?? 3))
+        defaultLevel = Self.clamp(Int(j.int("default") ?? 5))
     }
 
-    public init(presets: [WorkPreset] = [], defaultLevel: Int = 3) {
+    public init(presets: [WorkPreset] = [], defaultLevel: Int = 5) {
         self.presets = presets
         self.defaultLevel = Self.clamp(defaultLevel)
     }
@@ -495,13 +523,20 @@ public struct WorkPolicySet: Equatable, Sendable {
     /// The level after moving `delta` detents; stops at the ends.
     public static func step(_ level: Int, by delta: Int) -> Int { clamp(level + delta) }
 
+    /// A level saved before the slider had nine positions (it had five) moves to the same preset:
+    /// n becomes 2n-1. `scale` is the number of positions the level was saved under; nil means the old five.
+    public static func migrated(_ level: Int, scale: Int?) -> Int {
+        guard scale != maxLevel, (1...5).contains(level) else { return level }
+        return 2 * level - 1
+    }
+
     /// A level out of range (0 means unset) falls back to the default.
     public func resolve(_ level: Int) -> Int { (Self.minLevel...Self.maxLevel).contains(level) ? level : defaultLevel }
 
     public func preset(_ level: Int) -> WorkPreset? { presets.first { $0.level == level } }
 
     public func name(_ level: Int) -> String {
-        preset(level)?.name ?? ["Free rein", "Light touch", "Balanced", "Close", "Strict"][Self.clamp(level) - 1]
+        preset(level)?.name ?? ["Free rein", "Hands off", "Light touch", "Plan check", "Balanced", "Careful", "Close", "Very close", "Strict"][Self.clamp(level) - 1]
     }
 
     /// The summary groups for a level; three empty groups when the presets have not loaded.

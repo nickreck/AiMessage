@@ -122,7 +122,7 @@ public struct RequestDraft: Equatable, Sendable {
     public var objective = ""
     public var project = ""
     public var fastLane = false
-    public var level = 3
+    public var level = 5
     public var plannerModel = ""
     public var plannerEffort = ""
     public var budgetText = ""

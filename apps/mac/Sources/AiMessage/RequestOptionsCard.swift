@@ -18,7 +18,7 @@ struct RequestOptionsCard: View {
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 optionLabel("How involved", "Change it any time while it works.",
                             help: "You can change this at any time while it works. Questions already waiting stay open.")
-                AutonomySlider(level: $draft.level, policy: model.policySet, showSummary: false, showKeyHint: false)
+                AutonomySlider(level: $draft.level, policy: model.policySet, showSummary: false, showKeyHint: false, showExamples: true)
                     .padding(.horizontal, AppSpacing.xs)
             }
             .padding(AppSpacing.xl)

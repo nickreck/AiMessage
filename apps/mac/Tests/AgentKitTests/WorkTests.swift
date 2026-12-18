@@ -171,7 +171,7 @@ final class WorkTests: XCTestCase {
         XCTAssertEqual(groups[2].items, ["c3", "d3"])
         XCTAssertEqual(set.preset(1)?.discovery, "disc")
         XCTAssertEqual(set.name(5), "Strict")
-        XCTAssertEqual(set.name(2), "Light touch", "falls back to the built-in name when the preset is missing")
+        XCTAssertEqual(set.name(2), "Hands off", "falls back to the built-in name when the preset is missing")
     }
 
     func testPolicySetBeforeItLoadsStillHasThreeGroups() {
@@ -182,13 +182,29 @@ final class WorkTests: XCTestCase {
 
     func testLevelStepClampsAndResolve() {
         XCTAssertEqual(WorkPolicySet.step(1, by: -1), 1)
-        XCTAssertEqual(WorkPolicySet.step(5, by: 1), 5)
+        XCTAssertEqual(WorkPolicySet.step(9, by: 1), 9)
         XCTAssertEqual(WorkPolicySet.step(3, by: 1), 4)
+        XCTAssertEqual(WorkPolicySet.maxLevel, 9)
         let set = WorkPolicySet(["default": 4] as JSON)
         XCTAssertEqual(set.resolve(0), 4)
-        XCTAssertEqual(set.resolve(2), 2)
-        XCTAssertEqual(set.resolve(9), 4)
-        XCTAssertEqual(WorkPolicySet(["default": 99] as JSON).defaultLevel, 5)
+        XCTAssertEqual(set.resolve(8), 8)
+        XCTAssertEqual(set.resolve(10), 4)
+        XCTAssertEqual(WorkPolicySet(["default": 99] as JSON).defaultLevel, 9)
+        XCTAssertEqual(WorkPolicySet().defaultLevel, 5)
+    }
+
+    func testALevelSavedOnTheOldScaleMovesOnce() {
+        XCTAssertEqual((1...5).map { WorkPolicySet.migrated($0, scale: nil) }, [1, 3, 5, 7, 9])
+        XCTAssertEqual(WorkPolicySet.migrated(4, scale: 9), 4, "already on the nine position scale")
+        XCTAssertEqual(WorkPolicySet.migrated(7, scale: nil), 7, "out of the old range is left alone")
+    }
+
+    func testPresetKeepsItsGates() {
+        var j = presetJSON(5, "Balanced")
+        j["policy"] = ["gates": ["assumption": ["disposition": "inform", "if_important": "ask"], "risky": ["disposition": "ask", "note": "n"]]] as JSON
+        let preset = WorkPreset(j)
+        XCTAssertEqual(preset?.gates["assumption"], WorkGate(.inform, ifImportant: .ask))
+        XCTAssertEqual(preset?.gates["risky"]?.note, "n")
     }
 
     // MARK: Diff

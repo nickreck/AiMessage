@@ -86,7 +86,7 @@ private struct GeneralPane: View {
     @State private var error = ""
     @State private var saved = false
     /// The default autonomy for new work. It saves the moment it is changed, like the switches.
-    @State private var autonomy = 3
+    @State private var autonomy = 5
 
     private var loopRoundsError: String? {
         let t = values.loopRounds.trimmingCharacters(in: .whitespaces)

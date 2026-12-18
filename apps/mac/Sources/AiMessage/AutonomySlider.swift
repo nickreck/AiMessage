@@ -1,7 +1,7 @@
 import AgentKit
 import SwiftUI
 
-/// How much the manager may decide alone: five detents from Loose to Strict, with a live summary of
+/// How much the manager may decide alone: nine detents from Loose to Strict, with a live summary of
 /// what the chosen level means in three groups. Drag, click a detent, or use the arrow keys (or h and l)
 /// while it has the keyboard. The presets come from the daemon, so the summary never repeats the matrix.
 ///
@@ -13,6 +13,8 @@ struct AutonomySlider: View {
     var enabled = true
     var showSummary = true
     var showKeyHint = true
+    /// A short sentence and example lines for the current position, from the daemon's gates.
+    var showExamples = false
     var onCommit: ((Int) -> Void)?
 
     @Environment(\.appTheme) private var theme
@@ -49,7 +51,7 @@ struct AutonomySlider: View {
                 }
                 .accessibilityElement()
                 .accessibilityLabel("Autonomy")
-                .accessibilityValue("\(level) of 5, \(policy.name(level))")
+                .accessibilityValue("\(level) of \(WorkPolicySet.maxLevel), \(policy.name(level))")
                 .accessibilityAdjustableAction { direction in
                     guard enabled else { return }
                     nudge(direction == .increment ? 1 : -1)
@@ -58,6 +60,7 @@ struct AutonomySlider: View {
                 Text("Arrow keys or h and l change it when the slider has focus").font(AppFont.note).foregroundStyle(.tertiary)
             }
             if showSummary { summary }
+            if showExamples { examples }
         }
         .opacity(enabled ? 1 : 0.5)
     }
@@ -75,7 +78,7 @@ struct AutonomySlider: View {
                     Circle()
                         .fill(l <= level ? theme.accent : Color(nsColor: .controlBackgroundColor))
                         .overlay(Circle().strokeBorder(l <= level ? theme.accent : Color.primary.opacity(0.3), lineWidth: 1.5))
-                        .frame(width: 10, height: 10)
+                        .frame(width: 7, height: 7)
                         .position(x: x(l), y: geo.size.height / 2)
                 }
                 Circle()
@@ -107,6 +110,25 @@ struct AutonomySlider: View {
         guard next != level else { return }
         level = next
         onCommit?(next)
+    }
+
+    // MARK: Examples
+
+    private var examples: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            Text(AutonomyExamples.summary(level)).font(AppFont.body).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                ForEach(Array(AutonomyExamples.lines(policy.preset(level)?.gates ?? [:]).enumerated()), id: \.offset) { _, row in
+                    HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
+                        Image(systemName: row.icon).frame(width: 16)
+                        Text(row.text).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(AppFont.meta).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .appAnimation(AppMotion.select, value: level)
     }
 
     // MARK: Summary

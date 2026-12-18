@@ -24,6 +24,41 @@ final class ShellTests: XCTestCase {
         }
     }
 
+    // MARK: Autonomy examples
+
+    func testEveryLevelHasAPlainSummary() {
+        var seen = Set<String>()
+        for level in WorkPolicySet.minLevel...WorkPolicySet.maxLevel {
+            let text = AutonomyExamples.summary(level)
+            XCTAssertFalse(text.isEmpty, "level \(level)")
+            XCTAssertTrue(seen.insert(text).inserted, "level \(level) repeats another summary")
+            assertPlain(text, "summary \(level)")
+        }
+    }
+
+    func testEveryClassAndDispositionHasAPlainLine() {
+        for cls in AutonomyExamples.classes {
+            for d in [WorkGate.Disposition.decide, .inform, .ask] {
+                let lines = AutonomyExamples.lines([cls: WorkGate(d)])
+                XCTAssertEqual(lines.count, 1, "\(cls) \(d)")
+                assertPlain(lines.first?.text ?? "", "\(cls) \(d)")
+            }
+        }
+        XCTAssertTrue(AutonomyExamples.lines([:]).isEmpty, "before the presets load there is nothing to show")
+    }
+
+    func testLinesFollowTheGates() {
+        let gates: [String: WorkGate] = ["approach": WorkGate(.decide), "assumption": WorkGate(.inform, ifImportant: .ask),
+                                         "handoff": WorkGate(.ask), "plan_revision": WorkGate(.inform),
+                                         "scope": WorkGate(.ask), "risky": WorkGate(.decide)]
+        let lines = AutonomyExamples.lines(gates)
+        XCTAssertEqual(lines.map(\.icon), ["checkmark.circle", "bell", "hand.raised", "bell", "hand.raised", "hand.raised"])
+        XCTAssertTrue(lines[0].text.hasSuffix("it picks one and carries on"))
+        XCTAssertTrue(lines[1].text.contains("small ones it decides and tells you; important ones it asks you"))
+        XCTAssertTrue(lines[2].text.hasSuffix("it waits for your approval"))
+        XCTAssertTrue(lines[5].text.hasSuffix("it asks you first"), "risky always asks, whatever the gate says")
+    }
+
     // MARK: Model names
 
     func testFriendlyModelNames() {

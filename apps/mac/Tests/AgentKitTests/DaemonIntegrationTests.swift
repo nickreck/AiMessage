@@ -147,10 +147,12 @@ final class DaemonIntegrationTests: XCTestCase {
     func testWorkPolicyCreateDetailEntriesAndClose() async throws {
         let policy = try await d.json("GET", "/v1/work/policy")
         let set = WorkPolicySet(policy)
-        XCTAssertEqual(set.presets.map(\.level), [1, 2, 3, 4, 5])
-        XCTAssertEqual(set.name(3), "Balanced")
+        XCTAssertEqual(set.presets.map(\.level), Array(1...9))
+        XCTAssertEqual(set.name(5), "Balanced")
+        XCTAssertEqual(set.defaultLevel, 5)
+        XCTAssertTrue(set.presets.allSatisfy { $0.gates.count == 6 }, "every preset carries its six gates")
         XCTAssertTrue(set.presets.allSatisfy { $0.groups.count == 3 })
-        XCTAssertFalse(set.groups(5)[2].items.isEmpty, "Strict asks about something")
+        XCTAssertFalse(set.groups(9)[2].items.isEmpty, "Strict asks about something")
 
         let repo = d.work + "/workproj"
         try FileManager.default.createDirectory(atPath: repo, withIntermediateDirectories: true)
@@ -160,13 +162,13 @@ final class DaemonIntegrationTests: XCTestCase {
         try d.git(["commit", "-q", "-m", "init"], in: repo)
         _ = try await d.json("POST", "/v1/repos", ["path": repo])
 
-        let made = try await d.json("POST", "/v1/work", ["repo": "workproj", "objective": "Make the thing faster", "autonomy": 4,
+        let made = try await d.json("POST", "/v1/work", ["repo": "workproj", "objective": "Make the thing faster", "autonomy": 7,
                                                           "title": "Faster thing"])
         let created = try XCTUnwrap(WorkDetail(made), "\(made)")
         let id = created.work.id
         XCTAssertFalse(id.isEmpty)
         XCTAssertEqual(created.work.title, "Faster thing")
-        XCTAssertEqual(created.level, 4)
+        XCTAssertEqual(created.level, 7)
         XCTAssertEqual(created.work.phase, "planning")
 
         let detailJSON = try await d.json("GET", "/v1/work/\(id)")

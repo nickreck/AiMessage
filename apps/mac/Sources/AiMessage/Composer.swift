@@ -7,6 +7,18 @@ enum RequestMemory {
     static let projectKey = "newRequest.project"
     static let fastLaneKey = "newRequest.fastLane"
     static let levelKey = "newRequest.level"
+    /// How many slider positions `levelKey` was saved under; a level saved before this key (five positions) is converted once.
+    static let levelScaleKey = "newRequest.levelScale"
+    /// The level chosen last time on the current nine position scale, or nil when none was saved.
+    static func savedLevel(_ d: UserDefaults = .standard) -> Int? {
+        guard let stored = d.object(forKey: levelKey) as? Int else { return nil }
+        let scale = d.object(forKey: levelScaleKey) as? Int
+        return WorkPolicySet.migrated(stored, scale: scale)
+    }
+    static func saveLevel(_ level: Int, _ d: UserDefaults = .standard) {
+        d.set(level, forKey: levelKey)
+        d.set(WorkPolicySet.maxLevel, forKey: levelScaleKey)
+    }
     static let effortKey = "newRequest.effort"
     static let budgetKey = "newRequest.budget"
 }
@@ -91,7 +103,7 @@ struct NewRequestSheet: View {
         await reloadProjects()
         loaded = true
         // Settings first, then what was chosen last time. A to-do's project wins.
-        draft.level = model.policySet.resolve(d.object(forKey: RequestMemory.levelKey) as? Int ?? Int(model.settings.int("work_autonomy") ?? 0))
+        draft.level = model.policySet.resolve(RequestMemory.savedLevel(d) ?? Int(model.settings.int("work_autonomy") ?? 0))
         d.removeObject(forKey: "newRequest.planner")  // an old saved planner no longer sticks
         applyDefaultPlanner()
         draft.plannerEffort = d.string(forKey: RequestMemory.effortKey) ?? PlannerChoices.defaultEffort(settings: model.settings)
@@ -146,7 +158,7 @@ struct NewRequestSheet: View {
             await onCreated?(id)
             remember.set(draft.project, forKey: RequestMemory.projectKey)
             remember.set(draft.project, forKey: QuickStartMemory.repoKey)
-            remember.set(draft.level, forKey: RequestMemory.levelKey)
+            RequestMemory.saveLevel(draft.level, remember)
             remember.set(draft.plannerEffort, forKey: RequestMemory.effortKey)
             remember.set(draft.budgetText, forKey: RequestMemory.budgetKey)
             dismiss()

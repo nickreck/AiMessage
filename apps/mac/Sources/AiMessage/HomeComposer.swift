@@ -130,7 +130,7 @@ struct HomeComposer: View {
         if let repos = try? await RepoSteps.repos(model).repos { projects = repos }
         loaded = true
         models = list
-        draft.level = model.policySet.resolve(d.object(forKey: RequestMemory.levelKey) as? Int ?? Int(model.settings.int("work_autonomy") ?? 0))
+        draft.level = model.policySet.resolve(RequestMemory.savedLevel(d) ?? Int(model.settings.int("work_autonomy") ?? 0))
         d.removeObject(forKey: "newRequest.planner")  // an old saved planner no longer sticks
         applyDefaultPlanner()
         followAppModel()
