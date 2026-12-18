@@ -3,6 +3,8 @@ package sessions
 import (
 	"testing"
 	"time"
+
+	"github.com/nickreck/aimessage/internal/status"
 )
 
 // countersOf reads a live session's in-flight counters under the lock.
@@ -10,44 +12,33 @@ func (m *Manager) countersOf(id string) (tools, subagents int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	lv := m.live[id]
-	return lv.tools, lv.subagents
+	return lv.sm.Tools, lv.sm.Subagents
 }
 
 // turnEnd applies what the daemon does for a Stop hook: clear the running
 // tools, then record the waiting state.
 func turnEnd(t *testing.T, m *Manager, id string) {
 	t.Helper()
-	if err := m.NoteInflight(id, "turn-end"); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.SetState(id, StatusWaiting); err != nil {
-		t.Fatal(err)
-	}
+	hook(t, m, id, StatusWaiting, "turn-end")
 }
 
 // A waiting hook that is not a Stop (a notification while a tool runs) must not
 // flip a session with a tool still running. It flips once the tool ends and the
-// session has stayed finished for settleAfter.
+// session has stayed finished for status.SettleAfter.
 func TestNotificationWaitingHeldWhileToolRuns(t *testing.T) {
 	m, clk := newTestManager(t)
 	addLive(t, m, clk, "s", StatusWorking, StatusWorking)
-	if err := m.NoteInflight("s", "tool+"); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.SetState("s", StatusWaiting); err != nil {
-		t.Fatal(err)
-	}
+	hook(t, m, "s", "", "tool+")
+	hook(t, m, "s", StatusWaiting, "")
 	m.Tick()
 	clk.Advance(time.Minute)
 	m.Tick()
 	if got := m.statusOf("s"); got != StatusWorking {
 		t.Fatalf("waiting hook flipped a running tool to %s", got)
 	}
-	if err := m.NoteInflight("s", "tool-"); err != nil {
-		t.Fatal(err)
-	}
+	hook(t, m, "s", "", "tool-")
 	m.Tick()
-	clk.Advance(settleAfter - time.Second)
+	clk.Advance(status.SettleAfter - time.Second)
 	m.Tick()
 	if got := m.statusOf("s"); got != StatusWorking {
 		t.Fatalf("flipped before the settle delay after the tool ended: %s", got)
@@ -65,19 +56,15 @@ func TestNotificationWaitingHeldWhileToolRuns(t *testing.T) {
 func TestStopClearsRunningToolsSoTurnSettles(t *testing.T) {
 	m, clk := newTestManager(t)
 	addLive(t, m, clk, "s", StatusWorking, StatusWorking)
-	if err := m.NoteInflight("s", "tool+"); err != nil {
-		t.Fatal(err)
-	}
+	hook(t, m, "s", "", "tool+")
 	turnEnd(t, m, "s")
 	m.Tick()
-	clk.Advance(settleAfter + time.Second)
+	clk.Advance(status.SettleAfter + time.Second)
 	m.Tick()
 	if got := m.statusOf("s"); got != StatusWaiting {
 		t.Fatalf("turn with a lost tool end got %s, want waiting", got)
 	}
-	if err := m.NoteInflight("s", "tool-"); err != nil {
-		t.Fatal(err)
-	}
+	hook(t, m, "s", "", "tool-")
 	if tools, _ := m.countersOf("s"); tools != 0 {
 		t.Fatalf("late tool end left tools=%d", tools)
 	}
@@ -88,9 +75,7 @@ func TestStopClearsRunningToolsSoTurnSettles(t *testing.T) {
 func TestSubagentKeepsWorkingAfterStop(t *testing.T) {
 	m, clk := newTestManager(t)
 	addLive(t, m, clk, "s", StatusWorking, StatusWorking)
-	if err := m.NoteInflight("s", "subagent+"); err != nil {
-		t.Fatal(err)
-	}
+	hook(t, m, "s", "", "subagent+")
 	turnEnd(t, m, "s")
 	m.Tick()
 	clk.Advance(time.Minute)
@@ -98,11 +83,9 @@ func TestSubagentKeepsWorkingAfterStop(t *testing.T) {
 	if got := m.statusOf("s"); got != StatusWorking {
 		t.Fatalf("after Stop with a subagent running got %s, want working", got)
 	}
-	if err := m.NoteInflight("s", "subagent-"); err != nil {
-		t.Fatal(err)
-	}
+	hook(t, m, "s", "", "subagent-")
 	m.Tick()
-	clk.Advance(settleAfter + time.Second)
+	clk.Advance(status.SettleAfter + time.Second)
 	m.Tick()
 	if got := m.statusOf("s"); got != StatusWaiting {
 		t.Fatalf("after the subagent ended got %s, want waiting", got)
@@ -113,30 +96,29 @@ func TestSubagentKeepsWorkingAfterStop(t *testing.T) {
 func TestCountersClampAndResetOnPrompt(t *testing.T) {
 	m, clk := newTestManager(t)
 	addLive(t, m, clk, "s", StatusWorking, StatusWorking)
-	if err := m.NoteInflight("s", "tool-"); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.NoteInflight("s", "subagent-"); err != nil {
-		t.Fatal(err)
-	}
+	hook(t, m, "s", "", "tool-")
+	hook(t, m, "s", "", "subagent-")
 	if tools, subs := m.countersOf("s"); tools != 0 || subs != 0 {
 		t.Fatalf("ends at zero went negative or nonzero: tools=%d subagents=%d", tools, subs)
 	}
 	for _, kind := range []string{"tool+", "tool+", "subagent+"} {
-		if err := m.NoteInflight("s", kind); err != nil {
-			t.Fatal(err)
-		}
+		hook(t, m, "s", "", kind)
 	}
 	if tools, subs := m.countersOf("s"); tools != 2 || subs != 1 {
 		t.Fatalf("counted tools=%d subagents=%d, want 2 and 1", tools, subs)
 	}
-	if err := m.NotePrompt("s"); err != nil {
+	// The prompt hook starts a new turn.
+	evs, err := HookEvents(StatusWorking, "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Report("s", evs...); err != nil {
 		t.Fatal(err)
 	}
 	if tools, subs := m.countersOf("s"); tools != 0 || subs != 0 {
 		t.Fatalf("prompt left tools=%d subagents=%d", tools, subs)
 	}
-	if err := m.NoteInflight("s", "bogus"); err == nil {
+	if _, err := HookEvents("", "bogus", false); err == nil {
 		t.Fatal("expected an error for an unknown in-flight kind")
 	}
 }
@@ -146,12 +128,8 @@ func TestCountersClampAndResetOnPrompt(t *testing.T) {
 func TestApprovalNotHeldByInflight(t *testing.T) {
 	m, clk := newTestManager(t)
 	lv := addLive(t, m, clk, "s", StatusWorking, StatusWorking)
-	if err := m.NoteInflight("s", "tool+"); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.SetState("s", StatusApproval); err != nil {
-		t.Fatal(err)
-	}
+	hook(t, m, "s", "", "tool+")
+	hook(t, m, "s", StatusApproval, "")
 	m.mu.Lock()
 	got := lv.rec.Status
 	m.mu.Unlock()

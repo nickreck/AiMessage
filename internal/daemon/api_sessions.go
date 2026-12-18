@@ -132,17 +132,14 @@ func (s *Server) sessionState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if body.Inflight != "" {
-		if err := s.sess.NoteInflight(id, body.Inflight); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
+	evs, err := sessions.HookEvents(body.State, body.Inflight, body.Prompted)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
 	}
-	if body.State != "" {
-		if err := s.sess.SetState(id, body.State); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
+	if err := s.sess.Report(id, evs...); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	if body.Prompted {
 		_ = s.sess.NoteHookPrompt(id)

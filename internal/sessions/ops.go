@@ -14,6 +14,7 @@ import (
 	"github.com/nickreck/aimessage/internal/headless"
 	"github.com/nickreck/aimessage/internal/id"
 	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/status"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
@@ -131,8 +132,6 @@ func (m *Manager) Reopen(id string) (Row, error) {
 		return Row{}, err
 	}
 	rec.Closed = false
-	rec.ExitCode = nil
-	rec.Status = StatusWorking
 	m.event(id, "reopened", "", "", "")
 	return m.relaunch(rec, "", true)
 }
@@ -159,8 +158,6 @@ func (m *Manager) relaunch(rec store.Session, rules string, resume bool) (Row, e
 		case <-time.After(3 * time.Second):
 		}
 	}
-	rec.ExitCode = nil
-	rec.HookState = ""
 	// Closing a session removes its worktree; bring it back from the branch.
 	if rec.Worktree != "" && rec.RepoPath != "" && rec.Branch != "" {
 		if _, err := os.Stat(rec.Worktree); err != nil {
@@ -194,16 +191,19 @@ func (m *Manager) relaunch(rec store.Session, rules string, resume bool) (Row, e
 	if err != nil {
 		return Row{}, err
 	}
-	rec.Status = StatusWorking
-	rec.StatusSource = "launch"
-	rec.StateAt = time.Now()
+	sm := status.FromRecord(rec.Status, rec.HookState, rec.StatusSource, rec.StateAt, rec.ExitCode)
+	tr := sm.Apply(status.Event{Kind: status.Launched, Source: "launch"}, m.timeNow())
+	writeRecord(&rec, sm)
 	rec.Closed = false
 	if err := m.store.SaveSession(rec); err != nil {
 		_ = proc.Kill()
 		return Row{}, err
 	}
+	if tr.Changed {
+		m.event(rec.ID, "status", tr.From.Public(), tr.To.Public(), rec.StatusSource)
+	}
 	m.mu.Lock()
-	m.live[rec.ID] = m.liveFor(rec, proc)
+	m.live[rec.ID] = m.liveFor(rec, proc, sm)
 	m.mu.Unlock()
 	m.noteAgentSession(rec.ID)
 	go m.watchExit(rec.ID, proc)
