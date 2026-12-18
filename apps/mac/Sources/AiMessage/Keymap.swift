@@ -5,9 +5,8 @@ import SwiftUI
 enum Keymap {
     static let defaults: [String: [String]] = [
         "new": ["n", "cmd+n"],
-        "new_background": ["N", "shift+cmd+n"],
-        "quick": ["a", "shift+cmd+k"],
-        "newWork": ["w", "shift+cmd+l"],
+        "new_session": ["N", "shift+cmd+n"],
+        "developer": ["shift+cmd+u"],
         "compare": ["v"],
         "open": ["enter", "l"],
         "ship": ["p", "shift+cmd+g"],
@@ -45,12 +44,12 @@ enum Keymap {
     ]
 
     static let titles: [String: String] = [
-        "new": "New session", "new_background": "New session in background", "quick": "Quick task", "newWork": "Plan work", "compare": "Compare Claude and Grok",
-        "open": "Open session", "ship": "Ship", "model": "Change model", "rename": "Rename", "close": "Close session",
+        "new": "New request", "new_session": "New session (developer)", "developer": "Show developer view", "compare": "Compare Claude and Grok (developer)",
+        "open": "Open", "ship": "Ship", "model": "Change model", "rename": "Rename", "close": "Close",
         "history": "History", "retry": "Retry", "budget": "Budget", "usage": "Usage", "analytics": "Analytics",
         "settings": "Settings", "refresh": "Refresh", "help": "Help", "quit": "Quit", "feedback": "Report issue",
         "memory": "Memory", "todos": "To-dos", "doctor": "Doctor", "palette": "Command palette",
-        "sidebar": "Toggle sidebar", "back": "Session overview", "next": "Next session", "prev": "Previous session",
+        "sidebar": "Toggle sidebar", "back": "Session overview", "next": "Next item", "prev": "Previous item",
         "search": "Search",
         "down": "Move down", "up": "Move up", "top": "Jump to top", "bottom": "Jump to bottom",
         "half_down": "Half page down", "half_up": "Half page up", "hints": "Show key hints",
@@ -59,19 +58,18 @@ enum Keymap {
 
     /// One line under each action in Settings.
     static let details: [String: String] = [
-        "new": "Start a session in a repo.", "new_background": "Start one without opening it.",
-        "quick": "Describe a problem, attach screenshots or a recording, and let an agent solve it in the background.",
-        "newWork": "Give a manager an objective and an autonomy level; it plans read-only and asks only what it must.",
-        "compare": "Run Claude and Grok on the same prompt.", "open": "Open the highlighted session's terminal.",
-        "ship": "Commit, push and open a pull request.", "model": "Switch the model of the highlighted session.",
-        "rename": "Rename the highlighted session.", "close": "Close the highlighted session.",
-        "history": "Past and closed sessions.", "retry": "Restart a stopped session.",
+        "new": "Describe what you want. A planner makes the plan, you approve it, builders do the work. The fast lane switch skips planning for a small fix.",
+        "new_session": "Start a session by hand in the developer view.", "developer": "Show or hide the Sessions list and the other developer tools.",
+        "compare": "Developer view: run Claude and Grok on the same prompt.", "open": "Open the highlighted row.",
+        "ship": "Developer view: commit, push and open a pull request.", "model": "Developer view: switch the model of the highlighted session.",
+        "rename": "Developer view: rename the highlighted session.", "close": "Developer view: close the highlighted session.",
+        "history": "Past and closed sessions.", "retry": "Developer view: restart a stopped session.",
         "budget": "Open spend and limits.", "usage": "Open usage.", "analytics": "Spend, usage and hours.",
         "settings": "Open Settings.", "refresh": "Reload everything from the daemon.", "help": "List the keys.",
         "quit": "Quit AiMessage.", "feedback": "Report an issue.", "memory": "Search shared memory.",
         "todos": "Open the to-do list.", "doctor": "Check the setup.", "palette": "Go to or do anything.",
-        "sidebar": "Show or hide the session list.", "back": "Switch between a session's chat or terminal and its overview. Also detaches the CLI.",
-        "next": "Switch to the next open session.", "prev": "Switch to the previous open session.",
+        "sidebar": "Show or hide the sidebar.", "back": "Switch between a session's chat or terminal and its overview. Also detaches the CLI.",
+        "next": "Switch to the next row of the sidebar.", "prev": "Switch to the previous row of the sidebar.",
         "search": "Search the list you are in.", "down": "Next row, or scroll down.",
         "up": "Previous row, or scroll up.", "top": "First row, or scroll to the top. Two keys in a row.",
         "bottom": "Last row, or scroll to the bottom.", "half_down": "Half a page down.",
@@ -82,7 +80,8 @@ enum Keymap {
 
     /// The sections of the Keys pane, in order.
     static let groups: [(title: String, icon: String, actions: [String])] = [
-        ("Sessions", "terminal", ["open", "new", "new_background", "quick", "newWork", "compare", "ship", "model", "rename", "close", "retry"]),
+        ("Requests", "list.bullet.clipboard", ["open", "new"]),
+        ("Developer view", "terminal", ["developer", "new_session", "compare", "ship", "model", "rename", "close", "retry"]),
         ("Panels", "rectangle.stack", ["history", "todos", "memory", "analytics", "budget", "usage", "doctor", "feedback", "help", "settings", "palette", "command"]),
         ("Move", "arrow.up.and.down", ["down", "up", "top", "bottom", "half_down", "half_up", "search", "hints"]),
         ("Window", "macwindow", ["sidebar", "back", "next", "prev", "refresh", "quit"]),

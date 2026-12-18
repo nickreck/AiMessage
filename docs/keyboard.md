@@ -2,49 +2,57 @@
 
 The Mac app is built to be driven from the keyboard. These are the defaults. Every one can be changed in Settings, Keys, and the full table is in [Settings](settings.md#keymap).
 
-Single keys work when the session list has focus. A work item is a row in the same list: `j` and `k`, `cmd+[` and `cmd+]`, and `cmd+1` to `cmd+9` walk its rows and the sessions nested under it. On the autonomy slider (Plan Work, a work page, Settings) the left and right arrows, or `h` and `l`, change the level while the slider has focus. Combinations with `cmd`, `ctrl` or `shift+cmd` work everywhere.
+Single keys work when the sidebar has focus. Home, Needs you, each request, Projects and Spend are rows of one list: `j` and `k`, `cmd+[` and `cmd+]`, and `cmd+1` to `cmd+9` walk them (with the developer view on, its sessions follow Spend). The page follows the highlighted row; `Enter` opens a request for typing. On Home and a request page, typing in a text box is never taken for a list key. On the involvement slider (New request, a request page, Settings) the left and right arrows, or `h` and `l`, change the level while the slider has focus. Combinations with `cmd`, `ctrl` or `shift+cmd` work everywhere.
 
 ## The five you need
 
 | Key | Does |
 | --- | --- |
-| `n` or `cmd+n` | New session |
+| `n` or `cmd+n` | New request |
 | `cmd+k` | Go to or do anything (the palette) |
-| `cmd+]` and `cmd+[` | Next and previous session |
-| `shift+cmd+e` | Switch the session between chat and terminal |
+| `cmd+]` and `cmd+[` | Next and previous row of the sidebar |
+| `shift+cmd+u` | Show or hide the developer view |
 | `?` | Show every key |
 
-## Sessions
+## Requests
 
 | Key | Does |
 | --- | --- |
-| `n` / `N` | New session / new session in the background |
-| `a` or `shift+cmd+k` | [Quick task](sessions.md#quick-mode): describe a problem, attach screenshots, run it in the background |
-| `w` or `shift+cmd+l` | [Plan work](work.md): give a manager an objective and an autonomy level |
+| `n` or `cmd+n` | [New request](work.md): describe what you want; the Fast lane switch skips planning for a small fix |
+| `Enter` or `l` | Open the highlighted row |
+| `cmd+1` to `cmd+9` | Jump to that row: Home, Needs you, your requests, Projects, Spend |
+| (request menu) | Pause or resume, Budget, Restart an agent, Open in developer view, Cancel, Close. They have no keys |
+
+## Developer view
+
+These work when the developer view is on (`shift+cmd+u`, View, Show Developer View, or Settings, General).
+
+| Key | Does |
+| --- | --- |
+| `shift+cmd+u` | Show or hide the developer view |
+| `N` or `shift+cmd+n` | New session by hand |
 | `v` | Compare Claude and Grok on one prompt |
-| (Work menu) | Cost Cap...: set this work item's own cost cap. It has no key, and neither do Pause, Resume and Restart |
-| (Session menu) | Open Manager and Worker Side by Side: the open work item's two chats next to each other. It has no key; the toolbar split button flips a pair between side by side and one at a time |
-| `Enter` or `l` | Open the highlighted session or work item |
-| `e` | Rename |
-| `c` | Change model (not offered for a work item's manager or worker) |
+| `e` | Rename the highlighted session |
+| `c` | Change model (not offered for a request's planner or builder) |
 | `f` | Retry a stopped session |
 | `x` | Close |
 | `p` or `shift+cmd+g` | Ship: commit, push, open a pull request |
 | `shift+cmd+e` | Chat or terminal |
 | `ctrl+\` | Leave a terminal and go back to the list |
+| (Developer menu) | Open Planner and Builder Side by Side: a request's two chats next to each other. It has no key; the toolbar split button flips a pair between side by side and one at a time |
 
 ## Panels
 
 | Key | Opens |
 | --- | --- |
-| `d` | [To-dos](todos.md). Inside the sheet: `w` plans the highlighted to-do as work, `n` new, `e` edit, `r` run, `p` priority, `t` tag, `o` repo, `space` done |
+| `d` | [To-dos](todos.md). Inside the sheet: `w` makes the highlighted to-do a request, `n` new, `e` edit, `r` run, `p` priority, `t` tag, `o` repo, `space` done |
 | `t` | [Analytics](analytics.md) |
 | `h` | History of closed sessions |
 | `m` | Memory search |
 | `u` / `b` | Usage / budget |
 | `s` or `cmd+,` | Settings |
 | `shift+cmd+o` | Doctor |
-| `\` or `cmd+\` | Show or hide the session list |
+| `\` or `cmd+\` | Show or hide the sidebar |
 | `r` | Refresh from the daemon |
 
 ## Moving around

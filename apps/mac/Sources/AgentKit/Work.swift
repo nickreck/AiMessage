@@ -21,11 +21,11 @@ public enum WorkPhase: String, Sendable, CaseIterable {
     public var label: String {
         switch self {
         case .planning: return "Planning"
-        case .awaitingApproval: return "Needs approval"
+        case .awaitingApproval: return "Waiting for your approval"
         case .ready: return "Ready"
-        case .implementing: return "Implementing"
-        case .verifying: return "Verifying"
-        case .done: return "Done"
+        case .implementing: return "Building"
+        case .verifying: return "Reviewing"
+        case .done: return "Delivered"
         case .cancelled: return "Cancelled"
         }
     }
@@ -95,6 +95,11 @@ public struct WorkItem: Identifiable, Equatable, Sendable {
     public var needsYou: Int
     /// The manager session's status (summaries only).
     public let managerStatus: String
+    /// The planner's model and effort when the daemon reports them (`planner_model`, else `manager_model`); empty otherwise.
+    public let plannerModel: String
+    public let plannerEffort: String
+    /// Pieces done of all pieces, when the daemon sends a plan graph; nil otherwise. Read tolerantly.
+    public let pieces: PieceProgress?
 
     public init?(_ j: JSON) {
         let id = j.str("id")
@@ -117,6 +122,9 @@ public struct WorkItem: Identifiable, Equatable, Sendable {
         closed = j.bool("closed")
         needsYou = Int(j.int("needs_you") ?? 0)
         managerStatus = j.str("manager_status")
+        plannerModel = j.str("planner_model").isEmpty ? j.str("manager_model") : j.str("planner_model")
+        plannerEffort = j.str("planner_effort").isEmpty ? j.str("manager_effort") : j.str("planner_effort")
+        pieces = PieceProgress(j)
     }
 
     public var phaseLabel: String { WorkPhase.label(phase) }
@@ -254,11 +262,11 @@ public enum WorkReport {
 
 /// Words on the work menu. Resume also reopens a session closed by hand.
 public enum WorkMenuText {
-    public static func pauseTitle(paused: Bool) -> String { paused ? "Resume Work" : "Pause Work" }
-    public static let resumeHelp = "Resume also reopens a manager or worker session that was closed by hand."
+    public static func pauseTitle(paused: Bool) -> String { paused ? "Resume Request" : "Pause Request" }
+    public static let resumeHelp = "Resume also reopens a planner or builder that was closed by hand."
     /// The roles that can be restarted: the manager always, the worker once one has been started.
     public static func restartRoles(workerSession: String) -> [String] { workerSession.isEmpty ? ["manager"] : ["manager", "worker"] }
-    public static func restartTitle(_ role: String) -> String { "Restart " + role.prefix(1).uppercased() + role.dropFirst() }
+    public static func restartTitle(_ role: String) -> String { "Restart " + (role == "worker" ? "Builder" : "Planner") }
 }
 
 // MARK: Detail
@@ -285,6 +293,8 @@ public struct WorkDetail: Sendable {
     public let capPercent: Int?
     /// What the orchestrator reports about the item; nil from a daemon that does not send it.
     public let health: WorkSupervision.Health?
+    /// Pieces done of all pieces when the daemon sends a plan graph (read tolerantly; nil without one).
+    public let pieces: PieceProgress?
 
     /// A session row kept as the daemon sent it.
     public struct SessionRow: @unchecked Sendable {
@@ -315,6 +325,7 @@ public struct WorkDetail: Sendable {
         capLabel = cost.str("cap")
         capPercent = cost.int("percent").map { Int($0) }
         health = WorkSupervision.Health(j.obj("health"))
+        pieces = PieceProgress(j) ?? item.pieces
     }
 
     /// "$1.20", "at least $1.20" when some sessions were not priced, "unavailable" when none were.
@@ -400,12 +411,22 @@ public enum WorkNeeds {
     /// The text of a system notification for a `notify` event about work, from its `entry` kind.
     public static func notification(entryKind: String) -> String {
         switch entryKind {
-        case "owner_question": return "Needs your answer"
-        case "approval_request": return "Plan needs approval"
-        case "stalled": return "Stalled"
-        case "violation": return "Read-only violation"
+        case "owner_question": return "Needs your decision"
+        case "approval_request": return "Plan ready for your approval"
+        case "stalled", "violation": return "Needs your attention"
+        case "checkpoint": return "Update on your request"
         default: return "Needs you"
         }
+    }
+
+    /// The text of a notification when the ledger entry behind it is known: a budget approval is not
+    /// a plan approval, and the closing checkpoint means the request was delivered.
+    public static func notification(entry: WorkEntry) -> String {
+        if entry.isCompletion { return "Delivered" }
+        if entry.isBudgetRequest { return "Needs your approval to continue" }
+        if entry.kind == "approval_request" && entry.approvalKind == "plan_revision" { return "Plan change needs your approval" }
+        if entry.isCostCapWarning { return "Close to your budget" }
+        return notification(entryKind: entry.kind)
     }
 }
 
@@ -635,11 +656,11 @@ public enum WorkFeedFilter: String, CaseIterable, Sendable {
     public var label: String {
         switch self {
         case .messages: return "Messages"
-        case .checkpoints: return "Checkpoints"
+        case .checkpoints: return "Updates"
         case .decisions: return "Decisions"
-        case .plans: return "Plan revisions"
-        case .phase: return "Phase"
-        case .autonomy: return "Autonomy"
+        case .plans: return "Plan changes"
+        case .phase: return "Stages"
+        case .autonomy: return "Involvement"
         }
     }
 
@@ -880,10 +901,10 @@ public enum WorkCostSplit {
         return seen ? Split(manager: manager, worker: worker) : nil
     }
 
-    /// "Manager $1.20 · Worker $3.40 (74%)"; the worker part is left out until there is a worker.
+    /// "Planner $1.20 · Builder $3.40 (74%)"; the builder part is left out until there is a worker.
     public static func text(_ split: Split, hasWorker: Bool) -> String {
-        var out = "Manager " + Money.usd(split.manager)
-        if hasWorker { out += " · Worker " + Money.usd(split.worker) + " (\(split.workerShare)%)" }
+        var out = "Planner " + Money.usd(split.manager)
+        if hasWorker { out += " · Builder " + Money.usd(split.worker) + " (\(split.workerShare)%)" }
         return out
     }
 }

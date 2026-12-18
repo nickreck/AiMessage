@@ -216,6 +216,49 @@ final class DaemonIntegrationTests: XCTestCase {
         await expectHTTP(409) { try await d.json("POST", "/v1/work/\(id)/autonomy", ["level": 2]) }
     }
 
+    /// The New request composer's payload creates a request the shell can list, group and read back; a closed one
+    /// is only in the list with all=1.
+    func testNewRequestPayloadCreatesAndListsRequest() async throws {
+        let repo = d.work + "/requestproj"
+        try FileManager.default.createDirectory(atPath: repo, withIntermediateDirectories: true)
+        try d.git(["init", "-q", "-b", "main"], in: repo)
+        try "hi".write(toFile: repo + "/a.txt", atomically: true, encoding: .utf8)
+        try d.git(["add", "."], in: repo)
+        try d.git(["commit", "-q", "-m", "init"], in: repo)
+        _ = try await d.json("POST", "/v1/repos", ["path": repo])
+
+        var draft = RequestDraft()
+        draft.objective = "Add a dark mode switch to the settings page"
+        draft.project = "requestproj"
+        draft.level = 2
+        draft.budgetText = "7.50"
+        XCTAssertTrue(draft.canStart)
+        let made = try await d.json("POST", "/v1/work", draft.workBody())
+        let created = try XCTUnwrap(WorkDetail(made), "\(made)")
+        let id = created.work.id
+        XCTAssertEqual(created.work.repo, "requestproj")
+        XCTAssertEqual(created.work.objective, "Add a dark mode switch to the settings page")
+        XCTAssertEqual(created.level, 2)
+        XCTAssertEqual(created.capUSD ?? 0, 7.5, accuracy: 0.001, "the budget field is the request's budget")
+
+        let list = try await d.json("GET", "/v1/work?all=1").list("work").compactMap(WorkItem.init)
+        let item = try XCTUnwrap(list.first { $0.id == id })
+        let groups = RequestGrouping.groups(works: list)
+        XCTAssertEqual(groups.first { $0.rows.contains { $0.id == SidebarID.work(id) } }?.kind, .inProgress)
+        let summary = RequestSummaries.make(work: item, detail: created)
+        XCTAssertEqual(summary.stage, "Planning")
+        XCTAssertEqual(summary.project, "requestproj")
+        XCTAssertEqual(summary.budgetUSD ?? 0, 7.5, accuracy: 0.001)
+
+        _ = try await d.json("POST", "/v1/work/\(id)/close", [:])
+        let open = try await d.json("GET", "/v1/work").list("work").compactMap(WorkItem.init)
+        XCTAssertFalse(open.contains { $0.id == id })
+        let all = try await d.json("GET", "/v1/work?all=1").list("work").compactMap(WorkItem.init)
+        let closed = try XCTUnwrap(all.first { $0.id == id })
+        XCTAssertTrue(closed.isReadOnly)
+        XCTAssertEqual(RequestGrouping.kind(of: closed), .cancelled)
+    }
+
     // MARK: Sessions
 
     func testPreflightCreateRenameHistoryReopenForget() async throws {

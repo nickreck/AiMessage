@@ -54,7 +54,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `worktree_copy` | list of patterns | `.env`, `.env.*`, `*.local` | Git-ignored files copied into new worktrees |
 | `readonly_write_paths` | list of paths | Go, Swift, npm and Cargo caches, `~/.cache` | Folders the Bash sandbox of a [read-only session](sessions.md#read-only-sessions) may write besides its own scratch checkout, so tests and builds can fill their caches. `~` and `$VARS` expand when the session launches; an unset variable is dropped. Must be absolute or start with `~` or `$`, may not be `/` or the home folder, and may not be inside a `.git` folder |
 | `readonly_allow_commands` | list of text | empty | Extra commands a read-only session may run, each a command prefix such as `make lint` or `./scripts/ci`, allowed with any arguments. The guard still refuses redirects, substitution and anything chained to a command that is not allowed |
-| `work_autonomy` | whole number 1 to 5 | `3` | The autonomy a new [work item](work.md) starts at: 1 free rein, 2 light touch, 3 balanced, 4 close, 5 strict. In the Mac app: Settings, General, Work, where the slider saves as you move it (the model, effort, loop rounds and cost cap fields save with Save). The Plan Work sheet starts from these values |
+| `work_autonomy` | whole number 1 to 5 | `3` | The autonomy a new [work item](work.md) starts at: 1 free rein, 2 light touch, 3 balanced, 4 close, 5 strict. In the Mac app: Settings, General, Requests, where the slider saves as you move it (the planner, builder, loop rounds and budget fields save with Save). The New request sheet starts from these values |
 | `work_loop_rounds` | whole number 0 to 1000 | `6` | How many manager and worker rounds in a row may leave the worker's branch unchanged before the [work](work.md#loop-guard) is paused and you are asked. `0` turns the guard off |
 | `work_cost_cap_usd` | number of dollars, 0 to 1000000 | `0` | Default [cost cap](work.md#cost-cap) of a work item (the cost of its sessions together). `0` means no cap; an item can carry its own with `aimessage work cap` |
 | `work_manager_model`, `work_worker_model` | text | empty | Model of a work item's manager and of its worker. Empty means the default model. Work agents are Claude. `work_manager_model` is the older name of the planner default: it applies when `work_planner_model` is empty. The worker setting is used when the plan has no [graph](factory.md#interim-execution); with a graph the worker runs on the routed model of the plan's top piece |
@@ -103,11 +103,10 @@ The keymap maps an action to a list of bindings. A binding is a single key (`n`,
 
 | Action | Default keys |
 | --- | --- |
-| `new` | `n`, `cmd+n` |
-| `new_background` | `N`, `shift+cmd+n` |
-| `quick` | `a`, `shift+cmd+k` |
-| `newWork` | `w`, `shift+cmd+l` |
-| `compare` | `v` |
+| `new` (New request) | `n`, `cmd+n` |
+| `new_session` (developer view) | `N`, `shift+cmd+n` |
+| `developer` (Show developer view) | `shift+cmd+u` |
+| `compare` (developer view) | `v` |
 | `open` | `enter`, `l` |
 | `ship` | `p`, `shift+cmd+g` |
 | `model` | `c`, `shift+cmd+m` |

@@ -18,7 +18,8 @@ final class AppModel: ObservableObject {
     }
     /// Per-session PR/CI and cost figures for the session list.
     @Published private(set) var stats: [String: SessionStat] = [:]
-    @Published var selectedID: String?
+    /// What the sidebar highlights: a page ("p:home"), a request ("w:<id>") or a session id. Starts on Home.
+    @Published var selectedID: String? = SidebarID.page(.home)
     @Published var open: OpenTarget? {
         didSet { if open != oldValue { Task { await reportViewing() } } }
     }
@@ -36,8 +37,14 @@ final class AppModel: ObservableObject {
     @Published var query = ""
     @Published var searchActive = false
     @Published var focusSearch = false
-    /// Bumped to open the sidebar's Quick panel; the start bar watches it.
-    @Published var quickRequest = 0
+    /// Whether the developer view (the Sessions list, chat and terminal entry points, the wizard) shows in the sidebar.
+    @Published var developerView = UserDefaults.standard.bool(forKey: AppModel.developerViewKey) {
+        didSet {
+            UserDefaults.standard.set(developerView, forKey: Self.developerViewKey)
+            if !developerView, let id = selectedID, SidebarID.isSession(id) { selectedID = SidebarID.page(.home); open = nil }
+        }
+    }
+    static let developerViewKey = "showDeveloperView"
     @Published var columns: NavigationSplitViewVisibility = .all
     /// True after the first attempt to load sessions, whether or not it worked.
     @Published private(set) var loaded = false
@@ -96,21 +103,36 @@ final class AppModel: ObservableObject {
 
     // MARK: Derived state
 
-    /// What the sidebar lists, top to bottom: work items with their sessions nested under them,
-    /// and every session that belongs to no open work item. The search narrows it.
+    /// Fast lane requests: quick sessions that belong to no planned request. They are requests in the business shell.
+    var fastLane: [FastLaneItem] {
+        sessions.filter { $0.isQuick && $0.workID.isEmpty }.map {
+            FastLaneItem(id: $0.id, name: $0.name, project: $0.repo, status: $0.status, exited: $0.exited,
+                         updatedAt: $0.startedAt, costUSD: stats[$0.id]?.costUSD)
+        }
+    }
+
+    /// The requests, grouped for the sidebar: waiting for you, in progress, delivered. The search narrows them.
+    var requestGroups: [RequestGroup] {
+        RequestGrouping.groups(works: works, fast: fastLane, query: query)
+    }
+
+    /// The sessions of the developer view, in display order (every session, each work agent too). The search narrows it.
     var sidebarEntries: [SidebarEntry] {
-        SidebarEntry.build(sessions: sessions, works: works, query: query)
+        SidebarEntry.build(sessions: sessions, works: [], query: query)
     }
 
     /// The ids ⌘-number, j/k and next/previous walk, in display order.
-    var navIDs: [String] { sidebarEntries.map(\.id) }
+    var navIDs: [String] {
+        ShellNav.order(groups: requestGroups, sessions: developerView ? sidebarEntries.map(\.id) : [], developer: developerView)
+    }
 
-    /// The sessions the sidebar shows (those not owned by a work item come first in the list).
-    var visible: [Session] {
-        sidebarEntries.compactMap { if case .session(let s) = $0.row { return s } else { return nil } }
+    /// Decisions waiting on you across all requests: open questions and approvals, plus fast lane runs waiting for approval.
+    var needsYouCount: Int {
+        WorkNeeds.total(works) + fastLane.filter { $0.status == "approval" && !$0.exited }.count
     }
 
     var selected: Session? { sessions.first { $0.id == selectedID } }
+    var selectedPage: ShellPage? { SidebarID.pageOf(selectedID) }
     var selectedWork: WorkItem? {
         guard let id = SidebarID.workID(selectedID) else { return nil }
         return works.first { $0.id == id }
@@ -229,7 +251,7 @@ final class AppModel: ObservableObject {
             status = "\(error)"
         }
         loaded = true
-        if let id = selectedID, SidebarID.workID(id) == nil, session(id) == nil { selectedID = nil }
+        if let id = selectedID, SidebarID.isSession(id), session(id) == nil { selectedID = SidebarID.page(.home) }
         if let id = open?.sessionID, session(id) == nil { open = nil }
         if !comparePair.isEmpty {
             let kept = comparePair.filter { session($0) != nil }
@@ -336,23 +358,37 @@ final class AppModel: ObservableObject {
         openSession(id)
     }
 
-    /// Opens the nth row of the sidebar (1-based): a session or a work item.
+    /// Opens the nth row of the sidebar (1-based): a page, a request or a session.
     func jump(to n: Int) {
-        let list = navIDs
-        guard n >= 1, n <= list.count else { return }
-        openItem(list[n - 1])
+        guard let id = ShellNav.jump(navIDs, to: n) else { return }
+        openItem(id)
     }
 
-    /// Opens a sidebar row by its id: a work item's page, or a session.
+    /// The words for the nth row (1-based) of the sidebar, for the Go menu; nil past the last row.
+    func navTitle(row n: Int) -> String? {
+        guard let id = ShellNav.jump(navIDs, to: n) else { return nil }
+        if let page = SidebarID.pageOf(id) { return page.title }
+        if let w = SidebarID.workID(id) { return workItem(w)?.title }
+        return session(id)?.name
+    }
+
+    /// Opens a sidebar row by its id: a page, a request's page, or a session.
     func openItem(_ id: String) {
-        if let work = SidebarID.workID(id) { openWork(work) } else { openSession(id) }
+        if let page = SidebarID.pageOf(id) { openPage(page) } else if let work = SidebarID.workID(id) { openWork(work) } else { openSession(id) }
     }
 
-    /// Opens the Quick panel in the sidebar's start bar, showing the sidebar first if it is hidden.
-    func openQuick() {
-        if columns == .detailOnly { columns = .all }
-        quickRequest += 1
+    /// Shows Home, Needs you, Projects or Spend. A page is a selection, like a session's overview: nothing is "open".
+    func openPage(_ page: ShellPage) {
+        workPair = []
+        selectedID = SidebarID.page(page)
+        open = nil
     }
+
+    /// The New request composer: the one way to start work.
+    func newRequest() { present(.newRequest) }
+
+    /// Opens an agent of a request (or any session) in the developer view's chat or terminal. Works with the toggle off.
+    func openInDeveloperView(_ sessionID: String) { openSession(sessionID) }
 
     func toggleSidebar() {
         withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { columns = columns == .detailOnly ? .all : .detailOnly }
@@ -394,7 +430,7 @@ final class AppModel: ObservableObject {
     /// Shows a work item's manager and worker next to each other, starting on the manager.
     func openWorkSideBySide(_ workID: String) {
         guard let pair = workPair(for: workID) else {
-            toast = "The worker has not started yet."
+            toast = "The builder has not started yet."
             return
         }
         workPair = pair
@@ -463,17 +499,19 @@ final class AppModel: ObservableObject {
             // The id of a work notification is the WORK id, not a session id; the text comes from the entry kind.
             let id = data.str("id")
             if windowIsShowing, open?.workID == id { return }
-            content.title = data.str("name").isEmpty ? "Work" : data.str("name")
-            content.body = WorkNeeds.notification(entryKind: data.str("entry"))
+            content.title = data.str("name").isEmpty ? "Request" : data.str("name")
+            // The entry behind it says more than its kind (a budget approval is not a plan approval, the closing report is a delivery).
+            let known = workControllers[id]?.feed.entries.first { String($0.id) == data.str("entry_id") }
+            content.body = known.map { WorkNeeds.notification(entry: $0) } ?? WorkNeeds.notification(entryKind: data.str("entry"))
             content.userInfo = ["work": id]
             request = UNNotificationRequest(identifier: "aimessage-work-\(id)-\(data.str("entry_id"))", content: content, trigger: nil)
         } else {
             let id = data.str("id")
             if viewingIDs.contains(id) { return }
-            content.title = data.str("name").isEmpty ? "Session" : data.str("name")
+            content.title = data.str("name").isEmpty ? "Request" : data.str("name")
             switch data.str("status") {
-            case "approval": content.body = "Needs approval"
-            case "finished": content.body = "Finished"
+            case "approval": content.body = "Needs your approval"
+            case "finished": content.body = "Delivered"
             default: content.body = "Waiting for you"
             }
             content.userInfo = ["session": id]
@@ -528,15 +566,12 @@ final class AppModel: ObservableObject {
 
     /// Flips between the open session and its overview page. A work item's page is its own overview.
     func toggleOverview() {
-        if open?.workID != nil || SidebarID.workID(selectedID) != nil { return }
+        if open?.workID != nil || !SidebarID.isSession(selectedID) { return }
         if open != nil { open = nil } else if let id = selectedID { openSession(id) }
     }
 
     func move(_ delta: Int) {
-        let list = navIDs
-        guard !list.isEmpty else { return }
-        let index = list.firstIndex { $0 == selectedID }.map { $0 + delta } ?? (delta > 0 ? 0 : list.count - 1)
-        selectedID = list[max(0, min(list.count - 1, index))]
+        if let next = ShellNav.move(navIDs, from: selectedID, by: delta) { selectedID = next }
     }
 
     func selectEdge(first: Bool) {

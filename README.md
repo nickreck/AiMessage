@@ -31,7 +31,7 @@ Needs macOS 26 or later. Add `grok-build` to the install line if you use Grok. C
 | --- | --- |
 | **Sessions that do not collide** | One branch and one git worktree per task, so five agents work in one repo at once. |
 | **Chat or terminal** | Talk to an agent as a conversation, or flip to its real terminal with `shift+cmd+e`. |
-| **Quick tasks and planned work** | Hand a problem to a background session with the bolt, or give a read-only manager an objective and an autonomy slider; it plans, then a worker builds it. [Structured work](docs/work.md) |
+| **Requests, not sessions** | Say what you want in a New request: a read-only planner makes the plan, you choose how involved to be, builders do the work, and you review the deliverable. Home shows what needs you, what is in progress and what was delivered; the fast lane skips planning for small fixes. The session list, chat and terminal are one switch away under the hood. [Structured work](docs/work.md), [Tour](docs/tour.md) |
 | **To-dos that start agents** | Press **Create & Run** on a to-do to start a session on it. [To-dos](docs/todos.md) |
 | **Prompt to pull request** | Show the diff, then ship: commit, push and open a PR with an AI-drafted description. [Shipping](docs/shipping.md) |
 | **Claude and Grok together** | Run one prompt on both with `--compare`, or pick the right agent per task. |

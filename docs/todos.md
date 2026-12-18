@@ -43,7 +43,7 @@ Run starts a [quick session](sessions.md#quick-mode) in a fresh worktree on the 
 
 ## Planning a to-do as work
 
-For a to-do that needs a plan first, press `w` on its row. The Plan Work sheet opens with the to-do's title, its prompt (or notes) as the objective and its repo filled in, so you only pick the start point, the autonomy and the agents. When the work item is created the to-do links to it and its row shows a "Work: title, phase" line. Click it to open the work page.
+For a to-do that needs a plan first, press `w` on its row. The New request sheet opens with the to-do's prompt (or notes) as the request and its repo as the project filled in, so you only pick how involved you want to be, the planner and the budget. When the request is created the to-do links to it and its row shows a "Request: title, stage" line. Click it to open the request page.
 
 Closing the work item, or the manager completing it, finishes the to-do. Cancelling the work leaves the to-do open, because nothing was done. As everywhere in to-dos, nothing is synced anywhere: the link lives only on this machine. See [Structured work](work.md).
 

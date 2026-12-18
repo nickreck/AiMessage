@@ -118,18 +118,18 @@ final class WorkTests: XCTestCase {
     }
 
     func testNotificationTexts() {
-        XCTAssertEqual(WorkNeeds.notification(entryKind: "owner_question"), "Needs your answer")
-        XCTAssertEqual(WorkNeeds.notification(entryKind: "approval_request"), "Plan needs approval")
-        XCTAssertEqual(WorkNeeds.notification(entryKind: "stalled"), "Stalled")
-        XCTAssertEqual(WorkNeeds.notification(entryKind: "violation"), "Read-only violation")
+        XCTAssertEqual(WorkNeeds.notification(entryKind: "owner_question"), "Needs your decision")
+        XCTAssertEqual(WorkNeeds.notification(entryKind: "approval_request"), "Plan ready for your approval")
+        XCTAssertEqual(WorkNeeds.notification(entryKind: "stalled"), "Needs your attention")
+        XCTAssertEqual(WorkNeeds.notification(entryKind: "violation"), "Needs your attention")
         XCTAssertEqual(WorkNeeds.notification(entryKind: "other"), "Needs you")
     }
 
     // MARK: Phases and stepper
 
     func testPhaseLabelsAndOrder() {
-        XCTAssertEqual(WorkPhase.steps.map(\.label), ["Planning", "Needs approval", "Ready", "Implementing", "Verifying", "Done"])
-        XCTAssertEqual(WorkPhase.label("awaiting_approval"), "Needs approval")
+        XCTAssertEqual(WorkPhase.steps.map(\.label), ["Planning", "Waiting for your approval", "Ready", "Building", "Reviewing", "Delivered"])
+        XCTAssertEqual(WorkPhase.label("awaiting_approval"), "Waiting for your approval")
         XCTAssertEqual(WorkPhase.label("some_new_phase"), "Some new phase")
     }
 
@@ -308,7 +308,7 @@ final class WorkTests: XCTestCase {
         XCTAssertEqual(WorkFeedView.row(entry(6, "autonomy_changed", data: ["name": "Strict"])).headline, "Autonomy set to Strict")
         XCTAssertEqual(WorkFeedView.row(entry(7, "phase", data: ["paused": true])).headline, "Paused")
         XCTAssertEqual(WorkFeedView.row(entry(8, "owner_answer", data: ["you_decide": true])).headline, "You left the decision to the manager")
-        XCTAssertEqual(WorkFeedView.row(entry(9, "phase", title: "awaiting_approval")).headline, "Phase: Needs approval")
+        XCTAssertEqual(WorkFeedView.row(entry(9, "phase", title: "awaiting_approval")).headline, "Phase: Waiting for your approval")
     }
 
     // MARK: Relative time
@@ -416,12 +416,12 @@ final class WorkTests: XCTestCase {
     }
 
     func testMenuTextAndRestartRoles() {
-        XCTAssertEqual(WorkMenuText.pauseTitle(paused: false), "Pause Work")
-        XCTAssertEqual(WorkMenuText.pauseTitle(paused: true), "Resume Work")
+        XCTAssertEqual(WorkMenuText.pauseTitle(paused: false), "Pause Request")
+        XCTAssertEqual(WorkMenuText.pauseTitle(paused: true), "Resume Request")
         XCTAssertTrue(WorkMenuText.resumeHelp.contains("closed by hand"))
         XCTAssertEqual(WorkMenuText.restartRoles(workerSession: ""), ["manager"])
         XCTAssertEqual(WorkMenuText.restartRoles(workerSession: "s2"), ["manager", "worker"])
-        XCTAssertEqual(WorkMenuText.restartTitle("worker"), "Restart Worker")
+        XCTAssertEqual(WorkMenuText.restartTitle("worker"), "Restart Builder")
     }
 
     func testSeparateSessionOnlyBeforeAWorkerExists() {

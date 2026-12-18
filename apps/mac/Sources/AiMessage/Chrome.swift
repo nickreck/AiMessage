@@ -149,7 +149,7 @@ struct MainToolbar: ToolbarContent {
                 Divider()
                 Button { model.present(.help) } label: { Label("Keyboard Shortcuts", systemImage: "questionmark.circle") }
                 Divider()
-                Button { NSApp.terminate(nil) } label: { Label("Quit (stops sessions)", systemImage: "power") }
+                Button { NSApp.terminate(nil) } label: { Label("Quit", systemImage: "power") }
             } label: {
                 Label("More", systemImage: "ellipsis")
             }
@@ -242,12 +242,14 @@ struct SessionControls: View {
 
     var body: some View {
         HStack(spacing: AppSpacing.hairline) {
-            control("sidebar.leading", model.tip("Show or hide sessions", "sidebar")) { model.toggleSidebar() }
-            control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
-                    model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
-                model.splitCompare.toggle()
+            control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
+            if model.developerView {
+                control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
+                        model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
+                    model.splitCompare.toggle()
+                }
+                .disabled(!canSplit)
             }
-            .disabled(!canSplit)
         }
         .padding(.horizontal, 3)
         .padding(.vertical, 3)
@@ -343,7 +345,7 @@ struct HintBar: View {
                 if let id = model.open?.sessionID {
                     hint("back", "overview")
                     hint("palette", "go to…")
-                    hint("new", "new")
+                    hint("new", "new request")
                     HStack(spacing: AppSpacing.xs) {
                         KeyChip(text: "⌘[")
                         KeyChip(text: "⌘]")
@@ -354,7 +356,7 @@ struct HintBar: View {
                     }
                 } else if model.open?.workID != nil {
                     hint("palette", "go to…")
-                    hint("newWork", "plan work")
+                    hint("new", "new request")
                     HStack(spacing: AppSpacing.xs) {
                         KeyChip(text: "⌘[")
                         KeyChip(text: "⌘]")
@@ -370,13 +372,10 @@ struct HintBar: View {
                         Text("move")
                     }
                     hint("open", "open")
-                    hint("new", "new session")
-                    hint("quick", "quick task")
-                    hint("newWork", "plan work")
-                    hint("compare", "compare")
-                    hint("ship", "ship")
+                    hint("new", "new request")
                     hint("search", "search")
                     hint("palette", "everything")
+                    if model.developerView { hint("developer", "developer view off") }
                 }
                 hint("hints", "click anything")
                 hint("help", "help")
@@ -492,39 +491,18 @@ struct LoadingView: View {
     }
 }
 
+/// Shown instead of Home when the daemon cannot be reached.
 struct EmptyHome: View {
     @EnvironmentObject var model: AppModel
 
     var body: some View {
-        if model.loaded && model.status != "Ready" {
-            ContentUnavailableView {
-                Label("Can't reach the AiMessage daemon", systemImage: "exclamationmark.triangle")
-            } description: {
-                Text(model.status)
-            } actions: {
-                Button("Restart daemon") { Task { await model.ensureDaemon(); await model.reload() } }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else {
-            VStack(spacing: AppSpacing.xxl) {
-                Image(systemName: "terminal").font(.system(size: 40)).foregroundStyle(.secondary)
-                Text("Your sessions live here").font(.title2.bold())
-                Text("A session is an AI agent (Claude or Grok) working in a repo. Start one and it shows up on the left.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: 420)
-                HStack(spacing: AppSpacing.lg) {
-                    Button { model.present(.newSession(background: false, compare: false)) } label: { Text("New session") }
-                        .buttonStyle(KeyButtonStyle(key: model.firstKey("new"), prominent: true))
-                    Button { model.present(.newSession(background: false, compare: true)) } label: { Text("Compare Claude and Grok") }
-                        .buttonStyle(KeyButtonStyle(key: model.firstKey("compare")))
-                    Button { model.present(.newWork) } label: { Text("Plan work") }
-                        .buttonStyle(KeyButtonStyle(key: model.firstKey("newWork")))
-                }
-                Text("Older sessions are under History.").font(AppFont.meta).foregroundStyle(.tertiary)
-            }
-            .padding(30)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ContentUnavailableView {
+            Label("Can't reach the AiMessage daemon", systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(model.status)
+        } actions: {
+            Button("Restart daemon") { Task { await model.ensureDaemon(); await model.reload() } }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

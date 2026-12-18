@@ -90,10 +90,15 @@ struct RootView: View {
                 TerminalScreen(target: target)
                     .id(target.key)
             }
+        } else if let page = model.selectedPage {
+            PageHost(page: page).id(SidebarID.page(page))
+        } else if let id = SidebarID.workID(model.selectedID) {
+            // j and k move the selection and the page follows it; Return (or a click) opens it for typing.
+            WorkView(controller: model.workController(for: id)).id(SidebarID.work(id))
         } else if let session = model.selected {
             DetailView(session: session)
         } else {
-            EmptyHome()
+            PageHost(page: .home)
         }
     }
 
@@ -126,7 +131,7 @@ struct RootView: View {
     private func sheet(for kind: SheetKind) -> some View {
         switch kind {
         case .newSession(let background, let compare): NewSessionSheet(background: background, compare: compare)
-        case .newWork: NewWorkSheet()
+        case .newRequest: NewRequestSheet()
         case .ship(let id): ShipSheet(sessionID: id)
         case .changeModel(let id): ChangeModelSheet(sessionID: id)
         case .rename(let id): RenameSheet(sessionID: id)

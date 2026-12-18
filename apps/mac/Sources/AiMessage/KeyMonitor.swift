@@ -1,3 +1,4 @@
+import AgentKit
 import AppKit
 import SwiftUI
 
@@ -32,6 +33,14 @@ final class ListKeyMonitor {
         guard model.open == nil else { return false }
 
         if let responder = window.firstResponder, responder is NSText || responder is NSTextField {
+            // A page that has its own text boxes (Home answers decisions inline, a request has a message box) keeps the typing.
+            if !model.searchActive, !SidebarID.isSession(model.selectedID) {
+                if key == "esc" {
+                    window.makeFirstResponder(nil)
+                    return true
+                }
+                return false
+            }
             if model.searchActive {
                 if key == "esc" {
                     model.query = ""
@@ -83,11 +92,10 @@ final class ListKeyMonitor {
         let current = model.selected
         switch action {
         case "open": if let id = model.selectedID { model.openItem(id) }
-        case "newWork": model.present(.newWork)
-        case "new": model.present(.newSession(background: false, compare: false))
-        case "new_background": model.present(.newSession(background: true, compare: false))
-        case "quick": model.openQuick()
-        case "compare": model.present(.newSession(background: false, compare: true))
+        case "new": model.newRequest()
+        case "new_session": if model.developerView { model.present(.newSession(background: false, compare: false)) } else { return false }
+        case "developer": model.developerView.toggle()
+        case "compare": if model.developerView { model.present(.newSession(background: false, compare: true)) } else { return false }
         case "ship": if let id = current?.id { model.present(.ship(id)) }
         case "model": if let s = current, s.canChangeModel { model.present(.changeModel(s.id)) }
         case "rename": if let id = current?.id { model.present(.rename(id)) }
