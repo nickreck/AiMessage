@@ -320,6 +320,29 @@
         ],
         "type": "object"
       },
+      "Bottleneck": {
+        "properties": {
+          "avg_sec": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "share_pct": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "avg_sec",
+          "key",
+          "label",
+          "share_pct"
+        ],
+        "type": "object"
+      },
       "BranchStat": {
         "properties": {
           "agent_sec": {
@@ -1406,6 +1429,33 @@
         ],
         "type": "object"
       },
+      "CycleType": {
+        "properties": {
+          "delivered": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "p50_sec": {
+            "type": "integer"
+          },
+          "p85_sec": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "delivered",
+          "key",
+          "label",
+          "p50_sec",
+          "p85_sec"
+        ],
+        "type": "object"
+      },
       "Dataset": {
         "properties": {
           "about": {
@@ -1506,6 +1556,274 @@
         "required": [
           "kind",
           "url"
+        ],
+        "type": "object"
+      },
+      "DeliveryFlow": {
+        "properties": {
+          "weekly": {
+            "items": {
+              "$ref": "#/components/schemas/FlowWeek"
+            },
+            "type": "array"
+          },
+          "wip_daily": {
+            "items": {
+              "$ref": "#/components/schemas/WIPDay"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "weekly",
+          "wip_daily"
+        ],
+        "type": "object"
+      },
+      "DeliveryHeadline": {
+        "properties": {
+          "avg_answer_response_sec": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "avg_approval_response_sec": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "cycle_time_p50_sec": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "cycle_time_p85_sec": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "delivered_not_merged": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "finished": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "first_try_pct": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "plan_changes_after_approval": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "started": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "throughput_per_week": {
+            "$ref": "#/components/schemas/Metric"
+          }
+        },
+        "required": [
+          "avg_answer_response_sec",
+          "avg_approval_response_sec",
+          "cycle_time_p50_sec",
+          "cycle_time_p85_sec",
+          "delivered_not_merged",
+          "finished",
+          "first_try_pct",
+          "plan_changes_after_approval",
+          "started",
+          "throughput_per_week"
+        ],
+        "type": "object"
+      },
+      "DeliveryInFlight": {
+        "properties": {
+          "age_sec": {
+            "type": "integer"
+          },
+          "expected_finish_p50": {
+            "type": "string"
+          },
+          "expected_finish_p85": {
+            "type": "string"
+          },
+          "health": {
+            "type": "string"
+          },
+          "health_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "stage": {
+            "type": "string"
+          },
+          "stage_label": {
+            "type": "string"
+          },
+          "tasks_done": {
+            "type": "integer"
+          },
+          "tasks_total": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "type_label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "age_sec",
+          "health",
+          "health_reasons",
+          "id",
+          "project",
+          "stage",
+          "stage_label",
+          "tasks_done",
+          "tasks_total",
+          "title",
+          "type",
+          "type_label"
+        ],
+        "type": "object"
+      },
+      "DeliveryNow": {
+        "properties": {
+          "in_flight": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryInFlight"
+            },
+            "type": "array"
+          },
+          "projects": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryProject"
+            },
+            "type": "array"
+          },
+          "waiting_on_you": {
+            "$ref": "#/components/schemas/WaitingOnYou"
+          }
+        },
+        "required": [
+          "in_flight",
+          "projects",
+          "waiting_on_you"
+        ],
+        "type": "object"
+      },
+      "DeliveryProject": {
+        "properties": {
+          "active": {
+            "type": "integer"
+          },
+          "at_risk": {
+            "type": "integer"
+          },
+          "avg_cycle_sec": {
+            "type": "integer"
+          },
+          "blocked": {
+            "type": "integer"
+          },
+          "delivered_in_window": {
+            "type": "integer"
+          },
+          "health": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "waiting_on_you": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "active",
+          "at_risk",
+          "avg_cycle_sec",
+          "blocked",
+          "delivered_in_window",
+          "health",
+          "key",
+          "label",
+          "waiting_on_you"
+        ],
+        "type": "object"
+      },
+      "DeliveryReport": {
+        "properties": {
+          "blocked_task_sec": {
+            "type": "integer"
+          },
+          "bottlenecks": {
+            "items": {
+              "$ref": "#/components/schemas/Bottleneck"
+            },
+            "type": "array"
+          },
+          "cycle_by_type": {
+            "items": {
+              "$ref": "#/components/schemas/CycleType"
+            },
+            "type": "array"
+          },
+          "flow": {
+            "$ref": "#/components/schemas/DeliveryFlow"
+          },
+          "from": {
+            "type": "string"
+          },
+          "headline": {
+            "$ref": "#/components/schemas/DeliveryHeadline"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "now": {
+            "$ref": "#/components/schemas/DeliveryNow"
+          },
+          "period": {
+            "type": "string"
+          },
+          "previous_from": {
+            "type": "string"
+          },
+          "previous_to": {
+            "type": "string"
+          },
+          "scope_quality": {
+            "$ref": "#/components/schemas/ScopeQuality"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "blocked_task_sec",
+          "bottlenecks",
+          "cycle_by_type",
+          "flow",
+          "from",
+          "headline",
+          "notes",
+          "now",
+          "period",
+          "previous_from",
+          "previous_to",
+          "scope_quality",
+          "to"
         ],
         "type": "object"
       },
@@ -1842,6 +2160,25 @@
           "at_least",
           "category",
           "grade"
+        ],
+        "type": "object"
+      },
+      "FlowWeek": {
+        "properties": {
+          "finished": {
+            "type": "integer"
+          },
+          "started": {
+            "type": "integer"
+          },
+          "week_start": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "finished",
+          "started",
+          "week_start"
         ],
         "type": "object"
       },
@@ -4219,6 +4556,41 @@
         ],
         "type": "object"
       },
+      "ScopeQuality": {
+        "properties": {
+          "avg_review_rounds_per_task": {
+            "type": "number"
+          },
+          "avg_tasks_per_request": {
+            "type": "number"
+          },
+          "escalated_tasks": {
+            "type": "integer"
+          },
+          "failed_tasks": {
+            "type": "integer"
+          },
+          "merge_conflicts": {
+            "type": "integer"
+          },
+          "plan_revisions": {
+            "type": "integer"
+          },
+          "tasks_added_after_approval": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "avg_review_rounds_per_task",
+          "avg_tasks_per_request",
+          "escalated_tasks",
+          "failed_tasks",
+          "merge_conflicts",
+          "plan_revisions",
+          "tasks_added_after_approval"
+        ],
+        "type": "object"
+      },
       "SecretRequest": {
         "properties": {
           "value": {
@@ -5716,6 +6088,86 @@
         ],
         "type": "object"
       },
+      "WIPDay": {
+        "properties": {
+          "building": {
+            "type": "integer"
+          },
+          "checking": {
+            "type": "integer"
+          },
+          "day": {
+            "type": "string"
+          },
+          "planning": {
+            "type": "integer"
+          },
+          "waiting_on_you": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "building",
+          "checking",
+          "day",
+          "planning",
+          "waiting_on_you"
+        ],
+        "type": "object"
+      },
+      "WaitingItem": {
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "since": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "wait_sec": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "project",
+          "since",
+          "title",
+          "wait_sec"
+        ],
+        "type": "object"
+      },
+      "WaitingOnYou": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/WaitingItem"
+            },
+            "type": "array"
+          },
+          "oldest_sec": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "count",
+          "items",
+          "oldest_sec"
+        ],
+        "type": "object"
+      },
       "WeekStat": {
         "properties": {
           "avg_lead_time_sec": {
@@ -6895,6 +7347,59 @@
           }
         },
         "summary": "The business report for a month, quarter or year (period, default month; page 0 is the current one, 1 the one before): requests delivered, spend, lead time, your time against the agents' time, spend by project, type and stage with rework, time by stage, weekly trend, estimate accuracy and the request list, each number with the previous window's value. format=csv returns the request list as text/csv."
+      }
+    },
+    "/v1/analytics/delivery": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryReport"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The delivery report for a project manager (period month, quarter or year, default month; page 0 is the current one): what is in flight and whether it is on track (stage, tasks done, expected finish, health), what waits on the owner, the projects, and for the window requests started and finished, time to finish, work in progress by stage, where requests wait, how often plans changed and how reliable delivery was, each number with the previous window's value. format=csv returns the in-flight list as text/csv."
       }
     },
     "/v1/analytics/explore": {

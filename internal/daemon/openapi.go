@@ -106,6 +106,8 @@ func shapes() map[string]shape {
 			query: []string{"dataset", "by", "measures", "where", "sort", "limit", "facets", "period", "page", "from", "to", "no_history", "refresh"}, res: analytics.Result{}},
 		"GET /v1/analytics/business": {summary: "The business report for a month, quarter or year (period, default month; page 0 is the current one, 1 the one before): requests delivered, spend, lead time, your time against the agents' time, spend by project, type and stage with rework, time by stage, weekly trend, estimate accuracy and the request list, each number with the previous window's value. format=csv returns the request list as text/csv.",
 			query: []string{"period", "page", "format"}, res: analytics.BusinessReport{}},
+		"GET /v1/analytics/delivery": {summary: "The delivery report for a project manager (period month, quarter or year, default month; page 0 is the current one): what is in flight and whether it is on track (stage, tasks done, expected finish, health), what waits on the owner, the projects, and for the window requests started and finished, time to finish, work in progress by stage, where requests wait, how often plans changed and how reliable delivery was, each number with the previous window's value. format=csv returns the in-flight list as text/csv.",
+			query: []string{"period", "page", "format"}, res: analytics.DeliveryReport{}},
 		"POST /v1/analytics/import": {summary: "Import history that predates aimessage (Claude Code transcripts, grok prompt logs, git commits of known repos). Idempotent and incremental; also runs in the background.",
 			res: analytics.ImportResult{}},
 		"POST /v1/memory/search": {summary: "Search memory.", req: MemorySearchRequest{}, res: hits},
