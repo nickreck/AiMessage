@@ -43,12 +43,14 @@ enum Snapshot {
                     AppModel.shared.sheet = nil
                     try? await Task.sleep(for: .seconds(1))
                 } else if id.hasPrefix("ui:") {
-                    // "ui:rail" and "ui:full" switch the Factory view's left column; "ui:request" and "ui:chat" open the fixture request.
+                    // "ui:rail" shows the Factory view's rail as it rests and "ui:rail:open" the wide panel it opens into (preview builds
+                    // only, since no pointer is there); "ui:request" and "ui:chat" open the fixture request.
                     let model = AppModel.shared
                     switch id {
-                    case "ui:rail": model.sidebarFull = false
-                    case "ui:full": model.sidebarFull = true
+                    case "ui:rail": model.railHover.focus(false)
+                    case "ui:rail:open": model.railHover.focus(true)
                     default:
+                        model.railHover.focus(false)
                         SnapshotFixture.useFixtures = true
                         SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
                         model.openItem(SidebarID.page(.home))
@@ -104,9 +106,6 @@ enum Snapshot {
         let page: AnyView
         if id == "settings:routing" {
             page = AnyView(RoutingPane().environmentObject(model).frame(width: 680, height: height, alignment: .top))
-        } else if id == "fixture:sidebar" {
-            // The full sidebar by itself (a list inside the live window does not draw into a picture).
-            page = AnyView(Rail().environmentObject(model).frame(width: AppLayout.sidebarIdeal, height: height, alignment: .top))
         } else if id == "fixture:questions" {
             page = AnyView(QuestionsPanel().padding(AppSpacing.section).environmentObject(model).frame(width: width, height: height, alignment: .top))
         } else {

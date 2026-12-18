@@ -253,21 +253,21 @@ struct SessionControls: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            HStack(spacing: AppSpacing.hairline) {
-                control("sidebar.leading", model.tip(model.developerView ? "Show or hide the sidebar" : model.sidebarFull ? "Show only icons" : "Show names in the sidebar", "sidebar")) { model.toggleSidebar() }
-                if model.developerView {
+            if model.developerView {
+                HStack(spacing: AppSpacing.hairline) {
+                    control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
                     control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
                             model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
                         model.splitCompare.toggle()
                     }
                     .disabled(!canSplit)
                 }
+                .padding(.horizontal, 3)
+                .padding(.vertical, 3)
+                .modifier(ToolbarBubble())
+                .padding(.horizontal, AppSpacing.sm)
+                .frame(maxHeight: .infinity)
             }
-            .padding(.horizontal, 3)
-            .padding(.vertical, 3)
-            .modifier(ToolbarBubble())
-            .padding(.horizontal, AppSpacing.sm)
-            .frame(maxHeight: .infinity)
             // The view switch lives here, not in the toolbar, so it stays put and shows in both views.
             ViewSwitch()
         }
