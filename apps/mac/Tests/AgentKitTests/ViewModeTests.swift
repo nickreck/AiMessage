@@ -42,7 +42,7 @@ final class ViewModeTests: XCTestCase {
     func testNavOrderPerMode() {
         let groups: [RequestGroup] = []
         let factory = ViewMode.factory.navOrder(groups: groups, sessions: ["s1", "s2"])
-        XCTAssertEqual(factory, ["p:home", "p:needs", "p:projects", "p:spend"], "Factory never walks sessions")
+        XCTAssertEqual(factory, ["p:home", "p:needs", "p:projects", "p:history"], "Factory never walks sessions")
         XCTAssertEqual(ViewMode.developer.navOrder(groups: groups, sessions: ["s1", "s2"]), ["s1", "s2"],
                        "Developer walks only the sessions")
         XCTAssertEqual(ViewMode.developer.navOrder(groups: groups, sessions: []), [])
