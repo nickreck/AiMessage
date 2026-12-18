@@ -30,6 +30,7 @@ struct WorkView: View {
                     waitingOnPlanner(detail)
                     stepper(detail)
                     PlanCard(controller: controller, detail: detail, readOnly: readOnly)
+                    if let board = detail.board { PiecesCard(controller: controller, board: board, readOnly: readOnly) }
                     DeliverableCard(controller: controller, detail: detail)
                     SpendCard(controller: controller, detail: detail)
                     involvement(detail)
@@ -471,6 +472,11 @@ private struct SpendCard: View {
                 } else {
                     Text("No budget is set for this request.").font(AppFont.meta).foregroundStyle(.secondary)
                 }
+                if let board = detail.board {
+                    let line = WorkBudgetText.line(spentMicros: detail.costMicros, capMicros: detail.capMicros,
+                                                   estLowMicros: board.estLowMicros, estHighMicros: board.estHighMicros)
+                    if !line.isEmpty { Text(line).font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                }
                 if let split = WorkCostSplit.split(detail.sessions.map { ($0.role, model.stats[$0.id]?.costUSD) }) {
                     Text(WorkCostSplit.text(split, hasWorker: detail.sessions.contains { $0.role == "worker" }))
                         .font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
@@ -484,18 +490,53 @@ private struct SpendCard: View {
 
 /// The pull request or requests the builder opened, once they are known.
 private struct DeliverableCard: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.appTheme) private var theme
     @ObservedObject var controller: WorkController
     let detail: WorkDetail
+    @State private var retrying = false
 
     var body: some View {
-        let links = Deliverables.from(sessions: detail.sessions.map(\.json), entries: controller.feed.entries)
+        // The daemon's own list first; links found in the sessions and the ledger fill in for an older daemon.
+        let listed = detail.deliverables
+        let known = Set(listed.map(\.url))
+        let links = Deliverables.from(sessions: detail.sessions.map(\.json), entries: controller.feed.entries).filter { !known.contains($0.url) }
+        let prFailed = !detail.work.isReadOnly && WorkNeeds.items(detail.openItems).contains(where: PieceDecisions.isPRFailed)
         WorkSection(title: "Deliverable") {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
-                if links.isEmpty {
-                    Text(detail.work.phase == WorkPhase.done.rawValue ? "No link was recorded for this request."
-                         : "Nothing is ready to review yet. The link appears here when the builder has something to show.")
-                        .font(AppFont.body).foregroundStyle(.secondary)
+                if prFailed {
+                    Label("The pull request could not be opened. Nothing was lost.", systemImage: "exclamationmark.triangle.fill")
+                        .font(AppFont.body).foregroundStyle(theme.wait)
+                    HStack {
+                        Button("Try again") {
+                            retrying = true
+                            Task {
+                                await model.retryPullRequest(controller.workID)
+                                retrying = false
+                            }
+                        }
+                        .disabled(retrying)
+                        if retrying { ProgressView().controlSize(.small) }
+                    }
+                }
+                if listed.isEmpty && links.isEmpty {
+                    if !prFailed {
+                        Text(detail.work.phase == WorkPhase.done.rawValue ? "No link was recorded for this request."
+                             : "Nothing is ready to review yet. The link appears here when the builders have something to show.")
+                            .font(AppFont.body).foregroundStyle(.secondary)
+                    }
                 } else {
+                    ForEach(listed) { d in
+                        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                            if let url = URL(string: d.url) {
+                                Link(destination: url) {
+                                    Label(d.label, systemImage: "arrow.up.right.square").font(AppFont.label)
+                                }
+                            }
+                            if !d.title.isEmpty { Text(d.title).font(AppFont.body).foregroundStyle(.secondary).lineLimit(2) }
+                            TonePill(text: d.stateText, tone: d.state == "merged" ? .good : (d.state == "closed" ? .quiet : .wait))
+                        }
+                    }
                     ForEach(links) { link in
                         if let url = URL(string: link.url) {
                             Link(destination: url) {
@@ -529,6 +570,8 @@ struct DecisionCard: View {
                 Text("To redirect, type the new direction under \u{201C}Something else\u{201D}. The planner receives it as your instruction.")
                     .font(AppFont.meta).foregroundStyle(.secondary)
             }
+        } else if PieceDecisions.isPieceDecision(entry) {
+            PieceDecisionCard(controller: controller, entry: entry)
         } else if entry.kind == "approval_request" {
             ApprovalCard(controller: controller, entry: entry)
         } else {
