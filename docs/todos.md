@@ -2,8 +2,6 @@
 
 A to-do list that can start agents. Write down what needs doing, then press one button to hand it to a session. Merge the pull request and the to-do ticks itself.
 
-![Filtering to-dos, the new to-do wizard, and Create & Run](../assets/todos.gif)
-
 ## The 30-second version
 
 1. Press `d` (or click the checklist icon) to open To-dos.

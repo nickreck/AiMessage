@@ -6,10 +6,6 @@
   <b>Run Claude Code and Grok side by side, each task in its own git worktree, with memory that outlives every session and budgets that keep the bill honest.</b>
 </p>
 
-<p align="center">
-  <img src="assets/chat.gif" alt="Chatting with a Claude session: tool calls and a formatted reply" width="100%">
-</p>
-
 <p align="center"><sub>Every session is a conversation, drawn like a text thread.</sub></p>
 
 ## Quick start
