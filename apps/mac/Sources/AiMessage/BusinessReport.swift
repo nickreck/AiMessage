@@ -354,13 +354,20 @@ struct BusinessReportBody: View {
                             cell(BusinessFormat.money(r.spend))
                             cell(r.estimateText)
                             if let url = URL(string: r.prURL), r.prNumber > 0 {
-                                Link("#\(r.prNumber)", destination: url).font(AppFont.meta)
+                                // Link text, not a Link view: the PDF renderer draws a placeholder for a Link control.
+                                Text(prLink(r.prNumber, url)).font(AppFont.meta)
                             } else { Text("") }
                         }
                     }
                 }
             }
         }
+    }
+
+    private func prLink(_ number: Int, _ url: URL) -> AttributedString {
+        var s = AttributedString("#\(number)")
+        s.link = url
+        return s
     }
 
     private func cell(_ text: String) -> some View {

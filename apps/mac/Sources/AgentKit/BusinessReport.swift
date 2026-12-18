@@ -102,7 +102,7 @@ public struct BusinessReport: Sendable {
         /// "$20 to $40", one figure when both are the same, empty without an estimate.
         public var estimateText: String {
             guard let lo = estLow, let hi = estHigh, hi > 0 else { return "" }
-            return abs(lo - hi) < 0.005 ? BusinessFormat.money(hi) : "\(BusinessFormat.money(lo)) to \(BusinessFormat.money(hi))"
+            return abs(lo - hi) < 0.005 ? BusinessFormat.money(hi, whole: true) : "\(BusinessFormat.money(lo, whole: true)) to \(BusinessFormat.money(hi, whole: true))"
         }
     }
 
@@ -167,13 +167,13 @@ public struct BusinessReport: Sendable {
 
 public enum BusinessFormat {
     /// "$1,234" from $100 up, "$34.40" below it.
-    public static func money(_ v: Double) -> String {
+    public static func money(_ v: Double, whole: Bool = false) -> String {
         let f = NumberFormatter()
         f.locale = Locale(identifier: "en_US")
         f.numberStyle = .currency
         f.currencyCode = "USD"
-        f.maximumFractionDigits = abs(v) >= 100 ? 0 : 2
-        f.minimumFractionDigits = abs(v) >= 100 ? 0 : 2
+        f.maximumFractionDigits = (whole || abs(v) >= 100) ? 0 : 2
+        f.minimumFractionDigits = (whole || abs(v) >= 100) ? 0 : 2
         return f.string(from: NSNumber(value: v)) ?? "$0"
     }
 

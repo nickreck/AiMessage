@@ -76,7 +76,7 @@ struct BusinessReportTests {
         #expect(r.reworkSharePct == 10.3 && r.byStage.first?.label == "Redoing work")
         #expect(r.timeByType.first?.total == 66_400)
         #expect(r.predictability.within == 7 && r.predictability.mergedPct == 90)
-        #expect(r.requests.first?.estimateText == "$20.00 to $40.00" && r.requests.first?.prNumber == 42)
+        #expect(r.requests.first?.estimateText == "$20 to $40" && r.requests.first?.prNumber == 42)
         #expect(r.rangeText == "Oct 1 to Dec 31, 2026")
         #expect(r.notes == ["A note."] && !r.isEmpty)
     }
