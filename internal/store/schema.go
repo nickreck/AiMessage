@@ -353,4 +353,9 @@ var migrations = []string{
 	   WHERE CASE WHEN json_valid(policy_json) AND json_type(policy_json) = 'object'
 	     THEN json_type(policy_json, '$.level') = 'integer' AND json_extract(policy_json, '$.level') BETWEEN 1 AND 5
 	     ELSE 0 END`,
+	// Review (v2): each piece has an independent reviewer session and a count of review rounds; the
+	// work item has a reviewer of the whole integration branch.
+	`ALTER TABLE work_pieces ADD COLUMN review_round INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN reviewer_session TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work ADD COLUMN integration_reviewer TEXT NOT NULL DEFAULT '';`,
 }

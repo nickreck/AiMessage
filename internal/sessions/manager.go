@@ -136,6 +136,8 @@ const (
 	RoleQuick   = "quick"
 	RoleManager = "manager"
 	RoleWorker  = "worker"
+	// RoleReviewer is the independent, read-only reviewer of a work item's piece or integrated change.
+	RoleReviewer = "reviewer"
 )
 
 // PolicyReadOnly marks a session that must not change files.
@@ -144,7 +146,7 @@ const PolicyReadOnly = "readonly"
 // ValidRole reports whether role is empty or one a session can have.
 func ValidRole(role string) bool {
 	switch role {
-	case "", RoleQuick, RoleManager, RoleWorker:
+	case "", RoleQuick, RoleManager, RoleWorker, RoleReviewer:
 		return true
 	}
 	return false
@@ -157,13 +159,13 @@ func ValidPolicy(policy string) bool { return policy == "" || policy == PolicyRe
 // or one with the read-only policy. Such a session is Claude and chat only, and cannot switch
 // to a terminal, to another tool, to another permission mode or into Chrome.
 func Restricted(rec store.Session) bool {
-	return rec.Role == RoleManager || rec.Role == RoleWorker || rec.Policy == PolicyReadOnly
+	return rec.Role == RoleManager || rec.Role == RoleWorker || rec.Role == RoleReviewer || rec.Policy == PolicyReadOnly
 }
 
 // QuietRole reports whether a session's role leaves notifying the owner and the memory hooks
-// to something else (the work item): a manager or worker.
+// to something else (the work item): a manager, worker or reviewer.
 func QuietRole(rec store.Session) bool {
-	return rec.Role == RoleManager || rec.Role == RoleWorker
+	return rec.Role == RoleManager || rec.Role == RoleWorker || rec.Role == RoleReviewer
 }
 
 // errRestricted is the refusal for a change a restricted session does not allow.
@@ -378,7 +380,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		return Row{}, fmt.Errorf("%s", strings.Join(pre.Conflicts, "; "))
 	}
 	if !ValidRole(req.Role) {
-		return Row{}, fmt.Errorf("unknown role %q (use quick, manager or worker)", req.Role)
+		return Row{}, fmt.Errorf("unknown role %q (use quick, manager, worker or reviewer)", req.Role)
 	}
 	if !ValidPolicy(req.Policy) {
 		return Row{}, fmt.Errorf("unknown policy %q (use readonly)", req.Policy)

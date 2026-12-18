@@ -46,10 +46,10 @@ func (s *Store) ChangePiece(workID string, version int, id string, from []string
 	}
 	_, err = tx.Exec(`UPDATE work_pieces SET tier=?, model=?, effort=?, est_low_micros=?, est_high_micros=?, status=?, blocked_reason=?, overridden=?,
 		assignment_json=?, session_id=?, branch=?, worktree=?, attempts=?, escalations=?, rejections=?, merge_attempts=?, accepted=?, merged_sha=?,
-		started_at=?, finished_at=?, fail_reason=? WHERE work_id=? AND version=? AND id=?`,
+		started_at=?, finished_at=?, fail_reason=?, review_round=?, reviewer_session=? WHERE work_id=? AND version=? AND id=?`,
 		p.Tier, p.Model, p.Effort, p.EstLowMicros, p.EstHighMicros, p.Status, p.BlockedReason, b2i(p.Overridden),
 		p.AssignmentJSON, p.SessionID, p.Branch, p.Worktree, p.Attempts, p.Escalations, p.Rejections, p.MergeAttempts, b2i(p.Accepted), p.MergedSHA,
-		unixMilli(p.StartedAt), unixMilli(p.FinishedAt), p.FailReason, workID, version, id)
+		unixMilli(p.StartedAt), unixMilli(p.FinishedAt), p.FailReason, p.ReviewRound, p.ReviewerSession, workID, version, id)
 	if err != nil {
 		return p, false, err
 	}
@@ -62,6 +62,18 @@ func (s *Store) PieceBySession(workID, session string) (WorkPiece, bool, error) 
 		return WorkPiece{}, false, nil
 	}
 	p, err := scanPiece(s.DB.QueryRow(`SELECT `+pieceCols+` FROM work_pieces WHERE work_id = ? AND session_id = ? ORDER BY version DESC LIMIT 1`, workID, session))
+	if errors.Is(err, sql.ErrNoRows) {
+		return WorkPiece{}, false, nil
+	}
+	return p, err == nil, err
+}
+
+// PieceByReviewer finds the piece a reviewer session reviews.
+func (s *Store) PieceByReviewer(workID, session string) (WorkPiece, bool, error) {
+	if session == "" {
+		return WorkPiece{}, false, nil
+	}
+	p, err := scanPiece(s.DB.QueryRow(`SELECT `+pieceCols+` FROM work_pieces WHERE work_id = ? AND reviewer_session = ? ORDER BY version DESC LIMIT 1`, workID, session))
 	if errors.Is(err, sql.ErrNoRows) {
 		return WorkPiece{}, false, nil
 	}
@@ -126,6 +138,24 @@ func (s *Store) PieceSessionMap(workID string) (map[string][]string, error) {
 		p, _ := e.Data["piece"].(string)
 		sess, _ := e.Data["session"].(string)
 		if p != "" && sess != "" {
+			out[p] = append(out[p], sess)
+		}
+	}
+	return out, nil
+}
+
+// ReviewSessionMap maps every piece id of a work item to the reviewer sessions it has had, from
+// the review_started entries of the ledger. The whole-change review is under the empty id.
+func (s *Store) ReviewSessionMap(workID string) (map[string][]string, error) {
+	es, err := s.EntriesOfKind(workID, "review_started")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for _, e := range es {
+		p, _ := e.Data["piece"].(string)
+		sess, _ := e.Data["session"].(string)
+		if sess != "" {
 			out[p] = append(out[p], sess)
 		}
 	}
