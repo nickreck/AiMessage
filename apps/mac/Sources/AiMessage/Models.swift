@@ -76,7 +76,7 @@ struct Session: Identifiable, Hashable {
     var isQuick: Bool { role == "quick" }
     var isReadOnly: Bool { policy == "readonly" }
     /// A manager or worker: driven by its work item, so it never raises its own attention badge or notification.
-    var isWorkAgent: Bool { role == "manager" || role == "worker" }
+    var isWorkAgent: Bool { role == "manager" || role == "worker" || role == "reviewer" }
 
     var canChangeModel: Bool { WorkRole.canChangeModel(role: role) }
     /// Chat only and fixed: no terminal view, no other tool, no permission mode switching (the daemon enforces the same).
