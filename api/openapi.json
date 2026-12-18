@@ -3074,6 +3074,18 @@
           "tip": {
             "type": "string"
           },
+          "unverified": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "unverified_required": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "verdict": {
             "type": "string"
           }

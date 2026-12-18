@@ -354,6 +354,8 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 		return nil, errors.New("report is required: what was done, how it was verified, what the owner should know")
 	}
 	waive, waived := str(args, "waive"), false
+	var unverified []string
+	unverifiedNote := str(args, "unverified_note")
 	if w.IntegrationBranch != "" {
 		gx, err := s.ExecGraph(w)
 		if err != nil {
@@ -382,6 +384,9 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 				}
 				waived = true
 			}
+			if unverified = rv.Unverified; len(rv.UnverifiedRequired) > 0 && strings.TrimSpace(unverifiedNote) == "" {
+				return nil, fmt.Errorf("the reviewer of the whole change could not check required items (%s): complete with unverified_note=<how you covered them>; it may say you rely on the builders' reported output", strings.Join(rv.UnverifiedRequired, ", "))
+			}
 		}
 	} else if w.WorkerSession == "" || (w.Phase != PhaseImplementing && w.Phase != PhaseVerifying && w.Phase != PhaseDone) {
 		return nil, errors.New("the work cannot be completed in this phase")
@@ -390,7 +395,7 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 		return nil, err
 	}
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindCheckpoint, FromRole: RoleManager, ToRole: RoleOwner, Title: "Work complete: " + w.Title, Body: report,
-		Data: completionData(waived, waive), IdemKey: key(workID, idem, "") + "complete:" + workID}); err != nil {
+		Data: completionData(waived, waive, unverified, unverifiedNote), IdemKey: key(workID, idem, "") + "complete:" + workID}); err != nil {
 		return nil, err
 	}
 	s.changed(workID)
@@ -549,10 +554,16 @@ func (s *Service) PRMerged(workID, sessionID string, prs []int) error {
 
 // completionData is the data of the completion checkpoint; a completion that waived the review of
 // the whole change says so.
-func completionData(waived bool, reason string) map[string]any {
+func completionData(waived bool, reason string, unverified []string, unverifiedNote string) map[string]any {
 	d := map[string]any{"checkpoint_kind": "completion", "completion": true}
 	if waived {
 		d["waived"], d["waive_reason"] = true, reason
+	}
+	if len(unverified) > 0 {
+		d["unverified"] = unverified
+	}
+	if unverifiedNote != "" {
+		d["unverified_note"] = unverifiedNote
 	}
 	return d
 }

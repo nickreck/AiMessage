@@ -227,7 +227,7 @@ func (o Options) command(words []token, depth int) string {
 	if reason, ok := runnerCheck(name, rest); ok {
 		return reason
 	}
-	return fmt.Sprintf("%q is not a recognised read-only, test, build or diagnostic command", name)
+	return fmt.Sprintf("%q is not a recognised read-only, test, build or diagnostic command (the owner can allow it with the readonly_allow_commands setting)", name)
 }
 
 // mentionsDaemon spots the daemon socket and the environment variable that names it.
@@ -323,7 +323,7 @@ func (o Options) shell(rest []string, depth int) string {
 			break
 		}
 	}
-	return "a shell running a script or its input cannot be checked; give the command directly"
+	return "a shell running a script or its input cannot be checked; give the command directly, or the owner can allow it with the readonly_allow_commands setting"
 }
 
 func toTokens(words []string) []token {

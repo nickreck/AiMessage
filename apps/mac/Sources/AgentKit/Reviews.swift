@@ -70,6 +70,13 @@ public struct PieceReview: Identifiable, Equatable, Sendable {
     public let passed: Int
     public let failed: [String]
     public let findings: [ReviewFinding]
+    /// The items the reviewer could not check: what the item asks, and what was tried.
+    public let unchecked: [UncheckedItem]
+
+    public struct UncheckedItem: Equatable, Sendable {
+        public let what: String
+        public let evidence: String
+    }
 
     public init?(_ j: JSON) {
         let verdict = j.str("verdict")
@@ -85,6 +92,7 @@ public struct PieceReview: Identifiable, Equatable, Sendable {
         passed = items.filter { $0.str("result") == "pass" }.count
         failed = items.filter { $0.str("result") == "fail" }.map { RubricText.sentence($0.str("id")) }
         findings = j.list("findings").enumerated().map { ReviewFinding($1, index: $0) }
+        unchecked = items.filter { $0.str("result") == "unverified" }.map { UncheckedItem(what: RubricText.sentence($0.str("id")), evidence: $0.str("evidence")) }
     }
 
     /// A review as the ledger carries it (a `review` entry).
@@ -106,9 +114,11 @@ public struct PieceReview: Identifiable, Equatable, Sendable {
 
     /// "8 checks passed, 1 failed", or "" when the review carries no checks.
     public var checksText: String {
-        guard passed + failed.count > 0 else { return "" }
-        let p = "\(passed) check\(passed == 1 ? "" : "s") passed"
-        return failed.isEmpty ? p : p + ", \(failed.count) failed"
+        guard passed + failed.count + unchecked.count > 0 else { return "" }
+        var p = "\(passed) check\(passed == 1 ? "" : "s") passed"
+        if !failed.isEmpty { p += ", \(failed.count) failed" }
+        if !unchecked.isEmpty { p += ", \(unchecked.count) could not be checked" }
+        return p
     }
 
     /// The reviews of a `GET .../reviews` reply, oldest first.
@@ -117,6 +127,22 @@ public struct PieceReview: Identifiable, Equatable, Sendable {
     /// The newest review of the whole change in the ledger, nil when there is none.
     public static func wholeChange(_ entries: [WorkEntry]) -> PieceReview? {
         entries.last { $0.kind == "review" && $0.data.bool("integration") }.flatMap(PieceReview.init(entry:))
+    }
+}
+
+/// The planner's note on how it covered the items the reviewer could not check, from a `piece_accepted` entry.
+public enum ReviewCoverNote {
+    public static func of(piece: String, in entries: [WorkEntry]) -> String? {
+        guard let e = entries.last(where: { $0.kind == "piece_accepted" && $0.data.str("piece") == piece }) else { return nil }
+        let note = e.data.str("unverified_note")
+        return note.isEmpty ? nil : note
+    }
+
+    /// The same for the completion of the whole request.
+    public static func wholeChange(in entries: [WorkEntry]) -> String? {
+        guard let e = entries.last(where: { $0.kind == "checkpoint" && $0.data.bool("completion") }) else { return nil }
+        let note = e.data.str("unverified_note")
+        return note.isEmpty ? nil : note
     }
 }
 

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickreck/aimessage/internal/chat"
+	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/work"
 )
@@ -524,5 +526,105 @@ func TestPieceRetrySkipAndPRRetryRoutes(t *testing.T) {
 	w.want(200, "POST", "/v1/work/"+id+"/pieces/a/skip", WorkPieceSkipRequest{Confirm: true}, nil)
 	if p := w.pieceView(id, "a"); p.Status != "skipped" {
 		t.Fatalf("%+v", p)
+	}
+}
+
+// The verdict a reviewer submits must reach the planner's conversation through the real session
+// and chat path (not a fake Agents.Send), tagged "[from reviewer]", and the piece moves on once
+// the planner accepts it.
+func TestReviewVerdictReachesThePlannerThroughTheRealChat(t *testing.T) {
+	w := newBuildersHarness(t)
+	id, mgr := w.buildersGraph()
+	a := w.waitPiece(id, "a", "building")
+	w.commitBuilder(t, a, "pkg/a/a.txt", "a\n")
+	w.mustTool(a.Session, "report_done", map[string]any{"summary": "built a"}, "")
+	w.reviewPiece(id, "a", true)
+	ch, err := w.srv.sess.Chat(mgr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.pump("the planner's conversation holds the reviewer's message", func() bool {
+		for _, m := range ch.Snapshot().Messages {
+			if m.Source == chat.SourceReviewer && len(m.Parts) > 0 && strings.Contains(m.Parts[0].Text, "[from reviewer]") {
+				return true
+			}
+		}
+		return false
+	})
+	w.mustTool(mgr, "accept_piece", map[string]any{"piece": "a", "note": "fine"}, "")
+	w.waitPiece(id, "a", "merged")
+}
+
+// An item the reviewer could not check does not ask for changes, but the planner is told which, and
+// accepting over a required one needs a note saying how the planner covered it.
+func TestUnverifiedRequiredItemsNeedAnAcceptNote(t *testing.T) {
+	w := newBuildersHarness(t)
+	id, mgr := w.buildersGraph()
+	a := w.waitPiece(id, "a", "building")
+	w.commitBuilder(t, a, "pkg/a/a.txt", "a\n")
+	w.mustTool(a.Session, "report_done", map[string]any{"summary": "built a"}, "")
+	p := w.waitReviewer(id, "a")
+	plan := w.mustTool(p.ReviewerSession, "get_plan", nil, "")
+	var items []any
+	first := ""
+	for _, r := range plan["review"].(map[string]any)["items"].([]any) {
+		it := r.(map[string]any)
+		res, ev := "pass", "ran the tests in the checkout"
+		if it["required"] == true && first == "" {
+			first, res, ev = it["id"].(string), "unverified", "ran scripts/demo-env.sh up: the read-only guard refused it"
+		}
+		items = append(items, map[string]any{"id": it["id"], "result": res, "evidence": ev})
+	}
+	if first == "" {
+		t.Fatal("no required item")
+	}
+	got := w.mustTool(p.ReviewerSession, "submit_review", map[string]any{"items": items, "findings": []any{}, "summary": "reviewed"}, "")
+	if got["verdict"] != "approved" {
+		t.Fatalf("unverified alone must not ask for changes: %+v", got)
+	}
+	w.waitPiece(id, "a", "verifying")
+	var rr WorkPieceReviewsReply
+	w.want(200, "GET", "/v1/work/"+id+"/pieces/a/reviews", nil, &rr)
+	if len(rr.Reviews) != 1 || len(rr.Reviews[0].Unverified) != 1 || rr.Reviews[0].Unverified[0] != first || len(rr.Reviews[0].UnverifiedRequired) != 1 {
+		t.Fatalf("%+v", rr)
+	}
+	waitFor(t, "the review entry says what could not be checked", func() bool {
+		for _, e := range w.entriesOf(id) {
+			if e.Kind == "review" && strings.Contains(e.Body, "The reviewer could not check:") && strings.Contains(e.Body, first) {
+				return true
+			}
+		}
+		return false
+	})
+	if code, _ := w.tool(mgr, "accept_piece", map[string]any{"piece": "a"}, ""); code == 200 {
+		t.Fatal("accept over an unverified required item needs a note")
+	}
+	w.mustTool(mgr, "accept_piece", map[string]any{"piece": "a", "note": "relying on the builder's reported output"}, "")
+	waitFor(t, "the acceptance records the note", func() bool {
+		for _, e := range w.entriesOf(id) {
+			if e.Kind == "piece_accepted" && e.Data["unverified_note"] == "relying on the builder's reported output" && e.Data["unverified"] != nil {
+				return true
+			}
+		}
+		return false
+	})
+	w.waitPiece(id, "a", "merged")
+}
+
+// Every source the orchestrator can deliver an entry under must be accepted by the chat layer,
+// so a new role cannot silently break delivery.
+func TestEveryWorkSourceIsAcceptedByChatSendAs(t *testing.T) {
+	h := newHarness(t)
+	useChatAgent(t, h)
+	mgr := h.create(sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Role: "manager", Name: "m"})
+	ch, err := h.srv.sess.Chat(mgr.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range []string{work.RoleOwner, work.RoleManager, work.RoleWorker, work.RoleReviewer, work.RoleSystem, "", "something-else"} {
+		src := work.SourceOf(store.WorkEntry{FromRole: r})
+		if _, err := ch.SendAs("hello", src); err != nil {
+			t.Errorf("role %q -> source %q is rejected: %v", r, src, err)
+		}
 	}
 }

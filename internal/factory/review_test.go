@@ -66,6 +66,15 @@ func TestValidateReviewItems(t *testing.T) {
 	}
 }
 
+func TestUnverifiedListsTheItemsNotChecked(t *testing.T) {
+	items := []ReviewItem{{ID: "a", Question: "q", Required: true}, {ID: "b", Question: "q"}, {ID: "c", Question: "q", Required: true}}
+	results := []ItemResult{{ID: "a", Result: ResultUnverified, Evidence: "e"}, {ID: "b", Result: ResultUnverified, Evidence: "e"}, {ID: "c", Result: ResultPass, Evidence: "e"}}
+	all, required := Unverified(items, results)
+	if strings.Join(all, ",") != "a,b" || strings.Join(required, ",") != "a" {
+		t.Fatalf("all %v required %v", all, required)
+	}
+}
+
 func TestVerdict(t *testing.T) {
 	items := []ReviewItem{{ID: "a", Question: "q", Required: true}, {ID: "b", Question: "q"}}
 	reqs := RequirementItems([]string{"the docs mention it", "  "})
@@ -94,6 +103,10 @@ func TestVerdict(t *testing.T) {
 		{"requirement na", []ItemResult{pass("a"), pass("b"), res("req-1", ResultNA)}, nil, "", 1},
 		{"missing result", []ItemResult{pass("a")}, nil, "", 2},
 		{"unknown id and bad result", []ItemResult{pass("a"), pass("b"), pass("req-1"), pass("zzz"), res("a", "maybe")}, nil, "", 3},
+		{"required unverified", []ItemResult{res("a", ResultUnverified), pass("b"), pass("req-1")}, nil, VerdictApproved, 0},
+		{"optional unverified", []ItemResult{pass("a"), res("b", ResultUnverified), pass("req-1")}, nil, VerdictApproved, 0},
+		{"unverified and a failed required item", []ItemResult{res("a", ResultUnverified), pass("b"), res("req-1", ResultFail)}, nil, VerdictChangesRequested, 0},
+		{"unverified without evidence", []ItemResult{{ID: "a", Result: ResultUnverified}, pass("b"), pass("req-1")}, nil, "", 1},
 		{"no evidence", []ItemResult{{ID: "a", Result: ResultPass}, pass("b"), pass("req-1")}, nil, "", 1},
 		{"bad finding", []ItemResult{pass("a"), pass("b"), pass("req-1")}, []Finding{{Severity: "huge"}}, "", 2},
 	}

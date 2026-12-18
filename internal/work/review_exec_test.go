@@ -599,9 +599,23 @@ func TestReviewerInstructionsLiveInTheirOwnTools(t *testing.T) {
 		t.Fatal("submit_review is the reviewer's alone")
 	}
 	prompt := ReviewerPrompt(store.Work{Title: "T", Objective: "o"}, store.WorkPlan{Version: 2, Body: "the plan"}, nil)
-	for _, want := range []string{"independent REVIEWER", "never edit", "submit_review", "consult_manager", "cannot reach the owner or the builder", "the plan"} {
+	for _, want := range []string{"independent REVIEWER", "never edit", "submit_review", "consult_manager", "cannot reach the owner or the builder", "the plan", "mark the item unverified", "never mark it pass"} {
 		if !strings.Contains(strings.ReplaceAll(prompt, "You never edit", "never edit"), want) {
 			t.Errorf("the reviewer prompt lacks %q", want)
+		}
+	}
+	mgr := ManagerPrompt(store.Work{Title: "T", Objective: "o"}, Policy{})
+	for _, want := range []string{"readonly_allow_commands", "come back unverified", "unverified_note"} {
+		if !strings.Contains(mgr, want) {
+			t.Errorf("the planner prompt lacks %q", want)
+		}
+	}
+	v := ReviewView{Round: 1, Verdict: "approved", Items: []factory.ItemResult{{ID: "acceptance_met", Result: "unverified", Evidence: "scripts/up.sh was refused"}},
+		Unverified: []string{"acceptance_met"}, UnverifiedRequired: []string{"acceptance_met"}}
+	text := ReviewResultText("a", "A", v, 2)
+	for _, want := range []string{"The reviewer could not check:", "acceptance_met (required): scripts/up.sh was refused", "note=<how you covered them>"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the review message lacks %q: %s", want, text)
 		}
 	}
 }

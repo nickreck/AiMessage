@@ -420,20 +420,14 @@ private struct AgentRow: View {
     @Environment(\.appTheme) private var theme
     let session: Session
 
-    private var role: String {
-        switch session.role {
-        case "manager": return "Planner"
-        case "worker": return "Builder"
-        default: return "Helper"
-        }
-    }
+    private var role: String { WorkRole.agentName(session.role) }
 
     var body: some View {
         HStack(spacing: AppSpacing.lg) {
             StatusDot(status: session.status)
             VStack(alignment: .leading, spacing: 1) {
                 Text("\(role): \(ModelNames.friendly(session.model))").fontWeight(.medium)
-                Text(StatusGlyph.words(session.status))
+                Text(WorkRole.agentStatusWords(role: session.role, status: session.status))
                     .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
