@@ -21,6 +21,7 @@
 | `api/openapi.json` | Checked-in API contract |
 | `scripts` | `build-mac-app.sh`, `smoke-test.sh`, `install-preview.sh`, `check-versions.sh`, `bump-version.sh`, `release-decide.sh`, `fetch-onnxruntime.sh` |
 | `Casks/aimessage.rb` | The Homebrew cask |
+| `examples/dummy-todo` | A standalone sandbox Go project for trying sessions and work items. It has its own `go.mod`, so the root build and tests ignore it. See its README |
 
 ## Build and test
 
