@@ -2,18 +2,18 @@
 
 AiMessage v2 treats a request as a small software factory. A **planner** (a read-only Claude agent, the manager of [structured work](work.md)) investigates and writes the plan, then **grades** it and **slices** it into pieces. Plain code, with no model and no network, then **routes** each piece to the cheapest builder that fits it. You see an estimated cost range before you approve.
 
-This page is the reference for that part: the pipeline, the rubric, the grading formula, the tier derivation, the routing rule, escalation, the configuration, the API and the ledger entries. It covers the graph, grading, routing, estimates and a selectable planner, and the [execution engine](#execution-parallel-builders): parallel builders, one per piece, merged into one integration branch and delivered as one pull request.
+This page is the reference for that part: the pipeline, the fact rubric, the grading formula, the tier derivation, the routing rule, the independent review of every piece, escalation, the configuration, the API and the ledger entries. It covers the graph, grading, routing, estimates and a selectable planner, and the [execution engine](#execution-parallel-builders): parallel builders, one per piece, merged into one integration branch and delivered as one pull request.
 
 ## The pipeline
 
 intake, plan, **grade**, **slice**, **route**, build, verify, deliver.
 
 1. The planner investigates and keeps a versioned plan, as in [structured work](work.md).
-2. When the plan is stable it calls the manager tool `submit_plan_graph` with the **plan graph**: pieces with the rubric sub-scores below.
+2. When the plan is stable it calls the manager tool `submit_plan_graph` with the **plan graph**: pieces, each with a yes or no answer to every fact of the rubric below.
 3. Code validates the graph (it returns every problem at once), grades every piece and the plan, routes every piece, stores the graph against the plan version and writes the ledger. The planner never picks models.
 4. The planner calls `submit_plan`. The approval request carries the estimated cost range and the plan grade.
 
-A graph is optional: with no graph the worker runs on the `work_worker_model` and `work_worker_effort` settings as before.
+A graph is **required**: `submit_plan` is refused until a graph exists for the current plan version ("grade and slice first; a small change is one piece"). The single worker, which runs on `work_worker_model` and `work_worker_effort`, remains only for work that was already in flight, and for work items from before the graph was required.
 
 ## Pieces
 
@@ -26,11 +26,11 @@ Each piece of the graph has:
 | `scope` | The paths the piece may touch: path prefixes or globs (`internal/store/**`, `apps/mac/Sources/AiMessage/Rail.swift`). |
 | `acceptance` | Criteria the builder can verify itself. At least one. |
 | `depends_on` | Ids of pieces that must be merged first. Must be a DAG. |
-| `risk` | `low`, `medium` or `high`. |
-| `est_context` | `small`, `medium` or `large`: how much the builder must read. |
-| `breadth`, `ambiguity`, `risk_score`, `novelty`, `verifiability` | The rubric sub-scores, 1 to 5. |
-| `grade` | Optional: the planner's own holistic grade, 1 to 5. |
-| `rationale` | Optional one-liner: why these scores. |
+| `facts` | The answer to **every** fact of the [rubric](#the-rubric): `{fact_id: {yes, evidence}}`. A `yes` needs evidence (a path or a sentence). |
+| `review` | Optional list of requirements for the piece's [reviewer](#review), beyond the shipped review rubric. |
+| `rationale` | Optional one-liner for the owner. It never changes a grade. |
+
+The planner gives no risk, context or holistic grade: risk and context are [derived](#grading) from the facts, and the grade is computed. A graph stored before the fact rubric (`rubric_version` 0) keeps the grades it was given and is never regraded; a revised graph must use the new form.
 
 ### Validation
 
@@ -38,10 +38,10 @@ Each piece of the graph has:
 
 - there are no pieces, or more than 40;
 - an id is empty, has a space or comma, or is used twice;
-- a title is empty, or `kind`, `risk` or `est_context` is not one of the values above;
+- a title is empty, or `kind` is not one of the values above;
 - `acceptance` is empty or has an empty criterion;
 - `scope` is empty (only an `investigation` may touch no paths) or has an empty entry;
-- a sub-score is missing or outside 1 to 5, or `grade` is outside 1 to 5;
+- a fact is left unanswered, is not a fact of the rubric, or is answered yes without evidence (every gap is listed at once);
 - a dependency names an unknown piece, the piece itself, or the same piece twice, or the dependencies form a cycle (the cycle is named);
 - two pieces **not ordered by dependency** (neither depends on the other, directly or through others) have overlapping scopes.
 
@@ -49,25 +49,43 @@ Scope overlap: a path whose last part is not a file name or a wildcard covers it
 
 ## The rubric
 
-Score each piece 1 to 5 on five sub-scores. A higher score always means harder or riskier; for verifiability, 5 means hard to verify.
+A piece is graded on eight **categories**. Each category has a fixed, ordered list of yes or no **facts**, each with a level from 2 to 5. The planner answers every fact; it never picks a number. `rubric_version` is 2.
 
-| Sub-score | 1 | 3 | 5 |
-|---|---|---|---|
-| `breadth` | One function or one file | Several packages or one vertical slice | Cuts across most of the system |
-| `ambiguity` | Fully specified: you could give the builder the exact edits | The approach is clear but details need judgement | The goal itself is unclear or contested |
-| `risk_score` | Trivially reversible, nothing depends on it | Shared behaviour many callers rely on | Security, data loss, billing or something that cannot be rolled back |
-| `novelty` | Copy an existing pattern almost exactly | Combines existing patterns in a new way | A new design with no precedent in the repository or its dependencies |
-| `verifiability` | An existing automated check proves it | Needs a test harness, fixtures or several scenarios | Hard to verify: only judgement or manual checking can tell |
+| Category | Plain name in the app | Facts (level) |
+|---|---|---|
+| `ambiguity` | How unclear | `small_choices_only` (2), `details_need_judgement` (3), `design_choices_remain` (4), `goal_has_open_questions` (5) |
+| `blast_radius` | How much it touches | `several_files` (2), `touches_shared_code` (3), `spans_layers` (4), `cross_cutting` (5) |
+| `security` | Security | `handles_untrusted_input` (3), `touches_auth_or_permissions` (4), `handles_secrets_or_credentials` (5), `changes_sandbox_or_readonly_limits` (5) |
+| `external_impact` | Outside effects | `changes_public_api_or_cli` (3), `calls_network_or_third_party` (3), `changes_stored_data_or_schema` (4), `irreversible_or_publishes_outside` (5) |
+| `cost` | Cost | `uses_paid_api_or_tokens` (3), `changes_billing_budget_or_pricing` (4), `unbounded_spend_possible` (5) |
+| `latency` | Speed | `on_hot_path` (3), `adds_blocking_io_or_wait` (3), `changes_concurrency_or_locking` (4), `timing_sensitive` (4) |
+| `novelty` | How new | `variation_of_existing_pattern` (2), `combines_patterns_newly` (3), `new_mechanism` (4), `no_precedent` (5) |
+| `verifiability` | How hard to check | `needs_new_tests` (2), `needs_harness_or_fixtures` (3), `needs_real_processes_timing_or_network` (4), `only_manual_or_judgement` (5) |
 
-The planner's prompt spells out all five levels of each (2 and 4 are in between: for example breadth 2 is a few files of one package, 4 is many packages or several layers).
+The planner's prompt and the tool schema are generated from the same table (`factory.Rubric()`), so they cannot drift from the code. `GET /v1/work/routing` returns the rubric.
+
+A category scores the **highest level among its facts that are yes**, and 1 when none is.
+
+### Facts set by code
+
+Code adds facts that can only **raise** a score; each records `set_by: "code"` and its reason:
+
+- `several_files`: the scope has more than one entry, or is a folder or a glob.
+- `touches_shared_code`: 3 or more pieces depend on this one.
+- `spans_layers`: the scope covers 3 or more areas (an area is the first two path segments).
+- `cross_cutting`: the scope is the whole repository, or covers 5 or more areas.
+- **Sensitive paths**: a scope entry that reaches a glob of `work_sensitive_paths` sets the fact beside it. The shipped paths are `**/auth/**` and `**/*token*` (`touches_auth_or_permissions`), `**/*secret*` and `**/*credential*` (`handles_secrets_or_credentials`), `internal/readonly/**` (`changes_sandbox_or_readonly_limits`), `internal/store/schema.go` (`changes_stored_data_or_schema`), `api/openapi.json` (`changes_public_api_or_cli`), `.github/workflows/**` (`irreversible_or_publishes_outside`) and `internal/pricing/**` (`changes_billing_budget_or_pricing`). Edit them in Settings, Routing, or with the setting; each fact must exist in the rubric.
 
 ## Grading
 
-The grade of a piece is deterministic:
+The grade of a piece is deterministic: the same facts always give the same grade.
 
-1. The **mean** is the weighted mean of the five sub-scores. Default weights: breadth 0.25, ambiguity 0.25, risk_score 0.20, novelty 0.15, verifiability 0.15 (`work_routing_weights`; they need not sum to one, they are normalized).
+1. The **mean** is the weighted mean of the eight category scores. Default weights: ambiguity 0.20, blast_radius 0.15, security 0.15, external_impact 0.10, cost 0.05, latency 0.05, novelty 0.15, verifiability 0.15 (`work_routing_weights`; they need not sum to one, they are normalized; a stored value with the old five keys reads as the defaults).
 2. The **computed grade** is the mean rounded to the nearest whole number (halves round up), 1 to 5.
-3. The planner's holistic `grade` may only **raise** it: the **final grade** is the larger of the two. It can never lower a grade.
+3. The **floor** is 4 when `security` or `external_impact` scores 5, and 3 when either scores 4. The **final grade** is the larger of the computed grade and the floor.
+4. **Risk** is derived: `high` when security or external impact is 4 or more, or the blast radius is 5; `medium` when any of the three is 3 or more; else `low`. **Context** is derived: `large` when the blast radius is 4 or more or the scope has more than 8 entries; `medium` when the radius is 3 or the scope has more than 3 entries; else `small`.
+
+`grade_detail` shows how it was reached: `{mean, computed, floor, final, categories: [{id, score, yes, code}], facts: [{id, category, level, set_by, evidence?, reason?}], risk, context}`. The Mac app shows the category scores, the facts that were yes and who set them.
 
 The **plan grade** is the highest piece grade, plus one (capped at 5) when the plan has more than 6 pieces or any piece depends on 3 or more others. The reasons are recorded.
 
@@ -78,8 +96,8 @@ A piece's **tier** (1 to 5) decides which row of the routing table applies:
 - start at the final grade;
 - +1 when the kind is `investigation` or `infra`;
 - -1 when the kind is `docs` (never below 1);
-- +1 when the risk is `high`;
-- +1 when `est_context` is `large`;
+- +1 when the derived risk is `high`;
+- +1 when the derived context is `large`;
 - clamp to 1 to 5.
 
 Raising the grade never lowers the tier. The steps taken are recorded with the assignment (`tier_steps`).
@@ -141,14 +159,15 @@ A work item **with a plan graph** is built by one **builder** session per piece,
 |---|---|---|
 | `planned` | Waiting for its dependencies. | `ready` when every dependency is `merged` (or `skipped`). |
 | `ready` | Startable. | `building` when the scheduler picks it (or `blocked` if routing finds no builder now). |
-| `building` | A builder session works on it, in its own worktree and branch. | `verifying` on `report_done`. |
-| `verifying` | The planner checks it against the piece's acceptance criteria; after `accept_piece` its merge is pending. | `merged`; back to `building` when sent back or on a merge conflict. |
+| `building` | A builder session works on it, in its own worktree and branch. | `reviewing` on `report_done`. |
+| `reviewing` | An independent [reviewer](#review) checks it. The Mac app says "Being reviewed". | `verifying` when the review is submitted. |
+| `verifying` | The planner reads the review and decides; after `accept_piece` its merge is pending. | `merged`; back to `building` when sent back or on a merge conflict. |
 | `merged` | In the integration branch (`merged_sha`). | Terminal. |
 | `blocked` | Routing found nobody to build it, or its merge conflicted twice. A decision waits for you. | `planned` after `retry` or an override. |
 | `failed` | Escalated as far as it goes. A decision waits for you. | `planned` after `retry`. |
 | `skipped` | You dropped it. It counts as done for its dependents. | Terminal. |
 
-The work item's phases stay as they were: `implementing` while any piece is being built, `verifying` once every piece is merged (the planner verifies the integrated branch), `done` after `complete_work`. A piece row also keeps `session`, `branch`, `worktree`, `attempts`, `escalations`, `rejections`, `merge_attempts`, `merged_sha`, `started_at`, `finished_at` and `fail_reason`; its cost is derived from the usage of the sessions it has had.
+The work item's phases stay as they were: `implementing` while any piece is being built, `verifying` once every piece is merged (the planner verifies the integrated branch), `done` after `complete_work`. A piece row also keeps `session`, `branch`, `worktree`, `attempts`, `escalations`, `rejections`, `review_round`, `reviewer_session`, `merge_attempts`, `merged_sha`, `started_at`, `finished_at` and `fail_reason`; its cost is derived from the usage of the sessions it has had.
 
 ### The integration branch
 
@@ -168,7 +187,7 @@ A **conflict** writes a `merge_conflict` entry listing the files and tells the p
 
 ### Escalation
 
-A piece moves one tier up (`factory.Escalate`, at most twice) when the planner sends it back **twice**, when its builder sends more than `work_consult_limit` consults (default 4), or when its builder's session keeps exiting. What the old builder left uncommitted is committed to the piece's branch, the old session is closed by the normal path (and loses its tools), and a **new builder session on the same branch** starts on the higher route with a bootstrap: the piece, the plan, what the branch holds and what the planner said so far. A `piece_escalated` entry records the reason. Past the limit (or at tier 5, or when nothing higher can take it) the piece is `failed` with a `piece_failed` entry and an `owner_question` of kind `piece_failed`. The loop guard and the cost cap work on the whole work item: the guard's fingerprint changes when any builder's tree changes.
+A piece moves one tier up (`factory.Escalate`, at most twice) when the planner has sent it back `work_review_rounds` times (default 3; see [Review](#review)), when its builder sends more than `work_consult_limit` consults (default 4), or when its builder's session keeps exiting. What the old builder left uncommitted is committed to the piece's branch, the old session is closed by the normal path (and loses its tools), and a **new builder session on the same branch** starts on the higher route with a bootstrap: the piece, the plan, what the branch holds and what the planner said so far. A `piece_escalated` entry records the reason. Past the limit (or at tier 5, or when nothing higher can take it) the piece is `failed` with a `piece_failed` entry and an `owner_question` of kind `piece_failed`. The loop guard and the cost cap work on the whole work item: the guard's fingerprint changes when any builder's tree changes.
 
 ### One pull request
 
@@ -178,12 +197,35 @@ When every piece is merged the planner verifies the **integrated** branch (`refr
 
 Everything is derived from the database and git, and reconcile is idempotent. After a restart builders are resumed (or relaunched fresh from their bootstrap), a piece is claimed with one conditional update so it never starts twice, a merge commit that is already there is recorded rather than repeated, and a dirty integration worktree is reset after being logged. Pausing stops scheduling and merging and interrupts every builder; cancelling closes them, removes the builder and integration worktrees and deletes only branches that hold no commits.
 
+## Review
+
+Every piece of a work item built by pieces is reviewed by an independent agent before the planner may accept it. A work item with the single worker has no review.
+
+**Reviewer.** A read-only Claude chat session (role `reviewer`) with the builder's worktree to read. There is one per piece, reused across rounds so it can check its own earlier findings; it is closed when the piece is merged, failed or skipped. It runs on `work_reviewer_model` (default `sonnet`) and `work_reviewer_effort` (default `medium`). Its cost counts in the piece's cost and under the cost cap. The reviewer can ask the planner questions with `consult_manager`, which are recorded like the builders' ([questions](work.md#questions)).
+
+**What it checks.** The review rubric is a list of items `{id, question, required, when?}`; `when` limits an item to pieces whose category scores high enough (for example `security >= 3`). The shipped items: acceptance criteria met, only the piece's scope changed, new behaviour has tests, tests and build pass, no unrelated changes, errors are handled, security (required when security is 3 or more), public contracts change only as planned (required when outside effects is 3 or more) and the repository's own rules are followed. Settings can replace the list (`work_review_rubric`). The reviewer also checks the piece's own `review` requirements from the graph.
+
+**`submit_review`.** The reviewer gives a result (`pass`, `fail` or `na`, with evidence) for **every** item and requirement, and findings `{severity: blocker|major|minor, file, line, requirement, what, fix}`. The **verdict is computed by code**, never chosen: `changes_requested` when a required item or requirement fails, or any finding is a blocker or major; otherwise `approved`.
+
+**Lifecycle.** The builder's `report_done` moves the piece to `reviewing` and `review_round` goes up by one (a `report_done` after a merge conflict skips the review). The `review` entry goes to the planner and the piece moves to `verifying`. The planner decides:
+
+- `instruct_worker(piece, message)` sends the **same builder session** back with the findings it agrees with; the builder's next `report_done` starts the next round in the same reviewer session;
+- `accept_piece(piece, note)` merges it. It is refused while the current round has no review. Accepting over a `changes_requested` verdict needs `waive: "<reason>"`; the reason is recorded on the `piece_accepted` entry (`waived`, `waive_reason`) and shown to you. The planner has the last word, but you can see it.
+
+**Escalation.** After `work_review_rounds` send-backs (default 3, 1 to 10) the piece moves one tier up to a new builder on the same branch; the reviewer session is kept. Consult-limit and crash escalation are unchanged.
+
+**Whole-change review.** When a plan has two or more pieces and all are merged, the same machinery runs once on the integration branch with the whole-change items. `complete_work` is refused until it arrives; if it asked for changes, completing needs `waive`, recorded on the completion entry. Its findings are not sent back to builders whose pieces are merged: the planner waives them with a reason, or raises a decision for you.
+
 ## Configuration
 
 | Setting | Meaning |
 |---|---|
 | `work_routing` | JSON table of tier (`"1"` to `"5"`) to candidates; `null` uses the shipped table. |
-| `work_routing_weights` | JSON `{breadth, ambiguity, risk_score, novelty, verifiability}`; `null` uses the defaults. |
+| `work_routing_weights` | JSON with one weight per category: `{ambiguity, blast_radius, security, external_impact, cost, latency, novelty, verifiability}`; `null` uses the defaults. A stored value with the old five keys reads as the defaults. |
+| `work_sensitive_paths` | JSON `{glob: fact_id}`: a scope entry reaching a glob sets that fact. `null` uses the shipped paths. |
+| `work_reviewer_model`, `work_reviewer_effort` | The reviewer's model (default `sonnet`) and effort (default `medium`). |
+| `work_review_rounds` | Send-backs a piece gets before it moves to a stronger builder: 1 to 10, default 3. |
+| `work_review_rubric` | JSON list of review items `{id, question, required?, when?}`; `null` uses the shipped items. |
 | `work_token_estimates` | JSON `{grade: {"1": {input, output, cache_read, requests}, ...}, kind_scale, effort_scale, context_scale, low_factor, high_factor}`; `null` uses the shipped table. |
 | `work_planner_model`, `work_planner_effort` | The planner a new request starts with. When empty, the older `work_manager_model` and `work_manager_effort` apply, so settings written before v2 keep working. The planner is always a Claude chat model. |
 
@@ -199,31 +241,33 @@ All routes are in [`api/openapi.json`](../api/openapi.json).
 
 | Route | Does |
 |---|---|
-| `GET /v1/work/routing` | `{table, weights, estimates, defaults, customized, planner, models, kinds, risks, contexts, efforts}`: what is in force, the shipped defaults, which parts are customized and the models a table can name with price and availability. |
-| `POST /v1/work/routing` | `{table?, weights?, estimates?, reset?}`: save (each present part replaces that part) and answer the same reply. `reset` lists parts to return to the defaults (`table`, `weights`, `estimates` or `all`). `400` lists every problem. |
-| `POST /v1/work/routing/simulate` | `{kind?, grade? or rubric?, planner_grade?, risk?, context?, budget_usd?}`: route a hypothetical piece (kind defaults to `backend`, risk to `low`, context to `medium`). Answers `{request, grade?, tier, tier_steps, status, model, effort, tool, reason, candidates: [{model, effort, tool, eligible, rejected?, est_low_micros, est_high_micros, chosen?}], est_low_usd, est_high_usd, assignment}`. |
+| `GET /v1/work/routing` | `{table, weights, estimates, defaults, rubric, rubric_version, sensitive_paths, review_rubric, review_rubric_default, customized, planner, models, kinds, risks, contexts, efforts}`: what is in force (the rubric and sensitive paths, and the review items in force with the shipped ones), the shipped defaults, which parts are customized and the models a table can name with price and availability. |
+| `POST /v1/work/routing` | `{table?, weights?, estimates?, sensitive_paths?, reset?}`: save (each present part replaces that part) and answer the same reply. `reset` lists parts to return to the defaults (`table`, `weights`, `estimates`, `sensitive_paths` or `all`). The review rubric is a plain setting: `POST /v1/settings {key: "work_review_rubric", value: "null"}` resets it. `400` lists every problem. |
+| `POST /v1/work/routing/simulate` | `{kind?, grade? or facts?, risk?, context?, budget_usd?}`: route a hypothetical piece (kind defaults to `backend`, risk to `low`, context to `medium`). `facts` is `{fact_id: true}` for the facts that are yes (the rest are no); the piece is graded from them and its risk and context are derived. Answers `{request, grade?, tier, tier_steps, status, model, effort, tool, reason, candidates: [{model, effort, tool, eligible, rejected?, est_low_micros, est_high_micros, chosen?}], est_low_usd, est_high_usd, assignment}`. |
 | `GET /v1/work/{id}/graph` | `{graph}`: the newest plan graph with grades and routing, or `{graph: null}`. |
+| `GET /v1/work/{id}/pieces/{piece}/reviews` | `{piece, reviews}`: every review of the piece, oldest first: `{entry, round, verdict, items: [{id, result, evidence}], findings, summary, reviewer_session, model, at}`. `404` for an unknown piece. |
+| `GET /v1/work/{id}/questions`, `GET /v1/work/questions` | The questions builders and reviewers asked the planner; see [Structured work](work.md#questions). |
 | `POST /v1/work/{id}/pieces/{piece}/route` | `{model, effort?}`: override the route of a piece. Answers a `WorkDetail`. `400` for an unknown model, effort or piece; `409` when there is no graph. |
-| `GET /v1/work/{id}` | `WorkDetail` gains `graph`, `plan_grade`, `planner_model`, `planner_effort`, `piece_counts` (`{planned, ready, building, verifying, merged, blocked, failed, skipped}`), `integration` (`{branch, tip, worktree}`; absent before building) and `deliverables` (`[{kind: "pr", url, number, title, state}]`: the integration pull request, and the pull requests of builder or single-worker sessions). |
+| `GET /v1/work/{id}` | `WorkDetail` gains `graph`, `plan_grade`, `planner_model`, `planner_effort`, `piece_counts` (`{planned, ready, building, reviewing, verifying, merged, blocked, failed, skipped}`), `integration` (`{branch, tip, worktree}`; absent before building) and `deliverables` (`[{kind: "pr", url, number, title, state}]`: the integration pull request, and the pull requests of builder or single-worker sessions). |
 | `POST /v1/work/{id}/pieces/{piece}/retry` | Run a `failed` or `blocked` piece again from a fresh route on its own branch; withdraws its decisions. `409` otherwise. |
 | `POST /v1/work/{id}/pieces/{piece}/skip` | `{confirm: true}`: drop the piece; its dependents go ahead without it. `409` without `confirm` (naming the dependents). |
 | `POST /v1/work/{id}/pr/retry` | Try the push and the pull request again after a `pr_failed` decision. `409` unless the work is done, has an integration branch and no pull request. |
 | `GET /v1/work` | Each summary gains `pieces_total`, `pieces_done`, `piece_counts`, `cost_micros`, `cost_usd`, `planner_model`, `planner_effort`, `plan_grade` and `deliverables`; `?limit=N` (default 200, 1 to 1000, newest first) alongside `?all=1`. |
 
-`graph` is `{version, plan_version, stale?, plan_grade, plan_grade_reasons?, max_piece_grade, est_low_micros, est_high_micros, est_low_usd, est_high_usd, blocked, created_at, pieces}`. `version` is the plan version the graph belongs to; `stale` is true when the plan has been revised since. Each piece is `{id, title, kind, scope, acceptance, depends_on, risk, est_context, breadth, ambiguity, risk_score, novelty, verifiability, planner_grade?, rationale?, grade, grade_detail: {mean, computed, planner?, final}, tier, status, blocked_reason?, model?, effort?, est_low_micros, est_high_micros, est_low_usd, est_high_usd, overridden?, assignment?}` where `status` is one of the [lifecycle](#piece-lifecycle) statuses and `assignment` is the full routing result (`reason`, `tier_steps`, `considered`, `escalations?`). Each piece also has `session`, `branch`, `worktree`, `attempts`, `escalations`, `rejections`, `merge_attempts`, `cost_micros`, `cost_usd`, `merged_sha`, `fail_reason`, `started_at` and `finished_at`.
+`graph` is `{version, plan_version, rubric_version, stale?, plan_grade, plan_grade_reasons?, max_piece_grade, est_low_micros, est_high_micros, est_low_usd, est_high_usd, blocked, created_at, pieces}`. `version` is the plan version the graph belongs to; `stale` is true when the plan has been revised since. Each piece is `{id, title, kind, scope, acceptance, depends_on, risk, est_context, facts, review_requirements?, rationale?, grade, grade_detail (see [Grading](#grading)), tier, status, blocked_reason?, model?, effort?, est_low_micros, est_high_micros, est_low_usd, est_high_usd, overridden?, assignment?}` where `status` is one of the [lifecycle](#piece-lifecycle) statuses and `assignment` is the full routing result (`reason`, `tier_steps`, `considered`, `escalations?`). Each piece also has `session`, `branch`, `worktree`, `attempts`, `escalations`, `rejections`, `merge_attempts`, `review_round`, `reviewer_session?`, `review?` (the newest review: `{round, verdict, findings, summary}`), `cost_micros`, `cost_usd`, `merged_sha`, `fail_reason`, `started_at` and `finished_at`.
 
 ## Ledger entries
 
-- **`routing`** (system to owner; from `owner` for an override): one per piece each time a graph is routed. `title` is "Piece api: sonnet/high (tier 4)", `body` the reason. `data`: `{piece, title, version, kind, inputs: {kind, grade, risk, context, planner_grade, computed_grade, mean}, grade, tier, tier_steps, status, model, effort, tool, overridden, est_low_micros, est_high_micros, est_low_usd, est_high_usd, reason, considered: [...], assignment}`; an override adds `previous: {model, effort, overridden}`.
+- **`routing`** (system to owner; from `owner` for an override): one per piece each time a graph is routed. `title` is "Piece api: sonnet/high (tier 4)", `body` the reason. `data`: `{piece, title, version, kind, inputs: {kind, grade, risk, context, computed_grade, mean}, grade, tier, tier_steps, status, model, effort, tool, overridden, est_low_micros, est_high_micros, est_low_usd, est_high_usd, reason, considered: [...], assignment}`; an override adds `previous: {model, effort, overridden}`.
 - **`plan_graded`** (system to owner): `title` "Plan graded 4 of 5". `data`: `{version, plan_grade, max_piece_grade, reasons?, estimate_low_usd, estimate_high_usd, estimate_low_micros, estimate_high_micros, pieces, blocked_pieces, hash}`.
 - The **`approval_request`** of kind `handoff` gains `data.estimate_low_usd`, `data.estimate_high_usd` (and the `_micros` pair), `data.plan_grade`, `data.pieces` and `data.blocked_pieces` when a graph exists for the plan version, whether it was submitted before or after `submit_plan`; an override refreshes them.
 - An **`owner_question`** with `data.kind` `piece_blocked` (`data.piece`, `data.reason`) asks what to do about a piece no candidate can take. It is withdrawn when the piece routes.
 
-- **Piece lifecycle entries**, each with `data.piece`: `piece_started` (`{session, worktree, branch, model, effort, tier, attempt}`; the sessions it lists are what the piece's cost is summed from), `piece_done` (the builder's `{summary, verification, after_conflict}`), `piece_accepted` (`{note}`), `piece_merged` (`{sha, session, branch, integration_branch}`), `piece_failed` (`{reason, escalations, branch}`), `piece_escalated` (`{reason, from_tier, to_tier, model, effort, old_session, escalations}`), `merge_conflict` (`{files, attempt, integration_branch, branch}`) and `deliverable` (`{kind: "pr", url, number, title, state, branch}`; it notifies you). A `routing` entry written when a piece starts has `data.live` and `data.attempt`.
+- **Piece lifecycle entries**, each with `data.piece`: `piece_started` (`{session, worktree, branch, model, effort, tier, attempt}`; the sessions it lists are what the piece's cost is summed from), `piece_done` (the builder's `{summary, verification, after_conflict}`), `piece_accepted` (`{note, review_round, verdict, waived?, waive_reason?}`), `review_requested` and `review` (`{piece, round, verdict, items, findings, summary, reviewer_session, model}`; `integration: true` and no piece for the whole-change review), `piece_merged` (`{sha, session, branch, integration_branch}`), `piece_failed` (`{reason, escalations, branch}`), `piece_escalated` (`{reason, from_tier, to_tier, model, effort, old_session, escalations}`), `merge_conflict` (`{files, attempt, integration_branch, branch}`) and `deliverable` (`{kind: "pr", url, number, title, state, branch}`; it notifies you). A `routing` entry written when a piece starts has `data.live` and `data.attempt`.
 - **`owner_question`** kinds for pieces: `piece_blocked`, `piece_failed`, `merge_conflict` (each with `data.piece`) and `pr_failed`.
 
 Submitting the same graph again, with the same routing, writes nothing. A graph whose pieces are already being built is not replaced (`409`). Entries are keyed by a hash of the graph and its routing, so a restart cannot duplicate them.
 
 ## Command line
 
-`aimessage work graph WORK`, `work pieces WORK`, `work piece retry|skip WORK PIECE`, `work pr retry WORK`, `work route WORK PIECE MODEL [EFFORT]`, `work route show` and `work route simulate`; see [Command line](command-line.md).
+`aimessage work graph WORK`, `work questions [WORK]`, `work pieces WORK`, `work piece retry|skip WORK PIECE`, `work pr retry WORK`, `work route WORK PIECE MODEL [EFFORT]`, `work route show` and `work route simulate`; see [Command line](command-line.md).

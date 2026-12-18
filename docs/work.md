@@ -105,7 +105,31 @@ The worker is a chat session in its own worktree and branch (`agent/<slug>-<hex>
 
 - **In time**: the answer is the tool result. It is marked delivered in the same database transaction that ends the wait, so it is never also sent as a message.
 - **Too slow**: the tool returns `pending: continue with work that does not depend on this, or end your turn; the answer will arrive as a message`, the wait is ended, and when the answer comes the orchestrator sends it to the worker as one message from the manager. The ledger decides which of the two happens: a single claim, whichever way the race between the answer and the timeout goes, and also across a daemon restart (a wait that has no live caller any more is ended by the orchestrator before it sends the answer).
+- **Gated**: see [Gated answers](#gated-answers): code decides whether the answer is delivered at once, delivered with a note to you, or held until you answer.
 - **Prose**: a manager that answers in chat text instead of `answer_worker` gets one reminder; if its next turn ends the same way the work gets a `stalled` entry and you are notified. A consult the manager cannot decide within its authority becomes an `ask_owner` question (with `consult_id`), and counts as handled while you have it open.
+
+### Gated answers
+
+`answer_worker(consult_id, answer, class, facts)` carries two more required arguments, and **code**, not the planner, decides what happens to the answer:
+
+- `class` is the [decision class](#autonomy) the question falls under (`approach`, `assumption`, `scope`, `risky`, ...), or `none` for a pure fact lookup.
+- `facts` states five yes or no facts: `changes_acceptance_or_scope`, `irreversible_or_external`, `security_relevant`, `adds_cost` and `owner_preference_only`. Every one must be given.
+
+The facts **force** the class: `irreversible_or_external` or `security_relevant` makes it `risky`; `changes_acceptance_or_scope` makes it `scope`; a `none` lookup with any fact true becomes an `approach` (or an `assumption` when only `owner_preference_only` is true). Any true fact makes the decision **important**. The work item's autonomy policy then gives the disposition for the class and importance:
+
+- **decide**: the answer is delivered and logged.
+- **inform**: the answer is delivered, and you get a checkpoint saying what was decided.
+- **ask**: the answer is **held** as the planner's recommendation and an `owner_question` is raised for you automatically (the question, the builder's context and the recommended answer, linked by `data.consult`). The builder keeps waiting. When you answer, the daemon tells the planner, who calls `answer_worker` again; that call is delivered because your answer is on record.
+
+`class: none` with no true fact always delivers. The `consult_answer` entry stores `{class, effective_class, facts, important, disposition, held, owner_question}`, and a held consult writes a `consult_held` entry. `ask_owner(consult_id)` stays as a manual path. A consult held for you is not nagged about. Reviewers' questions use the same path.
+
+### Questions
+
+Every consult is durable, so there is a log of what builders and reviewers asked the planner and what became of each question. It is a read model over the ledger; nothing extra is stored.
+
+- `GET /v1/work/{id}/questions` (oldest first) and `GET /v1/work/questions?limit=N` (all requests, newest first; default 200, 1 to 1000) answer `{questions, summary}`. A question is `{id, work_id, work_title, piece?, asker_role (builder, worker or reviewer), asker_session, asker_model, kind, question, context?, asked_at, answer?, answered_at?, wait_seconds, class, effective_class, facts, disposition, held, went_to_owner, owner_question?, owner_answer?, delivered (in_band or message), status}`. `status` is `waiting` (not answered), `with_owner` (put to you) or `answered`. The summary is `{asked, answered_alone, answered_and_told, sent_to_owner, waiting, median_wait_seconds}`.
+- `aimessage work questions [WORK]` prints them; see [Command line](command-line.md).
+- In the Mac app, a collapsed **Questions** section on the request page lists each one: who asked, the question and what the planner did ("Answered", "Answered and told you", "Asked you" or "Waiting"), with the answer on expand. Analytics has a **Questions** tab for all requests, with the counts and the typical wait.
 
 ### Plan changes during implementation
 
@@ -140,17 +164,17 @@ The manager launches with `--permission-mode dontAsk --permission-prompts none`,
 
 ## Grading, slicing and routing
 
-After the plan is stable the manager (the **planner**) grades and slices it with the tool `submit_plan_graph`: pieces with a kind, scope, acceptance criteria, dependencies, risk, context size and five rubric sub-scores. Code validates the graph, grades it, routes every piece to the cheapest fitting builder model and shows you the estimated cost range with the approval request (`data.estimate_low_usd`, `data.estimate_high_usd`, `data.plan_grade`). The planner never chooses models. The tool is allowed while the work is open; after handoff, a graph for the approved plan follows the same gate as a plan revision. The ledger gets `routing` and `plan_graded` entries. The whole of it, with the rubric, the formulas and the routing table, is in [The factory](factory.md).
+After the plan is stable the manager (the **planner**) grades and slices it with the tool `submit_plan_graph`: pieces with a kind, scope, acceptance criteria, dependencies, optional review requirements and a yes or no answer to every fact of the rubric. A graph is required: `submit_plan` is refused without one (a small change is one piece). Code validates the graph, grades it from the facts, routes every piece to the cheapest fitting builder model and shows you the estimated cost range with the approval request (`data.estimate_low_usd`, `data.estimate_high_usd`, `data.plan_grade`). The planner never chooses models. The tool is allowed while the work is open; after handoff, a graph for the approved plan follows the same gate as a plan revision. The ledger gets `routing` and `plan_graded` entries. The whole of it, with the rubric, the formulas and the routing table, is in [The factory](factory.md).
 
-A work item **with a graph** is carried out by one **builder** per piece (see [Builders](#builders-work-with-a-plan-graph)); one without keeps the single worker below.
+A work item **with a graph** is carried out by one **builder** per piece (see [Builders](#builders-work-with-a-plan-graph)), each reviewed by an independent reviewer before the planner may accept it ([Review](factory.md#review)); one without a graph (only work already in flight) keeps the single worker below.
 
 ## Builders (work with a plan graph)
 
 The orchestrator runs the [factory's execution engine](factory.md#execution-parallel-builders): an integration branch in the daemon's own worktree, a scheduler that starts pieces as their dependencies merge (up to `work_max_builders`), one builder session per piece in its own worktree and branch, merges into the integration branch, escalation, and one draft pull request at the end. Builders are claimed with one conditional update, so a piece never starts twice, and everything is derived from the database and git, so a restart resumes where it was.
 
-A builder is a worker session (role `worker`) whose piece is found from `work_pieces.session_id` (no new column on the session row): `get_plan` returns the plan and its piece (scope, acceptance, dependencies with what their builders reported), its `consult_manager` consults are tagged with the piece and count against `work_consult_limit`, and `report_done` marks the piece `verifying`. A builder is never told about other builders except through the summaries of the pieces it depends on. The prompt is the worker prompt specialised for the piece, and says to touch only its scope.
+A builder is a worker session (role `worker`) whose piece is found from `work_pieces.session_id` (no new column on the session row): `get_plan` returns the plan and its piece (scope, acceptance, dependencies with what their builders reported), its `consult_manager` consults are tagged with the piece and count against `work_consult_limit`, and `report_done` marks the piece `reviewing`: an independent reviewer checks it and the planner then decides. A builder is never told about other builders except through the summaries of the pieces it depends on. The prompt is the worker prompt specialised for the piece, and says to touch only its scope.
 
-The planner supervises many builders. Consults arrive naming their piece and are answered with `answer_worker(consult_id, answer)` exactly as before. For a finished piece it uses the new tool `accept_piece(piece, note)` (the daemon merges it) or `instruct_worker(piece, message)` (`piece` is required when work is built by pieces; a piece sent back twice is escalated). `refresh_workspace` with no `ref` checks out the integration branch; `piece` checks out one piece's branch. When every piece is merged the phase becomes `verifying` and the planner verifies the integrated result, then `complete_work(report)`; the daemon pushes the integration branch and opens the pull request, which is `WorkDetail.deliverables`. Pause interrupts every builder; cancel closes them, removes their worktrees and the integration worktree, and deletes only branches without commits. The owner can `retry` or `skip` a piece and `retry` the pull request.
+The planner supervises many builders. Consults arrive naming their piece and are answered with `answer_worker(consult_id, answer)` exactly as before. For a finished piece it uses the new tool `accept_piece(piece, note)` (the daemon merges it) or `instruct_worker(piece, message)` (`piece` is required when work is built by pieces; a piece sent back `work_review_rounds` times is escalated). `accept_piece` is refused until the current round has a review, and needs `waive` (a reason you are shown) to accept over a review that asked for changes. `refresh_workspace` with no `ref` checks out the integration branch; `piece` checks out one piece's branch. When every piece is merged the phase becomes `verifying` and the planner verifies the integrated result, then `complete_work(report)`; the daemon pushes the integration branch and opens the pull request, which is `WorkDetail.deliverables`. Pause interrupts every builder; cancel closes them, removes their worktrees and the integration worktree, and deletes only branches without commits. The owner can `retry` or `skip` a piece and `retry` the pull request.
 
 ## Interim handoff
 
