@@ -2451,6 +2451,154 @@
         ],
         "type": "object"
       },
+      "QuestionRow": {
+        "properties": {
+          "answer": {
+            "type": "string"
+          },
+          "answered_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "asked_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "asker_model": {
+            "type": "string"
+          },
+          "asker_role": {
+            "type": "string"
+          },
+          "asker_session": {
+            "type": "string"
+          },
+          "class": {
+            "type": "string"
+          },
+          "context": {
+            "type": "string"
+          },
+          "delivered": {
+            "type": "string"
+          },
+          "disposition": {
+            "type": "string"
+          },
+          "effective_class": {
+            "type": "string"
+          },
+          "facts": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object"
+          },
+          "held": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "owner_answer": {
+            "type": "string"
+          },
+          "owner_answered_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "owner_question": {
+            "type": "integer"
+          },
+          "piece": {
+            "type": "string"
+          },
+          "question": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "wait_seconds": {
+            "type": "integer"
+          },
+          "went_to_owner": {
+            "type": "boolean"
+          },
+          "work_id": {
+            "type": "string"
+          },
+          "work_title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "asked_at",
+          "asker_role",
+          "held",
+          "id",
+          "kind",
+          "question",
+          "status",
+          "wait_seconds",
+          "went_to_owner",
+          "work_id",
+          "work_title"
+        ],
+        "type": "object"
+      },
+      "QuestionsReply": {
+        "properties": {
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionRow"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/QuestionsSummary"
+          }
+        },
+        "required": [
+          "questions",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "QuestionsSummary": {
+        "properties": {
+          "answered_alone": {
+            "type": "integer"
+          },
+          "answered_and_told": {
+            "type": "integer"
+          },
+          "asked": {
+            "type": "integer"
+          },
+          "median_wait_seconds": {
+            "type": "number"
+          },
+          "sent_to_owner": {
+            "type": "integer"
+          },
+          "waiting": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "answered_alone",
+          "answered_and_told",
+          "asked",
+          "median_wait_seconds",
+          "sent_to_owner",
+          "waiting"
+        ],
+        "type": "object"
+      },
       "QuitReply": {
         "properties": {
           "busy": {
@@ -7349,6 +7497,43 @@
         "summary": "The nine autonomy presets: each resolved policy (decision class by disposition matrix and the four dials as text) and its three display groups (decides alone, decides and tells you, asks first). The app does not duplicate the matrix."
       }
     },
+    "/v1/work/questions": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionsReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Questions builders and workers asked their planner, across every work item, newest first (limit 1 to 1000, default 200), each with who asked, the planner's answer, the class and facts the planner stated, what the daemon decided (answered, told you, held for you), whether it went to the owner and how the answer was delivered. The summary counts them: asked, answered alone, answered and told, sent to the owner, still waiting, and the median wait in seconds."
+      }
+    },
     "/v1/work/routing": {
       "get": {
         "responses": {
@@ -8208,6 +8393,43 @@
           }
         },
         "summary": "Try again to push the integration branch and open the pull request after it failed (the pr_failed decision is withdrawn). 409 unless the work is done, built by pieces and has no pull request yet."
+      }
+    },
+    "/v1/work/{id}/questions": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuestionsReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The same for one work item, oldest first."
       }
     },
     "/v1/work/{id}/reject": {
