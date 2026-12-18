@@ -138,6 +138,12 @@ A manager is settled when its session status is waiting and no tool or backgroun
 
 The manager launches with `--permission-mode dontAsk --permission-prompts none`, so nothing ever asks you; the write tools are disallowed; its tools are limited to reading, `Agent`, web access, the memory server and the work server (`mcp__aimessage-work__*`). Its Bash is sandboxed and guarded as for any read-only session. The tripwire resets the scratch tree and writes a `violation` entry if it ever changes. `claude_args` cannot loosen any of this. The work token is a random value per session, kept in memory and in `state/work-token-<session>` (mode 0600) so restarts keep working; it is passed in the environment (`AIMESSAGE_WORK_TOKEN`) and in the MCP config file, and is removed when the work item ends.
 
+## Grading, slicing and routing
+
+After the plan is stable the manager (the **planner**) grades and slices it with the tool `submit_plan_graph`: pieces with a kind, scope, acceptance criteria, dependencies, risk, context size and five rubric sub-scores. Code validates the graph, grades it, routes every piece to the cheapest fitting builder model and shows you the estimated cost range with the approval request (`data.estimate_low_usd`, `data.estimate_high_usd`, `data.plan_grade`). The planner never chooses models. The tool is allowed while the work is open; after handoff, a graph for the approved plan follows the same gate as a plan revision. The ledger gets `routing` and `plan_graded` entries. The whole of it, with the rubric, the formulas and the routing table, is in [The factory](factory.md).
+
+Until phase V1b the plan is still carried out by the single worker below, on the route of the plan's top piece instead of `work_worker_model`.
+
 ## Interim handoff
 
 The work item now starts its own worker. `POST /v1/work/{id}/handoff-session` remains for a second, hand-started implementation: it starts an ordinary chat session in the same repository (role `quick`, its own branch and worktree, `work_id` set so its cost counts with the item) whose first message is the current plan with a short brief. It answers with the session row. It needs a plan; the plan does not have to be approved.
@@ -167,13 +173,16 @@ All routes are in [`api/openapi.json`](../api/openapi.json). Errors are `{"error
 | `POST /v1/work/{id}/cap` | `{usd}`: this item's cost cap in dollars (`0` removes it, so `work_cost_cap_usd` applies). Raising it past an open cap request approves that request. |
 | `POST /v1/work/{id}/restart` | `{role}` (`manager` or `worker`): relaunch that session on a fresh conversation built from the plan and the ledger (also when it was closed), unpause the work and resolve the "session closed" item. |
 | `POST /v1/work/{id}/handoff-session` | `{model?, effort?, confirm_budget?}`; answers a session row. |
+| `GET /v1/work/{id}/graph` | `{graph}`: the plan graph with each piece's grade, tier, builder model and estimated cost, or `{graph: null}`. See [The factory](factory.md). |
+| `POST /v1/work/{id}/pieces/{piece}/route` | `{model, effort?}`: choose the model of a piece yourself. |
+| `GET /v1/work/routing`, `POST /v1/work/routing`, `POST /v1/work/routing/simulate` | The routing table, weights and token estimates, and the simulator. See [The factory](factory.md#api). |
 | `POST /v1/work/call` | Tool forward for `aimessage work-mcp`; authenticated by session and token. Not for the app. |
 
 Every route except `call` and the reads answers (or, for actions, returns) a `WorkDetail`.
 
-`POST /v1/work` body: `{title?, cost_cap_usd?, repo, base?, branch?, objective, shape?, autonomy?, manager_model?, manager_effort?, attachments?, confirm_budget?}`. `repo` and `objective` are required. `autonomy` 0 or absent uses the `work_autonomy` setting. `base` (or `branch`, an alias) is where the manager's scratch checkout starts. Attachments are `{name, media_type, data (base64)}`, saved under `state/attachments/<work id>`; their paths are in the kickoff and the folder is readable by the manager.
+`POST /v1/work` body: `{title?, cost_cap_usd?, repo, base?, branch?, objective, shape?, autonomy?, planner_model?, planner_effort?, manager_model?, manager_effort?, attachments?, confirm_budget?}`. `repo` and `objective` are required. `planner_model` and `planner_effort` choose the planner (the manager); they default from `work_planner_model` and `work_planner_effort`, which fall back to the older `work_manager_*` settings, and `manager_model` and `manager_effort` remain accepted as aliases. A model that is not a Claude model is a `400`. `autonomy` 0 or absent uses the `work_autonomy` setting. `base` (or `branch`, an alias) is where the manager's scratch checkout starts. Attachments are `{name, media_type, data (base64)}`, saved under `state/attachments/<work id>`; their paths are in the kickoff and the folder is readable by the manager.
 
-`WorkDetail`: `{work, policy, groups, plan?, proposed_plan?, open_items, needs_you, open_consults, sessions, cost, health}`. `open_consults` are the worker consults without an answer (ledger entries; they are not owner items). `work` is `{id, title, repo, base, objective, shape, autonomy, phase, paused, manager_session, worker_session, plan_version, approved_version, created_at, updated_at, closed}`. `policy` is `{level, name, gates: {class: {disposition, if_important?, note?}}, discovery, questions, plan_detail, supervision}`. `sessions` are session rows with the work item's id (the manager, the worker and any session started from the plan). `cost` is `{cost_micros?, cost, lower_bound?}` summed over those sessions at list price; `cost` reads `unavailable` when nothing was priced.
+`WorkDetail`: `{work, policy, groups, plan?, proposed_plan?, open_items, needs_you, open_consults, sessions, cost, health, planner_model?, planner_effort?, graph?, plan_grade?}`. `graph` and `plan_grade` appear once the planner has submitted a plan graph (see [The factory](factory.md)). `open_consults` are the worker consults without an answer (ledger entries; they are not owner items). `work` is `{id, title, repo, base, objective, shape, autonomy, phase, paused, manager_session, worker_session, plan_version, approved_version, created_at, updated_at, closed}`. `policy` is `{level, name, gates: {class: {disposition, if_important?, note?}}, discovery, questions, plan_detail, supervision}`. `sessions` are session rows with the work item's id (the manager, the worker and any session started from the plan). `cost` is `{cost_micros?, cost, lower_bound?}` summed over those sessions at list price; `cost` reads `unavailable` when nothing was priced.
 
 ## Events
 
@@ -199,7 +208,7 @@ Every change publishes `{"type": "work", "data": {"id": WORK_ID}}` on `GET /v1/e
 
 ## Command line
 
-`aimessage work new|ls|show|plan|answer|message|autonomy|approve|reject|cancel`; see [Command line](command-line.md). The settings `work_autonomy`, `work_manager_model`, `work_manager_effort`, `work_worker_model` and `work_worker_effort` set the defaults ([Settings](settings.md)).
+`aimessage work new|ls|show|plan|answer|message|autonomy|approve|reject|cancel`; see [Command line](command-line.md). The settings `work_autonomy`, `work_planner_model`, `work_planner_effort` (or the older `work_manager_model` and `work_manager_effort`), `work_worker_model` and `work_worker_effort` set the defaults ([Settings](settings.md)). `aimessage work graph WORK`, `work route show|simulate` and `work route WORK PIECE MODEL` cover the plan graph and routing ([The factory](factory.md)).
 
 ## Hardening
 
