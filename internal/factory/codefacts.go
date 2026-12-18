@@ -150,6 +150,18 @@ func areaOf(entry string) string {
 // list it in depends_on; sensitive maps path globs to the fact a scope entry overlapping one
 // sets. The result is in rubric order.
 func CodeFacts(p Piece, dependents int, r GradingRubric, sensitive map[string]string) []CodeFact {
+	return CodeFactsWith(p, dependents, r, sensitive, nil)
+}
+
+// SkillRisk is what grading needs to know of a skill: its name and the fact ids it sets to yes.
+type SkillRisk struct {
+	Name string
+	Risk []string
+}
+
+// CodeFactsWith is CodeFacts plus the facts the piece's skills set (each reads "uses skill <name>").
+// A fact the rubric lacks is ignored. skills is by skill id; an id it lacks sets nothing.
+func CodeFactsWith(p Piece, dependents int, r GradingRubric, sensitive map[string]string, skills map[string]SkillRisk) []CodeFact {
 	reasons := map[string]string{}
 	set := func(id, reason string) {
 		if _, ok := reasons[id]; !ok {
@@ -205,6 +217,15 @@ func CodeFacts(p Piece, dependents int, r GradingRubric, sensitive map[string]st
 			if entryHitsGlob(e, g) {
 				set(sensitive[g], fmt.Sprintf("the scope entry %q reaches the sensitive path %q", e, g))
 				break
+			}
+		}
+	}
+	for _, id := range p.Skills {
+		if sk, ok := skills[id]; ok {
+			for _, f := range sk.Risk {
+				if _, _, known := r.Fact(f); known {
+					set(f, "uses skill "+sk.Name)
+				}
 			}
 		}
 	}

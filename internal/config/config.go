@@ -716,6 +716,21 @@ func (c Config) validateRubrics() []string {
 	}
 	errs = append(errs, r.Question.Validate()...)
 	errs = append(errs, factory.ValidateSensitivePaths(r.Sensitive, r.Grading)...)
+	errs = append(errs, c.validateSkillRisk(r.Grading)...)
+	return errs
+}
+
+// validateSkillRisk checks that every risk entry of every skill is a fact of the grading rubric in
+// force: those facts are set to yes for a piece that uses the skill.
+func (c Config) validateSkillRisk(g factory.GradingRubric) []string {
+	var errs []string
+	for _, s := range c.Skills {
+		for _, f := range s.Risk {
+			if _, _, ok := g.Fact(f); !ok {
+				errs = append(errs, fmt.Sprintf("skill %s: risk names %q, which is not a fact of the grading rubric (see GET /v1/work/routing for the fact ids)", s.ID, f))
+			}
+		}
+	}
 	return errs
 }
 

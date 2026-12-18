@@ -226,7 +226,7 @@ final class ContractDriftTests: XCTestCase {
                             "deliverables[].state", "graph.plan_grade", "graph.stale", "graph.est_low_micros", "graph.est_high_micros",
                             "graph.pieces[].id", "graph.pieces[].title", "graph.pieces[].kind", "graph.pieces[].status",
                             "graph.pieces[].grade", "graph.pieces[].tier", "graph.pieces[].model", "graph.pieces[].effort",
-                            "graph.pieces[].overridden", "graph.pieces[].depends_on", "graph.pieces[].est_low_micros",
+                            "graph.pieces[].overridden", "graph.pieces[].depends_on", "graph.pieces[].skills", "graph.pieces[].est_low_micros",
                             "graph.pieces[].est_high_micros", "graph.pieces[].cost_micros", "graph.pieces[].blocked_reason",
                             "graph.pieces[].fail_reason", "graph.pieces[].escalations", "graph.pieces[].rejections",
                             "graph.pieces[].review_round", "graph.pieces[].review.round", "graph.pieces[].review.verdict",

@@ -23,6 +23,8 @@ type BuilderPiece struct {
 	Acceptance []string
 	DependsOn  []string
 	Deps       []DepSummary
+	// Skills are the names (with what each is for) of the skills the builder was given.
+	Skills []string
 	// Branch is the builder's own branch and Base the integration branch it was cut from.
 	Branch, Base string
 }
@@ -46,6 +48,9 @@ func bullets(list []string) string {
 func (p BuilderPiece) block() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Piece %q: %s (kind %s)\n\nScope: you may touch only these paths:\n%s\nAcceptance criteria (what the planner will check):\n%s", p.ID, p.Title, p.Kind, bullets(p.Scope), bullets(p.Acceptance))
+	if len(p.Skills) > 0 {
+		b.WriteString("\nSkills you were given for this piece (their tools and instructions are available to you; use them only for this piece):\n" + bullets(p.Skills))
+	}
 	if len(p.Deps) > 0 {
 		b.WriteString("\nPieces this one builds on. They are already merged into your branch's starting point; here is what their builders reported:\n")
 		for _, d := range p.Deps {

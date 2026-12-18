@@ -2788,6 +2788,12 @@
           "session": {
             "type": "string"
           },
+          "skills": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "started_at": {
             "format": "date-time",
             "type": "string"
@@ -2829,6 +2835,7 @@
           "review_round",
           "risk",
           "scope",
+          "skills",
           "status",
           "tier",
           "title"

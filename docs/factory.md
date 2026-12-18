@@ -30,6 +30,7 @@ Each piece of the graph has:
 | `depends_on` | Ids of pieces that must be merged first. Must be a DAG. |
 | `facts` | The answer to **every** fact of the [rubric](#the-rubric): `{fact_id: {yes, evidence}}`. A `yes` needs evidence (a path or a sentence). |
 | `review` | Optional list of requirements for the piece's [reviewer](#review), beyond the shipped review rubric. |
+| `skills` | Optional list of [skill](skills.md#skills-in-a-plan) ids the piece's builder needs, from the skills its project allows (an enum in the tool schema). |
 | `rationale` | Optional one-liner for the owner. It never changes a grade. |
 
 The planner gives no risk, context or holistic grade: risk and context are [derived](#grading) from the facts, and the grade is computed. A graph stored before the fact rubric (`rubric_version` 0) keeps the grades it was given and is never regraded; a revised graph must use the new form.
@@ -44,6 +45,7 @@ The planner gives no risk, context or holistic grade: risk and context are [deri
 - `acceptance` is empty or has an empty criterion;
 - `scope` is empty (only an `investigation` may touch no paths) or has an empty entry;
 - a fact is left unanswered, is not a fact of the rubric, or is answered yes without evidence (every gap is listed at once);
+- a skill is not in the library, is not allowed for the project, or is listed twice in a piece;
 - a dependency names an unknown piece, the piece itself, or the same piece twice, or the dependencies form a cycle (the cycle is named);
 - two pieces **not ordered by dependency** (neither depends on the other, directly or through others) have overlapping scopes.
 
@@ -76,6 +78,7 @@ Code adds facts that can only **raise** a score; each records `set_by: "code"` a
 - `touches_shared_code`: 3 or more pieces depend on this one (`shared_code_dependents`).
 - `spans_layers`: the scope covers 3 or more areas (`layer_areas`; an area is the first two path segments).
 - `cross_cutting`: the scope is the whole repository, or covers 5 or more areas (`cross_cutting_areas`).
+- **Skills**: a piece that lists a [skill](skills.md#skills-in-a-plan) gets the facts in the skill's `risk` set to yes, with the reason `uses skill <name>`. Only facts of the request's own (snapshotted) grading rubric count; the others are ignored and logged once. A plan whose pieces use a skill that is not read-only is a `risky` decision for the autonomy policy: the owner approves the plan with the line "This plan gives builders access to: ..." (`data.skills`).
 - **Sensitive paths**: a scope entry that reaches a glob of `work_sensitive_paths` sets the fact beside it. The shipped paths are `**/auth/**` and `**/*token*` (`touches_auth_or_permissions`), `**/*secret*` and `**/*credential*` (`handles_secrets_or_credentials`), `internal/readonly/**` (`changes_sandbox_or_readonly_limits`), `internal/store/schema.go` (`changes_stored_data_or_schema`), `api/openapi.json` (`changes_public_api_or_cli`), `.github/workflows/**` (`irreversible_or_publishes_outside`) and `internal/pricing/**` (`changes_billing_budget_or_pricing`). Edit them in Settings, Routing, or with the setting; each fact must exist in the grading rubric. While the setting is `null`, the shipped paths that name a fact the rubric does not have are left out.
 
 ## Grading

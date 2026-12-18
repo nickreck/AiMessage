@@ -540,7 +540,8 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.sess.Create(sessions.CreateRequest{ID: mgrID, Name: "Plan: " + title, Repo: req.Repo, Base: base, Tool: agents.Claude, Model: model,
-		Effort: effort, Role: sessions.RoleManager, WorkID: workID, Policy: sessions.PolicyReadOnly, Mode: sessions.ModeChat}); err != nil {
+		Effort: effort, Role: sessions.RoleManager, WorkID: workID, Policy: sessions.PolicyReadOnly, Mode: sessions.ModeChat,
+		Skills: s.plannerSkills(wk)}); err != nil {
 		_ = s.store.DeleteWork(workID)
 		removeAttachments(workID)
 		s.workTokens.forget(mgrID)
@@ -973,7 +974,7 @@ func (s *Server) workTools(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, WorkToolsReply{Tools: work.ToolsForRubrics(sess.Role, work.RubricsOf(wk))})
+	writeJSON(w, http.StatusOK, WorkToolsReply{Tools: work.ToolsForWork(sess.Role, work.RubricsOf(wk), s.workSkills(wk))})
 }
 
 func attachmentsOf(in []sessions.CreateAttachment) []ChatAttachment {

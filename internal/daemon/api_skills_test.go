@@ -123,8 +123,8 @@ func TestSkillsAPILibrary(t *testing.T) {
 	}
 
 	// Patch.
-	h.want(200, "PATCH", "/v1/skills/dbread", map[string]any{"description": "reads", "projects": []string{"api"}, "risk": []string{"pii"}}, &got)
-	if got.Description != "reads" || got.Projects[0] != "api" || got.Risk[0] != "pii" || got.ID != "dbread" || !got.ReadOnly {
+	h.want(200, "PATCH", "/v1/skills/dbread", map[string]any{"description": "reads", "projects": []string{"api"}, "risk": []string{"changes_stored_data_or_schema"}}, &got)
+	if got.Description != "reads" || got.Projects[0] != "api" || got.Risk[0] != "changes_stored_data_or_schema" || got.ID != "dbread" || !got.ReadOnly {
 		t.Errorf("patched %+v", got.Skill)
 	}
 	h.want(400, "PATCH", "/v1/skills/dbread", map[string]any{"env": map[string]string{"PATH": "env:X"}}, nil)

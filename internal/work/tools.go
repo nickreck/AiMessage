@@ -50,7 +50,11 @@ func ManagerTools() []ToolSpec { return ManagerToolsFor(factory.DefaultRubrics()
 
 // ManagerToolsFor are the tools of a manager whose work item uses these rubrics: the schema of
 // submit_plan_graph lists the facts of its grading rubric.
-func ManagerToolsFor(r factory.Rubrics) []ToolSpec {
+func ManagerToolsFor(r factory.Rubrics) []ToolSpec { return ManagerToolsWith(r, nil) }
+
+// ManagerToolsWith is ManagerToolsFor for a work item whose project may use these skills: a piece of
+// the graph may list their ids.
+func ManagerToolsWith(r factory.Rubrics, skills []SkillInfo) []ToolSpec {
 	return []ToolSpec{
 		{
 			Name:        "get_work_state",
@@ -108,7 +112,7 @@ func ManagerToolsFor(r factory.Rubrics) []ToolSpec {
 		{
 			Name:        "submit_plan_graph",
 			Description: submitPlanGraphDescription,
-			InputSchema: object(props{"graph": graphSchema(r.Grading)}, "graph"),
+			InputSchema: object(props{"graph": graphSchema(r.Grading, skills)}, "graph"),
 		},
 		{
 			Name:        "submit_plan",
@@ -255,10 +259,13 @@ func ReviewerTools() []ToolSpec {
 func ToolsFor(role string) []ToolSpec { return ToolsForRubrics(role, factory.DefaultRubrics()) }
 
 // ToolsForRubrics is the tool list of a session role whose work item uses these rubrics.
-func ToolsForRubrics(role string, r factory.Rubrics) []ToolSpec {
+func ToolsForRubrics(role string, r factory.Rubrics) []ToolSpec { return ToolsForWork(role, r, nil) }
+
+// ToolsForWork is ToolsForRubrics for a work item whose project may use these skills.
+func ToolsForWork(role string, r factory.Rubrics, skills []SkillInfo) []ToolSpec {
 	switch role {
 	case RoleManager:
-		return append(ManagerToolsFor(r), SupervisionToolsFor(r)...)
+		return append(ManagerToolsWith(r, skills), SupervisionToolsFor(r)...)
 	case RoleWorker:
 		return WorkerTools()
 	case RoleReviewer:

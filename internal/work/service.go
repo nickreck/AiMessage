@@ -1,12 +1,14 @@
 package work
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/nickreck/aimessage/internal/factory"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
@@ -89,6 +91,9 @@ type Service struct {
 	// Routing supplies what routing needs for a work item: the configuration, what is installed
 	// and rate limited, prices and the remaining budget. Nil makes submit_plan_graph unavailable.
 	Routing func(w store.Work) RoutingEnv
+	// Skills lists the skills of the library that the work item's project may use, with what the
+	// planner may see of them (never a secret). Nil means there are none.
+	Skills func(w store.Work) []SkillInfo
 	// ReviewRounds is work_review_rounds; nil or 0 means 3. (The review rubric is the work item's own
 	// recorded one, see RubricsOf.)
 	ReviewRounds func() int
@@ -350,6 +355,9 @@ func (s *Service) getWorkState(workID string) (any, error) {
 		open = append(open, map[string]any{"id": it.ID, "kind": it.Kind, "title": it.Title, "class": it.Class})
 	}
 	out["open_items"] = open
+	if sk := s.allowedSkills(w); len(sk) > 0 {
+		out["allowed_skills"] = stateSkills(sk)
+	}
 	if rows, _ := s.PieceRows(w); len(rows) > 0 {
 		out["piece_counts"] = CountPieces(rows)
 		out["integration_branch"] = w.IntegrationBranch
@@ -717,7 +725,15 @@ func (s *Service) submitPlan(workID, idem string) (any, error) {
 			_, _ = s.Store.ResolveEntry(it.ID, s.now()) // a request for an older version
 		}
 	}
-	disp := ParsePolicy(w.PolicyJSON, w.Autonomy).Disposition(ClassHandoff)
+	pol := ParsePolicy(w.PolicyJSON, w.Autonomy)
+	disp := pol.Disposition(ClassHandoff)
+	// A plan that gives builders a skill that can change things is a risky decision too: the policy
+	// for risky decisions applies besides the one for the handoff.
+	refs, writeNames := s.planSkills(w, cur.Version)
+	class, body := ClassHandoff, ""
+	if len(writeNames) > 0 && pol.Disposition(ClassRisky) == Ask {
+		disp, class, body = Ask, ClassRisky, skillsApprovalLine(writeNames)
+	}
 	if disp == Ask {
 		if err := s.setPhase(&w, PhaseAwaitingApproval, fmt.Sprintf("plan version %d submitted", cur.Version)); err != nil {
 			return nil, err
@@ -726,8 +742,11 @@ func (s *Service) submitPlan(workID, idem string) (any, error) {
 		for k, v := range s.graphEstimate(w, cur.Version) { // the owner sees the cost before approving
 			data[k] = v
 		}
+		if len(refs) > 0 {
+			data["skills"] = refs
+		}
 		if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindApprovalRequest, FromRole: RoleManager, ToRole: RoleOwner,
-			Title: fmt.Sprintf("Approve plan version %d", cur.Version), Class: string(ClassHandoff),
+			Title: fmt.Sprintf("Approve plan version %d", cur.Version), Body: body, Class: string(class),
 			Data: data, IdemKey: key(workID, idem, "")}); err != nil {
 			return nil, err
 		}
@@ -743,6 +762,21 @@ func (s *Service) submitPlan(workID, idem string) (any, error) {
 	}
 	s.changed(workID)
 	return map[string]any{"status": "ready", "version": cur.Version, "note": "Under the current policy the plan was handed off without waiting for the owner, who was told."}, nil
+}
+
+// planSkills are the skills the graph stored for a plan version lists, and the names of those that
+// are not read-only.
+func (s *Service) planSkills(w store.Work, version int) (refs []SkillRef, writeNames []string) {
+	g, ok, _ := s.Store.GetGraph(w.ID, version)
+	if !ok {
+		return nil, nil
+	}
+	var graph factory.Graph
+	if json.Unmarshal([]byte(g.GraphJSON), &graph) != nil {
+		return nil, nil
+	}
+	refs = graphSkillRefs(graph, skillByID(s.allowedSkills(w)))
+	return refs, writeSkillNames(refs)
 }
 
 // handoff records the plan version as approved and moves the work to ready.

@@ -336,7 +336,7 @@ func (o *Orchestrator) startBuilder(w store.Work, gx *ExecGraph, row store.WorkP
 	o.sweepSessions(w, gx, st) // a replaced builder is gone before its branch is used again
 	piece, _ := gx.Graph.Piece(row.ID)
 	bp := o.o.Service.BuilderPieceFor(w, gx, row)
-	spec := BuilderSpec{Piece: row.ID, SessionID: row.SessionID, Name: fmt.Sprintf("Build %s: %s", row.ID, piece.Title), Model: row.Model, Effort: row.Effort, Base: w.IntegrationBranch}
+	spec := BuilderSpec{Piece: row.ID, SessionID: row.SessionID, Name: fmt.Sprintf("Build %s: %s", row.ID, piece.Title), Model: row.Model, Effort: row.Effort, Base: w.IntegrationBranch, Skills: o.o.Service.BuilderSkills(w, gx, row.ID)}
 	if row.Branch != "" {
 		// An earlier builder worked on this branch (escalation or retry): the new one continues on it.
 		spec.Branch = row.Branch

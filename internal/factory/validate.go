@@ -120,6 +120,34 @@ func Validate(g Graph, r GradingRubric) []string {
 	return errs
 }
 
+// ValidateSkills checks the skills the pieces list: each must be one of allowed (the skill ids the
+// work item's project may use), none twice in a piece. It lists every problem.
+func ValidateSkills(g Graph, allowed []string) []string {
+	ok := map[string]bool{}
+	for _, id := range allowed {
+		ok[id] = true
+	}
+	var errs []string
+	for i, p := range g.Pieces {
+		label := pieceLabel(i, p)
+		seen := map[string]bool{}
+		for _, id := range p.Skills {
+			switch {
+			case seen[id]:
+				errs = append(errs, fmt.Sprintf("%s: lists skill %q twice", label, id))
+			case !ok[id]:
+				if len(allowed) == 0 {
+					errs = append(errs, fmt.Sprintf("%s: skill %q is not allowed: no skills are allowed for this project, so leave skills out", label, id))
+				} else {
+					errs = append(errs, fmt.Sprintf("%s: skill %q does not exist or is not allowed for this project (allowed: %s)", label, id, strings.Join(allowed, ", ")))
+				}
+			}
+			seen[id] = true
+		}
+	}
+	return errs
+}
+
 // validateFacts checks a piece answers every fact of the rubric, only those, and gives evidence for
 // every yes. It lists every problem.
 func validateFacts(label string, p Piece, r GradingRubric) []string {
