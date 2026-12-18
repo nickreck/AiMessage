@@ -838,7 +838,7 @@ private struct DiffText: View {
     }
 }
 
-/// The plan as a readable summary first. The full text, other versions and the line diff are behind "Full plan".
+/// The plan as one collapsed row (version, age, reading time); the full text, other versions and the line diff open from it.
 private struct PlanCard: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
@@ -859,52 +859,54 @@ private struct PlanCard: View {
     }
 
     var body: some View {
-        WorkSection(title: "Plan") {
-            VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                if let proposed = detail.proposed, proposed.version != shown?.version {
-                    HStack {
-                        TonePill(text: "change proposed", tone: .wait)
-                        Text("Waiting for your approval above.").font(AppFont.meta).foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Show it") { version = proposed.version; showFull = true }.controlSize(.small)
-                    }
-                }
-                if let plan = shown {
-                    let summary = PlanSummary(body: plan.body)
-                    VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                        HStack(spacing: AppSpacing.sm) {
-                            if !summary.heading.isEmpty { Text(summary.heading).font(AppFont.label) }
-                            if plan.isProposed { TonePill(text: "proposed", tone: .wait) }
-                            if !plan.createdAt.isEmpty { Text(RelativeTime.text(plan.createdAt)).font(AppFont.meta).foregroundStyle(.secondary) }
+        OverviewCard {
+            if let plan = shown {
+                DisclosureGroup(isExpanded: $showFull) {
+                    VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                        if let proposed = detail.proposed, proposed.version != plan.version {
+                            HStack {
+                                TonePill(text: "change proposed", tone: .wait)
+                                Text("Waiting for your approval above.").font(AppFont.meta).foregroundStyle(.secondary)
+                                Spacer()
+                                Button("Show it") { version = proposed.version }.controlSize(.small)
+                            }
                         }
-                        if !summary.excerpt.isEmpty {
-                            Text(summary.excerpt).font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                        }
-                        Text(summary.lengthLine).font(AppFont.meta).foregroundStyle(.tertiary)
                         if !plan.changeNote.isEmpty {
                             Text("Latest change: " + plan.changeNote).font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         }
-                    }
-                    DisclosureGroup("Full plan", isExpanded: $showFull) {
-                        VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                            controls
-                            if let base = diffBase, let old = controller.plan(version: base), base != plan.version {
-                                let diff = PlanDiff.diff(old: old.body, new: plan.body)
-                                Text("Against version \(base): \(PlanDiff.summary(diff))").font(AppFont.meta).foregroundStyle(.secondary)
-                                DiffText(lines: diff)
-                            } else {
-                                MarkdownText(text: plan.body).textSelection(.enabled)
-                            }
+                        controls
+                        if let base = diffBase, let old = controller.plan(version: base), base != plan.version {
+                            let diff = PlanDiff.diff(old: old.body, new: plan.body)
+                            Text("Against version \(base): \(PlanDiff.summary(diff))").font(AppFont.meta).foregroundStyle(.secondary)
+                            DiffText(lines: diff)
+                        } else {
+                            MarkdownText(text: plan.body).textSelection(.enabled)
                         }
-                        .padding(.top, AppSpacing.md)
                     }
-                    .font(AppFont.meta)
-                } else {
-                    Text("The planner has not written a plan yet. It appears here as it takes shape.")
-                        .font(AppFont.body).foregroundStyle(.secondary)
+                    .padding(.top, AppSpacing.lg)
+                } label: {
+                    HStack(spacing: AppSpacing.md) {
+                        Text("Plan").font(AppFont.section)
+                        Text("Version \(plan.version)").font(AppFont.meta).foregroundStyle(.secondary)
+                        if plan.isProposed { TonePill(text: "proposed", tone: .wait) }
+                        if let proposed = detail.proposed, proposed.version != plan.version { TonePill(text: "change proposed", tone: .wait) }
+                        if !plan.createdAt.isEmpty { Text(RelativeTime.text(plan.createdAt)).font(AppFont.meta).foregroundStyle(.secondary) }
+                        Text(PlanSummary(body: plan.body).lengthLine).font(AppFont.meta).foregroundStyle(.tertiary)
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { showFull.toggle() }
                 }
+                .padding(AppSpacing.xl)
+            } else {
+                HStack(spacing: AppSpacing.md) {
+                    Text("Plan").font(AppFont.section)
+                    Text("The planner has not written a plan yet. It appears here as it takes shape.")
+                        .font(AppFont.meta).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
+                .padding(AppSpacing.xl)
             }
-            .padding(AppSpacing.xl)
         }
     }
 
