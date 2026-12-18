@@ -258,20 +258,21 @@ final class ShellTests: XCTestCase {
         let works = [work("a", phase: "implementing"), work("b", needs: 1), work("c", phase: "done", extra: ["closed": true])]
         let groups = RequestGrouping.groups(works: works)
         let ids = ShellNav.order(groups: groups, sessions: ["s1", "s2"], developer: false)
-        XCTAssertEqual(ids, ["p:home", "p:needs", "w:b", "w:a", "w:c", "p:projects", "p:history"],
+        XCTAssertEqual(ids, ["p:home", "p:needs", "p:projects", "p:history", "w:b", "w:a", "w:c"],
                        "requests in the order the groups list them; sessions only in the developer view")
         let dev = ShellNav.order(groups: groups, sessions: ["s1", "s2"], developer: true)
         XCTAssertEqual(Array(dev.suffix(2)), ["s1", "s2"])
         XCTAssertEqual(ShellNav.move(ids, from: "p:home", by: 1), "p:needs")
-        XCTAssertEqual(ShellNav.move(ids, from: "p:history", by: 1), "p:history", "stops at the end")
+        XCTAssertEqual(ShellNav.move(ids, from: "w:c", by: 1), "w:c", "stops at the end")
         XCTAssertEqual(ShellNav.move(ids, from: "p:home", by: -1), "p:home", "stops at the start")
         XCTAssertEqual(ShellNav.move(ids, from: nil, by: 1), "p:home")
-        XCTAssertEqual(ShellNav.move(ids, from: nil, by: -1), "p:history")
+        XCTAssertEqual(ShellNav.move(ids, from: nil, by: -1), "w:c")
         XCTAssertEqual(ShellNav.move(ids, from: "gone", by: 1), "p:home")
-        XCTAssertEqual(ShellNav.move(ids, from: "p:home", by: 6), "p:history", "half pages clamp")
+        XCTAssertEqual(ShellNav.move(ids, from: "p:home", by: 9), "w:c", "half pages clamp")
         XCTAssertNil(ShellNav.move([], from: nil, by: 1))
         XCTAssertEqual(ShellNav.jump(ids, to: 1), "p:home")
-        XCTAssertEqual(ShellNav.jump(ids, to: 3), "w:b")
+        XCTAssertEqual(ShellNav.jump(ids, to: 3), "p:projects")
+        XCTAssertEqual(ShellNav.jump(ids, to: 5), "w:b")
         XCTAssertNil(ShellNav.jump(ids, to: 0))
         XCTAssertNil(ShellNav.jump(ids, to: 99))
     }

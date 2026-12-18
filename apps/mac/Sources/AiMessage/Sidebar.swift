@@ -2,8 +2,8 @@ import AgentKit
 import AppKit
 import SwiftUI
 
-/// The left navigation, in business terms: one New request button, Home, Needs you, the requests in
-/// groups, with Projects and History pinned at the foot. The Developer view has its own sidebar (DeveloperRail).
+/// The left navigation, in business terms: Home, Needs you, Projects and History as one group, then the
+/// requests in groups (starting work is Home's composer). The Developer view has its own sidebar (DeveloperRail).
 struct Rail: View {
     @EnvironmentObject var model: AppModel
     @FocusState private var searchFocused: Bool
@@ -16,6 +16,8 @@ struct Rail: View {
             Section {
                 NavRow(page: .home).selectable(SidebarID.page(.home), hovered: $hoveredID)
                 NavRow(page: .needs, badge: model.needsYouCount).selectable(SidebarID.page(.needs), hovered: $hoveredID)
+                NavRow(page: .projects).selectable(SidebarID.page(.projects), hovered: $hoveredID)
+                NavRow(page: .history).selectable(SidebarID.page(.history), hovered: $hoveredID)
             }
             ForEach(model.requestGroups, id: \.kind) { group in
                 Section(group.title) {
@@ -40,18 +42,9 @@ struct Rail: View {
         // The hairline and a gap live in the top safe area, so rows (and their
         // highlight) start below them instead of being drawn under the search field.
         .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                Rectangle().fill(theme.border).frame(height: 1)
-                NewRequestButton()
-            }
+            Rectangle().fill(theme.border).frame(height: 1)
         }
-        // Projects and History stay in reach at the foot, whatever the list above holds.
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 0) {
-                Rectangle().fill(theme.border).frame(height: 1)
-                PinnedNav()
-            }
-        }
+        .contentMargins(.top, AppSpacing.sm, for: .scrollContent)
         .modifier(RailSearch(visible: showsSearch, query: $model.query, focused: $searchFocused) {
             let first = model.requestGroups.first?.rows.first?.id
             if !model.query.isEmpty, let first { model.selectedID = first }
@@ -139,28 +132,6 @@ private struct SelectableRow: ViewModifier {
     }
 }
 
-/// The one primary entry point: New request, with its key. Full width at the top of the sidebar.
-struct NewRequestButton: View {
-    @EnvironmentObject var model: AppModel
-
-    var body: some View {
-        Button { model.newRequest() } label: {
-            HStack(spacing: AppSpacing.md) {
-                Image(systemName: "plus")
-                Text("New request")
-                Spacer(minLength: 0)
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(KeyButtonStyle(key: "", prominent: true, radius: AppRadius.field))
-        .padding(.horizontal, AppSpacing.lg)
-        .padding(.top, AppSpacing.lg)
-        .padding(.bottom, AppSpacing.md)
-        .help(model.tip("New request", "new"))
-        .accessibilityLabel("New request")
-    }
-}
-
 /// Home, Needs you, Projects or History in the sidebar; Needs you carries the count of open decisions.
 private struct NavRow: View {
     @Environment(\.appTheme) private var theme
@@ -183,63 +154,6 @@ private struct NavRow: View {
         }
         .padding(.vertical, AppSpacing.sm)
         .padding(.horizontal, AppSpacing.sm)
-    }
-}
-
-/// Projects and History, pinned under the list. They are the list's own NavRow, at the list's text
-/// size and padded to the list's row size, so they line up with Home and Needs you exactly.
-private struct PinnedNav: View {
-    @EnvironmentObject var model: AppModel
-
-    var body: some View {
-        VStack(spacing: 0) {
-            PinnedNavRow(page: .projects)
-            PinnedNavRow(page: .history)
-        }
-        .padding(.horizontal, AppSpacing.lg)
-        .padding(.vertical, AppSpacing.sm)
-        .background(model.theme.isSystem ? Color.clear : model.theme.surface)
-    }
-}
-
-/// The text size of a sidebar list row, which follows System Settings > Appearance > Sidebar icon size.
-enum SidebarMetrics {
-    static var fontSize: CGFloat {
-        switch UserDefaults.standard.integer(forKey: "NSTableViewDefaultSizeMode") {
-        case 1: return 11
-        case 3: return 15
-        default: return 13
-        }
-    }
-    /// What the sidebar list adds around a row's content, measured from the list: 8pt in from the
-    /// highlight's edge (6pt plus the row's own 6pt pad, measured) and 4pt above and below.
-    static let rowInset = EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 8)
-}
-
-private struct PinnedNavRow: View {
-    @EnvironmentObject var model: AppModel
-    @State private var hovered = false
-    let page: ShellPage
-
-    var body: some View {
-        let selected = model.selectedID == SidebarID.page(page)
-        NavRow(page: page)
-            .font(.system(size: SidebarMetrics.fontSize))
-            .padding(SidebarMetrics.rowInset)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            // The same highlight as the list rows: inset 2pt top and bottom, so neighbours keep a gap.
-            .background(
-                RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
-                    .fill(selected ? model.theme.accent.opacity(0.28) : (hovered ? Color.primary.opacity(0.06) : Color.clear))
-                    .padding(.vertical, AppSpacing.hairline)
-            )
-            .contentShape(Rectangle())
-            .onTapGesture { model.openItem(SidebarID.page(page)) }
-            .onHover { hovered = $0 }
-            .appAnimation(AppMotion.select, value: selected)
-            .appAnimation(AppMotion.hover, value: hovered)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isButton)
     }
 }
 

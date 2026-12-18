@@ -188,12 +188,12 @@ public enum RequestGrouping {
 // MARK: Navigation order
 
 public enum ShellNav {
-    /// Every row j, k, next, previous and Command-number walk, top to bottom: Home, Needs you, the requests
-    /// as the groups list them, Projects, History, then the sessions of the developer view when it is shown.
+    /// Every row j, k, next, previous and Command-number walk, top to bottom: Home, Needs you, Projects,
+    /// History, then the requests as the groups list them, then the sessions of the developer view when it is shown.
     public static func order(groups: [RequestGroup], sessions: [String], developer: Bool) -> [String] {
         var ids = [SidebarID.page(.home), SidebarID.page(.needs)]
-        ids += groups.flatMap { $0.rows.map(\.id) }
         ids += [SidebarID.page(.projects), SidebarID.page(.history)]
+        ids += groups.flatMap { $0.rows.map(\.id) }
         if developer { ids += sessions }
         return ids
     }
