@@ -59,11 +59,14 @@ public struct RoutingModelInfo: Identifiable, Equatable, Sendable {
 /// Everything the editor changes, as one value that can be compared with what is saved.
 public struct RoutingDraft: Equatable, Sendable {
     public static let tiers = [1, 2, 3, 4, 5]
-    /// The rubric sub-scores in the order the editor lists them, with their plain names.
+    /// The rubric categories in the order the editor lists them, with their plain names.
     public static let weightKeys: [(key: String, label: String, help: String)] = [
-        ("breadth", "How much it touches", "One file or the whole system"),
         ("ambiguity", "How unclear it is", "Fully specified or still contested"),
-        ("risk_score", "How risky it is", "Easy to undo or hard to take back"),
+        ("blast_radius", "How much it touches", "One file or the whole system"),
+        ("security", "Security exposure", "Nothing sensitive or secrets, permissions and limits"),
+        ("external_impact", "Effect outside the code", "Internal only or public contracts, stored data, things that cannot be undone"),
+        ("cost", "What it can spend", "Spends nothing or could spend without limit"),
+        ("latency", "Effect on speed", "Off the hot path or locks, waits and timing"),
         ("novelty", "How new it is", "Copies a pattern or breaks new ground"),
         ("verifiability", "How hard it is to check", "An existing test proves it or only judgement can"),
     ]
@@ -232,7 +235,7 @@ public struct RoutingConfig: Equatable, Sendable {
         let d = j.obj("defaults")
         defaults = RoutingDraft(table: d.obj("table"), weights: d.obj("weights"), estimates: d.obj("estimates"))
         let c = j.obj("customized")
-        customized = c.bool("table") || c.bool("weights") || c.bool("estimates")
+        customized = c.bool("table") || c.bool("weights") || c.bool("estimates") || c.bool("sensitive_paths")
         models = j.list("models").map {
             RoutingModelInfo(model: $0.str("model"), tool: $0.str("tool"), installed: $0.bool("installed"),
                              rateLimited: $0.bool("rate_limited"), hasPrice: ($0.double("input_per_mtok") ?? 0) > 0)

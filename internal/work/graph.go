@@ -41,13 +41,18 @@ type PieceView struct {
 	DependsOn  []string `json:"depends_on"`
 	Risk       string   `json:"risk"`
 	EstContext string   `json:"est_context"`
-	factory.Rubric
-	// PlannerGrade is the planner's own holistic grade (0 when none); Grade is the final grade.
-	PlannerGrade int           `json:"planner_grade,omitempty"`
-	Rationale    string        `json:"rationale,omitempty"`
-	Grade        int           `json:"grade"`
-	GradeDetail  factory.Grade `json:"grade_detail"`
-	Tier         int           `json:"tier"`
+	// Facts are the planner's answers to the rubric and Review its requirements for the reviewer.
+	// Both are empty on a graph from before the fact rubric, which instead carries the old
+	// sub-scores and holistic grade it was given (LegacyScores, PlannerGrade).
+	Facts  map[string]factory.FactAnswer `json:"facts,omitempty"`
+	Review []string                      `json:"review,omitempty"`
+	factory.LegacyScores
+	PlannerGrade int    `json:"planner_grade,omitempty"`
+	Rationale    string `json:"rationale,omitempty"`
+	// Grade is the final grade; GradeDetail shows how it was reached, as stored.
+	Grade       int           `json:"grade"`
+	GradeDetail factory.Grade `json:"grade_detail"`
+	Tier        int           `json:"tier"`
 	// Status is planned or blocked (V1b adds the running states).
 	Status        string              `json:"status"`
 	BlockedReason string              `json:"blocked_reason,omitempty"`
@@ -82,6 +87,8 @@ type GraphView struct {
 	// Version is the plan version the graph belongs to; PlanVersion is the newest plan version.
 	Version     int `json:"version"`
 	PlanVersion int `json:"plan_version"`
+	// RubricVersion is the rubric the graph was graded with; 0 is the old five sub-scores.
+	RubricVersion int `json:"rubric_version"`
 	// Stale is true when the plan has been revised since the graph was submitted.
 	Stale            bool        `json:"stale,omitempty"`
 	PlanGrade        int         `json:"plan_grade"`
@@ -129,12 +136,12 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 	for _, r := range rows {
 		byID[r.ID] = r
 	}
-	v := &GraphView{Version: g.Version, PlanVersion: w.PlanVersion, Stale: g.Version < w.PlanVersion, PlanGrade: g.PlanGrade, CreatedAt: g.CreatedAt, Pieces: []PieceView{}}
+	v := &GraphView{RubricVersion: graph.RubricVersion, Version: g.Version, PlanVersion: w.PlanVersion, Stale: g.Version < w.PlanVersion, PlanGrade: g.PlanGrade, CreatedAt: g.CreatedAt, Pieces: []PieceView{}}
 	final := make([]int, 0, len(graph.Pieces))
 	for _, p := range graph.Pieces {
 		row := byID[p.ID]
 		pv := PieceView{ID: p.ID, Title: p.Title, Kind: string(p.Kind), Scope: nonNil(p.Scope), Acceptance: nonNil(p.Acceptance), DependsOn: nonNil(p.DependsOn),
-			Risk: string(p.Risk), EstContext: string(p.EstContext), Rubric: p.Rubric, PlannerGrade: p.Grade, Rationale: p.Rationale,
+			Risk: string(p.Risk), EstContext: string(p.EstContext), Facts: p.Facts, Review: nonNil(p.Review), LegacyScores: p.LegacyScores, PlannerGrade: p.Grade, Rationale: p.Rationale,
 			Grade: row.Grade, Tier: row.Tier, Status: row.Status, BlockedReason: row.BlockedReason, Model: row.Model, Effort: row.Effort,
 			EstLowMicros: row.EstLowMicros, EstHighMicros: row.EstHighMicros, EstLowUSD: usdOf(row.EstLowMicros), EstHighUSD: usdOf(row.EstHighMicros),
 			Overridden: row.Overridden, Session: row.SessionID, Branch: row.Branch, Worktree: row.Worktree, Attempts: row.Attempts, Escalations: row.Escalations,
@@ -236,8 +243,13 @@ func shortHash(parts ...[]byte) string {
 }
 
 // routePieces grades and routes every piece of a valid graph, respecting the owner's overrides.
-func (s *Service) routePieces(workID string, g factory.Graph, env RoutingEnv) ([]factory.Grade, factory.PlanGradeResult, []factory.Assignment, error) {
-	grades, plan := factory.GradeGraph(g, env.Config.Weights)
+func (s *Service) routePieces(workID string, g *factory.Graph, env RoutingEnv) ([]factory.Grade, factory.PlanGradeResult, []factory.Assignment, error) {
+	grades, plan := factory.GradeGraph(*g, env.Config.Weights, env.Config.Sensitive)
+	// Risk and context are derived from the graded facts; they are stored with the graph.
+	g.RubricVersion = factory.RubricVersion
+	for i := range g.Pieces {
+		g.Pieces[i].Risk, g.Pieces[i].EstContext = grades[i].Risk, grades[i].Context
+	}
 	overrides, err := s.Store.PieceOverrides(workID)
 	if err != nil {
 		return nil, plan, nil, err
@@ -276,12 +288,12 @@ func routingEntryData(version int, p factory.Piece, gr factory.Grade, a factory.
 	return map[string]any{
 		"piece": p.ID, "title": p.Title, "version": version, "kind": string(p.Kind),
 		"inputs": map[string]any{"kind": string(a.Request.Kind), "grade": a.Request.Grade, "risk": string(a.Request.Risk), "context": string(a.Request.Context),
-			"planner_grade": gr.Planner, "computed_grade": gr.Computed, "mean": gr.Mean},
+			"computed_grade": gr.Computed, "floor": gr.Floor, "mean": gr.Mean},
 		"grade": gr.Final, "tier": a.Tier, "tier_steps": a.TierSteps, "status": a.Status,
 		"model": a.Model, "effort": a.Effort, "tool": a.Tool, "overridden": a.Overridden,
 		"est_low_micros": a.EstLowMicros, "est_high_micros": a.EstHighMicros,
 		"est_low_usd": usdOf(a.EstLowMicros), "est_high_usd": usdOf(a.EstHighMicros),
-		"reason": a.Reason, "considered": a.Considered, "assignment": a,
+		"reason": a.Reason, "considered": a.Considered, "assignment": a, "grade_detail": gr,
 	}
 }
 
@@ -346,7 +358,7 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 			return nil, conflict("the plan was handed off with its graph and the policy makes the owner approve plan revisions: revise the plan with update_plan (the owner approves it), then submit the graph for the new version")
 		}
 	}
-	grades, plan, assignments, err := s.routePieces(workID, graph, env)
+	grades, plan, assignments, err := s.routePieces(workID, &graph, env)
 	if err != nil {
 		return nil, err
 	}

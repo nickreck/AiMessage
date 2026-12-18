@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -13,7 +14,7 @@ import (
 	"github.com/nickreck/aimessage/internal/work"
 )
 
-const routeUsage = "work route simulate [--kind K] (--grade 1-5 | --rubric B,A,R,N,V) [--planner-grade N] [--risk low|medium|high] [--context small|medium|large] [--budget USD] [--json]|work route show [--json]|work route WORK PIECE MODEL [EFFORT]"
+const routeUsage = "work route simulate [--kind K] (--grade 1-5 | --facts FACT,FACT,...) [--risk low|medium|high] [--context small|medium|large] [--budget USD] [--json]|work route show [--json]|work route WORK PIECE MODEL [EFFORT]"
 
 // workRouteCmd is `work route ...`: the routing table, the simulator and the per-piece override.
 func workRouteCmd(args []string) error {
@@ -79,27 +80,18 @@ func routeSimulate(args []string) error {
 			if v, err = next(); err == nil {
 				req.Grade, err = strconv.Atoi(v)
 			}
-		case "--planner-grade":
-			if v, err = next(); err == nil {
-				req.PlannerGrade, err = strconv.Atoi(v)
-			}
 		case "--budget":
 			if v, err = next(); err == nil {
 				req.BudgetUSD, err = strconv.ParseFloat(strings.TrimPrefix(v, "$"), 64)
 			}
-		case "--rubric":
+		case "--facts":
 			if v, err = next(); err == nil {
-				parts := strings.Split(v, ",")
-				if len(parts) != 5 {
-					return usageErr(routeUsage)
-				}
-				var n [5]int
-				for j, p := range parts {
-					if n[j], err = strconv.Atoi(strings.TrimSpace(p)); err != nil {
-						break
+				req.Facts = map[string]bool{}
+				for _, id := range strings.Split(v, ",") {
+					if id = strings.TrimSpace(id); id != "" {
+						req.Facts[id] = true
 					}
 				}
-				req.Rubric = &factory.Rubric{Breadth: n[0], Ambiguity: n[1], RiskScore: n[2], Novelty: n[3], Verifiability: n[4]}
 			}
 		case "--json":
 			asJSON = true
@@ -119,7 +111,11 @@ func routeSimulate(args []string) error {
 	}
 	fmt.Printf("%s piece, grade %d, %s risk, %s context\n", out.Request.Kind, out.Request.Grade, out.Request.Risk, out.Request.Context)
 	if out.Grade != nil {
-		fmt.Printf("  grade: mean %.2f rounds to %d, planner %d, final %d\n", out.Grade.Mean, out.Grade.Computed, out.Grade.Planner, out.Grade.Final)
+		var cats []string
+		for _, c := range out.Grade.Categories {
+			cats = append(cats, fmt.Sprintf("%s %d", c.ID, c.Score))
+		}
+		fmt.Printf("  grade: mean %.2f rounds to %d, floor %d, final %d (%s)\n", out.Grade.Mean, out.Grade.Computed, out.Grade.Floor, out.Grade.Final, strings.Join(cats, ", "))
 	}
 	fmt.Printf("  tier %d (%s)\n", out.Tier, strings.Join(out.TierSteps, ", "))
 	for _, c := range out.Candidates {
@@ -165,11 +161,21 @@ func routeShow(args []string) error {
 		fmt.Printf("tier %d  %s\n", tier, strings.Join(parts, ", "))
 	}
 	custom := "defaults"
-	if r.Customized.Table || r.Customized.Weights || r.Customized.Estimates {
-		custom = "customized (aimessage config get work_routing | work_routing_weights | work_token_estimates)"
+	if r.Customized.Table || r.Customized.Weights || r.Customized.Estimates || r.Customized.SensitivePaths {
+		custom = "customized (aimessage config get work_routing | work_routing_weights | work_token_estimates | work_sensitive_paths)"
 	}
-	fmt.Printf("weights breadth %.2f ambiguity %.2f risk %.2f novelty %.2f verifiability %.2f; %s\n",
-		r.Weights.Breadth, r.Weights.Ambiguity, r.Weights.RiskScore, r.Weights.Novelty, r.Weights.Verifiability, custom)
+	wt := r.Weights
+	fmt.Printf("weights ambiguity %.2f blast_radius %.2f security %.2f external_impact %.2f cost %.2f latency %.2f novelty %.2f verifiability %.2f; %s\n",
+		wt.Ambiguity, wt.BlastRadius, wt.Security, wt.ExternalImpact, wt.Cost, wt.Latency, wt.Novelty, wt.Verifiability, custom)
+	var globs []string
+	for g := range r.SensitivePaths {
+		globs = append(globs, g)
+	}
+	sort.Strings(globs)
+	for _, g := range globs {
+		fmt.Printf("sensitive %-28s -> %s\n", g, r.SensitivePaths[g])
+	}
+	fmt.Printf("rubric version %d: %d categories (use --json for the facts)\n", r.RubricVersion, len(r.Rubric))
 	fmt.Printf("planner %s\n", orDash(r.Planner.Model+effortSuffix(r.Planner.Effort)))
 	return nil
 }

@@ -1,11 +1,13 @@
 package work
 
 import (
+	"encoding/json"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/nickreck/aimessage/internal/factory"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
@@ -44,6 +46,19 @@ func (f *svcFixture) call(t *testing.T, name string, args map[string]any, idem s
 	}
 	m, _ := out.(map[string]any)
 	return m
+}
+
+// graph stores a one-piece graph with every fact answered for a plan version, as a planner's
+// submit_plan_graph would, so submit_plan accepts the version.
+func (f *svcFixture) graph(t *testing.T, version int) {
+	t.Helper()
+	g := factory.Graph{RubricVersion: factory.RubricVersion, Pieces: []factory.Piece{{ID: "only", Title: "Everything", Kind: factory.KindBackend,
+		Scope: []string{"pkg/only.go"}, Acceptance: []string{"tests pass"}, Facts: factory.NoFacts(), Risk: factory.RiskLow, EstContext: factory.ContextSmall}}}
+	raw, _ := json.Marshal(g)
+	row := store.WorkPiece{ID: "only", Kind: "backend", Grade: 1, Tier: 1, Model: "haiku", Status: store.PieceStatusPlanned}
+	if err := f.st.SaveGraph(store.WorkGraph{WorkID: "w1", Version: version, GraphJSON: string(raw), PlanGrade: 1}, []store.WorkPiece{row}); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func (f *svcFixture) work(t *testing.T) store.Work {
@@ -180,6 +195,11 @@ func TestUpdatePlanVersionsAndGating(t *testing.T) {
 	if r2["version"] != 2 || r2["state"] != store.PlanCurrent {
 		t.Fatalf("before handoff every revision is current: %v", r2)
 	}
+	// A graph is required first.
+	if _, err := f.Call("w1", RoleManager, "submit_plan", nil, "s0"); err == nil || err.Error() != ErrGraphRequired {
+		t.Fatalf("submit_plan without a graph: %v", err)
+	}
+	f.graph(t, 2)
 	// Hand off. At Balanced the owner approves.
 	if r := f.call(t, "submit_plan", nil, "s1"); r["status"] != "awaiting_approval" {
 		t.Fatalf("%v", r)
@@ -265,6 +285,7 @@ func TestUpdatePlanRejectsEmptyAndClosed(t *testing.T) {
 func TestSubmitPlanHandsOffWithoutApprovalAtFreeRein(t *testing.T) {
 	f := newSvc(t, 1)
 	f.call(t, "update_plan", map[string]any{"body": "p", "change_note": "n"}, "")
+	f.graph(t, 1)
 	r := f.call(t, "submit_plan", nil, "")
 	if r["status"] != "ready" {
 		t.Fatalf("%v", r)
@@ -283,6 +304,7 @@ func TestSubmitPlanHandsOffWithoutApprovalAtFreeRein(t *testing.T) {
 func TestPlanEditWhileAwaitingApprovalWithdrawsTheRequest(t *testing.T) {
 	f := newSvc(t, 5)
 	f.call(t, "update_plan", map[string]any{"body": "p1", "change_note": "n"}, "")
+	f.graph(t, 1)
 	f.call(t, "submit_plan", nil, "")
 	f.call(t, "update_plan", map[string]any{"body": "p2", "change_note": "n"}, "")
 	if w := f.work(t); w.Phase != PhasePlanning {

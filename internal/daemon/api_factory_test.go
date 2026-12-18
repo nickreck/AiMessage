@@ -11,13 +11,30 @@ import (
 	"github.com/nickreck/aimessage/internal/usage"
 )
 
-// testPiece is a valid piece with the given sub-score on every dimension.
-func testPiece(id string, score int, scope string, deps ...string) factory.Piece {
-	return factory.Piece{
+// gradeFacts are the true facts that give a piece, with a scope that adds no code facts beyond
+// "more than one file", the grade shown (1 to 5). Risk comes out low for 1 and 2, medium for 3
+// and 4 and high for 5; context is small, small, medium, medium and large.
+var gradeFacts = map[int][]string{
+	1: nil,
+	2: {"small_choices_only", "variation_of_existing_pattern", "needs_new_tests"},
+	3: {"details_need_judgement", "touches_shared_code", "handles_untrusted_input", "changes_public_api_or_cli", "uses_paid_api_or_tokens", "on_hot_path",
+		"combines_patterns_newly", "needs_harness_or_fixtures"},
+	4: {"design_choices_remain", "touches_shared_code", "handles_untrusted_input", "changes_public_api_or_cli", "changes_billing_budget_or_pricing",
+		"changes_concurrency_or_locking", "new_mechanism", "needs_real_processes_timing_or_network"},
+	5: {"goal_has_open_questions", "cross_cutting", "handles_secrets_or_credentials", "irreversible_or_publishes_outside", "unbounded_spend_possible",
+		"timing_sensitive", "no_precedent", "only_manual_or_judgement"},
+}
+
+// testPiece is a valid piece that grades to the given grade (1 to 5).
+func testPiece(id string, grade int, scope string, deps ...string) factory.Piece {
+	p := factory.Piece{
 		ID: id, Title: "Piece " + id, Kind: factory.KindBackend, Scope: []string{scope}, Acceptance: []string{"go test ./... passes"},
-		DependsOn: deps, Risk: factory.RiskLow, EstContext: factory.ContextMedium,
-		Rubric: factory.Rubric{Breadth: score, Ambiguity: score, RiskScore: score, Novelty: score, Verifiability: score},
+		DependsOn: deps, Facts: factory.NoFacts(),
 	}
+	for _, f := range gradeFacts[grade] {
+		p.Facts[f] = factory.FactAnswer{Yes: true, Evidence: "seen in the test"}
+	}
+	return p
 }
 
 // graphArg turns pieces into the argument of submit_plan_graph, as the MCP client sends it.
@@ -109,17 +126,25 @@ func TestSubmitPlanGraphRoutesPiecesAndShowsTheEstimateBeforeApproval(t *testing
 	}
 }
 
-func TestEstimateReachesAnApprovalRequestSubmittedBeforeTheGraph(t *testing.T) {
+func TestSubmitPlanNeedsAGraphAndAGraphResubmittedAfterwardsRefreshesTheEstimate(t *testing.T) {
 	w := newWorkHarness(t)
 	id, mgr := w.plannedWork(5)
-	w.mustTool(mgr, "submit_plan", nil, "")
-	if data := w.detail(id).OpenItems[0].Data; data["estimate_low_usd"] != nil {
-		t.Fatalf("no graph yet: %v", data)
+	code, _ := w.tool(mgr, "submit_plan", nil, "")
+	if code != 400 || !strings.Contains(w.lastBody, "grade and slice the plan with submit_plan_graph first; a small change is one piece") {
+		t.Fatalf("submit_plan without a graph: %d %s", code, w.lastBody)
+	}
+	if len(w.detail(id).OpenItems) != 0 {
+		t.Fatal("nothing may be asked of the owner without a graph")
 	}
 	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 3, "pkg/a/**")), "")
+	w.mustTool(mgr, "submit_plan", nil, "")
 	data := w.detail(id).OpenItems[0].Data
 	if data["plan_grade"] != float64(3) || data["estimate_high_usd"] == nil {
-		t.Fatalf("estimate not added: %v", data)
+		t.Fatalf("estimate missing: %v", data)
+	}
+	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 4, "pkg/a/**")), "")
+	if data = w.detail(id).OpenItems[0].Data; data["plan_grade"] != float64(4) {
+		t.Fatalf("estimate not refreshed: %v", data)
 	}
 }
 
@@ -128,14 +153,17 @@ func TestInvalidGraphReturnsEveryErrorAndStoresNothing(t *testing.T) {
 	id, mgr := w.plannedWork(5)
 	bad1 := testPiece("a", 3, "pkg/x/**")
 	bad1.Acceptance = nil
-	bad2 := testPiece("b", 9, "pkg/x/y.go")
+	bad2 := testPiece("b", 3, "pkg/x/y.go")
 	bad2.DependsOn = []string{"ghost"}
+	delete(bad2.Facts, "no_precedent")
+	bad2.Facts["made_up"] = factory.FactAnswer{}
+	bad2.Facts["new_mechanism"] = factory.FactAnswer{Yes: true}
 	code, _ := w.tool(mgr, "submit_plan_graph", graphArg(t, bad1, bad2), "")
 	if code == 200 {
 		t.Fatal("an invalid graph must be an error")
 	}
 	body := w.lastBody
-	for _, want := range []string{"acceptance is empty", "outside 1 to 5", "unknown piece", "scopes overlap"} {
+	for _, want := range []string{"acceptance is empty", "not answered: no_precedent", "made_up\\", "new_mechanism is yes but has no evidence", "unknown piece", "scopes overlap"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("error lacks %q: %s", want, body)
 		}
@@ -407,7 +435,7 @@ func TestRoutingSettingsAPI(t *testing.T) {
 	// A valid table takes effect for the next routing, and survives in the settings.
 	good := factory.DefaultTable()
 	good[3] = []factory.Candidate{{Model: "opus", Effort: "low"}}
-	w.want(200, "POST", "/v1/work/routing", RoutingSaveRequest{Table: good, Weights: &factory.Weights{Breadth: 1}}, &r)
+	w.want(200, "POST", "/v1/work/routing", RoutingSaveRequest{Table: good, Weights: &factory.Weights{BlastRadius: 1}}, &r)
 	if !r.Customized.Table || !r.Customized.Weights || r.Table[3][0].Model != "opus" {
 		t.Fatalf("%+v", r.Customized)
 	}
@@ -438,10 +466,11 @@ func TestRoutingSimulate(t *testing.T) {
 	if chosen != 1 || len(sim.TierSteps) != 3 {
 		t.Fatalf("%+v", sim)
 	}
-	// Defaults, and a rubric instead of a grade (the planner's grade can only raise it).
+	// Facts instead of a grade: a secret raises the floor to 4, and risk and context are derived.
 	sim = RoutingSimulateReply{}
-	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Rubric: &factory.Rubric{Breadth: 1, Ambiguity: 1, RiskScore: 1, Novelty: 1, Verifiability: 1}, PlannerGrade: 3}, &sim)
-	if sim.Grade == nil || sim.Grade.Computed != 1 || sim.Grade.Final != 3 || sim.Request.Kind != "backend" || sim.Request.Risk != "low" || sim.Request.Context != "medium" || sim.Tier != 3 {
+	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Facts: map[string]bool{"handles_secrets_or_credentials": true, "needs_new_tests": false}}, &sim)
+	if sim.Grade == nil || sim.Grade.Computed != 2 || sim.Grade.Floor != 4 || sim.Grade.Final != 4 || sim.Request.Kind != "backend" ||
+		sim.Request.Risk != "high" || sim.Request.Context != "small" || sim.Tier != 5 {
 		t.Fatalf("%+v", sim)
 	}
 	// Budget exhaustion blocks, with the reason per candidate.
@@ -458,7 +487,7 @@ func TestRoutingSimulate(t *testing.T) {
 		t.Fatalf("%+v", sim)
 	}
 	for _, bad := range []RoutingSimulateRequest{{}, {Grade: 6}, {Grade: 2, Kind: "nope"}, {Grade: 2, Risk: "nope"}, {Grade: 2, Context: "nope"},
-		{Rubric: &factory.Rubric{Breadth: 9}}, {Grade: 2, PlannerGrade: 9}} {
+		{Facts: map[string]bool{"made_up": true}}, {Grade: 2, BudgetUSD: -1}} {
 		w.want(400, "POST", "/v1/work/routing/simulate", bad, nil)
 	}
 }
