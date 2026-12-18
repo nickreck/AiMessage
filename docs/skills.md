@@ -8,7 +8,7 @@ A skill gives a session something it can use beyond the code: how to query the d
 | Tools | MCP servers, in the shape of Claude's `--mcp-config` file | `mcp_servers` in the skill's settings entry |
 | Credentials | References to secrets (a keychain item or an environment variable), never the values | `env` and the servers' `env` and `headers` |
 
-The library is the `skills` setting; each entry is a skill. Add skills with the CLI (`aimessage skill ...`), the API (`/v1/skills`) or, once it exists, the Skills pane in the Mac app's Settings.
+The library is the `skills` setting; each entry is a skill. Add skills with the CLI (`aimessage skill ...`), the API (`/v1/skills`) or the Skills pane in the Mac app's Settings ([below](#managing-skills-in-the-app)).
 
 ## A skill's entry
 
@@ -69,6 +69,18 @@ A session created with `skills: ["prod-db"]` (`sessions.CreateRequest.skills`) s
 The planner, the reviewer and any session with the read-only policy may only be given skills with `read_only: true`. A write skill is refused with an error, never silently dropped. For such a session the skills' MCP tools are added to its allow list and the skills' `allow_commands` to its guard; the guard, the deny rules and the sandbox are otherwise unchanged. Marking a skill read-only is your promise that its tools cannot change anything: AiMessage cannot check that for you, so give a read-only skill a read-only credential.
 
 A read-only session's Bash runs in a sandbox, so a skill script that needs the network or writes outside the scratch checkout may fail there; the skill's MCP servers are not sandboxed that way.
+
+## Managing skills in the app
+
+Settings, Skills lists each skill with its name, what it is for, a Read-only badge, the projects it is available in and, in orange, "Needs a credential" when a credential it refers to has no value (a session with the skill will not start until it is set).
+
+- **Add a skill, Import from a folder or .zip**: choose the folder or file, then give it a name, a description, the projects (every project, or some, by their display names), whether it is read-only and which facts of the grading rubric it can reach or change (stored in `risk`, for the planner's skill picking). The files are copied.
+- **Add a tool server**: a skill with no files. Give the server a name and either a command with its arguments or a web address (`http`, or `sse`), then headers or environment values.
+- **Edit** (the pencil): the same fields, and the tool servers' command, arguments, address, headers and environment. A value can be a credential reference such as `keychain:DB_PASSWORD`.
+- **Credentials**: each `keychain:` reference shows Set or Not set, a field to enter or replace the value and a Remove button. The value is sent once and never shown again. Add a credential creates `keychain:NAME` in the skill's `env` and sets the value; `env:` references only say they are read from the environment. Credentials are kept in your Mac's Keychain.
+- **Remove** (the trash can) asks first. While an open session uses the skill the app says so and nothing is removed.
+
+Read-only skills can also be used by the planner and reviewer. Request pages show the skills each task uses as small chips (a lock marks a read-only one), and a plan waiting for approval says which skills the builders get.
 
 ## Commands
 

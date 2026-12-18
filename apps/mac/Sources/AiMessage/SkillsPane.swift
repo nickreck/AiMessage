@@ -406,8 +406,8 @@ private struct ServerEditor: View {
     private func pairs(_ title: String, _ list: Binding<[SkillServer.KeyValue]>, keyPrompt: String, add: String) -> some View {
         ForEach(list) { $pair in
             HStack {
-                TextField(keyPrompt, text: $pair.key).textFieldStyle(.roundedBorder).frame(maxWidth: 150)
-                TextField("Value", text: $pair.value, prompt: Text("keychain:NAME or a value")).textFieldStyle(.roundedBorder)
+                TextField("", text: $pair.key, prompt: Text(keyPrompt)).labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading).frame(maxWidth: 150)
+                TextField("", text: $pair.value, prompt: Text("keychain:NAME or a value")).labelsHidden().textFieldStyle(.roundedBorder).multilineTextAlignment(.leading)
                 if !credentials.isEmpty {
                     Menu {
                         ForEach(credentials, id: \.self) { ref in Button(ref) { pair.value = ref } }

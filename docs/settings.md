@@ -66,10 +66,10 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `work_grading_rubric` | JSON | `null` (the shipped rubric) | The [grading rubric](factory.md#grading-rubric-work_grading_rubric): categories with facts, levels and weights, floors, the risk and context rules and the facts code sets. Saving validates every reference and lists every problem. A request keeps the rubric it was created with |
 | `work_routing_weights` | JSON | `null` (ambiguity .20, blast_radius .15, security .15, external_impact .10, cost .05, latency .05, novelty .15, verifiability .15) | The older way to set the category weights: used only while there is no `work_grading_rubric` (which carries its own), as the weights of the shipped rubric. A value with the old keys (breadth, risk_score) reads as the defaults |
 | `work_question_rubric` | JSON | `null` (the shipped facts) | The [question rubric](factory.md#question-rubric-work_question_rubric): the yes or no facts the planner states when it answers a builder, which class each one forces, which make the decision important, and what a pure lookup with a true fact becomes |
-| `work_sensitive_paths` | JSON | `null` (the shipped paths that fit the rubric) | Path glob to [rubric fact](factory.md#facts-set-by-code): a piece whose scope reaches the glob gets that fact set to yes by code. Every fact must exist in the grading rubric; saving lists every problem. Editable in Settings, Routing |
+| `work_sensitive_paths` | JSON | `null` (the shipped paths that fit the rubric) | Path glob to [rubric fact](factory.md#facts-set-by-code): a piece whose scope reaches the glob gets that fact set to yes by code. Every fact must exist in the grading rubric; saving lists every problem. Editable in Settings, Routing, where each fact is picked from the grading rubric |
 | `work_reviewer_model`, `work_reviewer_effort` | text | `sonnet`, `medium` | Model and thinking effort of the independent [reviewer](factory.md#review) of each piece. A Claude chat model |
 | `work_review_rounds` | whole number 1 to 10 | `3` | How many times the planner may send a piece back after a review before it moves to a stronger builder |
-| `work_review_rubric` | JSON | `null` (the shipped items) | List of review items `{id, question, required?, when?}` the reviewer must answer; `when` is `<category> >= N` with a category of the grading rubric. `null` restores the shipped list (a "Reset" in Settings, Routing) |
+| `work_review_rubric` | JSON | `null` (the shipped items) | List of review items `{id, question, required?, when?}` the reviewer must answer; `when` is `<category> >= N` with a category of the grading rubric. `null` restores the shipped list (a "Reset to defaults" in Settings, Rubrics) |
 | `work_token_estimates` | JSON | `null` (the shipped table) | Token estimates by grade, with kind, effort and context scales and the low and high factors of the [cost range](factory.md#estimates) |
 | `work_manager_effort`, `work_worker_effort` | text | empty | Thinking effort of the manager and the worker: `low`, `medium`, `high`, `xhigh` or `max`. Empty means Claude's default |
 | `claude_path`, `grok_path` | text | empty | Binary to use. Empty means find it by name |
@@ -149,6 +149,20 @@ The keymap maps an action to a list of bindings. A binding is a single key (`n`,
 | `text_normal` | `esc`, `ctrl+[` |
 
 The command line reads one binding: `aimessage attach` detaches with the first `ctrl+KEY` binding of `back` (Ctrl-\ by default). The rest of the keymap is for the Mac app.
+
+## Rubrics pane
+
+Settings, Rubrics edits the three rubrics of the [factory](factory.md#rubrics-are-settings) without a rebuild, in three parts that save on their own:
+
+- **Grading**: the categories (name, what a high score means, weight) with their facts (a yes or no question and a level from 2 to 5), which can be added, removed and reordered. Below them, the minimum grades ("At least grade 4 when Security is at least 5"), the rules for risk and for how much there is to read, and the facts the app answers itself (pick the fact each one counts as, or Off, with its thresholds). Sensitive paths stay in Routing and pick from these facts.
+- **Review checks**: what the reviewer checks, each with "Must pass" and, optionally, "Only when <category> is at least N".
+- **Questions to the planner**: the yes or no questions the planner states when it answers a builder, which kind of decision each forces, which are important, and what a plain lookup with a true question becomes.
+
+Each part has Save (the form lists what is wrong before you can save, and the daemon's problems, one per line, if it refuses), Revert unsaved changes and Reset to defaults (asks first). Changes apply to new requests; requests already running keep the rules they started with. The simulator in Routing grades against the saved rubric.
+
+## Skills pane
+
+Settings, Skills lists the [skill library](skills.md#managing-skills-in-the-app): add, edit and remove skills and set their credentials.
 
 ## Tools pane
 
