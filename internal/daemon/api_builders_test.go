@@ -1,0 +1,384 @@
+package daemon
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/work"
+)
+
+// buildersHarness is a work harness whose repository has a bare origin, with a stub gh on the PATH
+// (no network, no real GitHub) and a git identity for the commits the daemon makes itself.
+type buildersHarness struct {
+	*workHarness
+	origin string
+	ghLog  string
+}
+
+func newBuildersHarness(t *testing.T) *buildersHarness {
+	t.Helper()
+	for k, v := range map[string]string{"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@x", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@x"} {
+		t.Setenv(k, v)
+	}
+	w := newWorkHarness(t)
+	bin := filepath.Join(w.home, "bin")
+	ghLog := filepath.Join(w.home, "gh.log")
+	script := "#!/bin/sh\necho \"$@\" >> '" + ghLog + "'\n" +
+		"case \"$1 $2\" in\n" +
+		"\"pr create\") echo https://github.com/o/r/pull/7;;\n" +
+		"\"pr view\") echo '{\"number\":7,\"url\":\"https://github.com/o/r/pull/7\",\"state\":\"OPEN\",\"title\":\"T\",\"baseRefName\":\"main\",\"headRefName\":\"x\"}';;\n" +
+		"esac\n"
+	if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	origin := filepath.Join(filepath.Dir(w.repo), "origin.git")
+	for _, c := range []struct {
+		dir  string
+		args []string
+	}{{"", []string{"init", "-q", "--bare", "-b", "main", origin}}, {w.repo, []string{"remote", "add", "origin", origin}}, {w.repo, []string{"push", "-q", "-u", "origin", "main"}}} {
+		cmd := exec.Command("git", c.args...)
+		cmd.Dir = c.dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %s", c.args, out)
+		}
+	}
+	w.want(200, "POST", "/v1/repos", RepoAddRequest{Path: w.repo}, nil)
+	return &buildersHarness{workHarness: w, origin: origin, ghLog: ghLog}
+}
+
+func gitOut(t *testing.T, dir string, args ...string) string {
+	t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %v in %s: %s", args, dir, out)
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// builderLaunches are the logged launches of builder sessions (told apart by their prompt).
+func (w *workHarness) builderLaunches() []string {
+	var out []string
+	for _, l := range w.roLaunches() {
+		if strings.Contains(l, "You are the builder of ONE piece") {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func (w *workHarness) pieceView(id, piece string) work.PieceView {
+	w.t.Helper()
+	d := w.detail(id)
+	if d.Graph != nil {
+		for _, p := range d.Graph.Pieces {
+			if p.ID == piece {
+				return p
+			}
+		}
+	}
+	w.t.Fatalf("no piece %s: %+v", piece, d.Graph)
+	return work.PieceView{}
+}
+
+func (w *workHarness) waitPiece(id, piece, status string) work.PieceView {
+	w.t.Helper()
+	var p work.PieceView
+	w.pump("piece "+piece+" is "+status, func() bool {
+		d := w.detail(id)
+		if d.Graph == nil {
+			return false
+		}
+		for _, x := range d.Graph.Pieces {
+			if x.ID == piece {
+				p = x
+			}
+		}
+		return p.Status == status
+	})
+	return p
+}
+
+// commitBuilder writes a file in the piece's worktree and commits it, as the builder would.
+func (w *workHarness) commitBuilder(t *testing.T, p work.PieceView, name, text string) {
+	t.Helper()
+	path := filepath.Join(p.Worktree, name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	gitOut(t, p.Worktree, "add", "-A")
+	gitOut(t, p.Worktree, "commit", "-q", "-m", "work on "+p.ID)
+}
+
+// buildersGraph hands a three-piece graph off: a and b are independent (and graded differently),
+// c depends on both.
+func (w *workHarness) buildersGraph() (id, mgr string) {
+	w.t.Helper()
+	id, mgr = w.plannedWork(1)
+	w.mustTool(mgr, "submit_plan_graph", graphArg(w.t, testPiece("a", 1, "pkg/a/**"), testPiece("b", 3, "pkg/b/**"), testPiece("c", 3, "pkg/c/**", "a", "b")), "")
+	w.mustTool(mgr, "submit_plan", nil, "")
+	return id, mgr
+}
+
+func TestThreePieceGraphBuildsInParallelMergesAndOpensOnePR(t *testing.T) {
+	w := newBuildersHarness(t)
+	id, mgr := w.buildersGraph()
+	w.pump("two builders start", func() bool { return len(w.builderLaunches()) >= 2 })
+	a, b := w.waitPiece(id, "a", "building"), w.waitPiece(id, "b", "building")
+	if a.Model != "haiku" || b.Model != "sonnet" || a.Session == b.Session || a.Branch == b.Branch || a.Worktree == b.Worktree {
+		t.Fatalf("each piece has its own routed builder, branch and worktree: %+v %+v", a, b)
+	}
+	if c := w.pieceView(id, "c"); c.Status != "planned" {
+		t.Fatalf("c waits for both: %+v", c)
+	}
+	var haiku, sonnet bool
+	for _, l := range w.builderLaunches() {
+		haiku = haiku || (strings.Contains(l, `Piece "a": Piece a`) && strings.Contains(l, "--model haiku"))
+		sonnet = sonnet || (strings.Contains(l, `Piece "b": Piece b`) && strings.Contains(l, "--model sonnet"))
+	}
+	if !haiku || !sonnet {
+		t.Fatalf("the launch argv carries each piece's routed model: haiku=%v sonnet=%v\n%v", haiku, sonnet, w.builderLaunches())
+	}
+	d := w.detail(id)
+	if d.Work.Phase != "implementing" || d.Integration == nil || !strings.HasPrefix(d.Integration.Branch, "agent/") || d.Integration.Tip == "" {
+		t.Fatalf("%+v %+v", d.Work, d.Integration)
+	}
+	integration := d.Integration.Branch
+	// What each builder cost is attributed to its piece.
+	for _, x := range []struct {
+		sess  string
+		micro int64
+	}{{a.Session, 1500}, {b.Session, 2500}} {
+		m := x.micro
+		if err := w.srv.store.AddUsage(store.Usage{Tool: "claude", SessionID: x.sess, Model: "sonnet", CostMicros: &m, Classification: "estimated", At: time.Now(), DedupeKey: "k-" + x.sess}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	w.commitBuilder(t, a, "pkg/a/a.txt", "a\n")
+	w.mustTool(a.Session, "report_done", map[string]any{"summary": "built a", "verification": "ok"}, "")
+	w.waitPiece(id, "a", "verifying")
+	w.mustTool(mgr, "accept_piece", map[string]any{"piece": "a", "note": "fine"}, "")
+	merged := w.waitPiece(id, "a", "merged")
+	if merged.MergedSHA == "" {
+		t.Fatalf("%+v", merged)
+	}
+	if c := w.pieceView(id, "c"); c.Status != "planned" || len(w.builderLaunches()) != 2 {
+		t.Fatalf("c must not start until both are merged: %+v", c)
+	}
+
+	w.commitBuilder(t, b, "pkg/b/b.txt", "b\n")
+	w.mustTool(b.Session, "report_done", map[string]any{"summary": "built b"}, "")
+	w.mustTool(mgr, "accept_piece", map[string]any{"piece": "b"}, "")
+	w.waitPiece(id, "b", "merged")
+	c := w.waitPiece(id, "c", "building")
+	if len(w.builderLaunches()) != 3 {
+		t.Fatalf("c starts once: %d launches", len(w.builderLaunches()))
+	}
+	// c's builder sees both dependencies already merged: its branch was cut from the integration tip.
+	for _, f := range []string{"pkg/a/a.txt", "pkg/b/b.txt"} {
+		if _, err := os.Stat(filepath.Join(c.Worktree, f)); err != nil {
+			t.Fatalf("c's worktree lacks %s: %v", f, err)
+		}
+	}
+	if plan := w.mustTool(c.Session, "get_plan", nil, ""); plan["piece"].(map[string]any)["id"] != "c" {
+		t.Fatalf("%+v", plan)
+	}
+
+	w.commitBuilder(t, c, "pkg/c/c.txt", "c\n")
+	w.mustTool(c.Session, "report_done", map[string]any{"summary": "built c"}, "")
+	w.mustTool(mgr, "accept_piece", map[string]any{"piece": "c"}, "")
+	w.pump("integration verification", func() bool { return w.detail(id).Work.Phase == "verifying" })
+	d = w.detail(id)
+	if d.PieceCounts.Merged != 3 {
+		t.Fatalf("%+v", d.PieceCounts)
+	}
+	if got := w.pieceView(id, "a").CostMicros; got != 1500 {
+		t.Fatalf("a's builder cost %d", got)
+	}
+	if got := w.pieceView(id, "b").CostMicros; got != 2500 {
+		t.Fatalf("b's builder cost %d", got)
+	}
+	// The manager checks the integrated branch out into its scratch folder (no ref: the integration tip).
+	ref := w.mustTool(mgr, "refresh_workspace", nil, "")
+	if ref["status"] != "refreshed" || ref["sha"] != gitOut(t, w.repo, "rev-parse", integration) {
+		t.Fatalf("%+v", ref)
+	}
+	w.mustTool(mgr, "complete_work", map[string]any{"report": "Everything verified on the integrated branch."}, "")
+	w.pump("the pull request is open", func() bool { return len(w.detail(id).Deliverables) == 1 })
+	w.pump("work closed", func() bool { return w.detail(id).Work.Closed })
+	for i := 0; i < 3; i++ {
+		w.pump("tick", func() bool { return true })
+	}
+	d = w.detail(id)
+	if len(d.Deliverables) != 1 || d.Deliverables[0].Kind != "pr" || d.Deliverables[0].Number != 7 || !strings.HasSuffix(d.Deliverables[0].URL, "/pull/7") {
+		t.Fatalf("%+v", d.Deliverables)
+	}
+	log, _ := os.ReadFile(w.ghLog)
+	if n := strings.Count(string(log), "pr create"); n != 1 || !strings.Contains(string(log), "--draft") || !strings.Contains(string(log), "Everything verified on the integrated branch.") {
+		t.Fatalf("exactly one draft PR with the report in its body: %s", log)
+	}
+	for _, f := range []string{"pkg/a/a.txt", "pkg/b/b.txt", "pkg/c/c.txt"} {
+		if gitOut(t, w.origin, "show", integration+":"+f) == "" {
+			t.Fatalf("the pushed integration branch lacks %s", f)
+		}
+	}
+	if gitOut(t, w.repo, "rev-list", "--count", "--merges", "main.."+integration) != "3" {
+		t.Fatalf("three --no-ff merges")
+	}
+	if _, err := os.Stat(d.Integration.Worktree); err == nil {
+		t.Fatal("the integration worktree is removed once the pull request is open")
+	}
+}
+
+func TestEscalationStartsAStrongerBuilderOnTheSameBranchAndClosesTheOldOne(t *testing.T) {
+	w := newBuildersHarness(t)
+	id, mgr := w.plannedWork(1)
+	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 3, "pkg/a/**")), "")
+	w.mustTool(mgr, "submit_plan", nil, "")
+	a := w.waitPiece(id, "a", "building")
+	waitFor(t, "the builder's launch", func() bool { return len(w.builderLaunches()) >= 1 })
+	w.commitBuilder(t, a, "pkg/a/a.txt", "half done\n")
+	if err := os.WriteFile(filepath.Join(a.Worktree, "pkg/a/wip.txt"), []byte("uncommitted\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := len(w.builderLaunches())
+	for i := 0; i < 2; i++ {
+		w.mustTool(a.Session, "report_done", map[string]any{"summary": "done?"}, "")
+		w.waitPiece(id, "a", "verifying")
+		w.mustTool(mgr, "instruct_worker", map[string]any{"piece": "a", "message": "not good enough"}, "")
+	}
+	var b work.PieceView
+	w.pump("a new builder", func() bool {
+		b = w.pieceView(id, "a")
+		return b.Escalations == 1 && b.Session != a.Session && b.Status == "building"
+	})
+	waitFor(t, "the new builder's launch", func() bool { return len(w.builderLaunches()) > before })
+	if b.Branch != a.Branch || b.Model == a.Model && b.Effort == a.Effort {
+		t.Fatalf("same branch, higher route: old %+v new %+v", a, b)
+	}
+	if n := len(w.builderLaunches()) - before; n != 1 {
+		t.Fatalf("exactly one new launch after the escalation, got %d", n)
+	}
+	var old *store.Session
+	for _, r := range w.detail(id).Sessions {
+		if r.ID == a.Session {
+			s := r.Session
+			old = &s
+		}
+	}
+	if old == nil || !old.Closed {
+		t.Fatalf("the old builder is closed by the normal path: %+v", old)
+	}
+	// The uncommitted work was saved on the branch before the old worktree was removed.
+	if got := gitOut(t, w.repo, "show", a.Branch+":pkg/a/wip.txt"); got != "uncommitted" {
+		t.Fatalf("salvaged work: %q", got)
+	}
+	if code, _ := w.tool(a.Session, "get_plan", nil, ""); code == 200 {
+		t.Fatal("the replaced builder has no tools")
+	}
+	if es := entriesOfKind(w.entriesOf(id), work.KindPieceEscalated); len(es) != 1 {
+		t.Fatalf("%+v", es)
+	}
+}
+
+func TestCancelRemovesBuilderAndIntegrationWorktreesButKeepsBranchesWithCommits(t *testing.T) {
+	w := newBuildersHarness(t)
+	id, _ := w.buildersGraph()
+	a, b := w.waitPiece(id, "a", "building"), w.waitPiece(id, "b", "building")
+	integ := w.detail(id).Integration
+	w.commitBuilder(t, a, "pkg/a/a.txt", "a\n")
+	w.want(200, "POST", "/v1/work/"+id+"/cancel", nil, nil)
+	for _, dir := range []string{a.Worktree, b.Worktree, integ.Worktree} {
+		if _, err := os.Stat(dir); err == nil {
+			t.Errorf("%s should be removed", dir)
+		}
+	}
+	if gitOut(t, w.repo, "branch", "--list", a.Branch) == "" {
+		t.Error("a branch with commits is never deleted")
+	}
+	if gitOut(t, w.repo, "branch", "--list", b.Branch) != "" || gitOut(t, w.repo, "branch", "--list", integ.Branch) != "" {
+		t.Error("branches without commits are removed")
+	}
+}
+
+func TestRestartMidBuildResumesBuildersWithoutStartingPiecesTwice(t *testing.T) {
+	w := newBuildersHarness(t)
+	id, mgr := w.buildersGraph()
+	a, b := w.waitPiece(id, "a", "building"), w.waitPiece(id, "b", "building")
+	waitFor(t, "two launches", func() bool { return len(w.builderLaunches()) >= 2 })
+	before := len(w.builderLaunches())
+	w.restart(t, mgr, a.Session, b.Session)
+	waitFor(t, "both builders resumed", func() bool { return len(w.builderLaunches()) >= before+2 })
+	for i := 0; i < 3; i++ {
+		w.pump("tick", func() bool { return true })
+	}
+	if n := len(w.builderLaunches()) - before; n != 2 {
+		t.Fatalf("each builder is restored once, not duplicated: %d launches after the restart", n)
+	}
+	for _, l := range w.builderLaunches()[before:] {
+		if !strings.Contains(l, "--resume") {
+			t.Errorf("restore should resume: %s", l)
+		}
+	}
+	d := w.detail(id)
+	if d.PieceCounts.Building != 2 || d.PieceCounts.Planned != 1 {
+		t.Fatalf("%+v", d.PieceCounts)
+	}
+	// An accepted piece whose merge was interrupted is merged exactly once after the restart.
+	w.commitBuilder(t, a, "pkg/a/a.txt", "a\n")
+	w.mustTool(a.Session, "report_done", map[string]any{"summary": "built a"}, "")
+	w.mustTool(mgr, "accept_piece", map[string]any{"piece": "a"}, "")
+	w.waitPiece(id, "a", "merged")
+	if n := len(entriesOfKind(w.entriesOf(id), work.KindPieceMerged)); n != 1 {
+		t.Fatalf("%d merge entries", n)
+	}
+}
+
+func TestListWorkSummariesCarryPiecesCostAndDeliverables(t *testing.T) {
+	w := newBuildersHarness(t)
+	id, _ := w.buildersGraph()
+	a := w.waitPiece(id, "a", "building")
+	m := int64(4200)
+	if err := w.srv.store.AddUsage(store.Usage{Tool: "claude", SessionID: a.Session, Model: "haiku", CostMicros: &m, Classification: "estimated", At: time.Now(), DedupeKey: "k-list"}); err != nil {
+		t.Fatal(err)
+	}
+	var list WorkList
+	w.want(200, "GET", "/v1/work", nil, &list)
+	if len(list.Work) != 1 {
+		t.Fatalf("%+v", list)
+	}
+	s := list.Work[0]
+	if s.PiecesTotal != 3 || s.PiecesDone != 0 || s.PieceCounts.Building != 2 || s.CostMicros != 4200 || s.PlanGrade == 0 || s.PlannerModel == "" || s.Deliverables == nil {
+		t.Fatalf("%+v", s)
+	}
+	w.want(200, "GET", "/v1/work?limit=1", nil, &list)
+	if len(list.Work) != 1 {
+		t.Fatal("limit")
+	}
+	w.want(400, "GET", "/v1/work?limit=0", nil, nil)
+	w.want(400, "GET", "/v1/work?limit=1001", nil, nil)
+}
+
+func TestPieceRetrySkipAndPRRetryRoutes(t *testing.T) {
+	w := newBuildersHarness(t)
+	id, _ := w.buildersGraph()
+	w.waitPiece(id, "a", "building")
+	w.want(409, "POST", "/v1/work/"+id+"/pieces/a/retry", nil, nil) // only failed or blocked pieces
+	w.want(409, "POST", "/v1/work/"+id+"/pieces/a/skip", WorkPieceSkipRequest{}, nil)
+	w.want(409, "POST", "/v1/work/"+id+"/pr/retry", nil, nil) // not done yet
+	w.want(400, "POST", "/v1/work/"+id+"/pieces/zzz/retry", nil, nil)
+	w.want(200, "POST", "/v1/work/"+id+"/pieces/a/skip", WorkPieceSkipRequest{Confirm: true}, nil)
+	if p := w.pieceView(id, "a"); p.Status != "skipped" {
+		t.Fatalf("%+v", p)
+	}
+}
