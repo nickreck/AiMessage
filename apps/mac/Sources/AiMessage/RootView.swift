@@ -32,14 +32,6 @@ struct RootView: View {
         }
     }
 
-    /// Developer view: the toggle's state. Factory view: the icon rail is always there.
-    private var columnVisibility: Binding<NavigationSplitViewVisibility> {
-        Binding(
-            get: { model.developerView ? model.columns : .all },
-            set: { new in if model.developerView { model.columns = new } }
-            )
-    }
-
     private func page(_ theme: AppTheme) -> some View {
         content
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -53,23 +45,17 @@ struct RootView: View {
         let theme = model.theme
         return VStack(spacing: 0) {
             if let info = model.update { UpdateBanner(info: info) }
-            if model.developerView {
-                NavigationSplitView(columnVisibility: columnVisibility) {
-                    DeveloperRail()
-                        .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
-                } detail: {
-                    page(theme)
+            // One split view for both views: the sidebar column is the session list (Developer) or the request list (Factory),
+            // and the toolbar's sidebar button hides and shows it.
+            NavigationSplitView(columnVisibility: $model.columns) {
+                Group {
+                    if model.developerView { DeveloperRail() } else { RequestSidebar() }
                 }
-                .toolbar(removing: .sidebarToggle)
-            } else {
-                // The Factory view has no split view: a fixed-width column (no divider to drag, no resize cursor) beside the page,
-                // and the rail itself, one view that widens into the panel, laid over both.
-                HStack(spacing: 0) {
-                    Color.clear.frame(width: IconRail.width)
-                    page(theme)
-                }
-                .overlay(alignment: .leading) { RailOverlay(hover: model.railHover) }
+                .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
+            } detail: {
+                page(theme)
             }
+            .toolbar(removing: .sidebarToggle)
             // The key hints are for the Developer view; the Factory view is for people who point and click.
             if model.developerView { HintBar() }
         }
@@ -116,15 +102,16 @@ struct RootView: View {
         } else if model.developerView {
             // The Developer view has no pages or requests: a session's overview, or the empty state.
             if let session = model.selected { DetailView(session: session) } else { DeveloperEmptyHome() }
-        } else if let page = model.selectedPage {
-            PageHost(page: page).id(SidebarID.page(page))
         } else if let id = SidebarID.workID(model.selectedID) {
             // j and k move the selection and the page follows it; Return (or a click) opens it for typing.
             WorkView(controller: model.workController(for: id)).id(SidebarID.work(id))
         } else if let session = model.selected {
             DetailView(session: session)
+        } else if model.loaded && model.status != "Ready" {
+            EmptyHome()
         } else {
-            PageHost(page: .home)
+            // Nothing selected, or New request: the start box.
+            StartHere()
         }
     }
 

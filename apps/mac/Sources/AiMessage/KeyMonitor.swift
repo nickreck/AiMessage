@@ -112,12 +112,8 @@ final class ListKeyMonitor {
         case "feedback": model.present(.issue)
         case "refresh": Task { await model.reload() }
         case "search":
-            if model.developerView {
-                model.columns = .all
-                model.focusSearch = true
-            } else {
-                model.present(.palette)
-            }
+            model.columns = .all
+            model.focusSearch = true
         case "sidebar": model.toggleSidebar()
         case "settings": model.openSettings?()
         case "quit": NSApp.terminate(nil)

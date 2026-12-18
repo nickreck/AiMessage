@@ -832,11 +832,6 @@ struct PaletteSheet: View {
     private var items: [Item] {
         let m = model
         var out: [Item] = []
-        for page in ShellPage.allCases where !m.developerView {
-            out.append(Item(id: "p-" + page.rawValue, group: "Go to", icon: page.symbol, title: page.title, hint: "") {
-                m.openPage(page); m.sheet = nil
-            })
-        }
         for w in m.works where !m.developerView {
             let sub = [m.projectTitle(w.repo), w.phaseWithPause, w.needsYou > 0 ? "\(w.needsYou) need you" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
             out.append(Item(id: "w-" + w.id, group: "Requests", icon: "list.bullet.clipboard", title: w.title, subtitle: sub, hint: "") {

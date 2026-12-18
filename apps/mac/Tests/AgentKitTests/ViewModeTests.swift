@@ -25,26 +25,24 @@ final class ViewModeTests: XCTestCase {
 
     func testSelectionFallbackToFactory() {
         let sessions = ["s1", "s2"]
-        XCTAssertEqual(ViewMode.factory.selection(after: "s1", sessions: sessions), "p:home", "a session does not exist in Factory")
-        XCTAssertEqual(ViewMode.factory.selection(after: nil, sessions: sessions), "p:home")
+        XCTAssertEqual(ViewMode.factory.selection(after: "s1", sessions: sessions), nil, "a session does not exist in Factory")
+        XCTAssertNil(ViewMode.factory.selection(after: nil, sessions: sessions))
         XCTAssertEqual(ViewMode.factory.selection(after: "w:a", sessions: sessions), "w:a")
-        XCTAssertEqual(ViewMode.factory.selection(after: "p:spend", sessions: sessions), "p:spend")
     }
 
     func testSelectionFallbackToDeveloper() {
         XCTAssertEqual(ViewMode.developer.selection(after: "s2", sessions: ["s1", "s2"]), "s2")
-        XCTAssertEqual(ViewMode.developer.selection(after: "p:home", sessions: ["s1", "s2"]), "s1")
+        XCTAssertEqual(ViewMode.developer.selection(after: nil, sessions: ["s1", "s2"]), "s1")
         XCTAssertEqual(ViewMode.developer.selection(after: "w:a", sessions: ["s1", "s2"]), "s1")
         XCTAssertEqual(ViewMode.developer.selection(after: "gone", sessions: ["s1"]), "s1")
-        XCTAssertNil(ViewMode.developer.selection(after: "p:home", sessions: []), "no sessions: the empty state")
+        XCTAssertNil(ViewMode.developer.selection(after: nil, sessions: []), "no sessions: the empty state")
     }
 
     func testNavOrderPerMode() {
-        let groups: [RequestGroup] = []
-        let factory = ViewMode.factory.navOrder(groups: groups, sessions: ["s1", "s2"])
-        XCTAssertEqual(factory, ["p:home", "p:needs", "p:projects", "p:history"], "Factory never walks sessions")
-        XCTAssertEqual(ViewMode.developer.navOrder(groups: groups, sessions: ["s1", "s2"]), ["s1", "s2"],
+        let requests = ["w:b", "w:a"]
+        XCTAssertEqual(ViewMode.factory.navOrder(requests: requests, sessions: ["s1", "s2"]), requests, "Factory never walks sessions")
+        XCTAssertEqual(ViewMode.developer.navOrder(requests: requests, sessions: ["s1", "s2"]), ["s1", "s2"],
                        "Developer walks only the sessions")
-        XCTAssertEqual(ViewMode.developer.navOrder(groups: groups, sessions: []), [])
+        XCTAssertEqual(ViewMode.developer.navOrder(requests: requests, sessions: []), [])
     }
 }

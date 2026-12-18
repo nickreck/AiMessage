@@ -20,8 +20,8 @@ final class AppModel: ObservableObject {
     }
     /// Per-session PR/CI and cost figures for the session list.
     @Published private(set) var stats: [String: SessionStat] = [:]
-    /// What the sidebar highlights: a page ("p:home"), a request ("w:<id>") or a session id. Starts on Home.
-    @Published var selectedID: String? = SidebarID.page(.home)
+    /// What the sidebar highlights: a request ("w:<id>") or a session id. Nothing selected (the Factory view's start box) at first.
+    @Published var selectedID: String?
     @Published var open: OpenTarget? {
         didSet { if open != oldValue { Task { await reportViewing() } } }
     }
@@ -39,7 +39,7 @@ final class AppModel: ObservableObject {
     @Published var query = ""
     @Published var searchActive = false
     @Published var focusSearch = false
-    /// Set by New request: the Home composer takes it and puts the cursor in its box.
+    /// Set by New request: the start box takes it and puts the cursor in its box.
     @Published var composeFocusPending = false
     /// Bumped to open the Developer view's Quick panel; the start bar watches it.
     @Published var quickRequest = 0
@@ -50,8 +50,8 @@ final class AppModel: ObservableObject {
         legacyDeveloper: UserDefaults.standard.object(forKey: ViewMode.legacyKey) as? Bool)
     var developerView: Bool { viewMode == .developer }
 
-    /// Switches between Factory and Developer. A selection or open page that does not exist in the other mode
-    /// falls back (Factory: Home; Developer: the first session or the empty state), and a sheet that belongs
+    /// Switches between Factory and Developer. A selection that does not exist in the other mode
+    /// falls back (Factory: nothing selected, the start box; Developer: the first session or the empty state), and a sheet that belongs
     /// to the mode being left is closed.
     func setViewMode(_ mode: ViewMode) {
         guard mode != viewMode else { return }
@@ -66,13 +66,25 @@ final class AppModel: ObservableObject {
         open = nil
         selectedID = mode.selection(after: selectedID, sessions: visible.map(\.id))
         query = ""
+        updateBadge()
     }
 
     func toggleViewMode() { setViewMode(viewMode.other) }
 
     @Published var columns: NavigationSplitViewVisibility = .all
-    /// The Factory view's icon rail always shows; resting the pointer on it opens a wide panel over the page.
-    let railHover = RailHoverController()
+    /// The Factory view's project filter: a project name, or "" for every project. Remembered across launches.
+    @Published var projectFilter = UserDefaults.standard.string(forKey: AppModel.projectFilterKey) ?? "" {
+        didSet {
+            guard projectFilter != oldValue else { return }
+            UserDefaults.standard.set(projectFilter, forKey: Self.projectFilterKey)
+            earlierShown = RequestList.earlierPage
+        }
+    }
+    static let projectFilterKey = "factory.projectFilter"
+    /// How many finished requests the list shows under "Earlier"; "Show more" raises it.
+    @Published var earlierShown = RequestList.earlierPage
+    /// The projects, by name, in the order the daemon lists them.
+    @Published private(set) var projectNames: [String] = []
     /// True after the first attempt to load sessions, whether or not it worked.
     @Published private(set) var loaded = false
     /// True once the settings (and so the colour scheme) have been read, or the attempt failed. The window stays hidden until then.
@@ -139,20 +151,19 @@ final class AppModel: ObservableObject {
 
     /// Fast lane requests: quick sessions that belong to no planned request. They are requests in the business shell.
     var fastLane: [FastLaneItem] {
-        sessions.filter { $0.isQuick && $0.workID.isEmpty }.map {
+        if let fixed = SnapshotFixture.shellFast { return fixed }
+        return sessions.filter { $0.isQuick && $0.workID.isEmpty }.map {
             FastLaneItem(id: $0.id, name: $0.name, project: $0.repo, status: $0.status, exited: $0.exited,
                          updatedAt: $0.startedAt, costUSD: stats[$0.id]?.costUSD)
         }
     }
 
-    /// The requests the sidebar and the rail list: waiting for you and in progress. Delivered and closed requests live on
-    /// History; a search still finds them.
-    var requestGroups: [RequestGroup] {
-        let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
-        return RequestGrouping.groups(works: works, fast: fastLane, query: query, showClosed: searching,
-                                      // The Needs you row and each request's red badge already say what waits on you.
-                                      separateWaiting: false)
-            .filter { searching || $0.kind != .delivered }
+    /// Every request, planned or quick, as the list shows it (before the project filter and the search).
+    var requestItems: [RequestItem] { RequestList.items(works: works, fast: fastLane) }
+
+    /// The Factory view's request list: filtered by project, narrowed by the search, in order.
+    var requestLayout: RequestListLayout {
+        RequestList.layout(requestItems, project: projectFilter, query: query, earlierShown: earlierShown, titles: projectTitles)
     }
 
     /// The sessions the Developer view lists, narrowed by the sidebar search.
@@ -168,7 +179,7 @@ final class AppModel: ObservableObject {
 
     /// The ids ⌘-number, j/k and next/previous walk, in display order.
     var navIDs: [String] {
-        viewMode.navOrder(groups: requestGroups, sessions: visible.map(\.id))
+        viewMode.navOrder(requests: requestLayout.ids, sessions: visible.map(\.id))
     }
 
     /// Decisions waiting on you across all requests: open questions and approvals, plus fast lane runs waiting for approval.
@@ -177,7 +188,6 @@ final class AppModel: ObservableObject {
     }
 
     var selected: Session? { sessions.first { $0.id == selectedID } }
-    var selectedPage: ShellPage? { SidebarID.pageOf(selectedID) }
     var selectedWork: WorkItem? {
         guard let id = SidebarID.workID(selectedID) else { return nil }
         return works.first { $0.id == id }
@@ -292,8 +302,13 @@ final class AppModel: ObservableObject {
 
     func reloadProjects() async {
         guard let obj = try? await client.json("GET", "/v1/repos") as? JSON else { return }
-        let next = ProjectNames.titles(from: obj.list("repos"))
+        let repos = SnapshotFixture.shellProjects ?? obj.list("repos")
+        let next = ProjectNames.titles(from: repos)
         if next != projectTitles { projectTitles = next }
+        let names = repos.map { $0.str("name") }
+        if names != projectNames { projectNames = names }
+        // A filter on a project that was removed would show an empty list with no way to see why.
+        if !projectFilter.isEmpty, !names.contains(projectFilter) { projectFilter = "" }
     }
 
     /// Sets a project's display name; an empty title goes back to showing its name.
@@ -313,7 +328,7 @@ final class AppModel: ObservableObject {
             status = "\(error)"
         }
         loaded = true
-        // A selection that is gone falls back: Factory to Home; Developer (which lists only sessions) to the first one.
+        // A selection that is gone falls back: Factory to the start box; Developer (which lists only sessions) to the first one.
         if let id = selectedID, session(id) == nil, developerView || SidebarID.isSession(id) {
             selectedID = viewMode.selection(after: nil, sessions: visible.map(\.id))
         }
@@ -423,7 +438,7 @@ final class AppModel: ObservableObject {
         openSession(id)
     }
 
-    /// Opens the nth row of the sidebar (1-based): a page, a request or a session.
+    /// Opens the nth row of the sidebar (1-based): a request or a session.
     func jump(to n: Int) {
         guard let id = ShellNav.jump(navIDs, to: n) else { return }
         openItem(id)
@@ -432,22 +447,13 @@ final class AppModel: ObservableObject {
     /// The words for the nth row (1-based) of the sidebar, for the Go menu; nil past the last row.
     func navTitle(row n: Int) -> String? {
         guard let id = ShellNav.jump(navIDs, to: n) else { return nil }
-        if let page = SidebarID.pageOf(id) { return page.title }
         if let w = SidebarID.workID(id) { return workItem(w)?.title }
         return session(id)?.name
     }
 
-    /// Opens a sidebar row by its id: a page, a request's page, or a session.
+    /// Opens a sidebar row by its id: a request's page, or a session.
     func openItem(_ id: String) {
-        if let page = SidebarID.pageOf(id) { openPage(page) } else if let work = SidebarID.workID(id) { openWork(work) } else { openSession(id) }
-    }
-
-    /// Shows Home, Needs you, Projects or History. A page is a selection, like a session's overview: nothing is "open".
-    func openPage(_ page: ShellPage) {
-        if developerView { setViewMode(.factory) }
-        workPair = []
-        selectedID = SidebarID.page(page)
-        open = nil
+        if let work = SidebarID.workID(id) { openWork(work) } else { openSession(id) }
     }
 
     /// Opens the Quick panel in the Developer view's start bar, showing the sidebar first if it is hidden.
@@ -456,18 +462,21 @@ final class AppModel: ObservableObject {
         quickRequest += 1
     }
 
-    /// New request: goes to Home and puts the cursor in the composer, the one way to start work.
+    /// New request: shows the start box on the right and puts the cursor in it, the one way to start work.
     func newRequest() {
-        openPage(.home)
+        if developerView { setViewMode(.factory) }
+        workPair = []
+        selectedID = nil
+        open = nil
         composeFocusPending = true
+        if columns == .detailOnly { columns = .all }
     }
 
     /// Opens an agent of a request (or any session) in the developer view's chat or terminal. Works with the toggle off.
     func openInDeveloperView(_ sessionID: String) { openSession(sessionID) }
 
-    /// The Developer view's sidebar toggle. The Factory view has no toggle: its rail is always there.
+    /// The sidebar toggle: hides and shows the left column (the session list or the request list).
     func toggleSidebar() {
-        guard developerView else { return }
         withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { columns = columns == .detailOnly ? .all : .detailOnly }
     }
 
@@ -561,6 +570,11 @@ final class AppModel: ObservableObject {
     }
 
     func updateBadge() {
+        if !developerView {
+            // The Dock icon counts the requests waiting on you, in or out of the app, and clears at zero.
+            NSApp.dockTile.badgeLabel = RequestList.dockBadge(waiting: RequestList.waitingCount(requestItems))
+            return
+        }
         // A manager or worker is driven by its work item: it waits between turns by design, so only
         // the work item's own "needs you" items count for it.
         let count = sessions.filter { $0.needsAttention && !$0.isWorkAgent }.count + WorkNeeds.total(works)
