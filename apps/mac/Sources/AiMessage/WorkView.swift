@@ -31,6 +31,8 @@ struct WorkView: View {
                     stepper(detail)
                     PlanCard(controller: controller, detail: detail, readOnly: readOnly)
                     if let board = detail.board { PiecesCard(controller: controller, board: board, readOnly: readOnly) }
+                    WholeChangeReviewCard(controller: controller)
+                    QuestionsSection(controller: controller)
                     DeliverableCard(controller: controller, detail: detail)
                     SpendCard(controller: controller, detail: detail)
                     involvement(detail)

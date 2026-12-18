@@ -118,7 +118,7 @@ struct AnalyticsSheet: View {
     @State private var error = ""
     @State private var copied = false
 
-    private static let tabs = ["Overview", "Explore", "Tokens", "Tools", "Models", "Workflow", "Git", "Memory", "Time", "Repos", "Branches",
+    private static let tabs = ["Overview", "Explore", "Tokens", "Tools", "Models", "Workflow", "Git", "Memory", "Questions", "Time", "Repos", "Branches",
                                "Pull requests", "Agents", "Sessions", "Trends", "Categories", "Spend"]
 
     /// Older daemons lack some keys; tabs that need them are left out.
@@ -201,6 +201,7 @@ struct AnalyticsSheet: View {
         case "Workflow": WorkflowPanel(period: period, page: page)
         case "Git": GitPanel(period: period, page: page)
         case "Memory": MemoryPanel(period: period, page: page)
+        case "Questions": QuestionsPanel()
         case "Time":
             table(["Day", "Typed", "Viewed", "Agents", "Meetings"],
                   report.list("time").map { [$0.str("day"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec"), dur($0, "meeting_sec")] })
@@ -986,6 +987,48 @@ struct MemoryPanel: View {
             noteLines(a)
         }
         .padding(.top, AppSpacing.md)
+    }
+}
+
+// MARK: Questions
+
+/// Every question builders and reviewers asked a planner, across all requests, newest first. It is not
+/// tied to the sheet's period: it shows the latest few hundred.
+struct QuestionsPanel: View {
+    @EnvironmentObject var model: AppModel
+    @State private var list: QuestionList?
+    @State private var error = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            ErrorLine(text: error)
+            if let list {
+                let s = list.summary
+                TileGrid {
+                    Tile(label: "Asked", value: "\(s.asked)", note: "by builders and reviewers")
+                    Tile(label: "Answered alone", value: "\(s.answeredAlone)", note: "the planner decided")
+                    Tile(label: "Answered and told you", value: "\(s.answeredAndTold)")
+                    Tile(label: "Sent to you", value: "\(s.sentToOwner)")
+                    Tile(label: "Waiting", value: "\(s.waiting)")
+                    Tile(label: "Typical wait", value: s.asked - s.waiting > 0 ? s.typicalWait : "None yet", note: "until the answer")
+                }
+                if list.items.isEmpty {
+                    EmptyState(symbol: "questionmark.bubble", title: "No questions yet",
+                               message: "When a builder or reviewer asks the planner something, it shows up here.")
+                } else {
+                    OverviewCard { QuestionRows(items: list.items, showRequest: true) }
+                }
+            } else if error.isEmpty {
+                ProgressView().controlSize(.small).padding(.top, AppSpacing.section)
+            }
+        }
+        .padding(.top, AppSpacing.md)
+        .task { await load() }
+    }
+
+    private func load() async {
+        do { list = QuestionList(try await model.getJSON("/v1/work/questions?limit=200")); error = "" }
+        catch { self.error = errorText(error) }
     }
 }
 
