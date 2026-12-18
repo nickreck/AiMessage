@@ -110,9 +110,13 @@ type Manager struct {
 	mu      sync.Mutex
 	live    map[string]*live
 	retired map[*chat.Chat]bool // chats a relaunch ended on purpose
-	terms   map[string]*term
-	viewing map[string]time.Time
-	typed   map[string]time.Time
+	// relaunching holds the sessions a relaunch is replacing right now. Between the old process
+	// ending and the new one registering a session has no live entry, and without this the work
+	// orchestrator reads it as dead and starts a second, fresh copy on top.
+	relaunching map[string]bool
+	terms       map[string]*term
+	viewing     map[string]time.Time
+	typed       map[string]time.Time
 	// now is the clock every status decision reads. It is guarded by mu:
 	// SetClock swaps it while the daemon's tick loop may be reading it.
 	now      func() time.Time
