@@ -295,6 +295,10 @@ public struct WorkDetail: Sendable {
     public let health: WorkSupervision.Health?
     /// Pieces done of all pieces when the daemon sends a plan graph (read tolerantly; nil without one).
     public let pieces: PieceProgress?
+    /// The plan graph as a board of pieces; nil without a graph.
+    public let board: PieceBoard?
+    /// The pull requests the daemon lists as delivered (`deliverables`).
+    public let deliverables: [DeliverableInfo]
 
     /// A session row kept as the daemon sent it.
     public struct SessionRow: @unchecked Sendable {
@@ -326,6 +330,8 @@ public struct WorkDetail: Sendable {
         capPercent = cost.int("percent").map { Int($0) }
         health = WorkSupervision.Health(j.obj("health"))
         pieces = PieceProgress(j) ?? item.pieces
+        board = PieceBoard(detail: j)
+        deliverables = DeliverableInfo.list(j)
     }
 
     /// "$1.20", "at least $1.20" when some sessions were not priced, "unavailable" when none were.

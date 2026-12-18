@@ -65,6 +65,9 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/{id}/pause"), ("POST", "/v1/work/{id}/resume"), ("POST", "/v1/work/{id}/cancel"),
         ("POST", "/v1/work/{id}/close"), ("POST", "/v1/work/{id}/handoff-session"), ("POST", "/v1/work/{id}/restart"),
         ("POST", "/v1/work/{id}/cap"),
+        ("GET", "/v1/work/routing"), ("POST", "/v1/work/routing"), ("POST", "/v1/work/routing/simulate"),
+        ("POST", "/v1/work/{id}/pieces/{piece}/route"), ("POST", "/v1/work/{id}/pieces/{piece}/retry"),
+        ("POST", "/v1/work/{id}/pieces/{piece}/skip"), ("POST", "/v1/work/{id}/pr/retry"),
     ]
 
     func testEveryCallTheAppMakesExistsInTheSpec() {
@@ -181,7 +184,40 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/w1/restart", workDetailKeys),
         ("POST", "/v1/work/w1/cap", workDetailKeys),
         ("POST", "/v1/work/w1/handoff-session", ["id", "name", "role", "work_id", "policy"]),
+        ("POST", "/v1/work/w1/pieces/p1/route", workDetailKeys),
+        ("POST", "/v1/work/w1/pieces/p1/retry", workDetailKeys),
+        ("POST", "/v1/work/w1/pieces/p1/skip", workDetailKeys),
+        ("POST", "/v1/work/w1/pr/retry", workDetailKeys),
+        ("GET", "/v1/work/routing", routingKeys),
+        ("POST", "/v1/work/routing", routingKeys),
+        ("POST", "/v1/work/routing/simulate", ["tier", "tier_steps", "status", "model", "effort", "reason", "est_low_usd", "est_high_usd",
+                                               "candidates[].model", "candidates[].effort", "candidates[].eligible",
+                                               "candidates[].rejected", "candidates[].chosen"]),
     ]
+
+    /// What the routing editor reads from GET and POST /v1/work/routing.
+    static let routingKeys = ["table", "weights.breadth", "weights.ambiguity", "weights.risk_score", "weights.novelty",
+                              "weights.verifiability", "estimates.grade", "estimates.kind_scale", "estimates.effort_scale",
+                              "estimates.context_scale", "estimates.low_factor", "estimates.high_factor",
+                              // `defaults` is the factory's own Config, which the generated spec names Config like the
+                              // daemon settings, so its fields are not described there; the app reads table, weights, estimates.
+                              "defaults",
+                              "customized.table", "customized.weights", "customized.estimates",
+                              "models[].model", "models[].tool", "models[].installed", "models[].rate_limited",
+                              "models[].input_per_mtok", "kinds", "risks", "contexts", "efforts"]
+
+    /// What the pieces board and the Deliverable card read from a WorkDetail, beyond the work itself.
+    static let pieceKeys = ["plan_grade", "piece_counts", "deliverables[].url", "deliverables[].number", "deliverables[].title",
+                            "deliverables[].state", "graph.plan_grade", "graph.stale", "graph.est_low_micros", "graph.est_high_micros",
+                            "graph.pieces[].id", "graph.pieces[].title", "graph.pieces[].kind", "graph.pieces[].status",
+                            "graph.pieces[].grade", "graph.pieces[].tier", "graph.pieces[].model", "graph.pieces[].effort",
+                            "graph.pieces[].overridden", "graph.pieces[].depends_on", "graph.pieces[].est_low_micros",
+                            "graph.pieces[].est_high_micros", "graph.pieces[].cost_micros", "graph.pieces[].blocked_reason",
+                            "graph.pieces[].fail_reason", "graph.pieces[].escalations",
+                            "graph.pieces[].assignment.considered[].model", "graph.pieces[].assignment.considered[].effort",
+                            "graph.pieces[].assignment.considered[].eligible", "graph.pieces[].assignment.considered[].rejected",
+                            "graph.pieces[].assignment.considered[].est_low_micros",
+                            "graph.pieces[].assignment.considered[].est_high_micros"]
 
     /// What the app reads from a WorkDetail.
     static let workDetailKeys = ["work.id", "work.title", "work.repo", "work.base", "work.objective", "work.shape", "work.autonomy",
@@ -192,6 +228,7 @@ final class ContractDriftTests: XCTestCase {
                                  "groups.decides_alone", "groups.decides_and_tells", "groups.asks_first",
                                  "cost.cost", "cost.cost_micros", "cost.lower_bound", "cost.cap_micros", "cost.cap", "cost.percent",
                                  "health.rounds", "health.restarts", "health.send_failures", "health.panics", "health.last_reconcile_at"]
+        + pieceKeys
 
     /// Keys the app sends in requests, for routes whose body has a schema.
     static let requestKeys: [(String, String, [String])] = [
@@ -213,6 +250,10 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/{id}/cap", ["usd"]),
         ("POST", "/v1/work/{id}/reject", ["version", "reason"]),
         ("POST", "/v1/work/{id}/restart", ["role"]),
+        ("POST", "/v1/work/{id}/pieces/{piece}/route", ["model", "effort"]),
+        ("POST", "/v1/work/{id}/pieces/{piece}/skip", ["confirm"]),
+        ("POST", "/v1/work/routing", ["table", "weights", "estimates", "reset"]),
+        ("POST", "/v1/work/routing/simulate", ["kind", "grade", "risk", "context", "budget_usd"]),
     ]
 
     func testResponseKeysTheAppReadsExist() {

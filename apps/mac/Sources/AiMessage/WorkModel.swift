@@ -291,6 +291,34 @@ extension AppModel {
         return ok
     }
 
+    // MARK: Pieces
+
+    /// Chooses the model and effort of a piece. The daemon records it as the owner's choice.
+    @discardableResult
+    func routePiece(_ id: String, piece: String, model: String, effort: String) async -> Bool {
+        var body: JSON = ["model": model]
+        if !effort.isEmpty { body["effort"] = effort }
+        return await workAction(id) { try await self.postJSON("/v1/work/\(id)/pieces/\(piece)/route", body) }
+    }
+
+    /// Runs a failed or blocked piece again.
+    @discardableResult
+    func retryPiece(_ id: String, piece: String) async -> Bool {
+        await workAction(id) { try await self.postJSON("/v1/work/\(id)/pieces/\(piece)/retry") }
+    }
+
+    /// Drops a piece; the pieces that depend on it go ahead without it. The caller has confirmed with the owner.
+    @discardableResult
+    func skipPiece(_ id: String, piece: String) async -> Bool {
+        await workAction(id) { try await self.postJSON("/v1/work/\(id)/pieces/\(piece)/skip", ["confirm": true]) }
+    }
+
+    /// Tries again to push the work and open its pull request.
+    @discardableResult
+    func retryPullRequest(_ id: String) async -> Bool {
+        await workAction(id) { try await self.postJSON("/v1/work/\(id)/pr/retry") }
+    }
+
     /// Starts an ordinary session, separate from the worker, whose first message is the current plan, and opens it.
     func handoffSession(_ id: String) async {
         do {

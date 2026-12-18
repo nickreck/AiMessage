@@ -9,6 +9,7 @@ struct SettingsView: View {
         TabView {
             GeneralPane().tabItem { Label("General", systemImage: "gearshape") }
             BudgetPane().tabItem { Label("Budgets", systemImage: "dollarsign.circle") }
+            RoutingPane().tabItem { Label("Routing", systemImage: "arrow.triangle.branch") }
             ToolsPane().tabItem { Label("Tools", systemImage: "wrench.and.screwdriver") }
             MemoryPane().tabItem { Label("Memory", systemImage: "brain") }
             AppearancePane().tabItem { Label("Appearance", systemImage: "paintpalette") }

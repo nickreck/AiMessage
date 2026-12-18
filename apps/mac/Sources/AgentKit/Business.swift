@@ -210,6 +210,8 @@ public enum ActivityText {
             return WorkFeedView.Row(symbol: "exclamationmark.arrow.triangle.2.circlepath", headline: "Something stopped working", detail: e.context)
         case "owner_question" where e.isLoopGuard:
             return WorkFeedView.Row(symbol: "arrow.triangle.2.circlepath", headline: "Work paused: going in circles", detail: e.context)
+        case "owner_question" where PieceDecisions.isPieceDecision(e):
+            return WorkFeedView.Row(symbol: "questionmark.bubble", headline: PieceDecisions.headline(e) ?? "Asked you", detail: "")
         case "owner_question":
             let first = e.questions.first?.question ?? e.title
             return WorkFeedView.Row(symbol: "questionmark.bubble", headline: "Asked you" + suffix(first), detail: e.context)
@@ -280,6 +282,9 @@ public enum ActivityText {
             if d["handoff_session"] != nil { return WorkFeedView.Row(symbol: "play.circle", headline: "A separate run was started from the plan", detail: "") }
             return WorkFeedView.Row(symbol: "info.circle", headline: e.title.isEmpty ? "Progress" : plain(e.title), detail: plain(e.body))
         default:
+            if let p = PieceDecisions.activity(e) {
+                return WorkFeedView.Row(symbol: p.symbol, headline: plain(p.headline), detail: plain(p.detail))
+            }
             return WorkFeedView.Row(symbol: "circle", headline: e.title.isEmpty ? "Update" : plain(e.title), detail: plain(e.body))
         }
     }
@@ -327,6 +332,7 @@ public enum DecisionText {
         if e.isSessionClosed { return "Something stopped. Resume it?" }
         if e.isLoopGuard { return "Work is going in circles. How to go on?" }
         if e.kind == "approval_request" { return e.approvalKind == "plan_revision" ? "Approve a change to the plan?" : "Approve the plan?" }
+        if let h = PieceDecisions.headline(e) { return h }
         let first = e.questions.first?.question ?? ""
         if !first.isEmpty { return first }
         return e.context.isEmpty ? (e.title.isEmpty ? "A question for you" : e.title) : e.context
@@ -336,6 +342,7 @@ public enum DecisionText {
     public static func kindLabel(_ e: WorkEntry) -> String {
         if e.isBudgetRequest { return "Budget" }
         if e.kind == "approval_request" { return "Approval" }
+        if let k = PieceDecisions.kindLabel(e) { return k }
         return "Decision"
     }
 
@@ -364,11 +371,19 @@ public struct PieceProgress: Equatable, Sendable {
         self.total = total
     }
 
-    private static let finished: Set<String> = ["done", "merged", "delivered", "complete", "completed", "verified"]
+    private static let finished: Set<String> = ["done", "merged", "skipped", "delivered", "complete", "completed", "verified"]
 
+    /// Reads `pieces_total` and `pieces_done` (a list row), else `piece_counts` (a detail), else the graph's own pieces.
     public init?(_ j: JSON) {
         if let total = j.int("pieces_total"), total > 0 {
             self.init(done: Int(min(max(j.int("pieces_done") ?? 0, 0), total)), total: Int(total))
+            return
+        }
+        let counts = j.obj("piece_counts")
+        let all = counts.values.compactMap { ($0 as? NSNumber)?.intValue }.reduce(0, +)
+        if all > 0 {
+            let done = Int(counts.int("merged") ?? 0) + Int(counts.int("skipped") ?? 0)
+            self.init(done: min(all, max(0, done)), total: all)
             return
         }
         for list in [j.obj("graph").list("pieces"), j.list("pieces")] where !list.isEmpty {
