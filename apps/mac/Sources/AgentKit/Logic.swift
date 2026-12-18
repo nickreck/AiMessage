@@ -320,7 +320,7 @@ public enum TodoStyle {
     /// One line about the work item a to-do was planned as: its title and where it stands.
     public static func workLinkSummary(title: String, phase: String, closed: Bool) -> String {
         let state = (closed && phase != "cancelled" && phase != "done") ? "closed" : WorkPhase.label(phase).lowercased()
-        return "Work: \(title) · \(state)"
+        return "Request: \(title) · \(state)"
     }
 
     /// Whether a to-do can still be planned as work: open, and not already linked to a work item.
