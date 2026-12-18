@@ -10,6 +10,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var sessions: [Session] = []
     /// The open work items (GET /v1/work), newest first as the daemon sends them.
     @Published var works: [WorkItem] = []
+    /// True while a drawer sits at the left edge of the page, so the sidebar does not slide in over it.
+    @Published var sidebarRevealSuppressed = false
     /// The autonomy presets (GET /v1/work/policy); empty until first loaded.
     @Published var policySet = WorkPolicySet()
     @Published private(set) var budget: JSON = [:]
@@ -96,6 +98,13 @@ final class AppModel: ObservableObject {
         let c = ChatController(sessionID: id, client: client)
         chats[id] = c
         return c
+    }
+
+    /// Stops following a session's thread when nothing shows it: the request page's live box follows
+    /// one agent at a time and lets go of it when it moves on. A session that is open stays followed.
+    func releaseChat(for id: String) {
+        guard selectedID != id, splitPartner != id else { return }
+        chats[id] = nil
     }
 
     /// After the stream reconnects, anything may have been missed.

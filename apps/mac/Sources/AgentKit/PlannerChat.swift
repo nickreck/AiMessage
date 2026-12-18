@@ -73,6 +73,14 @@ public struct PlannerChat: Equatable, Sendable {
     }
 
     public var newestID: Int64 { items.last?.id ?? 0 }
+
+    /// The same conversation after the owner has read it all.
+    public func markedRead() -> PlannerChat {
+        var c = self
+        c.unread = 0
+        c.lastRead = max(lastRead, newestID)
+        return c
+    }
     public var isEmpty: Bool { items.isEmpty }
 
     /// How the thread is laid out: each line with whether it starts or ends a run from one side, and

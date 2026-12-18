@@ -68,6 +68,8 @@ final class WorkController: ObservableObject {
     @Published private(set) var loaded = false
     /// What the builders and reviewers asked the planner (empty until fetched, or from an older daemon).
     @Published private(set) var questions = QuestionList()
+    /// The owner's conversation with the planner.
+    @Published private(set) var chat = PlannerChat()
     /// Stalled and violation notices up to this entry id have been dismissed.
     @Published var dismissedNotice: Int64 = 0
 
@@ -112,6 +114,7 @@ final class WorkController: ObservableObject {
                 if page.list("entries").count < 200 || feed.last == before { break }
             }
             await refreshPlans()
+            await refreshChat()
             if let obj = try? await client.json("GET", "/v1/work/\(workID)/questions") as? JSON {
                 let list = QuestionList(obj)
                 if list != questions { questions = list }
@@ -120,6 +123,24 @@ final class WorkController: ObservableObject {
             loadError = errorText(error)
         }
         loaded = true
+    }
+
+    /// The conversation with the planner. A daemon without the chat API leaves it empty.
+    func refreshChat() async {
+        guard let obj = try? await client.json("GET", "/v1/work/\(workID)/chat") as? JSON else { return }
+        let next = PlannerChat(obj)
+        if next != chat || next.unread != chat.unread { chat = next }
+    }
+
+    /// Marks everything up to the newest line read, here at once and then on the daemon.
+    func markChatRead() async {
+        let newest = chat.newestID
+        guard newest > 0, chat.unread > 0 || chat.lastRead < newest else { return }
+        chat = chat.markedRead()
+        if let obj = try? await client.json("POST", "/v1/work/\(workID)/chat/read", ["up_to": newest] as JSON) as? JSON {
+            let next = PlannerChat(obj)
+            if !next.items.isEmpty { chat = next }
+        }
     }
 
     /// Plan versions are refetched when the current, proposed or approved version changes.
@@ -142,8 +163,9 @@ final class WorkController: ObservableObject {
     }
 
     /// Fills the controller from fixed data, for the preview-only snapshot page (SnapshotFixture).
-    func seed(detail d: JSON, entries: [JSON], questions q: JSON) {
+    func seed(detail d: JSON, entries: [JSON], questions q: JSON, chat c: JSON = [:]) {
         detail = WorkDetail(d)
+        chat = PlannerChat(c)
         feed.merge(page: ["entries": entries, "last": Int64(entries.count)])
         questions = QuestionList(q)
         loadError = nil
