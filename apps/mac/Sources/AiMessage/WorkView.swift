@@ -106,7 +106,7 @@ struct WorkView: View {
                     }
                     if let pieces = summary.pieces { TonePill(text: pieces.text, tone: .quiet) }
                 }
-                Text(["Project: " + model.projectTitle(w.repo), w.plannerModel.isEmpty && summary.planner == "the default model" ? "" : "Planner: " + summary.planner]
+                Text(["Project: " + model.projectTitle(w.repo), w.typeLabel, w.plannerModel.isEmpty && summary.planner == "the default model" ? "" : "Planner: " + summary.planner]
                     .filter { $0 != "Project: " && !$0.isEmpty }.joined(separator: " · "))
                     .font(AppFont.body).foregroundStyle(.secondary).lineLimit(1).textSelection(.enabled)
             }

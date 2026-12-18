@@ -102,12 +102,15 @@ public struct WorkItem: Identifiable, Equatable, Sendable {
     public let pieces: PieceProgress?
     /// Messages from the planner the owner has not seen (0 from a daemon that does not send it).
     public let chatUnread: Int
+    /// What kind of request it was ("New feature", "Fix"), set by the planner when it delivers; empty until then.
+    public let typeLabel: String
 
     public init?(_ j: JSON) {
         let id = j.str("id")
         guard !id.isEmpty else { return nil }
         self.id = id
         chatUnread = Int(j.int("chat_unread") ?? 0)
+        typeLabel = j.str("type_label")
         title = j.str("title").isEmpty ? "Work" : j.str("title")
         repo = j.str("repo")
         base = j.str("base")
