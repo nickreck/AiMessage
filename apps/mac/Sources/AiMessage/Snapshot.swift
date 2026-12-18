@@ -40,6 +40,14 @@ enum Snapshot {
                     AppModel.shared.openItem(id)
                     try? await Task.sleep(for: .seconds(1.5))
                     write(to: url)
+                    // AIMESSAGE_SNAPSHOT_SIDEBAR=revealed also pictures the auto-hide panel held open (hover itself cannot be driven here).
+                    if env["AIMESSAGE_SNAPSHOT_SIDEBAR"] == "revealed", AppModel.shared.sidebarAutoHidden {
+                        AppModel.shared.sidebarSnapshotReveal = true
+                        try? await Task.sleep(for: .seconds(1.5))
+                        write(to: url.deletingPathExtension().appendingPathExtension("revealed.png"))
+                        AppModel.shared.sidebarSnapshotReveal = false
+                        try? await Task.sleep(for: .seconds(1))
+                    }
                 }
             }
             FileManager.default.createFile(atPath: (dir as NSString).appendingPathComponent("done"), contents: Data())

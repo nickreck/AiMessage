@@ -32,11 +32,21 @@ struct RootView: View {
         }
     }
 
+    /// Developer view: the toggle's state. Factory view: only the pinned mode shows the column; auto-hide shows the detail
+    /// and the panel is an overlay, so hovering never changes the split view.
+    private var columnVisibility: Binding<NavigationSplitViewVisibility> {
+        Binding(
+            get: { model.developerView ? model.columns : (model.sidebarAutoHide ? .detailOnly : .all) },
+            set: { new in
+                if model.developerView { model.columns = new } else { model.sidebarAutoHide = new == .detailOnly }
+            })
+    }
+
     private var main: some View {
         let theme = model.theme
         return VStack(spacing: 0) {
             if let info = model.update { UpdateBanner(info: info) }
-            NavigationSplitView(columnVisibility: $model.columns) {
+            NavigationSplitView(columnVisibility: columnVisibility) {
                 Group {
                     if model.developerView { DeveloperRail() } else { Rail() }
                 }
@@ -50,6 +60,9 @@ struct RootView: View {
                     .overlay(alignment: .leading) { Rectangle().fill(theme.border).frame(width: 1) }
             }
             .toolbar(removing: .sidebarToggle)
+            .overlay(alignment: .leading) {
+                if !model.developerView { AutoHideSidebar() }
+            }
             // The key hints are for the Developer view; the Factory view is for people who point and click.
             if model.developerView { HintBar() }
         }

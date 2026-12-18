@@ -69,6 +69,19 @@ final class AppModel: ObservableObject {
     func toggleViewMode() { setViewMode(viewMode.other) }
 
     @Published var columns: NavigationSplitViewVisibility = .all
+    static let sidebarAutoHideKey = "factorySidebarAutoHide"
+    /// The Factory view tucks its sidebar away until the pointer touches the left edge (default); off pins it. Persisted.
+    @Published var sidebarAutoHide: Bool = (UserDefaults.standard.object(forKey: AppModel.sidebarAutoHideKey) as? Bool) ?? true {
+        didSet { UserDefaults.standard.set(sidebarAutoHide, forKey: Self.sidebarAutoHideKey) }
+    }
+    /// True while another surface (the request page's chat drawer) owns the left edge: the hover strip does nothing and an open panel hides.
+    @Published var sidebarRevealSuppressed = false
+    /// Bumped when the keyboard moves through the sidebar, so an auto-hidden panel shows while you do.
+    @Published var sidebarKeyNudge = 0
+    /// Preview snapshots only: keeps the auto-hide panel open.
+    @Published var sidebarSnapshotReveal = false
+    /// The Factory view with its sidebar auto-hidden.
+    var sidebarAutoHidden: Bool { !developerView && sidebarAutoHide }
     /// True after the first attempt to load sessions, whether or not it worked.
     @Published private(set) var loaded = false
     /// True once the settings (and so the colour scheme) have been read, or the attempt failed. The window stays hidden until then.
@@ -436,6 +449,11 @@ final class AppModel: ObservableObject {
     func openInDeveloperView(_ sessionID: String) { openSession(sessionID) }
 
     func toggleSidebar() {
+        if !developerView {
+            // The Factory view switches between pinned and auto-hide.
+            sidebarAutoHide.toggle()
+            return
+        }
         withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { columns = columns == .detailOnly ? .all : .detailOnly }
     }
 
@@ -617,6 +635,7 @@ final class AppModel: ObservableObject {
 
     func move(_ delta: Int) {
         if let next = ShellNav.move(navIDs, from: selectedID, by: delta) { selectedID = next }
+        if sidebarAutoHidden { sidebarKeyNudge += 1 }
     }
 
     func selectEdge(first: Bool) {
