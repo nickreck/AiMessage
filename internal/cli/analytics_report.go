@@ -17,31 +17,9 @@ const reportUsage = "analytics report [--month|--quarter|--year] [-p|--previous 
 
 // reportCmd prints the business report: requests, dollars and hours.
 func reportCmd(args []string) error {
-	q := url.Values{}
-	asCSV, asJSON := false, false
-	for i := 0; i < len(args); i++ {
-		switch a := args[i]; a {
-		case "--month", "--quarter", "--year":
-			q.Set("period", strings.TrimPrefix(a, "--"))
-		case "-p", "--previous", "--page":
-			if i+1 >= len(args) {
-				return usageErr(reportUsage)
-			}
-			i++
-			if n, err := strconv.Atoi(args[i]); err != nil || n < 0 {
-				return usageErr(reportUsage)
-			}
-			q.Set("page", args[i])
-		case "--csv":
-			asCSV = true
-		case "--json":
-			asJSON = true
-		default:
-			return usageErr(reportUsage)
-		}
-	}
-	if asCSV && asJSON {
-		return usageErr("analytics report: choose --csv or --json, not both")
+	q, asCSV, asJSON, err := reportFlags(args, reportUsage)
+	if err != nil {
+		return err
 	}
 	if asCSV {
 		q.Set("format", "csv")
@@ -61,6 +39,36 @@ func reportCmd(args []string) error {
 	}
 	printBusiness(os.Stdout, rep)
 	return nil
+}
+
+// reportFlags reads the flags the report commands share: the period, the page and the output form.
+func reportFlags(args []string, usage string) (q url.Values, asCSV, asJSON bool, err error) {
+	q = url.Values{}
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; a {
+		case "--month", "--quarter", "--year":
+			q.Set("period", strings.TrimPrefix(a, "--"))
+		case "-p", "--previous", "--page":
+			if i+1 >= len(args) {
+				return nil, false, false, usageErr(usage)
+			}
+			i++
+			if n, err := strconv.Atoi(args[i]); err != nil || n < 0 {
+				return nil, false, false, usageErr(usage)
+			}
+			q.Set("page", args[i])
+		case "--csv":
+			asCSV = true
+		case "--json":
+			asJSON = true
+		default:
+			return nil, false, false, usageErr(usage)
+		}
+	}
+	if asCSV && asJSON {
+		return nil, false, false, usageErr(usage + ": choose --csv or --json, not both")
+	}
+	return q, asCSV, asJSON, nil
 }
 
 func usd(v float64) string { return fmt.Sprintf("$%.2f", v) }

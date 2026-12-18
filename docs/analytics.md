@@ -10,6 +10,7 @@ aimessage analytics import
 aimessage analytics explore [DATASET] --by DIM[,DIM] --measure M[,M] [--where DIM=A,B] ...
 aimessage analytics schema [DATASET]
 aimessage analytics report [--month|--quarter|--year] [-p N] [--csv|--json]
+aimessage analytics delivery [--month|--quarter|--year] [-p N] [--csv|--json]
 aimessage timesheet            # same as analytics --view time
 ```
 
@@ -107,6 +108,20 @@ The `requests` dataset in Explore has one row per request, with the project, typ
 ```bash
 aimessage analytics explore requests --by type --measure requests,delivered,spend,rework_spend,avg_lead_time_sec --month
 ```
+
+### Delivery report
+
+The same Report sheet has a second view for a project manager: "Delivery" (the default) next to "Costs" (the report above). It says what is in flight and whether it is on track, what is stuck and on whom, when things will land, where requests wait, how much the scope changes and how reliable delivery is, in plain words (requests and tasks; no tokens, sessions, models or branches). `aimessage analytics delivery [--month|--quarter|--year] [-p N]` prints a summary (`--json` the whole report, `--csv` the in-flight list).
+
+`GET /v1/analytics/delivery?period=month|quarter|year&page=N[&format=csv]` takes the same window as the business report and reuses its request facts and `StageTimeline`. Empty lists are `[]`. The parts:
+
+- `now` is as of now, not tied to the window. `in_flight` has one row per open request: `stage` (`planning`, `awaiting_approval`, `building`, `checking` or `waiting_on_you`, with `stage_label` in words), `age_sec`, `tasks_total` and `tasks_done` (merged or skipped), `expected_finish_p50` and `expected_finish_p85` and `health` with `health_reasons`. `waiting_on_you` is `{count, oldest_sec, items: [{id, title, project, kind: approval|question, since, wait_sec}]}`. `projects` has per project the open, blocked, at-risk and waiting counts, requests delivered in the window, their average time to finish and the worst health of its open requests.
+- Expected finish is now plus what is left of the p50 and p85 time to finish (created to delivered) of delivered requests of the same type, or of all types when the type has fewer than 3, less the request's age and never earlier than now, as local `YYYY-MM-DD` dates. Both are `null` with fewer than 3 delivered requests to learn from. Percentiles are nearest-rank.
+- Health: `blocked` when a task is blocked or failed, or an open owner question is of kind `piece_blocked`, `piece_failed`, `merge_conflict` or `pr_failed`. Otherwise `at_risk` when the oldest approval or question has waited more than 24 hours, a `stalled` entry was written in the last 24 hours, the request is older than the p85 of similar requests, or its spend is above its estimate's high end. Otherwise `on_track`. `health_reasons` says why in plain sentences.
+- `headline` (each with `previous`): `started`, `finished`, `throughput_per_week`, `cycle_time_p50_sec`, `cycle_time_p85_sec`, `avg_approval_response_sec` and `avg_answer_response_sec` (for approvals and questions asked in the window and since answered), `plan_changes_after_approval` (requests in the window whose plan was revised after its first approval), `first_try_pct` and `delivered_not_merged` (requests delivered in the window whose pull request is not merged).
+- `flow.weekly` is requests started and finished per Monday week; `flow.wip_daily` is how many requests were in each stage at the end of each day (planning, waiting on you, building, checking, from `StageTimeline`).
+- `cycle_by_type`: delivered count, p50 and p85 time to finish per type. `bottlenecks`: for requests delivered in the window, each stage's average time and share of the time to finish (planning, waiting for your approval, building, checking, waiting on your answers); `blocked_task_sec` is the time tasks sat blocked on an open `piece_blocked` question.
+- `scope_quality`: average tasks per request, tasks added after approval (tasks in the latest plan that were not in the plan version first approved), review rounds per task, and the window's merge conflicts, failed tasks, escalated tasks and plan revisions (version 2 onwards).
 
 ## What is collected
 

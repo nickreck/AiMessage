@@ -453,13 +453,8 @@ func timeByType(facts []*reqFact, from, to time.Time) []TypeTime {
 
 // weekly is delivered requests, spend and lead time per calendar week (Monday start) of the window.
 func weekly(facts []*reqFact, from, to, now time.Time) []WeekStat {
-	wd := int(from.Weekday())
-	if wd == 0 {
-		wd = 7
-	}
-	start := time.Date(from.Year(), from.Month(), from.Day()-(wd-1), 0, 0, 0, 0, from.Location())
 	out := []WeekStat{}
-	for ws := start; ws.Before(to) && !ws.After(now); ws = ws.AddDate(0, 0, 7) {
+	for _, ws := range weekStarts(from, to, now) {
 		we := ws.AddDate(0, 0, 7)
 		lo, hi := maxTime(ws, from), minTime(we, to)
 		st := WeekStat{WeekStart: ws.Format("2006-01-02")}
@@ -476,6 +471,20 @@ func weekly(facts []*reqFact, from, to, now time.Time) []WeekStat {
 			st.AvgLeadTimeSec = int(math.Round(lead.Seconds() / float64(st.Delivered)))
 		}
 		out = append(out, st)
+	}
+	return out
+}
+
+// weekStarts are the Mondays of the calendar weeks that touch [from, to) and have begun by now.
+func weekStarts(from, to, now time.Time) []time.Time {
+	wd := int(from.Weekday())
+	if wd == 0 {
+		wd = 7
+	}
+	start := time.Date(from.Year(), from.Month(), from.Day()-(wd-1), 0, 0, 0, 0, from.Location())
+	var out []time.Time
+	for ws := start; ws.Before(to) && !ws.After(now); ws = ws.AddDate(0, 0, 7) {
+		out = append(out, ws)
 	}
 	return out
 }
