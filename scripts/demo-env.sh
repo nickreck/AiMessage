@@ -70,6 +70,10 @@ new() { "$cli" new -d -r "$1" -n "$2" -t claude "$3" >/dev/null; }
 new storefront "Fix flaky checkout test" "fix the flaky checkout test"
 new billing-api "Webhook retries" "add retry to the webhook sender"
 new docs-site "Dark mode" "add dark mode to the docs site"
+# The newer UIs: a read-only session and a Quick session.
+# Older builds ignore or reject these fields, so a failure here must not stop the demo.
+api POST /v1/sessions '{"repo":"storefront","name":"Audit checkout (read-only)","tool":"claude","policy":"readonly","prompt":"flaky review of the checkout code"}' >/dev/null 2>&1 || echo "demo: read-only session not seeded" >&2
+api POST /v1/sessions '{"name":"Quick question","tool":"claude","role":"quick","no_repo":true,"prompt":"document webhook signing"}' >/dev/null 2>&1 || echo "demo: quick session not seeded" >&2
 sleep 3
 cat <<ENV
 export HOME="$dir/home" AIMESSAGE_NO_WIRE=1 AIMESSAGE_HOME="$home" AIMESSAGE_EMBEDDER=hash AIMESSAGE_CLAUDE_BIN="$dir/bin/claude" PATH="$dir/bin:\$PATH"
