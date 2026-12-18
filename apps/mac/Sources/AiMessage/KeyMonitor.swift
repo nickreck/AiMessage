@@ -113,7 +113,7 @@ final class ListKeyMonitor {
         case "refresh": Task { await model.reload() }
         case "search":
             model.columns = .all
-            if model.sidebarAutoHidden { model.sidebarKeyNudge += 1 }
+            if !model.developerView { model.sidebarFull = true }
             model.focusSearch = true
         case "sidebar": model.toggleSidebar()
         case "settings": model.openSettings?()

@@ -57,31 +57,29 @@ struct WorkView: View {
             await model.loadWorkPolicy()
             await controller.refresh()
         }
-        .overlay(alignment: .leading) { drawer }
-        .onChange(of: chatOpen) { _, open in model.sidebarRevealSuppressed = open }
-        .onDisappear { model.sidebarRevealSuppressed = false }
+        .overlay(alignment: .trailing) { drawer }
         .onChange(of: controller.detail?.level) { _, new in if let new { level = new } }
         .onAppear { if let l = controller.detail?.level { level = l } }
     }
 
-    // MARK: Chat drawer
+    // MARK: Chat panel
 
     private func setChat(_ open: Bool) {
         withAnimation(AppMotion.play(.easeInOut(duration: 0.24), reduce: reduceMotion)) { chatOpen = open }
     }
 
-    /// The conversation with the planner, over the left edge of the page with a faint scrim over the rest.
+    /// The conversation with the planner, a panel on the right edge of the page with a faint scrim over the rest.
     @ViewBuilder
     private var drawer: some View {
         if chatOpen {
-            ZStack(alignment: .leading) {
+            ZStack(alignment: .trailing) {
                 Rectangle().fill(Color.black.opacity(scheme == .dark ? 0.42 : 0.22))
                     .contentShape(Rectangle())
                     .onTapGesture { setChat(false) }
                     .accessibilityHidden(true)
                     .transition(.opacity)
                 PlannerDrawer(controller: controller, readOnly: readOnly, close: { setChat(false) })
-                    .transition(reduceMotion ? .opacity : .move(edge: .leading))
+                    .transition(reduceMotion ? .opacity : .move(edge: .trailing))
             }
         }
     }

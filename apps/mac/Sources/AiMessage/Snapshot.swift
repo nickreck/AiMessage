@@ -1,3 +1,4 @@
+import AgentKit
 import AppKit
 import SwiftUI
 
@@ -7,7 +8,7 @@ import SwiftUI
 /// settle, and writes <dir>/<n>-<id>.png of the whole window, title bar included.
 /// AIMESSAGE_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and AIMESSAGE_SNAPSHOT_APPEARANCE=dark
 /// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request without a daemon and "fixture:request:open"
-/// the same with every collapsible section open, "fixture:chat" the same with the planner chat drawer open ("fixture:chat:sidebar" adds the pinned sidebar); "fixture:questions" (the Analytics Questions tab) and "settings:routing"
+/// the same with every collapsible section open, "fixture:chat" the same with the planner chat panel open; "fixture:questions" (the Analytics Questions tab) and "settings:routing"
 /// (the Routing pane) are drawn from fixed data too. These pages are drawn in an offscreen window of that size, so a long page
 /// is not cut off by the screen.
 /// "sheet:new" opens the New request sheet and pictures it ("sheet:new-options" is the same: the options are always shown).
@@ -22,6 +23,7 @@ enum Snapshot {
         let size = (env["AIMESSAGE_SNAPSHOT_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
         let want = size.count == 2 ? CGSize(width: size[0], height: size[1]) : nil
         if env["AIMESSAGE_SNAPSHOT_APPEARANCE"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
+        if env["AIMESSAGE_SNAPSHOT_RAIL"] == "1" { SnapshotFixture.shellWorks = SnapshotFixture.makeShellWorks() }
         Task { @MainActor in
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             // Let the daemon connect and the first lists load.
@@ -34,20 +36,29 @@ enum Snapshot {
                     write(to: url, sheet: true)
                     AppModel.shared.sheet = nil
                     try? await Task.sleep(for: .seconds(1))
+                } else if id.hasPrefix("ui:") {
+                    // "ui:rail" and "ui:full" switch the Factory view's left column; "ui:request" and "ui:chat" open the fixture request.
+                    let model = AppModel.shared
+                    switch id {
+                    case "ui:rail": model.sidebarFull = false
+                    case "ui:full": model.sidebarFull = true
+                    default:
+                        SnapshotFixture.useFixtures = true
+                        SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
+                        model.openItem(SidebarID.page(.home))
+                        try? await Task.sleep(for: .seconds(0.8))
+                        SnapshotFixture.openChat = id == "ui:chat"
+                        model.openItem(SidebarID.work(SnapshotFixture.workID))
+                    }
+                    try? await Task.sleep(for: .seconds(2))
+                    write(to: url)
+                    SnapshotFixture.openChat = false
                 } else if id.hasPrefix("fixture:") || id == "settings:routing" {
                     await writeFixture(id, want: want, to: url)
                 } else {
                     AppModel.shared.openItem(id)
                     try? await Task.sleep(for: .seconds(1.5))
                     write(to: url)
-                    // AIMESSAGE_SNAPSHOT_SIDEBAR=revealed also pictures the auto-hide panel held open (hover itself cannot be driven here).
-                    if env["AIMESSAGE_SNAPSHOT_SIDEBAR"] == "revealed", AppModel.shared.sidebarAutoHidden {
-                        AppModel.shared.sidebarSnapshotReveal = true
-                        try? await Task.sleep(for: .seconds(1.5))
-                        write(to: url.deletingPathExtension().appendingPathExtension("revealed.png"))
-                        AppModel.shared.sidebarSnapshotReveal = false
-                        try? await Task.sleep(for: .seconds(1))
-                    }
                 }
             }
             FileManager.default.createFile(atPath: (dir as NSString).appendingPathComponent("done"), contents: Data())
@@ -68,22 +79,16 @@ enum Snapshot {
         let page: AnyView
         if id == "settings:routing" {
             page = AnyView(RoutingPane().environmentObject(model).frame(width: 680, height: height, alignment: .top))
+        } else if id == "fixture:sidebar" {
+            // The full sidebar by itself (a list inside the live window does not draw into a picture).
+            page = AnyView(Rail().environmentObject(model).frame(width: AppLayout.sidebarIdeal, height: height, alignment: .top))
         } else if id == "fixture:questions" {
             page = AnyView(QuestionsPanel().padding(AppSpacing.section).environmentObject(model).frame(width: width, height: height, alignment: .top))
         } else {
             let c = model.workController(for: SnapshotFixture.workID)
             SnapshotFixture.load(into: c)
             let work = WorkView(controller: c).environmentObject(model)
-            if id == "fixture:chat:sidebar" {
-                // The chat drawer over the request page with the sidebar pinned: the drawer must sit right of it.
-                page = AnyView(HStack(spacing: 0) {
-                    Rail().environmentObject(model).frame(width: AppLayout.sidebarIdeal)
-                    Divider()
-                    work.frame(maxWidth: .infinity)
-                }.frame(width: width, height: height, alignment: .top))
-            } else {
-                page = AnyView(work.frame(width: width, height: height, alignment: .top))
-            }
+            page = AnyView(work.frame(width: width, height: height, alignment: .top))
         }
         await writeOffscreen(AnyView(page.background(Color(nsColor: .windowBackgroundColor)).themed(model.theme)), to: url)
     }

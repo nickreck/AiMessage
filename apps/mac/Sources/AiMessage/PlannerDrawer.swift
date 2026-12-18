@@ -1,7 +1,7 @@
 import AgentKit
 import SwiftUI
 
-/// The drawer that slides in from the left of a request page: a Messages-style conversation with the
+/// The panel that slides in from the right edge of a request page: a Messages-style conversation with the
 /// planner. Questions the planner asks appear as cards you answer in place; checkpoints and decisions as
 /// small lines. Everything else still goes through the planner's own tools, so this is for changing your
 /// mind about the design or adding requirements.
@@ -37,8 +37,8 @@ struct PlannerDrawer: View {
         .frame(width: Self.width)
         .frame(maxHeight: .infinity)
         .background(Color(nsColor: .windowBackgroundColor))
-        .overlay(alignment: .trailing) { Rectangle().fill(theme.border).frame(width: 1) }
-        .shadow(color: .black.opacity(0.18), radius: 14, x: 4, y: 0)
+        .overlay(alignment: .leading) { Rectangle().fill(theme.border).frame(width: 1) }
+        .shadow(color: .black.opacity(0.18), radius: 14, x: -4, y: 0)
         // Esc closes it, wherever the focus is.
         .background(Button("Close", action: close).keyboardShortcut(.escape, modifiers: []).opacity(0).accessibilityHidden(true))
         .task {

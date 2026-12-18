@@ -131,35 +131,40 @@ struct MainToolbar: ToolbarContent {
     @ObservedObject var model: AppModel
 
     var body: some ToolbarContent {
-        // Two bubbles: watch and find sessions, configure the app. Starting sessions lives in the sidebar.
+        // The Factory view keeps search only: Analytics and Settings are on its icon rail, and To-dos and the
+        // More menu are the Developer view's (the menu bar has every one of their items).
         // Fewer bubbles keeps the bar narrow enough for the centred title to clear it.
         ToolbarItemGroup(placement: .primaryAction) {
-            Button { model.present(.analytics) } label: { Label("Analytics", systemImage: "chart.xyaxis.line") }
-                .help(model.tip("Analytics", "analytics"))
-            Button { model.present(.todos) } label: { Label("To-dos", systemImage: "checklist") }
-                .help(model.tip("To-dos", "todos"))
+            if model.developerView {
+                Button { model.present(.analytics) } label: { Label("Analytics", systemImage: "chart.xyaxis.line") }
+                    .help(model.tip("Analytics", "analytics"))
+                Button { model.present(.todos) } label: { Label("To-dos", systemImage: "checklist") }
+                    .help(model.tip("To-dos", "todos"))
+            }
             Button { model.present(.palette) } label: { Label("Command palette", systemImage: "magnifyingglass") }
                 .help(model.tip("Command palette", "palette"))
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button { model.openSettings?() } label: { Label("Settings", systemImage: "gearshape") }
-                .help(model.tip("Settings", "settings"))
-            Menu {
-                Button { model.present(.doctor) } label: { Label("Doctor", systemImage: "stethoscope") }
-                Button { model.present(.memory) } label: { Label("Memory", systemImage: "brain") }
-                Button { model.present(.issue) } label: { Label("Report an Issue", systemImage: "ladybug") }
-                Button { Task { await model.reload() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                Button { Task { await model.checkUpdate(userInitiated: true) } } label: {
-                    Label("Check for Updates", systemImage: "arrow.down.circle")
+            if model.developerView {
+                Button { model.openSettings?() } label: { Label("Settings", systemImage: "gearshape") }
+                    .help(model.tip("Settings", "settings"))
+                Menu {
+                    Button { model.present(.doctor) } label: { Label("Doctor", systemImage: "stethoscope") }
+                    Button { model.present(.memory) } label: { Label("Memory", systemImage: "brain") }
+                    Button { model.present(.issue) } label: { Label("Report an Issue", systemImage: "ladybug") }
+                    Button { Task { await model.reload() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                    Button { Task { await model.checkUpdate(userInitiated: true) } } label: {
+                        Label("Check for Updates", systemImage: "arrow.down.circle")
+                    }
+                    Divider()
+                    Button { model.present(.help) } label: { Label("Keyboard Shortcuts", systemImage: "questionmark.circle") }
+                    Divider()
+                    Button { NSApp.terminate(nil) } label: { Label("Quit", systemImage: "power") }
+                } label: {
+                    Label("More", systemImage: "ellipsis")
                 }
-                Divider()
-                Button { model.present(.help) } label: { Label("Keyboard Shortcuts", systemImage: "questionmark.circle") }
-                Divider()
-                Button { NSApp.terminate(nil) } label: { Label("Quit", systemImage: "power") }
-            } label: {
-                Label("More", systemImage: "ellipsis")
+                .help("More: Doctor, Memory, Refresh, Updates, Help, Quit")
             }
-            .help("More: Doctor, Memory, Refresh, Updates, Help, Quit")
         }
     }
 }
@@ -249,7 +254,7 @@ struct SessionControls: View {
     var body: some View {
         HStack(spacing: 0) {
             HStack(spacing: AppSpacing.hairline) {
-                control("sidebar.leading", model.tip(model.developerView ? "Show or hide the sidebar" : model.sidebarAutoHide ? "Pin the sidebar" : "Hide the sidebar until the pointer reaches the left edge", "sidebar")) { model.toggleSidebar() }
+                control("sidebar.leading", model.tip(model.developerView ? "Show or hide the sidebar" : model.sidebarFull ? "Show only icons" : "Show names in the sidebar", "sidebar")) { model.toggleSidebar() }
                 if model.developerView {
                     control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
                             model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {

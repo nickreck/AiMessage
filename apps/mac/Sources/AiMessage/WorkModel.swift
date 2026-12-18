@@ -187,7 +187,8 @@ extension AppModel {
     func reloadWorks() async {
         // Every request, delivered and cancelled ones too: the sidebar and Home list what was delivered.
         guard let obj = try? await client.json("GET", "/v1/work?all=1") as? JSON else { return }
-        let next = obj.list("work").compactMap(WorkItem.init)
+        var next = obj.list("work").compactMap(WorkItem.init)
+        if let fixed = SnapshotFixture.shellWorks { next = fixed }
         if next != works { works = next }
         if let id = SidebarID.workID(selectedID), !next.contains(where: { $0.id == id }) { selectedID = SidebarID.page(.home) }
         if let id = open?.workID, !next.contains(where: { $0.id == id }) { open = nil }

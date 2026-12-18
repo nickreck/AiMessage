@@ -179,14 +179,7 @@ struct RequestRowView: View {
         }
     }
 
-    private var spend: Double? {
-        switch row.source {
-        case .work(let w):
-            let costs = model.sessions.filter { $0.workID == w.id }.compactMap { model.stats[$0.id]?.costUSD }
-            return costs.isEmpty ? nil : costs.reduce(0, +)
-        case .fast(let f): return model.stats[f.id]?.costUSD
-        }
-    }
+    private var spend: Double? { model.requestSpend(id: row.id) }
 
     private var pieces: String? {
         if case .work(let w) = row.source { return w.pieces?.text }

@@ -131,6 +131,7 @@ struct AppCommands: Commands {
             Button("Memory") { model.present(.memory) }.shortcut("memory", in: km)
             Button("To-dos") { model.present(.todos) }.shortcut("todos", in: km)
             Button("Doctor") { model.present(.doctor) }.shortcut("doctor", in: km)
+            Button("Refresh") { Task { await model.reload() } }
         }
         CommandGroup(replacing: .help) {
             Button("Keyboard Shortcuts") { model.present(.help) }.shortcut("help", in: km)
