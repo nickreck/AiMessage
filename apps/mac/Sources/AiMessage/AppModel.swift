@@ -10,6 +10,9 @@ final class AppModel: ObservableObject {
     @Published private(set) var sessions: [Session] = []
     /// The open work items (GET /v1/work), newest first as the daemon sends them.
     @Published var works: [WorkItem] = []
+    /// True while another surface (the request page's chat drawer) owns the left edge: the sidebar's
+    /// hover strip does nothing and an open sidebar panel hides.
+    @Published var sidebarRevealSuppressed = false
     /// The autonomy presets (GET /v1/work/policy); empty until first loaded.
     @Published var policySet = WorkPolicySet()
     @Published private(set) var budget: JSON = [:]
@@ -74,8 +77,6 @@ final class AppModel: ObservableObject {
     @Published var sidebarAutoHide: Bool = (UserDefaults.standard.object(forKey: AppModel.sidebarAutoHideKey) as? Bool) ?? true {
         didSet { UserDefaults.standard.set(sidebarAutoHide, forKey: Self.sidebarAutoHideKey) }
     }
-    /// True while another surface (the request page's chat drawer) owns the left edge: the hover strip does nothing and an open panel hides.
-    @Published var sidebarRevealSuppressed = false
     /// Bumped when the keyboard moves through the sidebar, so an auto-hidden panel shows while you do.
     @Published var sidebarKeyNudge = 0
     /// Preview snapshots only: keeps the auto-hide panel open.
@@ -109,6 +110,13 @@ final class AppModel: ObservableObject {
         let c = ChatController(sessionID: id, client: client)
         chats[id] = c
         return c
+    }
+
+    /// Stops following a session's thread when nothing shows it: the request page's live box follows
+    /// one agent at a time and lets go of it when it moves on. A session that is open stays followed.
+    func releaseChat(for id: String) {
+        guard selectedID != id, splitPartner != id else { return }
+        chats[id] = nil
     }
 
     /// After the stream reconnects, anything may have been missed.

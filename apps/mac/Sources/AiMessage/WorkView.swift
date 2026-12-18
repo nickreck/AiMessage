@@ -11,8 +11,8 @@ struct WorkView: View {
     @Environment(\.appTheme) private var theme
 
     @State private var level = 5
-    @State private var draft = ""
-    @State private var sending = false
+    @State private var chatOpen = SnapshotFixture.openChat
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("request.agentsExpanded") private var storedAgentsOpen = false
     @State private var detailsOpen = SnapshotFixture.openAll
     private var agentsOpen: Binding<Bool> { Binding(get: { storedAgentsOpen || SnapshotFixture.openAll }, set: { storedAgentsOpen = $0 }) }
@@ -31,6 +31,7 @@ struct WorkView: View {
                     decisions(detail)
                     waitingOnPlanner(detail)
                     stepper(detail)
+                    LiveBox(controller: controller, detail: detail, openPlannerChat: { setChat(true) })
                     PlanCard(controller: controller, detail: detail, readOnly: readOnly)
                     if let board = detail.board { PiecesCard(controller: controller, board: board, readOnly: readOnly) }
                     WholeChangeReviewCard(controller: controller)
@@ -38,7 +39,6 @@ struct WorkView: View {
                     DeliverableCard(controller: controller, detail: detail)
                     SpendCard(controller: controller, detail: detail)
                     involvement(detail)
-                    composer(detail)
                     FeedCard(controller: controller)
                     agents(detail)
                     details(detail)
@@ -56,8 +56,33 @@ struct WorkView: View {
             await model.loadWorkPolicy()
             await controller.refresh()
         }
+        .overlay(alignment: .leading) { drawer }
+        .onChange(of: chatOpen) { _, open in model.sidebarRevealSuppressed = open }
+        .onDisappear { model.sidebarRevealSuppressed = false }
         .onChange(of: controller.detail?.level) { _, new in if let new { level = new } }
         .onAppear { if let l = controller.detail?.level { level = l } }
+    }
+
+    // MARK: Chat drawer
+
+    private func setChat(_ open: Bool) {
+        withAnimation(AppMotion.play(.easeInOut(duration: 0.24), reduce: reduceMotion)) { chatOpen = open }
+    }
+
+    /// The conversation with the planner, over the left edge of the page with a faint scrim over the rest.
+    @ViewBuilder
+    private var drawer: some View {
+        if chatOpen {
+            ZStack(alignment: .leading) {
+                Color.black.opacity(0.14)
+                    .contentShape(Rectangle())
+                    .onTapGesture { setChat(false) }
+                    .accessibilityHidden(true)
+                    .transition(.opacity)
+                PlannerDrawer(controller: controller, readOnly: readOnly, close: { setChat(false) })
+                    .transition(reduceMotion ? .opacity : .move(edge: .leading))
+            }
+        }
     }
 
     // MARK: Header
@@ -86,12 +111,32 @@ struct WorkView: View {
                     .font(AppFont.body).foregroundStyle(.secondary).lineLimit(1).textSelection(.enabled)
             }
             Spacer(minLength: 0)
+            chatButton(unread: controller.chat.unread)
             Menu {
                 WorkMenu(work: w)
             } label: { Text("More") }
                 .menuStyle(.borderlessButton).fixedSize()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func chatButton(unread: Int) -> some View {
+        Button { setChat(!chatOpen) } label: {
+            Label("Chat with the planner", systemImage: "bubble.left.and.bubble.right")
+        }
+        .buttonStyle(.bordered)
+        .overlay(alignment: .topTrailing) {
+            if unread > 0 {
+                Text(unread > 99 ? "99+" : String(unread))
+                    .font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 5).frame(minWidth: 16, minHeight: 16)
+                    .background(theme.bad, in: Capsule())
+                    .offset(x: 6, y: -6)
+                    .accessibilityLabel("\(unread) unread")
+            }
+        }
+        .help("Chat with the planner")
+        .accessibilityLabel(unread > 0 ? "Chat with the planner, \(unread) unread" : "Chat with the planner")
     }
 
     // MARK: Decisions
@@ -240,37 +285,6 @@ struct WorkView: View {
                 }
             }
             .padding(AppSpacing.xl)
-        }
-    }
-
-    // MARK: Message the planner
-
-    private func composer(_ detail: WorkDetail) -> some View {
-        WorkSection(title: "Message the planner") {
-            VStack(alignment: .leading, spacing: AppSpacing.md) {
-                NoteEditor(text: $draft, minHeight: 64)
-                    .disabled(readOnly)
-                HStack {
-                    Text(readOnly ? "This request is read-only." : "The planner reads this at its next step. It answers in the activity or asks you a question.")
-                        .font(AppFont.meta).foregroundStyle(.secondary)
-                    Spacer()
-                    if sending { ProgressView().controlSize(.small) }
-                    Button("Send") { send() }
-                        .buttonStyle(KeyButtonStyle(key: "", prominent: true))
-                        .disabled(readOnly || sending || draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                }
-            }
-            .padding(AppSpacing.xl)
-        }
-    }
-
-    private func send() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return }
-        sending = true
-        Task {
-            if await model.messageManager(controller.workID, text: text) { draft = "" }
-            sending = false
         }
     }
 

@@ -263,6 +263,8 @@ public enum ActivityText {
             if e.fromRole == "owner" { return WorkFeedView.Row(symbol: "text.bubble", headline: "You messaged the planner", detail: e.body) }
             if e.title == "Kickoff" { return WorkFeedView.Row(symbol: "paperplane", headline: "Request sent to the planner", detail: "") }
             return WorkFeedView.Row(symbol: "text.bubble", headline: "Note to the planner", detail: e.body, quiet: true)
+        case "planner_reply":
+            return WorkFeedView.Row(symbol: "text.bubble", headline: "The planner replied" + suffix(plain(e.body.isEmpty ? e.title : e.body)), detail: "")
         case "consult":
             let reply = WorkConsult.answer(to: e, in: entries)
             return WorkFeedView.Row(symbol: "bubble.left.and.bubble.right", headline: "The builder asked the planner" + suffix(e.consultQuestion),

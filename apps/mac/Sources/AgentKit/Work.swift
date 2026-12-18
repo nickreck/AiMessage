@@ -100,11 +100,14 @@ public struct WorkItem: Identifiable, Equatable, Sendable {
     public let plannerEffort: String
     /// Pieces done of all pieces, when the daemon sends a plan graph; nil otherwise. Read tolerantly.
     public let pieces: PieceProgress?
+    /// Messages from the planner the owner has not seen (0 from a daemon that does not send it).
+    public let chatUnread: Int
 
     public init?(_ j: JSON) {
         let id = j.str("id")
         guard !id.isEmpty else { return nil }
         self.id = id
+        chatUnread = Int(j.int("chat_unread") ?? 0)
         title = j.str("title").isEmpty ? "Work" : j.str("title")
         repo = j.str("repo")
         base = j.str("base")
@@ -284,6 +287,8 @@ public struct WorkDetail: Sendable {
     public let openConsults: [WorkEntry]
     /// The work's sessions, as session rows (the app maps them with its own Session type).
     public let sessions: [SessionRow]
+    /// Messages from the planner the owner has not seen yet.
+    public let chatUnread: Int
     public let costText: String
     public let costMicros: Int64?
     public let costLowerBound: Bool
@@ -321,6 +326,7 @@ public struct WorkDetail: Sendable {
         needsYou = needs
         openConsults = j.list("open_consults").compactMap(WorkEntry.init)
         sessions = j.list("sessions").map(SessionRow.init)
+        chatUnread = j.int("chat_unread").map { Int($0) } ?? item.chatUnread
         let cost = j.obj("cost")
         costText = spendText(cost.str("cost"))
         costMicros = cost.int("cost_micros")
@@ -708,7 +714,7 @@ public enum WorkFeedFilter: String, CaseIterable, Sendable {
     /// The filter an entry kind belongs to; nil for kinds that always show (stalled, violation, unknown).
     public static func of(_ kind: String) -> WorkFeedFilter? {
         switch kind {
-        case "directive", "owner_answer", "owner_question", "consult", "consult_answer": return .messages
+        case "directive", "planner_reply", "owner_answer", "owner_question", "consult", "consult_answer": return .messages
         case "checkpoint": return .checkpoints
         case "decision": return .decisions
         case "plan_revised", "approval_request", "approval": return .plans

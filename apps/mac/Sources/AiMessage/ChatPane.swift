@@ -93,7 +93,7 @@ let senderBlue = Color(red: 0.04, green: 0.52, blue: 1.0)
 
 /// The motion of the thread, in one place so it can be tuned. Everything is short, and a reader who
 /// has asked the system to reduce motion gets no movement at all.
-private enum ChatMotion {
+enum ChatMotion {
     /// A bubble landing in its spot: a quick spring with a little give, like Messages.
     static let pop = Animation.spring(response: 0.42, dampingFraction: 0.72)
     /// Things that change in place: a caption, a status icon, the Stop button. Shared selection timing.
@@ -105,7 +105,7 @@ private enum ChatMotion {
 }
 
 /// Scales (and optionally lifts) a view from a corner as it appears, and back into it as it goes.
-private struct PopTransition: Transition {
+struct PopTransition: Transition {
     var anchor: UnitPoint
     var scale: CGFloat
     /// How far below its place it starts, in points: a sent message rises from the input box.
@@ -612,7 +612,7 @@ enum ComposerMetrics {
 /// there is. Text that fits on one line gives a snug bubble; longer text widens it up to the cap and
 /// then wraps. A fixed frame can't do this, because a block inside (code) that asks for all the
 /// width would pull the whole bubble out to the cap.
-private struct BubbleWidth: ViewModifier {
+struct BubbleWidth: ViewModifier {
     let max: CGFloat
     let trailing: Bool
     /// False for a wall of text, which always fills the bubble to the cap: measuring its one-line

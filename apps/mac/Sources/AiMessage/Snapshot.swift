@@ -7,7 +7,7 @@ import SwiftUI
 /// settle, and writes <dir>/<n>-<id>.png of the whole window, title bar included.
 /// AIMESSAGE_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and AIMESSAGE_SNAPSHOT_APPEARANCE=dark
 /// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request without a daemon and "fixture:request:open"
-/// the same with every collapsible section open; "fixture:questions" (the Analytics Questions tab) and "settings:routing"
+/// the same with every collapsible section open, and "fixture:chat" the same with the planner chat drawer open; "fixture:questions" (the Analytics Questions tab) and "settings:routing"
 /// (the Routing pane) are drawn from fixed data too. These pages are drawn in an offscreen window of that size, so a long page
 /// is not cut off by the screen.
 /// "sheet:new" opens the New request sheet and pictures it ("sheet:new-options" is the same: the options are always shown).
@@ -57,9 +57,11 @@ enum Snapshot {
     private static func writeFixture(_ id: String, want: CGSize?, to url: URL) async {
         SnapshotFixture.useFixtures = true
         SnapshotFixture.openAll = id.hasSuffix(":open") || id == "fixture:questions" || id == "settings:routing"
+        SnapshotFixture.openChat = id == "fixture:chat"
         defer {
             SnapshotFixture.useFixtures = false
             SnapshotFixture.openAll = false
+            SnapshotFixture.openChat = false
         }
         let model = AppModel.shared
         let width = want?.width ?? 1000, height = want?.height ?? 1600

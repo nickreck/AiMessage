@@ -12,6 +12,36 @@ enum SnapshotFixture {
     static var useFixtures = false
     /// True while the snapshot hook wants every collapsible section open.
     static var openAll = false
+    /// True while the snapshot hook wants the planner chat drawer open ("fixture:chat").
+    static var openChat = false
+
+    /// What the live box shows: a planner thinking, and the tool it is running.
+    static var live: LiveSnapshot {
+        LiveSnapshot(thinking: "The review says the token is compared with ==, which leaks timing. I should send the same builder back with the exact fix, "
+                     + "then check that the login screen posts to the new endpoint before I accept the piece. Let me look at how the session code compares tokens first.",
+                     doing: "Reading internal/auth/session.go", last: "Searching for ConstantTimeCompare", working: true)
+    }
+
+    /// The planner conversation: your message, its reply, an open question, a decision and a plan update.
+    static var chat: JSON {
+        func item(_ id: Int, _ at: String, _ from: String, _ kind: String, _ text: String, title: String = "", extra: JSON = [:]) -> JSON {
+            var j: JSON = ["id": id, "at": at, "from": from, "kind": kind, "text": text]
+            if !title.isEmpty { j["title"] = title }
+            for (k, v) in extra { j[k] = v }
+            return j
+        }
+        let lock: [JSON] = [["question": "How long should a wrong password lock the account?", "header": "Lockout", "multi_select": false,
+                             "options": [["label": "5 minutes", "description": "Short, hard to abuse."], ["label": "30 minutes", "description": "Slower for an attacker."],
+                                         ["label": "Until reset by email", "description": "Safest, most support."]] as [JSON]] as JSON]
+        return ["unread": 2, "last_read": 3, "messages": [
+            item(1, "2026-12-18T09:40:00Z", "you", "message", "Please also lock the account after five wrong passwords."),
+            item(2, "2026-12-18T09:41:00Z", "planner", "reply", "Good call. I added a lockout to the plan as version 2. It touches the login endpoint and its tests, so I am sending that piece back with the change."),
+            item(3, "2026-12-18T09:41:30Z", "planner", "update", "", title: "Plan updated to version 2: lock the account after five wrong passwords"),
+            item(4, "2026-12-18T10:20:00Z", "planner", "update", "Skipped the ten-minute cool-down: five tries are enough for now.", title: "Decision: no cool-down between tries"),
+            item(5, "2026-12-18T10:21:00Z", "planner", "question", "The plan does not say how long a lockout lasts.", title: "Lockout length",
+                 extra: ["question_id": 41, "open": true, "questions": lock]),
+        ] as [JSON]]
+    }
 
     /// The routing reply, as GET /v1/work/routing sends it, with a customized table and sensitive paths.
     static var routing: JSON {
@@ -100,8 +130,8 @@ enum SnapshotFixture {
             ] as [JSON],
         ]
         let pieces: [JSON] = [
-            piece("login", "Login endpoint", "reviewing", grade: 4, extra: ["review_round": 2, "rejections": 1, "review": review]),
-            piece("ui", "Login screen", "verifying", grade: 3, extra: ["review_round": 1, "review": ["round": 1, "verdict": "changes_requested", "summary": "Accepted by the planner with a reason.",
+            piece("login", "Login endpoint", "reviewing", grade: 4, extra: ["review_round": 2, "rejections": 1, "review": review, "session": "fx-w"]),
+            piece("ui", "Login screen", "verifying", grade: 3, extra: ["review_round": 1, "reviewer_session": "fx-r", "review": ["round": 1, "verdict": "changes_requested", "summary": "Accepted by the planner with a reason.",
                 "findings": [["severity": "minor", "file": "Sources/Login.swift", "line": 20, "what": "The button label is not localised.", "fix": "Use the string table."]] as [JSON]] as JSON]),
             piece("docs", "Docs for login", "merged", grade: 2, extra: ["review_round": 1, "review": ["round": 1, "verdict": "approved", "findings": [] as [JSON]] as JSON]),
             ["id": "old", "title": "An older piece", "kind": "docs", "status": "merged", "grade": 3, "tier": 3, "grade_detail": ["final": 3] as JSON,
@@ -109,10 +139,13 @@ enum SnapshotFixture {
         ]
         let detail: JSON = [
             "work": ["id": workID, "title": "Add login", "repo": "storefront", "base": "main", "objective": "Let people sign in with a password.", "shape": "build",
-                     "autonomy": 5, "phase": "implementing", "plan_version": 1, "approved_version": 1, "created_at": "2026-12-18T09:00:00Z", "updated_at": "2026-12-18T10:30:00Z"] as JSON,
+                     "autonomy": 5, "phase": "implementing", "manager_session": "fx-m", "planner_model": "opusplan", "plan_version": 1, "approved_version": 1, "created_at": "2026-12-18T09:00:00Z", "updated_at": "2026-12-18T10:30:00Z"] as JSON,
             "policy": ["level": 5, "name": "Balanced"] as JSON,
             "plan": ["version": 1, "body": "Add a login endpoint and screen.", "state": "current", "created_at": "2026-12-18T09:05:00Z"] as JSON,
-            "open_items": [] as [JSON], "needs_you": 0, "open_consults": [] as [JSON], "sessions": [] as [JSON],
+            "open_items": [] as [JSON], "needs_you": 0, "open_consults": [] as [JSON], "chat_unread": 2,
+            "sessions": [["id": "fx-m", "name": "Planner", "role": "manager", "status": "working", "model": "opusplan", "work_id": workID, "mode": "chat"] as JSON,
+                         ["id": "fx-w", "name": "Builder", "role": "worker", "status": "working", "model": "claude-sonnet-4-5", "work_id": workID, "mode": "chat"] as JSON,
+                         ["id": "fx-r", "name": "Reviewer", "role": "reviewer", "status": "working", "model": "claude-sonnet-4-5", "work_id": workID, "mode": "chat"] as JSON],
             "cost": ["cost": "1.83", "cost_micros": 1_830_000, "lower_bound": false] as JSON,
             "graph": ["plan_grade": 4, "est_low_micros": 1_200_000, "est_high_micros": 3_900_000, "pieces": pieces] as JSON, "plan_grade": 4,
             "deliverables": [] as [JSON],
@@ -124,7 +157,7 @@ enum SnapshotFixture {
              "data": ["piece": "", "integration": true, "round": 1, "verdict": "changes_requested", "summary": "The pieces fit together, but the login screen does not call the new endpoint yet.",
                       "findings": [["severity": "major", "file": "Sources/Login.swift", "line": 55, "what": "The screen still posts to /v1/session.", "fix": "Post to /v1/login."]] as [JSON]] as JSON],
         ]
-        c.seed(detail: detail, entries: entries, questions: questions(all: false))
+        c.seed(detail: detail, entries: entries, questions: questions(all: false), chat: chat)
     }
 
     /// The questions of the request, or (all) the same plus a few from other requests, as the Analytics tab lists them.
