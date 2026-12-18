@@ -1597,6 +1597,36 @@
         ],
         "type": "object"
       },
+      "Page": {
+        "properties": {
+          "epoch": {
+            "type": "string"
+          },
+          "has_newer": {
+            "type": "boolean"
+          },
+          "has_older": {
+            "type": "boolean"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "type": "array"
+          },
+          "seq": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "epoch",
+          "has_newer",
+          "has_older",
+          "messages",
+          "seq"
+        ],
+        "type": "object"
+      },
       "Part": {
         "properties": {
           "done": {
@@ -2581,6 +2611,12 @@
       },
       "Snapshot": {
         "properties": {
+          "active": {
+            "items": {
+              "$ref": "#/components/schemas/Message"
+            },
+            "type": "array"
+          },
           "code": {
             "type": "integer"
           },
@@ -2597,6 +2633,9 @@
             "type": "string"
           },
           "exited": {
+            "type": "boolean"
+          },
+          "has_older": {
             "type": "boolean"
           },
           "messages": {
@@ -4280,7 +4319,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "A chat session's conversation as it is now: messages made of text, thinking and tool parts, working or idle, tool calls waiting for an answer. seq is the sequence number of the last change included; changes after it arrive on GET /v1/events as type chat events (session, seq and the change), and a gap in seq, or a different epoch (the agent was restarted), means a change was missed, so fetch this again. 404 when the session is not a running chat."
+        "summary": "A chat session's conversation as it is now: messages made of text, thinking and tool parts, working or idle, tool calls waiting for an answer. seq is the sequence number of the last change included; changes after it arrive on GET /v1/events as type chat events (session, seq and the change), and a gap in seq, or a different epoch (the agent was restarted), means a change was missed, so fetch this again. With limit (at most 500) only the last limit messages come back, has_older says earlier ones exist, and active holds earlier messages that still have a running tool call or background command. 404 when the session is not a running chat."
       }
     },
     "/v1/sessions/{id}/chat/interrupt": {
@@ -4311,6 +4350,43 @@
           }
         },
         "summary": "Stop the turn a chat session is working on; the conversation stays open."
+      }
+    },
+    "/v1/sessions/{id}/chat/messages": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "A page of a chat session's thread: up to limit (at most 500) messages immediately before or after the message named by before or after (give exactly one), in thread order, with has_older, has_newer, seq and epoch. 404 for an unknown message."
       }
     },
     "/v1/sessions/{id}/chat/permission": {

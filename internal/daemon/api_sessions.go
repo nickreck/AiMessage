@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/chat"
 	"github.com/nickreck/aimessage/internal/config"
 	"github.com/nickreck/aimessage/internal/github"
 	"github.com/nickreck/aimessage/internal/gitx"
@@ -783,7 +785,56 @@ func (s *Server) chatGet(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, ch.Snapshot())
+	limit, err := windowLimit(r.URL.Query().Get("limit"), false)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, ch.Snapshot().Windowed(limit))
+}
+
+// windowLimit reads a limit query value: at most chat.MaxWindow, and when required, at least 1.
+func windowLimit(v string, required bool) (int, error) {
+	if v == "" {
+		if required {
+			return 0, fmt.Errorf("limit is required")
+		}
+		return 0, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("limit must be a positive number")
+	}
+	return min(n, chat.MaxWindow), nil
+}
+
+func (s *Server) chatMessages(w http.ResponseWriter, r *http.Request) {
+	ch, err := s.sess.Chat(r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	q := r.URL.Query()
+	before, after := q.Get("before"), q.Get("after")
+	if (before == "") == (after == "") {
+		writeErr(w, http.StatusBadRequest, "give exactly one of before and after")
+		return
+	}
+	limit, err := windowLimit(q.Get("limit"), true)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	id := after
+	if before != "" {
+		id = before
+	}
+	page, ok := ch.Snapshot().Page(id, before != "", limit)
+	if !ok {
+		writeErr(w, http.StatusNotFound, "no such message")
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (s *Server) chatSend(w http.ResponseWriter, r *http.Request) {

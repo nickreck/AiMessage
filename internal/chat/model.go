@@ -197,6 +197,11 @@ type Snapshot struct {
 	ContextWindow int64   `json:"context_window,omitempty"`
 	// PermissionMode is how the agent decides whether to ask before a tool runs.
 	PermissionMode string `json:"permission_mode,omitempty"`
+	// HasOlder is set on a windowed snapshot (see Windowed) when messages came before the first one.
+	HasOlder bool `json:"has_older,omitempty"`
+	// Active holds messages before a windowed snapshot's first one that a client still needs
+	// for what is running: an unfinished tool call or a background command (see NeedsActivity).
+	Active []Message `json:"active,omitempty"`
 }
 
 func (m Message) clone() Message {
