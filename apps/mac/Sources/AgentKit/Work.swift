@@ -904,11 +904,31 @@ public enum WorkRole {
     }
 
     /// The label of a chat row that did not come from the owner; nil for the owner's own messages.
+    /// The status line of a planner, builder or reviewer on the request page. Their session sits at "waiting"
+    /// between messages while nobody waits on the owner, so that reads "Idle"; a pending permission prompt
+    /// (status "approval") is the one case that really needs the owner.
+    public static func agentStatusWords(role: String, status: String) -> String {
+        let workAgent = ["manager", "worker", "reviewer"].contains(role)
+        if workAgent, status == "waiting" { return "Idle" }
+        return StatusGlyph.words(status)
+    }
+
+    /// The name of an agent on the request page.
+    public static func agentName(_ role: String) -> String {
+        switch role {
+        case "manager": return "Planner"
+        case "worker": return "Builder"
+        case "reviewer": return "Reviewer"
+        default: return "Helper"
+        }
+    }
+
     public static func sourceLabel(_ source: String) -> String? {
         switch source {
         case "", "owner": return nil
         case "manager": return "From manager"
         case "worker": return "From worker"
+        case "reviewer": return "From reviewer"
         case "system": return "System"
         default: return "From " + source
         }

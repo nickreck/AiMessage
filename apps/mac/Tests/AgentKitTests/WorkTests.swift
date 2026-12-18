@@ -477,6 +477,19 @@ final class WorkTests: XCTestCase {
         XCTAssertEqual(WorkRole.sourceLabel("system"), "System")
     }
 
+    func testRequestPageAgentRowsUsePlainWords() {
+        XCTAssertEqual(WorkRole.sourceLabel("reviewer"), "From reviewer")
+        XCTAssertEqual(WorkRole.agentName("reviewer"), "Reviewer")
+        XCTAssertEqual(WorkRole.agentName("manager"), "Planner")
+        XCTAssertEqual(WorkRole.agentName("worker"), "Builder")
+        for role in ["manager", "worker", "reviewer"] {
+            XCTAssertEqual(WorkRole.agentStatusWords(role: role, status: "waiting"), "Idle")
+            XCTAssertEqual(WorkRole.agentStatusWords(role: role, status: "approval"), "Needs approval")
+            XCTAssertEqual(WorkRole.agentStatusWords(role: role, status: "working"), "Working")
+        }
+        XCTAssertEqual(WorkRole.agentStatusWords(role: "", status: "waiting"), "Waiting for you")
+    }
+
     func testSourceTagIsStrippedOnlyWhenLeading() {
         XCTAssertEqual(WorkRole.stripSourceTag("[from manager · #17] Use the cache."), "Use the cache.")
         XCTAssertEqual(WorkRole.stripSourceTag("  [from system · #2]\nDo this"), "Do this")
