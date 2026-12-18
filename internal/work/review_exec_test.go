@@ -506,7 +506,7 @@ func TestWholeChangeReviewGatesCompleteWork(t *testing.T) {
 	if w.Phase != PhaseVerifying || w.IntegrationReviewer == "" {
 		t.Fatalf("every piece merged: the whole change is reviewed next: %+v", w)
 	}
-	if _, err := f.svc.CallSession("w1", RoleManager, "m1", "complete_work", map[string]any{"report": "done"}, ""); err == nil || !strings.Contains(err.Error(), "has not been reviewed") {
+	if _, err := f.svc.CallSession("w1", RoleManager, "m1", "complete_work", map[string]any{"type": "feature", "report": "done"}, ""); err == nil || !strings.Contains(err.Error(), "has not been reviewed") {
 		t.Fatalf("%v", err)
 	}
 	var spec *ReviewerSpec
@@ -540,10 +540,10 @@ func TestWholeChangeReviewGatesCompleteWork(t *testing.T) {
 	if last.Data["integration"] != true || last.Data["verdict"] != "changes_requested" || last.Data["tip"] != "sha-b" {
 		t.Fatalf("%+v", last)
 	}
-	if _, err := f.svc.CallSession("w1", RoleManager, "m1", "complete_work", map[string]any{"report": "done"}, ""); err == nil || !strings.Contains(err.Error(), "waive") {
+	if _, err := f.svc.CallSession("w1", RoleManager, "m1", "complete_work", map[string]any{"type": "feature", "report": "done"}, ""); err == nil || !strings.Contains(err.Error(), "waive") {
 		t.Fatalf("%v", err)
 	}
-	f.manager(t, "complete_work", map[string]any{"report": "done", "waive": "the finding is out of scope; the owner is told"})
+	f.manager(t, "complete_work", map[string]any{"type": "feature", "report": "done", "waive": "the finding is out of scope; the owner is told"})
 	cp := f.entriesOfKind(KindCheckpoint)
 	done := cp[len(cp)-1]
 	if done.Data["completion"] != true || done.Data["waived"] != true || done.Data["waive_reason"] == "" {
@@ -570,7 +570,7 @@ func TestWholeChangeReviewApprovedCompletesWithoutAWaiverAndOnePieceHasNone(t *t
 	f.orch.Reconcile("w1")
 	rev := func() string { w, _ := f.st.GetWork("w1"); return w.IntegrationReviewer }()
 	f.reviewer(t, rev, "submit_review", f.reviewArgsFor(t, rev, true))
-	f.manager(t, "complete_work", map[string]any{"report": "done"})
+	f.manager(t, "complete_work", map[string]any{"type": "feature", "report": "done"})
 
 	// A graph with a single piece is reviewed as that piece only.
 	g := newOrch(t)
@@ -581,7 +581,7 @@ func TestWholeChangeReviewApprovedCompletesWithoutAWaiverAndOnePieceHasNone(t *t
 	if w, _ := g.st.GetWork("w1"); w.IntegrationReviewer != "" {
 		t.Fatalf("no whole-change reviewer for one piece: %+v", w)
 	}
-	g.manager(t, "complete_work", map[string]any{"report": "done"})
+	g.manager(t, "complete_work", map[string]any{"type": "feature", "report": "done"})
 }
 
 func TestReviewerInstructionsLiveInTheirOwnTools(t *testing.T) {

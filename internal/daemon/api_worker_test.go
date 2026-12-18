@@ -400,7 +400,7 @@ func TestReportDoneVerifyInstructBackAndCompleteClosesBothSessions(t *testing.T)
 	}
 	w.pump("the worker is sent back", func() bool { return w.delivered("Also add the test for Y.") >= 1 })
 	w.mustTool(row.ID, "report_done", map[string]any{"summary": "Added."}, "")
-	w.mustTool(mgr, "complete_work", map[string]any{"report": "Everything holds."}, "")
+	w.mustTool(mgr, "complete_work", map[string]any{"type": "feature", "report": "Everything holds."}, "")
 	w.pump("both sessions closed and the item closed", func() bool {
 		d := w.detail(id)
 		return d.Work.Closed && d.Work.Phase == "done"

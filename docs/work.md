@@ -82,7 +82,7 @@ The manager gets one MCP server, `aimessage-work`, launched as `aimessage work-m
 | `instruct_worker(message)` | Sends the worker instructions (after it went idle, or after verifying). From `verifying` it moves the work back to `implementing`. |
 | `refresh_workspace(ref?)` | See [refresh_workspace](#refresh_workspace). |
 | `refresh_workspace(ref?)` | Checks the worker branch tip (or `ref`) out into your scratch tree via the daemon; see [refresh_workspace](#refresh_workspace). |
-| `complete_work(report)` | Phase `done`. The report goes to the owner as a checkpoint with `data.completion`; both sessions are closed. |
+| `complete_work(report, type, type_reason?)` | Phase `done`; `type` (feature, fix, improvement, maintenance or investigation) is required, see [Request type](factory.md#request-type). The report goes to the owner as a checkpoint with `data.completion`; both sessions are closed. |
 | `submit_plan` | Declares the current plan ready. When `handoff` is `ask`: phase `awaiting_approval` and an `approval_request`. Otherwise: phase `ready` at once, with an `approval` entry marked `auto`. Idempotent. |
 
 Every call is idempotent on the `idem_key` the MCP server sends (one key per call, reused when it retries), so a retry after a timeout cannot write twice. If the daemon cannot be reached the tool returns text starting `pending, retry` instead of an error. Tools are filtered by the calling session's role: the manager's list above, and the worker's, below. The worker has no tool that reaches the owner, and the daemon refuses every manager tool when a worker calls it.

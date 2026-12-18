@@ -313,7 +313,7 @@ func TestScheduledPiecesRunInParallelAndADependentWaitsForBoth(t *testing.T) {
 	}
 	f.orch.Reconcile("w1")
 	f.reviewWhole(t, true)
-	f.manager(t, "complete_work", map[string]any{"report": "All good."})
+	f.manager(t, "complete_work", map[string]any{"type": "feature", "report": "All good."})
 	f.orch.Reconcile("w1")
 	f.orch.Reconcile("w1")
 	if len(f.agents.prs) != 1 {
@@ -785,7 +785,7 @@ func TestPRFailureRaisesADecisionKeepsTheWorkAndRetryOpensIt(t *testing.T) {
 	f.graphWork(t, pieceSpec{"a", 1, nil})
 	f.orch.Reconcile("w1")
 	f.finishPiece(t, "a")
-	f.manager(t, "complete_work", map[string]any{"report": "done"})
+	f.manager(t, "complete_work", map[string]any{"type": "feature", "report": "done"})
 	f.agents.prErr = errors.New("gh: not logged in")
 	f.orch.Reconcile("w1")
 	f.orch.Reconcile("w1")
@@ -816,7 +816,7 @@ func TestCompleteWorkNeedsEveryPieceMerged(t *testing.T) {
 	f.graphWork(t, pieceSpec{"a", 1, nil}, pieceSpec{"b", 1, nil})
 	f.orch.Reconcile("w1")
 	f.finishPiece(t, "a")
-	if _, err := f.svc.Call("w1", RoleManager, "complete_work", map[string]any{"report": "r"}, ""); err == nil || !strings.Contains(err.Error(), "b (building)") {
+	if _, err := f.svc.Call("w1", RoleManager, "complete_work", map[string]any{"type": "feature", "report": "r"}, ""); err == nil || !strings.Contains(err.Error(), "b (building)") {
 		t.Fatalf("%v", err)
 	}
 }

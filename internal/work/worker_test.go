@@ -507,7 +507,16 @@ func TestReportDoneVerifyInstructBackAndComplete(t *testing.T) {
 
 	// Done again, then the manager completes the work.
 	f.callAs(t, RoleWorker, "report_done", map[string]any{"summary": "Handled."}, "d3")
-	f.callAs(t, RoleManager, "complete_work", map[string]any{"report": "All criteria hold."}, "")
+	if _, err := f.svc.Call("w1", RoleManager, "complete_work", map[string]any{"report": "All criteria hold."}, ""); err == nil || !strings.Contains(err.Error(), "type is required") {
+		t.Fatalf("complete_work without a type must be refused: %v", err)
+	}
+	if _, err := f.svc.Call("w1", RoleManager, "complete_work", map[string]any{"type": "bogus", "report": "All criteria hold."}, ""); err == nil {
+		t.Fatal("an unknown type is refused")
+	}
+	f.callAs(t, RoleManager, "complete_work", map[string]any{"type": "fix", "type_reason": "it repaired the empty case", "report": "All criteria hold."}, "")
+	if w, _ := f.st.GetWork("w1"); w.Type != "fix" || w.TypeLabel != "Fix" || w.TypeSource != "planner" || w.TypeReason != "it repaired the empty case" {
+		t.Fatalf("type not stored: %+v", w)
+	}
 	if w, _ := f.st.GetWork("w1"); w.Phase != PhaseDone {
 		t.Fatalf("%s", w.Phase)
 	}

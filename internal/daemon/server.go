@@ -312,6 +312,7 @@ func (s *Server) routeTable() []route {
 		{"GET /v1/analytics", s.analytics},
 		{"GET /v1/analytics/schema", s.analyticsSchema},
 		{"GET /v1/analytics/explore", s.analyticsExplore},
+		{"GET /v1/analytics/business", s.analyticsBusiness},
 		{"POST /v1/analytics/import", s.analyticsImport},
 		{"GET /v1/meetings", s.meetings},
 		{"POST /v1/meetings", s.importMeetings},
@@ -496,12 +497,16 @@ func (s *Server) cancelIdleQuit(reason string) {
 func (s *Server) viewing(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		IDs []string `json:"ids"`
+		// WorkIDs are the work items whose request page is on screen; their viewed minutes are
+		// attributed to the work.
+		WorkIDs []string `json:"work_ids"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	s.sess.SetViewing(body.IDs)
+	s.sess.SetViewingWork(body.WorkIDs)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

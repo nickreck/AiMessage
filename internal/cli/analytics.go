@@ -16,7 +16,7 @@ import (
 	"github.com/nickreck/aimessage/internal/client"
 )
 
-const analyticsUsage = "[--day|--week|--month] [-p|--previous N] [--from DATE --to DATE] [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES] [--no-history] [--refresh] [--detail] [--csv|--json]\n       analytics import   read Claude Code, grok and git history now\n       analytics explore  slice any dataset by any dimensions (see analytics schema)"
+const analyticsUsage = "[--day|--week|--month] [-p|--previous N] [--from DATE --to DATE] [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES] [--no-history] [--refresh] [--detail] [--csv|--json]\n       analytics import   read Claude Code, grok and git history now\n       analytics explore  slice any dataset by any dimensions (see analytics schema)\n       analytics report   business report: requests, dollars and hours (" + reportUsage + ")"
 
 // analyticsCmd prints the analytics report. timesheet is the old name and
 // defaults to the Hours view of the current week.
@@ -35,6 +35,8 @@ func analyticsCmd(cmd string, args []string) error {
 			return exploreCmd(args[1:])
 		case "schema":
 			return schemaCmd(args[1:])
+		case "report":
+			return reportCmd(args[1:])
 		}
 	}
 	asCSV, asJSON, detail := false, false, false

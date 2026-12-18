@@ -364,4 +364,9 @@ var migrations = []string{
 	// changes a request that exists. Empty means the shipped rubrics.
 	`ALTER TABLE work ADD COLUMN rubrics_json TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE work ADD COLUMN rubrics_hash TEXT NOT NULL DEFAULT '';`,
+	// Request type: the planner tags a request when it completes it (feature, fix, improvement,
+	// maintenance, investigation); type_source is planner or guessed.
+	`ALTER TABLE work ADD COLUMN type TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work ADD COLUMN type_source TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work ADD COLUMN type_reason TEXT NOT NULL DEFAULT ''`,
 }

@@ -174,7 +174,7 @@ func playModel(t *testing.T, seed int64) {
 	} else {
 		f.reviewer(t, w.IntegrationReviewer, "submit_review", f.reviewArgsFor(t, w.IntegrationReviewer, true))
 	}
-	f.manager(t, "complete_work", map[string]any{"report": "ok"})
+	f.manager(t, "complete_work", map[string]any{"type": "feature", "report": "ok"})
 	for i := 0; i < 4; i++ {
 		f.orch.Reconcile("w1")
 		check("done")

@@ -351,6 +351,10 @@ Every piece of a work item built by pieces is reviewed by an independent agent b
 
 **Whole-change review.** When a plan has two or more pieces and all are merged, the same machinery runs once on the integration branch with the whole-change items. `complete_work` is refused until it arrives; if it asked for changes, completing needs `waive`, recorded on the completion entry. Its findings are not sent back to builders whose pieces are merged: the planner waives them with a reason, or raises a decision for you.
 
+## Request type
+
+`complete_work` requires `type`, one of `feature` (New feature), `fix`, `improvement`, `maintenance` or `investigation`, and takes an optional one-line `type_reason`. The planner prompt tells it to choose from what was actually delivered (the integrated diff and the merged pieces), not from how the request was first worded. A call without a valid `type` is refused. The work row stores `type`, `type_source` (`planner`) and `type_reason`, and `WorkDetail.work` and the work list carry `type`, `type_label` (empty type reads "Not tagged yet"), `type_source` and `type_reason`. The [business report](analytics.md#business-report) groups spend and lead time by type; for work that ended without a tag it guesses one from the piece kinds (`docs`, `refactor`, `infra` and `test` mostly: maintenance; `investigation`: investigation; otherwise feature) and marks it `guessed`, without storing it.
+
 ## Configuration
 
 | Setting | Meaning |

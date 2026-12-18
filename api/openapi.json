@@ -347,6 +347,254 @@
         ],
         "type": "object"
       },
+      "BusinessBudget": {
+        "properties": {
+          "month_budget_usd": {
+            "type": "number"
+          },
+          "month_projection_usd": {
+            "type": "number"
+          },
+          "month_spend_usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "month_projection_usd",
+          "month_spend_usd"
+        ],
+        "type": "object"
+      },
+      "BusinessHeadline": {
+        "properties": {
+          "agent_hours_per_owner_hour": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "agent_sec": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "avg_lead_time_sec": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "cancelled": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "cost_per_delivered_usd": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "delivered": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "in_progress": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "owner_sec": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "spend_usd": {
+            "$ref": "#/components/schemas/Metric"
+          },
+          "waiting_on_you_sec": {
+            "$ref": "#/components/schemas/Metric"
+          }
+        },
+        "required": [
+          "agent_hours_per_owner_hour",
+          "agent_sec",
+          "avg_lead_time_sec",
+          "cancelled",
+          "cost_per_delivered_usd",
+          "delivered",
+          "in_progress",
+          "owner_sec",
+          "spend_usd",
+          "waiting_on_you_sec"
+        ],
+        "type": "object"
+      },
+      "BusinessReport": {
+        "properties": {
+          "budget": {
+            "$ref": "#/components/schemas/BusinessBudget"
+          },
+          "from": {
+            "type": "string"
+          },
+          "headline": {
+            "$ref": "#/components/schemas/BusinessHeadline"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "period": {
+            "type": "string"
+          },
+          "predictability": {
+            "$ref": "#/components/schemas/Predictability"
+          },
+          "previous_from": {
+            "type": "string"
+          },
+          "previous_to": {
+            "type": "string"
+          },
+          "requests": {
+            "items": {
+              "$ref": "#/components/schemas/BusinessRequest"
+            },
+            "type": "array"
+          },
+          "rework": {
+            "$ref": "#/components/schemas/BusinessRework"
+          },
+          "spend_by_project": {
+            "items": {
+              "$ref": "#/components/schemas/SpendGroup"
+            },
+            "type": "array"
+          },
+          "spend_by_stage": {
+            "items": {
+              "$ref": "#/components/schemas/StageSpend"
+            },
+            "type": "array"
+          },
+          "spend_by_type": {
+            "items": {
+              "$ref": "#/components/schemas/SpendGroup"
+            },
+            "type": "array"
+          },
+          "time_by_type": {
+            "items": {
+              "$ref": "#/components/schemas/TypeTime"
+            },
+            "type": "array"
+          },
+          "to": {
+            "type": "string"
+          },
+          "weekly": {
+            "items": {
+              "$ref": "#/components/schemas/WeekStat"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "budget",
+          "from",
+          "headline",
+          "notes",
+          "period",
+          "predictability",
+          "previous_from",
+          "previous_to",
+          "requests",
+          "rework",
+          "spend_by_project",
+          "spend_by_stage",
+          "spend_by_type",
+          "time_by_type",
+          "to",
+          "weekly"
+        ],
+        "type": "object"
+      },
+      "BusinessRequest": {
+        "properties": {
+          "agent_sec": {
+            "type": "integer"
+          },
+          "delivered_at": {
+            "type": "string"
+          },
+          "est_high_usd": {
+            "type": "number"
+          },
+          "est_low_usd": {
+            "type": "number"
+          },
+          "id": {
+            "type": "string"
+          },
+          "lead_time_sec": {
+            "type": "integer"
+          },
+          "owner_sec": {
+            "type": "integer"
+          },
+          "pr_merged": {
+            "type": "boolean"
+          },
+          "pr_number": {
+            "type": "integer"
+          },
+          "pr_url": {
+            "type": "string"
+          },
+          "project": {
+            "type": "string"
+          },
+          "spend_usd": {
+            "type": "number"
+          },
+          "started_at": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "type_label": {
+            "type": "string"
+          },
+          "type_source": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_sec",
+          "id",
+          "lead_time_sec",
+          "owner_sec",
+          "pr_merged",
+          "pr_number",
+          "pr_url",
+          "project",
+          "spend_usd",
+          "started_at",
+          "state",
+          "title",
+          "type",
+          "type_label",
+          "type_source"
+        ],
+        "type": "object"
+      },
+      "BusinessRework": {
+        "properties": {
+          "share_pct": {
+            "type": "number"
+          },
+          "spend_usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "share_pct",
+          "spend_usd"
+        ],
+        "type": "object"
+      },
       "Candidate": {
         "properties": {
           "effort": {
@@ -2215,6 +2463,21 @@
         ],
         "type": "object"
       },
+      "Metric": {
+        "properties": {
+          "previous": {
+            "type": "number"
+          },
+          "value": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "previous",
+          "value"
+        ],
+        "type": "object"
+      },
       "ModeRequest": {
         "properties": {
           "mode": {
@@ -2888,6 +3151,37 @@
           "plan_detail",
           "questions",
           "supervision"
+        ],
+        "type": "object"
+      },
+      "Predictability": {
+        "properties": {
+          "estimated": {
+            "type": "integer"
+          },
+          "first_try_pct": {
+            "type": "number"
+          },
+          "merged_pct": {
+            "type": "number"
+          },
+          "over": {
+            "type": "integer"
+          },
+          "under": {
+            "type": "integer"
+          },
+          "within": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "estimated",
+          "first_try_pct",
+          "merged_pct",
+          "over",
+          "under",
+          "within"
         ],
         "type": "object"
       },
@@ -4949,6 +5243,75 @@
         ],
         "type": "object"
       },
+      "SpendGroup": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "requests": {
+            "type": "integer"
+          },
+          "spend_usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "requests",
+          "spend_usd"
+        ],
+        "type": "object"
+      },
+      "StageSeconds": {
+        "properties": {
+          "awaiting_approval_sec": {
+            "type": "integer"
+          },
+          "building_sec": {
+            "type": "integer"
+          },
+          "checking_sec": {
+            "type": "integer"
+          },
+          "planning_sec": {
+            "type": "integer"
+          },
+          "waiting_on_you_sec": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "awaiting_approval_sec",
+          "building_sec",
+          "checking_sec",
+          "planning_sec",
+          "waiting_on_you_sec"
+        ],
+        "type": "object"
+      },
+      "StageSpend": {
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "spend_usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "key",
+          "label",
+          "spend_usd"
+        ],
+        "type": "object"
+      },
       "TagCount": {
         "properties": {
           "count": {
@@ -5245,6 +5608,33 @@
         ],
         "type": "object"
       },
+      "TypeTime": {
+        "properties": {
+          "avg_lead_time_sec": {
+            "type": "integer"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "requests": {
+            "type": "integer"
+          },
+          "stages": {
+            "$ref": "#/components/schemas/StageSeconds"
+          }
+        },
+        "required": [
+          "avg_lead_time_sec",
+          "key",
+          "label",
+          "requests",
+          "stages"
+        ],
+        "type": "object"
+      },
       "Usage": {
         "properties": {
           "cache_create": {
@@ -5323,6 +5713,29 @@
           "cost",
           "model",
           "tokens"
+        ],
+        "type": "object"
+      },
+      "WeekStat": {
+        "properties": {
+          "avg_lead_time_sec": {
+            "type": "integer"
+          },
+          "delivered": {
+            "type": "integer"
+          },
+          "spend_usd": {
+            "type": "number"
+          },
+          "week_start": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "avg_lead_time_sec",
+          "delivered",
+          "spend_usd",
+          "week_start"
         ],
         "type": "object"
       },
@@ -5455,6 +5868,18 @@
           "title": {
             "type": "string"
           },
+          "type": {
+            "type": "string"
+          },
+          "type_label": {
+            "type": "string"
+          },
+          "type_reason": {
+            "type": "string"
+          },
+          "type_source": {
+            "type": "string"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -5474,6 +5899,10 @@
           "plan_version",
           "repo",
           "title",
+          "type",
+          "type_label",
+          "type_reason",
+          "type_source",
           "updated_at"
         ],
         "type": "object"
@@ -6147,6 +6576,18 @@
           "title": {
             "type": "string"
           },
+          "type": {
+            "type": "string"
+          },
+          "type_label": {
+            "type": "string"
+          },
+          "type_reason": {
+            "type": "string"
+          },
+          "type_source": {
+            "type": "string"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -6174,6 +6615,10 @@
           "plan_version",
           "repo",
           "title",
+          "type",
+          "type_label",
+          "type_reason",
+          "type_source",
           "updated_at"
         ],
         "type": "object"
@@ -6397,6 +6842,59 @@
           }
         },
         "summary": "Time and spend report. csv=1 returns the Hours table as text/csv instead. no_history=1 leaves out time imported from Claude Code transcripts, grok logs and git; idle is the idle threshold in minutes; refresh=1 imports history first."
+      }
+    },
+    "/v1/analytics/business": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessReport"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The business report for a month, quarter or year (period, default month; page 0 is the current one, 1 the one before): requests delivered, spend, lead time, your time against the agents' time, spend by project, type and stage with rework, time by stage, weekly trend, estimate accuracy and the request list, each number with the previous window's value. format=csv returns the request list as text/csv."
       }
     },
     "/v1/analytics/explore": {

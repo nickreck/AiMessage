@@ -356,6 +356,10 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 	if report == "" {
 		return nil, errors.New("report is required: what was done, how it was verified, what the owner should know")
 	}
+	typ := str(args, "type")
+	if !store.ValidWorkType(typ) {
+		return nil, fmt.Errorf("type is required: one of %s, judged from what was actually delivered", strings.Join(store.WorkTypeKeys, ", "))
+	}
 	waive, waived := str(args, "waive"), false
 	var unverified []string
 	unverifiedNote := str(args, "unverified_note")
@@ -393,6 +397,12 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 		}
 	} else if w.WorkerSession == "" || (w.Phase != PhaseImplementing && w.Phase != PhaseVerifying && w.Phase != PhaseDone) {
 		return nil, errors.New("the work cannot be completed in this phase")
+	}
+	if w, err = s.Store.UpdateWork(workID, func(x *store.Work) error {
+		x.Type, x.TypeSource, x.TypeReason = typ, store.TypeSourcePlanner, store.Excerpt(str(args, "type_reason"), 200)
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	if err := s.setPhase(&w, PhaseDone, "completed by the manager"); err != nil {
 		return nil, err
