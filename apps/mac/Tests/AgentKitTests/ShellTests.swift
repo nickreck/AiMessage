@@ -414,6 +414,40 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(DurationText.between("", "2026-12-17T08:30:00Z"), "")
     }
 
+    // MARK: Plan summary
+
+    func testPlanSummaryReadsHeadingExcerptAndLength() {
+        let body = "# Speed up login\n\nWe cache the session lookup so the page renders in one round trip.\nThis keeps the API unchanged.\n\n## Steps\n\n1. Add the cache\n2. Test it\n\n## Risks\n\nNone known."
+        let s = PlanSummary(body: body)
+        XCTAssertEqual(s.heading, "Speed up login")
+        XCTAssertEqual(s.excerpt, "We cache the session lookup so the page renders in one round trip. This keeps the API unchanged.")
+        XCTAssertEqual(s.sections, ["Speed up login", "Steps", "Risks"])
+        XCTAssertEqual(s.lengthLine, "3 sections · about 1 min read")
+        XCTAssertFalse(s.isEmpty)
+    }
+
+    func testPlanSummaryWithoutHeadingsAndEdgeCases() {
+        let plain = PlanSummary(body: "Do the thing carefully.\nThen test it.")
+        XCTAssertEqual(plain.heading, "Do the thing carefully.")
+        XCTAssertEqual(plain.excerpt, "Then test it.")
+        XCTAssertEqual(plain.lengthLine, "about 1 min read")
+        XCTAssertTrue(PlanSummary(body: "").isEmpty)
+        XCTAssertTrue(PlanSummary(body: " \n \n").isEmpty)
+        let long = PlanSummary(body: "# T\n\n" + String(repeating: "word ", count: 200), excerptLimit: 50)
+        XCTAssertEqual(long.excerpt.count, 50)
+        XCTAssertTrue(long.excerpt.hasSuffix("…"))
+        let big = PlanSummary(body: String(repeating: "word ", count: 1000))
+        XCTAssertEqual(big.lengthLine, "about 5 min read")
+    }
+
+    func testFeedFilterWordsAreBusinessWords() {
+        for f in WorkFeedFilter.allCases { assertPlain(f.label, "filter") }
+        XCTAssertEqual(WorkMenuText.restartTitle("manager"), "Restart Planner")
+        XCTAssertEqual(WorkMenuText.restartTitle("worker"), "Restart Builder")
+        XCTAssertEqual(WorkMenuText.pauseTitle(paused: true), "Resume Request")
+        assertPlain(WorkMenuText.resumeHelp, "help")
+    }
+
     // MARK: The New request form
 
     func testDraftValidation() {

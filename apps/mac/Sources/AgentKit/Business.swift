@@ -278,7 +278,7 @@ public enum ActivityText {
     private static func suffix(_ text: String) -> String { text.isEmpty ? "" : ": " + text }
 
     /// Developer words in text this app composes itself are swapped for the business ones.
-    static func plain(_ text: String) -> String {
+    public static func plain(_ text: String) -> String {
         var out = text
         for (from, to) in [("worker", "builder"), ("Worker", "Builder"), ("manager", "planner"), ("Manager", "Planner")] {
             out = out.replacingOccurrences(of: from, with: to)
@@ -409,5 +409,60 @@ public enum DurationText {
     public static func between(_ from: String, _ to: String) -> String {
         guard let a = SessionOrder.date(from), let b = SessionOrder.date(to) else { return "" }
         return text(seconds: Int(b.timeIntervalSince(a)))
+    }
+}
+
+// MARK: Plan summary
+
+/// The plan as a readable summary first: its heading, the opening paragraph and how long it is. The full text
+/// and the version diff stay behind a "Full plan" disclosure.
+public struct PlanSummary: Equatable, Sendable {
+    public let heading: String
+    public let excerpt: String
+    public let sections: [String]
+    public let words: Int
+
+    private static func headingText(_ line: String) -> String? {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard t.hasPrefix("#") else { return nil }
+        let text = t.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty ? nil : text
+    }
+
+    public init(body: String, excerptLimit: Int = 320) {
+        let lines = body.components(separatedBy: "\n")
+        sections = lines.compactMap(Self.headingText)
+        let firstIndex = lines.firstIndex { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        var startOfBody = 0
+        if let i = firstIndex {
+            if let h = Self.headingText(lines[i]) {
+                heading = h
+            } else {
+                heading = String(lines[i].trimmingCharacters(in: .whitespaces).prefix(100))
+            }
+            startOfBody = i + 1
+        } else {
+            heading = ""
+        }
+        // The first paragraph after the first line: consecutive non-empty, non-heading lines.
+        var para: [String] = []
+        for l in lines.dropFirst(startOfBody) {
+            let t = l.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty { if para.isEmpty { continue } else { break } }
+            if Self.headingText(l) != nil { if para.isEmpty { continue } else { break } }
+            para.append(t)
+        }
+        let joined = para.joined(separator: " ")
+        excerpt = joined.count > excerptLimit ? String(joined.prefix(excerptLimit - 1)) + "…" : joined
+        words = body.split { $0 == " " || $0 == "\n" || $0 == "\t" }.count
+    }
+
+    public var isEmpty: Bool { heading.isEmpty && excerpt.isEmpty }
+
+    /// "6 sections · about 2 min read", or just the length when the plan has no headings.
+    public var lengthLine: String {
+        let minutes = max(1, Int((Double(words) / 200).rounded()))
+        let read = "about \(minutes) min read"
+        return sections.count > 1 ? "\(sections.count) sections · \(read)" : read
     }
 }

@@ -181,8 +181,8 @@ enum OpenTarget: Hashable {
 
 enum SheetKind: Identifiable, Hashable {
     case newSession(background: Bool, compare: Bool)
-    /// Plan Work: the objective, repo, autonomy and agents of a new work item.
-    case newWork
+    /// New request: the objective, project, involvement, planner and budget of a new request.
+    case newRequest
     case ship(String)
     case changeModel(String)
     case rename(String)

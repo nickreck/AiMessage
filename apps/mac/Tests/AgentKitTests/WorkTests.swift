@@ -416,12 +416,12 @@ final class WorkTests: XCTestCase {
     }
 
     func testMenuTextAndRestartRoles() {
-        XCTAssertEqual(WorkMenuText.pauseTitle(paused: false), "Pause Work")
-        XCTAssertEqual(WorkMenuText.pauseTitle(paused: true), "Resume Work")
+        XCTAssertEqual(WorkMenuText.pauseTitle(paused: false), "Pause Request")
+        XCTAssertEqual(WorkMenuText.pauseTitle(paused: true), "Resume Request")
         XCTAssertTrue(WorkMenuText.resumeHelp.contains("closed by hand"))
         XCTAssertEqual(WorkMenuText.restartRoles(workerSession: ""), ["manager"])
         XCTAssertEqual(WorkMenuText.restartRoles(workerSession: "s2"), ["manager", "worker"])
-        XCTAssertEqual(WorkMenuText.restartTitle("worker"), "Restart Worker")
+        XCTAssertEqual(WorkMenuText.restartTitle("worker"), "Restart Builder")
     }
 
     func testSeparateSessionOnlyBeforeAWorkerExists() {

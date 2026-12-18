@@ -262,11 +262,11 @@ public enum WorkReport {
 
 /// Words on the work menu. Resume also reopens a session closed by hand.
 public enum WorkMenuText {
-    public static func pauseTitle(paused: Bool) -> String { paused ? "Resume Work" : "Pause Work" }
-    public static let resumeHelp = "Resume also reopens a manager or worker session that was closed by hand."
+    public static func pauseTitle(paused: Bool) -> String { paused ? "Resume Request" : "Pause Request" }
+    public static let resumeHelp = "Resume also reopens a planner or builder that was closed by hand."
     /// The roles that can be restarted: the manager always, the worker once one has been started.
     public static func restartRoles(workerSession: String) -> [String] { workerSession.isEmpty ? ["manager"] : ["manager", "worker"] }
-    public static func restartTitle(_ role: String) -> String { "Restart " + role.prefix(1).uppercased() + role.dropFirst() }
+    public static func restartTitle(_ role: String) -> String { "Restart " + (role == "worker" ? "Builder" : "Planner") }
 }
 
 // MARK: Detail
@@ -656,11 +656,11 @@ public enum WorkFeedFilter: String, CaseIterable, Sendable {
     public var label: String {
         switch self {
         case .messages: return "Messages"
-        case .checkpoints: return "Checkpoints"
+        case .checkpoints: return "Updates"
         case .decisions: return "Decisions"
-        case .plans: return "Plan revisions"
-        case .phase: return "Phase"
-        case .autonomy: return "Autonomy"
+        case .plans: return "Plan changes"
+        case .phase: return "Stages"
+        case .autonomy: return "Involvement"
         }
     }
 
@@ -901,10 +901,10 @@ public enum WorkCostSplit {
         return seen ? Split(manager: manager, worker: worker) : nil
     }
 
-    /// "Manager $1.20 · Worker $3.40 (74%)"; the worker part is left out until there is a worker.
+    /// "Planner $1.20 · Builder $3.40 (74%)"; the builder part is left out until there is a worker.
     public static func text(_ split: Split, hasWorker: Bool) -> String {
-        var out = "Manager " + Money.usd(split.manager)
-        if hasWorker { out += " · Worker " + Money.usd(split.worker) + " (\(split.workerShare)%)" }
+        var out = "Planner " + Money.usd(split.manager)
+        if hasWorker { out += " · Builder " + Money.usd(split.worker) + " (\(split.workerShare)%)" }
         return out
     }
 }

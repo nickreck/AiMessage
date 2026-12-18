@@ -148,10 +148,11 @@ enum WorkCreateOutcome {
 
 extension AppModel {
     func reloadWorks() async {
-        guard let obj = try? await client.json("GET", "/v1/work") as? JSON else { return }
+        // Every request, delivered and cancelled ones too: the sidebar and Home list what was delivered.
+        guard let obj = try? await client.json("GET", "/v1/work?all=1") as? JSON else { return }
         let next = obj.list("work").compactMap(WorkItem.init)
         if next != works { works = next }
-        if let id = SidebarID.workID(selectedID), !next.contains(where: { $0.id == id }) { selectedID = nil }
+        if let id = SidebarID.workID(selectedID), !next.contains(where: { $0.id == id }) { selectedID = SidebarID.page(.home) }
         if let id = open?.workID, !next.contains(where: { $0.id == id }) { open = nil }
         updateBadge()
     }
@@ -178,13 +179,10 @@ extension AppModel {
     func createWork(repo: String, objective: String, title: String = "", base: String = "", branch: String = "", shape: String = "",
                     autonomy: Int, managerModel: String = "", managerEffort: String = "",
                     attachments: [DraftAttachment] = [], costCapUSD: Double? = nil, confirmBudget: Bool = false) async -> WorkCreateOutcome {
-        var body: JSON = [
-            "repo": repo, "objective": objective, "title": title, "base": base, "branch": branch, "shape": shape,
-            "autonomy": autonomy, "manager_model": managerModel, "manager_effort": managerEffort,
-            "confirm_budget": confirmBudget,
-        ]
-        if let cap = costCapUSD, cap > 0 { body["cost_cap_usd"] = cap }
-        if !attachments.isEmpty { body["attachments"] = Self.createAttachments(attachments) }
+        let body = WorkCreateBody.make(
+            repo: repo, objective: objective, title: title, base: base, branch: branch, shape: shape, autonomy: autonomy,
+            managerModel: managerModel, managerEffort: managerEffort,
+            attachments: Self.createAttachments(attachments), costCapUSD: costCapUSD, confirmBudget: confirmBudget)
         do {
             let obj = try await postJSON("/v1/work", body)
             guard let detail = WorkDetail(obj) else { throw DaemonError.connect("the daemon did not return the work item") }

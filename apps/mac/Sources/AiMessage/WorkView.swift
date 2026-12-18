@@ -2,8 +2,9 @@ import AgentKit
 import AppKit
 import SwiftUI
 
-/// A work item's page, laid out like the session overview: one readable column of cards. What needs
-/// you comes first, then where the work stands, the plan, the live ledger and the agents.
+/// A request's page, laid out like the session overview: one readable column of cards. What needs you
+/// comes first, then where the request stands, the plan, what was delivered, what it costs, the activity
+/// and, folded away, the agents behind it.
 struct WorkView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
@@ -12,6 +13,7 @@ struct WorkView: View {
     @State private var level = 3
     @State private var draft = ""
     @State private var sending = false
+    @AppStorage("request.agentsExpanded") private var agentsOpen = false
 
     private var work: WorkItem? { controller.detail?.work ?? model.workItem(controller.workID) }
     private var readOnly: Bool { work?.isReadOnly ?? true }
@@ -24,11 +26,13 @@ struct WorkView: View {
                     if readOnly { ReadOnlyBanner(work: detail.work) }
                     notices
                     finalReport(detail)
-                    needsYou(detail)
-                    waitingOnManager(detail)
+                    decisions(detail)
+                    waitingOnPlanner(detail)
                     stepper(detail)
-                    autonomy(detail)
                     PlanCard(controller: controller, detail: detail, readOnly: readOnly)
+                    DeliverableCard(controller: controller, detail: detail)
+                    SpendCard(controller: controller, detail: detail)
+                    involvement(detail)
                     composer(detail)
                     FeedCard(controller: controller)
                     agents(detail)
@@ -55,6 +59,7 @@ struct WorkView: View {
 
     private func header(_ detail: WorkDetail) -> some View {
         let w = detail.work
+        let summary = RequestSummaries.make(work: w, detail: detail, entries: controller.feed.entries)
         return HStack(alignment: .center, spacing: AppSpacing.xxl) {
             ZStack {
                 RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).fill(theme.accent.opacity(0.16))
@@ -66,31 +71,31 @@ struct WorkView: View {
                 Text(w.title).font(.title2.bold()).lineLimit(2).textSelection(.enabled)
                 HStack(spacing: AppSpacing.sm) {
                     TonePill(text: w.phaseWithPause, tone: w.isReadOnly ? .quiet : (w.paused ? .wait : .good))
-                    if detail.needsYou > 0 && !w.isReadOnly { TonePill(text: "\(detail.needsYou) need you", tone: .bad) }
+                    if detail.needsYou > 0 && !w.isReadOnly {
+                        TonePill(text: "\(detail.needsYou) decision\(detail.needsYou == 1 ? "" : "s") for you", tone: .bad)
+                    }
+                    if let pieces = summary.pieces { TonePill(text: pieces.text, tone: .quiet) }
                 }
-                Text([w.repo, w.base].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text(["Project: " + w.repo, w.plannerModel.isEmpty && summary.planner == "the default model" ? "" : "Planner: " + summary.planner]
+                    .filter { $0 != "Project: " && !$0.isEmpty }.joined(separator: " · "))
                     .font(AppFont.body).foregroundStyle(.secondary).lineLimit(1).textSelection(.enabled)
             }
             Spacer(minLength: 0)
             Menu {
                 WorkMenu(work: w)
-                if !w.managerSession.isEmpty {
-                    Divider()
-                    Button("Open Manager Chat") { model.openSession(w.managerSession) }
-                }
             } label: { Text("More") }
                 .menuStyle(.borderlessButton).fixedSize()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    // MARK: Needs you
+    // MARK: Decisions
 
     @ViewBuilder
     private var notices: some View {
         ForEach(WorkNeeds.notices(controller.feed.entries, after: controller.dismissedNotice), id: \.id) { e in
             let violation = e.kind == "violation"
-            let cause = WorkNeeds.noticeTitle(e)
+            let cause = violation ? "The planner tried to change files and was stopped" : WorkNeeds.noticeTitle(e)
             HStack(alignment: .top, spacing: AppSpacing.lg) {
                 Image(systemName: violation ? "lock.trianglebadge.exclamationmark" : "exclamationmark.triangle.fill")
                     .foregroundStyle(violation ? theme.bad : theme.wait)
@@ -101,7 +106,7 @@ struct WorkView: View {
                     loopRounds(e)
                     HStack {
                         if !(controller.detail?.work.managerSession ?? "").isEmpty {
-                            Button("Open manager chat") { model.openSession(controller.detail?.work.managerSession ?? "") }
+                            Button("Open in developer view") { model.openInDeveloperView(controller.detail?.work.managerSession ?? "") }
                         }
                         Button("Dismiss") { controller.dismissedNotice = max(controller.dismissedNotice, e.id) }
                     }
@@ -115,20 +120,20 @@ struct WorkView: View {
         }
     }
 
-    /// The recent manager and worker rounds of a loop the guard stopped, and a pointer to the question that waits for you.
+    /// The recent rounds of a loop the guard stopped, and a pointer to the decision that waits for you.
     @ViewBuilder
     private func loopRounds(_ e: WorkEntry) -> some View {
         let rounds = WorkSupervision.loopRounds(e)
         if WorkSupervision.isLoop(e) {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 if let n = WorkSupervision.loopRoundCount(e) {
-                    Text("\(n) rounds in a row without the worker's branch changing").font(AppFont.meta).foregroundStyle(.secondary)
+                    Text("\(n) rounds in a row without any new work").font(AppFont.meta).foregroundStyle(.secondary)
                 }
                 ForEach(Array(rounds.enumerated()), id: \.offset) { _, line in
-                    Text(line).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(3)
+                    Text(ActivityText.plain(line)).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(3)
                 }
                 if !readOnly, !WorkNeeds.items(controller.detail?.openItems ?? []).isEmpty {
-                    Text("Your decision is asked for under Needs you.").font(AppFont.meta).fontWeight(.medium)
+                    Text("Your decision is asked for under Decisions.").font(AppFont.meta).fontWeight(.medium)
                 }
             }
         }
@@ -156,25 +161,13 @@ struct WorkView: View {
     }
 
     @ViewBuilder
-    private func needsYou(_ detail: WorkDetail) -> some View {
+    private func decisions(_ detail: WorkDetail) -> some View {
         let items = readOnly ? [] : WorkNeeds.items(detail.openItems)
         if !items.isEmpty {
-            WorkSection(title: "Needs you") {
+            WorkSection(title: "Decisions") {
                 VStack(alignment: .leading, spacing: AppSpacing.xl) {
                     ForEach(items, id: \.id) { e in
-                        if e.isBudgetRequest {
-                            BudgetCard(controller: controller, entry: e)
-                        } else if e.isLoopGuard {
-                            VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                                OwnerQuestionCard(workID: controller.workID, entry: e)
-                                Text("To redirect, type the new direction under \u{201C}Something else\u{201D}. The manager receives it as your directive.")
-                                    .font(AppFont.meta).foregroundStyle(.secondary)
-                            }
-                        } else if e.kind == "approval_request" {
-                            ApprovalCard(controller: controller, entry: e)
-                        } else {
-                            OwnerQuestionCard(workID: controller.workID, entry: e)
-                        }
+                        DecisionCard(controller: controller, entry: e)
                     }
                 }
                 .padding(AppSpacing.xl)
@@ -182,16 +175,16 @@ struct WorkView: View {
         }
     }
 
-    /// The manager's closing report, once the work is done.
+    /// The planner's closing report, once the request is delivered.
     @ViewBuilder
     private func finalReport(_ detail: WorkDetail) -> some View {
         if let report = WorkReport.final(controller.feed.entries, phase: detail.work.phase) {
-            WorkSection(title: "Final report") {
+            WorkSection(title: "Summary") {
                 VStack(alignment: .leading, spacing: AppSpacing.md) {
-                    Label("The manager completed this work.", systemImage: "flag.checkered")
+                    Label("Delivered.", systemImage: "flag.checkered")
                         .font(AppFont.label).foregroundStyle(theme.good)
-                    MarkdownText(text: report.body.isEmpty ? report.title : report.body).textSelection(.enabled)
-                    Text("The worker's branch and pull request are left for you to review and merge.")
+                    MarkdownText(text: ActivityText.plain(report.body.isEmpty ? report.title : report.body)).textSelection(.enabled)
+                    Text("The deliverable is left for you to review and merge.")
                         .font(AppFont.meta).foregroundStyle(.secondary)
                 }
                 .padding(AppSpacing.xl)
@@ -199,12 +192,12 @@ struct WorkView: View {
         }
     }
 
-    /// Worker questions the manager has not answered. They wait on the manager, so they are not part of Needs you.
+    /// Builder questions the planner has not answered. They wait on the planner, so they are not decisions for you.
     @ViewBuilder
-    private func waitingOnManager(_ detail: WorkDetail) -> some View {
+    private func waitingOnPlanner(_ detail: WorkDetail) -> some View {
         if !readOnly && !detail.openConsults.isEmpty {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
-                Label("Worker is waiting on the manager", systemImage: "bubble.left.and.bubble.right").font(AppFont.label)
+                Label("The builder is waiting on the planner", systemImage: "bubble.left.and.bubble.right").font(AppFont.label)
                 ForEach(detail.openConsults, id: \.id) { c in
                     HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
                         let kind = WorkConsult.kindLabel(c.consultKind)
@@ -219,7 +212,7 @@ struct WorkView: View {
         }
     }
 
-    // MARK: Stepper and autonomy
+    // MARK: Stepper and involvement
 
     private func stepper(_ detail: WorkDetail) -> some View {
         WorkSection(title: "Progress") {
@@ -228,8 +221,8 @@ struct WorkView: View {
         }
     }
 
-    private func autonomy(_ detail: WorkDetail) -> some View {
-        WorkSection(title: "Autonomy") {
+    private func involvement(_ detail: WorkDetail) -> some View {
+        WorkSection(title: "How involved do you want to be?") {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
                 AutonomySlider(level: $level, policy: model.policySet, enabled: !readOnly) { new in
                     Task {
@@ -238,22 +231,22 @@ struct WorkView: View {
                     }
                 }
                 if !readOnly {
-                    Text("A change applies at once. Questions already waiting stay open.").font(AppFont.note).foregroundStyle(.tertiary)
+                    Text("A change applies at once. Decisions already waiting stay open.").font(AppFont.note).foregroundStyle(.tertiary)
                 }
             }
             .padding(AppSpacing.xl)
         }
     }
 
-    // MARK: Message the manager
+    // MARK: Message the planner
 
     private func composer(_ detail: WorkDetail) -> some View {
-        WorkSection(title: "Message the manager") {
+        WorkSection(title: "Message the planner") {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
                 NoteEditor(text: $draft, minHeight: 64)
                     .disabled(readOnly)
                 HStack {
-                    Text(readOnly ? "This work is read-only." : "It reads this at its next step. It answers in the feed or asks you a question.")
+                    Text(readOnly ? "This request is read-only." : "The planner reads this at its next step. It answers in the activity or asks you a question.")
                         .font(AppFont.meta).foregroundStyle(.secondary)
                     Spacer()
                     if sending { ProgressView().controlSize(.small) }
@@ -276,40 +269,28 @@ struct WorkView: View {
         }
     }
 
-    // MARK: Agents
+    // MARK: Agents (folded away)
 
     private func agents(_ detail: WorkDetail) -> some View {
-        WorkSection(title: "Agents", trailing: {
-            Text("Spent " + detail.costLabel).font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
-        }) {
-            VStack(alignment: .leading, spacing: 0) {
-                if let line = detail.costCapLine {
-                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                        Text(line).font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
-                        ProgressView(value: WorkCostCap.fraction(percent: detail.capPercent))
-                            .tint((detail.capPercent ?? 0) >= 100 ? theme.bad : ((detail.capPercent ?? 0) >= 80 ? theme.wait : theme.accent))
-                            .controlSize(.small)
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            DisclosureGroup(isExpanded: $agentsOpen) {
+                OverviewCard {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if detail.sessions.isEmpty {
+                            Text("No agent is working on this request.").font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
+                        }
+                        ForEach(Array(detail.sessions.enumerated()), id: \.offset) { i, row in
+                            if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
+                            if let s = model.session(row.id) ?? Session(row.json) { AgentRow(session: s) }
+                        }
                     }
-                    .padding(.horizontal, AppSpacing.xl).padding(.vertical, AppSpacing.md)
-                    .help("What the work has cost against its cost cap, at list prices")
-                    Divider()
                 }
-                if let split = WorkCostSplit.split(detail.sessions.map { ($0.role, model.stats[$0.id]?.costUSD) }) {
-                    Text(WorkCostSplit.text(split, hasWorker: detail.sessions.contains { $0.role == "worker" }))
-                        .font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
-                        .padding(.horizontal, AppSpacing.xl).padding(.vertical, AppSpacing.md)
-                        .help("What the manager and the worker have each cost at list prices")
-                    Divider()
-                }
-                if detail.sessions.isEmpty {
-                    Text("No agent is running for this work.").font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
-                }
-                ForEach(Array(detail.sessions.enumerated()), id: \.offset) { i, row in
-                    if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
-                    if let s = model.session(row.id) ?? Session(row.json) { AgentRow(session: s, managerStatus: detail.work.managerStatus) }
-                }
+                .padding(.top, AppSpacing.md)
+            } label: {
+                Text("Agents").font(AppFont.section)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -365,8 +346,8 @@ private struct ReadOnlyBanner: View {
     let work: WorkItem
 
     var body: some View {
-        Label(work.isCancelled ? "This work was cancelled. You can read it, but not change it."
-                               : "This work is closed. You can read it, but not change it.",
+        Label(work.isCancelled ? "This request was cancelled. You can read it, but not change it."
+                               : "This request is closed. You can read it, but not change it.",
               systemImage: "lock")
             .font(AppFont.body).foregroundStyle(.secondary)
             .padding(AppSpacing.xl)
@@ -375,7 +356,7 @@ private struct ReadOnlyBanner: View {
     }
 }
 
-/// The phases as a row of dots joined by a line: done, the one it is in, and what is left.
+/// The stages as a row of dots joined by a line: done, the one it is in, and what is left.
 private struct PhaseStepper: View {
     let model: WorkStepper
     @Environment(\.appTheme) private var theme
@@ -405,7 +386,7 @@ private struct PhaseStepper: View {
             }
             .opacity(model.cancelled ? 0.4 : 1)
             if model.paused {
-                Label("Paused. Nothing is delivered to the manager until you resume.", systemImage: "pause.circle.fill")
+                Label("Paused. The planner and builder get nothing new until you resume.", systemImage: "pause.circle.fill")
                     .font(AppFont.body).foregroundStyle(theme.wait)
             }
         }
@@ -428,28 +409,33 @@ private struct PhaseStepper: View {
     }
 }
 
+/// One agent behind the request: "Planner: Opus 5.5" or "Builder: Sonnet 4.5", how it is doing and what it cost.
 private struct AgentRow: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
     let session: Session
-    let managerStatus: String
+
+    private var role: String {
+        switch session.role {
+        case "manager": return "Planner"
+        case "worker": return "Builder"
+        default: return "Helper"
+        }
+    }
 
     var body: some View {
         HStack(spacing: AppSpacing.lg) {
             StatusDot(status: session.status)
             VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: AppSpacing.sm) {
-                    Text(WorkRole.chip(session.role) ?? "Session").fontWeight(.medium)
-                    Text(session.name).foregroundStyle(.secondary).lineLimit(1)
-                }
-                Text([StatusGlyph.words(session.status), session.model].filter { !$0.isEmpty }.joined(separator: " · "))
+                Text("\(role): \(ModelNames.friendly(session.model))").fontWeight(.medium)
+                Text(StatusGlyph.words(session.status))
                     .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
             if let cost = model.stats[session.id]?.costUSD {
                 Text(Fmt.dollars(cost)).font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
             }
-            Button("Open chat") { model.openSession(session.id) }
+            Button("Open in developer view") { model.openInDeveloperView(session.id) }
                 .buttonStyle(KeyButtonStyle(key: ""))
         }
         .font(AppFont.body)
@@ -457,10 +443,102 @@ private struct AgentRow: View {
     }
 }
 
-// MARK: - Needs you cards
+// MARK: - Spend and deliverable
 
-/// An open question from the manager, drawn like an agent's question in chat, with a way to hand the choice back.
-private struct OwnerQuestionCard: View {
+/// What the request has cost, "$x of $budget" with a bar, and how it divides between planner and builder.
+private struct SpendCard: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.appTheme) private var theme
+    @ObservedObject var controller: WorkController
+    let detail: WorkDetail
+
+    var body: some View {
+        let summary = RequestSummaries.make(work: detail.work, detail: detail)
+        WorkSection(title: "Spend", trailing: {
+            if !detail.work.isReadOnly {
+                Button(detail.capMicros == nil ? "Set a budget…" : "Change budget…") { BudgetPrompt.ask(model, detail.work) }
+                    .buttonStyle(.borderless).font(AppFont.meta)
+            }
+        }) {
+            VStack(alignment: .leading, spacing: AppSpacing.md) {
+                Text(summary.spendLine.isEmpty ? "Nothing spent yet" : summary.spendLine)
+                    .font(.title3.weight(.semibold).monospacedDigit())
+                if detail.costLowerBound { Text("At least this much: some usage could not be priced.").font(AppFont.meta).foregroundStyle(.secondary) }
+                if let fraction = summary.spendFraction {
+                    ProgressView(value: fraction)
+                        .tint((detail.capPercent ?? 0) >= 100 ? theme.bad : ((detail.capPercent ?? 0) >= 80 ? theme.wait : theme.accent))
+                        .controlSize(.small)
+                } else {
+                    Text("No budget is set for this request.").font(AppFont.meta).foregroundStyle(.secondary)
+                }
+                if let split = WorkCostSplit.split(detail.sessions.map { ($0.role, model.stats[$0.id]?.costUSD) }) {
+                    Text(WorkCostSplit.text(split, hasWorker: detail.sessions.contains { $0.role == "worker" }))
+                        .font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
+                        .help("What the planner and the builder have each cost at list prices")
+                }
+            }
+            .padding(AppSpacing.xl)
+        }
+    }
+}
+
+/// The pull request or requests the builder opened, once they are known.
+private struct DeliverableCard: View {
+    @ObservedObject var controller: WorkController
+    let detail: WorkDetail
+
+    var body: some View {
+        let links = Deliverables.from(sessions: detail.sessions.map(\.json), entries: controller.feed.entries)
+        WorkSection(title: "Deliverable") {
+            VStack(alignment: .leading, spacing: AppSpacing.md) {
+                if links.isEmpty {
+                    Text(detail.work.phase == WorkPhase.done.rawValue ? "No link was recorded for this request."
+                         : "Nothing is ready to review yet. The link appears here when the builder has something to show.")
+                        .font(AppFont.body).foregroundStyle(.secondary)
+                } else {
+                    ForEach(links) { link in
+                        if let url = URL(string: link.url) {
+                            Link(destination: url) {
+                                Label(link.label, systemImage: "arrow.up.right.square").font(AppFont.label)
+                            }
+                        }
+                    }
+                    Text("Review it and merge it when you are happy.").font(AppFont.meta).foregroundStyle(.secondary)
+                }
+            }
+            .padding(AppSpacing.xl)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+// MARK: - Decision cards
+
+/// One thing waiting on you, drawn by what it is: a budget approval, the circles question, a plan approval or a question.
+/// Shared by the request page, Home and Needs you.
+struct DecisionCard: View {
+    @ObservedObject var controller: WorkController
+    let entry: WorkEntry
+
+    var body: some View {
+        if entry.isBudgetRequest {
+            BudgetCard(controller: controller, entry: entry)
+        } else if entry.isLoopGuard {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                OwnerQuestionCard(workID: controller.workID, entry: entry)
+                Text("To redirect, type the new direction under \u{201C}Something else\u{201D}. The planner receives it as your instruction.")
+                    .font(AppFont.meta).foregroundStyle(.secondary)
+            }
+        } else if entry.kind == "approval_request" {
+            ApprovalCard(controller: controller, entry: entry)
+        } else {
+            OwnerQuestionCard(workID: controller.workID, entry: entry)
+        }
+    }
+}
+
+/// An open question from the planner, drawn like an agent's question in chat, with a way to hand the choice back.
+struct OwnerQuestionCard: View {
     @EnvironmentObject var model: AppModel
     let workID: String
     let entry: WorkEntry
@@ -471,7 +549,7 @@ private struct OwnerQuestionCard: View {
         Group {
             if entry.questions.isEmpty {
                 VStack(alignment: .leading, spacing: AppSpacing.md) {
-                    Label("A question", systemImage: "questionmark.bubble.fill").fontWeight(.semibold).foregroundStyle(senderBlue)
+                    Label("A decision for you", systemImage: "questionmark.bubble.fill").fontWeight(.semibold).foregroundStyle(senderBlue)
                     Text(entry.context.isEmpty ? entry.title : entry.context).fixedSize(horizontal: false, vertical: true)
                     TextField("Your answer", text: $typed, axis: .vertical).textFieldStyle(.roundedBorder)
                     HStack {
@@ -510,8 +588,8 @@ private struct OwnerQuestionCard: View {
 }
 
 /// A plan waiting for approval: the version, what changed and why, a diff against what it replaces,
-/// and Approve or Reject (with a reason).
-private struct ApprovalCard: View {
+/// and Approve or Send back (with a reason).
+struct ApprovalCard: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
     @ObservedObject var controller: WorkController
@@ -534,26 +612,37 @@ private struct ApprovalCard: View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             HStack(spacing: AppSpacing.sm) {
                 Image(systemName: "hand.raised.fill").foregroundStyle(theme.wait)
-                Text(revision ? "Approve a plan revision?" : "Approve the plan?").fontWeight(.semibold)
-                TonePill(text: "v\(entry.version)", tone: .wait)
+                Text(revision ? "Approve a change to the plan?" : "Approve the plan?").fontWeight(.semibold)
+                TonePill(text: "version \(entry.version)", tone: .wait)
                 Spacer()
             }
-            Text(revision ? "The current plan stays in force until you approve this. The manager reported the change as \(target?.changeClass.isEmpty == false ? target!.changeClass : "a revision"), but check the diff yourself."
-                          : "Approving hands the plan on. Until then nothing is built.")
+            if let title = controller.detail?.work.title, !title.isEmpty {
+                Text(title).font(AppFont.meta).foregroundStyle(.secondary)
+            }
+            Text(revision ? "The current plan stays in force until you approve this. The planner described the change as \(target?.changeClass.isEmpty == false ? target!.changeClass : "a revision"), but check the differences yourself."
+                          : "Approving starts the work. Until then nothing is built.")
                 .font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if let note = target?.changeNote, !note.isEmpty {
                 Text(note).font(AppFont.body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
             if let target {
+                let summary = PlanSummary(body: target.body)
+                if !revision, !summary.isEmpty {
+                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                        if !summary.heading.isEmpty { Text(summary.heading).fontWeight(.medium) }
+                        if !summary.excerpt.isEmpty { Text(summary.excerpt).font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+                        Text(summary.lengthLine).font(AppFont.meta).foregroundStyle(.tertiary)
+                    }
+                }
                 if let baseline {
                     let diff = PlanDiff.diff(old: baseline.body, new: target.body)
                     DisclosureGroup(isExpanded: $showBody) {
                         DiffText(lines: diff)
                     } label: {
-                        Text("Changes from v\(baseline.version): \(PlanDiff.summary(diff))").font(AppFont.meta)
+                        Text("What changed from version \(baseline.version): \(PlanDiff.summary(diff))").font(AppFont.meta)
                     }
                 } else {
-                    DisclosureGroup("Plan v\(target.version)", isExpanded: $showBody) {
+                    DisclosureGroup("Full plan", isExpanded: $showBody) {
                         MarkdownText(text: target.body).textSelection(.enabled).padding(.top, AppSpacing.sm)
                     }
                     .font(AppFont.meta)
@@ -562,17 +651,17 @@ private struct ApprovalCard: View {
                 Text("Loading the plan…").font(AppFont.meta).foregroundStyle(.secondary)
             }
             if rejecting {
-                TextField("Why not? The manager reads this.", text: $reason, axis: .vertical)
+                TextField("What should change? The planner reads this.", text: $reason, axis: .vertical)
                     .textFieldStyle(.roundedBorder).lineLimit(2...5)
             }
             HStack {
                 Spacer()
                 if rejecting {
                     Button("Cancel") { rejecting = false; reason = "" }
-                    Button("Send rejection") { act { await model.rejectPlan(controller.workID, version: entry.version, reason: reason) } }
+                    Button("Send it back") { act { await model.rejectPlan(controller.workID, version: entry.version, reason: reason) } }
                         .buttonStyle(.borderedProminent).tint(theme.bad)
                 } else {
-                    Button("Reject…") { rejecting = true }
+                    Button("Send back…") { rejecting = true }
                     Button("Approve") { act { await model.approvePlan(controller.workID, version: entry.version) } }
                         .buttonStyle(.borderedProminent)
                 }
@@ -593,8 +682,8 @@ private struct ApprovalCard: View {
     }
 }
 
-/// The worker was not started because the monthly budget warning is active: approve to start it, or reject to pause the work.
-private struct BudgetCard: View {
+/// The builder was not started because the monthly budget warning is active, or the budget was reached: approve to go on, or send it back to stop.
+struct BudgetCard: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
     @ObservedObject var controller: WorkController
@@ -609,30 +698,32 @@ private struct BudgetCard: View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             HStack(spacing: AppSpacing.sm) {
                 Image(systemName: "dollarsign.circle.fill").foregroundStyle(theme.wait)
-                Text(entry.isCostCapRequest ? "Raise the cost cap?" : "Start the worker over budget?").fontWeight(.semibold)
-                TonePill(text: "plan v\(entry.version)", tone: .wait)
+                Text(entry.isCostCapRequest ? "Raise the budget?" : "Go over budget to start building?").fontWeight(.semibold)
                 Spacer()
             }
-            Text(entry.budgetWarning).font(AppFont.body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            if let title = controller.detail?.work.title, !title.isEmpty {
+                Text(title).font(AppFont.meta).foregroundStyle(.secondary)
+            }
+            Text(ActivityText.plain(entry.budgetWarning)).font(AppFont.body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             if let cap = WorkSupervision.capText(entry) {
-                Text(cap).font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
+                Text(ActivityText.plain(cap)).font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
             }
             if entry.isCostCapRequest {
                 HStack {
-                    Text("Raise cap to $")
+                    Text("Raise the budget to $")
                     TextField("", text: $raise, prompt: Text(capUSD.map { WorkCostCap.raiseText(WorkCostCap.suggestedRaise(cap: $0)) } ?? "50% more"))
                         .frame(width: 90).multilineTextAlignment(.trailing).textFieldStyle(.roundedBorder)
                     if case .invalid(let why) = raiseResult { Text(why).font(AppFont.meta).foregroundStyle(theme.bad) }
                     Spacer()
                 }
-                Text("Approving raises the cap and resumes the work; empty raises it by half. Rejecting keeps the work paused: resume it, raise the cap from the work menu, or cancel.")
+                Text("Approving raises the budget and resumes the request; empty raises it by half. Saying no keeps the request paused: resume it, change the budget from the Spend card, or cancel.")
                     .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Approving starts the worker. Rejecting pauses the work.").font(AppFont.meta).foregroundStyle(.secondary)
+                Text("Approving starts the building. Saying no pauses the request.").font(AppFont.meta).foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
-                Button("Reject") { act { await model.rejectPlan(controller.workID, version: entry.version, reason: entry.isCostCapRequest ? "Cost cap not raised" : "Over budget") } }
+                Button("No") { act { await model.rejectPlan(controller.workID, version: entry.version, reason: entry.isCostCapRequest ? "Budget not raised" : "Over budget") } }
                 Button("Approve") {
                     var raiseTo: Double?
                     if entry.isCostCapRequest, case .to(let v) = raiseResult { raiseTo = v }
@@ -693,7 +784,7 @@ private struct DiffText: View {
     }
 }
 
-/// The plan as the manager wrote it, any version of it, and a line diff between two versions.
+/// The plan as a readable summary first. The full text, other versions and the line diff are behind "Full plan".
 private struct PlanCard: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
@@ -702,6 +793,7 @@ private struct PlanCard: View {
     @State private var version: Int?
     @State private var diffBase: Int?
     @State private var starting = false
+    @State private var showFull = false
 
     private var shown: WorkPlan? {
         if let version, let p = controller.plan(version: version) { return p }
@@ -713,48 +805,49 @@ private struct PlanCard: View {
     }
 
     var body: some View {
-        WorkSection(title: "Plan", trailing: { controls }) {
+        WorkSection(title: "Plan") {
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 if let proposed = detail.proposed, proposed.version != shown?.version {
                     HStack {
-                        TonePill(text: "v\(proposed.version) proposed", tone: .wait)
+                        TonePill(text: "change proposed", tone: .wait)
                         Text("Waiting for your approval above.").font(AppFont.meta).foregroundStyle(.secondary)
                         Spacer()
-                        Button("Show it") { version = proposed.version }.controlSize(.small)
+                        Button("Show it") { version = proposed.version; showFull = true }.controlSize(.small)
                     }
                 }
                 if let plan = shown {
-                    HStack(spacing: AppSpacing.sm) {
-                        Text("Version \(plan.version)").font(AppFont.label)
-                        TonePill(text: plan.state.isEmpty ? "current" : plan.state, tone: plan.isProposed ? .wait : (plan.state == "current" ? .good : .quiet))
-                        if !plan.createdAt.isEmpty { Text(RelativeTime.text(plan.createdAt)).font(AppFont.meta).foregroundStyle(.secondary) }
-                    }
-                    if !plan.changeNote.isEmpty {
-                        Text(plan.changeNote).font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                    }
-                    if let base = diffBase, let old = controller.plan(version: base), base != plan.version {
-                        let diff = PlanDiff.diff(old: old.body, new: plan.body)
-                        Text("Against version \(base): \(PlanDiff.summary(diff))").font(AppFont.meta).foregroundStyle(.secondary)
-                        DiffText(lines: diff)
-                    } else {
-                        MarkdownText(text: plan.body).textSelection(.enabled)
-                    }
-                } else {
-                    Text("The manager has not written a plan yet. It will appear here as it takes shape.")
-                        .font(AppFont.body).foregroundStyle(.secondary)
-                }
-                if detail.plan != nil && detail.work.canStartSeparateSession {
-                    HStack {
-                        Spacer()
-                        if starting { ProgressView().controlSize(.small) }
-                        Button("Start a separate session from this plan") {
-                            starting = true
-                            Task { await model.handoffSession(controller.workID); starting = false }
+                    let summary = PlanSummary(body: plan.body)
+                    VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                        HStack(spacing: AppSpacing.sm) {
+                            if !summary.heading.isEmpty { Text(summary.heading).font(AppFont.label) }
+                            if plan.isProposed { TonePill(text: "proposed", tone: .wait) }
+                            if !plan.createdAt.isEmpty { Text(RelativeTime.text(plan.createdAt)).font(AppFont.meta).foregroundStyle(.secondary) }
                         }
-                        .buttonStyle(.borderless).foregroundStyle(.secondary).font(AppFont.meta)
-                        .disabled(starting)
-                        .help("Opens an ordinary session whose first message is this plan, apart from the worker. The worker starts by itself when the plan is handed off.")
+                        if !summary.excerpt.isEmpty {
+                            Text(summary.excerpt).font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
+                        Text(summary.lengthLine).font(AppFont.meta).foregroundStyle(.tertiary)
+                        if !plan.changeNote.isEmpty {
+                            Text("Latest change: " + plan.changeNote).font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        }
                     }
+                    DisclosureGroup("Full plan", isExpanded: $showFull) {
+                        VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                            controls
+                            if let base = diffBase, let old = controller.plan(version: base), base != plan.version {
+                                let diff = PlanDiff.diff(old: old.body, new: plan.body)
+                                Text("Against version \(base): \(PlanDiff.summary(diff))").font(AppFont.meta).foregroundStyle(.secondary)
+                                DiffText(lines: diff)
+                            } else {
+                                MarkdownText(text: plan.body).textSelection(.enabled)
+                            }
+                        }
+                        .padding(.top, AppSpacing.md)
+                    }
+                    .font(AppFont.meta)
+                } else {
+                    Text("The planner has not written a plan yet. It appears here as it takes shape.")
+                        .font(AppFont.body).foregroundStyle(.secondary)
                 }
             }
             .padding(AppSpacing.xl)
@@ -767,20 +860,21 @@ private struct PlanCard: View {
             HStack(spacing: AppSpacing.md) {
                 Menu {
                     ForEach(versions.reversed()) { p in
-                        Button("v\(p.version) · \(p.state)") { version = p.version; if diffBase == p.version { diffBase = nil } }
+                        Button("Version \(p.version)" + (p.state == "current" ? "" : " · " + p.state)) { version = p.version; if diffBase == p.version { diffBase = nil } }
                     }
-                } label: { Text("v\(shown?.version ?? 0)") }
+                } label: { Text("Version \(shown?.version ?? 0)") }
                     .menuStyle(.borderlessButton).fixedSize()
                     .help("Show another version")
                 Menu {
-                    Button("No diff") { diffBase = nil }
+                    Button("No comparison") { diffBase = nil }
                     Divider()
                     ForEach(versions.reversed().filter { $0.version != shown?.version }) { p in
-                        Button("Diff with version \(p.version)") { diffBase = p.version }
+                        Button("Compare with version \(p.version)") { diffBase = p.version }
                     }
-                } label: { Text(diffBase.map { "Diff with v\($0)" } ?? "Diff") }
+                } label: { Text(diffBase.map { "Compared with version \($0)" } ?? "Compare versions") }
                     .menuStyle(.borderlessButton).fixedSize()
                     .help("Show what changed against an earlier version")
+                Spacer()
             }
             .font(AppFont.meta)
         }
@@ -789,7 +883,7 @@ private struct PlanCard: View {
 
 // MARK: - Activity
 
-/// The ledger, newest first, narrowed by kind. Quiet decisions (logged, not reported) are hidden unless asked for.
+/// What happened, newest first, in plain sentences, narrowed by kind. Decisions the planner made alone are hidden unless asked for.
 private struct FeedCard: View {
     @ObservedObject var controller: WorkController
     @State private var filters = WorkFeedFilter.all
@@ -803,7 +897,7 @@ private struct FeedCard: View {
                 if !controller.loaded {
                     ProgressView().frame(maxWidth: .infinity).padding(AppSpacing.xl)
                 } else if controller.feed.entries.isEmpty {
-                    Text("Nothing yet. Checkpoints, questions and plan versions appear here as the manager investigates.")
+                    Text("Nothing yet. Findings, questions and plan versions appear here as the planner looks into your request.")
                         .font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
                 } else if rows.isEmpty {
                     Text("Nothing matches the filters.").font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
@@ -834,7 +928,7 @@ private struct FeedCard: View {
                     set: { on in if on { filters.insert(f) } else { filters.remove(f) } }))
             }
             Divider()
-            Toggle("Decisions made alone", isOn: $showQuiet)
+            Toggle("Decisions the planner made alone", isOn: $showQuiet)
         } label: {
             Label(filters.count == WorkFeedFilter.allCases.count && !showQuiet ? "All" : "Filtered", systemImage: "line.3.horizontal.decrease.circle")
         }
@@ -850,7 +944,7 @@ private struct FeedRow: View {
     @State private var expanded = false
 
     var body: some View {
-        let row = WorkFeedView.row(entry, entries: ledger)
+        let row = ActivityText.row(entry, entries: ledger)
         HStack(alignment: .top, spacing: AppSpacing.lg) {
             Image(systemName: row.symbol).foregroundStyle(.secondary).frame(width: 18)
             VStack(alignment: .leading, spacing: 2) {

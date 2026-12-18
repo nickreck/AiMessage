@@ -126,7 +126,7 @@ private struct GeneralPane: View {
                             Text("\(ModelChoice.toolName(m.str("tool"))) · \(ModelChoice.label(m))").tag(m.str("id"))
                         }
                     }
-                    Text("New sessions start on this model, and the agent that offers it runs the session. The list comes from the installed agents, so it always shows what you can use.")
+                    Text("Sessions started by hand in the developer view start on this model. The list comes from the installed agents, so it always shows what you can use.")
                         .font(AppFont.meta).foregroundStyle(.secondary)
                     Picker("Editor", selection: $editor) {
                         Text("Automatic").tag("auto")
@@ -142,30 +142,38 @@ private struct GeneralPane: View {
                     AutonomySlider(level: $autonomy, policy: model.policySet) { level in
                         Task { error = await saveSettings(model, [("work_autonomy", level)]) }
                     }
-                    workModelPicker("Manager model", selection: $values.managerModel)
-                    workEffortPicker("Manager effort", selection: $values.managerEffort)
-                    workModelPicker("Worker model", selection: $values.workerModel)
-                    workEffortPicker("Worker effort", selection: $values.workerEffort)
+                    workModelPicker("Planner", selection: $values.managerModel)
+                    workEffortPicker("Planner effort", selection: $values.managerEffort)
+                    workModelPicker("Builder", selection: $values.workerModel)
+                    workEffortPicker("Builder effort", selection: $values.workerEffort)
                     LabeledContent("Pause after this many rounds without progress") {
                         TextField("", text: $values.loopRounds).frame(width: 80).multilineTextAlignment(.trailing)
                     }
                     if let loopRoundsError { Text(loopRoundsError).font(AppFont.meta).foregroundStyle(.red) }
-                    LabeledContent("Cost cap per work item (dollars)") {
+                    LabeledContent("Budget per request (dollars)") {
                         TextField("", text: $values.costCap, prompt: Text("None")).frame(width: 80).multilineTextAlignment(.trailing)
                     }
                     if let costCapError { Text(costCapError).font(AppFont.meta).foregroundStyle(.red) }
-                } header: { Text("Work") } footer: {
-                    Text("New work starts at this autonomy and with these agents; the sheet can change them each time. Both agents run on Claude. The worker's model and effort apply when the plan is handed off. When the manager and the worker go back and forth for the rounds above without the worker's branch changing, the work pauses and asks you (0 turns this off). The cost cap pauses a work item and asks you at 100%, with a warning at 80%; a cap given when the work is created or from its menu wins. 0 or empty means no cap.")
+                } header: { Text("Requests") } footer: {
+                    Text("A new request starts with this level of involvement and these planner and builder defaults; the New request sheet can change them each time. Both run on Claude. The builder's choice applies when the plan is approved. When the planner and the builder go back and forth for the rounds above without any new work, the request pauses and asks you (0 turns this off). The budget pauses a request and asks you at 100%, with a warning at 80%; a budget given when the request is created or from its page wins. 0 or empty means no budget.")
+                }
+
+                // The routing editor (which builder does which kind of piece) is added here as its own section.
+
+                Section {
+                    Toggle("Show developer view", isOn: $model.developerView)
+                } header: { Text("Under the hood") } footer: {
+                    Text("Adds the Sessions list, past sessions, the session wizard and compare to the sidebar. Every request can still open its planner or builder chat from its page, with this off.")
                 }
 
                 Section {
-                    Toggle("Notify when a session needs me", isOn: flag("notify", default: true))
+                    Toggle("Notify me when something needs me", isOn: flag("notify", default: true))
                 } header: { Text("Window & notifications") }
 
                 Section {
-                    Toggle("Switch to the fallback model when a session hits a usage limit", isOn: flag("auto_fallback", default: true))
+                    Toggle("Switch to the fallback model when an agent hits a usage limit", isOn: flag("auto_fallback", default: true))
                     Toggle("Carry a summary when switching agents", isOn: flag("switch_summary", default: true))
-                } header: { Text("Sessions") }
+                } header: { Text("Agents") }
 
                 Section {
                     Toggle("Summarize pull requests with AI", isOn: flag("pr_summary", default: true))

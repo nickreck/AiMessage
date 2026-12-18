@@ -60,53 +60,58 @@ struct AppCommands: Commands {
         let km = model.keymap
         let current = model.selected
         CommandGroup(replacing: .newItem) {
-            Button("New Session…") { model.present(.newSession(background: false, compare: false)) }.shortcut("new", in: km)
-            Button("New Session in Background…") { model.present(.newSession(background: true, compare: false)) }
-                .shortcut("new_background", in: km)
-            Button("Quick Task…") { model.openQuick() }.shortcut("quick", in: km)
-            Button("Plan Work…") { model.present(.newWork) }.shortcut("newWork", in: km)
-            Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
-                .shortcut("compare", in: km)
+            Button("New Request…") { model.newRequest() }.shortcut("new", in: km)
         }
         CommandGroup(after: .sidebar) {
             Button("Show or Hide Sidebar") { model.toggleSidebar() }.shortcut("sidebar", in: km)
             Button("Command Palette") { model.present(.palette) }.shortcut("palette", in: km)
-            Button(model.splitCompare ? "Show Sessions One at a Time" : "Show Sessions Side by Side") {
-                model.splitCompare.toggle()
-            }
-            .disabled(!model.canSplit)
+            Toggle("Show Developer View", isOn: $model.developerView).shortcut("developer", in: km)
             Divider()
         }
-        CommandMenu("Session") {
-            Button("Open") { if let id = current?.id { model.openSession(id) } }.disabled(current == nil)
-            Button("Ship…") { if let id = current?.id { model.present(.ship(id)) } }
-                .shortcut("ship", in: km).disabled(current == nil)
-            Button("Change Model…") { if let id = current?.id { model.present(.changeModel(id)) } }
-                .shortcut("model", in: km).disabled(current?.canChangeModel != true)
-            Button("Rename…") { if let id = current?.id { model.present(.rename(id)) } }.disabled(current == nil)
-            Button("Show Changes") { if let id = current?.id { model.present(.diff(id)) } }.disabled(current == nil)
-            Button("Retry") { if let id = current?.id { model.retry(id) } }.disabled(current == nil)
-            Button("Open Manager and Worker Side by Side") { if let id = model.currentWorkID { model.openWorkSideBySide(id) } }
-                .disabled(model.currentWorkID.map { model.workPair(for: $0) == nil } ?? true)
-            Divider()
-            Button("Session Overview") { model.toggleOverview() }.shortcut("back", in: km).disabled(model.open == nil && model.selectedID == nil)
-            Button("Previous Session") { model.cycleOpen(-1) }.shortcut("prev", in: km)
-            Button("Next Session") { model.cycleOpen(1) }.shortcut("next", in: km)
-            Divider()
+        CommandMenu("Go") {
             ForEach(1...9, id: \.self) { n in
-                Button("Session \(n)") { model.jump(to: n) }
+                Button(model.navTitle(row: n) ?? "—") { model.jump(to: n) }
                     .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
+                    .disabled(model.navTitle(row: n) == nil)
             }
             Divider()
-            Button("Open Editor") { if let s = current { model.openHelper(kind: "editor", title: "Editor · \(s.name)", session: s) } }
-                .disabled(current == nil)
-            Button("Open Lazygit") { if let s = current { model.openHelper(kind: "lazygit", title: "lazygit · \(s.name)", session: s) } }
-                .disabled(current == nil)
-            Button("Show in Finder") { if let s = current { model.revealInFinder(s) } }
-                .disabled(current == nil || current?.workdir.isEmpty == true)
-            Divider()
-            Button("Close") { if let id = current?.id { model.close(id) } }.disabled(current == nil)
-            Button("Remove") { if let id = current?.id { model.remove(id) } }.disabled(current == nil)
+            Button("Previous Item") { model.cycleOpen(-1) }.shortcut("prev", in: km)
+            Button("Next Item") { model.cycleOpen(1) }.shortcut("next", in: km)
+        }
+        if model.developerView {
+            CommandMenu("Developer") {
+                Button("New Session…") { model.present(.newSession(background: false, compare: false)) }.shortcut("new_session", in: km)
+                Button("New Session in Background…") { model.present(.newSession(background: true, compare: false)) }
+                Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
+                    .shortcut("compare", in: km)
+                Divider()
+                Button("Open") { if let id = current?.id { model.openSession(id) } }.disabled(current == nil)
+                Button("Ship…") { if let id = current?.id { model.present(.ship(id)) } }
+                    .shortcut("ship", in: km).disabled(current == nil)
+                Button("Change Model…") { if let id = current?.id { model.present(.changeModel(id)) } }
+                    .shortcut("model", in: km).disabled(current?.canChangeModel != true)
+                Button("Rename…") { if let id = current?.id { model.present(.rename(id)) } }.disabled(current == nil)
+                Button("Show Changes") { if let id = current?.id { model.present(.diff(id)) } }.disabled(current == nil)
+                Button("Retry") { if let id = current?.id { model.retry(id) } }.disabled(current == nil)
+                Button("Open Planner and Builder Side by Side") { if let id = model.currentWorkID { model.openWorkSideBySide(id) } }
+                    .disabled(model.currentWorkID.map { model.workPair(for: $0) == nil } ?? true)
+                Button(model.splitCompare ? "Show Sessions One at a Time" : "Show Sessions Side by Side") {
+                    model.splitCompare.toggle()
+                }
+                .disabled(!model.canSplit)
+                Divider()
+                Button("Session Overview") { model.toggleOverview() }.shortcut("back", in: km).disabled(model.open == nil && model.selectedID == nil)
+                Divider()
+                Button("Open Editor") { if let s = current { model.openHelper(kind: "editor", title: "Editor · \(s.name)", session: s) } }
+                    .disabled(current == nil)
+                Button("Open Lazygit") { if let s = current { model.openHelper(kind: "lazygit", title: "lazygit · \(s.name)", session: s) } }
+                    .disabled(current == nil)
+                Button("Show in Finder") { if let s = current { model.revealInFinder(s) } }
+                    .disabled(current == nil || current?.workdir.isEmpty == true)
+                Divider()
+                Button("Close") { if let id = current?.id { model.close(id) } }.disabled(current == nil)
+                Button("Remove") { if let id = current?.id { model.remove(id) } }.disabled(current == nil)
+            }
         }
         CommandMenu("Reports") {
             Button("Analytics") { model.present(.analytics) }.shortcut("analytics", in: km)
