@@ -12,7 +12,7 @@ import (
 	"github.com/nickreck/aimessage/internal/store"
 )
 
-const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5] [--shape S] [-m MODEL] [--effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|autonomy WORK 1-5|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker"
+const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5] [--shape S] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|autonomy WORK 1-5|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker|graph WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
 
 // workRef finds a work item by id, id prefix, exact title or unique title fragment, among all items.
 func workRef(ref string) (store.Work, error) {
@@ -48,6 +48,17 @@ func workCmd(args []string) error {
 		return workList(rest)
 	case "new":
 		return workNew(rest)
+	case "route":
+		return workRouteCmd(rest)
+	case "graph":
+		if len(rest) == 0 {
+			return usageErr(workUsage)
+		}
+		w, err := workRef(rest[0])
+		if err != nil {
+			return err
+		}
+		return workGraphCmd(w, rest[1:])
 	case "show", "plan", "answer", "message", "autonomy", "approve", "reject", "cancel", "restart", "pause", "resume", "close", "cap":
 		if len(rest) == 0 {
 			return usageErr(workUsage)
@@ -113,10 +124,10 @@ func workNew(args []string) error {
 			req.Title, err = next()
 		case "--shape":
 			req.Shape, err = next()
-		case "-m", "--model":
-			req.ManagerModel, err = next()
-		case "--effort":
-			req.ManagerEffort, err = next()
+		case "-m", "--model", "--planner":
+			req.PlannerModel, err = next()
+		case "--effort", "--planner-effort":
+			req.PlannerEffort, err = next()
 		case "--attach":
 			var f string
 			if f, err = next(); err == nil {

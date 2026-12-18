@@ -105,6 +105,17 @@ func ParseClaudeRateLimitEvent(raw []byte) Limits {
 	return out
 }
 
+// Exhausted reports whether any reported limit window of the tool ("claude", "grok") is full (100%
+// or more) and still current at now: the tool cannot take new work until the window resets.
+func (l Limits) Exhausted(tool string, now time.Time) bool {
+	for key, lim := range l {
+		if strings.HasPrefix(key, tool+"/") && lim.UsedPercent >= 100 && lim.usable(now) {
+			return true
+		}
+	}
+	return false
+}
+
 // usable reports whether a limit report still describes the current window.
 func (l Limit) usable(now time.Time) bool {
 	if !l.ResetsAt.IsZero() {

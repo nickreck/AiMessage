@@ -1,0 +1,455 @@
+package daemon
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nickreck/aimessage/internal/factory"
+	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/usage"
+)
+
+// testPiece is a valid piece with the given sub-score on every dimension.
+func testPiece(id string, score int, scope string, deps ...string) factory.Piece {
+	return factory.Piece{
+		ID: id, Title: "Piece " + id, Kind: factory.KindBackend, Scope: []string{scope}, Acceptance: []string{"go test ./... passes"},
+		DependsOn: deps, Risk: factory.RiskLow, EstContext: factory.ContextMedium,
+		Rubric: factory.Rubric{Breadth: score, Ambiguity: score, RiskScore: score, Novelty: score, Verifiability: score},
+	}
+}
+
+// graphArg turns pieces into the argument of submit_plan_graph, as the MCP client sends it.
+func graphArg(t *testing.T, pieces ...factory.Piece) map[string]any {
+	t.Helper()
+	raw, err := json.Marshal(map[string]any{"graph": factory.Graph{Pieces: pieces}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// plannedWork is a work item with a plan written, ready for a graph.
+func (w *workHarness) plannedWork(level int) (id, mgr string) {
+	w.t.Helper()
+	d := w.createWork(func(r *WorkCreateRequest) { r.Autonomy = level })
+	id, mgr = d.Work.ID, d.Work.ManagerSession
+	w.mustTool(mgr, "update_plan", map[string]any{"body": handoffPlan, "change_note": "draft"}, "")
+	return id, mgr
+}
+
+func entriesOfKind(list []store.WorkEntry, kind string) []store.WorkEntry {
+	var out []store.WorkEntry
+	for _, e := range list {
+		if e.Kind == kind {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+func TestSubmitPlanGraphRoutesPiecesAndShowsTheEstimateBeforeApproval(t *testing.T) {
+	w := newWorkHarness(t)
+	id, mgr := w.plannedWork(3)
+
+	res := w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 1, "pkg/a/**"), testPiece("b", 4, "pkg/b/**", "a")), "")
+	if res["status"] != "stored" || res["plan_grade"] != float64(4) || res["unchanged"] != false {
+		t.Fatalf("reply: %v", res)
+	}
+	pieces, _ := res["pieces"].([]any)
+	if len(pieces) != 2 {
+		t.Fatalf("pieces: %v", res)
+	}
+	a, b := pieces[0].(map[string]any), pieces[1].(map[string]any)
+	if a["model"] != "haiku" || a["effort"] != "low" || a["tier"] != float64(1) || b["model"] != "sonnet" || b["effort"] != "high" || b["tier"] != float64(4) {
+		t.Fatalf("routes: %v", pieces)
+	}
+
+	// The ledger has one routing entry per piece and the graded plan.
+	entries := w.entriesOf(id)
+	routing, graded := entriesOfKind(entries, "routing"), entriesOfKind(entries, "plan_graded")
+	if len(routing) != 2 || len(graded) != 1 {
+		t.Fatalf("ledger: %d routing, %d graded", len(routing), len(graded))
+	}
+	r0 := routing[0].Data
+	if r0["piece"] != "a" || r0["model"] != "haiku" || r0["tier"] != float64(1) || r0["reason"] == "" || r0["inputs"] == nil || r0["considered"] == nil {
+		t.Fatalf("routing data: %v", r0)
+	}
+	if graded[0].Data["plan_grade"] != float64(4) || graded[0].Data["estimate_high_usd"].(float64) <= graded[0].Data["estimate_low_usd"].(float64) {
+		t.Fatalf("plan_graded data: %v", graded[0].Data)
+	}
+
+	// The owner sees the cost in the approval request.
+	w.mustTool(mgr, "submit_plan", nil, "")
+	d := w.detail(id)
+	if len(d.OpenItems) != 1 || d.OpenItems[0].Kind != "approval_request" {
+		t.Fatalf("open items: %+v", d.OpenItems)
+	}
+	data := d.OpenItems[0].Data
+	if data["plan_grade"] != float64(4) || data["estimate_low_usd"].(float64) <= 0 || data["estimate_high_usd"].(float64) <= data["estimate_low_usd"].(float64) {
+		t.Fatalf("approval data lacks the estimate: %v", data)
+	}
+	if d.Graph == nil || d.PlanGrade != 4 || len(d.Graph.Pieces) != 2 || d.Graph.Pieces[1].Model != "sonnet" || d.Graph.Pieces[1].Assignment == nil ||
+		d.Graph.Pieces[1].Assignment.Reason == "" || d.Graph.Pieces[1].EstHighUSD <= 0 || d.Graph.Version != 1 {
+		t.Fatalf("detail graph: %+v", d.Graph)
+	}
+	var g WorkGraphReply
+	w.want(200, "GET", "/v1/work/"+id+"/graph", nil, &g)
+	if g.Graph == nil || g.Graph.PlanGrade != 4 || g.Graph.EstHighMicros != d.Graph.EstHighMicros {
+		t.Fatalf("graph endpoint: %+v", g.Graph)
+	}
+	st := w.mustTool(mgr, "get_work_state", nil, "")
+	if st["graph"] == nil {
+		t.Fatalf("get_work_state lacks the graph: %v", st)
+	}
+}
+
+func TestEstimateReachesAnApprovalRequestSubmittedBeforeTheGraph(t *testing.T) {
+	w := newWorkHarness(t)
+	id, mgr := w.plannedWork(3)
+	w.mustTool(mgr, "submit_plan", nil, "")
+	if data := w.detail(id).OpenItems[0].Data; data["estimate_low_usd"] != nil {
+		t.Fatalf("no graph yet: %v", data)
+	}
+	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 3, "pkg/a/**")), "")
+	data := w.detail(id).OpenItems[0].Data
+	if data["plan_grade"] != float64(3) || data["estimate_high_usd"] == nil {
+		t.Fatalf("estimate not added: %v", data)
+	}
+}
+
+func TestInvalidGraphReturnsEveryErrorAndStoresNothing(t *testing.T) {
+	w := newWorkHarness(t)
+	id, mgr := w.plannedWork(3)
+	bad1 := testPiece("a", 3, "pkg/x/**")
+	bad1.Acceptance = nil
+	bad2 := testPiece("b", 9, "pkg/x/y.go")
+	bad2.DependsOn = []string{"ghost"}
+	code, _ := w.tool(mgr, "submit_plan_graph", graphArg(t, bad1, bad2), "")
+	if code == 200 {
+		t.Fatal("an invalid graph must be an error")
+	}
+	body := w.lastBody
+	for _, want := range []string{"acceptance is empty", "outside 1 to 5", "unknown piece", "scopes overlap"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("error lacks %q: %s", want, body)
+		}
+	}
+	var g WorkGraphReply
+	w.want(200, "GET", "/v1/work/"+id+"/graph", nil, &g)
+	if g.Graph != nil {
+		t.Fatalf("nothing may be stored: %+v", g.Graph)
+	}
+	if n := len(entriesOfKind(w.entriesOf(id), "routing")); n != 0 {
+		t.Fatalf("%d routing entries for an invalid graph", n)
+	}
+	// A graph argument that is not a graph is refused too.
+	if code, _ := w.tool(mgr, "submit_plan_graph", map[string]any{}, ""); code == 200 {
+		t.Fatal("no graph")
+	}
+	// Before a plan exists there is nothing to slice.
+	d := w.createWork()
+	if code, _ := w.tool(d.Work.ManagerSession, "submit_plan_graph", graphArg(t, testPiece("a", 1, "x/**")), ""); code == 200 {
+		t.Fatal("a graph needs a plan")
+	}
+}
+
+func TestResubmittingTheSameGraphIsIdempotent(t *testing.T) {
+	w := newWorkHarness(t)
+	id, mgr := w.plannedWork(3)
+	arg := graphArg(t, testPiece("a", 2, "pkg/a/**"), testPiece("b", 3, "pkg/b/**"))
+	w.mustTool(mgr, "submit_plan_graph", arg, "")
+	before := len(w.entriesOf(id))
+	res := w.mustTool(mgr, "submit_plan_graph", arg, "")
+	if res["unchanged"] != true || len(w.entriesOf(id)) != before {
+		t.Fatalf("resubmitting wrote entries: %v (%d -> %d)", res, before, len(w.entriesOf(id)))
+	}
+	// A changed graph for the same plan version replaces the stored one.
+	res = w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 5, "pkg/a/**")), "")
+	if res["unchanged"] != false || res["plan_grade"] != float64(5) {
+		t.Fatalf("%v", res)
+	}
+	if d := w.detail(id); len(d.Graph.Pieces) != 1 || d.PlanGrade != 5 {
+		t.Fatalf("%+v", d.Graph)
+	}
+}
+
+func TestGraphAndRoutingSurviveADaemonRestart(t *testing.T) {
+	w := newWorkHarness(t)
+	id, mgr := w.plannedWork(3)
+	arg := graphArg(t, testPiece("a", 2, "pkg/a/**"), testPiece("b", 4, "pkg/b/**"))
+	w.mustTool(mgr, "submit_plan_graph", arg, "")
+	w.want(200, "POST", "/v1/work/"+id+"/pieces/b/route", WorkPieceRouteRequest{Model: "opus", Effort: "high"}, nil)
+	before := w.detail(id)
+	nEntries := len(w.entriesOf(id))
+
+	w.restart(t)
+	after := w.detail(id)
+	if after.Graph == nil || len(after.Graph.Pieces) != 2 || after.PlanGrade != before.PlanGrade {
+		t.Fatalf("graph lost over a restart: %+v", after.Graph)
+	}
+	for i, p := range after.Graph.Pieces {
+		q := before.Graph.Pieces[i]
+		if p.Model != q.Model || p.Effort != q.Effort || p.Tier != q.Tier || p.EstHighMicros != q.EstHighMicros || p.Overridden != q.Overridden {
+			t.Fatalf("piece %s changed over a restart: %+v vs %+v", p.ID, p, q)
+		}
+	}
+	if !after.Graph.Pieces[1].Overridden || after.Graph.Pieces[1].Model != "opus" {
+		t.Fatalf("the override is lost: %+v", after.Graph.Pieces[1])
+	}
+	// Submitting the same graph to the restarted daemon changes nothing, and keeps the override.
+	mgr = after.Work.ManagerSession
+	res := w.mustTool(mgr, "submit_plan_graph", arg, "")
+	if res["unchanged"] != true || len(w.entriesOf(id)) != nEntries {
+		t.Fatalf("not idempotent across a restart: %v", res)
+	}
+}
+
+func TestOwnerOverrideIsRecordedAndRespected(t *testing.T) {
+	w := newWorkHarness(t)
+	id, mgr := w.plannedWork(3)
+	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 2, "pkg/a/**"), testPiece("b", 2, "pkg/b/**")), "")
+
+	var d WorkDetail
+	w.want(200, "POST", "/v1/work/"+id+"/pieces/a/route", WorkPieceRouteRequest{Model: "opus", Effort: "high"}, &d)
+	a := d.Graph.Pieces[0]
+	if !a.Overridden || a.Model != "opus" || a.Effort != "high" || a.Tier != 2 || a.EstHighUSD <= d.Graph.Pieces[1].EstHighUSD || a.Assignment == nil || !a.Assignment.Overridden {
+		t.Fatalf("override: %+v", a)
+	}
+	if d.Graph.Pieces[1].Overridden {
+		t.Fatal("only the chosen piece is overridden")
+	}
+	routing := entriesOfKind(w.entriesOf(id), "routing")
+	last := routing[len(routing)-1]
+	if last.FromRole != "owner" || last.Data["overridden"] != true || last.Data["model"] != "opus" || last.Data["previous"] == nil {
+		t.Fatalf("override entry: %+v", last)
+	}
+	// The planner re-slicing the plan does not undo the owner's choice.
+	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 1, "pkg/a/**"), testPiece("b", 2, "pkg/b/**")), "")
+	if p := w.detail(id).Graph.Pieces[0]; !p.Overridden || p.Model != "opus" || p.Effort != "high" || p.Grade != 1 {
+		t.Fatalf("resubmitted graph lost the override: %+v", p)
+	}
+	// Bad overrides.
+	w.want(400, "POST", "/v1/work/"+id+"/pieces/a/route", WorkPieceRouteRequest{Model: "no-such-model"}, nil)
+	w.want(400, "POST", "/v1/work/"+id+"/pieces/a/route", WorkPieceRouteRequest{Model: "haiku", Effort: "extreme"}, nil)
+	w.want(400, "POST", "/v1/work/"+id+"/pieces/zzz/route", WorkPieceRouteRequest{Model: "haiku"}, nil)
+	w.want(400, "POST", "/v1/work/"+id+"/pieces/a/route", WorkPieceRouteRequest{}, nil)
+	// A work item with no graph refuses.
+	other := w.createWork()
+	w.want(409, "POST", "/v1/work/"+other.Work.ID+"/pieces/a/route", WorkPieceRouteRequest{Model: "haiku"}, nil)
+}
+
+func TestInterimWorkerRunsOnTheRoutedModelOfTheTopPiece(t *testing.T) {
+	w := newWorkHarness(t)
+	w.want(200, "POST", "/v1/settings", SettingRequest{Key: "work_worker_model", Value: "haiku"}, nil)
+	id, mgr := w.plannedWork(3)
+	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("easy", 1, "pkg/a/**"), testPiece("hard", 4, "pkg/b/**")), "")
+	w.mustTool(mgr, "submit_plan", nil, "")
+	w.want(200, "POST", "/v1/work/"+id+"/approve", WorkApproveRequest{Version: 1}, nil)
+	row := w.waitWorker(id)
+	if row.Model != "sonnet" || row.Effort != "high" {
+		t.Fatalf("the worker must use the top piece's route (sonnet/high), not work_worker_model: %s/%s", row.Model, row.Effort)
+	}
+	argv := w.waitWorkerLaunches(1)[0]
+	if !strings.Contains(argv, "--model sonnet") || !strings.Contains(argv, "--effort high") || strings.Contains(argv, "--model haiku") {
+		t.Fatalf("worker argv: %s", argv)
+	}
+}
+
+func TestInterimWorkerRespectsAnOverrideAndFallsBackWithoutAGraph(t *testing.T) {
+	w := newWorkHarness(t)
+	id, mgr := w.plannedWork(3)
+	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("only", 2, "pkg/a/**")), "")
+	w.want(200, "POST", "/v1/work/"+id+"/pieces/only/route", WorkPieceRouteRequest{Model: "opus", Effort: "medium"}, nil)
+	w.mustTool(mgr, "submit_plan", nil, "")
+	w.want(200, "POST", "/v1/work/"+id+"/approve", WorkApproveRequest{Version: 1}, nil)
+	if row := w.waitWorker(id); row.Model != "opus" || row.Effort != "medium" {
+		t.Fatalf("override: %s/%s", row.Model, row.Effort)
+	}
+
+	// No graph: the old work_worker_* setting applies.
+	w2 := newWorkHarness(t)
+	w2.want(200, "POST", "/v1/settings", SettingRequest{Key: "work_worker_model", Value: "haiku"}, nil)
+	id2, _ := w2.handOff(1)
+	if row := w2.waitWorker(id2); row.Model != "haiku" {
+		t.Fatalf("fallback: %s", row.Model)
+	}
+}
+
+func TestPiecesBlockedByRateLimitsBecomeAnOwnerDecision(t *testing.T) {
+	w := newWorkHarness(t)
+	id, mgr := w.plannedWork(3)
+	w.srv.limits.set("claude", usage.Limits{"claude/5h": {UsedPercent: 100, ResetsAt: time.Now().Add(time.Hour), At: time.Now()}})
+	res := w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 3, "pkg/a/**")), "")
+	if res["blocked"] != float64(1) {
+		t.Fatalf("%v", res)
+	}
+	d := w.detail(id)
+	p := d.Graph.Pieces[0]
+	if p.Status != "blocked" || !strings.Contains(p.BlockedReason, "rate limited") || p.Model != "" {
+		t.Fatalf("%+v", p)
+	}
+	var question *store.WorkEntry
+	for i := range d.OpenItems {
+		if d.OpenItems[i].Kind == "owner_question" && d.OpenItems[i].Data["kind"] == "piece_blocked" {
+			question = &d.OpenItems[i]
+		}
+	}
+	if question == nil || question.Data["piece"] != "a" {
+		t.Fatalf("no decision for the blocked piece: %+v", d.OpenItems)
+	}
+	// Resubmitting does not ask twice; once the limit passes the question is withdrawn.
+	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 3, "pkg/a/**")), "")
+	if n := len(w.detail(id).OpenItems); n != 1 {
+		t.Fatalf("%d open items", n)
+	}
+	w.srv.limits.set("claude", usage.Limits{})
+	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 3, "pkg/a/**")), "")
+	if d = w.detail(id); d.Graph.Pieces[0].Status != "planned" || len(d.OpenItems) != 0 {
+		t.Fatalf("not unblocked: %+v / %+v", d.Graph.Pieces[0], d.OpenItems)
+	}
+}
+
+func TestPlannerIsSelectablePerRequestAndFromSettings(t *testing.T) {
+	w := newWorkHarness(t)
+	d := w.createWork(func(r *WorkCreateRequest) { r.ManagerModel, r.PlannerModel, r.PlannerEffort = "", "sonnet", "high" })
+	if d.PlannerModel != "sonnet" || d.PlannerEffort != "high" {
+		t.Fatalf("planner: %q/%q", d.PlannerModel, d.PlannerEffort)
+	}
+	waitFor(t, "the planner launches on its model", func() bool {
+		for _, l := range w.roLaunches() {
+			if strings.Contains(l, "--model sonnet") && strings.Contains(l, "--effort high") && strings.Contains(l, "You are the manager") {
+				return true
+			}
+		}
+		return false
+	})
+
+	// The settings default: work_planner_model, else the older work_manager_model.
+	w.want(200, "POST", "/v1/settings", SettingRequest{Key: "work_manager_model", Value: "haiku"}, nil)
+	if d = w.createWork(func(r *WorkCreateRequest) { r.ManagerModel = "" }); d.PlannerModel != "haiku" {
+		t.Fatalf("the old setting still works: %q", d.PlannerModel)
+	}
+	w.want(200, "POST", "/v1/settings", SettingRequest{Key: "work_planner_model", Value: "opus"}, nil)
+	w.want(200, "POST", "/v1/settings", SettingRequest{Key: "work_planner_effort", Value: "low"}, nil)
+	if d = w.createWork(func(r *WorkCreateRequest) { r.ManagerModel = "" }); d.PlannerModel != "opus" || d.PlannerEffort != "low" {
+		t.Fatalf("the planner setting wins: %q/%q", d.PlannerModel, d.PlannerEffort)
+	}
+	// The older request fields are still accepted, and the planner fields win over them.
+	if d = w.createWork(func(r *WorkCreateRequest) { r.ManagerModel = "sonnet" }); d.PlannerModel != "sonnet" {
+		t.Fatalf("manager_model alias: %q", d.PlannerModel)
+	}
+	if d = w.createWork(func(r *WorkCreateRequest) { r.ManagerModel, r.PlannerModel = "sonnet", "haiku" }); d.PlannerModel != "haiku" {
+		t.Fatalf("planner_model wins: %q", d.PlannerModel)
+	}
+	// Not a Claude model, and a bad effort, are refused clearly.
+	var errBody map[string]any
+	w.want(400, "POST", "/v1/work", WorkCreateRequest{Repo: w.repo, Objective: "x", PlannerModel: "grok-4"}, &errBody)
+	if msg, _ := errBody["error"].(string); !strings.Contains(msg, "Claude") {
+		t.Fatalf("%v", errBody)
+	}
+	w.want(400, "POST", "/v1/work", WorkCreateRequest{Repo: w.repo, Objective: "x", PlannerEffort: "extreme"}, nil)
+	w.want(400, "POST", "/v1/settings", SettingRequest{Key: "work_planner_effort", Value: "extreme"}, nil)
+}
+
+func TestRoutingSettingsAPI(t *testing.T) {
+	w := newWorkHarness(t)
+	var r RoutingReply
+	w.want(200, "GET", "/v1/work/routing", nil, &r)
+	def := factory.DefaultConfig()
+	if r.Customized.Table || len(r.Table[2]) != 2 || r.Table[2][0].Model != "haiku" || r.Weights != def.Weights || r.Estimates.Grade["3"] != def.Estimates.Grade["3"] ||
+		len(r.Defaults.Table) != 5 || len(r.Models) < 4 || len(r.Kinds) != 8 {
+		t.Fatalf("defaults: %+v", r)
+	}
+	var haiku RoutingModel
+	for _, m := range r.Models {
+		if m.Model == "haiku" {
+			haiku = m
+		}
+	}
+	if !haiku.Installed || haiku.Tool != "claude" || !strings.HasPrefix(haiku.Resolved, "claude-haiku") || haiku.InputPerM <= 0 {
+		t.Fatalf("haiku: %+v", haiku)
+	}
+
+	// Unknown models, tiers, efforts and kinds are rejected, all at once.
+	bad := factory.DefaultTable()
+	bad[9] = []factory.Candidate{{Model: "haiku"}}
+	bad[3] = []factory.Candidate{{Model: "mystery-9", Effort: "extreme"}}
+	var errBody map[string]any
+	w.want(400, "POST", "/v1/work/routing", RoutingSaveRequest{Table: bad}, &errBody)
+	msg, _ := errBody["error"].(string)
+	for _, want := range []string{"tier 9", "mystery-9", "extreme"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error lacks %q: %s", want, msg)
+		}
+	}
+	w.want(400, "POST", "/v1/work/routing", RoutingSaveRequest{Reset: []string{"bogus"}}, nil)
+	w.want(400, "POST", "/v1/work/routing", RoutingSaveRequest{Weights: &factory.Weights{}}, nil)
+	w.want(200, "GET", "/v1/work/routing", nil, &r)
+	if r.Customized.Table || r.Customized.Weights {
+		t.Fatal("a rejected save must change nothing")
+	}
+
+	// A valid table takes effect for the next routing, and survives in the settings.
+	good := factory.DefaultTable()
+	good[3] = []factory.Candidate{{Model: "opus", Effort: "low"}}
+	w.want(200, "POST", "/v1/work/routing", RoutingSaveRequest{Table: good, Weights: &factory.Weights{Breadth: 1}}, &r)
+	if !r.Customized.Table || !r.Customized.Weights || r.Table[3][0].Model != "opus" {
+		t.Fatalf("%+v", r.Customized)
+	}
+	var sim RoutingSimulateReply
+	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Kind: "backend", Grade: 3, Risk: "low", Context: "medium"}, &sim)
+	if sim.Model != "opus" || sim.Effort != "low" || sim.Tier != 3 {
+		t.Fatalf("custom table: %+v", sim)
+	}
+	w.want(200, "POST", "/v1/work/routing", RoutingSaveRequest{Reset: []string{"all"}}, &r)
+	if r.Customized.Table || r.Customized.Weights || r.Table[3][0].Model != "sonnet" {
+		t.Fatalf("reset: %+v", r.Customized)
+	}
+}
+
+func TestRoutingSimulate(t *testing.T) {
+	w := newWorkHarness(t)
+	var sim RoutingSimulateReply
+	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Kind: "infra", Grade: 3, Risk: "high", Context: "small"}, &sim)
+	if sim.Tier != 5 || sim.Status != "assigned" || sim.Model != "opus" || sim.Effort != "high" || len(sim.Candidates) != 2 || sim.EstHighUSD <= sim.EstLowUSD || sim.Reason == "" {
+		t.Fatalf("%+v", sim)
+	}
+	chosen := 0
+	for _, c := range sim.Candidates {
+		if c.Chosen {
+			chosen++
+		}
+	}
+	if chosen != 1 || len(sim.TierSteps) != 3 {
+		t.Fatalf("%+v", sim)
+	}
+	// Defaults, and a rubric instead of a grade (the planner's grade can only raise it).
+	sim = RoutingSimulateReply{}
+	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Rubric: &factory.Rubric{Breadth: 1, Ambiguity: 1, RiskScore: 1, Novelty: 1, Verifiability: 1}, PlannerGrade: 3}, &sim)
+	if sim.Grade == nil || sim.Grade.Computed != 1 || sim.Grade.Final != 3 || sim.Request.Kind != "backend" || sim.Request.Risk != "low" || sim.Request.Context != "medium" || sim.Tier != 3 {
+		t.Fatalf("%+v", sim)
+	}
+	// Budget exhaustion blocks, with the reason per candidate.
+	sim = RoutingSimulateReply{}
+	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Grade: 5, BudgetUSD: 0.0001}, &sim)
+	if sim.Status != "blocked" || sim.Model != "" || len(sim.Candidates) != 2 || !strings.Contains(sim.Candidates[0].Rejected, "budget") {
+		t.Fatalf("%+v", sim)
+	}
+	// An uninstalled or rate limited agent is skipped, with the reason.
+	w.srv.limits.set("claude", usage.Limits{"claude/week": {UsedPercent: 100, ResetsAt: time.Now().Add(time.Hour), At: time.Now()}})
+	sim = RoutingSimulateReply{}
+	w.want(200, "POST", "/v1/work/routing/simulate", RoutingSimulateRequest{Grade: 2}, &sim)
+	if sim.Status != "blocked" || !strings.Contains(sim.Candidates[0].Rejected, "rate limited") {
+		t.Fatalf("%+v", sim)
+	}
+	for _, bad := range []RoutingSimulateRequest{{}, {Grade: 6}, {Grade: 2, Kind: "nope"}, {Grade: 2, Risk: "nope"}, {Grade: 2, Context: "nope"},
+		{Rubric: &factory.Rubric{Breadth: 9}}, {Grade: 2, PlannerGrade: 9}} {
+		w.want(400, "POST", "/v1/work/routing/simulate", bad, nil)
+	}
+}

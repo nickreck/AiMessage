@@ -1,0 +1,361 @@
+package daemon
+
+import (
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/factory"
+	"github.com/nickreck/aimessage/internal/pricing"
+	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/aimessage/internal/work"
+)
+
+// routeAvailability is factory.Availability over what the daemon knows: which agent runs a model
+// (the same lookup sessions use), whether its CLI is installed and whether its plan limits are full.
+type routeAvailability struct {
+	cfg config.Config
+	lim usage.Limits
+	now time.Time
+}
+
+func (a routeAvailability) Tool(model string) string {
+	if t := agents.OwnerOf(a.cfg.AgentPaths(), model); t != "" {
+		return t
+	}
+	return agents.Claude
+}
+
+func (a routeAvailability) Installed(model string) bool {
+	tool := a.Tool(model)
+	path := a.cfg.ClaudePath
+	if tool == agents.Grok {
+		path = a.cfg.GrokPath
+	}
+	_, err := agents.FindCached(tool, path)
+	return err == nil
+}
+
+func (a routeAvailability) RateLimited(model string) bool {
+	return a.lim.Exhausted(a.Tool(model), a.now)
+}
+
+// routingAvailability is the availability right now.
+func (s *Server) routingAvailability(cfg config.Config) factory.Availability {
+	return routeAvailability{cfg: cfg, lim: s.limits.get(), now: time.Now()}
+}
+
+// routingEnv is what routing needs for a work item: the configuration, availability, prices and
+// what the item may still spend under its cost cap (unlimited without one).
+func (s *Server) routingEnv(w store.Work) work.RoutingEnv {
+	cfg := configOf(s.store)
+	env := work.RoutingEnv{Config: cfg.RoutingConfig(), Avail: s.routingAvailability(cfg), Prices: factory.CatalogPrices{}}
+	if w.ID != "" {
+		if limit := work.EffectiveCap(w, work.MicrosOfUSD(cfg.WorkCostCapUSD)); limit > 0 {
+			spent := int64(0)
+			if c := s.workCost(s.workSessions(w.ID)); c.CostMicros != nil {
+				spent = *c.CostMicros
+			}
+			env.Budget = factory.Budget{Limited: true, RemainingMicros: max(limit-spent, 0)}
+		}
+	}
+	return env
+}
+
+// RoutingModel is one model a routing table can name.
+type RoutingModel struct {
+	Model string `json:"model"`
+	Tool  string `json:"tool"`
+	// Resolved is the priced model an alias stands for.
+	Resolved    string  `json:"resolved"`
+	Installed   bool    `json:"installed"`
+	RateLimited bool    `json:"rate_limited"`
+	InputPerM   float64 `json:"input_per_mtok"`
+	OutputPerM  float64 `json:"output_per_mtok"`
+}
+
+// RoutingCustomized says which parts of the routing configuration the settings override.
+type RoutingCustomized struct {
+	Table     bool `json:"table"`
+	Weights   bool `json:"weights"`
+	Estimates bool `json:"estimates"`
+}
+
+// RoutingPlanner is the default planner for new requests.
+type RoutingPlanner struct {
+	Model  string `json:"model"`
+	Effort string `json:"effort"`
+}
+
+// RoutingReply is GET and POST /v1/work/routing.
+type RoutingReply struct {
+	// Table, Weights and Estimates are what is in force: the settings, or the defaults.
+	Table     factory.Table     `json:"table"`
+	Weights   factory.Weights   `json:"weights"`
+	Estimates factory.Estimates `json:"estimates"`
+	// Defaults are the shipped values, for "Reset to defaults".
+	Defaults   factory.Config    `json:"defaults"`
+	Customized RoutingCustomized `json:"customized"`
+	Planner    RoutingPlanner    `json:"planner"`
+	// Models are the models the table can name, with their price and whether they can run now.
+	Models []RoutingModel `json:"models"`
+	// Kinds, Risks, Contexts and Efforts list the values the fields take.
+	Kinds    []string `json:"kinds"`
+	Risks    []string `json:"risks"`
+	Contexts []string `json:"contexts"`
+	Efforts  []string `json:"efforts"`
+}
+
+// RoutingSaveRequest is POST /v1/work/routing. Each field present replaces that part of the
+// configuration; Reset lists parts to return to the defaults ("table", "weights", "estimates" or
+// "all").
+type RoutingSaveRequest struct {
+	Table     factory.Table      `json:"table,omitempty"`
+	Weights   *factory.Weights   `json:"weights,omitempty"`
+	Estimates *factory.Estimates `json:"estimates,omitempty"`
+	Reset     []string           `json:"reset,omitempty"`
+}
+
+// RoutingSimulateRequest is POST /v1/work/routing/simulate: give a grade or the five sub-scores.
+type RoutingSimulateRequest struct {
+	// Kind defaults to backend, Risk to low and Context to medium.
+	Kind    string `json:"kind,omitempty"`
+	Grade   int    `json:"grade,omitempty"`
+	Risk    string `json:"risk,omitempty"`
+	Context string `json:"context,omitempty"`
+	// Rubric grades the piece from its sub-scores instead; PlannerGrade is the planner's own
+	// holistic grade, which can only raise the result.
+	Rubric       *factory.Rubric `json:"rubric,omitempty"`
+	PlannerGrade int             `json:"planner_grade,omitempty"`
+	// BudgetUSD, when set, is the remaining budget to route within (0 and absent: unlimited).
+	BudgetUSD float64 `json:"budget_usd,omitempty"`
+}
+
+// RoutingSimulateReply is the routing of a hypothetical piece.
+type RoutingSimulateReply struct {
+	Request factory.Request `json:"request"`
+	// Grade is how the grade was reached when a rubric was given.
+	Grade     *factory.Grade `json:"grade,omitempty"`
+	Tier      int            `json:"tier"`
+	TierSteps []string       `json:"tier_steps"`
+	Status    string         `json:"status"`
+	Model     string         `json:"model,omitempty"`
+	Effort    string         `json:"effort,omitempty"`
+	Tool      string         `json:"tool,omitempty"`
+	Reason    string         `json:"reason"`
+	// Candidates are every candidate of the tier with why it was rejected, if it was.
+	Candidates []factory.Considered `json:"candidates"`
+	EstLowUSD  float64              `json:"est_low_usd"`
+	EstHighUSD float64              `json:"est_high_usd"`
+	Assignment factory.Assignment   `json:"assignment"`
+}
+
+// WorkGraphReply is GET /v1/work/{id}/graph.
+type WorkGraphReply struct {
+	// Graph is absent (null) until the planner submits one.
+	Graph *work.GraphView `json:"graph"`
+}
+
+// WorkPieceRouteRequest is POST /v1/work/{id}/pieces/{piece}/route: the owner's choice of model and
+// effort for a piece. Routing respects it from then on.
+type WorkPieceRouteRequest struct {
+	Model  string `json:"model"`
+	Effort string `json:"effort,omitempty"`
+}
+
+func (s *Server) routingReply(cfg config.Config) RoutingReply {
+	eff := cfg.RoutingConfig()
+	avail := s.routingAvailability(cfg)
+	cat := pricing.MustDefault()
+	seen := map[string]bool{}
+	var names []string
+	add := func(m string) {
+		if m != "" && !seen[m] {
+			seen[m] = true
+			names = append(names, m)
+		}
+	}
+	for _, m := range []string{"haiku", "sonnet", "opus", "fable"} {
+		add(m)
+	}
+	for _, cands := range eff.Table {
+		for _, c := range cands {
+			add(c.Model)
+		}
+	}
+	for _, r := range cat.Claude {
+		add(r.ID)
+	}
+	models := []RoutingModel{}
+	for _, m := range names {
+		id := cat.ResolveAlias(m)
+		rm := RoutingModel{Model: m, Tool: avail.Tool(m), Resolved: id, Installed: avail.Installed(m), RateLimited: avail.RateLimited(m)}
+		if r, ok := cat.ClaudeRate(id); ok {
+			rm.InputPerM, rm.OutputPerM = r.Input, r.Output
+		}
+		models = append(models, rm)
+	}
+	kinds := make([]string, len(factory.Kinds))
+	for i, k := range factory.Kinds {
+		kinds[i] = string(k)
+	}
+	risks := make([]string, len(factory.Risks))
+	for i, r := range factory.Risks {
+		risks[i] = string(r)
+	}
+	ctxs := make([]string, len(factory.Contexts))
+	for i, c := range factory.Contexts {
+		ctxs[i] = string(c)
+	}
+	return RoutingReply{
+		Table: eff.Table, Weights: eff.Weights, Estimates: eff.Estimates, Defaults: factory.DefaultConfig(),
+		Customized: RoutingCustomized{Table: len(cfg.WorkRouting) > 0, Weights: cfg.WorkRoutingWeights != nil, Estimates: cfg.WorkTokenEstimates != nil},
+		Planner:    RoutingPlanner{Model: cfg.PlannerModel(), Effort: cfg.PlannerEffort()},
+		Models:     models, Kinds: kinds, Risks: risks, Contexts: ctxs, Efforts: append([]string(nil), factory.Efforts...),
+	}
+}
+
+func (s *Server) getRouting(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.routingReply(configOf(s.store)))
+}
+
+func (s *Server) saveRouting(w http.ResponseWriter, r *http.Request) {
+	var req RoutingSaveRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	for _, part := range req.Reset {
+		switch part {
+		case "all", "table", "weights", "estimates":
+		default:
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("reset: %q is not table, weights, estimates or all", part))
+			return
+		}
+	}
+	cfg, ok := s.saveConfigWith(w, func(c *config.Config) error {
+		for _, part := range req.Reset {
+			if part == "all" || part == "table" {
+				c.WorkRouting = nil
+			}
+			if part == "all" || part == "weights" {
+				c.WorkRoutingWeights = nil
+			}
+			if part == "all" || part == "estimates" {
+				c.WorkTokenEstimates = nil
+			}
+		}
+		if len(req.Table) > 0 {
+			c.WorkRouting = req.Table
+		}
+		if req.Weights != nil {
+			c.WorkRoutingWeights = req.Weights
+		}
+		if req.Estimates != nil {
+			c.WorkTokenEstimates = req.Estimates
+		}
+		return nil
+	})
+	if ok {
+		writeJSON(w, http.StatusOK, s.routingReply(cfg))
+	}
+}
+
+func (s *Server) simulateRouting(w http.ResponseWriter, r *http.Request) {
+	var req RoutingSimulateRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	kind, risk, ctx := factory.Kind(strings.TrimSpace(req.Kind)), factory.Risk(strings.TrimSpace(req.Risk)), factory.Context(strings.TrimSpace(req.Context))
+	if kind == "" {
+		kind = factory.KindBackend
+	}
+	if risk == "" {
+		risk = factory.RiskLow
+	}
+	if ctx == "" {
+		ctx = factory.ContextMedium
+	}
+	switch {
+	case !factory.ValidKind(kind):
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("kind %q is not one of %s", kind, strings.Join(kindNames(), ", ")))
+		return
+	case !factory.ValidRisk(risk):
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("risk %q is not one of low, medium, high", risk))
+		return
+	case !factory.ValidContext(ctx):
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("context %q is not one of small, medium, large", ctx))
+		return
+	case req.Rubric == nil && (req.Grade < 1 || req.Grade > 5):
+		writeErr(w, http.StatusBadRequest, "give a grade of 1 to 5, or a rubric with the five sub-scores")
+		return
+	case req.PlannerGrade < 0 || req.PlannerGrade > 5 || req.BudgetUSD < 0:
+		writeErr(w, http.StatusBadRequest, "planner_grade must be 0 to 5 and budget_usd 0 or more")
+		return
+	}
+	cfg := configOf(s.store)
+	rc := cfg.RoutingConfig()
+	out := RoutingSimulateReply{}
+	grade := req.Grade
+	if req.Rubric != nil {
+		piece := factory.Piece{Rubric: *req.Rubric, Grade: req.PlannerGrade}
+		for _, sc := range []int{piece.Breadth, piece.Ambiguity, piece.RiskScore, piece.Novelty, piece.Verifiability} {
+			if sc < 1 || sc > 5 {
+				writeErr(w, http.StatusBadRequest, "every rubric sub-score must be 1 to 5")
+				return
+			}
+		}
+		g := factory.GradePiece(piece, rc.Weights)
+		out.Grade, grade = &g, g.Final
+	}
+	var budget factory.Budget
+	if req.BudgetUSD > 0 {
+		budget = factory.Budget{Limited: true, RemainingMicros: work.MicrosOfUSD(req.BudgetUSD)}
+	}
+	fr := factory.Request{Kind: kind, Grade: grade, Risk: risk, Context: ctx}
+	a := factory.Route(fr, rc, s.routingAvailability(cfg), factory.CatalogPrices{}, budget)
+	out.Request, out.Tier, out.TierSteps, out.Status = fr, a.Tier, a.TierSteps, a.Status
+	out.Model, out.Effort, out.Tool, out.Reason = a.Model, a.Effort, a.Tool, a.Reason
+	out.Candidates, out.Assignment = a.Considered, a
+	out.EstLowUSD, out.EstHighUSD = float64(a.EstLowMicros)/1e6, float64(a.EstHighMicros)/1e6
+	writeJSON(w, http.StatusOK, out)
+}
+
+func kindNames() []string {
+	out := make([]string, len(factory.Kinds))
+	for i, k := range factory.Kinds {
+		out[i] = string(k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (s *Server) workGraph(w http.ResponseWriter, r *http.Request) {
+	wk, ok := s.getWorkOr404(w, r)
+	if !ok {
+		return
+	}
+	g, err := s.workSvc().Graph(wk.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, WorkGraphReply{Graph: g})
+}
+
+func (s *Server) workPieceRoute(w http.ResponseWriter, r *http.Request) {
+	var req WorkPieceRouteRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	id := r.PathValue("id")
+	_, err := s.workSvc().RoutePiece(id, r.PathValue("piece"), req.Model, req.Effort)
+	s.replyWork(w, id, err)
+}

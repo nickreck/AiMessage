@@ -199,7 +199,7 @@ func (s *Store) DeleteWork(id string) error {
 		return err
 	}
 	defer tx.Rollback()
-	for _, q := range []string{`DELETE FROM work_entries WHERE work_id = ?`, `DELETE FROM work_plans WHERE work_id = ?`, `DELETE FROM work WHERE id = ?`} {
+	for _, q := range []string{`DELETE FROM work_entries WHERE work_id = ?`, `DELETE FROM work_pieces WHERE work_id = ?`, `DELETE FROM work_graphs WHERE work_id = ?`, `DELETE FROM work_plans WHERE work_id = ?`, `DELETE FROM work WHERE id = ?`} {
 		if _, err := tx.Exec(q, id); err != nil {
 			return err
 		}

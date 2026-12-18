@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/factory"
 )
 
 // Repo is a named checkout the user can start sessions from.
@@ -89,6 +90,17 @@ type Config struct {
 	WorkManagerEffort string `json:"work_manager_effort"`
 	WorkWorkerModel   string `json:"work_worker_model"`
 	WorkWorkerEffort  string `json:"work_worker_effort"`
+	// WorkPlannerModel and WorkPlannerEffort are the default planner of a new request (the v2
+	// name of the manager). When empty, work_manager_model and work_manager_effort apply, so
+	// settings written before v2 keep working. The planner is always a Claude chat model.
+	WorkPlannerModel  string `json:"work_planner_model"`
+	WorkPlannerEffort string `json:"work_planner_effort"`
+	// WorkRouting maps each tier "1".."5" to its candidate models and efforts; null uses the
+	// shipped table. WorkRoutingWeights are the rubric weights and WorkTokenEstimates the token
+	// table behind the cost estimates; null uses the shipped ones. See docs/factory.md.
+	WorkRouting        factory.Table      `json:"work_routing"`
+	WorkRoutingWeights *factory.Weights   `json:"work_routing_weights"`
+	WorkTokenEstimates *factory.Estimates `json:"work_token_estimates"`
 	// WorkLoopRounds is how many manager and worker rounds in a row (a consult answered, or the
 	// worker stopping after instructions) may pass without any change in the worker's branch before
 	// the work is paused and the owner asked. 0 turns the loop guard off.
@@ -428,10 +440,13 @@ func Validate(c *Config) error {
 	if c.WorkCostCapUSD < 0 || c.WorkCostCapUSD != c.WorkCostCapUSD || c.WorkCostCapUSD > 1e6 {
 		return fmt.Errorf("work_cost_cap_usd must be 0 (no cap) to 1000000")
 	}
-	for key, effort := range map[string]string{"work_manager_effort": c.WorkManagerEffort, "work_worker_effort": c.WorkWorkerEffort} {
-		if err := agents.ValidEffort(agents.Claude, effort); err != nil {
-			return fmt.Errorf("%s: %w", key, err)
+	for _, e := range []struct{ key, effort string }{{"work_manager_effort", c.WorkManagerEffort}, {"work_planner_effort", c.WorkPlannerEffort}, {"work_worker_effort", c.WorkWorkerEffort}} {
+		if err := agents.ValidEffort(agents.Claude, e.effort); err != nil {
+			return fmt.Errorf("%s: %w", e.key, err)
 		}
+	}
+	if errs := c.validateRouting(); len(errs) > 0 {
+		return fmt.Errorf("work routing: %s", strings.Join(errs, "; "))
 	}
 	for _, cmd := range c.ReadonlyAllowCommands {
 		if strings.TrimSpace(cmd) == "" {
@@ -469,4 +484,51 @@ func GetKey(c Config, key string) (string, error) {
 		return "", fmt.Errorf("unknown setting %q", key)
 	}
 	return string(v), nil
+}
+
+// RoutingConfig is the routing configuration in force: each part the settings leave null is the
+// shipped default.
+func (c Config) RoutingConfig() factory.Config {
+	out := factory.DefaultConfig()
+	if len(c.WorkRouting) > 0 {
+		out.Table = c.WorkRouting.Clone()
+	}
+	if c.WorkRoutingWeights != nil {
+		out.Weights = *c.WorkRoutingWeights
+	}
+	if c.WorkTokenEstimates != nil {
+		out.Estimates = *c.WorkTokenEstimates
+	}
+	return out
+}
+
+// validateRouting checks the routing settings that are set.
+func (c Config) validateRouting() []string {
+	var errs []string
+	if len(c.WorkRouting) > 0 {
+		errs = append(errs, c.WorkRouting.Validate(factory.CatalogPrices{})...)
+	}
+	if c.WorkRoutingWeights != nil {
+		errs = append(errs, c.WorkRoutingWeights.Validate()...)
+	}
+	if c.WorkTokenEstimates != nil {
+		errs = append(errs, c.WorkTokenEstimates.Validate()...)
+	}
+	return errs
+}
+
+// PlannerModel is the default planner model: work_planner_model, else the older work_manager_model.
+func (c Config) PlannerModel() string {
+	if c.WorkPlannerModel != "" {
+		return c.WorkPlannerModel
+	}
+	return c.WorkManagerModel
+}
+
+// PlannerEffort is the default planner effort: work_planner_effort, else work_manager_effort.
+func (c Config) PlannerEffort() string {
+	if c.WorkPlannerEffort != "" {
+		return c.WorkPlannerEffort
+	}
+	return c.WorkManagerEffort
 }

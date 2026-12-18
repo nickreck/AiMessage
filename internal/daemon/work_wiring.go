@@ -120,7 +120,7 @@ func workMCPConfig(session, exe, token, role string) (string, error) {
 // workSvc is the work item logic, made on first use so a server built without Run has it too.
 func (s *Server) workSvc() *work.Service {
 	s.workOnce.Do(func() {
-		s.workService = &work.Service{Store: s.store, Changed: s.workChanged, OwnerNeeded: s.workOwnerNeeded, Wake: s.wakeWork, Quit: s.quit, Refresh: s.refreshWorkspace}
+		s.workService = &work.Service{Store: s.store, Changed: s.workChanged, OwnerNeeded: s.workOwnerNeeded, Wake: s.wakeWork, Quit: s.quit, Refresh: s.refreshWorkspace, Routing: s.routingEnv}
 	})
 	return s.workService
 }
@@ -177,8 +177,15 @@ type workAgents struct {
 // role, in its own worktree and a generated branch from the work's start point.
 func (a workAgents) StartWorker(w store.Work, plan store.WorkPlan, sessionID, kickoff string) (string, string, error) {
 	cfg := configOf(a.srv.store)
+	// V1a runs one worker for the whole plan: it gets the route of the plan's top piece, and the
+	// work_worker_* settings when no graph was submitted (or that piece could not be routed).
+	// V1b replaces this with one builder per piece.
+	model, effort := cfg.WorkWorkerModel, cfg.WorkWorkerEffort
+	if m, e, ok := a.srv.workSvc().InterimRoute(w); ok {
+		model, effort = m, e
+	}
 	row, err := a.srv.startSession(sessions.CreateRequest{ID: sessionID, Name: "Implement: " + w.Title, Repo: w.Repo, Base: w.Base, Tool: agents.Claude,
-		Model: cfg.WorkWorkerModel, Effort: cfg.WorkWorkerEffort, Role: sessions.RoleWorker, WorkID: w.ID, Mode: sessions.ModeChat, Prompt: kickoff})
+		Model: model, Effort: effort, Role: sessions.RoleWorker, WorkID: w.ID, Mode: sessions.ModeChat, Prompt: kickoff})
 	if err != nil {
 		return "", "", err
 	}

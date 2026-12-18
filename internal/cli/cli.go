@@ -714,7 +714,7 @@ Sessions
 
 Work (a read-only manager plans, you steer with an autonomy slider)
   aimessage work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5]
-                     [--shape solution|outcome|experiment|exploratory] [-m MODEL] [--effort E]
+                     [--shape solution|outcome|experiment|exploratory] [-m|--planner MODEL] [--effort|--planner-effort E]
                      [--attach FILE]... [--cap USD] [--json]
   aimessage work ls [--all] [--json]
   aimessage work show WORK [--json]   phase, autonomy, what needs you, sessions, worker status, consults, cost
@@ -727,6 +727,12 @@ Work (a read-only manager plans, you steer with an autonomy slider)
   aimessage work cancel|close WORK
   aimessage work cap WORK USD        this item's cost cap in dollars (0 removes it; --cap USD at "work new")
   aimessage work restart WORK manager|worker   relaunch a session fresh from the plan and ledger
+  aimessage work graph WORK [--json]   the plan graph: each piece's grade, tier, builder model and estimated cost
+  aimessage work route WORK PIECE MODEL [EFFORT]   choose the model for a piece yourself (routing keeps it)
+  aimessage work route show [--json]   the routing table, weights and default planner
+  aimessage work route simulate [--kind K] (--grade 1-5 | --rubric B,A,R,N,V) [--planner-grade N]
+                     [--risk low|medium|high] [--context small|medium|large] [--budget USD] [--json]
+                                      route a hypothetical piece: tier, candidates and why, cost range
 
 Setup
   aimessage repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME

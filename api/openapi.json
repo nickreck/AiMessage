@@ -257,6 +257,69 @@
         ],
         "type": "object"
       },
+      "Assignment": {
+        "properties": {
+          "considered": {
+            "items": {
+              "$ref": "#/components/schemas/Considered"
+            },
+            "type": "array"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "escalations": {
+            "items": {
+              "$ref": "#/components/schemas/Escalation"
+            },
+            "type": "array"
+          },
+          "est_high_micros": {
+            "type": "integer"
+          },
+          "est_low_micros": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "overridden": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/FactoryRequest"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "integer"
+          },
+          "tier_steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "considered",
+          "est_high_micros",
+          "est_low_micros",
+          "reason",
+          "request",
+          "status",
+          "tier",
+          "tier_steps"
+        ],
+        "type": "object"
+      },
       "BranchStat": {
         "properties": {
           "agent_sec": {
@@ -281,6 +344,26 @@
           "repo",
           "typed_sec",
           "viewed_sec"
+        ],
+        "type": "object"
+      },
+      "Candidate": {
+        "properties": {
+          "effort": {
+            "type": "string"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
         ],
         "type": "object"
       },
@@ -600,6 +683,27 @@
           "work_manager_model": {
             "type": "string"
           },
+          "work_planner_effort": {
+            "type": "string"
+          },
+          "work_planner_model": {
+            "type": "string"
+          },
+          "work_routing": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/Candidate"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "work_routing_weights": {
+            "$ref": "#/components/schemas/Weights"
+          },
+          "work_token_estimates": {
+            "$ref": "#/components/schemas/Estimates"
+          },
           "work_worker_effort": {
             "type": "string"
           },
@@ -655,9 +759,45 @@
           "work_loop_rounds",
           "work_manager_effort",
           "work_manager_model",
+          "work_planner_effort",
+          "work_planner_model",
+          "work_routing",
           "work_worker_effort",
           "work_worker_model",
           "worktree_copy"
+        ],
+        "type": "object"
+      },
+      "Considered": {
+        "properties": {
+          "chosen": {
+            "type": "boolean"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "eligible": {
+            "type": "boolean"
+          },
+          "est_high_micros": {
+            "type": "integer"
+          },
+          "est_low_micros": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "rejected": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "eligible",
+          "model"
         ],
         "type": "object"
       },
@@ -964,6 +1104,68 @@
         ],
         "type": "object"
       },
+      "Escalation": {
+        "properties": {
+          "from_tier": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "to_tier": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from_tier",
+          "reason",
+          "to_tier"
+        ],
+        "type": "object"
+      },
+      "Estimates": {
+        "properties": {
+          "context_scale": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "effort_scale": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "grade": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Tokens"
+            },
+            "type": "object"
+          },
+          "high_factor": {
+            "type": "number"
+          },
+          "kind_scale": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "type": "object"
+          },
+          "low_factor": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "context_scale",
+          "effort_scale",
+          "grade",
+          "high_factor",
+          "kind_scale",
+          "low_factor"
+        ],
+        "type": "object"
+      },
       "FacetValue": {
         "properties": {
           "rows": {
@@ -976,6 +1178,29 @@
         "required": [
           "rows",
           "value"
+        ],
+        "type": "object"
+      },
+      "FactoryRequest": {
+        "properties": {
+          "context": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "risk": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "context",
+          "grade",
+          "kind",
+          "risk"
         ],
         "type": "object"
       },
@@ -1053,6 +1278,92 @@
           "dirty",
           "summary",
           "tone"
+        ],
+        "type": "object"
+      },
+      "Grade": {
+        "properties": {
+          "computed": {
+            "type": "integer"
+          },
+          "final": {
+            "type": "integer"
+          },
+          "mean": {
+            "type": "number"
+          },
+          "planner": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "computed",
+          "final",
+          "mean"
+        ],
+        "type": "object"
+      },
+      "GraphView": {
+        "properties": {
+          "blocked": {
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "est_high_micros": {
+            "type": "integer"
+          },
+          "est_high_usd": {
+            "type": "number"
+          },
+          "est_low_micros": {
+            "type": "integer"
+          },
+          "est_low_usd": {
+            "type": "number"
+          },
+          "max_piece_grade": {
+            "type": "integer"
+          },
+          "pieces": {
+            "items": {
+              "$ref": "#/components/schemas/PieceView"
+            },
+            "type": "array"
+          },
+          "plan_grade": {
+            "type": "integer"
+          },
+          "plan_grade_reasons": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "plan_version": {
+            "type": "integer"
+          },
+          "stale": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "blocked",
+          "created_at",
+          "est_high_micros",
+          "est_high_usd",
+          "est_low_micros",
+          "est_low_usd",
+          "max_piece_grade",
+          "pieces",
+          "plan_grade",
+          "plan_version",
+          "version"
         ],
         "type": "object"
       },
@@ -1743,6 +2054,127 @@
         ],
         "type": "object"
       },
+      "PieceView": {
+        "properties": {
+          "acceptance": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "ambiguity": {
+            "type": "integer"
+          },
+          "assignment": {
+            "$ref": "#/components/schemas/Assignment"
+          },
+          "blocked_reason": {
+            "type": "string"
+          },
+          "breadth": {
+            "type": "integer"
+          },
+          "depends_on": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "est_context": {
+            "type": "string"
+          },
+          "est_high_micros": {
+            "type": "integer"
+          },
+          "est_high_usd": {
+            "type": "number"
+          },
+          "est_low_micros": {
+            "type": "integer"
+          },
+          "est_low_usd": {
+            "type": "number"
+          },
+          "grade": {
+            "type": "integer"
+          },
+          "grade_detail": {
+            "$ref": "#/components/schemas/Grade"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "novelty": {
+            "type": "integer"
+          },
+          "overridden": {
+            "type": "boolean"
+          },
+          "planner_grade": {
+            "type": "integer"
+          },
+          "rationale": {
+            "type": "string"
+          },
+          "risk": {
+            "type": "string"
+          },
+          "risk_score": {
+            "type": "integer"
+          },
+          "scope": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "verifiability": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "acceptance",
+          "ambiguity",
+          "breadth",
+          "depends_on",
+          "est_context",
+          "est_high_micros",
+          "est_high_usd",
+          "est_low_micros",
+          "est_low_usd",
+          "grade",
+          "grade_detail",
+          "id",
+          "kind",
+          "novelty",
+          "risk",
+          "risk_score",
+          "scope",
+          "status",
+          "tier",
+          "title",
+          "verifiability"
+        ],
+        "type": "object"
+      },
       "PinRequest": {
         "properties": {
           "pinned": {
@@ -2039,6 +2471,287 @@
         "required": [
           "cols",
           "rows"
+        ],
+        "type": "object"
+      },
+      "RoutingCustomized": {
+        "properties": {
+          "estimates": {
+            "type": "boolean"
+          },
+          "table": {
+            "type": "boolean"
+          },
+          "weights": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "estimates",
+          "table",
+          "weights"
+        ],
+        "type": "object"
+      },
+      "RoutingModel": {
+        "properties": {
+          "input_per_mtok": {
+            "type": "number"
+          },
+          "installed": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          },
+          "output_per_mtok": {
+            "type": "number"
+          },
+          "rate_limited": {
+            "type": "boolean"
+          },
+          "resolved": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "input_per_mtok",
+          "installed",
+          "model",
+          "output_per_mtok",
+          "rate_limited",
+          "resolved",
+          "tool"
+        ],
+        "type": "object"
+      },
+      "RoutingPlanner": {
+        "properties": {
+          "effort": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "effort",
+          "model"
+        ],
+        "type": "object"
+      },
+      "RoutingReply": {
+        "properties": {
+          "contexts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "customized": {
+            "$ref": "#/components/schemas/RoutingCustomized"
+          },
+          "defaults": {
+            "$ref": "#/components/schemas/Config"
+          },
+          "efforts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "estimates": {
+            "$ref": "#/components/schemas/Estimates"
+          },
+          "kinds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "models": {
+            "items": {
+              "$ref": "#/components/schemas/RoutingModel"
+            },
+            "type": "array"
+          },
+          "planner": {
+            "$ref": "#/components/schemas/RoutingPlanner"
+          },
+          "risks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "table": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/Candidate"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "weights": {
+            "$ref": "#/components/schemas/Weights"
+          }
+        },
+        "required": [
+          "contexts",
+          "customized",
+          "defaults",
+          "efforts",
+          "estimates",
+          "kinds",
+          "models",
+          "planner",
+          "risks",
+          "table",
+          "weights"
+        ],
+        "type": "object"
+      },
+      "RoutingSaveRequest": {
+        "properties": {
+          "estimates": {
+            "$ref": "#/components/schemas/Estimates"
+          },
+          "reset": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "table": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/Candidate"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "weights": {
+            "$ref": "#/components/schemas/Weights"
+          }
+        },
+        "type": "object"
+      },
+      "RoutingSimulateReply": {
+        "properties": {
+          "assignment": {
+            "$ref": "#/components/schemas/Assignment"
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/Considered"
+            },
+            "type": "array"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "est_high_usd": {
+            "type": "number"
+          },
+          "est_low_usd": {
+            "type": "number"
+          },
+          "grade": {
+            "$ref": "#/components/schemas/Grade"
+          },
+          "model": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "request": {
+            "$ref": "#/components/schemas/FactoryRequest"
+          },
+          "status": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "integer"
+          },
+          "tier_steps": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "tool": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assignment",
+          "candidates",
+          "est_high_usd",
+          "est_low_usd",
+          "reason",
+          "request",
+          "status",
+          "tier",
+          "tier_steps"
+        ],
+        "type": "object"
+      },
+      "RoutingSimulateRequest": {
+        "properties": {
+          "budget_usd": {
+            "type": "number"
+          },
+          "context": {
+            "type": "string"
+          },
+          "grade": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "planner_grade": {
+            "type": "integer"
+          },
+          "risk": {
+            "type": "string"
+          },
+          "rubric": {
+            "$ref": "#/components/schemas/Rubric"
+          }
+        },
+        "type": "object"
+      },
+      "Rubric": {
+        "properties": {
+          "ambiguity": {
+            "type": "integer"
+          },
+          "breadth": {
+            "type": "integer"
+          },
+          "novelty": {
+            "type": "integer"
+          },
+          "risk_score": {
+            "type": "integer"
+          },
+          "verifiability": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ambiguity",
+          "breadth",
+          "novelty",
+          "risk_score",
+          "verifiability"
         ],
         "type": "object"
       },
@@ -2852,6 +3565,29 @@
         },
         "type": "object"
       },
+      "Tokens": {
+        "properties": {
+          "cache_read": {
+            "type": "integer"
+          },
+          "input": {
+            "type": "integer"
+          },
+          "output": {
+            "type": "integer"
+          },
+          "requests": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cache_read",
+          "input",
+          "output",
+          "requests"
+        ],
+        "type": "object"
+      },
       "ToolInfo": {
         "properties": {
           "authenticated": {
@@ -3132,6 +3868,33 @@
         ],
         "type": "object"
       },
+      "Weights": {
+        "properties": {
+          "ambiguity": {
+            "type": "number"
+          },
+          "breadth": {
+            "type": "number"
+          },
+          "novelty": {
+            "type": "number"
+          },
+          "risk_score": {
+            "type": "number"
+          },
+          "verifiability": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ambiguity",
+          "breadth",
+          "novelty",
+          "risk_score",
+          "verifiability"
+        ],
+        "type": "object"
+      },
       "Window": {
         "properties": {
           "id": {
@@ -3392,6 +4155,12 @@
           "objective": {
             "type": "string"
           },
+          "planner_effort": {
+            "type": "string"
+          },
+          "planner_model": {
+            "type": "string"
+          },
           "repo": {
             "type": "string"
           },
@@ -3412,6 +4181,9 @@
         "properties": {
           "cost": {
             "$ref": "#/components/schemas/WorkCost"
+          },
+          "graph": {
+            "$ref": "#/components/schemas/GraphView"
           },
           "groups": {
             "$ref": "#/components/schemas/WorkGroups"
@@ -3436,6 +4208,15 @@
           },
           "plan": {
             "$ref": "#/components/schemas/WorkPlan"
+          },
+          "plan_grade": {
+            "type": "integer"
+          },
+          "planner_effort": {
+            "type": "string"
+          },
+          "planner_model": {
+            "type": "string"
           },
           "policy": {
             "$ref": "#/components/schemas/Policy"
@@ -3538,6 +4319,14 @@
         ],
         "type": "object"
       },
+      "WorkGraphReply": {
+        "properties": {
+          "graph": {
+            "$ref": "#/components/schemas/GraphView"
+          }
+        },
+        "type": "object"
+      },
       "WorkGroups": {
         "properties": {
           "asks_first": {
@@ -3602,6 +4391,20 @@
         },
         "required": [
           "text"
+        ],
+        "type": "object"
+      },
+      "WorkPieceRouteRequest": {
+        "properties": {
+          "effort": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "model"
         ],
         "type": "object"
       },
@@ -6243,7 +7046,7 @@
               }
             }
           },
-          "description": "objective and repo are required. autonomy is 1 to 5 (0 uses the work_autonomy setting). shape is empty (the manager judges), solution, outcome, experiment or exploratory. manager_model and manager_effort override work_manager_model and work_manager_effort. Attachments are saved and their paths sent to the manager.",
+          "description": "objective and repo are required. autonomy is 1 to 5 (0 uses the work_autonomy setting). shape is empty (the manager judges), solution, outcome, experiment or exploratory. planner_model and planner_effort choose the planner (a Claude chat model; 400 otherwise) and override work_planner_model and work_planner_effort, which fall back to work_manager_model and work_manager_effort; manager_model and manager_effort are the older names of the same fields. Attachments are saved and their paths sent to the manager.",
           "required": true
         },
         "responses": {
@@ -6333,6 +7136,105 @@
           }
         },
         "summary": "The five autonomy presets: each resolved policy (decision class by disposition matrix and the four dials as text) and its three display groups (decides alone, decides and tells you, asks first). The app does not duplicate the matrix."
+      }
+    },
+    "/v1/work/routing": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The routing configuration in force (table of tier to candidates, rubric weights, token estimates), the shipped defaults, what is customized, the default planner, and the models a table can name with their price and whether they can run now."
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingSaveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Save routing settings: table, weights and estimates each replace that part when present; reset lists parts to return to the defaults. 400 with every problem for an unknown model, tier, effort or kind."
+      }
+    },
+    "/v1/work/routing/simulate": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoutingSimulateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoutingSimulateReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Route a hypothetical piece with the configuration and availability in force: the tier and how it was derived, the chosen model and effort, every candidate considered with why it was rejected, and the cost range. Give grade, or rubric (the five sub-scores)."
       }
     },
     "/v1/work/{id}": {
@@ -6655,6 +7557,43 @@
         "summary": "The ledger, oldest first: entries with an id above after (default 0), at most limit. last is the cursor for the next call. Kinds and their data are in docs/work.md."
       }
     },
+    "/v1/work/{id}/graph": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkGraphReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The newest plan graph of the item: each piece with its sub-scores, grade, tier, assignment (model, effort, reason, candidates considered) and estimated cost range, the plan grade and the total estimate. graph is null until the planner submits one."
+      }
+    },
     "/v1/work/{id}/handoff-session": {
       "post": {
         "parameters": [
@@ -6784,6 +7723,61 @@
           }
         },
         "summary": "Pause: the orchestrator delivers nothing and the manager's turn is interrupted. The phase is kept."
+      }
+    },
+    "/v1/work/{id}/pieces/{piece}/route": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "piece",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkPieceRouteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkDetail"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Override the route of a piece: the model and effort the owner chooses. It is recorded as a routing entry and routing respects it whenever the graph is routed again. 400 for an unknown model, effort or piece."
       }
     },
     "/v1/work/{id}/plans": {

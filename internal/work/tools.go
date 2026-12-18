@@ -80,6 +80,11 @@ func ManagerTools() []ToolSpec {
 			}, "body", "change_note"),
 		},
 		{
+			Name:        "submit_plan_graph",
+			Description: submitPlanGraphDescription,
+			InputSchema: object(props{"graph": graphSchema()}, "graph"),
+		},
+		{
 			Name:        "submit_plan",
 			Description: "Declare the current plan execution-ready. Depending on the autonomy policy it is handed off at once or waits for the owner's approval (their decision arrives as a message). Idempotent.",
 			InputSchema: object(props{}),

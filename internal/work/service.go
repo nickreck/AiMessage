@@ -84,6 +84,9 @@ type Service struct {
 	// Refresh checks the worker's branch tip (or ref) out into the manager's scratch tree; the
 	// daemon runs the git commands. Nil makes refresh_workspace unavailable.
 	Refresh func(w store.Work, ref string) (RefreshResult, error)
+	// Routing supplies what routing needs for a work item: the configuration, what is installed
+	// and rate limited, prices and the remaining budget. Nil makes submit_plan_graph unavailable.
+	Routing func(w store.Work) RoutingEnv
 
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
@@ -223,6 +226,8 @@ func (s *Service) Call(workID, role, name string, args map[string]any, idem stri
 		return s.updatePlan(workID, args, idem)
 	case "submit_plan":
 		return s.submitPlan(workID, idem)
+	case "submit_plan_graph":
+		return s.submitPlanGraph(workID, args, idem)
 	}
 	return nil, fmt.Errorf("unknown tool %q", name)
 }
@@ -261,6 +266,9 @@ func (s *Service) getWorkState(workID string) (any, error) {
 	}
 	if p, ok, _ := s.Store.PlanInState(workID, store.PlanProposed); ok {
 		out["proposed_plan"] = planBrief(p)
+	}
+	if gv, err := s.graphView(w, 0); err == nil && gv != nil {
+		out["graph"] = gv
 	}
 	items, _ := s.Store.OwnerItems(workID)
 	open := make([]map[string]any, 0, len(items))
@@ -591,9 +599,13 @@ func (s *Service) submitPlan(workID, idem string) (any, error) {
 		if err := s.setPhase(&w, PhaseAwaitingApproval, fmt.Sprintf("plan version %d submitted", cur.Version)); err != nil {
 			return nil, err
 		}
+		data := map[string]any{"kind": "handoff", "version": cur.Version}
+		for k, v := range s.graphEstimate(w, cur.Version) { // the owner sees the cost before approving
+			data[k] = v
+		}
 		if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindApprovalRequest, FromRole: RoleManager, ToRole: RoleOwner,
 			Title: fmt.Sprintf("Approve plan version %d", cur.Version), Class: string(ClassHandoff),
-			Data: map[string]any{"kind": "handoff", "version": cur.Version}, IdemKey: key(workID, idem, "")}); err != nil {
+			Data: data, IdemKey: key(workID, idem, "")}); err != nil {
 			return nil, err
 		}
 		s.changed(workID)

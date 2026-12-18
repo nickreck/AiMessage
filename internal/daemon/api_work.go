@@ -28,7 +28,12 @@ type WorkCreateRequest struct {
 	// Shape is "" (the manager judges), solution, outcome, experiment or exploratory.
 	Shape string `json:"shape,omitempty"`
 	// Autonomy is 1 to 5; 0 uses the work_autonomy setting.
-	Autonomy      int    `json:"autonomy,omitempty"`
+	Autonomy int `json:"autonomy,omitempty"`
+	// PlannerModel and PlannerEffort choose the planner of this request (a Claude chat model);
+	// empty uses work_planner_model / work_planner_effort. ManagerModel and ManagerEffort are the
+	// older names of the same fields and still work; the planner fields win when both are given.
+	PlannerModel  string `json:"planner_model,omitempty"`
+	PlannerEffort string `json:"planner_effort,omitempty"`
 	ManagerModel  string `json:"manager_model,omitempty"`
 	ManagerEffort string `json:"manager_effort,omitempty"`
 	// Attachments are saved and their paths go to the manager in its first message.
@@ -84,6 +89,14 @@ type WorkDetail struct {
 	Cost     WorkCost       `json:"cost"`
 	// Health is what the orchestrator knows of how the item is going, for debugging.
 	Health work.Health `json:"health"`
+	// PlannerModel and PlannerEffort are what the planner (manager session) runs on; empty is the
+	// tool's default.
+	PlannerModel  string `json:"planner_model,omitempty"`
+	PlannerEffort string `json:"planner_effort,omitempty"`
+	// Graph is the newest plan graph with each piece's grade, tier, assignment and estimate; absent
+	// until the planner submits one. PlanGrade is its plan grade (1 to 5; absent without a graph).
+	Graph     *work.GraphView `json:"graph,omitempty"`
+	PlanGrade int             `json:"plan_grade,omitempty"`
 }
 
 // WorkEntries is GET /v1/work/{id}/entries. Last is the id of the newest entry returned (or the
@@ -286,6 +299,12 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 		d.Health = o.Health(wk.ID)
 	}
 	d.Health.Rounds = work.ParseLoopState(wk.LoopState).Rounds
+	if rec, err := s.store.GetSession(wk.ManagerSession); err == nil {
+		d.PlannerModel, d.PlannerEffort = rec.Model, rec.Effort
+	}
+	if g, err := s.workSvc().Graph(wk.ID); err == nil && g != nil {
+		d.Graph, d.PlanGrade = g, g.PlanGrade
+	}
 	return d
 }
 
@@ -346,9 +365,14 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("autonomy must be %d to %d", work.MinLevel, work.MaxLevel))
 		return
 	}
-	effort := firstNonEmptyStr(req.ManagerEffort, cfg.WorkManagerEffort)
+	effort := firstNonEmptyStr(req.PlannerEffort, req.ManagerEffort, cfg.PlannerEffort())
 	if err := agents.ValidEffort(agents.Claude, effort); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	model := firstNonEmptyStr(req.PlannerModel, req.ManagerModel, cfg.PlannerModel())
+	if model != "" && agents.OwnerOf(cfg.AgentPaths(), model) == agents.Grok {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("planner_model %q is not a Claude model: the planner must be a Claude chat model, because its read-only limits are enforced by Claude Code", model))
 		return
 	}
 	title := strings.TrimSpace(req.Title)
@@ -384,7 +408,6 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	model := firstNonEmptyStr(req.ManagerModel, cfg.WorkManagerModel)
 	if _, err := s.sess.Create(sessions.CreateRequest{ID: mgrID, Name: "Plan: " + title, Repo: req.Repo, Base: base, Tool: agents.Claude, Model: model,
 		Effort: effort, Role: sessions.RoleManager, WorkID: workID, Policy: sessions.PolicyReadOnly, Mode: sessions.ModeChat}); err != nil {
 		_ = s.store.DeleteWork(workID)
@@ -779,11 +802,13 @@ func attachmentsOf(in []sessions.CreateAttachment) []ChatAttachment {
 	return out
 }
 
-func firstNonEmptyStr(a, b string) string {
-	if a != "" {
-		return a
+func firstNonEmptyStr(list ...string) string {
+	for _, s := range list {
+		if s != "" {
+			return s
+		}
 	}
-	return b
+	return ""
 }
 
 func firstWordsOf(s string, n int) string {

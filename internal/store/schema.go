@@ -302,4 +302,32 @@ var migrations = []string{
 	`ALTER TABLE work ADD COLUMN cost_cap_micros INTEGER NOT NULL DEFAULT 0;
 	 ALTER TABLE work ADD COLUMN loop_state TEXT NOT NULL DEFAULT '';`,
 	`ALTER TABLE todos ADD COLUMN work_id TEXT NOT NULL DEFAULT ''`,
+	// The plan graph (v2): one graph per plan version as the planner submitted it, and one row per
+	// piece with its grade, routing (model, effort, estimate) and status.
+	`CREATE TABLE work_graphs (
+	   work_id TEXT NOT NULL,
+	   version INTEGER NOT NULL,
+	   graph_json TEXT NOT NULL,
+	   plan_grade INTEGER NOT NULL DEFAULT 0,
+	   created_at INTEGER NOT NULL,
+	   PRIMARY KEY (work_id, version)
+	 );
+	 CREATE TABLE work_pieces (
+	   work_id TEXT NOT NULL,
+	   id TEXT NOT NULL,
+	   version INTEGER NOT NULL,
+	   kind TEXT NOT NULL DEFAULT '',
+	   grade INTEGER NOT NULL DEFAULT 0,
+	   tier INTEGER NOT NULL DEFAULT 0,
+	   model TEXT NOT NULL DEFAULT '',
+	   effort TEXT NOT NULL DEFAULT '',
+	   est_low_micros INTEGER NOT NULL DEFAULT 0,
+	   est_high_micros INTEGER NOT NULL DEFAULT 0,
+	   status TEXT NOT NULL DEFAULT 'planned',
+	   blocked_reason TEXT NOT NULL DEFAULT '',
+	   overridden INTEGER NOT NULL DEFAULT 0,
+	   assignment_json TEXT NOT NULL DEFAULT '',
+	   grade_json TEXT NOT NULL DEFAULT '',
+	   PRIMARY KEY (work_id, version, id)
+	 );`,
 }

@@ -79,11 +79,28 @@ For a decision, call post_checkpoint with kind "decision" and a class. It return
 
 Keep one living plan with update_plan; every call writes a new version, so revise freely as you learn. The plan is free-form text written for another AI agent that has not seen any of your investigation and cannot ask you much. There is no template. Say what that agent needs to convey: the context and why, the outcome, constraints, acceptance criteria that can be checked, the assumptions you made, what you discovered (with paths and names), and step-level guidance only where the path is not obvious. Leave out boilerplate and anything the implementer can find faster than read.
 
-When the plan is execution-ready, call submit_plan. Depending on the policy below, the work then goes straight to implementation or waits for the owner's approval. Do not submit a plan that has open questions you could have answered.`,
+When the plan is execution-ready, grade and slice it (see below), then call submit_plan. Depending on the policy below, the work then goes straight to implementation or waits for the owner's approval. Do not submit a plan that has open questions you could have answered.`,
+
+		`# Grading and slicing: the plan graph
+
+When the plan is stable and before you call submit_plan, grade and slice it with submit_plan_graph. Code then validates the graph, grades it, routes every piece to a builder model and shows the owner the estimated cost range with the approval request. You never choose models, efforts or tools: code routes by grade, kind, risk and context, and anything you write about a model is ignored.
+
+When NOT to slice: a small change is ONE piece. Do not split work to look thorough. Slice only when parts can really be built independently (in parallel, by different builders) or when they differ a lot in difficulty, so a cheap builder can take the easy part. Never slice a piece below something one builder can deliver and verify alone.
+
+Rules for the pieces:
+- One deliverable each, with a one-line title and a short id.
+- Disjoint scopes: every piece lists the paths it may touch (` + "`internal/store/**`" + `, ` + "`apps/mac/Sources/AiMessage/Rail.swift`" + `). Two pieces that touch overlapping paths must be ordered with depends_on or merged into one; the tool rejects the graph otherwise.
+- Explicit dependencies: depends_on names every piece that must be merged first (it must form a DAG, no cycles). A piece that needs another's interface or output depends on it.
+- Acceptance criteria that the builder itself can verify, as commands or observable behaviour ("go test ./internal/store passes with a new test for X", "GET /v1/foo returns ..."). At least one per piece. "Works well" is not a criterion.
+- Between 1 and 40 pieces; more than 6, or a piece that depends on 3 or more others, raises the plan's grade, so keep graphs flat and small.
+
+` + RubricText + `
+
+The grade of a piece is computed from your sub-scores (a weighted mean, rounded); your own holistic grade can only raise it. Score honestly: inflated scores cost the owner money, deflated ones send hard work to a weak builder. If the tool returns problems it stored nothing: fix every one and call it again. Submitting the same graph twice is harmless. If you revise the plan later, submit the graph again for the new version.`,
 
 		`# Tools, not prose
 
-The owner and the plan do not see what you write in chat. Anything that must reach the owner or the plan goes through a tool: ask_owner for questions (it returns at once; the answer arrives later as a message beginning "[from owner]" and naming the question's entry id, so end your turn or keep working on what does not depend on it), post_checkpoint for what you found or decided, update_plan for the plan, submit_plan to hand off. get_work_state returns the current objective, the policy, the plan and the open items; call it after a pause or whenever you are unsure what is current.
+The owner and the plan do not see what you write in chat. Anything that must reach the owner or the plan goes through a tool: ask_owner for questions (it returns at once; the answer arrives later as a message beginning "[from owner]" and naming the question's entry id, so end your turn or keep working on what does not depend on it), post_checkpoint for what you found or decided, update_plan for the plan, submit_plan_graph for the graded slices, submit_plan to hand off. get_work_state returns the current objective, the policy, the plan and the open items; call it after a pause or whenever you are unsure what is current.
 
 Messages from the daemon begin "[from system]" or "[from owner]". The autonomy policy can change while you work: a message will carry the new policy, and get_work_state always has the current one. Follow the newest.`,
 
