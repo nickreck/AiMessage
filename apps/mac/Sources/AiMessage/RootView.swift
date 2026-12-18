@@ -40,32 +40,35 @@ struct RootView: View {
             )
     }
 
-    /// The sidebar column's widths: fixed for the rail, the usual range for the Developer view.
-    private var sidebarWidth: (min: CGFloat, ideal: CGFloat, max: CGFloat) {
-        !model.developerView ? (IconRail.width, IconRail.width, IconRail.width) : (AppLayout.sidebarMin, AppLayout.sidebarIdeal, AppLayout.sidebarMax)
+    private func page(_ theme: AppTheme) -> some View {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(theme.isSystem ? Color(nsColor: .windowBackgroundColor) : theme.background)
+            // Hairlines under the toolbar and beside the sidebar, so the panes read as separate.
+            .overlay(alignment: .top) { Rectangle().fill(theme.border).frame(height: 1) }
+            .overlay(alignment: .leading) { Rectangle().fill(theme.border).frame(width: 1) }
     }
 
     private var main: some View {
         let theme = model.theme
         return VStack(spacing: 0) {
             if let info = model.update { UpdateBanner(info: info) }
-            NavigationSplitView(columnVisibility: columnVisibility) {
-                Group {
-                    if model.developerView { DeveloperRail() } else { IconRail() }
+            if model.developerView {
+                NavigationSplitView(columnVisibility: columnVisibility) {
+                    DeveloperRail()
+                        .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
+                } detail: {
+                    page(theme)
                 }
-                    .navigationSplitViewColumnWidth(min: sidebarWidth.min, ideal: sidebarWidth.ideal, max: sidebarWidth.max)
-            } detail: {
-                content
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(theme.isSystem ? Color(nsColor: .windowBackgroundColor) : theme.background)
-                    // Hairlines under the toolbar and beside the sidebar, so the panes read as separate.
-                    .overlay(alignment: .top) { Rectangle().fill(theme.border).frame(height: 1) }
-                    .overlay(alignment: .leading) { Rectangle().fill(theme.border).frame(width: 1) }
-            }
-            .toolbar(removing: .sidebarToggle)
-            // The rail's wide panel lies over the page and the rail's own column, so opening it moves nothing.
-            .overlay(alignment: .leading) {
-                if !model.developerView { RailOverlay(hover: model.railHover) }
+                .toolbar(removing: .sidebarToggle)
+            } else {
+                // The Factory view has no split view: a fixed-width column (no divider to drag, no resize cursor) beside the page,
+                // and the rail itself, one view that widens into the panel, laid over both.
+                HStack(spacing: 0) {
+                    Color.clear.frame(width: IconRail.width)
+                    page(theme)
+                }
+                .overlay(alignment: .leading) { RailOverlay(hover: model.railHover) }
             }
             // The key hints are for the Developer view; the Factory view is for people who point and click.
             if model.developerView { HintBar() }

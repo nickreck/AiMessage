@@ -48,22 +48,20 @@ struct IconRail: View {
         .frame(width: expanded ? Self.expandedWidth : Self.width)
         .frame(maxHeight: .infinity)
         .background(background)
-        .overlay(alignment: .trailing) { if expanded { Rectangle().fill(theme.border).frame(width: 1) } }
+        .clipped()
+        .overlay(alignment: .trailing) { Rectangle().fill(theme.border).frame(width: 1) }
         .shadow(color: .black.opacity(expanded ? 0.18 : 0), radius: 12, x: 2, y: 0)
-        // Resting the pointer here opens the panel. The panel reports the same way, so moving from the rail onto it keeps it open.
-        .onHover { model.railHover.pointer(inside: $0) }
+        // One hover region for the rail and the panel: this is the same view at either width, so the pointer moving from the rail
+        // onto the panel never leaves it.
+        .onHover { model.railHover.pointer(inside: $0, who: "rail") }
         .onChange(of: focus) { _, id in model.railHover.focus(id != nil) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Navigation")
     }
 
-    @ViewBuilder
+    /// Opaque at every width, also while it slides, so nothing behind the panel shows through.
     private var background: some View {
-        if expanded {
-            Rectangle().fill(theme.isSystem ? Color(nsColor: .windowBackgroundColor) : theme.surface)
-        } else {
-            theme.isSystem ? Color.clear : theme.surface
-        }
+        Rectangle().fill(theme.isSystem ? Color(nsColor: .windowBackgroundColor) : theme.surface)
     }
 }
 
@@ -280,15 +278,14 @@ struct FastLaneMenu: View {
     }
 }
 
-/// The wide panel over the page, while the rail is open. A view of its own so it redraws when the hover state changes.
+/// The rail, over the page: the narrow column, widening into the labelled panel while it is open. A view of its own so it redraws when the hover state changes.
 struct RailOverlay: View {
     @ObservedObject var hover: RailHoverController
 
     var body: some View {
-        ZStack(alignment: .leading) {
-            if hover.expanded { IconRail(expanded: true).transition(.opacity) }
-        }
-        .appAnimation(AppMotion.hover, value: hover.expanded)
+        // One view that widens: an opaque panel sliding out over the page, never a second view fading in over the rail.
+        IconRail(expanded: hover.expanded)
+            .appAnimation(AppMotion.expand, value: hover.expanded)
     }
 }
 
@@ -313,7 +310,10 @@ final class RailHoverController: ObservableObject {
         }
     }
 
-    func pointer(inside: Bool) { state.pointer(inside: inside, at: now); sync() }
+    func pointer(inside: Bool, who: String = "rail") {
+        RailDebug.log("hover \(inside ? "enter" : "exit") \(who)")
+        state.pointer(inside: inside, at: now, region: who); sync()
+    }
     func focus(_ on: Bool) { state.focus(on, at: now); sync() }
     func hold(_ on: Bool) { state.hold(on, at: now); sync() }
 
@@ -321,7 +321,7 @@ final class RailHoverController: ObservableObject {
 
     /// Publishes the state and sets one wake-up for the next delay that runs out.
     private func sync() {
-        if expanded != state.expanded { expanded = state.expanded }
+        if expanded != state.expanded { expanded = state.expanded; RailDebug.log(expanded ? "PANEL OPEN" : "PANEL CLOSE") }
         wake?.cancel()
         guard let deadline = state.deadline else { return }
         let wait = max(0, deadline - now)
