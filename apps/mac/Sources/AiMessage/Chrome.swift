@@ -184,7 +184,7 @@ private final class TitlebarHostingView<Content: View>: NSHostingView<Content> {
 private final class PinnedTitleHost: NSHostingView<PinnedTitle> {
     override func mouseDown(with event: NSEvent) { titlebarMouseDown(event, super.mouseDown) }
     /// Space reserved on each side for the sidebar button / traffic lights and toolbar buttons.
-    static let sideReserve: CGFloat = 400
+    static let sideReserve: CGFloat = 345
     static let minTitleWidth: CGFloat = 130
     override func layout() {
         super.layout()

@@ -35,13 +35,10 @@ struct ViewSwitch: View {
     private func segment(_ mode: ViewMode, theme: AppTheme) -> some View {
         let selected = model.viewMode == mode
         return Button { model.setViewMode(mode) } label: {
-            HStack(spacing: AppSpacing.xs) {
-                Image(systemName: mode.symbol).font(.system(size: 11, weight: .semibold))
-                Text(mode.title).font(.system(size: 12, weight: .medium))
-            }
-            .foregroundStyle(selected ? theme.onAccent : Color.primary.opacity(0.8))
-            .padding(.horizontal, AppSpacing.lg)
-            .frame(height: 24)
+            Image(systemName: mode.symbol)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(selected ? theme.onAccent : Color.primary.opacity(0.8))
+                .frame(width: 30, height: 24)
             .background {
                 if selected {
                     Capsule().fill(theme.accent).matchedGeometryEffect(id: "thumb", in: thumb)
