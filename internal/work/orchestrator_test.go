@@ -195,8 +195,8 @@ func newOrch(t *testing.T) *orchFixture {
 	t.Cleanup(func() { _ = st.Close() })
 	f := &orchFixture{backoff: func(int) time.Duration { return 0 }, st: st, agents: newFakeAgents(), tick: make(chan time.Time), now: time.Unix(1_700_000_000, 0)}
 	f.svc = &Service{Store: st}
-	pol := Resolve(3)
-	if err := st.SaveWork(store.Work{ID: "w1", Title: "T", Repo: "r", Objective: "ship the thing", Autonomy: 3, PolicyJSON: pol.Marshal(), Phase: PhasePlanning, ManagerSession: "m1"}); err != nil {
+	pol := Resolve(5)
+	if err := st.SaveWork(store.Work{ID: "w1", Title: "T", Repo: "r", Objective: "ship the thing", Autonomy: 5, PolicyJSON: pol.Marshal(), Phase: PhasePlanning, ManagerSession: "m1"}); err != nil {
 		t.Fatal(err)
 	}
 	f.agents.set("m1", SessionInfo{Exists: true, ChatID: "chat1"})
@@ -214,7 +214,7 @@ func (f *orchFixture) kickoff(t *testing.T) store.WorkEntry {
 	t.Helper()
 	w, _ := f.st.GetWork("w1")
 	e, _, err := f.st.AppendEntry(store.WorkEntry{WorkID: "w1", Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleManager, Title: "Kickoff",
-		Body: KickoffMessage(w, Resolve(3), []string{"/tmp/shot.png"}, "main"), IdemKey: KickoffKey("w1")})
+		Body: KickoffMessage(w, Resolve(5), []string{"/tmp/shot.png"}, "main"), IdemKey: KickoffKey("w1")})
 	if err != nil {
 		t.Fatal(err)
 	}

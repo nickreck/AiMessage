@@ -531,7 +531,7 @@ func TestPlanRevisionAfterHandoffIsGatedByThePolicy(t *testing.T) {
 		level    int
 		toldNow  bool
 		proposed bool
-	}{{1, true, false}, {2, true, false}, {3, true, false}, {4, false, true}, {5, false, true}} {
+	}{{1, true, false}, {3, true, false}, {5, true, false}, {7, false, true}, {9, false, true}} {
 		t.Run(fmt.Sprintf("level %d", tc.level), func(t *testing.T) {
 			f := newOrch(t)
 			if _, err := f.st.UpdateWork("w1", func(w *store.Work) error {
@@ -590,7 +590,7 @@ func TestPlanRevisionAfterHandoffIsGatedByThePolicy(t *testing.T) {
 
 func TestRejectedRevisionTellsTheManagerWhyAndNeverTheWorker(t *testing.T) {
 	f := newOrch(t)
-	if _, err := f.st.UpdateWork("w1", func(w *store.Work) error { w.Autonomy = 4; w.PolicyJSON = Resolve(4).Marshal(); return nil }); err != nil {
+	if _, err := f.st.UpdateWork("w1", func(w *store.Work) error { w.Autonomy = 7; w.PolicyJSON = Resolve(7).Marshal(); return nil }); err != nil {
 		t.Fatal(err)
 	}
 	wid := f.startedWork(t)
@@ -619,7 +619,7 @@ func TestRejectedRevisionTellsTheManagerWhyAndNeverTheWorker(t *testing.T) {
 func TestAutonomyChangesAreNeverToldToTheWorker(t *testing.T) {
 	f := newOrch(t)
 	wid := f.startedWork(t)
-	if _, err := f.svc.SetAutonomy("w1", 5); err != nil {
+	if _, err := f.svc.SetAutonomy("w1", 9); err != nil {
 		t.Fatal(err)
 	}
 	f.orch.Reconcile("w1")

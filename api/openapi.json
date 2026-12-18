@@ -7257,7 +7257,7 @@
               }
             }
           },
-          "description": "objective and repo are required. autonomy is 1 to 5 (0 uses the work_autonomy setting). shape is empty (the manager judges), solution, outcome, experiment or exploratory. planner_model and planner_effort choose the planner (a Claude chat model; 400 otherwise) and override work_planner_model and work_planner_effort, which fall back to work_manager_model and work_manager_effort; manager_model and manager_effort are the older names of the same fields. Attachments are saved and their paths sent to the manager.",
+          "description": "objective and repo are required. autonomy is 1 to 9 (0 uses the work_autonomy setting). shape is empty (the manager judges), solution, outcome, experiment or exploratory. planner_model and planner_effort choose the planner (a Claude chat model; 400 otherwise) and override work_planner_model and work_planner_effort, which fall back to work_manager_model and work_manager_effort; manager_model and manager_effort are the older names of the same fields. Attachments are saved and their paths sent to the manager.",
           "required": true
         },
         "responses": {
@@ -7346,7 +7346,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The five autonomy presets: each resolved policy (decision class by disposition matrix and the four dials as text) and its three display groups (decides alone, decides and tells you, asks first). The app does not duplicate the matrix."
+        "summary": "The nine autonomy presets: each resolved policy (decision class by disposition matrix and the four dials as text) and its three display groups (decides alone, decides and tells you, asks first). The app does not duplicate the matrix."
       }
     },
     "/v1/work/routing": {

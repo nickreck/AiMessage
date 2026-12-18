@@ -94,8 +94,8 @@ func TestUpgradeFromEarlierReleases(t *testing.T) {
 // or moved. Versions are positions, so only appending is safe. When you add a
 // migration, extend released and paste the new hash.
 func TestMigrationsAppendOnly(t *testing.T) {
-	const released = 16
-	const want = "9352af7e7d95c554fca9089740f3c1b0ee6efe51c0a3c50e2dfb274a4bbc6823"
+	const released = 17
+	const want = "fd5ab4f0e2a2ff46ea3c1b2304690c4fc0586abf1f7f5f0caf7f9aec45112df7"
 	h := sha256.Sum256([]byte(strings.Join(migrations[:released], "\x00")))
 	if got := hex.EncodeToString(h[:]); got != want {
 		t.Fatalf("released migrations changed (hash %s). Append new ones instead of editing or inserting.", got)

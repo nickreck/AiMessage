@@ -59,7 +59,7 @@ func TestStateMachineTable(t *testing.T) {
 				}
 				t.Cleanup(func() { _ = db.Close() })
 				svc := &Service{Store: db}
-				if err := db.SaveWork(store.Work{ID: "w", Title: "T", Repo: "r", Objective: "o", Autonomy: 3, PolicyJSON: Resolve(3).Marshal(),
+				if err := db.SaveWork(store.Work{ID: "w", Title: "T", Repo: "r", Objective: "o", Autonomy: 5, PolicyJSON: Resolve(5).Marshal(),
 					Phase: st.phase, Paused: st.paused, Closed: st.closed, ManagerSession: "m"}); err != nil {
 					t.Fatal(err)
 				}
@@ -103,7 +103,7 @@ func TestStateMachineTable(t *testing.T) {
 }
 
 func TestAnsweringAClosedOrAlreadyAnsweredQuestion(t *testing.T) {
-	f := newSvc(t, 3)
+	f := newSvc(t, 5)
 	res := f.call(t, "ask_owner", map[string]any{"questions": []any{"Which?"}, "context": "c"}, "")
 	q := res["question"].(int64)
 	if _, err := f.AnswerQuestion("w1", q, Answer{Text: "this"}); err != nil {

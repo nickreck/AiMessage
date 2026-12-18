@@ -104,7 +104,7 @@ func TestWorkerStartsAtFreeReinWithoutApprovalAndOnlyAfterApprovalAtBalanced(t *
 	w.want(200, "POST", "/v1/settings", SettingRequest{Key: "work_worker_model", Value: "haiku"}, nil)
 
 	// Balanced: the plan waits for the owner, and no worker exists meanwhile.
-	d := w.createWork(func(r *WorkCreateRequest) { r.Autonomy = 3 })
+	d := w.createWork(func(r *WorkCreateRequest) { r.Autonomy = 5 })
 	id, mgr := d.Work.ID, d.Work.ManagerSession
 	w.mustTool(mgr, "update_plan", map[string]any{"body": handoffPlan, "change_note": "draft"}, "")
 	w.mustTool(mgr, "submit_plan", nil, "")
@@ -138,7 +138,7 @@ func TestWorkerStartsAtFreeReinWithoutApprovalAndOnlyAfterApprovalAtBalanced(t *
 
 func TestWorkerIsStartedExactlyOnceUnderConcurrentTriggers(t *testing.T) {
 	w := newWorkHarness(t)
-	d := w.createWork(func(r *WorkCreateRequest) { r.Autonomy = 3 })
+	d := w.createWork(func(r *WorkCreateRequest) { r.Autonomy = 5 })
 	id, mgr := d.Work.ID, d.Work.ManagerSession
 	w.mustTool(mgr, "update_plan", map[string]any{"body": handoffPlan, "change_note": "draft"}, "")
 	w.mustTool(mgr, "submit_plan", nil, "")
@@ -356,7 +356,7 @@ func TestPlanRevisionAfterHandoffReachesTheWorkerPerPolicy(t *testing.T) {
 	w.pump("the worker is told", func() bool { return w.delivered("Plan version 2: add Z") >= 1 })
 
 	w4 := newWorkHarness(t)
-	d := w4.createWork(func(r *WorkCreateRequest) { r.Autonomy = 4 })
+	d := w4.createWork(func(r *WorkCreateRequest) { r.Autonomy = 7 })
 	id4, mgr4 := d.Work.ID, d.Work.ManagerSession
 	w4.mustTool(mgr4, "update_plan", map[string]any{"body": handoffPlan, "change_note": "draft"}, "")
 	w4.mustTool(mgr4, "submit_plan", nil, "")

@@ -713,7 +713,7 @@ Sessions
   aimessage history [query]
 
 Work (a read-only manager plans, you steer with an autonomy slider)
-  aimessage work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5]
+  aimessage work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9]
                      [--shape solution|outcome|experiment|exploratory] [-m|--planner MODEL] [--effort|--planner-effort E]
                      [--attach FILE]... [--cap USD] [--json]
   aimessage work ls [--all] [--json]
@@ -721,7 +721,7 @@ Work (a read-only manager plans, you steer with an autonomy slider)
   aimessage work plan WORK [VERSION]
   aimessage work answer WORK ENTRY TEXT|--you-decide
   aimessage work message WORK TEXT
-  aimessage work autonomy WORK 1-5
+  aimessage work autonomy WORK 1-9
   aimessage work approve|reject WORK [VERSION] [--reason TEXT] [--raise-to USD]
   aimessage work pause|resume WORK
   aimessage work cancel|close WORK

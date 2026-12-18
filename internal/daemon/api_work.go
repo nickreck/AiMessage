@@ -28,7 +28,7 @@ type WorkCreateRequest struct {
 	Objective string `json:"objective"`
 	// Shape is "" (the manager judges), solution, outcome, experiment or exploratory.
 	Shape string `json:"shape,omitempty"`
-	// Autonomy is 1 to 5; 0 uses the work_autonomy setting.
+	// Autonomy is 1 to 9; 0 uses the work_autonomy setting.
 	Autonomy int `json:"autonomy,omitempty"`
 	// PlannerModel and PlannerEffort choose the planner of this request (a Claude chat model);
 	// empty uses work_planner_model / work_planner_effort. ManagerModel and ManagerEffort are the
@@ -132,7 +132,7 @@ type WorkPlans struct {
 	Plans []store.WorkPlan `json:"plans"`
 }
 
-// WorkPolicyReply is GET /v1/work/policy: the slider's five positions, so the app does not
+// WorkPolicyReply is GET /v1/work/policy: the slider's nine positions, so the app does not
 // duplicate the matrix.
 type WorkPolicyReply struct {
 	Default int `json:"default"`

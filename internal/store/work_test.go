@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
@@ -201,5 +202,45 @@ func TestWorkTablesMigrateOnAnOldDatabase(t *testing.T) {
 	}
 	if w, err := s.GetWork("w"); err != nil || w.Autonomy != 2 {
 		t.Fatalf("%+v %v", w, err)
+	}
+}
+
+// The slider went from 5 to 9 positions: the migration moves each stored level n to 2n-1, in the
+// column and in the stored policy JSON, and leaves anything else alone.
+func TestAutonomyScaleMigration(t *testing.T) {
+	last := len(migrations) - 1
+	path := seedDB(t, migrations[:last])
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range [][3]any{
+		{"a", 3, `{"level":3,"name":"Balanced"}`}, {"b", 0, ""}, {"c", 5, `{not json`},
+		{"d", 1, `{"level":1}`}, {"e", 2, `[1,2]`}, {"f", 4, `{"name":"no level"}`},
+	} {
+		if _, err := db.Exec(`INSERT INTO work(id, autonomy, policy_json, created_at, updated_at) VALUES (?, ?, ?, 1, 1)`, r[0], r[1], r[2]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+	for range 2 { // opening again must not convert twice
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]struct {
+			level  int
+			policy string
+		}{
+			"a": {5, `{"level":5,"name":"Balanced"}`}, "b": {0, ""}, "c": {9, `{not json`},
+			"d": {1, `{"level":1}`}, "e": {3, `[1,2]`}, "f": {7, `{"name":"no level"}`},
+		}
+		for id, w := range want {
+			got, err := s.GetWork(id)
+			if err != nil || got.Autonomy != w.level || got.PolicyJSON != w.policy {
+				t.Errorf("%s: %+v %v, want %+v", id, got, err, w)
+			}
+		}
+		_ = s.Close()
 	}
 }

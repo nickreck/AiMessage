@@ -7,15 +7,16 @@ import (
 	"github.com/nickreck/aimessage/internal/store"
 )
 
-// matrix is the plan's decision-class by level table, one cell each: the base disposition and, for
-// the cells that depend on importance, what an important decision becomes.
-var matrix = map[Class][5]struct{ base, important Disposition }{
-	ClassApproach:     {{Decide, Decide}, {Decide, Decide}, {Inform, Inform}, {Ask, Ask}, {Ask, Ask}},
-	ClassAssumption:   {{Decide, Decide}, {Inform, Inform}, {Inform, Ask}, {Ask, Ask}, {Ask, Ask}},
-	ClassHandoff:      {{Inform, Inform}, {Inform, Inform}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
-	ClassPlanRevision: {{Decide, Decide}, {Inform, Inform}, {Inform, Inform}, {Ask, Ask}, {Ask, Ask}},
-	ClassScope:        {{Inform, Inform}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
-	ClassRisky:        {{Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
+// matrix is the plan's decision-class by level table, one cell each, for the nine positions: the
+// base disposition and, for the cells that depend on importance, what an important decision becomes.
+// Levels 1, 3, 5, 7 and 9 are the original five presets; 2, 4, 6 and 8 sit between them.
+var matrix = map[Class][9]struct{ base, important Disposition }{
+	ClassApproach:     {{Decide, Decide}, {Decide, Decide}, {Decide, Decide}, {Decide, Decide}, {Inform, Inform}, {Inform, Inform}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
+	ClassAssumption:   {{Decide, Decide}, {Decide, Decide}, {Inform, Inform}, {Inform, Inform}, {Inform, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
+	ClassHandoff:      {{Inform, Inform}, {Inform, Inform}, {Inform, Inform}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
+	ClassPlanRevision: {{Decide, Decide}, {Decide, Decide}, {Inform, Inform}, {Inform, Inform}, {Inform, Inform}, {Inform, Inform}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
+	ClassScope:        {{Inform, Inform}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
+	ClassRisky:        {{Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
 }
 
 func TestEveryCellOfTheMatrix(t *testing.T) {
@@ -56,14 +57,47 @@ func TestEveryPresetHasItsDials(t *testing.T) {
 			t.Errorf("level %d has %d gates", l, len(p.Gates))
 		}
 	}
-	if Resolve(0).Level != 1 || Resolve(9).Level != 5 {
-		t.Error("levels clamp to 1..5")
+	if MinLevel != 1 || MaxLevel != 9 {
+		t.Error("the slider has nine positions")
 	}
-	if Resolve(3).Name != "Balanced" || DefaultLevel != 3 {
-		t.Error("the default is Balanced")
+	if Resolve(0).Level != 1 || Resolve(10).Level != 9 || Resolve(-4).Level != 1 {
+		t.Error("levels clamp to 1..9")
 	}
-	if Resolve(1).Discovery == Resolve(5).Discovery || Resolve(1).Supervision == Resolve(5).Supervision {
+	if Resolve(5).Name != "Balanced" || DefaultLevel != 5 {
+		t.Error("the default is Balanced, in the middle")
+	}
+	if Resolve(1).Discovery == Resolve(9).Discovery || Resolve(1).Supervision == Resolve(9).Supervision {
 		t.Error("the dials differ between the ends")
+	}
+}
+
+// The five original presets keep their names on the odd levels.
+func TestOddLevelsAreTheOriginalFivePresets(t *testing.T) {
+	for level, name := range map[int]string{1: "Free rein", 3: "Light touch", 5: "Balanced", 7: "Close", 9: "Strict"} {
+		if got := Resolve(level).Name; got != name {
+			t.Errorf("level %d is %q, want %q", level, got, name)
+		}
+	}
+	if Resolve(2).Name != "Hands off" || Resolve(4).Name != "Plan check" || Resolve(6).Name != "Careful" || Resolve(8).Name != "Very close" {
+		t.Error("the in-between names")
+	}
+}
+
+// Each position is at least as strict as the one before, gate by gate, and risky always asks.
+func TestEachLevelIsAtLeastAsStrictAsTheOneBefore(t *testing.T) {
+	rank := map[Disposition]int{Decide: 0, Inform: 1, Ask: 2}
+	for l := MinLevel + 1; l <= MaxLevel; l++ {
+		prev, cur := Resolve(l-1), Resolve(l)
+		for _, c := range Classes {
+			if rank[cur.Disposition(c)] < rank[prev.Disposition(c)] {
+				t.Errorf("level %d %s is looser (%s) than level %d (%s)", l, c, cur.Disposition(c), l-1, prev.Disposition(c))
+			}
+		}
+	}
+	for l := MinLevel; l <= MaxLevel; l++ {
+		if g := Resolve(l).Gates[string(ClassRisky)]; g.Disposition != Ask || g.IfImportant != "" {
+			t.Errorf("level %d risky: %+v", l, g)
+		}
 	}
 }
 
@@ -81,14 +115,14 @@ func TestGroupsSortEveryClassIntoThree(t *testing.T) {
 		g := Resolve(l).Groups()
 		n := len(g.DecidesAlone) + len(g.DecidesAndTells) + len(g.AsksFirst)
 		want := len(Classes)
-		if l == 3 {
+		if l == 5 {
 			want++ // Balanced splits assumptions into minor (tells) and important (asks)
 		}
 		if n != want {
 			t.Errorf("level %d: %d labels, want %d: %+v", l, n, want, g)
 		}
 	}
-	g := Resolve(3).Groups()
+	g := Resolve(5).Groups()
 	if len(g.DecidesAlone) != 0 || len(g.AsksFirst) != 4 || len(g.DecidesAndTells) != 3 {
 		t.Errorf("Balanced groups: %+v", g)
 	}
@@ -98,26 +132,26 @@ func TestGroupsSortEveryClassIntoThree(t *testing.T) {
 }
 
 func TestPolicyRoundTripsAndFallsBack(t *testing.T) {
-	p := Resolve(4)
+	p := Resolve(7)
 	got := ParsePolicy(p.Marshal(), 2)
-	if got.Level != 4 || got.Disposition(ClassApproach) != Ask {
+	if got.Level != 7 || got.Disposition(ClassApproach) != Ask {
 		t.Fatalf("%+v", got)
 	}
-	if ParsePolicy("", 2).Level != 2 || ParsePolicy("{not json", 5).Level != 5 {
+	if ParsePolicy("", 2).Level != 2 || ParsePolicy("{not json", 9).Level != 9 {
 		t.Fatal("an unreadable stored policy resolves from the level")
 	}
 }
 
 func TestPresetsEndpointShape(t *testing.T) {
 	ps := Presets()
-	if len(ps) != 5 || ps[0].Level != 1 || ps[4].Name != "Strict" {
+	if len(ps) != 9 || ps[0].Level != 1 || ps[4].Name != "Balanced" || ps[8].Name != "Strict" {
 		t.Fatalf("%+v", ps)
 	}
 }
 
 func TestManagerPromptHasEverySectionAndThePolicy(t *testing.T) {
 	w := store.Work{Title: "t", Objective: "make it fast", Shape: ShapeExperiment}
-	for _, level := range []int{1, 3, 5} {
+	for _, level := range []int{1, 5, 9} {
 		p := Resolve(level)
 		prompt := ManagerPrompt(w, p)
 		for _, want := range []string{
@@ -137,8 +171,8 @@ func TestManagerPromptHasEverySectionAndThePolicy(t *testing.T) {
 }
 
 func TestPolicyMessageCarriesTheNewPolicy(t *testing.T) {
-	m := PolicyMessage(Resolve(5))
-	if !strings.Contains(m, "Strict") || !strings.Contains(m, "Autonomy level 5") || !strings.Contains(m, "stay open") {
+	m := PolicyMessage(Resolve(9))
+	if !strings.Contains(m, "Strict") || !strings.Contains(m, "Autonomy level 9 of 9") || !strings.Contains(m, "stay open") {
 		t.Fatal(m)
 	}
 }

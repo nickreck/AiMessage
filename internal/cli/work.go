@@ -12,7 +12,7 @@ import (
 	"github.com/nickreck/aimessage/internal/store"
 )
 
-const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5] [--shape S] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|autonomy WORK 1-5|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker [PIECE]|graph WORK|pieces WORK|piece retry|skip WORK PIECE|pr retry WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
+const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--shape S] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|autonomy WORK 1-9|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker [PIECE]|graph WORK|pieces WORK|piece retry|skip WORK PIECE|pr retry WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
 
 // workRef finds a work item by id, id prefix, exact title or unique title fragment, among all items.
 func workRef(ref string) (store.Work, error) {
@@ -280,11 +280,11 @@ func workOn(verb string, w store.Work, args []string) error {
 		return workPost(base+"/message", daemon.WorkMessageRequest{Text: strings.Join(args, " ")})
 	case "autonomy":
 		if len(args) != 1 {
-			return usageErr("work autonomy WORK 1-5")
+			return usageErr("work autonomy WORK 1-9")
 		}
 		n, err := strconv.Atoi(args[0])
 		if err != nil {
-			return usageErr("work autonomy WORK 1-5")
+			return usageErr("work autonomy WORK 1-9")
 		}
 		return workPost(base+"/autonomy", daemon.WorkAutonomyRequest{Level: n})
 	case "approve", "reject":

@@ -56,7 +56,7 @@ func (f *svcFixture) work(t *testing.T) store.Work {
 }
 
 func TestAskOwnerIsAsyncAndIdempotent(t *testing.T) {
-	f := newSvc(t, 3)
+	f := newSvc(t, 5)
 	args := map[string]any{"questions": []any{map[string]any{"question": "Which db?", "options": []any{"pg", map[string]any{"label": "sqlite", "description": "embedded"}}}}, "context": "found two"}
 	r := f.call(t, "ask_owner", args, "c1")
 	if r["status"] != "asked" || r["question"] == nil {
@@ -96,15 +96,15 @@ func TestDecisionProceedOrAskByLevel(t *testing.T) {
 		want      string
 	}{
 		{1, "approach", false, "proceed"},
-		{3, "approach", false, "proceed"},
-		{4, "approach", false, "ask"},
-		{3, "assumption", false, "proceed"},
-		{3, "assumption", true, "ask"},
-		{2, "assumption", true, "proceed"},
-		{5, "assumption", false, "ask"},
+		{5, "approach", false, "proceed"},
+		{7, "approach", false, "ask"},
+		{5, "assumption", false, "proceed"},
+		{5, "assumption", true, "ask"},
+		{3, "assumption", true, "proceed"},
+		{9, "assumption", false, "ask"},
 		{1, "risky", false, "ask"},
 		{1, "scope", false, "proceed"},
-		{2, "scope", false, "ask"},
+		{3, "scope", false, "ask"},
 	}
 	for _, c := range cases {
 		f := newSvc(t, c.level)
@@ -131,7 +131,7 @@ func TestDecisionProceedOrAskByLevel(t *testing.T) {
 }
 
 func TestDirectionIsAScopeDecision(t *testing.T) {
-	f := newSvc(t, 3)
+	f := newSvc(t, 5)
 	r := f.call(t, "post_checkpoint", map[string]any{"kind": "direction", "title": "the stated fix cannot work", "body": "evidence"}, "")
 	if r["result"] != "ask" {
 		t.Fatalf("challenging the objective asks at Balanced: %v", r)
@@ -142,7 +142,7 @@ func TestDirectionIsAScopeDecision(t *testing.T) {
 }
 
 func TestCheckpointKindsAndShape(t *testing.T) {
-	f := newSvc(t, 3)
+	f := newSvc(t, 5)
 	f.call(t, "post_checkpoint", map[string]any{"kind": "finding", "title": "f", "body": "b"}, "")
 	if _, err := f.Call("w1", RoleManager, "post_checkpoint", map[string]any{"kind": "bogus", "title": "f"}, ""); err == nil {
 		t.Fatal("unknown kind")
@@ -164,7 +164,7 @@ func TestCheckpointKindsAndShape(t *testing.T) {
 }
 
 func TestUpdatePlanVersionsAndGating(t *testing.T) {
-	f := newSvc(t, 3)
+	f := newSvc(t, 5)
 	r1 := f.call(t, "update_plan", map[string]any{"body": "plan A", "change_note": "first"}, "u1")
 	if r1["version"] != 1 || r1["state"] != store.PlanCurrent {
 		t.Fatalf("%v", r1)
@@ -244,7 +244,7 @@ func TestUpdatePlanVersionsAndGating(t *testing.T) {
 }
 
 func TestUpdatePlanRejectsEmptyAndClosed(t *testing.T) {
-	f := newSvc(t, 3)
+	f := newSvc(t, 5)
 	if _, err := f.Call("w1", RoleManager, "update_plan", map[string]any{"body": "  "}, ""); err == nil {
 		t.Fatal("empty body")
 	}
@@ -281,7 +281,7 @@ func TestSubmitPlanHandsOffWithoutApprovalAtFreeRein(t *testing.T) {
 }
 
 func TestPlanEditWhileAwaitingApprovalWithdrawsTheRequest(t *testing.T) {
-	f := newSvc(t, 3)
+	f := newSvc(t, 5)
 	f.call(t, "update_plan", map[string]any{"body": "p1", "change_note": "n"}, "")
 	f.call(t, "submit_plan", nil, "")
 	f.call(t, "update_plan", map[string]any{"body": "p2", "change_note": "n"}, "")
@@ -297,7 +297,7 @@ func TestPlanEditWhileAwaitingApprovalWithdrawsTheRequest(t *testing.T) {
 }
 
 func TestAnswerQuestionResolvesAndQueuesForTheManager(t *testing.T) {
-	f := newSvc(t, 3)
+	f := newSvc(t, 5)
 	q := f.call(t, "ask_owner", map[string]any{"questions": []any{"Pick?"}, "context": "c"}, "")
 	id := q["question"].(int64)
 	if _, err := f.AnswerQuestion("w1", id, Answer{}); err == nil {
@@ -327,22 +327,22 @@ func TestAnswerQuestionResolvesAndQueuesForTheManager(t *testing.T) {
 }
 
 func TestSetAutonomyStoresPolicyAndQueuesTheMessage(t *testing.T) {
-	f := newSvc(t, 3)
-	w, err := f.SetAutonomy("w1", 5)
-	if err != nil || w.Autonomy != 5 || ParsePolicy(w.PolicyJSON, 0).Level != 5 {
+	f := newSvc(t, 5)
+	w, err := f.SetAutonomy("w1", 9)
+	if err != nil || w.Autonomy != 9 || ParsePolicy(w.PolicyJSON, 0).Level != 9 {
 		t.Fatalf("%+v %v", w, err)
 	}
 	pend, _ := f.st.PendingDelivery("w1", RoleManager)
 	if len(pend) != 1 || pend[0].Kind != KindAutonomy || !strings.Contains(EntryText(pend[0]), "Strict") {
 		t.Fatalf("%+v", pend)
 	}
-	if _, err := f.SetAutonomy("w1", 5); err != nil {
+	if _, err := f.SetAutonomy("w1", 9); err != nil {
 		t.Fatal(err)
 	}
 	if pend, _ = f.st.PendingDelivery("w1", RoleManager); len(pend) != 1 {
 		t.Fatalf("the same level again writes nothing: %d", len(pend))
 	}
-	if _, err := f.SetAutonomy("w1", 9); err == nil {
+	if _, err := f.SetAutonomy("w1", 10); err == nil {
 		t.Fatal("invalid level")
 	}
 	// The new policy governs later decisions.
@@ -356,7 +356,7 @@ func TestSetAutonomyStoresPolicyAndQueuesTheMessage(t *testing.T) {
 }
 
 func TestOwnerMessageAndPause(t *testing.T) {
-	f := newSvc(t, 3)
+	f := newSvc(t, 5)
 	if _, err := f.SendMessage("w1", "  "); err == nil {
 		t.Fatal("empty")
 	}
@@ -373,7 +373,7 @@ func TestOwnerMessageAndPause(t *testing.T) {
 }
 
 func TestWorkToolsAreFilteredByRole(t *testing.T) {
-	f := newSvc(t, 3)
+	f := newSvc(t, 5)
 	if _, err := f.Call("w1", RoleWorker, "get_work_state", nil, ""); err == nil {
 		t.Fatal("a worker has no manager tools")
 	}
@@ -395,7 +395,7 @@ func TestWorkToolsAreFilteredByRole(t *testing.T) {
 }
 
 func TestConcurrentToolCallsKeepVersionsMonotonic(t *testing.T) {
-	f := newSvc(t, 3)
+	f := newSvc(t, 5)
 	var wg sync.WaitGroup
 	for i := 0; i < 12; i++ {
 		wg.Add(1)

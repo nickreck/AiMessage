@@ -346,4 +346,11 @@ var migrations = []string{
 	 ALTER TABLE work_pieces ADD COLUMN fail_reason TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE work ADD COLUMN integration_branch TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE work ADD COLUMN integration_worktree TEXT NOT NULL DEFAULT '';`,
+	// Autonomy slider went from 5 to 9 positions: the old position n is now 2n-1, so each work item
+	// keeps the same preset. The stored policy's level follows when it is a JSON object with one.
+	`UPDATE work SET autonomy = autonomy * 2 - 1 WHERE autonomy BETWEEN 1 AND 5;
+	 UPDATE work SET policy_json = json_set(policy_json, '$.level', json_extract(policy_json, '$.level') * 2 - 1)
+	   WHERE CASE WHEN json_valid(policy_json) AND json_type(policy_json) = 'object'
+	     THEN json_type(policy_json, '$.level') = 'integer' AND json_extract(policy_json, '$.level') BETWEEN 1 AND 5
+	     ELSE 0 END`,
 }

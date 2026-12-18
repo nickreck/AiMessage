@@ -55,7 +55,7 @@ func entriesOfKind(list []store.WorkEntry, kind string) []store.WorkEntry {
 
 func TestSubmitPlanGraphRoutesPiecesAndShowsTheEstimateBeforeApproval(t *testing.T) {
 	w := newWorkHarness(t)
-	id, mgr := w.plannedWork(3)
+	id, mgr := w.plannedWork(5)
 
 	res := w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 1, "pkg/a/**"), testPiece("b", 4, "pkg/b/**", "a")), "")
 	if res["status"] != "stored" || res["plan_grade"] != float64(4) || res["unchanged"] != false {
@@ -111,7 +111,7 @@ func TestSubmitPlanGraphRoutesPiecesAndShowsTheEstimateBeforeApproval(t *testing
 
 func TestEstimateReachesAnApprovalRequestSubmittedBeforeTheGraph(t *testing.T) {
 	w := newWorkHarness(t)
-	id, mgr := w.plannedWork(3)
+	id, mgr := w.plannedWork(5)
 	w.mustTool(mgr, "submit_plan", nil, "")
 	if data := w.detail(id).OpenItems[0].Data; data["estimate_low_usd"] != nil {
 		t.Fatalf("no graph yet: %v", data)
@@ -125,7 +125,7 @@ func TestEstimateReachesAnApprovalRequestSubmittedBeforeTheGraph(t *testing.T) {
 
 func TestInvalidGraphReturnsEveryErrorAndStoresNothing(t *testing.T) {
 	w := newWorkHarness(t)
-	id, mgr := w.plannedWork(3)
+	id, mgr := w.plannedWork(5)
 	bad1 := testPiece("a", 3, "pkg/x/**")
 	bad1.Acceptance = nil
 	bad2 := testPiece("b", 9, "pkg/x/y.go")
@@ -161,7 +161,7 @@ func TestInvalidGraphReturnsEveryErrorAndStoresNothing(t *testing.T) {
 
 func TestResubmittingTheSameGraphIsIdempotent(t *testing.T) {
 	w := newWorkHarness(t)
-	id, mgr := w.plannedWork(3)
+	id, mgr := w.plannedWork(5)
 	arg := graphArg(t, testPiece("a", 2, "pkg/a/**"), testPiece("b", 3, "pkg/b/**"))
 	w.mustTool(mgr, "submit_plan_graph", arg, "")
 	before := len(w.entriesOf(id))
@@ -181,7 +181,7 @@ func TestResubmittingTheSameGraphIsIdempotent(t *testing.T) {
 
 func TestGraphAndRoutingSurviveADaemonRestart(t *testing.T) {
 	w := newWorkHarness(t)
-	id, mgr := w.plannedWork(3)
+	id, mgr := w.plannedWork(5)
 	arg := graphArg(t, testPiece("a", 2, "pkg/a/**"), testPiece("b", 4, "pkg/b/**"))
 	w.mustTool(mgr, "submit_plan_graph", arg, "")
 	w.want(200, "POST", "/v1/work/"+id+"/pieces/b/route", WorkPieceRouteRequest{Model: "opus", Effort: "high"}, nil)
@@ -212,7 +212,7 @@ func TestGraphAndRoutingSurviveADaemonRestart(t *testing.T) {
 
 func TestOwnerOverrideIsRecordedAndRespected(t *testing.T) {
 	w := newWorkHarness(t)
-	id, mgr := w.plannedWork(3)
+	id, mgr := w.plannedWork(5)
 	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 2, "pkg/a/**"), testPiece("b", 2, "pkg/b/**")), "")
 
 	var d WorkDetail
@@ -247,7 +247,7 @@ func TestOwnerOverrideIsRecordedAndRespected(t *testing.T) {
 func TestEachBuilderRunsOnTheRoutedModelOfItsPiece(t *testing.T) {
 	w := newWorkHarness(t)
 	w.want(200, "POST", "/v1/settings", SettingRequest{Key: "work_worker_model", Value: "haiku"}, nil)
-	id, mgr := w.plannedWork(3)
+	id, mgr := w.plannedWork(5)
 	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("easy", 1, "pkg/a/**"), testPiece("hard", 4, "pkg/b/**")), "")
 	w.mustTool(mgr, "submit_plan", nil, "")
 	w.want(200, "POST", "/v1/work/"+id+"/approve", WorkApproveRequest{Version: 1}, nil)
@@ -270,7 +270,7 @@ func TestEachBuilderRunsOnTheRoutedModelOfItsPiece(t *testing.T) {
 
 func TestBuilderRespectsAnOverrideAndWorkWithoutAGraphKeepsTheSingleWorker(t *testing.T) {
 	w := newWorkHarness(t)
-	id, mgr := w.plannedWork(3)
+	id, mgr := w.plannedWork(5)
 	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("only", 2, "pkg/a/**")), "")
 	w.want(200, "POST", "/v1/work/"+id+"/pieces/only/route", WorkPieceRouteRequest{Model: "opus", Effort: "medium"}, nil)
 	w.mustTool(mgr, "submit_plan", nil, "")
@@ -292,7 +292,7 @@ func TestBuilderRespectsAnOverrideAndWorkWithoutAGraphKeepsTheSingleWorker(t *te
 
 func TestPiecesBlockedByRateLimitsBecomeAnOwnerDecision(t *testing.T) {
 	w := newWorkHarness(t)
-	id, mgr := w.plannedWork(3)
+	id, mgr := w.plannedWork(5)
 	w.srv.limits.set("claude", usage.Limits{"claude/5h": {UsedPercent: 100, ResetsAt: time.Now().Add(time.Hour), At: time.Now()}})
 	res := w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("a", 3, "pkg/a/**")), "")
 	if res["blocked"] != float64(1) {

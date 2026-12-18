@@ -52,11 +52,12 @@ const (
 	Ask Disposition = "ask"
 )
 
-// MinLevel and MaxLevel bound the autonomy slider; DefaultLevel is Balanced.
+// MinLevel and MaxLevel bound the autonomy slider (nine positions; the five original presets sit on
+// the odd ones); DefaultLevel is Balanced.
 const (
 	MinLevel     = 1
-	MaxLevel     = 5
-	DefaultLevel = 3
+	MaxLevel     = 9
+	DefaultLevel = 5
 )
 
 // ValidLevel reports whether n is a slider position.
@@ -127,12 +128,28 @@ var presets = [MaxLevel]preset{
 		supervision: "Check the result once, at the end, against the acceptance criteria.",
 	},
 	{
+		name:        "Hands off",
+		gates:       [6]Gate{g(Decide), g(Decide), g(Inform), g(Decide), g(Ask), g(Ask)},
+		discovery:   "Read enough to write a plan someone can execute. Do not verify what you can reasonably infer.",
+		questions:   "Ask only about blockers and about changing what is being built.",
+		planDetail:  "State the outcome, the acceptance criteria and the key findings. Leave the steps to the implementer.",
+		supervision: "Check the result at the end, and once halfway on longer work.",
+	},
+	{
 		name:        "Light touch",
 		gates:       [6]Gate{g(Decide), g(Inform), g(Inform), g(Inform), g(Ask), g(Ask)},
 		discovery:   "Read the relevant code and check the claims your plan rests on. Run a test or command when it settles a question quickly.",
 		questions:   "Ask a few material questions, the ones whose answers change the work. Decide the rest and say what you assumed.",
 		planDetail:  "State the outcome, the acceptance criteria, the key findings and the main constraints.",
 		supervision: "Review the work at the milestones the implementer reports, and check the final result.",
+	},
+	{
+		name:        "Plan check",
+		gates:       [6]Gate{g(Decide), g(Inform), g(Ask), g(Inform), g(Ask), g(Ask)},
+		discovery:   "Read the relevant code and check the claims your plan rests on. Run a test or command when it settles a question quickly, and say what you could not check.",
+		questions:   "Ask the questions whose answers change the work. Decide the rest and say what you assumed. Have the owner approve the plan before building starts.",
+		planDetail:  "State the outcome, the acceptance criteria, the key findings, the main constraints and the assumptions you made.",
+		supervision: "Review the work at the milestones the implementer reports, and check the final result against the criteria.",
 	},
 	{
 		name:  "Balanced",
@@ -144,6 +161,14 @@ var presets = [MaxLevel]preset{
 		supervision: "Review the work at each milestone and check the final result against the criteria.",
 	},
 	{
+		name:        "Careful",
+		gates:       [6]Gate{g(Inform), g(Ask), g(Ask), g(Inform), g(Ask), g(Ask)},
+		discovery:   "Verify the assumptions your plan depends on by reading the code and running the relevant tests. Cite what you found, and run an experiment when reading is not enough.",
+		questions:   "Ask about every assumption about what the owner wants, not only the important ones. Do not ask what the code can answer.",
+		planDetail:  "Give the outcome, the criteria, the key findings, the constraints and your assumptions, plus the order of work and explicit non-goals.",
+		supervision: "Review each milestone against the plan before the work moves on, and check the final result against the criteria.",
+	},
+	{
 		name:  "Close",
 		gates: [6]Gate{g(Ask), g(Ask), g(Ask), g(Ask), g(Ask), g(Ask)},
 		discovery: "Verify every assumption by running tests and small experiments, and cite the evidence for each finding. " +
@@ -151,6 +176,14 @@ var presets = [MaxLevel]preset{
 		questions:   "Confirm important assumptions with the owner before you build on them.",
 		planDetail:  "Give step-level guidance: the order of work, the files and functions involved, explicit non-goals and a test plan.",
 		supervision: "Review each milestone's diff against the plan before the work moves on.",
+	},
+	{
+		name:        "Very close",
+		gates:       [6]Gate{g(Ask), g(Ask), {Disposition: Ask, Note: "the acceptance criteria are signed off"}, g(Ask), g(Ask), g(Ask)},
+		discovery:   "Verify every assumption by running tests and small experiments, and cite the evidence for each finding. Do not rely on how the code looks.",
+		questions:   "Confirm every assumption with the owner before you build on it, and have the owner sign off the acceptance criteria.",
+		planDetail:  "Give step-level guidance, explicit non-goals, a test plan and acceptance criteria written so the owner can sign them off.",
+		supervision: "Review each milestone's diff against the plan before the work moves on, and report to the owner at each milestone.",
 	},
 	{
 		name:        "Strict",
@@ -162,7 +195,7 @@ var presets = [MaxLevel]preset{
 	},
 }
 
-// Resolve is the policy a slider position stands for. A position outside 1 to 5 is clamped.
+// Resolve is the policy a slider position stands for. A position outside 1 to 9 is clamped.
 func Resolve(level int) Policy {
 	if level < MinLevel {
 		level = MinLevel
@@ -252,7 +285,7 @@ type PresetInfo struct {
 	Groups WorkGroups `json:"groups"`
 }
 
-// Presets are the five slider positions, loosest first.
+// Presets are the nine slider positions, loosest first.
 func Presets() []PresetInfo {
 	out := make([]PresetInfo, 0, MaxLevel)
 	for l := MinLevel; l <= MaxLevel; l++ {

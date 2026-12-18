@@ -164,6 +164,7 @@ func (s *Store) LoadConfig() (config.Config, error) {
 	if err := json.Unmarshal([]byte(raw), &c); err != nil {
 		return config.Config{}, err
 	}
+	c.Upgrade()
 	if c.Keymap == nil {
 		c.Keymap = config.DefaultKeymap()
 	}

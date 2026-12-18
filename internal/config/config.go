@@ -81,7 +81,8 @@ type Config struct {
 	// ReadonlyAllowCommands are extra commands a read-only session may run, each a command
 	// prefix such as "make lint" or "./scripts/ci". The read-only guard allows them.
 	ReadonlyAllowCommands []string `json:"readonly_allow_commands"`
-	// WorkAutonomy is the autonomy slider a new work item starts at, 1 (free rein) to 5 (strict).
+	// WorkAutonomy is the autonomy slider a new work item starts at, 1 (free rein) to 9 (strict); 5 is balanced. Configs before version 2 used
+	// 1 to 5 and are converted once (see Upgrade).
 	WorkAutonomy int `json:"work_autonomy"`
 	// WorkManagerModel and WorkManagerEffort are the model and thinking effort of a work item's
 	// manager; WorkWorkerModel and WorkWorkerEffort are the worker's. Empty means the default
@@ -188,7 +189,7 @@ func (c Config) DefaultTool() string {
 // Default is a new install's settings.
 func Default() Config {
 	return Config{
-		Version:             1,
+		Version:             2,
 		Model:               "opusplan",
 		Tools:               []string{},
 		MonthlyBudget:       map[string]float64{},
@@ -204,7 +205,7 @@ func Default() Config {
 		AutoFallback:        true,
 		WorktreeCopy:        []string{".env", ".env.*", "*.local"},
 		ReadonlyWritePaths:  DefaultReadonlyWritePaths(),
-		WorkAutonomy:        3,
+		WorkAutonomy:        5,
 		WorkLoopRounds:      6,
 		WorkMaxBuilders:     DefaultWorkMaxBuilders,
 		WorkConsultLimit:    DefaultWorkConsultLimit,
@@ -216,6 +217,22 @@ func Default() Config {
 		MemoryEnabled:       true,
 		Embedder:            "auto",
 		Repos:               []Repo{},
+	}
+}
+
+// ConfigVersion is the current Config.Version. Version 2 moved work_autonomy from the old
+// 1 to 5 slider to the nine position one.
+const ConfigVersion = 2
+
+// Upgrade brings a config read from storage up to ConfigVersion, once: a version 1 work_autonomy
+// n in 1 to 5 becomes 2n-1, so the same preset stays selected on the nine position slider (0, unset,
+// stays 0). A config already at ConfigVersion is untouched, so it cannot convert twice.
+func (c *Config) Upgrade() {
+	if c.Version < 2 {
+		if c.WorkAutonomy >= 1 && c.WorkAutonomy <= 5 {
+			c.WorkAutonomy = 2*c.WorkAutonomy - 1
+		}
+		c.Version = 2
 	}
 }
 
@@ -460,8 +477,8 @@ func Validate(c *Config) error {
 			}
 		}
 	}
-	if c.WorkAutonomy < 0 || c.WorkAutonomy > 5 { // 0 is a config written before the setting existed: balanced
-		return fmt.Errorf("work_autonomy must be 1 to 5")
+	if c.WorkAutonomy < 0 || c.WorkAutonomy > 9 { // 0 is a config written before the setting existed: balanced
+		return fmt.Errorf("work_autonomy must be 1 to 9")
 	}
 	if c.WorkLoopRounds < 0 || c.WorkLoopRounds > 1000 {
 		return fmt.Errorf("work_loop_rounds must be 0 (off) to 1000")

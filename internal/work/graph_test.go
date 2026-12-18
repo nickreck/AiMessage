@@ -26,7 +26,7 @@ func TestSubmitPlanGraphIsAManagerToolOnly(t *testing.T) {
 }
 
 func TestManagerPromptSpellsOutTheRubricAndTheSlicingRules(t *testing.T) {
-	p := ManagerPrompt(store.Work{Autonomy: 3}, Resolve(3))
+	p := ManagerPrompt(store.Work{Autonomy: 5}, Resolve(5))
 	for _, want := range []string{
 		"submit_plan_graph", "breadth:", "ambiguity:", "risk_score:", "novelty:", "verifiability:", "5 = hard to verify",
 		"1 = one function or one file", "5 = it cuts across most of the system", "When NOT to slice", "a small change is ONE piece",

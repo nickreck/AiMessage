@@ -110,7 +110,7 @@ func (w *workHarness) delivered(text string) int {
 
 func (w *workHarness) createWork(mut ...func(*WorkCreateRequest)) WorkDetail {
 	w.t.Helper()
-	req := WorkCreateRequest{Title: "Speed up search", Repo: w.repo, Objective: "Make the search endpoint faster; p95 under 200ms.", Autonomy: 3, ManagerModel: "opus"}
+	req := WorkCreateRequest{Title: "Speed up search", Repo: w.repo, Objective: "Make the search endpoint faster; p95 under 200ms.", Autonomy: 5, ManagerModel: "opus"}
 	for _, m := range mut {
 		m(&req)
 	}
@@ -157,7 +157,7 @@ func wantManagerArgv(t *testing.T, label, argv string) {
 		"--disallowedTools Edit,Write,MultiEdit,NotebookEdit,AskUserQuestion",
 		"mcp__aimessage-memory__*,mcp__aimessage-work__*",
 		"--append-system-prompt This session is read-only", "You are the manager of one piece of structured engineering work",
-		"Autonomy level 3 of 5 (Balanced)", "--mcp-config ", "--settings ",
+		"Autonomy level 5 of 9 (Balanced)", "--mcp-config ", "--settings ",
 	} {
 		if !strings.Contains(argv, want) {
 			t.Errorf("%s: argv lacks %q:\n%s", label, want, argv)
@@ -174,7 +174,7 @@ func TestWorkCreateLaunchesAReadOnlyManagerInAScratchTree(t *testing.T) {
 	w := newWorkHarness(t)
 	d := w.createWork()
 	mgr := d.Work.ManagerSession
-	if d.Work.Phase != "planning" || d.Work.Autonomy != 3 || d.Policy.Name != "Balanced" || mgr == "" || d.Work.Repo != w.repo {
+	if d.Work.Phase != "planning" || d.Work.Autonomy != 5 || d.Policy.Name != "Balanced" || mgr == "" || d.Work.Repo != w.repo {
 		t.Fatalf("%+v", d.Work)
 	}
 	if len(d.Sessions) != 1 {
@@ -238,11 +238,11 @@ func TestWorkCreateValidatesAndRollsBack(t *testing.T) {
 		"no objective": func(r *WorkCreateRequest) { r.Objective = " " },
 		"no repo":      func(r *WorkCreateRequest) { r.Repo = "" },
 		"bad shape":    func(r *WorkCreateRequest) { r.Shape = "wobbly" },
-		"bad level":    func(r *WorkCreateRequest) { r.Autonomy = 9 },
+		"bad level":    func(r *WorkCreateRequest) { r.Autonomy = 10 },
 		"bad effort":   func(r *WorkCreateRequest) { r.ManagerEffort = "ludicrous" },
 		"unknown repo": func(r *WorkCreateRequest) { r.Repo = "/no/such/repo" },
 	} {
-		req := WorkCreateRequest{Repo: w.repo, Objective: "x", Autonomy: 3}
+		req := WorkCreateRequest{Repo: w.repo, Objective: "x", Autonomy: 5}
 		mut(&req)
 		if code := w.call("POST", "/v1/work", req, nil); code != 400 {
 			t.Errorf("%s: %d %s", name, code, w.lastBody)
@@ -380,12 +380,12 @@ func TestWorkPlanningLoopEndToEnd(t *testing.T) {
 	}
 
 	// Moving the slider stores the new policy and delivers it to the manager once.
-	w.want(200, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{Level: 5}, &d)
-	if d.Work.Autonomy != 5 || d.Policy.Level != 5 || d.Policy.Name != "Strict" {
+	w.want(200, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{Level: 9}, &d)
+	if d.Work.Autonomy != 9 || d.Policy.Level != 9 || d.Policy.Name != "Strict" {
 		t.Fatalf("%+v", d.Policy)
 	}
-	w.want(400, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{Level: 6}, nil)
-	w.pump("policy delivered", func() bool { return w.delivered("Autonomy level 5") >= 1 })
+	w.want(400, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{Level: 10}, nil)
+	w.pump("policy delivered", func() bool { return w.delivered("Autonomy level 9") >= 1 })
 	w.pump("policy acked", func() bool {
 		for _, e := range w.entriesOf(id) {
 			if e.Kind == "autonomy_changed" && e.DeliveredAt != nil {
@@ -394,7 +394,7 @@ func TestWorkPlanningLoopEndToEnd(t *testing.T) {
 		}
 		return false
 	})
-	if n := w.delivered("Autonomy level 5"); n != 1 {
+	if n := w.delivered("Autonomy level 9"); n != 1 {
 		t.Fatalf("the policy message reached the agent %d times", n)
 	}
 	// The new policy governs decisions: at Strict an approach decision becomes a question.
@@ -522,11 +522,11 @@ func TestWorkPolicyEndpoint(t *testing.T) {
 	w := newWorkHarness(t)
 	var p WorkPolicyReply
 	w.want(200, "GET", "/v1/work/policy", nil, &p)
-	if p.Default != 3 || len(p.Presets) != 5 || len(p.Classes) != 6 || p.Presets[0].Name != "Free rein" {
+	if p.Default != 5 || len(p.Presets) != 9 || len(p.Classes) != 6 || p.Presets[0].Name != "Free rein" {
 		t.Fatalf("%+v", p)
 	}
-	g := p.Presets[2].Groups
-	if len(g.AsksFirst) == 0 || len(g.DecidesAndTells) == 0 || p.Presets[2].Policy.Gates["handoff"].Disposition != "ask" {
+	g := p.Presets[4].Groups
+	if len(g.AsksFirst) == 0 || len(g.DecidesAndTells) == 0 || p.Presets[4].Policy.Gates["handoff"].Disposition != "ask" {
 		t.Fatalf("%+v", g)
 	}
 }

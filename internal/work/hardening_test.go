@@ -201,7 +201,7 @@ func TestDefaultBackoffGrowsIsCappedAndJittered(t *testing.T) {
 
 func TestAPanicInOneWorkItemDoesNotTouchTheOthers(t *testing.T) {
 	f := newOrch(t)
-	if err := f.st.SaveWork(store.Work{ID: "w2", Title: "Other", Repo: "r", Objective: "other", Autonomy: 3, PolicyJSON: Resolve(3).Marshal(), Phase: PhasePlanning, ManagerSession: "m2"}); err != nil {
+	if err := f.st.SaveWork(store.Work{ID: "w2", Title: "Other", Repo: "r", Objective: "other", Autonomy: 5, PolicyJSON: Resolve(5).Marshal(), Phase: PhasePlanning, ManagerSession: "m2"}); err != nil {
 		t.Fatal(err)
 	}
 	f.agents.set("m2", SessionInfo{Exists: true, ChatID: "c2"})
@@ -269,7 +269,7 @@ func TestDaemonRestartGivesBothAgentsTheStateInBand(t *testing.T) {
 			t.Errorf("%s lacks the plan version and hash: %q", who, text)
 		}
 	}
-	if !strings.Contains(mLast, "Autonomy policy in force") || !strings.Contains(mLast, Resolve(3).Name) {
+	if !strings.Contains(mLast, "Autonomy policy in force") || !strings.Contains(mLast, Resolve(5).Name) {
 		t.Errorf("the manager is told the policy: %q", mLast)
 	}
 }
@@ -305,7 +305,7 @@ func TestFreshBootstrapKeepsTheSessionAndCarriesPlanLedgerAndGit(t *testing.T) {
 		t.Fatalf("the same session ids, so the cost keeps summing: %v", f.agents.restartIDs)
 	}
 	for i, want := range [][]string{
-		{"taking over as manager", "Plan body: do X.", "Ledger so far", "ship the thing", "Autonomy level 3"},
+		{"taking over as manager", "Plan body: do X.", "Ledger so far", "ship the thing", "Autonomy level 5"},
 		{"taking over as the implementer", "Plan body: do X.", "Ledger so far", "3 commits, 2 files changed"},
 	} {
 		for _, w := range want {
