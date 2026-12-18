@@ -282,6 +282,10 @@ func DatasetSchema() Schema {
 		{Key: "meetings", Label: "Meetings", About: "Imported meetings and out-of-office blocks.",
 			Dims:     dims(Dim{"repo", "Repo", false}, Dim{"category", "Category", false}, Dim{"kind", "Kind", false}, Dim{"title", "Title", false}),
 			Measures: meetingMeasures},
+		{Key: "requests", Label: "Requests", About: "One row per request (work item) in the window, with the numbers of the business report: spend, redone work, lead time, time by stage, your time and the agents' time, estimate accuracy.",
+			Dims: dims(Dim{"project", "Project", false}, Dim{"type", "Request type", false}, Dim{"type_source", "Type chosen by", false}, Dim{"state", "State", false},
+				Dim{"shape", "Shape", false}, Dim{"request", "Request", false}),
+			Measures: requestMeasures},
 		{Key: "memory", Label: "Memory", About: "Every time memory was consulted: the recall a hook injected, and the searches and saves an agent made itself.",
 			Dims: dims(Dim{"repo", "Repo", false}, Dim{"session", "Session", false}, Dim{"kind", "Kind", false}, Dim{"source", "Hook or agent", false},
 				Dim{"event", "Hook event or tool", false}, Dim{"result", "Found something", false}, Dim{"query", "Query", false}),
@@ -341,6 +345,11 @@ func derive(dataset string, m map[string]float64) {
 	case "todos":
 		m["avg_cycle_sec"] = ratio(m["cycle_sec"], m["done"])
 		m["done_rate"] = 100 * ratio(m["done"], m["todos"])
+	case "requests":
+		m["avg_lead_time_sec"] = ratio(m["lead_time"], m["delivered"])
+		m["cost_per_request"] = ratio(m["spend"], m["requests"])
+		m["rework_share"] = 100 * ratio(m["rework_spend"], m["spend"])
+		m["estimate_accuracy"] = 100 * ratio(m["within_estimate"], m["estimated"])
 	case "meetings":
 		m["avg_meeting_sec"] = ratio(m["meeting_sec"], m["meetings"])
 	case "memory":

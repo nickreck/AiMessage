@@ -312,6 +312,7 @@ func (s *Server) routeTable() []route {
 		{"GET /v1/analytics", s.analytics},
 		{"GET /v1/analytics/schema", s.analyticsSchema},
 		{"GET /v1/analytics/explore", s.analyticsExplore},
+		{"GET /v1/analytics/business", s.analyticsBusiness},
 		{"POST /v1/analytics/import", s.analyticsImport},
 		{"GET /v1/meetings", s.meetings},
 		{"POST /v1/meetings", s.importMeetings},
