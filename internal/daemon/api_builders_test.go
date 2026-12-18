@@ -100,7 +100,7 @@ func (w *workHarness) waitPiece(id, piece, status string) work.PieceView {
 				p = x
 			}
 		}
-		return p.Status == status
+		return p.Status == status && (status != "building" || p.Worktree != "")
 	})
 	return p
 }
@@ -181,6 +181,7 @@ func TestThreePieceGraphBuildsInParallelMergesAndOpensOnePR(t *testing.T) {
 	w.mustTool(mgr, "accept_piece", map[string]any{"piece": "b"}, "")
 	w.waitPiece(id, "b", "merged")
 	c := w.waitPiece(id, "c", "building")
+	waitFor(t, "c is launched", func() bool { return len(w.builderLaunches()) >= 3 })
 	if len(w.builderLaunches()) != 3 {
 		t.Fatalf("c starts once: %d launches", len(w.builderLaunches()))
 	}
