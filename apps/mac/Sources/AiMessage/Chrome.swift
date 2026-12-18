@@ -13,8 +13,10 @@ struct TitleBudgetBar: View {
         let resets = resetsText(to: model.budget.str("to"))
         Button { model.present(.analytics) } label: {
             ViewThatFits(in: .horizontal) {
-                content(lines, resets: resets, showResets: true).fixedSize()
-                content(lines, resets: resets, showResets: false).fixedSize()
+                // As the bar narrows, the progress bars go first: the reset times are what you look here for.
+                content(lines, resets: resets, showResets: true, showBars: true).fixedSize()
+                content(lines, resets: resets, showResets: true, showBars: false).fixedSize()
+                content(lines, resets: resets, showResets: false, showBars: false).fixedSize()
                 title.fixedSize()
             }
             .padding(.horizontal, AppSpacing.xl)
@@ -34,13 +36,13 @@ struct TitleBudgetBar: View {
     }
 
     @ViewBuilder
-    private func content(_ lines: [BudgetLine], resets: String, showResets: Bool) -> some View {
+    private func content(_ lines: [BudgetLine], resets: String, showResets: Bool, showBars: Bool) -> some View {
         if lines.isEmpty {
             title
         } else {
             HStack(spacing: AppSpacing.xl) {
                 HStack(spacing: AppSpacing.page) {
-                    ForEach(lines.indices, id: \.self) { i in line(lines[i], resets: resets, showResets: showResets) }
+                    ForEach(lines.indices, id: \.self) { i in line(lines[i], resets: resets, showResets: showResets, showBars: showBars) }
                 }
                 .padding(.horizontal, AppSpacing.xl).padding(.vertical, 3)
                 .background(Capsule().fill(Color.primary.opacity(0.06)))
@@ -48,7 +50,7 @@ struct TitleBudgetBar: View {
         }
     }
 
-    private func line(_ l: BudgetLine, resets: String, showResets: Bool) -> some View {
+    private func line(_ l: BudgetLine, resets: String, showResets: Bool, showBars: Bool) -> some View {
         let tokenMode = model.budget.str("mode") == "tokens"
         let windows = l.windows
         return HStack(spacing: AppSpacing.sm) {
@@ -58,26 +60,30 @@ struct TitleBudgetBar: View {
                     .font(AppFont.body.monospacedDigit()).foregroundStyle(.secondary)
             }
             ForEach(windows.indices, id: \.self) { i in
-                window(windows[i], tokenMode: tokenMode, showResets: showResets, monthly: windows.count == 1, resets: resets)
+                window(windows[i], tokenMode: tokenMode, showResets: showResets, showBars: showBars, monthly: windows.count == 1, resets: resets)
             }
         }
         .help(sentence(l, tokenMode: tokenMode))
     }
 
     /// One window: cost is "$spent of $budget", tokens is "used of allotment", each with a progress bar.
-    private func window(_ w: BudgetWindow, tokenMode: Bool, showResets: Bool, monthly: Bool, resets: String) -> some View {
+    private func window(_ w: BudgetWindow, tokenMode: Bool, showResets: Bool, showBars: Bool, monthly: Bool, resets: String) -> some View {
         let tint = model.theme.tone(w.tone(tokenMode: tokenMode))
         let used = tokenMode ? "\(Fmt.tokens(w.tokens))" : (w.spendLabel == "unavailable" ? "spend unavailable" : w.spendLabel)
         let cap = tokenMode ? w.tokenBudget.map { Fmt.tokens($0) } : w.spendBudget.map { Fmt.dollars($0) }
         return HStack(spacing: AppSpacing.sm) {
             if !monthly { Text(w.label).font(AppFont.body).foregroundStyle(.secondary) }
             if tokenMode, w.tokenBudget == nil, let left = w.percentLeft, let ratio = w.ratio(tokenMode: true) {
-                ProgressView(value: min(max(ratio, 0), 1))
-                    .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
+                if showBars {
+                    ProgressView(value: min(max(ratio, 0), 1))
+                        .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
+                }
                 Text("\(left)% left").font(AppFont.body.monospacedDigit()).foregroundStyle(tint)
             } else if let ratio = w.ratio(tokenMode: tokenMode), let cap {
-                ProgressView(value: min(max(ratio, 0), 1))
-                    .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
+                if showBars {
+                    ProgressView(value: min(max(ratio, 0), 1))
+                        .progressViewStyle(.linear).controlSize(.small).tint(tint).frame(width: 44)
+                }
                 Text("\(used) of \(cap)").font(AppFont.body.monospacedDigit()).foregroundStyle(tint)
             } else {
                 Text(cap == nil ? (tokenMode ? "\(used) tokens · limit unknown" : "\(used) · no limit") : used)
