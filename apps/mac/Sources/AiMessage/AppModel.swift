@@ -10,9 +10,6 @@ final class AppModel: ObservableObject {
     @Published private(set) var sessions: [Session] = []
     /// The open work items (GET /v1/work), newest first as the daemon sends them.
     @Published var works: [WorkItem] = []
-    /// True while another surface (the request page's chat drawer) owns the left edge: the sidebar's
-    /// hover strip does nothing and an open sidebar panel hides.
-    @Published var sidebarRevealSuppressed = false
     /// The autonomy presets (GET /v1/work/policy); empty until first loaded.
     @Published var policySet = WorkPolicySet()
     @Published private(set) var budget: JSON = [:]
@@ -72,17 +69,19 @@ final class AppModel: ObservableObject {
     func toggleViewMode() { setViewMode(viewMode.other) }
 
     @Published var columns: NavigationSplitViewVisibility = .all
-    static let sidebarAutoHideKey = "factorySidebarAutoHide"
-    /// The Factory view tucks its sidebar away until the pointer touches the left edge (default); off pins it. Persisted.
-    @Published var sidebarAutoHide: Bool = (UserDefaults.standard.object(forKey: AppModel.sidebarAutoHideKey) as? Bool) ?? true {
-        didSet { UserDefaults.standard.set(sidebarAutoHide, forKey: Self.sidebarAutoHideKey) }
+    static let sidebarFullKey = "factorySidebarFull"
+    /// The Factory view's left column: the slim icon rail (default) or the full sidebar with names. It changes only on a click or
+    /// the shortcut, never with the pointer. Persisted.
+    @Published var sidebarFull: Bool = (UserDefaults.standard.object(forKey: AppModel.sidebarFullKey) as? Bool) ?? false {
+        didSet {
+            // Snapshot runs must not write the real preferences.
+            if SnapshotFixture.shellWorks == nil { UserDefaults.standard.set(sidebarFull, forKey: Self.sidebarFullKey) }
+            // The search field lives in the full sidebar; leaving it must not leave a filter nobody can see.
+            if !sidebarFull { query = "" }
+        }
     }
-    /// Bumped when the keyboard moves through the sidebar, so an auto-hidden panel shows while you do.
-    @Published var sidebarKeyNudge = 0
-    /// Preview snapshots only: keeps the auto-hide panel open.
-    @Published var sidebarSnapshotReveal = false
-    /// The Factory view with its sidebar auto-hidden.
-    var sidebarAutoHidden: Bool { !developerView && sidebarAutoHide }
+    /// The Factory view with its icon rail showing.
+    var showsRail: Bool { !developerView && !sidebarFull }
     /// True after the first attempt to load sessions, whether or not it worked.
     @Published private(set) var loaded = false
     /// True once the settings (and so the colour scheme) have been read, or the attempt failed. The window stays hidden until then.
@@ -155,12 +154,14 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// The requests, grouped for the sidebar: waiting for you, in progress, delivered. The search narrows them.
+    /// The requests the sidebar and the rail list: waiting for you and in progress. Delivered and closed requests live on
+    /// History; a search still finds them.
     var requestGroups: [RequestGroup] {
-        // Closed requests live in History; a search still finds them.
-        RequestGrouping.groups(works: works, fast: fastLane, query: query, showClosed: !query.trimmingCharacters(in: .whitespaces).isEmpty,
-                                // The Needs you row and each request's red badge already say what waits on you.
-                                separateWaiting: false)
+        let searching = !query.trimmingCharacters(in: .whitespaces).isEmpty
+        return RequestGrouping.groups(works: works, fast: fastLane, query: query, showClosed: searching,
+                                      // The Needs you row and each request's red badge already say what waits on you.
+                                      separateWaiting: false)
+            .filter { searching || $0.kind != .delivered }
     }
 
     /// The sessions the Developer view lists, narrowed by the sidebar search.
@@ -458,8 +459,8 @@ final class AppModel: ObservableObject {
 
     func toggleSidebar() {
         if !developerView {
-            // The Factory view switches between pinned and auto-hide.
-            sidebarAutoHide.toggle()
+            // The Factory view switches between the icon rail and the full sidebar.
+            sidebarFull.toggle()
             return
         }
         withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { columns = columns == .detailOnly ? .all : .detailOnly }
@@ -643,7 +644,6 @@ final class AppModel: ObservableObject {
 
     func move(_ delta: Int) {
         if let next = ShellNav.move(navIDs, from: selectedID, by: delta) { selectedID = next }
-        if sidebarAutoHidden { sidebarKeyNudge += 1 }
     }
 
     func selectEdge(first: Bool) {

@@ -15,6 +15,28 @@ enum SnapshotFixture {
     /// True while the snapshot hook wants the planner chat drawer open ("fixture:chat").
     static var openChat = false
 
+    /// Preview snapshots of the whole window (AIMESSAGE_SNAPSHOT_RAIL=1): requests that stand in for the daemon's list, so the
+    /// rail and the sidebar have something to show. nil otherwise.
+    static var shellWorks: [WorkItem]?
+
+    static func makeShellWorks() -> [WorkItem] {
+        func w(_ id: String, _ title: String, _ phase: String, needs: Int = 0, at: String, pieces: (Int, Int)? = nil, repo: String = "web") -> JSON {
+            var j: JSON = ["id": id, "title": title, "repo": repo, "phase": phase, "needs_you": needs,
+                           "created_at": "2026-12-18T07:00:00Z", "updated_at": at, "manager_status": "working"]
+            if let pieces { j["pieces_total"] = pieces.1; j["pieces_done"] = pieces.0 }
+            return j
+        }
+        let list: [JSON] = [
+            w(workID, "Add a login page with lockout", "implementing", needs: 1, at: "2026-12-18T10:30:00Z", pieces: (2, 5)),
+            w("fx-2", "Speed up the search results", "implementing", at: "2026-12-18T10:20:00Z", pieces: (4, 5), repo: "api"),
+            w("fx-3", "Dark mode for settings", "planning", at: "2026-12-18T10:10:00Z"),
+            w("fx-4", "Export invoices as CSV", "verifying", at: "2026-12-18T10:00:00Z", pieces: (3, 3), repo: "api"),
+            w("fx-5", "Rename the Team page", "awaiting_approval", needs: 1, at: "2026-12-18T09:50:00Z"),
+            w("fx-6", "Fix the broken footer link", "done", at: "2026-12-17T16:00:00Z"),
+        ]
+        return list.compactMap(WorkItem.init)
+    }
+
     /// What the live box shows: a planner thinking, and the tool it is running.
     static var live: LiveSnapshot {
         LiveSnapshot(thinking: "The review says the token is compared with ==, which leaks timing. I should send the same builder back with the exact fix, "

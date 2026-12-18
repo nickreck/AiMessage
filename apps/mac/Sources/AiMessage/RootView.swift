@@ -32,14 +32,18 @@ struct RootView: View {
         }
     }
 
-    /// Developer view: the toggle's state. Factory view: only the pinned mode shows the column; auto-hide shows the detail
-    /// and the panel is an overlay, so hovering never changes the split view.
+    /// Developer view: the toggle's state. Factory view: the column is always there, as the icon rail or the full sidebar,
+    /// and only an explicit click or shortcut switches between them.
     private var columnVisibility: Binding<NavigationSplitViewVisibility> {
         Binding(
-            get: { model.developerView ? model.columns : (model.sidebarAutoHide ? .detailOnly : .all) },
-            set: { new in
-                if model.developerView { model.columns = new } else { model.sidebarAutoHide = new == .detailOnly }
-            })
+            get: { model.developerView ? model.columns : .all },
+            set: { new in if model.developerView { model.columns = new } }
+            )
+    }
+
+    /// The sidebar column's widths: fixed for the rail, the usual range for the full sidebar and the Developer view.
+    private var sidebarWidth: (min: CGFloat, ideal: CGFloat, max: CGFloat) {
+        model.showsRail ? (IconRail.width, IconRail.width, IconRail.width) : (AppLayout.sidebarMin, AppLayout.sidebarIdeal, AppLayout.sidebarMax)
     }
 
     private var main: some View {
@@ -48,9 +52,9 @@ struct RootView: View {
             if let info = model.update { UpdateBanner(info: info) }
             NavigationSplitView(columnVisibility: columnVisibility) {
                 Group {
-                    if model.developerView { DeveloperRail() } else { Rail() }
+                    if model.developerView { DeveloperRail() } else if model.sidebarFull { Rail() } else { IconRail() }
                 }
-                    .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
+                    .navigationSplitViewColumnWidth(min: sidebarWidth.min, ideal: sidebarWidth.ideal, max: sidebarWidth.max)
             } detail: {
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -60,9 +64,6 @@ struct RootView: View {
                     .overlay(alignment: .leading) { Rectangle().fill(theme.border).frame(width: 1) }
             }
             .toolbar(removing: .sidebarToggle)
-            .overlay(alignment: .leading) {
-                if !model.developerView { AutoHideSidebar() }
-            }
             // The key hints are for the Developer view; the Factory view is for people who point and click.
             if model.developerView { HintBar() }
         }

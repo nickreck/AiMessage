@@ -33,7 +33,7 @@ Guide: [Structured work](work.md), [Quick mode](sessions.md#quick-mode)
 
 ## The request page
 
-Click a request in the sidebar. Top to bottom:
+Click a request in the rail (the slim column of icons on the left; the sidebar button in the toolbar widens it into a list with names). Top to bottom:
 
 - **Decisions** that need you, answered in place. A question card has a **You decide** button that hands the choice back to the planner; a plan approval shows a summary and what changed, and can be approved or sent back with a reason.
 - **Progress**: Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered. Paused and cancelled requests look different.
@@ -41,7 +41,7 @@ Click a request in the sidebar. Top to bottom:
 - **Deliverable**: the link to what was built, once there is one.
 - **Spend**: "$1.20 of $5.00" with a bar, and the split between planner and builder. **Change budget** is there too.
 - **How involved do you want to be?** The slider, live.
-- **Message the planner**: type to it at any time.
+- **Message the planner**: type to it at any time. **Chat with the planner** at the top opens the conversation as a panel on the right; Esc or a click on the dimmed page closes it.
 - **Activity**: what happened, in plain sentences, newest first, with filters.
 - **Agents**, folded away: "Planner: Opus 5.5", "Builder: Sonnet 4.5", with **Open in developer view** to read an agent's chat.
 
@@ -51,7 +51,7 @@ Guide: [Structured work](work.md#in-the-mac-app)
 
 ## Needs you
 
-Row two of the sidebar, with a badge of how many decisions are waiting. The same decisions as Home's first lane, on a page of their own. The dock badge and system notifications use the same count: "Needs your decision", "Plan ready for your approval", "Delivered".
+The second icon of the rail (and the second row of the sidebar), with a badge of how many decisions are waiting. The same decisions as Home's first lane, on a page of their own. The dock badge and system notifications use the same count: "Needs your decision", "Plan ready for your approval", "Delivered".
 
 ## Projects
 
@@ -85,7 +85,7 @@ Guide: [The new-session wizard](sessions.md#the-new-session-wizard-mac-app)
 
 ![Switching between sessions](../assets/sessions.gif)
 
-`cmd+]` and `cmd+[` walk the sidebar. `cmd+1` to `cmd+9` jump to a row: Home, Needs you, your requests, Projects, Spend. `cmd+k` finds any request, page or action by name.
+`cmd+]` and `cmd+[` walk the rail (or the sidebar). `cmd+1` to `cmd+9` jump to an item: Home, Needs you, Projects, History, then the requests in progress. `cmd+k` finds any request, page or action by name.
 
 Guide: [Sessions](sessions.md)
 
