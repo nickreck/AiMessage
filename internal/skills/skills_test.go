@@ -164,7 +164,7 @@ func TestImportZipRejectsTraversalAndBombs(t *testing.T) {
 	if _, err := os.Stat(PluginDir("bad")); err == nil {
 		t.Error("a rejected import left files")
 	}
-		var b copyBudget
+	var b copyBudget
 	b.bytes = MaxImportBytes
 	if err := b.add(1); err == nil {
 		t.Error("size budget not enforced")
