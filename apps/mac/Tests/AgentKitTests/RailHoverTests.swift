@@ -98,4 +98,42 @@ final class RailHoverTests: XCTestCase {
         h.tick(at: 5)
         XCTAssertFalse(h.expanded, "a menu alone never opens the panel")
     }
+
+    func testMovingBetweenRegionsNeverLeaves() {
+        var h = RailHover()
+        h.pointer(inside: true, at: 0, region: "rail")
+        h.tick(at: 0.2)
+        XCTAssertTrue(h.expanded)
+        // The panel's enter arrives before the rail's exit.
+        h.pointer(inside: true, at: 1, region: "panel")
+        h.pointer(inside: false, at: 1, region: "rail")
+        XCTAssertTrue(h.pointerInside)
+        XCTAssertNil(h.deadline)
+        h.tick(at: 5)
+        XCTAssertTrue(h.expanded)
+    }
+
+    func testExitBeforeEnterWithinTheCloseDelayKeepsItOpen() {
+        var h = RailHover()
+        h.pointer(inside: true, at: 0, region: "rail")
+        h.tick(at: 0.2)
+        h.pointer(inside: false, at: 1, region: "rail")
+        h.pointer(inside: true, at: 1.01, region: "panel")
+        h.tick(at: 2)
+        XCTAssertTrue(h.expanded)
+        XCTAssertNil(h.deadline)
+    }
+
+    func testLeavingTheUnionClosesAfterTheCloseDelay() {
+        var h = RailHover()
+        h.pointer(inside: true, at: 0, region: "rail")
+        h.pointer(inside: true, at: 0.1, region: "panel")
+        h.tick(at: 0.2)
+        h.pointer(inside: false, at: 1, region: "rail")
+        XCTAssertNil(h.deadline)
+        h.pointer(inside: false, at: 2, region: "panel")
+        XCTAssertEqual(h.deadline ?? 0, 2.3, accuracy: 1e-9)
+        h.tick(at: 2.3)
+        XCTAssertFalse(h.expanded)
+    }
 }

@@ -14,7 +14,9 @@ public struct RailHover: Equatable, Sendable {
     private static let slack: Double = 1e-9
 
     public private(set) var expanded = false
-    public private(set) var pointerInside = false
+    /// Whether the pointer is in the union of the regions that reported it (the rail and the panel count as one surface).
+    public var pointerInside: Bool { !regions.isEmpty }
+    private var regions: Set<String> = []
     public private(set) var focused = false
     /// How many menus or popovers are showing; the panel stays open while there is one.
     public private(set) var holds = 0
@@ -26,10 +28,13 @@ public struct RailHover: Equatable, Sendable {
     /// Something keeps the panel open.
     public var active: Bool { pointerInside || focused || holds > 0 }
 
-    public mutating func pointer(inside: Bool, at now: Double) {
-        guard inside != pointerInside else { return }
-        pointerInside = inside
-        pointerSince = inside ? now : nil
+    /// The pointer entered or left one hover region. The panel is outside only when it has left every region, so moving from
+    /// one region onto another counts as staying, whichever of the exit and the enter arrives first.
+    public mutating func pointer(inside: Bool, at now: Double, region: String = "rail") {
+        let was = pointerInside
+        if inside { regions.insert(region) } else { regions.remove(region) }
+        guard pointerInside != was else { return }
+        pointerSince = pointerInside ? now : nil
         update(at: now)
     }
 

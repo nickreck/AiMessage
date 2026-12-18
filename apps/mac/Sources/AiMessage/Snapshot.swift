@@ -49,6 +49,7 @@ enum Snapshot {
                     switch id {
                     case "ui:rail": model.railHover.focus(false)
                     case "ui:rail:open": model.railHover.focus(true)
+                    case "ui:rail:path": model.railHover.focus(false); await drivePointer()
                     default:
                         model.railHover.focus(false)
                         SnapshotFixture.useFixtures = true
@@ -73,6 +74,41 @@ enum Snapshot {
             }
             FileManager.default.createFile(atPath: (dir as NSString).appendingPathComponent("done"), contents: Data())
         }
+    }
+
+    /// Moves the real cursor along off rail, Home icon (rest 1s), right into the panel, back over the rail edge, off; the hover trace
+    /// (AIMESSAGE_DEBUG_RAIL) then shows what the rail's hover regions did. Needs the window on screen.
+    private static func drivePointer() async {
+        guard let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.sheetParent == nil }),
+              let screen = w.screen else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+        try? await Task.sleep(for: .seconds(1))
+        // Window-content coordinates: x from the left edge, y below the top of the content area.
+        var cur = CGPoint(x: 700, y: 400)
+        func move(_ x: CGFloat, _ y: CGFloat, _ label: String) async {
+            RailDebug.log("-- pointer to \(label) (\(Int(x)),\(Int(y)))")
+            let from = cur
+            for i in 1...8 {
+                let t = CGFloat(i) / 8
+                let q = CGPoint(x: from.x + (x - from.x) * t, y: from.y + (y - from.y) * t)
+                cur = q
+                let local = NSPoint(x: q.x, y: w.contentLayoutRect.maxY - q.y)
+                // A mouseMoved event sent straight to the window, and the real cursor moved to the same place when a display is there.
+                let screenPoint = w.convertPoint(toScreen: local)
+                CGWarpMouseCursorPosition(CGPoint(x: screenPoint.x, y: screen.frame.maxY - screenPoint.y))
+                if let e = NSEvent.mouseEvent(with: .mouseMoved, location: local, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { w.sendEvent(e) }
+                try? await Task.sleep(for: .milliseconds(25))
+            }
+        }
+        try? await Task.sleep(for: .seconds(2)); await move(500, 300, "off rail"); try? await Task.sleep(for: .seconds(0.6))
+        await move(30, 34, "Home icon"); try? await Task.sleep(for: .seconds(1))
+        await move(150, 34, "panel (Home row)"); try? await Task.sleep(for: .seconds(1))
+        await move(230, 140, "panel lower"); try? await Task.sleep(for: .seconds(0.8))
+        await move(58, 140, "rail edge"); try? await Task.sleep(for: .seconds(0.8))
+        await move(30, 140, "rail"); try? await Task.sleep(for: .seconds(0.8))
+        await move(500, 300, "off"); try? await Task.sleep(for: .seconds(1))
     }
 
     /// Appends the window width, the toolbar's items and whether it shows its ">>" overflow chevron to <dir>/toolbar.txt.
