@@ -24,6 +24,7 @@ import (
 	"github.com/nickreck/aimessage/internal/paths"
 	"github.com/nickreck/aimessage/internal/recap"
 	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/skills"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
@@ -99,7 +100,7 @@ func newHarness(t *testing.T) *harness {
 	}
 	trackMemory(mem, st)
 	bus := events.New()
-	srv := &Server{store: st, bus: bus, mem: mem, quit: make(chan struct{}), loopDone: make(chan struct{}), stopped: make(chan struct{}), sess: sessions.New(st, bus, "aimessage")}
+	srv := &Server{store: st, bus: bus, mem: mem, quit: make(chan struct{}), loopDone: make(chan struct{}), stopped: make(chan struct{}), sess: sessions.New(st, bus, "aimessage"), secrets: skills.NewMemStore()}
 	cfg, _ := st.LoadConfig()
 	cfg.ClaudePath = filepath.Join(bin, "claude")
 	cfg.GrokPath = filepath.Join(bin, "grok")
