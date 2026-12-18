@@ -55,9 +55,8 @@ func TestQuickSessionLaunchesWithTheQuickContractOnCreateAndRestore(t *testing.T
 		t.Fatal(err)
 	}
 	waitFor(t, "restore launch", func() bool { return strings.Count(h.argvLog(), "--append-system-prompt "+quickMarker) == 2 })
-	if n := strings.Count(h.argvLog(), "--resume"); n < 2 {
-		t.Errorf("restore should resume: %q", h.argvLog())
-	}
+	// Both sessions are restored, but their launches are logged independently: wait for both.
+	waitFor(t, "both restored sessions resume", func() bool { return strings.Count(h.argvLog(), "--resume") >= 2 })
 }
 
 func TestQuickSessionDeniesTheThirdQuestion(t *testing.T) {
