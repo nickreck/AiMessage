@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     private var model: AppModel { AppModel.shared }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        LayoutLoopWatch.install()
         if Bundle.main.bundleIdentifier != nil {
             let center = UNUserNotificationCenter.current()
             center.delegate = self
