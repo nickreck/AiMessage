@@ -1,0 +1,5 @@
+# Built binaries. Never commit them.
+/dummytodo
+/dummy-todo
+*.exe
+*.test
