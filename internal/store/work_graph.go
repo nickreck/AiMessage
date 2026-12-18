@@ -19,10 +19,19 @@ type WorkGraph struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
-// Piece statuses.
+// Piece statuses. A piece is planned until its dependencies are merged, ready when they are,
+// building while a builder works on it, verifying while the planner checks it (and while its merge
+// into the integration branch is pending), then merged. failed and blocked wait for the owner;
+// skipped is a piece the owner dropped (it counts as done for the pieces that depend on it).
 const (
-	PieceStatusPlanned = "planned"
-	PieceStatusBlocked = "blocked"
+	PieceStatusPlanned   = "planned"
+	PieceStatusReady     = "ready"
+	PieceStatusBuilding  = "building"
+	PieceStatusVerifying = "verifying"
+	PieceStatusMerged    = "merged"
+	PieceStatusFailed    = "failed"
+	PieceStatusBlocked   = "blocked"
+	PieceStatusSkipped   = "skipped"
 )
 
 // WorkPiece is one piece of a stored graph with its grade and routing.
@@ -44,16 +53,42 @@ type WorkPiece struct {
 	// AssignmentJSON and GradeJSON are the full routing result and grade breakdown.
 	AssignmentJSON string `json:"-"`
 	GradeJSON      string `json:"-"`
+
+	// Lifecycle (v2 builders). SessionID is the current builder; Branch and Worktree its own.
+	SessionID     string `json:"session,omitempty"`
+	Branch        string `json:"branch,omitempty"`
+	Worktree      string `json:"worktree,omitempty"`
+	Attempts      int    `json:"attempts"`
+	Escalations   int    `json:"escalations"`
+	Rejections    int    `json:"rejections"`
+	MergeAttempts int    `json:"merge_attempts"`
+	// Accepted is set when the planner accepted the piece: its merge is pending or being retried.
+	Accepted   bool       `json:"accepted,omitempty"`
+	MergedSHA  string     `json:"merged_sha,omitempty"`
+	StartedAt  *time.Time `json:"started_at,omitempty"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+	FailReason string     `json:"fail_reason,omitempty"`
 }
 
-const pieceCols = `work_id, id, version, kind, grade, tier, model, effort, est_low_micros, est_high_micros, status, blocked_reason, overridden, assignment_json, grade_json`
+const pieceBaseCols = `work_id, id, version, kind, grade, tier, model, effort, est_low_micros, est_high_micros, status, blocked_reason, overridden, assignment_json, grade_json`
+const pieceCols = pieceBaseCols + `, session_id, branch, worktree, attempts, escalations, rejections, merge_attempts, accepted, merged_sha, started_at, finished_at, fail_reason`
 
 func scanPiece(sc rowScanner) (WorkPiece, error) {
 	var p WorkPiece
-	var over int
+	var over, acc int
+	var started, finished int64
 	err := sc.Scan(&p.WorkID, &p.ID, &p.Version, &p.Kind, &p.Grade, &p.Tier, &p.Model, &p.Effort, &p.EstLowMicros, &p.EstHighMicros,
-		&p.Status, &p.BlockedReason, &over, &p.AssignmentJSON, &p.GradeJSON)
-	p.Overridden = over != 0
+		&p.Status, &p.BlockedReason, &over, &p.AssignmentJSON, &p.GradeJSON,
+		&p.SessionID, &p.Branch, &p.Worktree, &p.Attempts, &p.Escalations, &p.Rejections, &p.MergeAttempts, &acc, &p.MergedSHA, &started, &finished, &p.FailReason)
+	p.Overridden, p.Accepted = over != 0, acc != 0
+	if started > 0 {
+		t := time.UnixMilli(started)
+		p.StartedAt = &t
+	}
+	if finished > 0 {
+		t := time.UnixMilli(finished)
+		p.FinishedAt = &t
+	}
 	return p, err
 }
 
@@ -77,7 +112,7 @@ func (s *Store) SaveGraph(g WorkGraph, pieces []WorkPiece) error {
 		return err
 	}
 	for _, p := range pieces {
-		if _, err := tx.Exec(`INSERT INTO work_pieces(`+pieceCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		if _, err := tx.Exec(`INSERT INTO work_pieces(`+pieceBaseCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			g.WorkID, p.ID, g.Version, p.Kind, p.Grade, p.Tier, p.Model, p.Effort, p.EstLowMicros, p.EstHighMicros, p.Status,
 			p.BlockedReason, b2i(p.Overridden), p.AssignmentJSON, p.GradeJSON); err != nil {
 			return err

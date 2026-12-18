@@ -330,4 +330,20 @@ var migrations = []string{
 	   grade_json TEXT NOT NULL DEFAULT '',
 	   PRIMARY KEY (work_id, version, id)
 	 );`,
+	// Piece lifecycle (v2 builders): the builder session, its branch and worktree, the counters that
+	// drive escalation, the merge into the integration branch, and the work's integration branch.
+	`ALTER TABLE work_pieces ADD COLUMN session_id TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work_pieces ADD COLUMN branch TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work_pieces ADD COLUMN worktree TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work_pieces ADD COLUMN attempts INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN escalations INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN rejections INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN merge_attempts INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN accepted INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN merged_sha TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work_pieces ADD COLUMN started_at INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN finished_at INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work_pieces ADD COLUMN fail_reason TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work ADD COLUMN integration_branch TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work ADD COLUMN integration_worktree TEXT NOT NULL DEFAULT '';`,
 }
