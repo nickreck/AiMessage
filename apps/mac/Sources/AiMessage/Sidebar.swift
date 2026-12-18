@@ -24,15 +24,6 @@ struct Rail: View {
                             .contextMenu { menu(for: row) }
                             .selectable(row.id, hovered: $hoveredID)
                     }
-                    if group.kind == .delivered && model.query.isEmpty {
-                        Button { model.openPage(.history) } label: {
-                            Text("All past requests").font(AppFont.meta).foregroundStyle(.secondary)
-                                .padding(.horizontal, AppSpacing.sm).padding(.vertical, AppSpacing.xs)
-                        }
-                        .buttonStyle(.plain)
-                        .selectionDisabled()
-                        .listRowSeparator(.hidden)
-                    }
                 }
             }
             // Nothing in flight needs no words here: Home already invites the next request.

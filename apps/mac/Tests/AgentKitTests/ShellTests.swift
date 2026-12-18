@@ -61,6 +61,12 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(PlannerChoices.defaultPlanner(all, settings: ["work_manager_model": "opus"]), "opus")
         XCTAssertEqual(PlannerChoices.defaultPlanner(all, settings: ["work_manager_model": "opus", "work_planner_model": "sonnet"]), "sonnet")
         XCTAssertEqual(PlannerChoices.defaultPlanner([], settings: [:]), "")
+        let withPlan = all + [["id": "opusplan", "tool": "claude"]]
+        XCTAssertEqual(PlannerChoices.defaultPlanner(withPlan, settings: ["model": "opusplan"]), "opusplan", "the app's model before the daemon's flag")
+        XCTAssertEqual(PlannerChoices.defaultPlanner(all, settings: ["model": "grok-4"]), "claude-sonnet-4-5", "the planner must be a Claude model")
+        XCTAssertEqual(PlannerChoices.appModel(withPlan, settings: ["model": "opusplan"]), "opusplan")
+        XCTAssertEqual(PlannerChoices.appModel(all, settings: [:]), "claude-sonnet-4-5", "before settings load: Claude's default, not grok's")
+        XCTAssertEqual(PlannerChoices.appModel([["id": "grok-4", "tool": "grok", "default": true], ["id": "claude-haiku-4-5", "tool": "claude"]], settings: [:]), "claude-haiku-4-5")
         XCTAssertEqual(PlannerChoices.defaultEffort(settings: ["work_manager_effort": "high"]), "high")
         XCTAssertEqual(PlannerChoices.defaultEffort(settings: ["work_manager_effort": "high", "work_planner_effort": "low"]), "low")
         XCTAssertEqual(PlannerChoices.fastLaneModel(all), "claude-haiku-4-5")

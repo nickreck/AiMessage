@@ -43,6 +43,8 @@ struct FastStartField: View {
     @State private var projects: [String] = []
     @State private var models: [JSON] = []
     @State private var modelID = ""
+    /// True once you choose a model here; until then it follows the app's model as settings load.
+    @State private var pickedModel = false
     @State private var busy = false
     @State private var error = ""
     @State private var budgetWarning = ""
@@ -79,7 +81,7 @@ struct FastStartField: View {
                         PickerChip(text: ModelNames.friendly(modelID), symbol: "cpu", help: "Choose the model for the quick fix") {
                             ForEach(models.indices, id: \.self) { i in
                                 let id = models[i].str("id")
-                                Button(ModelNames.friendly(id)) { modelID = id }
+                                Button(ModelNames.friendly(id)) { modelID = id; pickedModel = true }
                             }
                         }
                     }
@@ -98,6 +100,7 @@ struct FastStartField: View {
         .padding(.horizontal, AppSpacing.lg)
         .padding(.bottom, AppSpacing.xl)
         .task { await loadProjects() }
+        .onChange(of: model.settings.str("model")) { _, _ in followAppModel() }
         .onChange(of: focused) { _, on in
             model.fastActive = on
             if on { Task { await loadProjects() } }
@@ -118,15 +121,15 @@ struct FastStartField: View {
         if project.isEmpty || !projects.contains(project) { project = FastStartMemory.project(names: projects) }
         if let list = try? await model.getJSON("/v1/models").list("models") {
             models = list
-            let ids = list.map { $0.str("id") }
-            if modelID.isEmpty || !ids.contains(modelID) {
-                // The app's own default (Opus Plan unless you changed it), not a cheaper model. A pick here
-                // is for this field only; it does not become the new default.
-                let configured = model.settings.str("model")
-                modelID = ids.contains(configured) ? configured
-                    : (PlannerChoices.models(list).first { $0.bool("default") }?.str("id") ?? PlannerChoices.fastLaneModel(list))
-            }
+            followAppModel()
         }
+    }
+
+    /// Settings can arrive after the model list, so this runs again when they do: an early guess
+    /// (Claude's default) must not stick once the app's own model is known.
+    private func followAppModel() {
+        guard !pickedModel, !models.isEmpty else { return }
+        modelID = PlannerChoices.appModel(models, settings: model.settings)
     }
 
     private func go(confirm: Bool) async {

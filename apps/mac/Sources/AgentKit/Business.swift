@@ -58,19 +58,30 @@ public enum PlannerChoices {
     /// Claude models only (the planner is read-only, which only Claude can enforce), as given.
     public static func models(_ all: [JSON]) -> [JSON] { all.filter { $0.str("tool") == "claude" } }
 
-    /// The planner to start on: the setting `work_planner_model`, else `work_manager_model`, else the daemon's
-    /// default Claude model, else the first one. Empty when no Claude model is known and none is set.
+    /// The planner to start on: the setting `work_planner_model`, else `work_manager_model`, else the app's
+    /// model when it is a Claude one, else the daemon's default Claude model, else the first one. Empty when no Claude model is known and none is set.
     public static func defaultPlanner(_ models: [JSON], settings: JSON) -> String {
         for key in ["work_planner_model", "work_manager_model"] {
             let want = settings.str(key)
             if !want.isEmpty { return want }
         }
         let claude = Self.models(models)
+        // The app's own model (Opus Plan unless changed), when it is a Claude model.
+        let app = settings.str("model")
+        if !app.isEmpty, claude.contains(where: { $0.str("id") == app }) { return app }
         return claude.first { $0.bool("default") }?.str("id") ?? claude.first?.str("id") ?? ""
     }
 
     public static func defaultEffort(settings: JSON) -> String {
         settings.str("work_planner_effort").isEmpty ? settings.str("work_manager_effort") : settings.str("work_planner_effort")
+    }
+
+    /// The model a quick fix starts on: the app's own model when it is offered, else the Claude
+    /// default, else the cheap builder. Never another tool's default.
+    public static func appModel(_ models: [JSON], settings: JSON) -> String {
+        let app = settings.str("model")
+        if !app.isEmpty, models.contains(where: { $0.str("id") == app }) { return app }
+        return Self.models(models).first { $0.bool("default") }?.str("id") ?? fastLaneModel(models)
     }
 
     /// The one cheap builder of the fast lane: a Haiku model when there is one, else a Sonnet, else "" (the agent's own default).
