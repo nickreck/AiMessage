@@ -83,6 +83,8 @@ final class AppModel: ObservableObject {
     static let projectFilterKey = "factory.projectFilter"
     /// How many finished requests the list shows under "Earlier"; "Show more" raises it.
     @Published var earlierShown = RequestList.earlierPage
+    /// The skill library, for naming the skills a task uses. Empty until a request page asks for it.
+    @Published private(set) var skillLibrary: [SkillItem] = []
     /// The projects, by name, in the order the daemon lists them.
     @Published private(set) var projectNames: [String] = []
     /// True after the first attempt to load sessions, whether or not it worked.
@@ -295,6 +297,13 @@ final class AppModel: ObservableObject {
         await reloadBudget()
         await reloadSettings()
         await reloadProjects()
+    }
+
+    func reloadSkills() async {
+        if SnapshotFixture.useFixtures { skillLibrary = SkillItem.list(SnapshotFixture.skills); return }
+        guard let obj = try? await getJSON("/v1/skills") else { return }
+        let next = SkillItem.list(obj)
+        if next != skillLibrary { skillLibrary = next }
     }
 
     /// What to show for a project: its display name, else its name.

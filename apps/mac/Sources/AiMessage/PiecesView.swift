@@ -74,6 +74,7 @@ private struct PieceRowView: View {
                 Text(piece.builderText + (piece.overridden ? " (your choice)" : ""))
                     .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
             }
+            if !piece.skills.isEmpty { skillChips }
             if !piece.costText.isEmpty {
                 Text(piece.costText).font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
             }
@@ -103,6 +104,25 @@ private struct PieceRowView: View {
         .padding(.horizontal, AppSpacing.xl).padding(.vertical, AppSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
+    }
+
+    /// The skills this task's builder is given: small chips with the skill's name, and a lock for a read-only one.
+    private var skillChips: some View {
+        HStack(spacing: AppSpacing.sm) {
+            ForEach(piece.skills, id: \.self) { id in
+                let skill = model.skillLibrary.first { $0.id == id }
+                HStack(spacing: 3) {
+                    Image(systemName: skill?.readOnly == true ? "lock.fill" : "puzzlepiece.extension").font(.system(size: 9))
+                    Text(skill?.name ?? id).lineLimit(1)
+                }
+                .font(.caption.weight(.medium))
+                .padding(.horizontal, 6).padding(.vertical, 1)
+                .foregroundStyle(.secondary)
+                .background(.quaternary.opacity(0.6), in: Capsule())
+                .help(skill?.readOnly == true ? "Read-only skill" : "Skill")
+                .accessibilityLabel((skill?.name ?? id) + (skill?.readOnly == true ? ", read-only skill" : ", skill"))
+            }
+        }
     }
 
     /// The builders routing considered for this piece, with what each would cost. Your choice sticks.

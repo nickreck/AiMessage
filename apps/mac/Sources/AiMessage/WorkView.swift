@@ -55,6 +55,7 @@ struct WorkView: View {
         }
         .task(id: controller.workID) {
             await model.loadWorkPolicy()
+            await model.reloadSkills()
             await controller.refresh()
         }
         .overlay(alignment: .trailing) { drawer }
@@ -676,6 +677,11 @@ struct ApprovalCard: View {
             Text(revision ? "The current plan stays in force until you approve this. The planner described the change as \(target?.changeClass.isEmpty == false ? target!.changeClass : "a revision"), but check the differences yourself."
                           : "Approving starts the work. Until then nothing is built.")
                 .font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !entry.approvalSkills.isEmpty {
+                Label("This plan gives builders access to: " + entry.approvalSkills.map { $0.name + ($0.readOnly ? " (read-only)" : "") }.joined(separator: ", "),
+                      systemImage: "puzzlepiece.extension")
+                    .font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
             if let note = target?.changeNote, !note.isEmpty {
                 Text(note).font(AppFont.body).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }

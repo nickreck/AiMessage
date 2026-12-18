@@ -259,6 +259,38 @@ final class SkillsAndRubricsTests: XCTestCase {
         XCTAssertEqual(RubricConfig.daemonProblems("one thing; another thing; "), ["one thing", "another thing"])
     }
 
+    func testEditsThatCancelOutAreNotChanges() {
+        let base = GradingDraft(rubricJSON())
+        var d = base
+        d.addFact(to: d.categories[0].uid)
+        XCTAssertNotEqual(d, base)
+        d.removeFact(uid: d.categories[0].facts.last!.uid)
+        XCTAssertEqual(d, base, "adding then removing a fact leaves nothing unsaved")
+        var r = ReviewDraft([["id": "a", "question": "A"]])
+        let rBase = r
+        r.add()
+        r.remove(uid: r.checks.last!.uid)
+        XCTAssertEqual(r, rBase)
+    }
+
+    func testFinalizeGivesNewRowsIdsFromTheirWords() {
+        var d = GradingDraft(rubricJSON())
+        d.addCategory()
+        d.categories[2].label = "Data safety"
+        d.addFact(to: d.categories[2].uid)
+        d.categories[2].facts[0].question = "Could it lose data"
+        d.finalizeIDs()
+        XCTAssertEqual(d.categories[2].key, "data_safety")
+        XCTAssertEqual(d.categories[2].facts[0].key, "could_it_lose_data")
+        var q = QuestionDraft(["facts": [] as [JSON]])
+        q.addFact()
+        q.facts[0].question = "Does it cost money"
+        q.addRule()
+        q.finalizeIDs()
+        XCTAssertEqual(q.facts[0].key, "does_it_cost_money")
+        XCTAssertEqual(q.byFact[0].fact, "does_it_cost_money", "a rule follows the new id")
+    }
+
     func testIdentifier() {
         XCTAssertEqual(RubricEditing.identifier(from: "Can it ruin data?", fallback: "fact", taken: []), "can_it_ruin_data")
         XCTAssertEqual(RubricEditing.identifier(from: "9 lives", fallback: "fact", taken: []), "fact_9_lives")

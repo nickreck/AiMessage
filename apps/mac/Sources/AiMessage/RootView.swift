@@ -52,6 +52,7 @@ struct RootView: View {
                     if model.developerView { DeveloperRail() } else { RequestSidebar() }
                 }
                 .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
+                .background(SidebarWidthSetter(ideal: AppLayout.sidebarIdeal))
             } detail: {
                 page(theme)
             }

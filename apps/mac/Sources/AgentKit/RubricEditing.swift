@@ -102,6 +102,13 @@ public struct GradingDraft: Equatable, Sendable {
     public var codeFacts = GradingCodeFacts()
     private var counter = 0
 
+    /// Equal when they say the same thing; the counter that numbers new rows is not part of what was edited.
+    public static func == (a: GradingDraft, b: GradingDraft) -> Bool {
+        a.categories == b.categories && a.floors == b.floors && a.riskHigh == b.riskHigh && a.riskMedium == b.riskMedium
+            && a.contextLarge == b.contextLarge && a.contextMedium == b.contextMedium && a.largeScopeOver == b.largeScopeOver
+            && a.mediumScopeOver == b.mediumScopeOver && a.codeFacts == b.codeFacts
+    }
+
     public init() {}
 
     public init(_ j: JSON) {
@@ -218,6 +225,12 @@ public struct GradingDraft: Equatable, Sendable {
         categories[i].key = key
     }
 
+    /// Gives every new category and fact an id that follows its words; called before saving.
+    public mutating func finalizeIDs() {
+        for c in categories { nameCategory(uid: c.uid) }
+        for c in categories { for f in c.facts { nameFact(uid: f.uid) } }
+    }
+
     private mutating func clearCodeFacts(_ gone: Set<String>) {
         for path in [\GradingCodeFacts.severalFiles, \.sharedCode, \.spansLayers, \.crossCutting] where gone.contains(codeFacts[keyPath: path]) {
             codeFacts[keyPath: path] = ""
@@ -311,6 +324,8 @@ public struct ReviewDraft: Equatable, Sendable {
     public var checks: [ReviewCheckRow] = []
     private var counter = 0
 
+    public static func == (a: ReviewDraft, b: ReviewDraft) -> Bool { a.checks == b.checks }
+
     public init() {}
 
     public init(_ items: [JSON]) {
@@ -337,6 +352,8 @@ public struct ReviewDraft: Equatable, Sendable {
         let taken = Set(checks.map(\.key)).subtracting([checks[i].key])
         checks[i].key = RubricEditing.identifier(from: checks[i].question.split(separator: " ").prefix(6).joined(separator: " "), fallback: "check", taken: taken)
     }
+
+    public mutating func finalizeIDs() { for c in checks { name(uid: c.uid) } }
 
     public func problems(categories: [String]) -> [String] {
         var out: [String] = []
@@ -385,6 +402,10 @@ public struct QuestionDraft: Equatable, Sendable {
     public var byFact: [QuestionRuleRow] = []
     private var counter = 0
 
+    public static func == (a: QuestionDraft, b: QuestionDraft) -> Bool {
+        a.facts == b.facts && a.defaultClass == b.defaultClass && a.byFact == b.byFact
+    }
+
     public init() {}
 
     public init(_ j: JSON) {
@@ -419,6 +440,8 @@ public struct QuestionDraft: Equatable, Sendable {
         for j in byFact.indices where byFact[j].fact == old { byFact[j].fact = key }
         facts[i].key = key
     }
+
+    public mutating func finalizeIDs() { for f in facts { nameFact(uid: f.uid) } }
 
     public mutating func addRule() {
         counter += 1
