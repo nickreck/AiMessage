@@ -48,6 +48,12 @@ type Work struct {
 	// IntegrationReviewer is the session that reviews the whole integrated change (empty until
 	// every piece is merged).
 	IntegrationReviewer string `json:"integration_reviewer,omitempty"`
+	// Type is what kind of request this turned out to be (see WorkTypeKeys), set by the planner in
+	// complete_work; TypeSource is "planner" and TypeReason its one-line why. TypeLabel is derived.
+	Type       string `json:"type"`
+	TypeLabel  string `json:"type_label"`
+	TypeSource string `json:"type_source"`
+	TypeReason string `json:"type_reason"`
 }
 
 // Plan states.
@@ -96,7 +102,7 @@ var ErrNoWork = errors.New("no such work item")
 
 const workCols = `id, title, repo, base, objective, shape, autonomy, policy_json, phase, paused, manager_session,
 	worker_session, plan_version, approved_version, created_at, updated_at, closed, cost_cap_micros, loop_state,
-	integration_branch, integration_worktree, integration_reviewer`
+	integration_branch, integration_worktree, integration_reviewer, type, type_source, type_reason`
 
 func scanWork(sc rowScanner) (Work, error) {
 	var w Work
@@ -104,10 +110,11 @@ func scanWork(sc rowScanner) (Work, error) {
 	var created, updated int64
 	if err := sc.Scan(&w.ID, &w.Title, &w.Repo, &w.Base, &w.Objective, &w.Shape, &w.Autonomy, &w.PolicyJSON, &w.Phase,
 		&paused, &w.ManagerSession, &w.WorkerSession, &w.PlanVersion, &w.ApprovedVersion, &created, &updated, &closed, &w.CostCapMicros, &w.LoopState,
-		&w.IntegrationBranch, &w.IntegrationWorktree, &w.IntegrationReviewer); err != nil {
+		&w.IntegrationBranch, &w.IntegrationWorktree, &w.IntegrationReviewer, &w.Type, &w.TypeSource, &w.TypeReason); err != nil {
 		return Work{}, err
 	}
 	w.Paused, w.Closed = paused != 0, closed != 0
+	w.TypeLabel = WorkTypeLabel(w.Type)
 	w.CreatedAt, w.UpdatedAt = time.UnixMilli(created), time.UnixMilli(updated)
 	return w, nil
 }
@@ -120,9 +127,10 @@ func (s *Store) SaveWork(w Work) error {
 	if w.CreatedAt.IsZero() {
 		w.CreatedAt = w.UpdatedAt
 	}
-	_, err := s.DB.Exec(`INSERT INTO work(`+workCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	_, err := s.DB.Exec(`INSERT INTO work(`+workCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		 integration_branch=excluded.integration_branch, integration_worktree=excluded.integration_worktree, integration_reviewer=excluded.integration_reviewer,
+		 type=excluded.type, type_source=excluded.type_source, type_reason=excluded.type_reason,
 		 title=excluded.title, repo=excluded.repo, base=excluded.base, objective=excluded.objective, shape=excluded.shape,
 		 autonomy=excluded.autonomy, policy_json=excluded.policy_json, phase=excluded.phase, paused=excluded.paused,
 		 manager_session=excluded.manager_session, worker_session=excluded.worker_session,
@@ -130,7 +138,7 @@ func (s *Store) SaveWork(w Work) error {
 		 updated_at=excluded.updated_at, closed=excluded.closed, cost_cap_micros=excluded.cost_cap_micros, loop_state=excluded.loop_state`,
 		w.ID, w.Title, w.Repo, w.Base, w.Objective, w.Shape, w.Autonomy, w.PolicyJSON, w.Phase, b2i(w.Paused),
 		w.ManagerSession, w.WorkerSession, w.PlanVersion, w.ApprovedVersion, w.CreatedAt.UnixMilli(), w.UpdatedAt.UnixMilli(), b2i(w.Closed), w.CostCapMicros, w.LoopState,
-		w.IntegrationBranch, w.IntegrationWorktree, w.IntegrationReviewer)
+		w.IntegrationBranch, w.IntegrationWorktree, w.IntegrationReviewer, w.Type, w.TypeSource, w.TypeReason)
 	return err
 }
 
@@ -198,10 +206,10 @@ func txWork(tx *sql.Tx, id string) (Work, error) {
 func txSaveWork(tx *sql.Tx, w Work) error {
 	_, err := tx.Exec(`UPDATE work SET title=?, repo=?, base=?, objective=?, shape=?, autonomy=?, policy_json=?, phase=?, paused=?,
 		manager_session=?, worker_session=?, plan_version=?, approved_version=?, updated_at=?, closed=?, cost_cap_micros=?, loop_state=?,
-		integration_branch=?, integration_worktree=?, integration_reviewer=? WHERE id = ?`,
+		integration_branch=?, integration_worktree=?, integration_reviewer=?, type=?, type_source=?, type_reason=? WHERE id = ?`,
 		w.Title, w.Repo, w.Base, w.Objective, w.Shape, w.Autonomy, w.PolicyJSON, w.Phase, b2i(w.Paused),
 		w.ManagerSession, w.WorkerSession, w.PlanVersion, w.ApprovedVersion, w.UpdatedAt.UnixMilli(), b2i(w.Closed), w.CostCapMicros, w.LoopState,
-		w.IntegrationBranch, w.IntegrationWorktree, w.IntegrationReviewer, w.ID)
+		w.IntegrationBranch, w.IntegrationWorktree, w.IntegrationReviewer, w.Type, w.TypeSource, w.TypeReason, w.ID)
 	return err
 }
 

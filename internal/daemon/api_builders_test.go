@@ -311,7 +311,7 @@ func TestThreePieceGraphBuildsInParallelMergesAndOpensOnePR(t *testing.T) {
 		rec, err := w.srv.store.GetSession(wk.IntegrationReviewer)
 		return err == nil && rec.Worktree != ""
 	})
-	if code, _ := w.tool(mgr, "complete_work", map[string]any{"report": "too early"}, ""); code == 200 {
+	if code, _ := w.tool(mgr, "complete_work", map[string]any{"type": "feature", "report": "too early"}, ""); code == 200 {
 		t.Fatal("complete_work before the whole-change review")
 	}
 	wk, _ := w.srv.store.GetWork(id)
@@ -332,7 +332,7 @@ func TestThreePieceGraphBuildsInParallelMergesAndOpensOnePR(t *testing.T) {
 	if ref["status"] != "refreshed" || ref["sha"] != gitOut(t, w.repo, "rev-parse", integration) {
 		t.Fatalf("%+v", ref)
 	}
-	w.mustTool(mgr, "complete_work", map[string]any{"report": "Everything verified on the integrated branch."}, "")
+	w.mustTool(mgr, "complete_work", map[string]any{"type": "feature", "report": "Everything verified on the integrated branch."}, "")
 	w.pump("the pull request is open", func() bool { return len(w.detail(id).Deliverables) == 1 })
 	w.pump("work closed", func() bool { return w.detail(id).Work.Closed })
 	for i := 0; i < 3; i++ {

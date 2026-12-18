@@ -5130,6 +5130,18 @@
           "title": {
             "type": "string"
           },
+          "type": {
+            "type": "string"
+          },
+          "type_label": {
+            "type": "string"
+          },
+          "type_reason": {
+            "type": "string"
+          },
+          "type_source": {
+            "type": "string"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -5149,6 +5161,10 @@
           "plan_version",
           "repo",
           "title",
+          "type",
+          "type_label",
+          "type_reason",
+          "type_source",
           "updated_at"
         ],
         "type": "object"
@@ -5795,6 +5811,18 @@
           "title": {
             "type": "string"
           },
+          "type": {
+            "type": "string"
+          },
+          "type_label": {
+            "type": "string"
+          },
+          "type_reason": {
+            "type": "string"
+          },
+          "type_source": {
+            "type": "string"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -5822,6 +5850,10 @@
           "plan_version",
           "repo",
           "title",
+          "type",
+          "type_label",
+          "type_reason",
+          "type_source",
           "updated_at"
         ],
         "type": "object"

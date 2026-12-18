@@ -360,4 +360,9 @@ var migrations = []string{
 	 ALTER TABLE work ADD COLUMN integration_reviewer TEXT NOT NULL DEFAULT '';`,
 	// Skills a session was given: a JSON array of skill library ids.
 	`ALTER TABLE sessions ADD COLUMN skills TEXT NOT NULL DEFAULT ''`,
+	// Request type: the planner tags a request when it completes it (feature, fix, improvement,
+	// maintenance, investigation); type_source is planner or guessed.
+	`ALTER TABLE work ADD COLUMN type TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work ADD COLUMN type_source TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work ADD COLUMN type_reason TEXT NOT NULL DEFAULT ''`,
 }

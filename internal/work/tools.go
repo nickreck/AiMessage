@@ -1,5 +1,7 @@
 package work
 
+import "github.com/nickreck/aimessage/internal/store"
+
 // ToolSpec is one MCP tool of the work server.
 type ToolSpec struct {
 	Name        string         `json:"name"`
@@ -148,7 +150,7 @@ func SupervisionTools() []ToolSpec {
 		{
 			Name:        "complete_work",
 			Description: "Declare the work done after you verified it against the plan's acceptance criteria. Your report goes to the owner; both sessions are closed and the worker's branch is left for the owner to review and merge. When the work was built by two or more pieces it is refused until the whole integrated change has been reviewed; if that review asked for changes you must give waive.",
-			InputSchema: object(props{"report": tStr("What was done, how you verified it, what the owner should know or decide next."), "waive": tStr("Required when the review of the whole change asked for changes: why you complete the work anyway."), "unverified_note": tStr("Required when the review of the whole change lists required items the reviewer could not check: how you covered them.")}, "report"),
+			InputSchema: object(props{"report": tStr("What was done, how you verified it, what the owner should know or decide next."), "waive": tStr("Required when the review of the whole change asked for changes: why you complete the work anyway."), "unverified_note": tStr("Required when the review of the whole change lists required items the reviewer could not check: how you covered them."), "type": tEnum("What this request turned out to be, judged from what was actually delivered, not from how it was asked: feature (new capability people can use), fix (something broken now works), improvement (existing behaviour made better, faster or clearer), maintenance (refactoring, tests, docs, dependencies, infrastructure with no change in behaviour), investigation (the deliverable is findings, not a change).", store.WorkTypeKeys...), "type_reason": tStr("Optional: one line on why you chose that type.")}, "report", "type"),
 		},
 	}
 }
