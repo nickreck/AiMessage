@@ -145,6 +145,9 @@ public struct PieceRow: Identifiable, Equatable, Sendable {
     /// How many reviews were asked for, and the newest one the reviewer submitted.
     public let reviewRound: Int
     public let review: PieceReview?
+    /// The builder's and the reviewer's agents, when the piece has them.
+    public let builderSession: String
+    public let reviewerSession: String
 
     public init?(_ j: JSON) {
         let id = j.str("id")
@@ -172,6 +175,8 @@ public struct PieceRow: Identifiable, Equatable, Sendable {
         rejections = Int(j.int("rejections") ?? 0)
         reviewRound = Int(j.int("review_round") ?? 0)
         review = j["review"] is JSON ? PieceReview(j.obj("review")) : nil
+        builderSession = j.str("session")
+        reviewerSession = j.str("reviewer_session")
         let (m, e) = (model, effort)
         var seen = Set<String>()
         choices = assignment.list("considered").compactMap { c in
