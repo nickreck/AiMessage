@@ -110,7 +110,11 @@ Agents wrote and tested the structured work features without ever seeing the Mac
 - [ ] **Side by side.** Open Manager and Worker Side by Side from the Session menu, the work menu and a row's context menu: both chats are readable, pasting an image goes to the focused composer only, the toolbar split button flips to one at a time and back, and opening any other session leaves the pair.
 - [ ] **To-do link.** Press `w` on a to-do, finish Plan Work, see the "Work: ..." line on the to-do and open the work page from it; close the work and the to-do is done; cancel another work and its to-do stays open.
 - [ ] **Analytics.** The Tokens and Workflow tabs show the work item with the manager and worker summed, and Explore groups by Work item and by Session role.
-- [ ] **Tolerant payloads.** If the build has the hardening changes, a no-progress loop shows its rounds and the open question, a cost-cap approval shows the cap and spend, and the Details disclosure on the work page lists rounds, restarts and the last check.
+- [ ] **Loop guard.** Set `work_loop_rounds` to 2 (Settings, General, Work), and make the worker and manager go back and forth without a code change (an ambiguous objective, with the worker told to keep asking). The work pauses, the page shows "The manager and the worker are going back and forth" with its last rounds, and the loop question under Needs you offers Continue, Redirect (typed under "Something else") and Cancel the work; each one does what it says, and answering the same question twice shows the daemon's message.
+- [ ] **Cost cap.** Create work with a tiny cap (for example `0.05` in the agents step, or Cost Cap... in the work menu). At 80% a checkpoint and a notification arrive; at 100% the work pauses and the approval card shows cap and spend with "Raise cap to $" prefilled at a half more; Approve with a higher number resumes and the agents card bar moves, a number at or below the cap is refused in the field, Reject keeps the pause.
+- [ ] **Refresh workspace.** After the worker commits, the manager's `refresh_workspace` shows "Manager refreshed its checkout to <sha>" in the feed, with no violation notice.
+- [ ] **Owner message to the worker.** Type into the worker's chat: the worker gets it, the manager is told ("You told the worker, and the manager was told" in the feed), and the composer's hint says so.
+- [ ] **Details.** The collapsed Details disclosure on the work page lists rounds, restarts, send failures, panics and the last check.
 
 ## Help text and docs
 

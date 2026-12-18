@@ -22,6 +22,7 @@ Single keys work when the session list has focus. A work item is a row in the sa
 | `a` or `shift+cmd+k` | [Quick task](sessions.md#quick-mode): describe a problem, attach screenshots, run it in the background |
 | `w` or `shift+cmd+l` | [Plan work](work.md): give a manager an objective and an autonomy level |
 | `v` | Compare Claude and Grok on one prompt |
+| (Work menu) | Cost Cap...: set this work item's own cost cap. It has no key, and neither do Pause, Resume and Restart |
 | (Session menu) | Open Manager and Worker Side by Side: the open work item's two chats next to each other. It has no key; the toolbar split button flips a pair between side by side and one at a time |
 | `Enter` or `l` | Open the highlighted session or work item |
 | `e` | Rename |
