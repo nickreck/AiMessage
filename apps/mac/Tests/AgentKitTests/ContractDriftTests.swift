@@ -71,11 +71,12 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/work/{id}/pieces/{piece}/reviews"), ("GET", "/v1/work/{id}/questions"), ("GET", "/v1/work/questions"),
         ("GET", "/v1/skills"), ("POST", "/v1/skills"), ("POST", "/v1/skills/import"), ("PATCH", "/v1/skills/{id}"), ("DELETE", "/v1/skills/{id}"),
         ("PUT", "/v1/skills/{id}/secrets/{name}"), ("DELETE", "/v1/skills/{id}/secrets/{name}"),
+        ("GET", "/v1/analytics/business"),
     ]
 
-    /// Calls whose daemon side is being built on another branch (agent/v2-report-go adds this to api/openapi.json). Move it into `calls`
-    /// once the spec has it.
-    static let pendingSpec: [(String, String)] = [("GET", "/v1/analytics/business")]
+    /// Calls whose daemon side is being built on another branch and is not in api/openapi.json yet. Move them into `calls`
+    /// once the spec has them.
+    static let pendingSpec: [(String, String)] = []
 
     func testEveryCallTheAppMakesExistsInTheSpec() {
         for (method, path) in Self.calls {
