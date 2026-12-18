@@ -7,17 +7,6 @@ final class MiniRailTests: XCTestCase {
                     needsYou: needs, isFast: false, isFinished: finished, updatedAt: nil)
     }
 
-    func testOpenByDefaultAndRemembered() {
-        let name = "MiniRailTests.\(UUID().uuidString)"
-        let d = UserDefaults(suiteName: name)!
-        defer { d.removePersistentDomain(forName: name) }
-        XCTAssertTrue(MiniRail.isOpen(d))
-        MiniRail.save(open: false, d)
-        XCTAssertFalse(MiniRail.isOpen(d))
-        MiniRail.save(open: true, d)
-        XCTAssertTrue(MiniRail.isOpen(d))
-    }
-
     func testItemsKeepTheListOrder() {
         let layout = RequestListLayout(active: [item("a"), item("b")], earlier: [item("c", finished: true)], hiddenEarlier: 3)
         XCTAssertEqual(MiniRail.items(layout).map(\.id), layout.ids)

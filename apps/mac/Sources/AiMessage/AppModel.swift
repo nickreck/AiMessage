@@ -72,8 +72,12 @@ final class AppModel: ObservableObject {
     func toggleViewMode() { setViewMode(viewMode.other) }
 
     @Published var columns: NavigationSplitViewVisibility = .all
-    /// The Factory view's sidebar: the full request list (open) or the slim rail (closed). Remembered between launches.
-    @Published var railOpen = MiniRail.isOpen()
+    /// The Factory view's sidebar is the slim rail; this is whether it is expanded over the page into the request list.
+    /// It follows the pointer (railPointer); there is no button and nothing is remembered.
+    @Published var railExpanded = false
+    private var railHover = RailHover()
+    private var railTimer: Task<Void, Never>?
+    private var railMenuObservers: [NSObjectProtocol] = []
     /// The Factory view's project filter: a project name, or "" for every project. Remembered across launches.
     @Published var projectFilter = UserDefaults.standard.string(forKey: AppModel.projectFilterKey) ?? "" {
         didSet {
@@ -486,16 +490,73 @@ final class AppModel: ObservableObject {
     /// Opens an agent of a request (or any session) in the developer view's chat or terminal. Works with the toggle off.
     func openInDeveloperView(_ sessionID: String) { openSession(sessionID) }
 
-    /// The sidebar toggle: hides and shows the left column (the session list or the request list).
-    /// In the Factory view it switches the request list between open and the mini rail, and never hides the column.
+    /// The sidebar toggle: hides and shows the Developer view's session list. The Factory view has none: its rail follows the pointer.
     func toggleSidebar() {
-        if !developerView {
-            let open = !railOpen
-            MiniRail.save(open: open)
-            withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { railOpen = open }
-            return
-        }
+        guard developerView else { return }
         withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { columns = columns == .detailOnly ? .all : .detailOnly }
+    }
+
+    // MARK: Factory rail hover
+
+    private static var railNow: Double { ProcessInfo.processInfo.systemUptime }
+
+    /// The pointer entered or left the rail panel (its one hover region).
+    func railPointer(_ inside: Bool) {
+        railHover.pointer(inside: inside, at: Self.railNow)
+        railSync()
+    }
+
+    /// Keyboard focus in the panel's search field keeps it open.
+    func railFocus(_ on: Bool) {
+        railHover.focus(on, at: Self.railNow)
+        railSync()
+    }
+
+    /// A request was chosen: collapse at once.
+    func collapseRail() {
+        railHover.collapse(at: Self.railNow)
+        railSync()
+    }
+
+    /// Menus (the project filter, a row's context menu) are windows of their own, so the pointer leaves the panel while one is
+    /// open. Any menu tracking holds the panel open until it closes.
+    func watchRailMenus() {
+        guard railMenuObservers.isEmpty else { return }
+        let center = NotificationCenter.default
+        railMenuObservers = [
+            center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.railHover.hold(true, at: Self.railNow)
+                    self.railSync()
+                }
+            },
+            center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.railHover.hold(false, at: Self.railNow)
+                    self.railSync()
+                }
+            },
+        ]
+    }
+
+    /// Publishes the state and wakes at the next deadline.
+    private func railSync() {
+        railTimer?.cancel()
+        railTimer = nil
+        railHover.tick(at: Self.railNow)
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        if railHover.expanded != railExpanded {
+            withAnimation(AppMotion.play(AppMotion.expand, reduce: reduce)) { railExpanded = railHover.expanded }
+        }
+        guard let deadline = railHover.deadline else { return }
+        let wait = max(0, deadline - Self.railNow)
+        railTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(wait + 0.001))
+            guard !Task.isCancelled else { return }
+            self?.railSync()
+        }
     }
 
     // MARK: Viewing, badge, notifications

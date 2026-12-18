@@ -57,11 +57,12 @@ enum Snapshot {
                     SnapshotFixture.useFixtures = true
                     SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
                     await model.reloadProjects()
-                    // "list:closed" shows the mini rail with a request selected; every other list page the open list.
-                    model.railOpen = id != "list:closed"
+                    // "list:closed" shows the mini rail with a request selected; every other list page the rail expanded, as on
+                    // hover ("list:hover" is that with a request selected).
+                    model.railExpanded = id != "list:closed"
                     switch id {
                     case "list:closed": model.openItem(SidebarID.work(SnapshotFixture.workID))
-                    case "list:selected": model.openItem(SidebarID.work(SnapshotFixture.workID))
+                    case "list:selected", "list:hover": model.openItem(SidebarID.work(SnapshotFixture.workID))
                     case "list:compose": model.newRequest()
                     case "list:filtered": model.projectFilter = "api"; model.selectedID = nil; model.open = nil
                     case "list:search": model.selectedID = nil; model.open = nil; model.query = "login"; model.focusSearch = true

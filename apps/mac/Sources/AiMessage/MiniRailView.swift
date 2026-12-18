@@ -2,9 +2,9 @@ import AgentKit
 import AppKit
 import SwiftUI
 
-/// The Factory view's sidebar when it is closed: a slim rail instead of the request list. New request on top, one ring per
-/// request in the list's order, Analytics and Settings at the bottom. It is the sidebar column itself at a fixed width
-/// (RootView), opened and closed by the toolbar's sidebar button only: nothing expands when the pointer rests on it.
+/// The Factory view's sidebar at rest: a slim rail instead of the request list. New request on top, one ring per
+/// request in the list's order, Analytics and Settings at the bottom. HoverRail draws it, and swaps it for the request list
+/// while the pointer is on the panel.
 struct MiniRailView: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
@@ -85,7 +85,7 @@ private struct MiniRailRequest: View {
 
     var body: some View {
         let selected = model.selectedID == item.id
-        Button { model.openItem(item.id) } label: {
+        Button { model.openItem(item.id); model.collapseRail() } label: {
             RequestRing(item: item)
                 .frame(width: 40, height: 40)
                 .overlay(alignment: .topTrailing) {
@@ -108,5 +108,30 @@ private struct MiniRailRequest: View {
         .accessibilityLabel(item.title)
         .accessibilityValue(MiniRail.accessibilityValue(item))
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The Factory sidebar: ONE view with ONE hover region that is the panel itself. At rest it is the 56pt mini rail; with the
+/// pointer on it for a moment it grows to the full request list over the page (an overlay on the split view, so the page does
+/// not move). Collapsed and expanded are the same view at two widths, so moving from the rail into the list never leaves
+/// the region, and no second view writes a shared hover flag (exit and enter events across two views arrive out of order).
+struct HoverRail: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
+        let expanded = model.railExpanded
+        ZStack {
+            if expanded { RequestSidebar().transition(.opacity) } else { MiniRailView().transition(.opacity) }
+        }
+        .frame(width: expanded ? AppLayout.sidebarIdeal : MiniRail.closedWidth)
+        .frame(maxHeight: .infinity)
+        .background(theme.isSystem ? Color(nsColor: .windowBackgroundColor) : theme.surface)
+        .clipped()
+        .overlay(alignment: .trailing) { Rectangle().fill(theme.border).frame(width: 1) }
+        .shadow(color: .black.opacity(expanded ? 0.2 : 0), radius: 12, x: 2, y: 0)
+        .contentShape(Rectangle())
+        .onHover { model.railPointer($0) }
+        .accessibilityElement(children: .contain)
     }
 }

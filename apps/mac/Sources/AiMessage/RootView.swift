@@ -29,6 +29,7 @@ struct RootView: View {
         .onAppear {
             model.openWindow = { openWindow(id: "main") }
             model.openSettings = { openSettings() }
+            model.watchRailMenus()
         }
     }
 
@@ -47,18 +48,16 @@ struct RootView: View {
                 set: { if model.developerView { model.columns = $0 } })
     }
 
-    /// The sidebar column. Factory: the request list at its usual range, or, closed, the mini rail at one fixed width
-    /// (a fixed width has no drag range, so the divider cannot be pulled to an odd size).
+    /// The sidebar column. Factory: a fixed 56pt blank (a fixed width has no drag range). The rail itself is drawn over it by
+    /// an overlay on the split view (HoverRail): a column clips what it draws, and the one view that grows from the rail
+    /// into the list has to live outside the column to cover the page.
     @ViewBuilder
     private var sidebar: some View {
         if model.developerView {
             DeveloperRail()
                 .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
-        } else if model.railOpen {
-            RequestSidebar()
-                .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
         } else {
-            MiniRailView()
+            (model.theme.isSystem ? Color.clear : model.theme.surface)
                 .navigationSplitViewColumnWidth(MiniRail.closedWidth)
         }
     }
@@ -76,6 +75,7 @@ struct RootView: View {
                 page(theme)
             }
             .toolbar(removing: .sidebarToggle)
+            .overlay(alignment: .leading) { if !model.developerView { HoverRail() } }
             // The key hints are for the Developer view; the Factory view is for people who point and click.
             if model.developerView { HintBar() }
         }

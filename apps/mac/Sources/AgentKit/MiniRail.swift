@@ -1,20 +1,10 @@
 import Foundation
 
-/// The Factory view's sidebar has two states: the full request list (open) and a slim rail of one icon per request (closed).
-/// This holds what is decided without a view: the remembered choice, the closed width, the rail's items and their words.
+/// The Factory view's sidebar is a slim rail of one icon per request that expands over the page into the full list while the pointer is on it (RailHover).
+/// This holds what is decided without a view: the rail's width, the rail's items and their words.
 public enum MiniRail {
-    public static let storageKey = "factory.sidebarOpen"
-    /// The closed column's fixed width.
+    /// The rail's fixed width.
     public static let closedWidth: CGFloat = 56
-
-    /// The remembered choice; open when nothing was saved.
-    public static func isOpen(_ defaults: UserDefaults = .standard) -> Bool {
-        defaults.object(forKey: storageKey) as? Bool ?? true
-    }
-
-    public static func save(open: Bool, _ defaults: UserDefaults = .standard) {
-        defaults.set(open, forKey: storageKey)
-    }
 
     /// One icon per request, in the list's order.
     public static func items(_ layout: RequestListLayout) -> [RequestItem] { layout.active + layout.earlier }
