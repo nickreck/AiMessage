@@ -108,6 +108,34 @@ type Config struct {
 	// WorkCostCapUSD is the default cost cap of a work item in dollars (the summed cost of its
 	// sessions). 0 means no cap. A work item can carry its own cap.
 	WorkCostCapUSD float64 `json:"work_cost_cap_usd"`
+	// WorkMaxBuilders is how many builder sessions of one work item run at the same time (1 to 8,
+	// default 3; 0 in a config written before the setting existed means the default).
+	WorkMaxBuilders int `json:"work_max_builders"`
+	// WorkConsultLimit is how many consults one piece's builder may send the planner before the
+	// piece is escalated to a stronger builder (1 to 100, default 4; 0 means the default).
+	WorkConsultLimit int `json:"work_consult_limit"`
+}
+
+// Defaults of the builder settings.
+const (
+	DefaultWorkMaxBuilders  = 3
+	DefaultWorkConsultLimit = 4
+)
+
+// MaxBuilders is work_max_builders with its default applied.
+func (c Config) MaxBuilders() int {
+	if c.WorkMaxBuilders <= 0 {
+		return DefaultWorkMaxBuilders
+	}
+	return c.WorkMaxBuilders
+}
+
+// ConsultLimit is work_consult_limit with its default applied.
+func (c Config) ConsultLimit() int {
+	if c.WorkConsultLimit <= 0 {
+		return DefaultWorkConsultLimit
+	}
+	return c.WorkConsultLimit
 }
 
 // DefaultReadonlyWritePaths are the caches Go, Swift, npm and Cargo builds write.
@@ -178,6 +206,8 @@ func Default() Config {
 		ReadonlyWritePaths:  DefaultReadonlyWritePaths(),
 		WorkAutonomy:        3,
 		WorkLoopRounds:      6,
+		WorkMaxBuilders:     DefaultWorkMaxBuilders,
+		WorkConsultLimit:    DefaultWorkConsultLimit,
 		PrSummary:           true,
 		SwitchSummary:       true,
 		TimesheetIdleMin:    5,
@@ -438,6 +468,12 @@ func Validate(c *Config) error {
 	}
 	if c.WorkCostCapUSD < 0 || c.WorkCostCapUSD != c.WorkCostCapUSD || c.WorkCostCapUSD > 1e6 {
 		return fmt.Errorf("work_cost_cap_usd must be 0 (no cap) to 1000000")
+	}
+	if c.WorkMaxBuilders < 0 || c.WorkMaxBuilders > 8 {
+		return fmt.Errorf("work_max_builders must be 1 to 8")
+	}
+	if c.WorkConsultLimit < 0 || c.WorkConsultLimit > 100 {
+		return fmt.Errorf("work_consult_limit must be 1 to 100")
 	}
 	for _, e := range []struct{ key, effort string }{{"work_manager_effort", c.WorkManagerEffort}, {"work_planner_effort", c.WorkPlannerEffort}, {"work_worker_effort", c.WorkWorkerEffort}} {
 		if err := agents.ValidEffort(agents.Claude, e.effort); err != nil {

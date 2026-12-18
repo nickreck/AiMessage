@@ -31,6 +31,12 @@ func (s *Server) refreshWorkspace(w store.Work, ref string) (work.RefreshResult,
 		defer unlock()
 	}
 	return refreshScratch(dir, mgr.ID, ref, func() (string, error) {
+		if w.IntegrationBranch != "" { // built by pieces: the integrated result is what the planner verifies
+			if sha := gitx.BranchTip(mgr.RepoPath, w.IntegrationBranch); sha != "" {
+				return sha, nil
+			}
+			return "", errors.New("the integration branch does not exist yet")
+		}
 		wk, err := s.store.GetSession(w.WorkerSession)
 		if err != nil {
 			return "", errors.New("there is no worker branch yet: pass ref")

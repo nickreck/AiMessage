@@ -45,6 +45,8 @@ type fakeAgents struct {
 	interrupted  []string
 	// onResume changes the session when it is resumed (a new conversation, no longer exited).
 	onResume func(f *fakeAgents, id string)
+	// fakeGraph is the git side of plan graphs (integration branch, builders, merges, the PR).
+	fakeGraph
 }
 
 func newFakeAgents() *fakeAgents {

@@ -1,0 +1,66 @@
+package work
+
+import "github.com/nickreck/aimessage/internal/store"
+
+// BuilderSpec is what the daemon needs to create the builder session of a piece.
+type BuilderSpec struct {
+	Piece     string
+	SessionID string
+	Name      string
+	Model     string
+	Effort    string
+	// Kickoff is the builder's first message.
+	Kickoff string
+	// Base is the branch a new piece branch is cut from: the integration branch, at its tip now,
+	// so the builder sees every dependency already merged.
+	Base string
+	// Branch is an existing piece branch to continue on (an escalated or retried piece); empty
+	// starts a new branch from Base.
+	Branch string
+}
+
+// MergeOutcome is what merging a piece's branch into the integration branch did.
+type MergeOutcome struct {
+	// SHA is the merge commit.
+	SHA string
+	// Already means the branch was part of the integration branch before this attempt.
+	Already bool
+	// Conflict means the merge conflicted in Files; it was aborted and the worktree is clean.
+	Conflict bool
+	Files    []string
+	// Reset says what was found dirty in the integration worktree and discarded.
+	Reset string
+}
+
+// PR is a pull request the daemon opened.
+type PR struct {
+	URL    string
+	Number int
+	Title  string
+	State  string
+}
+
+// GraphAgents is what the orchestrator does for work items with a plan graph. The daemon
+// implements it with git and the session manager; tests use a fake.
+type GraphAgents interface {
+	// PrepareIntegration makes the integration branch and its worktree, and is idempotent. It
+	// returns the worktree.
+	PrepareIntegration(w store.Work, branch string) (worktree string, err error)
+	// StartBuilder creates a builder session for a piece in its own worktree.
+	StartBuilder(w store.Work, spec BuilderSpec) (worktree, branch string, err error)
+	// MergePiece merges the piece's branch into the integration branch, in the integration
+	// worktree. It never leaves that worktree dirty.
+	MergePiece(w store.Work, p store.WorkPiece, message string) (MergeOutcome, error)
+	// BranchSummary describes what a piece branch holds (log and diff stat against the integration
+	// branch), for a bootstrap.
+	BranchSummary(w store.Work, branch string) string
+	// Salvage commits what a builder left uncommitted, so its worktree can be removed and the
+	// branch continued by another builder. It returns a note ("" when there was nothing).
+	Salvage(sessionID string) (string, error)
+	// OpenPR pushes the integration branch and opens one draft pull request for it.
+	OpenPR(w store.Work, title, body string) (PR, error)
+	// RemoveIntegration removes the integration worktree (never the branch).
+	RemoveIntegration(w store.Work) error
+	// PieceCosts is what each piece's builder sessions cost, in micro-dollars by piece id.
+	PieceCosts(w store.Work) map[string]int64
+}

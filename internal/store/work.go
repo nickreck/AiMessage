@@ -41,6 +41,10 @@ type Work struct {
 	CostCapMicros int64 `json:"cost_cap_micros,omitempty"`
 	// LoopState is the loop guard's persisted counter (JSON, see internal/work).
 	LoopState string `json:"-"`
+	// IntegrationBranch is the branch every merged piece lands on (v2 builders; empty for a work
+	// item without a plan graph) and IntegrationWorktree the daemon's own worktree of it.
+	IntegrationBranch   string `json:"integration_branch,omitempty"`
+	IntegrationWorktree string `json:"integration_worktree,omitempty"`
 }
 
 // Plan states.
@@ -88,14 +92,16 @@ type WorkEntry struct {
 var ErrNoWork = errors.New("no such work item")
 
 const workCols = `id, title, repo, base, objective, shape, autonomy, policy_json, phase, paused, manager_session,
-	worker_session, plan_version, approved_version, created_at, updated_at, closed, cost_cap_micros, loop_state`
+	worker_session, plan_version, approved_version, created_at, updated_at, closed, cost_cap_micros, loop_state,
+	integration_branch, integration_worktree`
 
 func scanWork(sc rowScanner) (Work, error) {
 	var w Work
 	var paused, closed int
 	var created, updated int64
 	if err := sc.Scan(&w.ID, &w.Title, &w.Repo, &w.Base, &w.Objective, &w.Shape, &w.Autonomy, &w.PolicyJSON, &w.Phase,
-		&paused, &w.ManagerSession, &w.WorkerSession, &w.PlanVersion, &w.ApprovedVersion, &created, &updated, &closed, &w.CostCapMicros, &w.LoopState); err != nil {
+		&paused, &w.ManagerSession, &w.WorkerSession, &w.PlanVersion, &w.ApprovedVersion, &created, &updated, &closed, &w.CostCapMicros, &w.LoopState,
+		&w.IntegrationBranch, &w.IntegrationWorktree); err != nil {
 		return Work{}, err
 	}
 	w.Paused, w.Closed = paused != 0, closed != 0
@@ -111,15 +117,17 @@ func (s *Store) SaveWork(w Work) error {
 	if w.CreatedAt.IsZero() {
 		w.CreatedAt = w.UpdatedAt
 	}
-	_, err := s.DB.Exec(`INSERT INTO work(`+workCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	_, err := s.DB.Exec(`INSERT INTO work(`+workCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
+		 integration_branch=excluded.integration_branch, integration_worktree=excluded.integration_worktree,
 		 title=excluded.title, repo=excluded.repo, base=excluded.base, objective=excluded.objective, shape=excluded.shape,
 		 autonomy=excluded.autonomy, policy_json=excluded.policy_json, phase=excluded.phase, paused=excluded.paused,
 		 manager_session=excluded.manager_session, worker_session=excluded.worker_session,
 		 plan_version=excluded.plan_version, approved_version=excluded.approved_version,
 		 updated_at=excluded.updated_at, closed=excluded.closed, cost_cap_micros=excluded.cost_cap_micros, loop_state=excluded.loop_state`,
 		w.ID, w.Title, w.Repo, w.Base, w.Objective, w.Shape, w.Autonomy, w.PolicyJSON, w.Phase, b2i(w.Paused),
-		w.ManagerSession, w.WorkerSession, w.PlanVersion, w.ApprovedVersion, w.CreatedAt.UnixMilli(), w.UpdatedAt.UnixMilli(), b2i(w.Closed), w.CostCapMicros, w.LoopState)
+		w.ManagerSession, w.WorkerSession, w.PlanVersion, w.ApprovedVersion, w.CreatedAt.UnixMilli(), w.UpdatedAt.UnixMilli(), b2i(w.Closed), w.CostCapMicros, w.LoopState,
+		w.IntegrationBranch, w.IntegrationWorktree)
 	return err
 }
 
@@ -186,9 +194,11 @@ func txWork(tx *sql.Tx, id string) (Work, error) {
 
 func txSaveWork(tx *sql.Tx, w Work) error {
 	_, err := tx.Exec(`UPDATE work SET title=?, repo=?, base=?, objective=?, shape=?, autonomy=?, policy_json=?, phase=?, paused=?,
-		manager_session=?, worker_session=?, plan_version=?, approved_version=?, updated_at=?, closed=?, cost_cap_micros=?, loop_state=? WHERE id = ?`,
+		manager_session=?, worker_session=?, plan_version=?, approved_version=?, updated_at=?, closed=?, cost_cap_micros=?, loop_state=?,
+		integration_branch=?, integration_worktree=? WHERE id = ?`,
 		w.Title, w.Repo, w.Base, w.Objective, w.Shape, w.Autonomy, w.PolicyJSON, w.Phase, b2i(w.Paused),
-		w.ManagerSession, w.WorkerSession, w.PlanVersion, w.ApprovedVersion, w.UpdatedAt.UnixMilli(), b2i(w.Closed), w.CostCapMicros, w.LoopState, w.ID)
+		w.ManagerSession, w.WorkerSession, w.PlanVersion, w.ApprovedVersion, w.UpdatedAt.UnixMilli(), b2i(w.Closed), w.CostCapMicros, w.LoopState,
+		w.IntegrationBranch, w.IntegrationWorktree, w.ID)
 	return err
 }
 

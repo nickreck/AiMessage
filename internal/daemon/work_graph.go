@@ -1,0 +1,279 @@
+package daemon
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/gitx"
+	"github.com/nickreck/aimessage/internal/integrate"
+	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/ship"
+	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/aimessage/internal/work"
+)
+
+// The git side of work items that run a plan graph: the integration branch with the daemon's own
+// worktree, builder sessions per piece, merges, and the one pull request.
+
+// workRepoPath is the path of the repository a work item is about.
+func (s *Server) workRepoPath(w store.Work) (string, error) {
+	cfg := configOf(s.store)
+	for _, r := range sessions.Repos(cfg) {
+		if r.Name == w.Repo || r.Path == w.Repo {
+			return r.Path, nil
+		}
+	}
+	if gitx.IsRepo(w.Repo) {
+		return gitx.Root(w.Repo)
+	}
+	return "", fmt.Errorf("unknown repo %q", w.Repo)
+}
+
+// integrationDir prepares (idempotently) and returns the integration worktree.
+func (s *Server) integrationDir(w store.Work) (repo, dir string, err error) {
+	if w.IntegrationBranch == "" {
+		return "", "", errors.New("this work item has no integration branch")
+	}
+	if repo, err = s.workRepoPath(w); err != nil {
+		return "", "", err
+	}
+	dir = w.IntegrationWorktree
+	if dir == "" {
+		dir = integrate.Worktree(paths.Worktrees(), gitx.Slug(baseName(repo)), w.IntegrationBranch)
+	}
+	if err := integrate.Prepare(repo, w.IntegrationBranch, w.Base, dir); err != nil {
+		return repo, dir, err
+	}
+	return repo, dir, nil
+}
+
+func baseName(p string) string {
+	p = strings.TrimRight(p, "/")
+	if i := strings.LastIndex(p, "/"); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+func (a workAgents) PrepareIntegration(w store.Work, branch string) (string, error) {
+	w.IntegrationBranch = branch
+	w.IntegrationWorktree = ""
+	_, dir, err := a.srv.integrationDir(w)
+	return dir, err
+}
+
+// StartBuilder creates the builder session of a piece in its own worktree: a new branch cut from
+// the integration branch as it is now, or an existing piece branch to continue on.
+func (a workAgents) StartBuilder(w store.Work, spec work.BuilderSpec) (string, string, error) {
+	req := sessions.CreateRequest{ID: spec.SessionID, Name: spec.Name, Repo: w.Repo, Base: spec.Base, Tool: agents.Claude, Model: spec.Model, Effort: spec.Effort,
+		Role: sessions.RoleWorker, WorkID: w.ID, Mode: sessions.ModeChat, Prompt: spec.Kickoff}
+	if spec.Branch != "" {
+		req.Branch = spec.Branch
+	}
+	row, err := a.srv.startSession(req)
+	if err != nil {
+		return "", "", err
+	}
+	return row.Worktree, row.Branch, nil
+}
+
+func (a workAgents) MergePiece(w store.Work, p store.WorkPiece, message string) (work.MergeOutcome, error) {
+	if p.Branch == "" {
+		return work.MergeOutcome{}, fmt.Errorf("piece %s has no branch", p.ID)
+	}
+	if p.SessionID != "" { // what the builder left uncommitted must not be lost in the merge
+		if note, err := a.Salvage(p.SessionID); err != nil {
+			slog.Warn("work: saving a builder's uncommitted work before its merge", "piece", p.ID, "err", err)
+		} else if note != "" {
+			slog.Info("work: "+note, "piece", p.ID)
+		}
+	}
+	_, dir, err := a.srv.integrationDir(w)
+	if err != nil {
+		return work.MergeOutcome{}, err
+	}
+	res, err := integrate.Merge(dir, p.Branch, message)
+	return work.MergeOutcome{SHA: res.SHA, Already: res.Already, Conflict: res.Conflict, Files: res.Files, Reset: res.Reset}, err
+}
+
+func (a workAgents) BranchSummary(w store.Work, branch string) string {
+	repo, err := a.srv.workRepoPath(w)
+	if err != nil || gitx.BranchTip(repo, branch) == "" {
+		return ""
+	}
+	base := w.IntegrationBranch
+	if base == "" || gitx.BranchTip(repo, base) == "" {
+		base = "HEAD"
+	}
+	var b strings.Builder
+	if out, err := gitx.Run(repo, "log", "--oneline", "-30", base+".."+branch); err == nil && out != "" {
+		b.WriteString("Commits on the branch:\n" + out + "\n")
+	}
+	if out, err := gitx.Run(repo, "diff", "--stat", base+"..."+branch); err == nil && out != "" {
+		b.WriteString("Changes against " + base + ":\n" + out + "\n")
+	}
+	return b.String()
+}
+
+// Salvage commits what a builder left uncommitted in its worktree to its branch.
+func (a workAgents) Salvage(sessionID string) (string, error) {
+	rec, err := a.srv.store.GetSession(sessionID)
+	if err != nil || rec.Worktree == "" {
+		return "", nil
+	}
+	if _, err := os.Stat(rec.Worktree); err != nil {
+		return "", nil
+	}
+	out, err := gitx.Run(rec.Worktree, "status", "--porcelain")
+	if err != nil || strings.TrimSpace(out) == "" {
+		return "", err
+	}
+	if err := gitx.Commit(rec.Worktree, "WIP: saved by aimessage before this builder was replaced or merged"); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("Uncommitted work in %s was committed to branch %s so nothing is lost.", rec.Worktree, rec.Branch), nil
+}
+
+// OpenPR pushes the integration branch and opens one draft pull request for it. It never rewrites
+// or force-pushes anything.
+func (a workAgents) OpenPR(w store.Work, title, body string) (work.PR, error) {
+	_, dir, err := a.srv.integrationDir(w)
+	if err != nil {
+		return work.PR{}, err
+	}
+	res, err := ship.Run(dir, w.IntegrationBranch, ship.Request{Push: true, OpenPR: true, Title: title, Body: body, Base: ship.ResolveBase(dir, "", w.Base), Draft: true})
+	if err != nil {
+		return work.PR{}, err
+	}
+	state := res.PR.State
+	if state == "" {
+		state = "OPEN"
+	}
+	return work.PR{URL: res.PR.URL, Number: res.PR.Number, Title: res.PR.Title, State: state}, nil
+}
+
+func (a workAgents) RemoveIntegration(w store.Work) error {
+	repo, err := a.srv.workRepoPath(w)
+	if err != nil {
+		return err
+	}
+	return integrate.Remove(repo, w.IntegrationWorktree)
+}
+
+// PieceCosts is what each piece's builder sessions cost, by piece id.
+func (a workAgents) PieceCosts(w store.Work) map[string]int64 {
+	return a.srv.pieceCosts(w.ID)
+}
+
+// pieceCosts sums the cost of every builder session each piece has had.
+func (s *Server) pieceCosts(workID string) map[string]int64 {
+	out := map[string]int64{}
+	byPiece, err := s.store.PieceSessionMap(workID)
+	if err != nil || len(byPiece) == 0 {
+		return out
+	}
+	events, err := s.store.ListUsage("", time.Time{})
+	if err != nil {
+		return out
+	}
+	for piece, sess := range byPiece {
+		var total int64
+		for _, sid := range sess {
+			if c := usage.Session(sid, events); c.CostMicros != nil {
+				total += *c.CostMicros
+			}
+		}
+		out[piece] = total
+	}
+	return out
+}
+
+// workSessionIDs are every session of a work item that may be running: the manager, the single
+// worker and the current builder of each piece.
+func (s *Server) workSessionIDs(w store.Work) []string {
+	ids := []string{w.ManagerSession, w.WorkerSession}
+	if rows, err := s.workSvc().PieceRows(w); err == nil {
+		for _, r := range rows {
+			ids = append(ids, r.SessionID)
+		}
+	}
+	var out []string
+	for _, id := range ids {
+		if id != "" {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+// workerWorktrees are the worktrees the manager may read: the single worker's, or every builder's
+// and the integration worktree.
+func (s *Server) workerWorktrees(w store.Work) []string {
+	var out []string
+	if dir := s.workerWorktree(w); dir != "" {
+		out = append(out, dir)
+	}
+	if w.IntegrationWorktree != "" {
+		out = append(out, w.IntegrationWorktree)
+	}
+	if rows, err := s.workSvc().PieceRows(w); err == nil {
+		for _, r := range rows {
+			if r.Worktree != "" {
+				out = append(out, r.Worktree)
+			}
+		}
+	}
+	return out
+}
+
+// teardownWork closes the builder sessions of a work item and, on cancel, removes the builder
+// worktrees and the integration worktree. Branches are never deleted when they hold commits: the
+// work stays reachable.
+func (s *Server) teardownWork(w store.Work, cancel bool) {
+	if w.IntegrationBranch == "" {
+		return
+	}
+	repo, _ := s.workRepoPath(w)
+	byPiece, _ := s.store.PieceSessionMap(w.ID)
+	var branches []string
+	for _, sids := range byPiece {
+		for _, sid := range sids {
+			rec, err := s.store.GetSession(sid)
+			if err != nil {
+				continue
+			}
+			_ = workAgents{m: s.sess, srv: s}.Close(sid)
+			if cancel && repo != "" && rec.Worktree != "" {
+				if _, err := os.Stat(rec.Worktree); err == nil {
+					_ = gitx.RemoveWorktree(repo, rec.Worktree, true)
+				}
+			}
+			if rec.Branch != "" {
+				branches = append(branches, rec.Branch)
+			}
+		}
+	}
+	if !cancel || repo == "" {
+		return
+	}
+	_ = integrate.Remove(repo, w.IntegrationWorktree)
+	_ = gitx.PruneWorktrees(repo)
+	base := w.Base
+	if base == "" {
+		base = gitx.DefaultBranch(repo)
+	}
+	for _, b := range append(branches, w.IntegrationBranch) {
+		if b != "" && gitx.BranchTip(repo, b) != "" && !integrate.HasCommits(repo, b, base) {
+			if err := gitx.DeleteBranch(repo, b); err != nil {
+				slog.Debug("work: deleting an empty branch of a cancelled work item", "branch", b, "err", err)
+			}
+		}
+	}
+}

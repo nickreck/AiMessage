@@ -22,8 +22,13 @@ func (s *Service) MirrorOwnerToWorker(workID, workerSession, text string, attach
 	if err != nil {
 		return store.WorkEntry{}, err
 	}
+	data := map[string]any{"mirrored": true, "worker_session": workerSession}
 	if w.WorkerSession != workerSession {
-		return store.WorkEntry{}, nil // not this work item's worker (a session started from the plan)
+		p, ok, _ := s.Store.PieceBySession(workID, workerSession)
+		if !ok {
+			return store.WorkEntry{}, nil // not this work item's worker (a session started from the plan)
+		}
+		data["piece"] = p.ID
 	}
 	if text == "" && attachments == 0 {
 		return store.WorkEntry{}, nil
@@ -33,7 +38,7 @@ func (s *Service) MirrorOwnerToWorker(workID, workerSession, text string, attach
 		body += fmt.Sprintf("\n(with %d attachment(s))", attachments)
 	}
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleOwner, ToRole: RoleManager,
-		Title: "Owner message to the worker", Body: body, Data: map[string]any{"mirrored": true, "worker_session": workerSession}})
+		Title: "Owner message to the worker", Body: body, Data: data})
 	if err != nil {
 		return e, err
 	}
@@ -54,7 +59,17 @@ func (s *Service) refreshWorkspace(workID string, args map[string]any, idem stri
 		return nil, errors.New("refreshing the workspace is not available")
 	}
 	ref := str(args, "ref")
-	if ref == "" && w.WorkerSession == "" {
+	if id := str(args, "piece"); id != "" && ref == "" {
+		_, row, err := s.pieceOf(w, id)
+		if err != nil {
+			return nil, err
+		}
+		if row.Branch == "" {
+			return nil, fmt.Errorf("piece %q has no branch yet", id)
+		}
+		ref = row.Branch
+	}
+	if ref == "" && w.WorkerSession == "" && w.IntegrationBranch == "" {
 		return nil, errors.New("there is no worker branch yet: pass ref")
 	}
 	res, err := s.Refresh(w, ref)

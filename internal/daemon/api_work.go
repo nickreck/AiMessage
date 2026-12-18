@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/gitx"
 	"github.com/nickreck/aimessage/internal/id"
 	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/store"
@@ -50,6 +51,19 @@ type WorkSummary struct {
 	NeedsYou int `json:"needs_you"`
 	// ManagerStatus is the manager session's status (working, waiting, stopped...).
 	ManagerStatus string `json:"manager_status,omitempty"`
+	// PiecesTotal and PiecesDone (merged or skipped) count the pieces of the executed graph;
+	// PieceCounts has them by status. CostMicros and CostUSD are what all the item's sessions cost.
+	PiecesTotal int              `json:"pieces_total"`
+	PiecesDone  int              `json:"pieces_done"`
+	PieceCounts work.PieceCounts `json:"piece_counts"`
+	CostMicros  int64            `json:"cost_micros"`
+	CostUSD     float64          `json:"cost_usd"`
+	// PlannerModel and PlannerEffort are what the planner runs on; PlanGrade is the graph's plan
+	// grade (0 without a graph); Deliverables are the pull requests.
+	PlannerModel  string             `json:"planner_model,omitempty"`
+	PlannerEffort string             `json:"planner_effort,omitempty"`
+	PlanGrade     int                `json:"plan_grade,omitempty"`
+	Deliverables  []work.Deliverable `json:"deliverables"`
 }
 
 // WorkList is GET /v1/work.
@@ -97,6 +111,13 @@ type WorkDetail struct {
 	// until the planner submits one. PlanGrade is its plan grade (1 to 5; absent without a graph).
 	Graph     *work.GraphView `json:"graph,omitempty"`
 	PlanGrade int             `json:"plan_grade,omitempty"`
+	// PieceCounts is how many pieces are in each status (all zero without a graph). Integration is
+	// the branch the merged pieces accumulate on; absent until the work starts building.
+	PieceCounts work.PieceCounts  `json:"piece_counts"`
+	Integration *work.Integration `json:"integration,omitempty"`
+	// Deliverables are the pull requests of the request: the integration pull request, the pull
+	// requests of builder or single-worker sessions.
+	Deliverables []work.Deliverable `json:"deliverables"`
 }
 
 // WorkEntries is GET /v1/work/{id}/entries. Last is the id of the newest entry returned (or the
@@ -212,13 +233,41 @@ func (s *Server) listWork(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	limit := 200
+	if v := r.URL.Query().Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > 1000 {
+			writeErr(w, http.StatusBadRequest, "limit must be 1 to 1000")
+			return
+		}
+		limit = n
+	}
+	if len(items) > limit { // newest first
+		items = items[:limit]
+	}
+	events, _ := s.store.ListUsage("", time.Time{})
 	out := make([]WorkSummary, 0, len(items))
 	for _, it := range items {
 		open, _ := s.store.OwnerItems(it.ID)
-		sum := WorkSummary{Work: it, NeedsYou: len(open)}
+		sum := WorkSummary{Work: it, NeedsYou: len(open), Deliverables: []work.Deliverable{}}
 		if it.ManagerSession != "" {
 			sum.ManagerStatus = s.sess.Liveness(it.ManagerSession).Status
+			if rec, err := s.store.GetSession(it.ManagerSession); err == nil {
+				sum.PlannerModel, sum.PlannerEffort = rec.Model, rec.Effort
+			}
 		}
+		rows := s.workSessions(it.ID)
+		if c := workCostFrom(events, rows); c.CostMicros != nil {
+			sum.CostMicros, sum.CostUSD = *c.CostMicros, float64(*c.CostMicros)/1e6
+		}
+		if pr, err := s.workSvc().PieceRows(it); err == nil {
+			sum.PieceCounts = work.CountPieces(pr)
+			sum.PiecesTotal, sum.PiecesDone = len(pr), sum.PieceCounts.Merged+sum.PieceCounts.Skipped
+		}
+		if g, ok, err := s.store.LatestGraph(it.ID, 0); err == nil && ok && g.PlanGrade > 0 {
+			sum.PlanGrade = g.PlanGrade
+		}
+		sum.Deliverables = s.workDeliverables(it, rows)
 		out = append(out, sum)
 	}
 	writeJSON(w, http.StatusOK, WorkList{Work: out})
@@ -258,6 +307,11 @@ func (s *Server) workCost(rows []sessions.Row) WorkCost {
 	if err != nil {
 		return WorkCost{Cost: "unavailable"}
 	}
+	return workCostFrom(events, rows)
+}
+
+// workCostFrom is workCost over usage events that are already loaded.
+func workCostFrom(events []store.Usage, rows []sessions.Row) WorkCost {
 	var total int64
 	priced, lower := false, false
 	for _, row := range rows {
@@ -303,9 +357,60 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 		d.PlannerModel, d.PlannerEffort = rec.Model, rec.Effort
 	}
 	if g, err := s.workSvc().Graph(wk.ID); err == nil && g != nil {
+		s.decorateGraph(wk.ID, g)
 		d.Graph, d.PlanGrade = g, g.PlanGrade
 	}
+	if rows, err := s.workSvc().PieceRows(wk); err == nil {
+		d.PieceCounts = work.CountPieces(rows)
+	}
+	if wk.IntegrationBranch != "" {
+		in := &work.Integration{Branch: wk.IntegrationBranch, Worktree: wk.IntegrationWorktree}
+		if repo, err := s.workRepoPath(wk); err == nil {
+			in.Tip = gitx.BranchTip(repo, wk.IntegrationBranch)
+		}
+		d.Integration = in
+	}
+	d.Deliverables = s.workDeliverables(wk, d.Sessions)
 	return d
+}
+
+// decorateGraph fills in what each piece's builders have cost.
+func (s *Server) decorateGraph(workID string, g *work.GraphView) {
+	costs := s.pieceCosts(workID)
+	for i := range g.Pieces {
+		c := costs[g.Pieces[i].ID]
+		g.Pieces[i].CostMicros, g.Pieces[i].CostUSD = c, float64(c)/1e6
+	}
+}
+
+// workDeliverables is the single source of a request's pull request links: the integration pull
+// request (the ledger's deliverable entry), then the pull requests that any session of the work
+// item opened (builders, the single worker of a work item without a graph, a session started from
+// the plan), from the recorded session pull requests.
+func (s *Server) workDeliverables(wk store.Work, rows []sessions.Row) []work.Deliverable {
+	out := s.workSvc().Deliverables(wk.ID)
+	seen := map[string]bool{}
+	for _, d := range out {
+		seen[fmt.Sprintf("%d|%s", d.Number, d.URL)] = true
+	}
+	for _, row := range rows {
+		if row.Role == sessions.RoleManager {
+			continue
+		}
+		prs, err := s.store.ListPRs(row.ID)
+		if err != nil {
+			continue
+		}
+		for _, pr := range prs {
+			k := fmt.Sprintf("%d|%s", pr.Number, pr.URL)
+			if seen[k] {
+				continue
+			}
+			seen[k] = true
+			out = append(out, work.Deliverable{Kind: "pr", URL: pr.URL, Number: pr.Number, Title: pr.Title, State: pr.State})
+		}
+	}
+	return out
 }
 
 func (s *Server) getWork(w http.ResponseWriter, r *http.Request) {
@@ -523,7 +628,13 @@ func (s *Server) answerSessionClosed(id string, q store.WorkEntry, req WorkAnswe
 		_, err = s.finishWork(id, false)
 	case strings.Contains(choice, "restart"):
 		role, _ := q.Data["role"].(string)
-		err = s.restartWorkRole(id, role)
+		piece := ""
+		if sid, _ := q.Data["session"].(string); sid != "" {
+			if p, ok, _ := s.store.PieceBySession(id, sid); ok {
+				piece = p.ID
+			}
+		}
+		err = s.restartWorkRole(id, role, piece)
 	default:
 		if err = s.reopenWorkSessions(wk); err == nil {
 			_, err = s.workSvc().SetPaused(id, false)
@@ -626,7 +737,7 @@ func (s *Server) workPause(w http.ResponseWriter, r *http.Request) {
 
 // interruptWork stops the turn in progress of both agents of a work item.
 func (s *Server) interruptWork(wk store.Work) {
-	for _, sid := range []string{wk.ManagerSession, wk.WorkerSession} {
+	for _, sid := range s.workSessionIDs(wk) {
 		if sid == "" {
 			continue
 		}
@@ -665,6 +776,7 @@ func (s *Server) finishWork(id string, cancel bool) (store.Work, error) {
 	if err != nil {
 		return wk, err
 	}
+	defer s.teardownWork(wk, cancel)
 	for _, sid := range []string{wk.ManagerSession, wk.WorkerSession} {
 		if sid != "" {
 			_ = workAgents{m: s.sess, srv: s}.Close(sid)
@@ -677,6 +789,8 @@ func (s *Server) finishWork(id string, cancel bool) (store.Work, error) {
 type WorkRestartRequest struct {
 	// Role is manager or worker.
 	Role string `json:"role"`
+	// Piece names the piece whose builder to restart, when the work is built by pieces (role worker).
+	Piece string `json:"piece,omitempty"`
 }
 
 // workRestart relaunches the manager or the worker on a fresh conversation built from the plan and
@@ -689,11 +803,12 @@ func (s *Server) workRestart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	err := s.restartWorkRole(id, req.Role)
+	err := s.restartWorkRole(id, req.Role, req.Piece)
 	s.replyWork(w, id, err)
 }
 
-func (s *Server) restartWorkRole(id, role string) error {
+// restartWorkRole relaunches the manager, the single worker or, with piece, that piece's builder.
+func (s *Server) restartWorkRole(id, role, piece string) error {
 	wk, err := s.store.GetWork(id)
 	if err != nil {
 		return err
@@ -705,7 +820,14 @@ func (s *Server) restartWorkRole(id, role string) error {
 	if o == nil {
 		return errors.New("the work orchestrator is not running")
 	}
-	if err := o.RestartRole(id, role); err != nil {
+	if role == work.RoleWorker && wk.IntegrationBranch != "" {
+		if piece == "" {
+			return fmt.Errorf("%w: piece is required: this work item is built by pieces", work.ErrBadRequest)
+		}
+		if err := o.RestartPiece(id, piece); err != nil {
+			return err
+		}
+	} else if err := o.RestartRole(id, role); err != nil {
 		return err
 	}
 	if _, err := s.workSvc().SetPaused(id, false); err != nil {
@@ -719,7 +841,7 @@ func (s *Server) restartWorkRole(id, role string) error {
 // reopenWorkSessions reopens the sessions of a work item that were closed by hand, on their own
 // conversations.
 func (s *Server) reopenWorkSessions(wk store.Work) error {
-	for _, sid := range []string{wk.ManagerSession, wk.WorkerSession} {
+	for _, sid := range s.workSessionIDs(wk) {
 		if sid == "" {
 			continue
 		}
@@ -786,7 +908,7 @@ func (s *Server) workCall(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "not authorized")
 		return
 	}
-	out, err := s.workSvc().Call(sess.WorkID, sess.Role, req.Name, req.Arguments, req.IdemKey)
+	out, err := s.workSvc().CallSession(sess.WorkID, sess.Role, sess.ID, req.Name, req.Arguments, req.IdemKey)
 	if err != nil {
 		workErr(w, err)
 		return

@@ -244,33 +244,42 @@ func TestOwnerOverrideIsRecordedAndRespected(t *testing.T) {
 	w.want(409, "POST", "/v1/work/"+other.Work.ID+"/pieces/a/route", WorkPieceRouteRequest{Model: "haiku"}, nil)
 }
 
-func TestInterimWorkerRunsOnTheRoutedModelOfTheTopPiece(t *testing.T) {
+func TestEachBuilderRunsOnTheRoutedModelOfItsPiece(t *testing.T) {
 	w := newWorkHarness(t)
 	w.want(200, "POST", "/v1/settings", SettingRequest{Key: "work_worker_model", Value: "haiku"}, nil)
 	id, mgr := w.plannedWork(3)
 	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("easy", 1, "pkg/a/**"), testPiece("hard", 4, "pkg/b/**")), "")
 	w.mustTool(mgr, "submit_plan", nil, "")
 	w.want(200, "POST", "/v1/work/"+id+"/approve", WorkApproveRequest{Version: 1}, nil)
-	row := w.waitWorker(id)
-	if row.Model != "sonnet" || row.Effort != "high" {
-		t.Fatalf("the worker must use the top piece's route (sonnet/high), not work_worker_model: %s/%s", row.Model, row.Effort)
+	hard := w.waitPiece(id, "hard", "building")
+	easy := w.waitPiece(id, "easy", "building")
+	if hard.Model != "sonnet" || hard.Effort != "high" || easy.Model != "haiku" || easy.Effort != "low" {
+		t.Fatalf("each piece uses its own route, not work_worker_model: %+v %+v", easy, hard)
 	}
-	argv := w.waitWorkerLaunches(1)[0]
-	if !strings.Contains(argv, "--model sonnet") || !strings.Contains(argv, "--effort high") || strings.Contains(argv, "--model haiku") {
-		t.Fatalf("worker argv: %s", argv)
+	waitFor(t, "both builders launched", func() bool { return len(w.builderLaunches()) >= 2 })
+	var hardArgv string
+	for _, l := range w.builderLaunches() {
+		if strings.Contains(l, `Piece "hard"`) {
+			hardArgv = l
+		}
+	}
+	if !strings.Contains(hardArgv, "--model sonnet") || !strings.Contains(hardArgv, "--effort high") || strings.Contains(hardArgv, "--model haiku") {
+		t.Fatalf("builder argv: %s", hardArgv)
 	}
 }
 
-func TestInterimWorkerRespectsAnOverrideAndFallsBackWithoutAGraph(t *testing.T) {
+func TestBuilderRespectsAnOverrideAndWorkWithoutAGraphKeepsTheSingleWorker(t *testing.T) {
 	w := newWorkHarness(t)
 	id, mgr := w.plannedWork(3)
 	w.mustTool(mgr, "submit_plan_graph", graphArg(t, testPiece("only", 2, "pkg/a/**")), "")
 	w.want(200, "POST", "/v1/work/"+id+"/pieces/only/route", WorkPieceRouteRequest{Model: "opus", Effort: "medium"}, nil)
 	w.mustTool(mgr, "submit_plan", nil, "")
 	w.want(200, "POST", "/v1/work/"+id+"/approve", WorkApproveRequest{Version: 1}, nil)
-	if row := w.waitWorker(id); row.Model != "opus" || row.Effort != "medium" {
-		t.Fatalf("override: %s/%s", row.Model, row.Effort)
+	if p := w.waitPiece(id, "only", "building"); p.Model != "opus" || p.Effort != "medium" {
+		t.Fatalf("override: %s/%s", p.Model, p.Effort)
 	}
+	// The owner's choice cannot be changed once the piece is being built.
+	w.want(409, "POST", "/v1/work/"+id+"/pieces/only/route", WorkPieceRouteRequest{Model: "haiku"}, nil)
 
 	// No graph: the old work_worker_* setting applies.
 	w2 := newWorkHarness(t)

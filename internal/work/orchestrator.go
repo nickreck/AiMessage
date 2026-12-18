@@ -57,6 +57,8 @@ type Agents interface {
 	Interrupt(sessionID string) error
 	// Cost is what the work item's sessions have cost together, for the cost cap.
 	Cost(workID string) CostReading
+	// The methods below serve work items that run a plan graph (see exec.go).
+	GraphAgents
 }
 
 // Options configures an Orchestrator.
@@ -80,6 +82,11 @@ type Options struct {
 	// Backoff is the wait after a number of failed sends or relaunches in a row; nil means
 	// DefaultBackoff with jitter. Tests give it a function returning 0.
 	Backoff func(failures int) time.Duration
+	// MaxBuilders is work_max_builders: how many builders of one work item run at once; nil means 3.
+	MaxBuilders func() int
+	// ConsultLimit is work_consult_limit: how many consults one piece's builder may send before
+	// the piece goes to a stronger builder; nil means 4.
+	ConsultLimit func() int
 }
 
 // costEvery is how often a work item's cost is summed for the cap: summing reads every usage event.
@@ -151,6 +158,40 @@ type runState struct {
 	lastReconcile               time.Time
 	// run serializes reconciles of one work item (its goroutine and a synchronous Reconcile).
 	run sync.Mutex
+	// pieces is what reconciling remembers of each piece's builder (plan graphs).
+	pieces map[string]*pieceRun
+	// swept are the builder sessions known to be closed.
+	swept map[string]bool
+	// intReady says the integration worktree was verified since the daemon started; intFails,
+	// intNext and intGaveUp are the retries of preparing it.
+	intReady, intGaveUp bool
+	intFails            int
+	intNext             time.Time
+}
+
+// pieceRun is what reconciling remembers of one piece's builder.
+type pieceRun struct {
+	as agentState
+	// startFails, startNext and startGaveUp are the retries of creating its session; mergeFails and
+	// mergeNext those of merging it (an error, not a conflict).
+	startFails  int
+	startNext   time.Time
+	startGaveUp bool
+	mergeFails  int
+	mergeNext   time.Time
+	mergeStall  bool
+}
+
+func (st *runState) piece(id string) *pieceRun {
+	if st.pieces == nil {
+		st.pieces = map[string]*pieceRun{}
+	}
+	p := st.pieces[id]
+	if p == nil {
+		p = &pieceRun{as: agentState{sent: map[int64]sentMsg{}, rs: st}}
+		st.pieces[id] = p
+	}
+	return p
 }
 
 type sentMsg struct{ chat, msgID string }
@@ -386,10 +427,12 @@ func (o *Orchestrator) reconcile(workID string, st *runState) {
 			o.sendResumed(w, mgr, true)
 		}
 	}
-	o.deliver(w, RoleManager, w.ManagerSession, mgr, &st.mgr)
+	o.deliver(w, RoleManager, w.ManagerSession, mgr, &st.mgr, "")
 	o.nudge(w, mgr)
 	o.consultNudge(w, mgr)
-	o.reconcileWorker(w, st)
+	if !o.reconcileGraph(w, st) {
+		o.reconcileWorker(w, st)
+	}
 }
 
 // loopCheck runs the loop guard for an implementing work item. When it trips, the work is paused
@@ -400,10 +443,14 @@ func (o *Orchestrator) loopCheck(w store.Work) bool {
 	if o.o.LoopRounds != nil {
 		limit = o.o.LoopRounds()
 	}
-	if limit <= 0 || o.o.Service == nil || w.WorkerSession == "" || (w.Phase != PhaseImplementing && w.Phase != PhaseVerifying) {
+	if limit <= 0 || o.o.Service == nil || (w.WorkerSession == "" && w.IntegrationBranch == "") || (w.Phase != PhaseImplementing && w.Phase != PhaseVerifying) {
 		return false
 	}
-	_, tripped, err := o.o.Service.LoopObserve(w.ID, limit, func() string { return o.o.Agents.Fingerprint(w.WorkerSession) })
+	fp := func() string { return o.o.Agents.Fingerprint(w.WorkerSession) }
+	if w.IntegrationBranch != "" {
+		fp = func() string { return o.combinedFingerprint(w) }
+	}
+	_, tripped, err := o.o.Service.LoopObserve(w.ID, limit, fp)
 	if err != nil {
 		slog.Debug("work: loop guard", "work", w.ID, "err", err)
 		return false
@@ -447,7 +494,7 @@ func (o *Orchestrator) costCheck(w store.Work, st *runState) bool {
 // interruptBoth stops the turn in progress of the manager and the worker. Pausing does it so a
 // paused work item does not keep spending while the owner decides.
 func (o *Orchestrator) interruptBoth(w store.Work) {
-	for _, sid := range []string{w.ManagerSession, w.WorkerSession} {
+	for _, sid := range append([]string{w.ManagerSession, w.WorkerSession}, o.builderSessions(w)...) {
 		if sid == "" {
 			continue
 		}
@@ -509,7 +556,7 @@ func (o *Orchestrator) noteResume(w store.Work, st *runState) {
 	}
 	if latest > st.resumeID {
 		st.resumeID = latest
-		st.kickMgr, st.kickWrk = true, w.WorkerSession != ""
+		st.kickMgr, st.kickWrk = true, w.WorkerSession != "" || w.IntegrationBranch != ""
 	}
 }
 
@@ -525,10 +572,19 @@ func sourceOf(e store.WorkEntry) string {
 // deliver sends every undelivered entry addressed to the role and marks an entry delivered only
 // once the conversation shows the agent has started answering the message that carried it. A
 // consult's answer is held back while the worker's call is still waiting for it in-band.
-func (o *Orchestrator) deliver(w store.Work, role, session string, info SessionInfo, as *agentState) {
+func (o *Orchestrator) deliver(w store.Work, role, session string, info SessionInfo, as *agentState, piece string) {
 	pending, err := o.o.Store.PendingDelivery(w.ID, role)
 	if err != nil {
 		return
+	}
+	if piece != "" { // a builder gets what is addressed to its piece, and nothing of the others'
+		mine := pending[:0:0]
+		for _, e := range pending {
+			if p, _ := e.Data["piece"].(string); p == piece {
+				mine = append(mine, e)
+			}
+		}
+		pending = mine
 	}
 	if o.o.Now().Before(as.nextSend) {
 		return // a send failed a moment ago: wait before trying again
@@ -681,12 +737,20 @@ func (o *Orchestrator) sessionClosed(w store.Work, role, session string) {
 // finish ends a completed work item: both sessions are closed by the normal close path (branch and
 // pull request are left for the owner) and the item is closed.
 func (o *Orchestrator) finish(w store.Work) {
-	for _, sid := range []string{w.ManagerSession, w.WorkerSession} {
+	if !o.shipGate(w) {
+		return // the pull request is not open yet: the branch and the work stay until it is
+	}
+	for _, sid := range append([]string{w.ManagerSession, w.WorkerSession}, o.builderSessions(w)...) {
 		if sid == "" {
 			continue
 		}
 		if err := o.o.Agents.Close(sid); err != nil {
 			slog.Debug("work: closing a session of a finished item", "work", w.ID, "session", sid, "err", err)
+		}
+	}
+	if w.IntegrationBranch != "" {
+		if err := o.o.Agents.RemoveIntegration(w); err != nil {
+			slog.Debug("work: removing the integration worktree", "work", w.ID, "err", err)
 		}
 	}
 	if o.o.Service != nil {
@@ -758,7 +822,7 @@ func (o *Orchestrator) reconcileWorker(w store.Work, st *runState) {
 		st.kickWrk = false
 		o.sendWorkerResumed(w, true)
 	}
-	o.deliver(w, RoleWorker, w.WorkerSession, wi, &st.wrk)
+	o.deliver(w, RoleWorker, w.WorkerSession, wi, &st.wrk, "")
 	o.idle(w, wi)
 }
 
@@ -896,6 +960,9 @@ func (o *Orchestrator) handleExit(w store.Work, role, session string, as *agentS
 // bootstrap. Everything in the ledger so far is in that message, so what was still undelivered
 // counts as delivered.
 func (o *Orchestrator) relaunchFresh(w store.Work, role, session string, as *agentState) error {
+	if role == RoleWorker && w.IntegrationBranch != "" {
+		return o.relaunchPiece(w, session, as)
+	}
 	var plan *store.WorkPlan
 	if p, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent); ok {
 		plan = &p

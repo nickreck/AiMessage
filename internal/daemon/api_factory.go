@@ -346,7 +346,42 @@ func (s *Server) workGraph(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if g != nil {
+		s.decorateGraph(wk.ID, g)
+	}
 	writeJSON(w, http.StatusOK, WorkGraphReply{Graph: g})
+}
+
+// WorkPieceSkipRequest is POST /v1/work/{id}/pieces/{piece}/skip.
+type WorkPieceSkipRequest struct {
+	// Confirm must be true: skipping drops the piece's work for good.
+	Confirm bool `json:"confirm"`
+}
+
+func (s *Server) workPieceRetry(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	_, err := s.workSvc().RetryPiece(id, r.PathValue("piece"))
+	if err == nil {
+		s.wakeWork(id)
+	}
+	s.replyWork(w, id, err)
+}
+
+func (s *Server) workPieceSkip(w http.ResponseWriter, r *http.Request) {
+	var req WorkPieceSkipRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	id := r.PathValue("id")
+	_, err := s.workSvc().SkipPiece(id, r.PathValue("piece"), req.Confirm)
+	s.replyWork(w, id, err)
+}
+
+func (s *Server) workPRRetry(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	_, err := s.workSvc().RetryPR(id)
+	s.replyWork(w, id, err)
 }
 
 func (s *Server) workPieceRoute(w http.ResponseWriter, r *http.Request) {

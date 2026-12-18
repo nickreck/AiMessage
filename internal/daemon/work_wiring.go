@@ -155,8 +155,10 @@ func (s *Server) startWork(tick <-chan time.Time) {
 		tick = t.C
 	}
 	o := work.NewOrchestrator(work.Options{Store: s.store, Service: s.workSvc(), Agents: workAgents{m: s.sess, srv: s}, Tick: tick,
-		LoopRounds: func() int { return configOf(s.store).WorkLoopRounds },
-		CostCap:    func() int64 { return work.MicrosOfUSD(configOf(s.store).WorkCostCapUSD) },
+		LoopRounds:   func() int { return configOf(s.store).WorkLoopRounds },
+		MaxBuilders:  func() int { return configOf(s.store).MaxBuilders() },
+		ConsultLimit: func() int { return configOf(s.store).ConsultLimit() },
+		CostCap:      func() int64 { return work.MicrosOfUSD(configOf(s.store).WorkCostCapUSD) },
 		CostEvery: func() time.Duration {
 			if d := time.Duration(s.workCostEvery.Load()); d > 0 {
 				return d

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nickreck/aimessage/internal/factory"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
@@ -114,8 +115,12 @@ func (s *Service) consultManager(workID string, args map[string]any, idem string
 	if question == "" {
 		return nil, errors.New("question is required")
 	}
+	data := map[string]any{"kind": kind, "question": question, "context": context}
+	if piece := str(args, pieceArg); piece != "" {
+		data["piece"] = piece // the consult belongs to that piece's builder, and counts against its limit
+	}
 	c, created, err := s.appendEntry(w, store.WorkEntry{Kind: KindConsult, FromRole: RoleWorker, ToRole: RoleManager,
-		Title: store.Excerpt(question, 140), Body: question, Data: map[string]any{"kind": kind, "question": question, "context": context},
+		Title: store.Excerpt(question, 140), Body: question, Data: data,
 		IdemKey: key(workID, idem, "")})
 	if err != nil {
 		return nil, err
@@ -207,10 +212,23 @@ func (s *Service) Deliverable(e store.WorkEntry) bool {
 	return err == nil && cur.DeliveredAt == nil
 }
 
-func (s *Service) getPlan(workID string) (any, error) {
+func (s *Service) getPlan(workID, pieceID string) (any, error) {
 	w, err := s.Store.GetWork(workID)
 	if err != nil {
 		return nil, err
+	}
+	if pieceID != "" {
+		out, err := s.getPlan(workID, "")
+		if err != nil {
+			return nil, err
+		}
+		gx, row, perr := s.pieceOf(w, pieceID)
+		if perr != nil {
+			return nil, perr
+		}
+		m := out.(map[string]any)
+		m["piece"] = s.pieceBrief(w, gx, row)
+		return m, nil
 	}
 	cur, ok, err := s.Store.PlanInState(workID, store.PlanCurrent)
 	if err != nil {
@@ -233,8 +251,12 @@ func (s *Service) reportProgress(workID string, args map[string]any, idem string
 	if milestone == "" {
 		return nil, errors.New("milestone is required")
 	}
+	who, data := "The worker", map[string]any{"milestone": milestone, "summary": summary}
+	if piece := str(args, pieceArg); piece != "" {
+		who, data["piece"] = fmt.Sprintf("The builder of piece %s", piece), piece
+	}
 	e, created, err := s.appendEntry(w, store.WorkEntry{Kind: KindProgress, FromRole: RoleWorker, ToRole: RoleManager,
-		Title: milestone, Body: "The worker reports progress: " + milestone + "\n" + summary, Data: map[string]any{"milestone": milestone, "summary": summary},
+		Title: milestone, Body: who + " reports progress: " + milestone + "\n" + summary, Data: data,
 		IdemKey: key(workID, idem, "")})
 	if err != nil {
 		return nil, err
@@ -250,6 +272,9 @@ func (s *Service) reportDone(workID string, args map[string]any, idem string) (a
 	w, err := s.open(workID)
 	if err != nil {
 		return nil, err
+	}
+	if piece := str(args, pieceArg); piece != "" {
+		return s.reportDonePiece(w, piece, args, idem)
 	}
 	summary, verification := str(args, "summary"), str(args, "verification")
 	if summary == "" {
@@ -319,6 +344,9 @@ func (s *Service) instructWorker(workID string, args map[string]any, idem string
 	if msg == "" {
 		return nil, errors.New("message is required")
 	}
+	if w.IntegrationBranch != "" {
+		return s.instructPiece(w, args, idem)
+	}
 	if w.WorkerSession == "" || (w.Phase != PhaseImplementing && w.Phase != PhaseVerifying) {
 		return nil, errors.New("there is no running worker to instruct")
 	}
@@ -346,7 +374,23 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 	if report == "" {
 		return nil, errors.New("report is required: what was done, how it was verified, what the owner should know")
 	}
-	if w.WorkerSession == "" || (w.Phase != PhaseImplementing && w.Phase != PhaseVerifying && w.Phase != PhaseDone) {
+	if w.IntegrationBranch != "" {
+		gx, err := s.ExecGraph(w)
+		if err != nil {
+			return nil, err
+		}
+		if gx == nil || (w.Phase != PhaseDone && !gx.AllDone()) {
+			var open []string
+			if gx != nil {
+				for _, r := range gx.Rows {
+					if !factory.Done(r.Status) {
+						open = append(open, r.ID+" ("+r.Status+")")
+					}
+				}
+			}
+			return nil, fmt.Errorf("the work cannot be completed yet: these pieces are not merged: %s", strings.Join(open, ", "))
+		}
+	} else if w.WorkerSession == "" || (w.Phase != PhaseImplementing && w.Phase != PhaseVerifying && w.Phase != PhaseDone) {
 		return nil, errors.New("the work cannot be completed in this phase")
 	}
 	if err := s.setPhase(&w, PhaseDone, "completed by the manager"); err != nil {
@@ -358,6 +402,9 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 	}
 	s.changed(workID)
 	s.wake(workID)
+	if w.IntegrationBranch != "" {
+		return map[string]any{"status": "done", "note": "The report went to the owner. The daemon now pushes the integration branch and opens ONE pull request for the whole request, with your report in it."}, nil
+	}
 	return map[string]any{"status": "done", "note": "The report went to the owner. Both sessions are closed; the worker's branch is left for the owner."}, nil
 }
 

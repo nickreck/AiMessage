@@ -12,7 +12,7 @@ import (
 	"github.com/nickreck/aimessage/internal/store"
 )
 
-const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5] [--shape S] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|autonomy WORK 1-5|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker|graph WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
+const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5] [--shape S] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|autonomy WORK 1-5|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker [PIECE]|graph WORK|pieces WORK|piece retry|skip WORK PIECE|pr retry WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
 
 // workRef finds a work item by id, id prefix, exact title or unique title fragment, among all items.
 func workRef(ref string) (store.Work, error) {
@@ -59,6 +59,33 @@ func workCmd(args []string) error {
 			return err
 		}
 		return workGraphCmd(w, rest[1:])
+	case "pieces":
+		if len(rest) == 0 {
+			return usageErr(workUsage)
+		}
+		w, err := workRef(rest[0])
+		if err != nil {
+			return err
+		}
+		return workPiecesCmd(w, rest[1:])
+	case "piece":
+		if len(rest) != 3 && len(rest) != 4 {
+			return usageErr(pieceUsage)
+		}
+		w, err := workRef(rest[1])
+		if err != nil {
+			return err
+		}
+		return workPieceCmd(rest[0], w, rest[2], rest[3:])
+	case "pr":
+		if len(rest) != 2 || rest[0] != "retry" {
+			return usageErr("work pr retry WORK")
+		}
+		w, err := workRef(rest[1])
+		if err != nil {
+			return err
+		}
+		return workPost("/v1/work/"+w.ID+"/pr/retry", nil)
 	case "show", "plan", "answer", "message", "autonomy", "approve", "reject", "cancel", "restart", "pause", "resume", "close", "cap":
 		if len(rest) == 0 {
 			return usageErr(workUsage)
@@ -310,10 +337,14 @@ func workOn(verb string, w store.Work, args []string) error {
 		}
 		return workPost(base+"/cap", daemon.WorkCapRequest{USD: usd})
 	case "restart":
-		if len(args) != 1 || (args[0] != "manager" && args[0] != "worker") {
-			return usageErr("work restart WORK manager|worker")
+		if len(args) < 1 || len(args) > 2 || (args[0] != "manager" && args[0] != "worker") {
+			return usageErr("work restart WORK manager|worker [PIECE]")
 		}
-		return workPost(base+"/restart", daemon.WorkRestartRequest{Role: args[0]})
+		req := daemon.WorkRestartRequest{Role: args[0]}
+		if len(args) == 2 {
+			req.Piece = args[1]
+		}
+		return workPost(base+"/restart", req)
 	}
 	return usageErr(workUsage)
 }

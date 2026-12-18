@@ -2,7 +2,7 @@
 
 AiMessage v2 treats a request as a small software factory. A **planner** (a read-only Claude agent, the manager of [structured work](work.md)) investigates and writes the plan, then **grades** it and **slices** it into pieces. Plain code, with no model and no network, then **routes** each piece to the cheapest builder that fits it. You see an estimated cost range before you approve.
 
-This page is the reference for that part: the pipeline, the rubric, the grading formula, the tier derivation, the routing rule, escalation, the configuration, the API and the ledger entries. What exists now is phase V1a: the graph, grading, routing, estimates and a selectable planner. Execution is still **one worker for the whole plan**, running on the route of the plan's top piece (see [Interim execution](#interim-execution)); phase V1b replaces it with parallel builders, one per piece.
+This page is the reference for that part: the pipeline, the rubric, the grading formula, the tier derivation, the routing rule, escalation, the configuration, the API and the ledger entries. It covers the graph, grading, routing, estimates and a selectable planner, and the [execution engine](#execution-parallel-builders): parallel builders, one per piece, merged into one integration branch and delivered as one pull request.
 
 ## The pipeline
 
@@ -125,15 +125,58 @@ A backend piece with sub-scores that grade it 3, risk `high`, context `medium`:
 
 ## Escalation ladder
 
-A piece that fails verification or exceeds its consult limit is re-routed **one tier up** with the reason recorded; after 2 escalations it becomes a decision for the owner (the third try, or a piece already at tier 5, is blocked). Escalation re-runs the routing rule on the higher tier and drops an owner override. The function exists and is tested in V1a (`factory.Escalate`); V1b calls it from the scheduler.
+A piece that fails verification or exceeds its consult limit is re-routed **one tier up** with the reason recorded; after 2 escalations it becomes a decision for the owner (the third try, or a piece already at tier 5, is blocked). Escalation re-runs the routing rule on the higher tier and drops an owner override. The orchestrator calls it ([Escalation](#escalation)).
 
 ## Overrides
 
 You can choose the model and effort of a piece yourself: `POST /v1/work/{id}/pieces/{piece}/route {model, effort}` (or `aimessage work route WORK PIECE MODEL [EFFORT]`). The choice is recorded as an `overridden` assignment (a `routing` entry from `owner`) with its estimate, and routing respects it whenever the graph is routed again, even when the planner submits a revised graph. An override is not checked for availability.
 
-## Interim execution
+## Execution: parallel builders
 
-V1a keeps the single worker of [structured work](work.md#the-worker). Its model and effort are the **route of the piece with the highest grade** (then highest tier) of the graph approved with the plan, instead of `work_worker_model` and `work_worker_effort`; a graph that was never submitted, or whose top piece is blocked, falls back to those settings. V1b replaces this with parallel builders, one per piece, each in its own worktree.
+A work item **with a plan graph** is built by one **builder** session per piece, in parallel where the graph allows, and ends in **one pull request**. A work item **without** a graph keeps the single worker of [structured work](work.md#the-worker) (and `work_worker_model`); so does one whose single worker was already started before the graph existed.
+
+### Piece lifecycle
+
+| Status | Means | Next |
+|---|---|---|
+| `planned` | Waiting for its dependencies. | `ready` when every dependency is `merged` (or `skipped`). |
+| `ready` | Startable. | `building` when the scheduler picks it (or `blocked` if routing finds no builder now). |
+| `building` | A builder session works on it, in its own worktree and branch. | `verifying` on `report_done`. |
+| `verifying` | The planner checks it against the piece's acceptance criteria; after `accept_piece` its merge is pending. | `merged`; back to `building` when sent back or on a merge conflict. |
+| `merged` | In the integration branch (`merged_sha`). | Terminal. |
+| `blocked` | Routing found nobody to build it, or its merge conflicted twice. A decision waits for you. | `planned` after `retry` or an override. |
+| `failed` | Escalated as far as it goes. A decision waits for you. | `planned` after `retry`. |
+| `skipped` | You dropped it. It counts as done for its dependents. | Terminal. |
+
+The work item's phases stay as they were: `implementing` while any piece is being built, `verifying` once every piece is merged (the planner verifies the integrated branch), `done` after `complete_work`. A piece row also keeps `session`, `branch`, `worktree`, `attempts`, `escalations`, `rejections`, `merge_attempts`, `merged_sha`, `started_at`, `finished_at` and `fail_reason`; its cost is derived from the usage of the sessions it has had.
+
+### The integration branch
+
+When the plan is handed off (approved, or auto-approved by the policy) the daemon creates `agent/<slug>-<hex>` from the work's start point in its **own worktree**. Only the daemon writes there, never an agent. Each builder's branch is cut from the integration branch's tip **at the moment its piece starts**, so it already sees everything merged before. The planner reads the integration worktree and every builder's worktree read-only.
+
+### The scheduler
+
+`factory.Next(graph, pieces, limits)` is a pure function that returns the pieces to start now: status `ready`, every dependency done, within `work_max_builders` (default 3, 1 to 8; building and verifying pieces both hold a builder) and within the budget (the remaining cost cap minus the low estimates of the running pieces). The order is grade, highest first, then id. A piece that does not fit the budget is passed over for a cheaper one; if nothing runs and nothing fits the first goes through, so that routing blocks it with a decision instead of the work stalling in silence.
+
+The route of each piece is decided **when it starts** (`factory.Route`, or the owner's override) with the budget as it is then, and written to the ledger as a `routing` entry with `data.live` true. A piece that was escalated keeps the route its escalation chose. A piece no candidate can take becomes `blocked` with an `owner_question` of kind `piece_blocked`.
+
+### Merging
+
+When the planner calls `accept_piece(piece, note)` the daemon, in the integration worktree and one merge at a time per work item, runs `git merge --no-ff` of the piece's branch (what the builder left uncommitted is committed to its branch first) and records `merged_sha`; the pieces that depended on it become `ready`. A branch already contained in the integration branch (a crash after the merge commit) is recognised and recorded without a second merge. A merge that fails is aborted and the worktree is verified clean; a dirty or half-merged integration worktree is reset first and a `progress` entry says what was discarded. History is never rewritten and nothing is force-pushed.
+
+A **conflict** writes a `merge_conflict` entry listing the files and tells the piece's builder to merge the integration branch into its own and resolve; when it reports done again the daemon retries without asking the planner. The second conflict makes the piece `blocked` and raises an `owner_question` of kind `merge_conflict`.
+
+### Escalation
+
+A piece moves one tier up (`factory.Escalate`, at most twice) when the planner sends it back **twice**, when its builder sends more than `work_consult_limit` consults (default 4), or when its builder's session keeps exiting. What the old builder left uncommitted is committed to the piece's branch, the old session is closed by the normal path (and loses its tools), and a **new builder session on the same branch** starts on the higher route with a bootstrap: the piece, the plan, what the branch holds and what the planner said so far. A `piece_escalated` entry records the reason. Past the limit (or at tier 5, or when nothing higher can take it) the piece is `failed` with a `piece_failed` entry and an `owner_question` of kind `piece_failed`. The loop guard and the cost cap work on the whole work item: the guard's fingerprint changes when any builder's tree changes.
+
+### One pull request
+
+When every piece is merged the planner verifies the **integrated** branch (`refresh_workspace` with no arguments checks out the integration tip into its scratch folder), then calls `complete_work(report)`. The daemon then pushes the integration branch and opens **one draft pull request** (title from the work, body from the plan: objective, the pieces with their builders and costs, the acceptance checklist and the report), records a `deliverable` ledger entry (`data.pr_url`, `data.url`, `data.number`), and closes the work. If the push or the pull request fails, an `owner_question` of kind `pr_failed` is raised, the branch and the work stay, and `POST /v1/work/{id}/pr/retry` tries again. `WorkDetail.deliverables` lists it.
+
+### Recovery
+
+Everything is derived from the database and git, and reconcile is idempotent. After a restart builders are resumed (or relaunched fresh from their bootstrap), a piece is claimed with one conditional update so it never starts twice, a merge commit that is already there is recorded rather than repeated, and a dirty integration worktree is reset after being logged. Pausing stops scheduling and merging and interrupts every builder; cancelling closes them, removes the builder and integration worktrees and deletes only branches that hold no commits.
 
 ## Configuration
 
@@ -161,9 +204,13 @@ All routes are in [`api/openapi.json`](../api/openapi.json).
 | `POST /v1/work/routing/simulate` | `{kind?, grade? or rubric?, planner_grade?, risk?, context?, budget_usd?}`: route a hypothetical piece (kind defaults to `backend`, risk to `low`, context to `medium`). Answers `{request, grade?, tier, tier_steps, status, model, effort, tool, reason, candidates: [{model, effort, tool, eligible, rejected?, est_low_micros, est_high_micros, chosen?}], est_low_usd, est_high_usd, assignment}`. |
 | `GET /v1/work/{id}/graph` | `{graph}`: the newest plan graph with grades and routing, or `{graph: null}`. |
 | `POST /v1/work/{id}/pieces/{piece}/route` | `{model, effort?}`: override the route of a piece. Answers a `WorkDetail`. `400` for an unknown model, effort or piece; `409` when there is no graph. |
-| `GET /v1/work/{id}` | `WorkDetail` gains `graph`, `plan_grade`, `planner_model` and `planner_effort`. |
+| `GET /v1/work/{id}` | `WorkDetail` gains `graph`, `plan_grade`, `planner_model`, `planner_effort`, `piece_counts` (`{planned, ready, building, verifying, merged, blocked, failed, skipped}`), `integration` (`{branch, tip, worktree}`; absent before building) and `deliverables` (`[{kind: "pr", url, number, title, state}]`: the integration pull request, and the pull requests of builder or single-worker sessions). |
+| `POST /v1/work/{id}/pieces/{piece}/retry` | Run a `failed` or `blocked` piece again from a fresh route on its own branch; withdraws its decisions. `409` otherwise. |
+| `POST /v1/work/{id}/pieces/{piece}/skip` | `{confirm: true}`: drop the piece; its dependents go ahead without it. `409` without `confirm` (naming the dependents). |
+| `POST /v1/work/{id}/pr/retry` | Try the push and the pull request again after a `pr_failed` decision. `409` unless the work is done, has an integration branch and no pull request. |
+| `GET /v1/work` | Each summary gains `pieces_total`, `pieces_done`, `piece_counts`, `cost_micros`, `cost_usd`, `planner_model`, `planner_effort`, `plan_grade` and `deliverables`; `?limit=N` (default 200, 1 to 1000, newest first) alongside `?all=1`. |
 
-`graph` is `{version, plan_version, stale?, plan_grade, plan_grade_reasons?, max_piece_grade, est_low_micros, est_high_micros, est_low_usd, est_high_usd, blocked, created_at, pieces}`. `version` is the plan version the graph belongs to; `stale` is true when the plan has been revised since. Each piece is `{id, title, kind, scope, acceptance, depends_on, risk, est_context, breadth, ambiguity, risk_score, novelty, verifiability, planner_grade?, rationale?, grade, grade_detail: {mean, computed, planner?, final}, tier, status, blocked_reason?, model?, effort?, est_low_micros, est_high_micros, est_low_usd, est_high_usd, overridden?, assignment?}` where `status` is `planned` or `blocked` and `assignment` is the full routing result (`reason`, `tier_steps`, `considered`, `escalations?`).
+`graph` is `{version, plan_version, stale?, plan_grade, plan_grade_reasons?, max_piece_grade, est_low_micros, est_high_micros, est_low_usd, est_high_usd, blocked, created_at, pieces}`. `version` is the plan version the graph belongs to; `stale` is true when the plan has been revised since. Each piece is `{id, title, kind, scope, acceptance, depends_on, risk, est_context, breadth, ambiguity, risk_score, novelty, verifiability, planner_grade?, rationale?, grade, grade_detail: {mean, computed, planner?, final}, tier, status, blocked_reason?, model?, effort?, est_low_micros, est_high_micros, est_low_usd, est_high_usd, overridden?, assignment?}` where `status` is one of the [lifecycle](#piece-lifecycle) statuses and `assignment` is the full routing result (`reason`, `tier_steps`, `considered`, `escalations?`). Each piece also has `session`, `branch`, `worktree`, `attempts`, `escalations`, `rejections`, `merge_attempts`, `cost_micros`, `cost_usd`, `merged_sha`, `fail_reason`, `started_at` and `finished_at`.
 
 ## Ledger entries
 
@@ -172,8 +219,11 @@ All routes are in [`api/openapi.json`](../api/openapi.json).
 - The **`approval_request`** of kind `handoff` gains `data.estimate_low_usd`, `data.estimate_high_usd` (and the `_micros` pair), `data.plan_grade`, `data.pieces` and `data.blocked_pieces` when a graph exists for the plan version, whether it was submitted before or after `submit_plan`; an override refreshes them.
 - An **`owner_question`** with `data.kind` `piece_blocked` (`data.piece`, `data.reason`) asks what to do about a piece no candidate can take. It is withdrawn when the piece routes.
 
-Submitting the same graph again, with the same routing, writes nothing. Entries are keyed by a hash of the graph and its routing, so a restart cannot duplicate them.
+- **Piece lifecycle entries**, each with `data.piece`: `piece_started` (`{session, worktree, branch, model, effort, tier, attempt}`; the sessions it lists are what the piece's cost is summed from), `piece_done` (the builder's `{summary, verification, after_conflict}`), `piece_accepted` (`{note}`), `piece_merged` (`{sha, session, branch, integration_branch}`), `piece_failed` (`{reason, escalations, branch}`), `piece_escalated` (`{reason, from_tier, to_tier, model, effort, old_session, escalations}`), `merge_conflict` (`{files, attempt, integration_branch, branch}`) and `deliverable` (`{kind: "pr", url, number, title, state, branch}`; it notifies you). A `routing` entry written when a piece starts has `data.live` and `data.attempt`.
+- **`owner_question`** kinds for pieces: `piece_blocked`, `piece_failed`, `merge_conflict` (each with `data.piece`) and `pr_failed`.
+
+Submitting the same graph again, with the same routing, writes nothing. A graph whose pieces are already being built is not replaced (`409`). Entries are keyed by a hash of the graph and its routing, so a restart cannot duplicate them.
 
 ## Command line
 
-`aimessage work graph WORK`, `work route WORK PIECE MODEL [EFFORT]`, `work route show` and `work route simulate`; see [Command line](command-line.md).
+`aimessage work graph WORK`, `work pieces WORK`, `work piece retry|skip WORK PIECE`, `work pr retry WORK`, `work route WORK PIECE MODEL [EFFORT]`, `work route show` and `work route simulate`; see [Command line](command-line.md).

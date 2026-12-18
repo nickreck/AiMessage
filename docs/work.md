@@ -142,7 +142,15 @@ The manager launches with `--permission-mode dontAsk --permission-prompts none`,
 
 After the plan is stable the manager (the **planner**) grades and slices it with the tool `submit_plan_graph`: pieces with a kind, scope, acceptance criteria, dependencies, risk, context size and five rubric sub-scores. Code validates the graph, grades it, routes every piece to the cheapest fitting builder model and shows you the estimated cost range with the approval request (`data.estimate_low_usd`, `data.estimate_high_usd`, `data.plan_grade`). The planner never chooses models. The tool is allowed while the work is open; after handoff, a graph for the approved plan follows the same gate as a plan revision. The ledger gets `routing` and `plan_graded` entries. The whole of it, with the rubric, the formulas and the routing table, is in [The factory](factory.md).
 
-Until phase V1b the plan is still carried out by the single worker below, on the route of the plan's top piece instead of `work_worker_model`.
+A work item **with a graph** is carried out by one **builder** per piece (see [Builders](#builders-work-with-a-plan-graph)); one without keeps the single worker below.
+
+## Builders (work with a plan graph)
+
+The orchestrator runs the [factory's execution engine](factory.md#execution-parallel-builders): an integration branch in the daemon's own worktree, a scheduler that starts pieces as their dependencies merge (up to `work_max_builders`), one builder session per piece in its own worktree and branch, merges into the integration branch, escalation, and one draft pull request at the end. Builders are claimed with one conditional update, so a piece never starts twice, and everything is derived from the database and git, so a restart resumes where it was.
+
+A builder is a worker session (role `worker`) whose piece is found from `work_pieces.session_id` (no new column on the session row): `get_plan` returns the plan and its piece (scope, acceptance, dependencies with what their builders reported), its `consult_manager` consults are tagged with the piece and count against `work_consult_limit`, and `report_done` marks the piece `verifying`. A builder is never told about other builders except through the summaries of the pieces it depends on. The prompt is the worker prompt specialised for the piece, and says to touch only its scope.
+
+The planner supervises many builders. Consults arrive naming their piece and are answered with `answer_worker(consult_id, answer)` exactly as before. For a finished piece it uses the new tool `accept_piece(piece, note)` (the daemon merges it) or `instruct_worker(piece, message)` (`piece` is required when work is built by pieces; a piece sent back twice is escalated). `refresh_workspace` with no `ref` checks out the integration branch; `piece` checks out one piece's branch. When every piece is merged the phase becomes `verifying` and the planner verifies the integrated result, then `complete_work(report)`; the daemon pushes the integration branch and opens the pull request, which is `WorkDetail.deliverables`. Pause interrupts every builder; cancel closes them, removes their worktrees and the integration worktree, and deletes only branches without commits. The owner can `retry` or `skip` a piece and `retry` the pull request.
 
 ## Interim handoff
 
