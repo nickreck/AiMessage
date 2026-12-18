@@ -11,14 +11,23 @@ final class RoutingEditorModel: ObservableObject {
     @Published var busy = false
     @Published var simulation: RoutingSimulation?
     @Published var simulationError = ""
+    /// The reviewer's model, effort and rounds: ordinary settings, saved with the same Save button.
+    @Published var review = ReviewSettings()
+    @Published var models: [JSON] = []
 
     private var loadedDraft = RoutingDraft()
+    private var loadedReview = ReviewSettings()
 
-    var dirty: Bool { !draft.changedParts(from: loadedDraft).isEmpty }
+    var dirty: Bool { !draft.changedParts(from: loadedDraft).isEmpty || review != loadedReview }
+    var canSave: Bool { dirty && !busy && draft.problems.isEmpty && review.roundsError == nil }
 
     func load(_ model: AppModel) async {
         do {
             apply(RoutingConfig(try await model.getJSON("/v1/work/routing")))
+            models = (try? await model.getJSON("/v1/models").list("models")) ?? models
+            await model.reloadSettings()
+            review = ReviewSettings(settings: model.settings)
+            loadedReview = review
             error = ""
         } catch {
             self.error = errorText(error)
@@ -32,14 +41,38 @@ final class RoutingEditorModel: ObservableObject {
     }
 
     func save(_ model: AppModel) async {
-        let problems = draft.problems
+        let problems = draft.problems + (review.roundsError.map { [$0] } ?? [])
         guard problems.isEmpty else { error = problems.joined(separator: " "); return }
-        guard let body = draft.saveBody(against: loadedDraft) else { return }
-        await send(model, body)
+        let changes = review.changes(from: loadedReview)
+        if !changes.isEmpty {
+            let failure = await saveSettings(model, changes)
+            guard failure.isEmpty else { error = failure; return }
+            loadedReview = review
+            saved = true
+            error = ""
+        }
+        if let body = draft.saveBody(against: loadedDraft) { await send(model, body) }
     }
 
     /// Returns every part to what ships with the app.
     func reset(_ model: AppModel) async { await send(model, ["reset": ["all"]]) }
+
+    /// Puts the sensitive paths back to the shipped list.
+    func resetSensitivePaths(_ model: AppModel) async { await send(model, ["reset": ["sensitive_paths"]]) }
+
+    /// Puts the review rubric back to the shipped items.
+    func resetReviewRubric(_ model: AppModel) async {
+        busy = true
+        defer { busy = false }
+        do {
+            try await model.setSetting("work_review_rubric", "null")
+            apply(RoutingConfig(try await model.getJSON("/v1/work/routing")))
+            error = ""
+            saved = true
+        } catch {
+            self.error = errorText(error)
+        }
+    }
 
     private func send(_ model: AppModel, _ body: JSON) async {
         busy = true
@@ -53,11 +86,11 @@ final class RoutingEditorModel: ObservableObject {
         }
     }
 
-    func simulate(_ model: AppModel, kind: String, grade: Int, risk: String, context: String) async {
+    func simulate(_ model: AppModel, kind: String, facts: Set<String>) async {
         busy = true
         defer { busy = false }
         do {
-            let body = RoutingSimulationRequest.body(kind: kind, grade: grade, risk: risk, context: context)
+            let body = RoutingSimulationRequest.body(kind: kind, facts: facts)
             simulation = RoutingSimulation(try await model.postJSON("/v1/work/routing/simulate", body))
             simulationError = ""
         } catch {
@@ -74,21 +107,22 @@ struct RoutingPane: View {
     @StateObject private var editor = RoutingEditorModel()
     @State private var confirmReset = false
     @State private var simKind = "backend"
-    @State private var simGrade = 3
-    @State private var simRisk = "low"
-    @State private var simContext = "medium"
+    @State private var simFacts: Set<String> = []
 
     var body: some View {
         VStack(spacing: 0) {
             if let config = editor.config {
                 Form {
                     Section {
-                        Text("Each piece of a request is graded from 1 to 5, and the grade picks a level. The cheapest builder listed for that level that can run right now takes the piece.")
+                        Text("Each piece of a request is graded from 1 to 5 on yes or no facts about it, and the grade picks a level. The cheapest builder listed for that level that can run right now takes the piece.")
                             .font(AppFont.body).foregroundStyle(.secondary)
                     }
                     ForEach(RoutingDraft.tiers, id: \.self) { tier in tierSection(tier, config) }
                     weightsSection
+                    rubricSection(config)
+                    sensitiveSection(config)
                     estimatesSection
+                    reviewSection(config)
                     simulateSection(config)
                 }
                 .formStyle(.grouped)
@@ -119,7 +153,7 @@ struct RoutingPane: View {
             Button("Reset to defaults") { confirmReset = true }
                 .disabled(editor.busy || !(editor.config?.customized ?? false) && !editor.dirty)
             Spacer()
-            StatusRow(error: editor.error, saved: $editor.saved, canSave: editor.dirty && !editor.busy && editor.draft.problems.isEmpty) {
+            StatusRow(error: editor.error, saved: $editor.saved, canSave: editor.canSave) {
                 Task { await editor.save(model) }
             }
         }
@@ -191,6 +225,109 @@ struct RoutingPane: View {
                 .help("Remove this builder")
         }
         .buttonStyle(.borderless)
+    }
+
+    // MARK: The rubric
+
+    /// The facts a piece is graded on, read only: the planner answers each one yes or no with evidence.
+    private func rubricSection(_ config: RoutingConfig) -> some View {
+        Section {
+            DisclosureGroup("The facts a piece is graded on") {
+                VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                    ForEach(config.rubric) { c in
+                        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                            Text(c.name).font(AppFont.label)
+                            ForEach(c.facts) { f in
+                                HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
+                                    Text("\(f.level)").font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary).frame(width: 12)
+                                    Text(f.question).font(AppFont.meta).fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.top, AppSpacing.sm)
+            }
+        } footer: {
+            Text("A category scores as high as its highest fact that is true, and 1 when none is. The number is that score. This list ships with AiMessage and cannot be changed here.")
+        }
+    }
+
+    // MARK: Sensitive paths
+
+    private func sensitiveSection(_ config: RoutingConfig) -> some View {
+        Section {
+            if editor.draft.sensitive.isEmpty { Text("None. No path raises a grade by itself.").foregroundStyle(.secondary) }
+            ForEach(editor.draft.sensitive) { item in sensitiveRow(item, config) }
+            HStack {
+                Button("Add a path") { editor.draft.addSensitive(fact: config.factIDs.first ?? "") }
+                    .disabled(config.factIDs.isEmpty)
+                Spacer()
+                Button("Reset to the shipped list") { Task { await editor.resetSensitivePaths(model) } }
+                    .disabled(editor.busy || !(config.customized && editor.draft.sensitive != config.defaults.sensitive))
+            }
+            .buttonStyle(.borderless)
+        } header: { Text("Sensitive paths") } footer: {
+            Text("When a piece may touch a file matching a pattern, the fact beside it counts as yes, whatever the planner said. Patterns look like **/auth/** or internal/store/schema.go.")
+        }
+    }
+
+    private func sensitiveRow(_ item: SensitivePath, _ config: RoutingConfig) -> some View {
+        let bind = Binding<SensitivePath>(
+            get: { editor.draft.sensitive.first { $0.uid == item.uid } ?? item },
+            set: { new in
+                guard let i = editor.draft.sensitive.firstIndex(where: { $0.uid == item.uid }) else { return }
+                editor.draft.sensitive[i] = new
+            })
+        return HStack(spacing: AppSpacing.md) {
+            TextField("Pattern", text: bind.path).textFieldStyle(.roundedBorder).font(AppFont.code)
+            Picker("Fact", selection: bind.fact) {
+                if !bind.wrappedValue.fact.isEmpty && !config.factIDs.contains(bind.wrappedValue.fact) {
+                    Text(RubricText.sentence(bind.wrappedValue.fact)).tag(bind.wrappedValue.fact)
+                }
+                ForEach(config.rubric) { c in
+                    Section(c.name) {
+                        ForEach(c.facts) { f in Text(RubricText.sentence(f.id)).tag(f.id) }
+                    }
+                }
+            }
+            .labelsHidden().frame(maxWidth: 250)
+            Button { editor.draft.sensitive.removeAll { $0.uid == item.uid } } label: { Image(systemName: "minus.circle") }
+                .buttonStyle(.borderless).help("Remove this path")
+        }
+    }
+
+    // MARK: Review
+
+    private func reviewSection(_ config: RoutingConfig) -> some View {
+        Section {
+            ClaudeModelPicker(label: "Reviewer", selection: $editor.review.model, models: editor.models, emptyLabel: "Sonnet (the default)")
+            ClaudeEffortPicker(label: "Reviewer effort", selection: $editor.review.effort)
+            LabeledContent("Review rounds") {
+                TextField("", text: $editor.review.rounds).frame(width: 60).multilineTextAlignment(.trailing)
+            }
+            if let problem = editor.review.roundsError { Text(problem).font(AppFont.meta).foregroundStyle(.red) }
+            DisclosureGroup("What the reviewer checks") {
+                VStack(alignment: .leading, spacing: AppSpacing.md) {
+                    ForEach(config.reviewRubric) { item in
+                        VStack(alignment: .leading, spacing: AppSpacing.hairline) {
+                            HStack(spacing: AppSpacing.sm) {
+                                Text(item.question).font(AppFont.meta).fixedSize(horizontal: false, vertical: true)
+                                if item.required { TonePill(text: "Must pass", tone: .quiet) }
+                            }
+                            if !item.whenText.isEmpty { Text(item.whenText).font(AppFont.meta).foregroundStyle(.secondary) }
+                        }
+                    }
+                    if config.reviewRubricCustomized {
+                        Button("Reset to the shipped list") { Task { await editor.resetReviewRubric(model) } }
+                            .buttonStyle(.borderless).disabled(editor.busy)
+                    }
+                }
+                .padding(.top, AppSpacing.sm)
+            }
+        } header: { Text("Review") } footer: {
+            Text("When a builder says a piece is done, a separate reviewer checks it against this list and the planner's own requirements. The planner then sends it back or accepts it. After this many send-backs a piece moves to a stronger builder. The list itself is set in the settings file as work_review_rubric.")
+        }
     }
 
     // MARK: Weights and cost numbers
@@ -277,18 +414,25 @@ struct RoutingPane: View {
             Picker("Kind of piece", selection: $simKind) {
                 ForEach(config.kinds, id: \.self) { Text(PieceText.kind($0)).tag($0) }
             }
-            Picker("Grade", selection: $simGrade) {
-                ForEach(1...5, id: \.self) { Text("\($0)" + ($0 == 1 ? " (easiest)" : ($0 == 5 ? " (hardest)" : ""))).tag($0) }
-            }
-            Picker("Risk", selection: $simRisk) {
-                ForEach(config.risks, id: \.self) { Text(RoutingSimulationRequest.riskText($0)).tag($0) }
-            }
-            Picker("How much to read", selection: $simContext) {
-                ForEach(config.contexts, id: \.self) { Text(RoutingSimulationRequest.contextText($0)).tag($0) }
+            DisclosureGroup("Facts that are true for this piece (\(simFacts.count))") {
+                VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                    ForEach(config.rubric) { c in
+                        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                            Text(c.name).font(AppFont.label)
+                            ForEach(c.facts) { f in
+                                Toggle(f.question, isOn: Binding(
+                                    get: { simFacts.contains(f.id) },
+                                    set: { on in if on { simFacts.insert(f.id) } else { simFacts.remove(f.id) } }))
+                                    .font(AppFont.meta)
+                            }
+                        }
+                    }
+                }
+                .padding(.top, AppSpacing.sm)
             }
             HStack {
                 Button("Simulate routing") {
-                    Task { await editor.simulate(model, kind: simKind, grade: simGrade, risk: simRisk, context: simContext) }
+                    Task { await editor.simulate(model, kind: simKind, facts: simFacts) }
                 }
                 .disabled(editor.busy)
                 if editor.dirty { Text("Uses what is saved, not your unsaved changes.").font(AppFont.meta).foregroundStyle(.secondary) }
@@ -296,12 +440,15 @@ struct RoutingPane: View {
             ErrorLine(text: editor.simulationError)
             if let sim = editor.simulation { simulationResult(sim) }
         } header: { Text("Try it") } footer: {
-            Text("Shows who would build a piece like this one right now, and why.")
+            Text("Tick the facts that are true for a piece and see how it grades and who would build it right now. Every fact you leave unticked counts as no.")
         }
     }
 
     private func simulationResult(_ sim: RoutingSimulation) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            if !sim.gradeText.isEmpty {
+                Text(sim.gradeText + (sim.raisedText.isEmpty ? "" : " (" + sim.raisedText + ")")).font(AppFont.label)
+            }
             Text(sim.headline).font(AppFont.label).foregroundStyle(sim.blocked ? Color.red : Color.primary)
             Text([sim.levelText, sim.costText].filter { !$0.isEmpty }.joined(separator: " · "))
                 .font(AppFont.body).foregroundStyle(.secondary)
