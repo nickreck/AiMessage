@@ -100,7 +100,7 @@ struct FastStartField: View {
             }
         }
         .padding(.horizontal, AppSpacing.lg)
-        .padding(.bottom, AppSpacing.md)
+        .padding(.bottom, AppSpacing.xl)
         .task { await loadProjects() }
         .onChange(of: focused) { _, on in
             model.fastActive = on

@@ -107,6 +107,7 @@ private struct SelectableRow: ViewModifier {
                 RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
                     .fill(selected ? model.theme.accent.opacity(0.28) : (hovered == id ? Color.primary.opacity(0.06) : Color.clear))
                     .padding(.horizontal, AppSpacing.lg)
+                    .padding(.vertical, AppSpacing.hairline)
                     .appAnimation(AppMotion.select, value: selected)
                     .appAnimation(AppMotion.hover, value: hovered)
             )
@@ -155,7 +156,7 @@ private struct NavRow: View {
                     .accessibilityLabel("\(badge) waiting for you")
             }
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, AppSpacing.sm)
         .padding(.horizontal, AppSpacing.sm)
     }
 }
@@ -165,10 +166,10 @@ private struct NavRow: View {
 private struct PinnedNav: View {
     @EnvironmentObject var model: AppModel
 
-    static let rowHeight: CGFloat = 30
+    static let rowHeight: CGFloat = 28
 
     var body: some View {
-        VStack(spacing: AppSpacing.hairline) {
+        VStack(spacing: AppSpacing.xs) {
             PinnedNavRow(page: .projects)
             PinnedNavRow(page: .history)
         }
@@ -273,7 +274,7 @@ struct RequestRowView: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.vertical, 3)
+        .padding(.vertical, AppSpacing.sm)
         .padding(.horizontal, AppSpacing.sm)
     }
 }
