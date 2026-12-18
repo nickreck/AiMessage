@@ -24,7 +24,7 @@ func TestOldStoredGraphStillDisplaysWithItsStoredGrades(t *testing.T) {
 	}
 	p := v.Pieces[0]
 	if v.RubricVersion != 0 || p.Grade != 4 || p.GradeDetail.Final != 4 || p.GradeDetail.Mean != 3.2 || p.Risk != "high" || p.EstContext != "large" ||
-		p.Breadth != 3 || p.RiskScore != 4 || p.PlannerGrade != 4 || len(p.Facts) != 0 || p.Review == nil {
+		p.Breadth != 3 || p.RiskScore != 4 || p.PlannerGrade != 4 || len(p.Facts) != 0 || p.ReviewRequirements == nil {
 		t.Fatalf("old piece view: %+v (rubric %d)", p, v.RubricVersion)
 	}
 	if v.PlanGrade != 4 {

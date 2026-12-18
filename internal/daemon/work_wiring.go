@@ -15,6 +15,7 @@ import (
 	"github.com/nickreck/aimessage/internal/agents"
 	"github.com/nickreck/aimessage/internal/chat"
 	"github.com/nickreck/aimessage/internal/events"
+	"github.com/nickreck/aimessage/internal/factory"
 	"github.com/nickreck/aimessage/internal/gitx"
 	"github.com/nickreck/aimessage/internal/paths"
 	"github.com/nickreck/aimessage/internal/sessions"
@@ -120,7 +121,8 @@ func workMCPConfig(session, exe, token, role string) (string, error) {
 // workSvc is the work item logic, made on first use so a server built without Run has it too.
 func (s *Server) workSvc() *work.Service {
 	s.workOnce.Do(func() {
-		s.workService = &work.Service{Store: s.store, Changed: s.workChanged, OwnerNeeded: s.workOwnerNeeded, Wake: s.wakeWork, Quit: s.quit, Refresh: s.refreshWorkspace, Routing: s.routingEnv}
+		s.workService = &work.Service{Store: s.store, Changed: s.workChanged, OwnerNeeded: s.workOwnerNeeded, Wake: s.wakeWork, Quit: s.quit, Refresh: s.refreshWorkspace, Routing: s.routingEnv,
+			ReviewItems: func() []factory.ReviewItem { return configOf(s.store).ReviewItems() }, ReviewRounds: func() int { return configOf(s.store).ReviewRounds() }}
 	})
 	return s.workService
 }
@@ -158,7 +160,12 @@ func (s *Server) startWork(tick <-chan time.Time) {
 		LoopRounds:   func() int { return configOf(s.store).WorkLoopRounds },
 		MaxBuilders:  func() int { return configOf(s.store).MaxBuilders() },
 		ConsultLimit: func() int { return configOf(s.store).ConsultLimit() },
-		CostCap:      func() int64 { return work.MicrosOfUSD(configOf(s.store).WorkCostCapUSD) },
+		ReviewRounds: func() int { return configOf(s.store).ReviewRounds() },
+		Reviewer: func() (string, string) {
+			cfg := configOf(s.store)
+			return cfg.ReviewerModel(), cfg.ReviewerEffort()
+		},
+		CostCap: func() int64 { return work.MicrosOfUSD(configOf(s.store).WorkCostCapUSD) },
 		CostEvery: func() time.Duration {
 			if d := time.Duration(s.workCostEvery.Load()); d > 0 {
 				return d

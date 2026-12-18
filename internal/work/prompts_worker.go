@@ -114,11 +114,20 @@ func ConsultText(e store.WorkEntry) string {
 	question, _ := e.Data["question"].(string)
 	context, _ := e.Data["context"].(string)
 	var b strings.Builder
-	fmt.Fprintf(&b, "Consult #%d from the worker (%s):\n%s\n", e.ID, kind, firstNonEmpty(question, e.Body))
-	if context != "" {
-		b.WriteString("\nContext from the worker:\n" + context + "\n")
+	who := "the worker"
+	if role, _ := e.Data["role"].(string); role == RoleReviewer {
+		who = "the reviewer"
+		if p, _ := e.Data["piece"].(string); p != "" {
+			who += " of piece " + p
+		} else {
+			who += " of the whole change"
+		}
 	}
-	fmt.Fprintf(&b, "\nAnswer with answer_worker(consult_id=%d, answer=..., class=..., facts={...}). A reply in chat text does not reach the worker. "+
+	fmt.Fprintf(&b, "Consult #%d from %s (%s):\n%s\n", e.ID, who, kind, firstNonEmpty(question, e.Body))
+	if context != "" {
+		b.WriteString("\nContext from " + who + ":\n" + context + "\n")
+	}
+	fmt.Fprintf(&b, "\nAnswer with answer_worker(consult_id=%d, answer=..., class=..., facts={...}). A reply in chat text does not reach "+who+". "+
 		"State honestly the class of the question (or none for a pure fact lookup) and the five facts (changes_acceptance_or_scope, irreversible_or_external, security_relevant, adds_cost, owner_preference_only): the daemon decides from them and the autonomy policy whether the owner must be asked, and holds your answer as a recommendation when so (you then get status held and, later, the owner's answer: call answer_worker again). You can still put a question to the owner yourself with ask_owner (pass consult_id=%d).", e.ID, e.ID)
 	return b.String()
 }

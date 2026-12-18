@@ -87,6 +87,12 @@ type Options struct {
 	// ConsultLimit is work_consult_limit: how many consults one piece's builder may send before
 	// the piece goes to a stronger builder; nil means 4.
 	ConsultLimit func() int
+	// ReviewRounds is work_review_rounds: how many times the planner may send a piece back after a
+	// review before it moves to a stronger builder; nil or 0 means 3.
+	ReviewRounds func() int
+	// Reviewer is the model and effort of reviewer sessions (work_reviewer_model and
+	// work_reviewer_effort); nil means sonnet and medium.
+	Reviewer func() (model, effort string)
 }
 
 // costEvery is how often a work item's cost is summed for the cap: summing reads every usage event.
@@ -172,6 +178,15 @@ type runState struct {
 // pieceRun is what reconciling remembers of one piece's builder.
 type pieceRun struct {
 	as agentState
+	// rv is the piece's reviewer session; rvStartFails, rvStartNext and rvStartGaveUp are the
+	// retries of creating it, rvRefreshFails and rvRefreshNext those of refreshing its checkout
+	// before a round.
+	rv             agentState
+	rvStartFails   int
+	rvStartNext    time.Time
+	rvStartGaveUp  bool
+	rvRefreshFails int
+	rvRefreshNext  time.Time
 	// startFails, startNext and startGaveUp are the retries of creating its session; mergeFails and
 	// mergeNext those of merging it (an error, not a conflict).
 	startFails  int
@@ -188,7 +203,7 @@ func (st *runState) piece(id string) *pieceRun {
 	}
 	p := st.pieces[id]
 	if p == nil {
-		p = &pieceRun{as: agentState{sent: map[int64]sentMsg{}, rs: st}}
+		p = &pieceRun{as: agentState{sent: map[int64]sentMsg{}, rs: st}, rv: agentState{sent: map[int64]sentMsg{}, rs: st}}
 		st.pieces[id] = p
 	}
 	return p
@@ -494,7 +509,7 @@ func (o *Orchestrator) costCheck(w store.Work, st *runState) bool {
 // interruptBoth stops the turn in progress of the manager and the worker. Pausing does it so a
 // paused work item does not keep spending while the owner decides.
 func (o *Orchestrator) interruptBoth(w store.Work) {
-	for _, sid := range append([]string{w.ManagerSession, w.WorkerSession}, o.builderSessions(w)...) {
+	for _, sid := range append(append([]string{w.ManagerSession, w.WorkerSession}, o.builderSessions(w)...), o.reviewerSessions(w)...) {
 		if sid == "" {
 			continue
 		}
@@ -563,7 +578,7 @@ func (o *Orchestrator) noteResume(w store.Work, st *runState) {
 // sourceOf is the message source an entry is delivered under.
 func sourceOf(e store.WorkEntry) string {
 	switch e.FromRole {
-	case RoleOwner, RoleManager, RoleWorker:
+	case RoleOwner, RoleManager, RoleWorker, RoleReviewer:
 		return e.FromRole
 	}
 	return RoleSystem
@@ -573,14 +588,23 @@ func sourceOf(e store.WorkEntry) string {
 // once the conversation shows the agent has started answering the message that carried it. A
 // consult's answer is held back while the worker's call is still waiting for it in-band.
 func (o *Orchestrator) deliver(w store.Work, role, session string, info SessionInfo, as *agentState, piece string) {
+	var keep func(store.WorkEntry) bool
+	if piece != "" { // a builder gets what is addressed to its piece, and nothing of the others'
+		keep = func(e store.WorkEntry) bool { p, _ := e.Data["piece"].(string); return p == piece }
+	}
+	o.deliverTo(w, role, session, info, as, keep)
+}
+
+// deliverTo is deliver for the entries keep accepts (nil accepts all).
+func (o *Orchestrator) deliverTo(w store.Work, role, session string, info SessionInfo, as *agentState, keep func(store.WorkEntry) bool) {
 	pending, err := o.o.Store.PendingDelivery(w.ID, role)
 	if err != nil {
 		return
 	}
-	if piece != "" { // a builder gets what is addressed to its piece, and nothing of the others'
+	if keep != nil {
 		mine := pending[:0:0]
 		for _, e := range pending {
-			if p, _ := e.Data["piece"].(string); p == piece {
+			if keep(e) {
 				mine = append(mine, e)
 			}
 		}
@@ -740,7 +764,7 @@ func (o *Orchestrator) finish(w store.Work) {
 	if !o.shipGate(w) {
 		return // the pull request is not open yet: the branch and the work stay until it is
 	}
-	for _, sid := range append([]string{w.ManagerSession, w.WorkerSession}, o.builderSessions(w)...) {
+	for _, sid := range append(append([]string{w.ManagerSession, w.WorkerSession}, o.builderSessions(w)...), o.reviewerSessions(w)...) {
 		if sid == "" {
 			continue
 		}
@@ -951,6 +975,8 @@ func (o *Orchestrator) handleExit(w store.Work, role, session string, as *agentS
 		title := "Manager restarted"
 		if role == RoleWorker {
 			title = "Worker restarted"
+		} else if role == RoleReviewer {
+			title = "Reviewer restarted"
 		}
 		_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, Title: title, Body: note})
 	}
@@ -962,6 +988,9 @@ func (o *Orchestrator) handleExit(w store.Work, role, session string, as *agentS
 func (o *Orchestrator) relaunchFresh(w store.Work, role, session string, as *agentState) error {
 	if role == RoleWorker && w.IntegrationBranch != "" {
 		return o.relaunchPiece(w, session, as)
+	}
+	if role == RoleReviewer {
+		return o.relaunchReviewer(w, session, as)
 	}
 	var plan *store.WorkPlan
 	if p, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent); ok {

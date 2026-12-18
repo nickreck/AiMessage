@@ -176,6 +176,10 @@ func (s *Server) watchTripwire() {
 			_, _, _ = s.workSvc().Record(sess.WorkID, store.WorkEntry{Kind: work.KindViolation, FromRole: work.RoleSystem, ToRole: work.RoleOwner,
 				Title: "The read-only manager changed its files", Body: detail + ". The scratch tree was reset."})
 		}
+		if sess.Role == sessions.RoleReviewer && sess.WorkID != "" {
+			_, _, _ = s.workSvc().Record(sess.WorkID, store.WorkEntry{Kind: work.KindViolation, FromRole: work.RoleSystem, ToRole: work.RoleOwner,
+				Title: "The read-only reviewer changed its files", Body: detail + ". The scratch tree was reset."})
+		}
 		msg := fmt.Sprintf("Read-only session %q changed its files: %s", sess.Name, detail)
 		s.bus.Publish(events.Event{Type: "notify", Data: map[string]string{
 			"id": sess.ID, "name": sess.Name, "status": sessions.StatusWaiting, "kind": "violation", "detail": detail,

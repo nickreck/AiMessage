@@ -369,6 +369,36 @@ func (s *Server) workGraph(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, WorkGraphReply{Graph: g})
 }
 
+// WorkPieceReviewsReply is GET /v1/work/{id}/pieces/{piece}/reviews.
+type WorkPieceReviewsReply struct {
+	Piece string `json:"piece"`
+	// Reviews are every submitted review of the piece, oldest first: round, verdict computed by
+	// code, the result and evidence of every item, the findings and the reviewer's summary.
+	Reviews []work.ReviewView `json:"reviews"`
+}
+
+func (s *Server) workPieceReviews(w http.ResponseWriter, r *http.Request) {
+	wk, ok := s.getWorkOr404(w, r)
+	if !ok {
+		return
+	}
+	piece := r.PathValue("piece")
+	rows, err := s.workSvc().PieceRows(wk)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	found := false
+	for _, row := range rows {
+		found = found || row.ID == piece
+	}
+	if !found {
+		writeErr(w, http.StatusNotFound, fmt.Sprintf("no piece %q in this work item", piece))
+		return
+	}
+	writeJSON(w, http.StatusOK, WorkPieceReviewsReply{Piece: piece, Reviews: s.workSvc().Reviews(wk.ID, piece)})
+}
+
 // WorkPieceSkipRequest is POST /v1/work/{id}/pieces/{piece}/skip.
 type WorkPieceSkipRequest struct {
 	// Confirm must be true: skipping drops the piece's work for good.

@@ -75,7 +75,7 @@ You cannot ask the owner anything and your chat text reaches nobody. Everything 
 
 - get_plan returns the plan and your piece. Call it after a context compaction and whenever a message says the plan changed.
 - report_progress(milestone, summary) at a real milestone, not for narration.
-- Commit your work on your branch as you go. When the acceptance criteria hold and the tests pass, call report_done(summary, verification): what you changed, the commands you ran and what they showed, and anything you did differently from the plan and why. The planner then verifies your piece and either accepts it (the daemon merges your branch into the integration branch) or sends you back with instructions. Do not merge anything yourself and never push.
+- Commit your work on your branch as you go. When the acceptance criteria hold and the tests pass, call report_done(summary, verification): what you changed, the commands you ran and what they showed, and anything you did differently from the plan and why. An independent reviewer then checks your piece (read-only, in its own checkout of your branch) and reports to the planner, who either accepts it (the daemon merges your branch into the integration branch) or sends you back with the fixes it agrees with. Any fixes reach you from the planner as a message, never from the reviewer: you stay in this same session, keep your context, fix what was asked, run the tests and call report_done again. You cannot talk to the reviewer. Do not merge anything yourself and never push.
 - If the daemon tells you your branch conflicts with the integration branch, merge the integration branch into yours (git merge ` + orDefault(p.Base, "the integration branch") + `), resolve the conflicts, run the tests, commit, and call report_done again.
 - Messages that begin "[from manager]" or "[from system]" come from the daemon on behalf of the work item. Follow the planner's instructions.
 
@@ -123,7 +123,7 @@ func BuilderBootstrapPrompt(w store.Work, plan store.WorkPlan, p BuilderPiece, g
 // BuilderStartedText tells the manager a builder started and how to look at its work.
 func BuilderStartedText(piece, title, worktree, branch, model string) string {
 	return fmt.Sprintf("A builder started on piece %q (%s), running %s. Its worktree is %s (branch %s). Read it with read-only git (`git -C %s diff`, `git -C %s log`, `git -C %s status`); you cannot write there. "+
-		"It consults you with messages that start \"[from worker]\" and name the piece; answer each with answer_worker(consult_id, answer, class, facts). When it reports the piece done you verify it against that piece's acceptance criteria and call accept_piece(piece, note) or instruct_worker(piece, message).",
+		"It consults you with messages that start \"[from worker]\" and name the piece; answer each with answer_worker(consult_id, answer, class, facts). When it reports the piece done an independent reviewer checks it; you are sent the review and then decide: accept_piece(piece, note) or instruct_worker(piece, message) with the fixes you agree with.",
 		piece, title, model, worktree, branch, worktree, worktree, worktree)
 }
 
@@ -133,12 +133,12 @@ func BuilderResumedMessage(piece string, openConsults []int64, cutOff bool, plan
 }
 
 // PieceDoneText is what the planner is told when a builder reports its piece done.
-func PieceDoneText(p BuilderPiece, summary, verification string) string {
+func PieceDoneText(p BuilderPiece, summary, verification string, round int) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "The builder of piece %q (%s) reports it is done.\n\nSummary:\n%s\n", p.ID, p.Title, summary)
+	fmt.Fprintf(&b, "The builder of piece %q (%s) reports it is done (review round %d).\n\nSummary:\n%s\n", p.ID, p.Title, round, summary)
 	if verification != "" {
 		b.WriteString("\nHow it was verified:\n" + verification + "\n")
 	}
-	fmt.Fprintf(&b, "\nAcceptance criteria for this piece:\n%s\nVerify THIS piece against them: read its tree with read-only git (git -C <worktree> diff, log) or refresh_workspace(piece=%q) and run what you can. Then either accept_piece(piece=%q, note=...) (the daemon merges it into the integration branch) or instruct_worker(piece=%q, message=...) with exactly what is missing.", bullets(p.Acceptance), p.ID, p.ID, p.ID)
+	fmt.Fprintf(&b, "\nAcceptance criteria for this piece:\n%s\nAn independent reviewer now checks the piece against them and the review rubric. Do not verify it yourself yet and do not accept it: wait for the reviewer's verdict, which arrives as a message. Then you decide: instruct_worker(piece=%q, message=...) to send the same builder back with the fixes you agree with, or accept_piece(piece=%q, note=...). accept_piece is refused until the review for this round is in.", bullets(p.Acceptance), p.ID, p.ID)
 	return b.String()
 }

@@ -178,8 +178,11 @@ func (s *Service) questionRows(w store.Work, consults []store.WorkEntry) []Quest
 		if role, _ := c.Data["role"].(string); role != "" {
 			r.AskerRole = role
 		}
-		// The asker is the piece's builder as of the question: the newest one started before it.
-		if r.Piece != "" {
+		// The asker is the piece's builder as of the question: the newest one started before it. A
+		// reviewer's consult names its own session.
+		if sess, _ := c.Data["session"].(string); r.AskerRole == RoleReviewer && sess != "" {
+			r.AskerSession = sess
+		} else if r.Piece != "" {
 			for _, e := range started {
 				if p, _ := e.Data["piece"].(string); p == r.Piece && !e.At.After(c.At) {
 					r.AskerSession, _ = e.Data["session"].(string)

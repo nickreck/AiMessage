@@ -32,10 +32,6 @@ const pieceArg = "__piece"
 // before the owner is asked.
 const maxMergeAttempts = 2
 
-// rejectionsToEscalate is how many times the planner may send a piece back before it goes to a
-// stronger builder.
-const rejectionsToEscalate = 2
-
 // ExecGraph is the graph a work item executes: the one for its approved plan version, with the
 // lifecycle rows of its pieces.
 type ExecGraph struct {
@@ -104,6 +100,7 @@ type PieceCounts struct {
 	Planned   int `json:"planned"`
 	Ready     int `json:"ready"`
 	Building  int `json:"building"`
+	Reviewing int `json:"reviewing"`
 	Verifying int `json:"verifying"`
 	Merged    int `json:"merged"`
 	Blocked   int `json:"blocked"`
@@ -122,6 +119,8 @@ func CountPieces(rows []store.WorkPiece) PieceCounts {
 			c.Ready++
 		case store.PieceStatusBuilding:
 			c.Building++
+		case store.PieceStatusReviewing:
+			c.Reviewing++
 		case store.PieceStatusVerifying:
 			c.Verifying++
 		case store.PieceStatusMerged:
@@ -456,6 +455,9 @@ func (s *Service) PieceNotes(workID, pieceID string) string {
 				lines = append(lines, "- planner instructed: "+store.Excerpt(e.Body, 500))
 			}
 		case KindConsult:
+			if isReviewerConsult(e) {
+				continue
+			}
 			lines = append(lines, "- builder consulted: "+store.Excerpt(e.Body, 300))
 		case KindMergeConflict:
 			lines = append(lines, "- merge conflict with the integration branch in: "+strings.Join(stringsOf(e.Data["files"]), ", "))
@@ -465,7 +467,7 @@ func (s *Service) PieceNotes(workID, pieceID string) string {
 		if e.Kind != KindConsultAnswer || e.ReplyTo == 0 {
 			continue
 		}
-		if c, err := s.Store.GetEntry(e.ReplyTo); err == nil {
+		if c, err := s.Store.GetEntry(e.ReplyTo); err == nil && !isReviewerConsult(c) {
 			if p, _ := c.Data["piece"].(string); p == pieceID {
 				lines = append(lines, "- planner answered: "+store.Excerpt(e.Body, 500))
 			}
@@ -503,7 +505,7 @@ func (s *Service) PieceConsults(workID, pieceID string) int {
 	cs, _ := s.Store.EntriesOfKind(workID, KindConsult)
 	n := 0
 	for _, c := range cs {
-		if p, _ := c.Data["piece"].(string); p == pieceID && c.ID > since {
+		if p, _ := c.Data["piece"].(string); p == pieceID && c.ID > since && !isReviewerConsult(c) {
 			n++
 		}
 	}
@@ -532,19 +534,28 @@ func (s *Service) reportDonePiece(w store.Work, pieceID string, args map[string]
 		return nil, err
 	}
 	switch row.Status {
+	case store.PieceStatusReviewing:
+		return map[string]any{"status": "reported", "note": "Already reported; an independent reviewer is checking it. End your turn: if it needs more the planner sends instructions as a message."}, nil
 	case store.PieceStatusVerifying:
-		return map[string]any{"status": "reported", "note": "Already reported; the planner is verifying. End your turn: if it needs more it sends instructions as a message."}, nil
+		return map[string]any{"status": "reported", "note": "Already reported; the planner is deciding. End your turn: if it needs more it sends instructions as a message."}, nil
 	case store.PieceStatusBuilding:
 	default:
 		return nil, errors.New("this piece is not being built")
 	}
-	if _, _, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusBuilding}, func(p *store.WorkPiece) bool { p.Status = store.PieceStatusVerifying; return true }); err != nil {
+	resolved := row.Accepted // the planner accepted it before; this is the answer to a merge conflict
+	to, round := store.PieceStatusReviewing, row.ReviewRound+1
+	if resolved {
+		to, round = store.PieceStatusVerifying, row.ReviewRound // a merge conflict re-report keeps today's path and skips review
+	}
+	if _, _, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusBuilding}, func(p *store.WorkPiece) bool {
+		p.Status, p.ReviewRound = to, round
+		return true
+	}); err != nil {
 		return nil, err
 	}
 	bp := s.BuilderPieceFor(w, gx, row)
-	resolved := row.Accepted // the planner accepted it before; this is the answer to a merge conflict
-	e := store.WorkEntry{Kind: KindPieceDone, FromRole: RoleWorker, ToRole: RoleManager, Title: "Piece " + pieceID + " reported done", Body: PieceDoneText(bp, summary, verification),
-		Data: map[string]any{"piece": pieceID, "done": true, "summary": summary, "verification": verification, "after_conflict": resolved}, IdemKey: key(w.ID, idem, "")}
+	e := store.WorkEntry{Kind: KindPieceDone, FromRole: RoleWorker, ToRole: RoleManager, Title: "Piece " + pieceID + " reported done", Body: PieceDoneText(bp, summary, verification, round),
+		Data: map[string]any{"piece": pieceID, "done": true, "summary": summary, "verification": verification, "after_conflict": resolved, "round": round}, IdemKey: key(w.ID, idem, "")}
 	if resolved {
 		e.ToRole = RoleOwner // nothing for the planner to do: the daemon merges again
 		e.Body = "The builder of piece " + pieceID + " resolved the merge conflict and reported done again."
@@ -552,9 +563,16 @@ func (s *Service) reportDonePiece(w store.Work, pieceID string, args map[string]
 	if _, _, err := s.appendEntry(w, e); err != nil {
 		return nil, err
 	}
+	if !resolved {
+		row.ReviewRound = round
+		s.requestPieceReview(w, gx, row, round, summary, verification)
+	}
 	s.changed(w.ID)
 	s.wake(w.ID)
-	return map[string]any{"status": "reported", "note": "The planner will verify your piece. End your turn; if it needs more it sends instructions as a message."}, nil
+	if resolved {
+		return map[string]any{"status": "reported", "note": "The daemon merges your piece again. End your turn; if it needs more the planner sends instructions as a message."}, nil
+	}
+	return map[string]any{"status": "reported", "note": "An independent reviewer now checks your piece; the planner then decides whether it needs more. End your turn: any fixes arrive from the planner as a message, and you keep working in this same session."}, nil
 }
 
 func (s *Service) acceptPiece(workID string, args map[string]any, idem string) (any, error) {
@@ -574,17 +592,40 @@ func (s *Service) acceptPiece(workID string, args map[string]any, idem string) (
 	case store.PieceStatusMerged:
 		return map[string]any{"status": "merged", "sha": row.MergedSHA, "note": "Already merged."}, nil
 	case store.PieceStatusVerifying:
+	case store.PieceStatusReviewing:
+		return nil, fmt.Errorf("piece %q is under review (round %d): wait for the reviewer's verdict, which arrives as a message", id, row.ReviewRound)
 	default:
 		return nil, fmt.Errorf("piece %q is %s: it can be accepted once its builder reports it done", id, row.Status)
 	}
 	if row.Accepted {
 		return map[string]any{"status": "accepted", "note": "Already accepted; the daemon merges it into the integration branch."}, nil
 	}
+	data := map[string]any{"piece": id, "note": note}
+	title := "Piece " + id + " accepted"
+	if row.ReviewRound > 0 { // a piece that was mid-flight before reviews existed has none to wait for
+		rv, ok := s.reviewOfRound(w.ID, id, row.ReviewRound)
+		if !ok {
+			return nil, fmt.Errorf("piece %q has no review for round %d yet: the reviewer's verdict arrives as a message, then you decide", id, row.ReviewRound)
+		}
+		data["review_round"], data["verdict"] = rv.Round, rv.Verdict
+		if rv.Verdict == factory.VerdictChangesRequested {
+			waive := str(args, "waive")
+			if waive == "" {
+				return nil, fmt.Errorf("the review of piece %q asked for changes: send the builder back with instruct_worker(piece, message), or accept with waive=<why you accept it anyway>", id)
+			}
+			data["waived"], data["waive_reason"] = true, waive
+			data["notify"] = true
+			title = "Piece " + id + " accepted although the review asked for changes"
+			if note == "" {
+				note = waive
+			}
+		}
+	}
 	if _, _, err := s.changePiece(w, gx, id, []string{store.PieceStatusVerifying}, func(p *store.WorkPiece) bool { p.Accepted = true; return true }); err != nil {
 		return nil, err
 	}
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindPieceAccepted, FromRole: RoleManager, ToRole: RoleOwner, Title: "Piece " + id + " accepted", Body: note,
-		Data: map[string]any{"piece": id, "note": note}, IdemKey: key(w.ID, idem, "") + "accept:" + id})
+	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindPieceAccepted, FromRole: RoleManager, ToRole: RoleOwner, Title: title, Body: note,
+		Data: data, IdemKey: key(w.ID, idem, "") + "accept:" + id})
 	s.changed(w.ID)
 	s.wake(w.ID)
 	return map[string]any{"status": "accepted", "note": "The daemon merges the piece into the integration branch now; you are told if that conflicts. When every piece is merged you verify the integrated result and call complete_work."}, nil
@@ -601,6 +642,9 @@ func (s *Service) instructPiece(w store.Work, args map[string]any, idem string) 
 	gx, row, err := s.pieceOf(w, id)
 	if err != nil {
 		return nil, err
+	}
+	if row.Status == store.PieceStatusReviewing {
+		return nil, fmt.Errorf("piece %q is under review (round %d): wait for the reviewer's verdict, then send the builder back with the fixes you agree with", id, row.ReviewRound)
 	}
 	if row.Status != store.PieceStatusBuilding && row.Status != store.PieceStatusVerifying {
 		return nil, fmt.Errorf("piece %q is %s: it has no running builder to instruct", id, row.Status)
@@ -727,7 +771,7 @@ func (s *Service) FailPiece(workID, pieceID, reason string) error {
 
 func (s *Service) failPieceLocked(w store.Work, gx *ExecGraph, pieceID, reason string) error {
 	now := s.now()
-	row, changed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusBuilding, store.PieceStatusVerifying, store.PieceStatusReady}, func(p *store.WorkPiece) bool {
+	row, changed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusBuilding, store.PieceStatusReviewing, store.PieceStatusVerifying, store.PieceStatusReady}, func(p *store.WorkPiece) bool {
 		p.Status, p.FailReason, p.FinishedAt, p.SessionID, p.Accepted = store.PieceStatusFailed, reason, &now, "", false
 		return true
 	})
@@ -841,6 +885,9 @@ func (s *Service) CheckIntegrationReady(workID string) error {
 	}
 	body := fmt.Sprintf("Every piece is merged into the integration branch %s. Verify the integrated result against the plan's acceptance criteria: call refresh_workspace (with no arguments it checks the integration branch out into your scratch folder), run the tests and builds there, "+
 		"read the integrated diff with read-only git, then call complete_work(report). Your report goes into the pull request the daemon opens for the whole request. If something is wrong, put it to the owner with ask_owner: the pieces are already merged.", w.IntegrationBranch)
+	if needsIntegrationReview(gx) {
+		body += "\n\nAn independent reviewer is also checking the whole integrated change. complete_work is refused until its review arrives (a message); if it asks for changes you complete only with waive=<why>, which the owner sees."
+	}
 	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleManager, Title: "All pieces merged", Body: body,
 		Data: map[string]any{"integration_branch": w.IntegrationBranch}, IdemKey: fmt.Sprintf("integrationready:%s:%d", w.ID, gx.Version)})
 	s.changed(workID)
@@ -873,6 +920,7 @@ func (s *Service) RetryPiece(workID, pieceID string) (store.WorkPiece, error) {
 	}
 	row, changed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusFailed, store.PieceStatusBlocked}, func(p *store.WorkPiece) bool {
 		p.Status, p.SessionID, p.Escalations, p.Rejections, p.MergeAttempts, p.Accepted = store.PieceStatusPlanned, "", 0, 0, 0, false
+		p.ReviewRound, p.ReviewerSession = 0, ""
 		p.BlockedReason, p.FailReason, p.FinishedAt, p.Worktree = "", "", nil, ""
 		return true
 	})

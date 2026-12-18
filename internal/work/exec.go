@@ -36,6 +36,17 @@ func (o *Orchestrator) maxBuilders() int {
 	return defaultMaxBuilders
 }
 
+// reviewRounds is work_review_rounds: how many send-backs a piece's builder gets after a review
+// before the piece moves to a stronger builder.
+func (o *Orchestrator) reviewRounds() int {
+	if o.o.ReviewRounds != nil {
+		if n := o.o.ReviewRounds(); n > 0 {
+			return n
+		}
+	}
+	return o.o.Service.reviewRounds()
+}
+
 func (o *Orchestrator) consultLimit() int {
 	if o.o.ConsultLimit != nil {
 		if n := o.o.ConsultLimit(); n > 0 {
@@ -121,8 +132,13 @@ func (o *Orchestrator) reconcileGraph(w store.Work, st *runState) bool {
 	gx = reload()
 	kick := st.kickWrk
 	for _, row := range gx.Rows {
-		if row.Status == store.PieceStatusBuilding || row.Status == store.PieceStatusVerifying {
+		if row.Status == store.PieceStatusBuilding || row.Status == store.PieceStatusReviewing || row.Status == store.PieceStatusVerifying {
 			o.driveBuilder(w, gx, row, st, kick)
+		}
+	}
+	for _, row := range gx.Rows {
+		if row.Status == store.PieceStatusReviewing {
+			o.driveReviewer(w, gx, row, st)
 		}
 	}
 	st.kickWrk = false
@@ -138,6 +154,11 @@ func (o *Orchestrator) reconcileGraph(w store.Work, st *runState) bool {
 	gx = reload()
 	o.sweepSessions(w, gx, st)
 	_ = svc.CheckIntegrationReady(w.ID)
+	if nw, err := o.o.Store.GetWork(w.ID); err == nil && nw.Phase == PhaseVerifying {
+		if gx = reload(); gx.AllDone() && needsIntegrationReview(gx) {
+			o.driveIntegrationReviewer(nw, gx, st)
+		}
+	}
 	return true
 }
 
@@ -203,9 +224,9 @@ func (o *Orchestrator) driveBuilder(w store.Work, gx *ExecGraph, row store.WorkP
 		o.sessionClosed(w, RoleWorker, sid)
 		return
 	}
-	if !row.Accepted {
-		if row.Rejections >= rejectionsToEscalate {
-			o.escalate(w, row, st, "the planner sent it back twice")
+	if !row.Accepted && row.Status != store.PieceStatusReviewing {
+		if row.Rejections >= o.reviewRounds() {
+			o.escalate(w, row, st, fmt.Sprintf("the planner sent it back %d times after a review", row.Rejections))
 			return
 		}
 		if n := o.o.Service.PieceConsults(w.ID, row.ID); n > o.consultLimit() {
@@ -454,6 +475,18 @@ func (o *Orchestrator) sweepSessions(w store.Work, gx *ExecGraph, st *runState) 
 			o.closeBuilder(w, sid, row.Status != store.PieceStatusMerged, st)
 		}
 	}
+	// A piece's reviewer goes when the piece is done with: merged, skipped or failed.
+	revs, _ := o.o.Store.ReviewSessionMap(w.ID)
+	for _, row := range gx.Rows {
+		if row.Status != store.PieceStatusMerged && row.Status != store.PieceStatusSkipped && row.Status != store.PieceStatusFailed {
+			continue
+		}
+		for _, sid := range append(revs[row.ID], row.ReviewerSession) {
+			if sid != "" && !st.swept[sid] {
+				o.closeBuilder(w, sid, false, st)
+			}
+		}
+	}
 }
 
 // mergePiece merges an accepted piece into the integration branch. The orchestrator is the only
@@ -579,6 +612,11 @@ func (o *Orchestrator) RestartSession(workID, session string) error {
 		return o.RestartRole(workID, RoleManager)
 	case session == w.WorkerSession:
 		return o.RestartRole(workID, RoleWorker)
+	case session != "" && session == w.IntegrationReviewer:
+		return o.RestartReviewer(workID, "", session)
+	}
+	if p, ok, _ := o.o.Store.PieceByReviewer(workID, session); ok {
+		return o.RestartReviewer(workID, p.ID, session)
 	}
 	if p, ok, _ := o.o.Store.PieceBySession(workID, session); ok {
 		return o.RestartPiece(workID, p.ID)

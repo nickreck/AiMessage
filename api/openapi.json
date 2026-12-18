@@ -1390,6 +1390,33 @@
         ],
         "type": "object"
       },
+      "Finding": {
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer"
+          },
+          "requirement": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "severity",
+          "what"
+        ],
+        "type": "object"
+      },
       "Gate": {
         "properties": {
           "disposition": {
@@ -1801,6 +1828,24 @@
         "required": [
           "label",
           "url"
+        ],
+        "type": "object"
+      },
+      "ItemResult": {
+        "properties": {
+          "evidence": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "result": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "result"
         ],
         "type": "object"
       },
@@ -2286,6 +2331,9 @@
           "ready": {
             "type": "integer"
           },
+          "reviewing": {
+            "type": "integer"
+          },
           "skipped": {
             "type": "integer"
           },
@@ -2300,6 +2348,7 @@
           "merged",
           "planned",
           "ready",
+          "reviewing",
           "skipped",
           "verifying"
         ],
@@ -2414,10 +2463,19 @@
             "type": "integer"
           },
           "review": {
+            "$ref": "#/components/schemas/ReviewBrief"
+          },
+          "review_requirements": {
             "items": {
               "type": "string"
             },
             "type": "array"
+          },
+          "review_round": {
+            "type": "integer"
+          },
+          "reviewer_session": {
+            "type": "string"
           },
           "risk": {
             "type": "string"
@@ -2472,6 +2530,7 @@
           "kind",
           "merge_attempts",
           "rejections",
+          "review_round",
           "risk",
           "scope",
           "status",
@@ -2927,6 +2986,31 @@
         ],
         "type": "object"
       },
+      "ReviewBrief": {
+        "properties": {
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "type": "array"
+          },
+          "round": {
+            "type": "integer"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "findings",
+          "round",
+          "verdict"
+        ],
+        "type": "object"
+      },
       "ReviewItem": {
         "properties": {
           "id": {
@@ -2945,6 +3029,62 @@
         "required": [
           "id",
           "question"
+        ],
+        "type": "object"
+      },
+      "ReviewView": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "entry": {
+            "type": "integer"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "type": "array"
+          },
+          "integration": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ItemResult"
+            },
+            "type": "array"
+          },
+          "model": {
+            "type": "string"
+          },
+          "piece": {
+            "type": "string"
+          },
+          "reviewer_session": {
+            "type": "string"
+          },
+          "round": {
+            "type": "integer"
+          },
+          "summary": {
+            "type": "string"
+          },
+          "tip": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "entry",
+          "findings",
+          "items",
+          "round",
+          "verdict"
         ],
         "type": "object"
       },
@@ -4457,6 +4597,9 @@
           "integration_branch": {
             "type": "string"
           },
+          "integration_reviewer": {
+            "type": "string"
+          },
           "integration_worktree": {
             "type": "string"
           },
@@ -4904,6 +5047,24 @@
         ],
         "type": "object"
       },
+      "WorkPieceReviewsReply": {
+        "properties": {
+          "piece": {
+            "type": "string"
+          },
+          "reviews": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "piece",
+          "reviews"
+        ],
+        "type": "object"
+      },
       "WorkPieceRouteRequest": {
         "properties": {
           "effort": {
@@ -5057,6 +5218,9 @@
             "type": "string"
           },
           "integration_branch": {
+            "type": "string"
+          },
+          "integration_reviewer": {
             "type": "string"
           },
           "integration_worktree": {
@@ -8368,6 +8532,51 @@
           }
         },
         "summary": "Run a failed or blocked piece again: its counters are cleared, its route is decided afresh when it starts and its branch is kept. Withdraws the decisions about the piece. 409 when the piece is not failed or blocked."
+      }
+    },
+    "/v1/work/{id}/pieces/{piece}/reviews": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "piece",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPieceReviewsReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Every independent review a piece got, oldest first: the round, the verdict (computed in code from the item results and findings: changes_requested when a required item or the planner's requirement failed or a finding is a blocker or major, else approved), the pass, fail or na result with evidence of every item, the findings with severity, file, line and fix, and the reviewer's summary. 404 for an unknown piece."
       }
     },
     "/v1/work/{id}/pieces/{piece}/route": {

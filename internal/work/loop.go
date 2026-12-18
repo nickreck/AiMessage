@@ -81,6 +81,8 @@ func RoundKind(e store.WorkEntry) string {
 		return "worker_idle"
 	case KindPieceDone:
 		return "worker_done"
+	case KindReview:
+		return "review"
 	case KindProgress:
 		if done, _ := e.Data["done"].(bool); done {
 			return "worker_done"

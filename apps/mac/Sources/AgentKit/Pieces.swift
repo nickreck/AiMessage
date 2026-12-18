@@ -13,7 +13,7 @@ public enum PieceText {
         case "planned": return waitingOn.isEmpty ? "Waiting on others" : "Waiting on " + list(waitingOn)
         case "ready": return "Ready to build"
         case "building": return "Building"
-        case "verifying": return "Reviewing"
+        case "reviewing", "verifying": return "Reviewing"
         case "merged": return "Merged"
         case "blocked": return "Blocked"
         case "failed": return "Failed"
@@ -28,7 +28,7 @@ public enum PieceText {
     /// The color word of a status pill: finished is good, in motion is amber, stuck is bad, the rest quiet.
     public static func tone(_ raw: String) -> Tone {
         switch raw {
-        case "building", "verifying", "ready": return .wait
+        case "building", "reviewing", "verifying", "ready": return .wait
         case "merged": return .good
         case "blocked", "failed": return .bad
         default: return .quiet
@@ -186,7 +186,7 @@ public struct PieceRow: Identifiable, Equatable, Sendable {
     public var costText: String {
         var parts: [String] = []
         if !estimateText.isEmpty { parts.append("Estimated " + estimateText) }
-        if costMicros > 0 || status == "building" || status == "verifying" || status == "merged" {
+        if costMicros > 0 || status == "building" || status == "reviewing" || status == "verifying" || status == "merged" {
             parts.append("spent " + PieceText.money(costMicros))
         }
         let line = parts.joined(separator: " · ")
@@ -253,7 +253,7 @@ public struct PieceBoard: Equatable, Sendable {
 
     /// "5 pieces: 2 merged, 1 building, 1 failed", counting only the statuses that have pieces.
     public var summary: String {
-        let order = ["merged", "skipped", "building", "verifying", "ready", "planned", "blocked", "failed"]
+        let order = ["merged", "skipped", "building", "reviewing", "verifying", "ready", "planned", "blocked", "failed"]
         let parts = order.compactMap { s -> String? in
             let n = pieces.filter { $0.status == s }.count
             return n == 0 ? nil : "\(n) " + PieceText.status(s).lowercased().replacingOccurrences(of: "waiting on others", with: "waiting")
