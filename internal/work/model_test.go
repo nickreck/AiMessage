@@ -130,7 +130,7 @@ func runModel(t *testing.T, seed int64) {
 		},
 		func() {
 			if cs, _ := f.st.OpenConsults("w1"); len(cs) > 0 {
-				call(RoleManager, "answer_worker", map[string]any{"consult_id": float64(cs[0].ID), "answer": "ans " + uniq()}, "")
+				call(RoleManager, "answer_worker", map[string]any{"consult_id": float64(cs[0].ID), "answer": "ans " + uniq(), "class": "none", "facts": noFacts()}, "")
 			}
 		},
 		func() { call(RoleWorker, "report_done", map[string]any{"summary": "s " + uniq()}, uniq()) },

@@ -185,7 +185,7 @@ func TestConsultAnsweredInTimeIsReturnedInBandAndNeverSentAsAMessage(t *testing.
 	if last.source != RoleWorker || !strings.Contains(last.text, fmt.Sprintf("Consult #%d", consult.ID)) || !strings.Contains(last.text, "Cache or not?") || !strings.Contains(last.text, "answer_worker") {
 		t.Fatalf("%+v", last)
 	}
-	f.callAs(t, RoleManager, "answer_worker", map[string]any{"consult_id": float64(consult.ID), "answer": "Cache it."}, "")
+	f.callAs(t, RoleManager, "answer_worker", map[string]any{"consult_id": float64(consult.ID), "answer": "Cache it.", "class": "none", "facts": noFacts()}, "")
 	r := <-done
 	if r.err != nil || r.out["status"] != "answered" || r.out["answer"] != "Cache it." {
 		t.Fatalf("%+v", r)
@@ -218,7 +218,7 @@ func TestSlowAnswerReturnsPendingThenArrivesAsOneMessage(t *testing.T) {
 		t.Fatalf("%v", out)
 	}
 	cs, _ := f.st.OpenConsults("w1")
-	f.callAs(t, RoleManager, "answer_worker", map[string]any{"consult_id": float64(cs[0].ID), "answer": "Use the v2 API."}, "")
+	f.callAs(t, RoleManager, "answer_worker", map[string]any{"consult_id": float64(cs[0].ID), "answer": "Use the v2 API.", "class": "none", "facts": noFacts()}, "")
 	for i := 0; i < 3; i++ {
 		f.orch.Reconcile("w1")
 	}
@@ -262,7 +262,7 @@ func TestAnswerWithNoLiveWaiterGoesAsAMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.callAs(t, RoleManager, "answer_worker", map[string]any{"consult_id": float64(c.ID), "answer": "A."}, "")
+	f.callAs(t, RoleManager, "answer_worker", map[string]any{"consult_id": float64(c.ID), "answer": "A.", "class": "none", "facts": noFacts()}, "")
 	f.orch.Reconcile("w1")
 	n := 0
 	for _, s := range f.agents.sendsTo(wid) {
@@ -298,7 +298,7 @@ func TestConsultAnswerAndTimeoutRaceDeliversExactlyOnce(t *testing.T) {
 				cid = e.ID
 			}
 		}
-		if _, err := f.svc.Call("w1", RoleManager, "answer_worker", map[string]any{"consult_id": float64(cid), "answer": fmt.Sprintf("a%d", i)}, ""); err != nil {
+		if _, err := f.svc.Call("w1", RoleManager, "answer_worker", map[string]any{"consult_id": float64(cid), "answer": fmt.Sprintf("a%d", i), "class": "none", "facts": noFacts()}, ""); err != nil {
 			t.Fatal(err)
 		}
 		out := <-done

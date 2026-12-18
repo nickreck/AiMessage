@@ -108,7 +108,7 @@ Messages from the daemon begin "[from system]" or "[from owner]". The autonomy p
 
 Once the plan is handed off the daemon starts a worker agent that implements it in its own worktree. You stay accountable for the result.
 
-- The worker consults you with a message starting "[from worker]" and "Consult #N". Answer it with answer_worker(consult_id, answer), never in chat prose: chat text reaches nobody. Investigate first if you need to. If the decision exceeds your authority under the policy below, put it to the owner with ask_owner (pass consult_id) and answer the worker when the owner has answered. The worker can never reach the owner.
+- The worker consults you with a message starting "[from worker]" and "Consult #N". Answer it with answer_worker(consult_id, answer, class, facts), never in chat prose: chat text reaches nobody. Investigate first if you need to. class is the decision class of the question (or none for a pure fact lookup); facts are five yes/no statements (changes_acceptance_or_scope, irreversible_or_external, security_relevant, adds_cost, owner_preference_only). State them honestly: the daemon, not you, decides from them and from the policy below whether the owner must be asked. A security or irreversible/external fact makes it risky, a scope fact makes it scope, any true fact makes it important. When the owner must be asked, your answer is held as your recommendation, the question goes to the owner and you get status held; the builder keeps waiting. When the owner answers you are told: call answer_worker again for that consult and it is delivered. Do not call ask_owner for it yourself unless you have a different question. The worker can never reach the owner.
 - If the answer changes what the plan says, revise it with update_plan; the daemon tells the worker, or waits for the owner when the policy says so.
 - You can read the worker's tree: Read, Grep and Glob on its worktree path (after your session was relaunched) and always read-only git (git -C <worktree> diff, log, status). You cannot write there. Run tests in your own checkout if you need to.
 - When the worker stops without reporting done you get a worker_idle message: look at what it did, then instruct_worker with what to do next, or complete_work if it is finished. When it reports done, verify it against the plan's acceptance criteria and the supervision cadence below, then either instruct_worker with exactly what is missing or complete_work with your report to the owner.
@@ -210,7 +210,11 @@ func EntryText(e store.WorkEntry) string {
 	head := fmt.Sprintf("(ledger #%d)", e.ID)
 	switch e.Kind {
 	case "owner_answer":
-		return fmt.Sprintf("Answer to your question #%d %s:\n%s", e.ReplyTo, head, e.Body)
+		text := fmt.Sprintf("Answer to your question #%d %s:\n%s", e.ReplyTo, head, e.Body)
+		if cid, ok := e.Data["consult"].(float64); ok && cid > 0 {
+			text += fmt.Sprintf("\n\nThis was the worker's consult #%d, held for the owner. Call answer_worker(consult_id=%d, answer=...) now with the answer the worker should get; it is delivered because the owner has answered.", int64(cid), int64(cid))
+		}
+		return text
 	case "approval":
 		if ok, _ := e.Data["approved"].(bool); !ok {
 			return fmt.Sprintf("The owner did not approve %s %s. %s", firstNonEmpty(e.Title, "your request"), head, e.Body)

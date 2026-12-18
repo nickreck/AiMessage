@@ -122,7 +122,7 @@ func TestLiveClaudeWorkerConsultRoundTrip(t *testing.T) {
 	answered := false
 	for time.Now().Before(deadline) {
 		if cs, _ := st.OpenConsults(id); len(cs) > 0 && !answered {
-			if _, err := svc.Call(id, "manager", "answer_worker", map[string]any{"consult_id": float64(cs[0].ID), "answer": "PURPLE"}, ""); err != nil {
+			if _, err := svc.Call(id, "manager", "answer_worker", map[string]any{"consult_id": float64(cs[0].ID), "answer": "PURPLE", "class": "none", "facts": noFacts()}, ""); err != nil {
 				t.Fatal(err)
 			}
 			answered = true

@@ -45,6 +45,7 @@ const (
 	KindProgress        = "progress"
 	KindConsult         = "consult"
 	KindConsultAnswer   = "consult_answer"
+	KindConsultHeld     = "consult_held" // a consult answer held back until the owner has answered
 	KindWorkerIdle      = "worker_idle"
 )
 

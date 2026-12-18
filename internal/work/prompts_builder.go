@@ -123,7 +123,7 @@ func BuilderBootstrapPrompt(w store.Work, plan store.WorkPlan, p BuilderPiece, g
 // BuilderStartedText tells the manager a builder started and how to look at its work.
 func BuilderStartedText(piece, title, worktree, branch, model string) string {
 	return fmt.Sprintf("A builder started on piece %q (%s), running %s. Its worktree is %s (branch %s). Read it with read-only git (`git -C %s diff`, `git -C %s log`, `git -C %s status`); you cannot write there. "+
-		"It consults you with messages that start \"[from worker]\" and name the piece; answer each with answer_worker(consult_id, answer). When it reports the piece done you verify it against that piece's acceptance criteria and call accept_piece(piece, note) or instruct_worker(piece, message).",
+		"It consults you with messages that start \"[from worker]\" and name the piece; answer each with answer_worker(consult_id, answer, class, facts). When it reports the piece done you verify it against that piece's acceptance criteria and call accept_piece(piece, note) or instruct_worker(piece, message).",
 		piece, title, model, worktree, branch, worktree, worktree, worktree)
 }
 

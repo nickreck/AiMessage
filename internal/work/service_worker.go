@@ -304,37 +304,6 @@ func (s *Service) reportDone(workID string, args map[string]any, idem string) (a
 	return map[string]any{"status": "reported", "note": "The manager will verify your work. End your turn; if it needs more it sends instructions as a message."}, nil
 }
 
-func (s *Service) answerWorker(workID string, args map[string]any) (any, error) {
-	w, err := s.open(workID)
-	if err != nil {
-		return nil, err
-	}
-	cid, ok := args["consult_id"].(float64)
-	if !ok || cid <= 0 {
-		return nil, errors.New("consult_id is required: the id from the consult message")
-	}
-	answer := str(args, "answer")
-	if answer == "" {
-		return nil, errors.New("answer is required")
-	}
-	c, err := s.Store.GetEntry(int64(cid))
-	if err != nil || c.WorkID != workID || c.Kind != KindConsult {
-		return nil, fmt.Errorf("#%d is not a consult of this work item", int64(cid))
-	}
-	if old, found, _ := s.Store.AnswerOf(c.ID); found {
-		return map[string]any{"status": "already_answered", "entry": old.ID, "note": "This consult was answered already."}, nil
-	}
-	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindConsultAnswer, FromRole: RoleManager, ToRole: RoleWorker, ReplyTo: c.ID,
-		Title: fmt.Sprintf("Answer to consult #%d", c.ID), Body: answer, IdemKey: fmt.Sprintf("consult_answer:%d", c.ID)})
-	if err != nil {
-		return nil, err
-	}
-	s.wakeWaiters(c.ID)
-	s.changed(workID)
-	s.wake(workID)
-	return map[string]any{"status": "sent", "entry": e.ID}, nil
-}
-
 func (s *Service) instructWorker(workID string, args map[string]any, idem string) (any, error) {
 	w, err := s.open(workID)
 	if err != nil {
