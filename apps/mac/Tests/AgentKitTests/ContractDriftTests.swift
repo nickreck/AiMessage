@@ -64,6 +64,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/{id}/shape"), ("POST", "/v1/work/{id}/approve"), ("POST", "/v1/work/{id}/reject"),
         ("POST", "/v1/work/{id}/pause"), ("POST", "/v1/work/{id}/resume"), ("POST", "/v1/work/{id}/cancel"),
         ("POST", "/v1/work/{id}/close"), ("POST", "/v1/work/{id}/handoff-session"), ("POST", "/v1/work/{id}/restart"),
+        ("POST", "/v1/work/{id}/cap"),
     ]
 
     func testEveryCallTheAppMakesExistsInTheSpec() {
@@ -178,6 +179,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/w1/pause", workDetailKeys),
         ("POST", "/v1/work/w1/cancel", workDetailKeys),
         ("POST", "/v1/work/w1/restart", workDetailKeys),
+        ("POST", "/v1/work/w1/cap", workDetailKeys),
         ("POST", "/v1/work/w1/handoff-session", ["id", "name", "role", "work_id", "policy"]),
     ]
 
@@ -206,7 +208,8 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/{id}/answer", ["entry", "answers", "text", "you_decide"]),
         ("POST", "/v1/work/{id}/message", ["text"]),
         ("POST", "/v1/work/{id}/shape", ["shape"]),
-        ("POST", "/v1/work/{id}/approve", ["version"]),
+        ("POST", "/v1/work/{id}/approve", ["version", "raise_to"]),
+        ("POST", "/v1/work/{id}/cap", ["usd"]),
         ("POST", "/v1/work/{id}/reject", ["version", "reason"]),
         ("POST", "/v1/work/{id}/restart", ["role"]),
     ]

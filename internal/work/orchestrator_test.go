@@ -60,7 +60,7 @@ func (f *fakeAgents) set(id string, si SessionInfo) {
 func (f *fakeAgents) Info(id string) SessionInfo {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.panicOn == id {
+	if f.panicOn != "" && f.panicOn == id {
 		panic("boom in " + id)
 	}
 	return f.info[id]

@@ -2,7 +2,7 @@
 
 A **work item** is how you hand an agent a piece of engineering that needs thinking before doing. You give an objective and set an **autonomy** slider. A read-only **manager** agent investigates the repository, keeps a living, versioned **plan**, and asks you only what it has to. When the plan is ready it is handed off. Everything that happens is written to the work item's **ledger**, which is what the app shows live and what survives a restart.
 
-This page describes what exists now: planning with the manager, the ledger, the plan, autonomy, the **worker** that implements the plan and the manager's supervision of it. For one-shot tasks use [quick mode](sessions.md#quick-mode) instead.
+This page describes what exists now: hardening (loop guard, cost cap), planning with the manager, the ledger, the plan, autonomy, the **worker** that implements the plan and the manager's supervision of it. For one-shot tasks use [quick mode](sessions.md#quick-mode) instead.
 
 ## The model
 
@@ -79,6 +79,8 @@ The manager gets one MCP server, `aimessage-work`, launched as `aimessage work-m
 | `update_plan(body, change_note, change_class?)` | Writes the next plan version (the whole plan). The same text as the newest version is not a new version. Before handoff it is current; after handoff it is `proposed` when the class's disposition is `ask`. A new version supersedes a waiting proposal. Editing the plan while it awaits approval withdraws that request and returns to `planning`. |
 | `answer_worker(consult_id, answer)` | Answers a consult. The only way an answer reaches the worker. |
 | `instruct_worker(message)` | Sends the worker instructions (after it went idle, or after verifying). From `verifying` it moves the work back to `implementing`. |
+| `refresh_workspace(ref?)` | See [refresh_workspace](#refresh_workspace). |
+| `refresh_workspace(ref?)` | Checks the worker branch tip (or `ref`) out into your scratch tree via the daemon; see [refresh_workspace](#refresh_workspace). |
 | `complete_work(report)` | Phase `done`. The report goes to the owner as a checkpoint with `data.completion`; both sessions are closed. |
 | `submit_plan` | Declares the current plan ready. When `handoff` is `ask`: phase `awaiting_approval` and an `approval_request`. Otherwise: phase `ready` at once, with an `approval` entry marked `auto`. Idempotent. |
 
@@ -146,7 +148,7 @@ The work item now starts its own worker. `POST /v1/work/{id}/handoff-session` re
 
 ## API
 
-All routes are in [`api/openapi.json`](../api/openapi.json). Errors are `{"error": ...}`; `404` for an unknown item, `409` for a closed one (and for a budget warning on create, see below), `400` for a bad request.
+All routes are in [`api/openapi.json`](../api/openapi.json). Errors are `{"error": ...}`; `404` for an unknown item, `409` for a closed one, for a change the state does not allow (see [Pause, resume and cancel](#pause-resume-and-cancel)) and for a budget warning on create (see below), `400` for a bad request.
 
 | Route | Does |
 |---|---|
@@ -160,17 +162,18 @@ All routes are in [`api/openapi.json`](../api/openapi.json). Errors are `{"error
 | `POST /v1/work/{id}/answer` | `{entry, answers? | text? | you_decide?}`. Answering twice is `400`. |
 | `POST /v1/work/{id}/message` | `{text}` to the manager. |
 | `POST /v1/work/{id}/shape` | `{shape}`: `solution`, `outcome`, `experiment`, `exploratory` or `""`. |
-| `POST /v1/work/{id}/approve`, `.../reject` | `{version, reason?}`: the plan version an open `approval_request` names. Approving what is already approved is a no-op. |
+| `POST /v1/work/{id}/approve`, `.../reject` | `{version, reason?, raise_to?}`: the plan version an open `approval_request` names (`raise_to`, dollars, is for a cost cap request). Approving what is already approved is a no-op. |
 | `POST /v1/work/{id}/pause`, `.../resume`, `.../cancel`, `.../close` | No body. `resume` also reopens a manager or worker session that was closed by hand. |
+| `POST /v1/work/{id}/cap` | `{usd}`: this item's cost cap in dollars (`0` removes it, so `work_cost_cap_usd` applies). Raising it past an open cap request approves that request. |
 | `POST /v1/work/{id}/restart` | `{role}` (`manager` or `worker`): relaunch that session on a fresh conversation built from the plan and the ledger (also when it was closed), unpause the work and resolve the "session closed" item. |
 | `POST /v1/work/{id}/handoff-session` | `{model?, effort?, confirm_budget?}`; answers a session row. |
 | `POST /v1/work/call` | Tool forward for `aimessage work-mcp`; authenticated by session and token. Not for the app. |
 
 Every route except `call` and the reads answers (or, for actions, returns) a `WorkDetail`.
 
-`POST /v1/work` body: `{title?, repo, base?, branch?, objective, shape?, autonomy?, manager_model?, manager_effort?, attachments?, confirm_budget?}`. `repo` and `objective` are required. `autonomy` 0 or absent uses the `work_autonomy` setting. `base` (or `branch`, an alias) is where the manager's scratch checkout starts. Attachments are `{name, media_type, data (base64)}`, saved under `state/attachments/<work id>`; their paths are in the kickoff and the folder is readable by the manager.
+`POST /v1/work` body: `{title?, cost_cap_usd?, repo, base?, branch?, objective, shape?, autonomy?, manager_model?, manager_effort?, attachments?, confirm_budget?}`. `repo` and `objective` are required. `autonomy` 0 or absent uses the `work_autonomy` setting. `base` (or `branch`, an alias) is where the manager's scratch checkout starts. Attachments are `{name, media_type, data (base64)}`, saved under `state/attachments/<work id>`; their paths are in the kickoff and the folder is readable by the manager.
 
-`WorkDetail`: `{work, policy, groups, plan?, proposed_plan?, open_items, needs_you, open_consults, sessions, cost}`. `open_consults` are the worker consults without an answer (ledger entries; they are not owner items). `work` is `{id, title, repo, base, objective, shape, autonomy, phase, paused, manager_session, worker_session, plan_version, approved_version, created_at, updated_at, closed}`. `policy` is `{level, name, gates: {class: {disposition, if_important?, note?}}, discovery, questions, plan_detail, supervision}`. `sessions` are session rows with the work item's id (the manager, the worker and any session started from the plan). `cost` is `{cost_micros?, cost, lower_bound?}` summed over those sessions at list price; `cost` reads `unavailable` when nothing was priced.
+`WorkDetail`: `{work, policy, groups, plan?, proposed_plan?, open_items, needs_you, open_consults, sessions, cost, health}`. `open_consults` are the worker consults without an answer (ledger entries; they are not owner items). `work` is `{id, title, repo, base, objective, shape, autonomy, phase, paused, manager_session, worker_session, plan_version, approved_version, created_at, updated_at, closed}`. `policy` is `{level, name, gates: {class: {disposition, if_important?, note?}}, discovery, questions, plan_detail, supervision}`. `sessions` are session rows with the work item's id (the manager, the worker and any session started from the plan). `cost` is `{cost_micros?, cost, lower_bound?}` summed over those sessions at list price; `cost` reads `unavailable` when nothing was priced.
 
 ## Events
 
@@ -186,6 +189,54 @@ A question card is the same card as an agent's question in chat, with "You decid
 
 `aimessage work new|ls|show|plan|answer|message|autonomy|approve|reject|cancel`; see [Command line](command-line.md). The settings `work_autonomy`, `work_manager_model`, `work_manager_effort`, `work_worker_model` and `work_worker_effort` set the defaults ([Settings](settings.md)).
 
+## Hardening
+
+### Loop guard
+
+A manager and a worker can keep each other busy without the worker's branch ever changing. A **round** is one exchange ending: a consult answered, or the worker stopping (`worker_idle`, or reporting done). After `work_loop_rounds` (default 6, `0` turns the guard off) consecutive rounds in which the worker's branch is exactly as it was after the round before, the work is **paused** and both agents' turns are interrupted. The branch fingerprint is a hash of `HEAD`, `git status` (so untracked files count) and the full `git diff HEAD`, so reading and running tests never counts as progress and any real change resets the count. The first round only sets the baseline.
+
+The counter lives in the work row, and each round is a ledger entry id counted once, so a daemon restart neither loses nor double counts rounds. It surfaces as:
+
+- a `stalled` entry (system to owner, notifies) with `data`: `{"cause": "loop", "rounds": 6, "last": [{"entry": 41, "kind": "consult_answer"|"worker_idle"|"worker_done", "at": "...", "summary": "..."}], "fingerprint": "..."}` (`last` holds up to the last 8 rounds, oldest first);
+- a `phase` entry titled "Paused" with `data.paused` true and `data.cause` "loop";
+- an open `owner_question` with `data.kind` `loop_guard` (`data.rounds`, `data.stalled`, `data.context`) and the options **Continue**, **Redirect** and **Cancel the work**. Answer it through `POST /v1/work/{id}/answer`: text starting with "continue" resets the counter and resumes; "cancel" cancels the work; anything else (optionally prefixed "Redirect:") is the owner's new direction, delivered to the manager as an owner directive, and resumes. A plain `resume` also counts as Continue. Rounds that piled up while paused are never counted.
+
+### Cost cap
+
+A work item can carry a cap on what its sessions cost together (manager, worker and sessions started from the plan, at list price). The cap in force is the item's own (`cost_cap_usd` at create, or `POST /v1/work/{id}/cap`) or else the `work_cost_cap_usd` setting; `0` means none. The cost is summed at most every 30 seconds. A cost that is a lower bound (some usage was not priced) is compared as it is and the messages say "at least".
+
+- At **80%** a `checkpoint` (system to owner, notifies) is posted once per cap: `data` `{"checkpoint_kind": "cost_cap", "notify": true, "cap_micros", "cap_usd", "cost_micros", "cost_usd", "lower_bound"}`.
+- At **100%** the work is paused (both agents' turns are interrupted; nothing is killed), a `phase` entry "Paused" with `data.cause` "cost_cap" is written and an `approval_request` (system to owner, notifies, once per cap) is raised with the budget contract: `data` `{"kind": "budget", "cost_cap": true, "version": APPROVED_VERSION, "warning": "...", "cap_micros", "cap_usd", "cost_micros", "cost_usd", "lower_bound"}`. `version` is `0` when it is raised before the first handoff.
+- **Approve** it with `POST /v1/work/{id}/approve {"version": V, "raise_to": USD}`: the cap becomes `raise_to` (it must be above the current cap, else `400`; absent means 50% more), the work resumes, and the cap is asked again at the new level. **Reject** keeps the cap and the pause; resume anyway, raise the cap with `/cap`, or cancel. Raising the cap with `POST /v1/work/{id}/cap {"usd": N}` while a request is open approves it.
+
+`WorkDetail.cost` carries `cap_micros`, `cap` (`"$5.00"`) and `percent` when a cap is in force.
+
+### refresh_workspace
+
+The manager's tool `refresh_workspace(ref?)` checks the worker branch tip (or `ref`, a commit or branch) out into the manager's own scratch tree, detached, after forcing it clean (`git reset --hard`, `clean -fd`), so it can run tests against the worker's committed work. The daemon runs the git commands; the agent never does. It records a `progress` entry (`data.refreshed`, `data.sha`, `data.ref`), takes a new tripwire baseline (a refresh is not reported as a violation) and is refused while the tripwire sees an unreported change in the scratch tree. The tripwire and the refresh share a lock. Uncommitted changes in the worker's tree are not included; the manager reads those with read-only git.
+
+### Owner messages to the worker
+
+You may type into the worker's chat. The message goes to the worker as usual and is mirrored to the manager as a `directive` entry from `owner` with `data.mirrored` true and a body starting "The owner told the worker: ...", delivered with the normal acknowledgement. Only the owner's own chat messages are mirrored, never the daemon's or an agent's.
+
+### Pause, resume and cancel
+
+Pause stops all deliveries and interrupts both agents' turns. Resume (also by approving a cost cap, continuing the loop guard, or `restart`) sends each agent one "resumed" message with the state: the plan version and text hash, and for the manager the autonomy policy and what is open. Repeating a pause or resume does nothing. A paused work item's sessions are never relaunched, and a daemon restart keeps it paused. Cancel and close end the item as in [Ending](#ending): both sessions closed by the normal close path (so a worker worktree with uncommitted work, and any unmerged branch, stay), the manager's scratch tree force-removed, every open item resolved.
+
+| Action | Closed or cancelled | Open item (any phase, paused or not) |
+|---|---|---|
+| `pause`, `resume` | `409` | `200`, repeating changes nothing |
+| `message`, `autonomy`, `shape`, `cap`, `restart` | `409` | `200` (`restart` of a role with no session: `409`) |
+| `approve`, `reject` | `409` | `200` when that version is waiting, else `409` |
+| `answer` | `409` | `200` for an open question, `409` when it was answered already |
+| `cancel`, `close` | `200` (idempotent) | `200` |
+
+### Recovery
+
+After a restart or a fresh relaunch both agents receive their state in-band (their system prompt is frozen on resume): plan version and hash, phase, and for the manager the autonomy policy and open items; `get_work_state` (including `health`) and `get_plan` (with `hash`) return the full state. A lost conversation is relaunched on the same session id from the plan, a ledger digest and, for the worker, the branch's git summary. Failed relaunches and failed sends back off (2 s doubling to 1 minute, with jitter, so a broken session is not retried every tick); after 4 relaunches or 8 sends in a row the owner gets a `stalled` entry (`data.cause` `send` for sends). A panic while looking after one work item is recovered, logged and written once as a `stalled` entry (`data.cause` "panic"); other work items and the daemon are unaffected. Model switching (`POST /v1/sessions/{id}/model`) is refused with `409` for the manager and worker; retry, the rate-limit fallback and `restart` still work.
+
+`GET /v1/work/{id}` carries `health`: `{"rounds": N, "restarts": N, "send_failures": N, "panics": N, "last_reconcile_at": "..."}`. `rounds` is the loop guard's count (persistent); the others count since the daemon started. `aimessage work show` prints it.
+
 ## Not built yet
 
-Not built: `refresh_workspace` (the manager running tests against the worker's committed work), a loop guard for manager and worker going back and forth without progress, a cost cap, owner-to-worker message mirroring, and a context-compaction hook. Today a lost worker conversation is relaunched from the plan, the ledger digest and the branch's git summary, but nothing detects a worker that is busy without making progress.
+A context-compaction hook: after a compaction an agent relies on `get_work_state` and `get_plan`.
