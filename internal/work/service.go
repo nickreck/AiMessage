@@ -81,6 +81,9 @@ type Service struct {
 	ConsultWait time.Duration
 	// Quit, when closed, ends every waiting consult.
 	Quit <-chan struct{}
+	// Refresh checks the worker's branch tip (or ref) out into the manager's scratch tree; the
+	// daemon runs the git commands. Nil makes refresh_workspace unavailable.
+	Refresh func(w store.Work, ref string) (RefreshResult, error)
 
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
@@ -208,6 +211,8 @@ func (s *Service) Call(workID, role, name string, args map[string]any, idem stri
 		return s.instructWorker(workID, args, idem)
 	case "complete_work":
 		return s.completeWork(workID, args, idem)
+	case "refresh_workspace":
+		return s.refreshWorkspace(workID, args, idem)
 	case "get_work_state":
 		return s.getWorkState(workID)
 	case "post_checkpoint":

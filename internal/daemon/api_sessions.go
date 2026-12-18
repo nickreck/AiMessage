@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -370,6 +371,10 @@ func (s *Server) changeModel(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if sn, ok := err.(*sessions.SummaryNeeded); ok {
 			writeJSON(w, http.StatusConflict, map[string]any{"error": sn.Error(), "summary": sn.Preview})
+			return
+		}
+		if errors.Is(err, sessions.ErrRestricted) {
+			writeErr(w, http.StatusConflict, err.Error())
 			return
 		}
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -837,7 +842,21 @@ func (s *Server) chatSend(w http.ResponseWriter, r *http.Request) {
 	}
 	s.sess.NoteInput(id)
 	_ = s.sess.NotePrompt(id)
+	s.mirrorToManager(id, text, len(atts))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// mirrorToManager tells a work item's manager what the owner typed into the worker's chat, so the
+// manager stays aligned. Only this path (the owner's own chat/send) mirrors: the daemon's and the
+// agents' messages are sent with a source and never come through here.
+func (s *Server) mirrorToManager(sessionID, text string, attachments int) {
+	rec, err := s.store.GetSession(sessionID)
+	if err != nil || rec.Role != sessions.RoleWorker || rec.WorkID == "" {
+		return
+	}
+	if _, err := s.workSvc().MirrorOwnerToWorker(rec.WorkID, sessionID, text, attachments); err != nil {
+		slog.Debug("mirroring the owner's message to the manager", "work", rec.WorkID, "err", err)
+	}
 }
 
 func (s *Server) chatPermissionMode(w http.ResponseWriter, r *http.Request) {

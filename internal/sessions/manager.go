@@ -164,8 +164,12 @@ func QuietRole(rec store.Session) bool {
 
 // errRestricted is the refusal for a change a restricted session does not allow.
 func errRestricted(what string) error {
-	return fmt.Errorf("%s is not available for this session: its role or policy fixes how it runs", what)
+	return fmt.Errorf("%w: %s is not available for this session: its role or policy fixes how it runs", ErrRestricted, what)
 }
+
+// ErrRestricted is wrapped by every refusal of a change a restricted session does not allow; the
+// API answers 409.
+var ErrRestricted = errors.New("restricted session")
 
 // runner is what a session needs from the thing it runs: a terminal
 // (*engine.Proc) or a conversation (*chat.Chat).
