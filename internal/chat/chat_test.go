@@ -683,3 +683,24 @@ func TestLaunchPermissionMode(t *testing.T) {
 		}
 	}
 }
+
+func TestRunningModelFollowsTheLatestReply(t *testing.T) {
+	c := newConvo()
+	feed(c, `{"type":"system","subtype":"init","model":"claude-sonnet-5-5","permissionMode":"auto"}`)
+	evs := feed(c, `{"type":"assistant","message":{"id":"a1","model":"claude-sonnet-5-5","content":[{"type":"text","text":"x"}]}}`)
+	for _, e := range evs {
+		if e.Type == EventInfo {
+			t.Fatalf("same model announced again: %+v", evs)
+		}
+	}
+	evs = feed(c, `{"type":"assistant","message":{"id":"a2","model":"claude-opus-5-5","content":[{"type":"text","text":"y"}]}}`)
+	if len(evs) == 0 || evs[0].Type != EventInfo || evs[0].Model != "claude-opus-5-5" || evs[0].PermissionMode != "auto" {
+		t.Fatalf("a reply from another model is not announced: %+v", evs)
+	}
+	evs = feed(c, `{"type":"assistant","message":{"id":"a3","model":"<synthetic>","content":[{"type":"text","text":"z"}]}}`)
+	for _, e := range evs {
+		if e.Type == EventInfo {
+			t.Fatalf("a synthetic reply is not a model: %+v", evs)
+		}
+	}
+}

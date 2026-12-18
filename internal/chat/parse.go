@@ -159,6 +159,7 @@ type streamLine struct {
 
 type apiMessage struct {
 	ID      string     `json:"id"`
+	Model   string     `json:"model"`
 	Role    string     `json:"role"`
 	Content []apiBlock `json:"content"`
 	Usage   struct {
@@ -398,6 +399,14 @@ func (c *convo) assistant(raw json.RawMessage) []Event {
 	if json.Unmarshal(raw, &a) != nil || a.ID == "" {
 		return nil
 	}
+	// The init line names the model once per process. A model that can change between
+	// turns (opusplan runs Opus in plan mode and Sonnet otherwise) is only visible on the
+	// replies themselves, so the running model follows the latest reply.
+	var info []Event
+	if a.Model != "" && !strings.HasPrefix(a.Model, "<") && a.Model != c.model {
+		c.model = a.Model
+		info = []Event{{Type: EventInfo, Model: c.model, PermissionMode: c.permMode}}
+	}
 	var m Message
 	if i, ok := c.byID[a.ID]; ok {
 		m = c.messages[i].clone()
@@ -430,7 +439,7 @@ func (c *convo) assistant(raw json.RawMessage) []Event {
 		next++
 	}
 	c.seen[a.ID] = next
-	return append(c.delivered(), c.msg(m))
+	return append(append(info, c.delivered()...), c.msg(m))
 }
 
 // toolResults attaches a tool's output to the call it answers. Other user

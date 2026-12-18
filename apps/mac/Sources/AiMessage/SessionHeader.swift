@@ -71,14 +71,26 @@ struct SessionHeader: View {
 
     /// Model and repository. Git state lives on the session overview, not here.
     private var detail: String {
-        [modelLabel, session?.repo ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        [modelDetail, session?.repo ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 
     /// The model by the name the model picker uses; the provider's name when no model is known yet.
+    /// This is the model answering now, which the agent updates with every reply.
     private var modelLabel: String {
         let id = state.model.isEmpty ? (session?.model ?? "") : state.model
-        if !id.isEmpty { return models.first { $0.str("id") == id }.map(ModelChoice.label) ?? id }
+        if !id.isEmpty { return label(for: id) }
         return session?.tool.capitalized ?? ""
+    }
+
+    /// What the header says about the model. "Opus to plan, Sonnet to execute" is a pair, so it
+    /// also says which one is answering now: Opus only plans while the session is in plan mode.
+    private var modelDetail: String {
+        guard let chosen = session?.model, chosen == "opusplan", !state.model.isEmpty else { return modelLabel }
+        return "\(label(for: chosen)) · running \(modelLabel)"
+    }
+
+    private func label(for id: String) -> String {
+        models.first { $0.str("id") == id }.map(ModelChoice.label) ?? id
     }
 
     private var statusText: String {
