@@ -116,6 +116,18 @@ func (w *workHarness) reviewerLaunches() []string {
 	return out
 }
 
+// waitReviewerLaunch waits until the fake agent has logged a reviewer launch: the session is recorded
+// before the process has written its argv.
+func (w *workHarness) waitReviewerLaunch() []string {
+	w.t.Helper()
+	var rl []string
+	w.pump("a reviewer launch is logged", func() bool {
+		rl = w.reviewerLaunches()
+		return len(rl) > 0
+	})
+	return rl
+}
+
 // waitReviewer waits until the piece is under review and its reviewer session exists.
 func (w *workHarness) waitReviewer(id, piece string) work.PieceView {
 	w.t.Helper()
@@ -222,7 +234,7 @@ func TestThreePieceGraphBuildsInParallelMergesAndOpensOnePR(t *testing.T) {
 	w.mustTool(a.Session, "report_done", map[string]any{"summary": "built a", "verification": "ok"}, "")
 	ra := w.waitReviewer(id, "a")
 	// The reviewer is a read-only Claude chat session with the work server for its role, at the piece tip.
-	rl := w.reviewerLaunches()
+	rl := w.waitReviewerLaunch()
 	if len(rl) != 1 || !strings.Contains(rl[0], "--model sonnet") || !strings.Contains(rl[0], "--disallowedTools Edit,Write,MultiEdit,NotebookEdit,AskUserQuestion") ||
 		!strings.Contains(rl[0], "mcp__aimessage-work__*") || !strings.Contains(rl[0], `Piece "a": Piece a`) {
 		t.Fatalf("one read-only reviewer launch: %v", rl)
@@ -397,7 +409,7 @@ func TestEscalationStartsAStrongerBuilderOnTheSameBranchAndClosesTheOldOne(t *te
 		t.Fatalf("%+v", es)
 	}
 	// The reviewer is kept through the escalation: same session, still open, one launch.
-	if rec, err := w.srv.store.GetSession(reviewer); err != nil || rec.Closed || b.ReviewerSession != reviewer || len(w.reviewerLaunches()) != 1 {
+	if rec, err := w.srv.store.GetSession(reviewer); err != nil || rec.Closed || b.ReviewerSession != reviewer || len(w.waitReviewerLaunch()) != 1 {
 		t.Fatalf("%+v %v %s %d", rec, err, b.ReviewerSession, len(w.reviewerLaunches()))
 	}
 	if reviews := w.srv.workSvc().Reviews(id, "a"); len(reviews) != 2 || reviews[1].Round != 2 {

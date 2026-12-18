@@ -44,7 +44,7 @@ struct ClaudeModelPicker: View {
         Picker(label, selection: $selection) {
             Text(emptyLabel).tag("")
             if !selection.isEmpty && !claude.contains(where: { $0.str("id") == selection }) {
-                Text(selection).tag(selection)
+                Text(ModelNames.friendly(selection)).tag(selection)
             }
             ForEach(Array(claude.enumerated()), id: \.offset) { _, m in Text(ModelChoice.label(m)).tag(m.str("id")) }
         }

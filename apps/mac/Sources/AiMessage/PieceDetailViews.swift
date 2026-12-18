@@ -45,19 +45,27 @@ struct PieceGradeDetail: View {
     }
 
     private func scores(_ b: GradeBreakdown) -> some View {
-        let columns = [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)]
-        return LazyVGrid(columns: columns, alignment: .leading, spacing: AppSpacing.xs) {
-            ForEach(b.categories) { c in
-                HStack(spacing: AppSpacing.sm) {
-                    Text(c.name).foregroundStyle(c.score > 1 ? Color.primary : Color.secondary).lineLimit(1)
-                    Spacer(minLength: AppSpacing.sm)
-                    ScoreDots(score: c.score)
+        let half = (b.categories.count + 1) / 2
+        func column(_ items: ArraySlice<CategoryScore>) -> some View {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                ForEach(items) { c in
+                    HStack(spacing: AppSpacing.sm) {
+                        Text(c.name).foregroundStyle(c.score > 1 ? Color.primary : Color.secondary).lineLimit(1)
+                        Spacer(minLength: AppSpacing.sm)
+                        ScoreDots(score: c.score)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("\(c.name), \(c.score) of 5")
                 }
-                .padding(.trailing, AppSpacing.md)
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel("\(c.name), \(c.score) of 5")
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+        return HStack(alignment: .top, spacing: AppSpacing.wide) {
+            column(b.categories.prefix(half))
+            Divider()
+            column(b.categories.dropFirst(half))
+        }
+        .fixedSize(horizontal: false, vertical: true)
         .font(AppFont.meta)
     }
 
@@ -134,7 +142,7 @@ struct PieceReviewBlock: View {
                 }
                 if piece.reviewRound > 1 || earlier.count > 1 {
                     DisclosureGroup("All rounds", isExpanded: $showEarlier) {
-                        ReviewHistory(reviews: earlier).padding(.top, AppSpacing.sm)
+                        ReviewHistory(reviews: earlier).frame(maxWidth: .infinity, alignment: .leading).padding(.top, AppSpacing.sm)
                     }
                     .font(AppFont.meta)
                     .task(id: "\(showEarlier)-\(piece.reviewRound)-\(piece.review?.id ?? 0)") {
@@ -293,34 +301,47 @@ private struct QuestionRowView: View {
     @State private var open = SnapshotFixture.openAll
 
     var body: some View {
-        DisclosureGroup(isExpanded: $open) {
-            VStack(alignment: .leading, spacing: AppSpacing.md) {
-                if !question.context.isEmpty { labelled("What it was doing", question.context) }
-                if !question.answer.isEmpty { labelled("The planner's answer", question.answer) }
-                if !question.ownerAnswer.isEmpty { labelled("Your answer", question.ownerAnswer) }
-                if !question.hasAnswer { Text("No answer yet.").font(AppFont.meta).foregroundStyle(.secondary) }
-                if showRequest && !question.workID.isEmpty {
-                    Button("Open the request") {
-                        dismiss()
-                        model.openWork(question.workID)
+        // A hand-made disclosure: the stock one centres its chevron on the whole label, which sits below the
+        // first line of a question that wraps.
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
+                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                    .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 10)
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
+                        Text(question.question).font(AppFont.body).lineLimit(open ? nil : 2).multilineTextAlignment(.leading)
+                        Spacer(minLength: AppSpacing.md)
+                        TonePill(text: question.outcome, tone: question.tone)
                     }
-                    .buttonStyle(.link).font(AppFont.meta)
+                    HStack(spacing: AppSpacing.sm) {
+                        Text(question.askerLine)
+                        if showRequest && !question.workTitle.isEmpty { Text("· " + question.workTitle).lineLimit(1) }
+                    }
+                    .font(AppFont.meta).foregroundStyle(.secondary)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, AppSpacing.sm)
-        } label: {
-            VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
-                    Text(question.question).font(AppFont.body).lineLimit(open ? nil : 2).multilineTextAlignment(.leading)
-                    Spacer(minLength: AppSpacing.md)
-                    TonePill(text: question.outcome, tone: question.tone)
+            .contentShape(Rectangle())
+            .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { open.toggle() } }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityValue(open ? "Expanded" : "Collapsed")
+            if open {
+                VStack(alignment: .leading, spacing: AppSpacing.md) {
+                    if !question.context.isEmpty { labelled("What it was doing", question.context) }
+                    if !question.answer.isEmpty { labelled("The planner's answer", question.answer) }
+                    if !question.ownerAnswer.isEmpty { labelled("Your answer", question.ownerAnswer) }
+                    if !question.hasAnswer { Text("No answer yet.").font(AppFont.meta).foregroundStyle(.secondary) }
+                    if showRequest && !question.workID.isEmpty {
+                        Button("Open the request") {
+                            dismiss()
+                            model.openWork(question.workID)
+                        }
+                        .buttonStyle(.link).font(AppFont.meta)
+                    }
                 }
-                HStack(spacing: AppSpacing.sm) {
-                    Text(question.askerLine)
-                    if showRequest && !question.workTitle.isEmpty { Text("· " + question.workTitle).lineLimit(1) }
-                }
-                .font(AppFont.meta).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, AppSpacing.xxl + AppSpacing.xs)
+                .padding(.top, AppSpacing.sm)
             }
         }
         .padding(.horizontal, AppSpacing.xl).padding(.vertical, AppSpacing.lg)
