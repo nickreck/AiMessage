@@ -57,7 +57,8 @@ struct StartHere<Below: View>: View {
     // MARK: The box
 
     private var startBox: some View {
-        VStack(alignment: .leading, spacing: 0) {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return VStack(alignment: .leading, spacing: 0) {
             ZStack(alignment: .topLeading) {
                 if draft.objective.isEmpty {
                     Text("For example: add a dark mode toggle to the settings page")
@@ -69,29 +70,51 @@ struct StartHere<Below: View>: View {
                     .scrollContentBackground(.hidden)
                     .focused($focused)
                     .disabled(busy)
-                    .frame(minHeight: 96, maxHeight: 200)
+                    .frame(minHeight: 64, maxHeight: 200)
                     .accessibilityLabel("What do you want built?")
             }
-            .padding(.horizontal, AppSpacing.lg).padding(.top, AppSpacing.md)
+            .padding(.horizontal, 14).padding(.top, 14)
+            // The project on the left, the way to go on the right: one line, both inset like the text above.
             HStack(spacing: AppSpacing.sm) {
-                Text("in").font(AppFont.note).foregroundStyle(.tertiary)
                 PickerChip(text: draft.project, symbol: "folder", help: "Choose the project") {
                     ForEach(names, id: \.self) { name in Button(name) { draft.project = name } }
                     Divider()
                     Button("Add a project…") { addFolder() }
                 }
                 Spacer()
-                if busy { ProgressView().controlSize(.small) }
-                Button { Task { await start(confirm: false) } } label: { Text("Start") }
-                    .buttonStyle(KeyButtonStyle(key: "", prominent: true))
-                    .keyboardShortcut(.return, modifiers: .command)
-                    .disabled(!draft.canStart || busy)
+                startButton
             }
-            .padding(.horizontal, AppSpacing.md).padding(.bottom, AppSpacing.md).padding(.top, AppSpacing.xs)
+            .padding(.leading, 9).padding(.trailing, 10).padding(.vertical, 10)
         }
-        .background(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).fill(Color.primary.opacity(0.05)))
-        .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
-            .strokeBorder(focused ? theme.accent.opacity(0.8) : Color.primary.opacity(0.1), lineWidth: 1))
+        .background(shape.fill(Color.primary.opacity(0.05)))
+        .overlay(shape.strokeBorder(focused ? theme.accent.opacity(0.55) : Color.primary.opacity(0.12), lineWidth: 1))
+        // A soft glow in place of a hard ring while you type.
+        .shadow(color: focused ? theme.accent.opacity(0.22) : .clear, radius: 8)
+        .appAnimation(AppMotion.hover, value: focused)
+    }
+
+    /// A round arrow, as in Messages: quiet until there is something to send, then the accent colour.
+    private var startButton: some View {
+        let ready = draft.canStart && !busy
+        return Button { Task { await start(confirm: false) } } label: {
+            ZStack {
+                Circle().fill(ready ? theme.accent : Color.primary.opacity(0.14))
+                if busy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(ready ? theme.onAccent : Color.secondary)
+                }
+            }
+            .frame(width: 28, height: 28)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .keyboardShortcut(.return, modifiers: .command)
+        .disabled(!ready)
+        .help("Start the request")
+        .accessibilityLabel("Start")
+        .appAnimation(AppMotion.hover, value: ready)
     }
 
     private var addProject: some View {
