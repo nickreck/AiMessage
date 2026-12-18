@@ -14,7 +14,8 @@ struct HomeComposer: View {
     @State private var attachments: [DraftAttachment] = []
     @State private var focusTrigger = 0
     @State private var draft = RequestDraft()
-    @State private var mode = StartMode.plan
+    /// Preview snapshots can start in Quick fix (AIMESSAGE_SNAPSHOT_MODE=quick); otherwise Plan first.
+    @State private var mode = SnapshotFixture.startsQuick ? StartMode.quick : StartMode.plan
     @State private var projects: [JSON] = []
     @State private var loaded = false
     @State private var models: [JSON] = []

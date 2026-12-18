@@ -8,6 +8,11 @@ import Foundation
 enum SnapshotFixture {
     static let workID = "fixture-request"
 
+    /// Preview builds only: the Home box starts in Quick fix (AIMESSAGE_SNAPSHOT_MODE=quick).
+    static var startsQuick: Bool {
+        Bundle.main.bundleURL.lastPathComponent.contains("Preview") && ProcessInfo.processInfo.environment["AIMESSAGE_SNAPSHOT_MODE"] == "quick"
+    }
+
     /// True while the snapshot hook draws a page that would otherwise ask the daemon (preview builds only).
     static var useFixtures = false
     /// True while the snapshot hook wants every collapsible section open.
