@@ -24,10 +24,10 @@ Every test must be isolated: no shared state, no dependence on order, no race co
 - Process-wide state is shared state. A package-level cache or variable a test can fill must be reset at the start of every test that depends on it, and again in cleanup. After changing `PATH` or the binary paths, call `agents.ForgetCached()`, as the daemon tests do through `isolateAgents`. Don't add new package-level mutable state without a reset function tests can call.
 - Don't assume timing. Never read a log or state once right after an async change, and never use a fixed `time.Sleep` to wait for something to happen: poll for the condition with a generous deadline (15s or more, since it costs nothing when the test passes). A short window is fine only for asserting that something does not happen.
 - Don't use `t.Parallel()` in a test that sets environment variables or touches a process-wide resource.
-- Before committing a change that adds or touches tests, run `go test -race -shuffle=on -count=2 ./...` from the repo root. A test that fails under `-race` or `-shuffle` is a bug in the test or the code and gets fixed, not retried or skipped.
+- Don't run the full `-race` suite (`go test -race -shuffle=on -count=2 ./...`) as a routine check: it takes over 15 minutes and slows iteration. Before committing, run `go build ./...` and `go test` on the packages you changed. CI runs `go test ./...`. Use `-race -shuffle=on` on one package only when chasing a flaky or concurrency bug; a test that fails under it is a bug to fix, not to retry or skip.
 
 ## Building
 
-- Go: `go build ./... && go test ./...` from the repo root; keep `gofmt -l .` clean.
+- Go: `go build ./...` and `go test` on the changed packages (for example `go test ./internal/analytics/`); keep `gofmt -l .` clean.
 - Mac app: `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` first, then `swift build && swift test` in `apps/mac`.
 - After changing API types, regenerate `api/openapi.json` with `go run ./cmd/aimessage api-schema`.
