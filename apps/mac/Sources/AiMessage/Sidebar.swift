@@ -43,7 +43,6 @@ struct Rail: View {
             VStack(spacing: 0) {
                 Rectangle().fill(theme.border).frame(height: 1)
                 NewRequestButton()
-                FastStartField()
             }
         }
         // Projects and History stay in reach at the foot, whatever the list above holds.

@@ -73,6 +73,7 @@ struct HomeView: View {
                     Text("Home").font(.title.bold())
                     Spacer()
                 }
+                HomeComposer(minLines: 2, needsProject: .constant(false))
                 DecisionsLane(title: "Needs you", showsEmpty: false)
                 inProgressLane
                 deliveredLane
@@ -223,7 +224,7 @@ private struct FastLaneCard: View {
                 HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
                     Image(systemName: "bolt.fill").foregroundStyle(.secondary)
                     Text(item.name).font(AppFont.label).lineLimit(1)
-                    TonePill(text: "Fast lane", tone: .quiet)
+                    TonePill(text: "Quick fix", tone: .quiet)
                     Spacer()
                     Text(item.project).font(AppFont.meta).foregroundStyle(.secondary)
                 }

@@ -344,6 +344,19 @@ public enum Projects {
 
 // MARK: Empty Home
 
+/// How the Home composer starts work: a planner writes a plan you approve, or one builder starts right away.
+public enum StartMode: String, CaseIterable, Sendable {
+    case plan, quick
+
+    public var title: String { self == .plan ? "Plan first" : "Quick fix" }
+    public var symbol: String { self == .plan ? "list.bullet.clipboard" : "bolt" }
+    public var detail: String {
+        self == .plan ? "A planner writes a plan you approve first." : "One builder starts right away, for small changes."
+    }
+    public var placeholder: String { self == .plan ? "Describe what you want built" : "Describe the small fix" }
+    public var sendHelp: String { self == .plan ? "Start the request" : "Start the quick fix" }
+}
+
 /// The three steps the empty Home shows under its start box, in the owner's words.
 public enum HomeSteps {
     public struct Step: Equatable, Sendable {

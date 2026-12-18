@@ -37,8 +37,8 @@ final class AppModel: ObservableObject {
     @Published var query = ""
     @Published var searchActive = false
     @Published var focusSearch = false
-    /// True while the sidebar's fast start field has focus, so list keys leave its typing alone.
-    @Published var fastActive = false
+    /// Set by New request: the Home composer takes it and puts the cursor in its box.
+    @Published var composeFocusPending = false
     /// Bumped to open the Developer view's Quick panel; the start bar watches it.
     @Published var quickRequest = 0
     /// Which complete experience the window shows. Remembered between launches; the old "Show developer view"
@@ -426,8 +426,11 @@ final class AppModel: ObservableObject {
         quickRequest += 1
     }
 
-    /// The New request composer: the one way to start work.
-    func newRequest() { present(.newRequest) }
+    /// New request: goes to Home and puts the cursor in the composer, the one way to start work.
+    func newRequest() {
+        openPage(.home)
+        composeFocusPending = true
+    }
 
     /// Opens an agent of a request (or any session) in the developer view's chat or terminal. Works with the toggle off.
     func openInDeveloperView(_ sessionID: String) { openSession(sessionID) }

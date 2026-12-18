@@ -33,13 +33,6 @@ final class ListKeyMonitor {
         guard model.open == nil else { return false }
 
         if let responder = window.firstResponder, responder is NSText || responder is NSTextField {
-            if model.fastActive {
-                if key == "esc" {
-                    window.makeFirstResponder(nil)
-                    return true
-                }
-                return false
-            }
             // A page that has its own text boxes (Home answers decisions inline, a request has a message box) keeps the typing.
             if !model.developerView, !model.searchActive, !SidebarID.isSession(model.selectedID) {
                 if key == "esc" {

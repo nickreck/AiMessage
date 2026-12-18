@@ -20,6 +20,10 @@ struct RequestComposer: View {
     var minLines = 3
     var maxLines = 10
     var autofocus = false
+    var placeholder = StartMode.plan.placeholder
+    var sendHelp = StartMode.plan.sendHelp
+    /// Extra chips after the project chip (the Home composer's mode and Options).
+    var chips = AnyView(EmptyView())
     /// Bumped by the caller to put the cursor back in the box (after adding a project).
     var focusTrigger = 0
     let onStart: () -> Void
@@ -31,7 +35,7 @@ struct RequestComposer: View {
             if !attachments.isEmpty {
                 AttachmentStrip(items: attachments) { a in attachments.removeAll { $0.id == a.id } }
             }
-            TextField("Describe what you want built", text: $objective, axis: .vertical)
+            TextField(placeholder, text: $objective, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.body)
                 .lineLimit(minLines...maxLines)
@@ -65,9 +69,10 @@ struct RequestComposer: View {
                     Button("Add a project…") { onAddFolder() }
                     Button("Copy from a web address…") { onAddURL() }
                 }
+                chips
                 if extracting { ProgressView().controlSize(.small) }
                 Spacer()
-                SendButton(enabled: canStart && !extracting, busy: busy, help: "Start the request") { onStart() }
+                SendButton(enabled: canStart && !extracting, busy: busy, help: sendHelp) { onStart() }
                     .keyboardShortcut(.return, modifiers: .command)
             }
             // The plus's glyph lines up with the text above it.

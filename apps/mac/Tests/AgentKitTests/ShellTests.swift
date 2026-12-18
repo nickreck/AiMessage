@@ -294,6 +294,20 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(RequestGrouping.past(works: works, query: "zzz").count, 0)
     }
 
+    func testStartModesUsePlainWords() {
+        XCTAssertEqual(StartMode.allCases, [.plan, .quick])
+        XCTAssertEqual(StartMode.plan.title, "Plan first")
+        XCTAssertEqual(StartMode.quick.title, "Quick fix")
+        for mode in StartMode.allCases {
+            for text in [mode.title, mode.detail, mode.placeholder, mode.sendHelp] {
+                XCTAssertFalse(text.isEmpty)
+                assertPlain(text, "mode \(mode)")
+                XCTAssertFalse(text.lowercased().contains("fast lane"))
+            }
+        }
+        XCTAssertNotEqual(StartMode.plan.placeholder, StartMode.quick.placeholder)
+    }
+
     func testEmptyHomeStepsAreShortAndPlain() {
         XCTAssertEqual(HomeSteps.all.count, 3)
         for step in HomeSteps.all {
