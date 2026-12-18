@@ -125,8 +125,15 @@ Once the plan is handed off the daemon starts a worker agent that implements it 
 }
 
 // ManagerPrompt is the system prompt appended for a work item's manager session.
-func ManagerPrompt(w store.Work, p Policy) string {
-	return strings.Join(managerSections(w, p), "\n\n")
+func ManagerPrompt(w store.Work, p Policy) string { return ManagerPromptWith(w, p, nil) }
+
+// ManagerPromptWith is ManagerPrompt with the skills the work item's project allows.
+func ManagerPromptWith(w store.Work, p Policy, skills []SkillInfo) string {
+	secs := managerSections(w, p)
+	if sec := skillsSection(skills); sec != "" {
+		secs = append(secs[:len(secs)-1:len(secs)-1], sec, secs[len(secs)-1]) // before the autonomy policy
+	}
+	return strings.Join(secs, "\n\n")
 }
 
 // PolicyMessage is the in-band message that tells the manager its policy changed. The system

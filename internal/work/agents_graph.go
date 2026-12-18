@@ -17,6 +17,9 @@ type BuilderSpec struct {
 	// Branch is an existing piece branch to continue on (an escalated or retried piece); empty
 	// starts a new branch from Base.
 	Branch string
+	// Skills are exactly the skills the piece lists (all allowed for the project): the builder gets
+	// these and no others. They are kept on an escalation or a retry.
+	Skills []string
 }
 
 // ReviewerSpec is what the daemon needs to create the reviewer session of a piece, or of the whole
@@ -32,6 +35,8 @@ type ReviewerSpec struct {
 	// Ref is the branch whose tip the scratch checkout starts at: the piece branch, or the
 	// integration branch.
 	Ref string
+	// Skills are the read-only skills among the piece's own; none for the whole-change reviewer.
+	Skills []string
 }
 
 // MergeOutcome is what merging a piece's branch into the integration branch did.

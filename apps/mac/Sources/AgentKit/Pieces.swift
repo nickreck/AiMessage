@@ -130,6 +130,8 @@ public struct PieceRow: Identifiable, Equatable, Sendable {
     public let effort: String
     public let overridden: Bool
     public let dependsOn: [String]
+    /// Ids of the skills this piece's builder is given (always present, possibly empty).
+    public let skills: [String]
     public let estLowMicros: Int64
     public let estHighMicros: Int64
     public let costMicros: Int64
@@ -164,6 +166,7 @@ public struct PieceRow: Identifiable, Equatable, Sendable {
         effort = j.str("effort").isEmpty ? assignment.str("effort") : j.str("effort")
         overridden = j.bool("overridden") || assignment.bool("overridden")
         dependsOn = j.strings("depends_on")
+        skills = j.strings("skills")
         estLowMicros = j.int("est_low_micros") ?? assignment.int("est_low_micros") ?? 0
         estHighMicros = j.int("est_high_micros") ?? assignment.int("est_high_micros") ?? 0
         costMicros = j.int("cost_micros") ?? 0

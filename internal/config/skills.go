@@ -29,7 +29,9 @@ type Skill struct {
 	Env map[string]string `json:"env"`
 	// AllowCommands are command prefixes the read-only guard may allow for this skill's scripts.
 	AllowCommands []string `json:"allow_commands"`
-	// Risk is reserved for the planner's skill picking; stored and validated as a list of strings.
+	// Risk lists fact ids of the grading rubric. A work piece that uses the skill has those facts
+	// set to yes by code ("uses skill <name>"), which raises its grade and so its builder's tier.
+	// Settings validation checks the ids against the grading rubric in force.
 	Risk      []string  `json:"risk"`
 	CreatedAt time.Time `json:"created_at"`
 }

@@ -114,8 +114,13 @@ func (r GradingRubric) FloorOf(g Grade) int {
 // dependents is how many pieces depend on it and sensitive the sensitive paths in force (nil for
 // none). Unknown fact ids are ignored; Validate rejects them before a graph is graded.
 func GradePiece(p Piece, dependents int, r GradingRubric, sensitive map[string]string) Grade {
+	return GradePieceWith(p, dependents, r, sensitive, nil)
+}
+
+// GradePieceWith is GradePiece with the risk facts of the piece's skills.
+func GradePieceWith(p Piece, dependents int, r GradingRubric, sensitive map[string]string, skills map[string]SkillRisk) Grade {
 	codeBy := map[string]string{}
-	for _, c := range CodeFacts(p, dependents, r, sensitive) {
+	for _, c := range CodeFactsWith(p, dependents, r, sensitive, skills) {
 		codeBy[c.ID] = c.Reason
 	}
 	g := Grade{Categories: make([]CategoryScore, 0, len(r.Categories))}
@@ -213,11 +218,16 @@ func Dependents(g Graph) map[string]int {
 
 // GradeGraph grades every piece and the plan.
 func GradeGraph(g Graph, r GradingRubric, sensitive map[string]string) ([]Grade, PlanGradeResult) {
+	return GradeGraphWith(g, r, sensitive, nil)
+}
+
+// GradeGraphWith is GradeGraph with the risk facts of the pieces' skills.
+func GradeGraphWith(g Graph, r GradingRubric, sensitive map[string]string, skills map[string]SkillRisk) ([]Grade, PlanGradeResult) {
 	dep := Dependents(g)
 	grades := make([]Grade, len(g.Pieces))
 	final := make([]int, len(g.Pieces))
 	for i, p := range g.Pieces {
-		grades[i] = GradePiece(p, dep[p.ID], r, sensitive)
+		grades[i] = GradePieceWith(p, dep[p.ID], r, sensitive, skills)
 		final[i] = grades[i].Final
 	}
 	return grades, GradePlan(g, final)

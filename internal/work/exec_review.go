@@ -250,7 +250,11 @@ func (o *Orchestrator) startReviewer(w store.Work, st *runState, pr *pieceRun, t
 	if t.integration {
 		name = "Review the whole change: " + t.title
 	}
-	worktree, err := o.o.Agents.StartReviewer(w, ReviewerSpec{Piece: t.piece, SessionID: t.session, Name: name, Model: model, Effort: effort, Kickoff: EntryText(req), Ref: t.ref})
+	var rvSkills []string // the read-only subset of the piece's skills, never more
+	if gx, _ := o.o.Service.ExecGraph(w); gx != nil && !t.integration {
+		rvSkills = o.o.Service.ReviewerSkills(w, gx, t.piece)
+	}
+	worktree, err := o.o.Agents.StartReviewer(w, ReviewerSpec{Piece: t.piece, SessionID: t.session, Name: name, Model: model, Effort: effort, Kickoff: EntryText(req), Ref: t.ref, Skills: rvSkills})
 	if err != nil {
 		slog.Warn("work: starting a reviewer", "work", w.ID, "piece", t.piece, "err", err)
 		pr.rvStartFails++

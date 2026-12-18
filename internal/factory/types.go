@@ -90,6 +90,8 @@ type Piece struct {
 	Facts map[string]FactAnswer `json:"facts,omitempty"`
 	// Review are requirements for the reviewer of the piece.
 	Review []string `json:"review,omitempty"`
+	// Skills are ids of the skill library the piece's builder is given (and nobody else's).
+	Skills []string `json:"skills,omitempty"`
 	// Rationale is a note for the owner; it never changes a grade.
 	Rationale string `json:"rationale,omitempty"`
 	// Risk and EstContext are derived from the graded facts and filled in by the daemon when the

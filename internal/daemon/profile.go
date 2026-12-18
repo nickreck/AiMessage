@@ -61,7 +61,7 @@ func (s *Server) managerProfile(sess store.Session) agents.Profile {
 	if err != nil {
 		return agents.Profile{Err: fmt.Errorf("manager session %s: mcp config: %w", sess.ID, err)}
 	}
-	prof.AppendSystemPrompt += "\n\n" + work.ManagerPrompt(w, work.ParsePolicy(w.PolicyJSON, w.Autonomy))
+	prof.AppendSystemPrompt += "\n\n" + work.ManagerPromptWith(w, work.ParsePolicy(w.PolicyJSON, w.Autonomy), s.workSkills(w))
 	prof.AllowedTools = append(prof.AllowedTools, workToolsAllow)
 	prof.MCPConfig = mcp
 	prof.Env = append(prof.Env, "AIMESSAGE_WORK_TOKEN="+token, "AIMESSAGE_WORK_ROLE="+work.RoleManager)

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/config"
 	"github.com/nickreck/aimessage/internal/gitx"
 	"github.com/nickreck/aimessage/internal/integrate"
 	"github.com/nickreck/aimessage/internal/paths"
@@ -73,7 +74,7 @@ func (a workAgents) PrepareIntegration(w store.Work, branch string) (string, err
 // the integration branch as it is now, or an existing piece branch to continue on.
 func (a workAgents) StartBuilder(w store.Work, spec work.BuilderSpec) (string, string, error) {
 	req := sessions.CreateRequest{ID: spec.SessionID, Name: spec.Name, Repo: w.Repo, Base: spec.Base, Tool: agents.Claude, Model: spec.Model, Effort: spec.Effort,
-		Role: sessions.RoleWorker, WorkID: w.ID, Mode: sessions.ModeChat, Prompt: spec.Kickoff}
+		Role: sessions.RoleWorker, WorkID: w.ID, Mode: sessions.ModeChat, Prompt: spec.Kickoff, Skills: spec.Skills}
 	if spec.Branch != "" {
 		req.Branch = spec.Branch
 	}
@@ -88,7 +89,7 @@ func (a workAgents) StartBuilder(w store.Work, spec work.BuilderSpec) (string, s
 // spec.Ref (the piece branch or the integration branch), with the work server for the reviewer role.
 func (a workAgents) StartReviewer(w store.Work, spec work.ReviewerSpec) (string, error) {
 	row, err := a.srv.startSession(sessions.CreateRequest{ID: spec.SessionID, Name: spec.Name, Repo: w.Repo, Base: spec.Ref, Tool: agents.Claude, Model: spec.Model, Effort: spec.Effort,
-		Role: sessions.RoleReviewer, WorkID: w.ID, Policy: sessions.PolicyReadOnly, Mode: sessions.ModeChat, Prompt: spec.Kickoff})
+		Role: sessions.RoleReviewer, WorkID: w.ID, Policy: sessions.PolicyReadOnly, Mode: sessions.ModeChat, Prompt: spec.Kickoff, Skills: readOnlySkillIDs(configOf(a.srv.store), spec.Skills)})
 	if err != nil {
 		return "", err
 	}
@@ -320,4 +321,51 @@ func (s *Server) teardownWork(w store.Work, cancel bool) {
 			}
 		}
 	}
+}
+
+// workRepoName is the name the project of a work item goes by in the skills' project lists.
+func (s *Server) workRepoName(w store.Work) string {
+	for _, r := range sessions.Repos(configOf(s.store)) {
+		if r.Name == w.Repo || r.Path == w.Repo {
+			return r.Name
+		}
+	}
+	return w.Repo
+}
+
+// workSkills are the skills the project of a work item may use, with what the planner may see of
+// them: never a secret.
+func (s *Server) workSkills(w store.Work) []work.SkillInfo {
+	repo := s.workRepoName(w)
+	var out []work.SkillInfo
+	for _, sk := range configOf(s.store).Skills {
+		if sk.AllowedIn(repo) {
+			out = append(out, work.SkillInfo{ID: sk.ID, Name: sk.Name, Description: sk.Description, ReadOnly: sk.ReadOnly, Risk: append([]string{}, sk.Risk...)})
+		}
+	}
+	return out
+}
+
+// plannerSkills are the read-only skills of the work item's project: the planner may use them to
+// investigate, and never any other.
+func (s *Server) plannerSkills(w store.Work) []string {
+	var out []string
+	for _, sk := range s.workSkills(w) {
+		if sk.ReadOnly {
+			out = append(out, sk.ID)
+		}
+	}
+	return out
+}
+
+// readOnlySkillIDs keeps the skills of ids that are read-only in the library: a reviewer never gets
+// more, whatever it was asked for.
+func readOnlySkillIDs(cfg config.Config, ids []string) []string {
+	var out []string
+	for _, id := range ids {
+		if sk, ok := cfg.Skill(id); ok && sk.ReadOnly {
+			out = append(out, id)
+		}
+	}
+	return out
 }

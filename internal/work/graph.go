@@ -39,6 +39,8 @@ type PieceView struct {
 	Scope      []string `json:"scope"`
 	Acceptance []string `json:"acceptance"`
 	DependsOn  []string `json:"depends_on"`
+	// Skills are the ids of the skills the piece's builder is given; always an array.
+	Skills     []string `json:"skills"`
 	Risk       string   `json:"risk"`
 	EstContext string   `json:"est_context"`
 	// Facts are the planner's answers to the rubric and ReviewRequirements its requirements for the reviewer.
@@ -157,7 +159,7 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 	latest := s.latestReviews(w.ID)
 	for _, p := range graph.Pieces {
 		row := byID[p.ID]
-		pv := PieceView{ID: p.ID, Title: p.Title, Kind: string(p.Kind), Scope: nonNil(p.Scope), Acceptance: nonNil(p.Acceptance), DependsOn: nonNil(p.DependsOn),
+		pv := PieceView{ID: p.ID, Title: p.Title, Kind: string(p.Kind), Scope: nonNil(p.Scope), Acceptance: nonNil(p.Acceptance), DependsOn: nonNil(p.DependsOn), Skills: nonNil(p.Skills),
 			Risk: string(p.Risk), EstContext: string(p.EstContext), Facts: p.Facts, ReviewRequirements: nonNil(p.Review), LegacyScores: p.LegacyScores, PlannerGrade: p.Grade, Rationale: p.Rationale,
 			Grade: row.Grade, Tier: row.Tier, Status: row.Status, BlockedReason: row.BlockedReason, Model: row.Model, Effort: row.Effort,
 			EstLowMicros: row.EstLowMicros, EstHighMicros: row.EstHighMicros, EstLowUSD: usdOf(row.EstLowMicros), EstHighUSD: usdOf(row.EstHighMicros),
@@ -225,12 +227,19 @@ func (s *Service) refreshApprovalEstimate(w store.Work, version int) {
 		return
 	}
 	items, _ := s.Store.OwnerItems(w.ID)
+	refs, _ := s.planSkills(w, version)
+	if refs == nil {
+		refs = []SkillRef{}
+	}
 	for _, it := range items {
 		if it.Kind != KindApprovalRequest || it.Data["kind"] != "handoff" {
 			continue
 		}
 		if v, _ := it.Data["version"].(float64); int(v) == version {
 			_ = s.Store.MergeEntryData(it.ID, est)
+			if had, _ := it.Data["skills"].([]any); len(had) > 0 || len(refs) > 0 {
+				_ = s.Store.MergeEntryData(it.ID, map[string]any{"skills": refs})
+			}
 		}
 	}
 }
@@ -268,7 +277,15 @@ func (s *Service) routePieces(w store.Work, g *factory.Graph, env RoutingEnv) ([
 	workID := w.ID
 	// Grading uses the rubrics recorded on the work item, never the settings of now.
 	rub := RubricsOf(w)
-	grades, plan := factory.GradeGraph(*g, rub.Grading, rub.Sensitive)
+	skills := s.allowedSkills(w)
+	used := map[string]bool{}
+	for _, p := range g.Pieces {
+		for _, id := range p.Skills {
+			used[id] = true
+		}
+	}
+	warnIgnoredRisk(w.ID, skills, used, rub.Grading)
+	grades, plan := factory.GradeGraphWith(*g, rub.Grading, rub.Sensitive, skillRiskOf(skills))
 	// Risk and context are derived from the graded facts; they are stored with the graph, with the
 	// version and hash of the rubrics they were graded with.
 	g.RubricVersion, g.RubricHash = factory.RubricVersion, RubricHashOf(w)
@@ -366,8 +383,10 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 		return nil, fmt.Errorf("graph is not valid JSON: %w", err)
 	}
 	graph, errs := factory.ParseGraph(rawJSON)
+	allowed := s.allowedSkills(w)
 	if len(errs) == 0 {
 		errs = factory.Validate(graph, RubricsOf(w).Grading)
+		errs = append(errs, factory.ValidateSkills(graph, skillIDs(allowed))...)
 	}
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("the graph was not stored; fix these %d problem(s) and submit it again:\n- %s", len(errs), strings.Join(errs, "\n- "))
@@ -381,6 +400,23 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 	if w.ApprovedVersion > 0 && version <= w.ApprovedVersion {
 		if _, has, _ := s.Store.GetGraph(workID, version); has && ParsePolicy(w.PolicyJSON, w.Autonomy).Disposition(ClassPlanRevision) == Ask {
 			return nil, conflict("the plan was handed off with its graph and the policy makes the owner approve plan revisions: revise the plan with update_plan (the owner approves it), then submit the graph for the new version")
+		}
+	}
+	// A graph that adds access after the plan was handed off must not slip past the owner.
+	if w.ApprovedVersion > 0 && version <= w.ApprovedVersion && ParsePolicy(w.PolicyJSON, w.Autonomy).Disposition(ClassRisky) == Ask {
+		had := map[string]bool{}
+		oldRefs, _ := s.planSkills(w, version)
+		for _, r := range oldRefs {
+			had[r.ID] = true
+		}
+		var added []string
+		for _, r := range graphSkillRefs(graph, skillByID(allowed)) {
+			if !r.ReadOnly && !had[r.ID] {
+				added = append(added, r.Name)
+			}
+		}
+		if len(added) > 0 {
+			return nil, conflict("the plan was already handed off and this graph gives builders access to more than the approved one (%s): revise the plan with update_plan (the owner approves it), then submit the graph for the new version", strings.Join(added, ", "))
 		}
 	}
 	grades, plan, assignments, err := s.routePieces(w, &graph, env)

@@ -37,7 +37,7 @@ The library is the `skills` setting; each entry is a skill. Add skills with the 
 - `mcp_servers` maps a server name to Claude's server shape: `command`, `args`, `env` for a stdio server; `type` (`http` or `sse`), `url`, `headers` for a remote one. A value in `env` or `headers` written as a secret reference is replaced by the secret when the session starts.
 - `env` maps variable names of the agent process to secret references. A reference is required here: a literal value is refused. `PATH`, `HOME`, `SHELL`, `NODE_OPTIONS`, `LD_*`, `DYLD_*` and `AIMESSAGE_*` cannot be set.
 - `allow_commands` are command prefixes the [read-only guard](sessions.md#read-only-sessions) may allow in a read-only session that has this skill, for the skill's scripts (like `readonly_allow_commands`, but only for sessions with the skill).
-- `risk` is a list of text reserved for the planner's skill picking.
+- `risk` is a list of fact ids of the grading rubric. A task that uses the skill has those facts set to yes by code, which raises its grade. Saving a skill whose `risk` names a fact the grading rubric in force does not have is refused with every unknown id listed. See [Skills in a plan](#skills-in-a-plan).
 
 ## Importing the instructions
 
@@ -83,3 +83,30 @@ aimessage skill secret rm ID NAME
 ```
 
 `--mcp FILE` reads Claude's `{"mcpServers": {...}}` file; write secret references in it, not values. `skill rm` also deletes the skill's files and keychain items, and answers 409 while an open session uses the skill.
+
+## Skills in a plan
+
+The planner chooses, task by task, which skills the builder needs. It never gets to use a skill the project does not allow.
+
+- **What the planner sees.** Its prompt and `get_work_state` (`allowed_skills`) list the skills the work item's project may use: id, name, description, `read_only` and `risk`. Never a secret, a server command or a credential reference. The tool schema of `submit_plan_graph` is generated with those ids as an enum for each task's optional `skills` list, so the planner cannot name another.
+- **The planner's own skills.** The planner session is read-only, so it is launched with the project's read-only skills and may use them to investigate. Write skills are for builders.
+- **Validation.** A graph that lists a skill that does not exist, is not allowed for the project, or is listed twice in a task is refused with every problem at once, like any other graph problem.
+- **Builders.** A task's builder is launched with exactly the skills its task lists (`sessions.CreateRequest.skills`) and no others. An escalated builder, a retried one and a restarted one get the same list. A skill the library has dropped since the plan is skipped for the launch. Its prompt names them.
+- **Reviewers.** A task's reviewer gets the read-only subset of the task's skills, and the reviewer of the whole change gets none. The read-only rule above still applies.
+- **The API.** Every piece view (`GET /v1/work/{id}`, the graph, `skills`) carries `skills`, always an array.
+- **Grade.** When a task lists a skill, the facts in the skill's `risk` are set to yes by code with the reason `uses skill <name>` (like the sensitive-path facts), so the category scores, the floors and so the tier go up and a stronger builder is routed. The facts are checked against the grading rubric the request was created with: a fact that rubric lacks is ignored (and logged once), so editing the rubric never breaks a running request.
+- **Approval.** A plan in which any task uses a skill that is not read-only is a `risky` decision under the autonomy policy: when the policy asks (all nine levels do today), the owner must approve the plan before building starts, even at levels that hand the plan off alone. The approval request (`class` `risky`, `data.kind` `handoff`) reads "This plan gives builders access to: <skill names>" and carries `data.skills` as `[{id, name, read_only}]`. Read-only skills alone never trigger it (the request lists them in `data.skills` when it is asked anyway). After handoff a graph that adds a write skill is refused until the plan is revised and approved.
+
+### Recommended risk facts
+
+Set `risk` to the facts a task with that access deserves, from the shipped grading rubric:
+
+| Skill | Recommended `risk` |
+| --- | --- |
+| AWS or another cloud, with write access | `irreversible_or_publishes_outside` |
+| Production database, with write access | `changes_stored_data_or_schema` |
+| Payment or billing API | `changes_billing_budget_or_pricing`, `irreversible_or_publishes_outside` |
+| Identity, secrets manager | `handles_secrets_or_credentials`, `touches_auth_or_permissions` |
+| Read replica, logs, metrics (read-only) | none |
+
+`GET /v1/work/routing` lists the fact ids of the rubric in force.

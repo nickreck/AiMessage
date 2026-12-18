@@ -35,8 +35,8 @@ func factsSchema(r factory.GradingRubric) props {
 }
 
 // graphSchema is the input schema of the graph argument of submit_plan_graph.
-func graphSchema(r factory.GradingRubric) props {
-	piece := object(props{
+func graphSchema(r factory.GradingRubric, skills []SkillInfo) props {
+	pp := props{
 		"id":         tStr("A short unique id (a-z, 0-9, dashes) other pieces use in depends_on."),
 		"title":      tStr("What the piece delivers, one line."),
 		"kind":       tEnum("What kind of work it is.", kindNames()...),
@@ -46,7 +46,12 @@ func graphSchema(r factory.GradingRubric) props {
 		"facts":      factsSchema(r),
 		"review":     strList("Requirements for the reviewer of this piece: what to check beyond the acceptance criteria. Optional."),
 		"rationale":  tStr("One line note for the owner. It never changes a grade."),
-	}, "id", "title", "kind", "scope", "acceptance", "facts")
+	}
+	if len(skills) > 0 {
+		pp["skills"] = props{"type": "array", "uniqueItems": true, "items": props{"type": "string", "enum": skillIDs(skills)},
+			"description": "Ids of the skills this piece's builder needs (and only this piece's builder; its reviewer gets the read-only ones). Optional: leave it out when the piece needs none. A skill that can change things raises the piece's grade and may need the owner's approval of the plan."}
+	}
+	piece := object(pp, "id", "title", "kind", "scope", "acceptance", "facts")
 	return props{"type": "object", "description": "The plan graph.", "properties": props{
 		"pieces": props{"type": "array", "minItems": 1, "maxItems": factory.MaxPieces, "items": piece},
 	}, "required": []string{"pieces"}}

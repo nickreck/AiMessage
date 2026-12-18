@@ -437,7 +437,9 @@ func (s *Service) DependencySummaries(w store.Work, gx *ExecGraph, pieceID strin
 // BuilderPieceFor is the prompt view of a piece of a work item.
 func (s *Service) BuilderPieceFor(w store.Work, gx *ExecGraph, row store.WorkPiece) BuilderPiece {
 	p, _ := gx.Graph.Piece(row.ID)
-	return BuilderPieceOf(p, s.DependencySummaries(w, gx, row.ID), row.Branch, w.IntegrationBranch)
+	bp := BuilderPieceOf(p, s.DependencySummaries(w, gx, row.ID), row.Branch, w.IntegrationBranch)
+	bp.Skills = s.builderSkillLines(w, s.BuilderSkills(w, gx, row.ID))
+	return bp
 }
 
 // PieceNotes is what the planner said to a piece's builders and what they consulted about, oldest
