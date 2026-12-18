@@ -30,11 +30,11 @@ import (
 )
 
 const (
-	StatusWorking  = "working"
-	StatusWaiting  = "waiting"
-	StatusApproval = "approval"
-	StatusFinished = "finished"
-	StatusStopped  = "stopped"
+	StatusWorking  = string(status.Working)
+	StatusWaiting  = string(status.Waiting)
+	StatusApproval = string(status.Approval)
+	StatusFinished = string(status.Finished)
+	StatusStopped  = string(status.Stopped)
 )
 
 // CreateRequest starts one session.
