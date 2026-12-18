@@ -104,6 +104,11 @@ func SupervisionTools() []ToolSpec {
 			InputSchema: object(props{"message": tStr("The instructions.")}, "message"),
 		},
 		{
+			Name:        "refresh_workspace",
+			Description: "Check the worker's branch tip (or ref, a commit or branch) out into your own scratch folder, detached and clean, so you can run its tests and builds against its committed work. The daemon does it; you never run git checkout. Uncommitted changes in the worker's tree are not included: read those with read-only git in its worktree. Refused while the tripwire has an unreported change in your folder.",
+			InputSchema: object(props{"ref": tStr("A commit or branch to check out instead of the worker's branch tip.")}),
+		},
+		{
 			Name:        "complete_work",
 			Description: "Declare the work done after you verified it against the plan's acceptance criteria. Your report goes to the owner; both sessions are closed and the worker's branch is left for the owner to review and merge.",
 			InputSchema: object(props{"report": tStr("What was done, how you verified it, what the owner should know or decide next.")}, "report"),

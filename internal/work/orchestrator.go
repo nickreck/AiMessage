@@ -1,8 +1,11 @@
 package work
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -47,6 +50,13 @@ type Agents interface {
 	Close(sessionID string) error
 	// BudgetWarning is the current budget warning, or "" when starting more work is fine.
 	BudgetWarning() string
+	// Fingerprint reduces the state of a session's worktree (HEAD, status and diff) to one comparable
+	// value for the loop guard; "" when it cannot be read.
+	Fingerprint(sessionID string) string
+	// Interrupt stops the session's turn in progress without ending its conversation.
+	Interrupt(sessionID string) error
+	// Cost is what the work item's sessions have cost together, for the cost cap.
+	Cost(workID string) CostReading
 }
 
 // Options configures an Orchestrator.
@@ -58,7 +68,22 @@ type Options struct {
 	Tick <-chan time.Time
 	// Now is the clock; time.Now when nil.
 	Now func() time.Time
+	// LoopRounds is the loop guard's limit (work_loop_rounds), read on every reconcile so a setting
+	// change applies at once; nil or 0 turns the guard off.
+	LoopRounds func() int
+	// CostCap is the default cost cap in micro-dollars (work_cost_cap_usd); nil or 0 means none. A
+	// work item's own cap wins.
+	CostCap func() int64
+	// CostEvery is how often a work item's cost is summed for the cap (summing reads every usage
+	// event); nil means costEvery.
+	CostEvery func() time.Duration
+	// Backoff is the wait after a number of failed sends or relaunches in a row; nil means
+	// DefaultBackoff with jitter. Tests give it a function returning 0.
+	Backoff func(failures int) time.Duration
 }
+
+// costEvery is how often a work item's cost is summed for the cap: summing reads every usage event.
+const costEvery = 30 * time.Second
 
 // maxFailures is how many relaunches in a row (without the session ever settling) the
 // orchestrator attempts before it stops and tells the owner.
@@ -94,6 +119,15 @@ type agentState struct {
 	gaveUp      bool
 	// lastErr is why the last relaunch failed, for the owner.
 	lastErr string
+	// nextTry is the earliest time of the next relaunch attempt (backoff).
+	nextTry time.Time
+	// sendFails counts sends that failed in a row; nextSend is when to try again; sendStalled
+	// says the owner was told.
+	sendFails   int
+	nextSend    time.Time
+	sendStalled bool
+	// rs is the work item's run state, for the health counters.
+	rs *runState
 }
 
 // runState is what one work item's reconciling remembers in memory. Nothing here is needed for
@@ -103,6 +137,18 @@ type runState struct {
 	// startFails counts failed attempts to start the worker; startGaveUp stops them.
 	startFails  int
 	startGaveUp bool
+	startNext   time.Time
+	// resumeSeeded and resumeID track the owner's resumes after a pause: the newest one seen. A newer
+	// one means both agents get a "resumed" message (once). kickMgr and kickWrk say one is owed.
+	resumeSeeded     bool
+	resumeID         int64
+	kickMgr, kickWrk bool
+	// lastCost is when the cost was last summed for the cap.
+	lastCost time.Time
+	// health counts what happened since the daemon started, for GET /v1/work/{id}.
+	hm                          sync.Mutex
+	restarts, sendFails, panics int
+	lastReconcile               time.Time
 	// run serializes reconciles of one work item (its goroutine and a synchronous Reconcile).
 	run sync.Mutex
 }
@@ -215,6 +261,7 @@ func (o *Orchestrator) stateFor(workID string) *runState {
 	st := o.states[workID]
 	if st == nil {
 		st = &runState{mgr: agentState{sent: map[int64]sentMsg{}}, wrk: agentState{sent: map[int64]sentMsg{}}}
+		st.mgr.rs, st.wrk.rs = st, st
 		o.states[workID] = st
 	}
 	return st
@@ -227,7 +274,57 @@ func (o *Orchestrator) Reconcile(workID string) {
 	st := o.stateFor(workID)
 	st.run.Lock()
 	defer st.run.Unlock()
+	defer o.recoverReconcile(workID, st)
+	st.hm.Lock()
+	st.lastReconcile = o.o.Now()
+	st.hm.Unlock()
 	o.reconcile(workID, st)
+}
+
+// recoverReconcile keeps a panic in one work item's reconcile from taking down the others or the
+// daemon: it is logged, counted and, once per kind of panic, written to the ledger as a stalled
+// entry for the owner. The next tick reconciles the item again.
+func (o *Orchestrator) recoverReconcile(workID string, st *runState) {
+	r := recover()
+	if r == nil {
+		return
+	}
+	msg := fmt.Sprint(r)
+	slog.Error("work: reconcile panicked", "work", workID, "panic", msg, "stack", string(debug.Stack()))
+	st.hm.Lock()
+	st.panics++
+	st.hm.Unlock()
+	if o.o.Service != nil {
+		sum := sha256.Sum256([]byte(msg))
+		_, _, _ = o.o.Service.Record(workID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The work item hit an internal error",
+			Body:    "Looking after this work item failed with an internal error: " + store.Excerpt(msg, 300) + ". Other work is not affected. The daemon will try again; if it keeps failing, check the daemon log.",
+			Data:    map[string]any{"cause": "panic", "panic": store.Excerpt(msg, 300)},
+			IdemKey: fmt.Sprintf("stalled:panic:%s:%s", workID, hex.EncodeToString(sum[:6]))})
+	}
+}
+
+// Health reports the counters of one work item's reconciling (since the daemon started).
+func (o *Orchestrator) Health(workID string) Health {
+	o.mu.Lock()
+	st := o.states[workID]
+	o.mu.Unlock()
+	if st == nil {
+		return Health{}
+	}
+	st.hm.Lock()
+	defer st.hm.Unlock()
+	h := Health{Restarts: st.restarts, SendFailures: st.sendFails, Panics: st.panics}
+	if !st.lastReconcile.IsZero() {
+		t := st.lastReconcile
+		h.LastReconcileAt = &t
+	}
+	return h
+}
+
+func (st *runState) count(counter *int) {
+	st.hm.Lock()
+	*counter++
+	st.hm.Unlock()
 }
 
 // KickoffKey is the idempotency key of a work item's kickoff entry.
@@ -247,6 +344,10 @@ func (o *Orchestrator) reconcile(workID string, st *runState) {
 	if w.Paused || w.ManagerSession == "" {
 		return
 	}
+	if o.loopCheck(w) || o.costCheck(w, st) {
+		return // the work was paused
+	}
+	o.noteResume(w, st)
 	mgr := o.o.Agents.Info(w.ManagerSession)
 	if !mgr.Exists {
 		return
@@ -275,13 +376,85 @@ func (o *Orchestrator) reconcile(workID string, st *runState) {
 		if st.mgr.skipResumed {
 			st.mgr.skipResumed = false
 		} else if o.kickoffDelivered(workID) {
-			o.sendResumed(w, mgr)
+			o.sendResumed(w, mgr, false)
+			st.kickMgr = false // that message says it all
+		}
+	}
+	if st.kickMgr {
+		st.kickMgr = false
+		if o.kickoffDelivered(workID) {
+			o.sendResumed(w, mgr, true)
 		}
 	}
 	o.deliver(w, RoleManager, w.ManagerSession, mgr, &st.mgr)
 	o.nudge(w, mgr)
 	o.consultNudge(w, mgr)
 	o.reconcileWorker(w, st)
+}
+
+// loopCheck runs the loop guard for an implementing work item. When it trips, the work is paused
+// (by the service) and both agents' turns are interrupted: a loop of messages must stop now, not
+// at the end of the turn. It reports whether it tripped.
+func (o *Orchestrator) loopCheck(w store.Work) bool {
+	limit := 0
+	if o.o.LoopRounds != nil {
+		limit = o.o.LoopRounds()
+	}
+	if limit <= 0 || o.o.Service == nil || w.WorkerSession == "" || (w.Phase != PhaseImplementing && w.Phase != PhaseVerifying) {
+		return false
+	}
+	_, tripped, err := o.o.Service.LoopObserve(w.ID, limit, func() string { return o.o.Agents.Fingerprint(w.WorkerSession) })
+	if err != nil {
+		slog.Debug("work: loop guard", "work", w.ID, "err", err)
+		return false
+	}
+	if tripped {
+		o.interruptBoth(w)
+	}
+	return tripped
+}
+
+// costCheck compares the work item's cost with its cap, at most every costEvery. At the cap the
+// work is paused by the service and both agents' turns are interrupted. It reports whether it paused.
+func (o *Orchestrator) costCheck(w store.Work, st *runState) bool {
+	var def int64
+	if o.o.CostCap != nil {
+		def = o.o.CostCap()
+	}
+	if o.o.Service == nil || EffectiveCap(w, def) <= 0 {
+		return false
+	}
+	now := o.o.Now()
+	every := costEvery
+	if o.o.CostEvery != nil {
+		every = o.o.CostEvery()
+	}
+	if !st.lastCost.IsZero() && now.Sub(st.lastCost) < every {
+		return false
+	}
+	st.lastCost = now
+	paused, err := o.o.Service.CostCheck(w.ID, def, o.o.Agents.Cost(w.ID))
+	if err != nil {
+		slog.Debug("work: cost cap", "work", w.ID, "err", err)
+		return false
+	}
+	if paused {
+		o.interruptBoth(w)
+	}
+	return paused
+}
+
+// interruptBoth stops the turn in progress of the manager and the worker. Pausing does it so a
+// paused work item does not keep spending while the owner decides.
+func (o *Orchestrator) interruptBoth(w store.Work) {
+	for _, sid := range []string{w.ManagerSession, w.WorkerSession} {
+		if sid == "" {
+			continue
+		}
+		if err := o.o.Agents.Interrupt(sid); err != nil {
+			slog.Debug("work: interrupting a session", "work", w.ID, "session", sid, "err", err)
+		}
+	}
 }
 
 func (o *Orchestrator) kickoffDelivered(workID string) bool {
@@ -291,7 +464,7 @@ func (o *Orchestrator) kickoffDelivered(workID string) bool {
 
 // sendResumed tells a manager whose conversation was restored what is open, and to carry on if its
 // last turn was cut off. It is not a ledger entry: it is a statement of fact about now.
-func (o *Orchestrator) sendResumed(w store.Work, mgr SessionInfo) {
+func (o *Orchestrator) sendResumed(w store.Work, mgr SessionInfo, afterPaused bool) {
 	items, _ := o.o.Store.OwnerItems(w.ID)
 	open := make([]OpenItem, 0, len(items))
 	for _, it := range items {
@@ -303,8 +476,40 @@ func (o *Orchestrator) sendResumed(w store.Work, mgr SessionInfo) {
 		}
 	}
 	text := ResumedMessage(open, o.o.Agents.CutOff(w.ManagerSession))
+	if afterPaused {
+		text = afterPause(text)
+	}
+	var plan *store.WorkPlan
+	if p, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent); ok {
+		plan = &p
+	}
+	text += "\n\n" + ManagerStateText(w, ParsePolicy(w.PolicyJSON, w.Autonomy), plan)
 	if _, err := o.o.Agents.Send(w.ManagerSession, text, RoleSystem); err != nil {
 		slog.Debug("work: resumed message not sent", "work", w.ID, "err", err)
+	}
+}
+
+// noteResume notices that the owner resumed a paused work item and owes both agents a "resumed"
+// message: the pause interrupted their turns. The first look after a start only records the newest
+// resume (a restart sends its own message), so every resume is acted on once and a repeat does nothing.
+func (o *Orchestrator) noteResume(w store.Work, st *runState) {
+	phases, err := o.o.Store.EntriesOfKind(w.ID, KindPhase)
+	if err != nil {
+		return
+	}
+	var latest int64
+	for _, e := range phases {
+		if paused, ok := e.Data["paused"].(bool); ok && !paused && e.ID > latest {
+			latest = e.ID
+		}
+	}
+	if !st.resumeSeeded {
+		st.resumeSeeded, st.resumeID = true, latest
+		return
+	}
+	if latest > st.resumeID {
+		st.resumeID = latest
+		st.kickMgr, st.kickWrk = true, w.WorkerSession != ""
 	}
 }
 
@@ -325,6 +530,9 @@ func (o *Orchestrator) deliver(w store.Work, role, session string, info SessionI
 	if err != nil {
 		return
 	}
+	if o.o.Now().Before(as.nextSend) {
+		return // a send failed a moment ago: wait before trying again
+	}
 	changed := false
 	for _, e := range pending {
 		if s, ok := as.sent[e.ID]; ok && s.chat == info.ChatID {
@@ -342,13 +550,41 @@ func (o *Orchestrator) deliver(w store.Work, role, session string, info SessionI
 		}
 		msgID, err := o.o.Agents.Send(session, EntryText(e), sourceOf(e))
 		if err != nil {
-			return // the session went away; the next reconcile finds out why
+			o.sendFailed(w, role, err, as) // the session went away; try again after a delay
+			return
 		}
+		as.sendFails = 0
 		as.sent[e.ID] = sentMsg{chat: info.ChatID, msgID: msgID}
 	}
 	if changed && o.o.Service != nil {
 		o.o.Service.changed(w.ID)
 	}
+}
+
+// sendFailed records a failed send: the next try waits with growing, jittered delays, and after
+// maxSendFailures in a row the owner is told once (the retries go on at the longest delay).
+func (o *Orchestrator) sendFailed(w store.Work, role string, err error, as *agentState) {
+	as.sendFails++
+	if as.rs != nil {
+		as.rs.count(&as.rs.sendFails)
+	}
+	as.nextSend = o.o.Now().Add(o.backoff(as.sendFails))
+	slog.Debug("work: a message could not be sent", "work", w.ID, "role", role, "failures", as.sendFails, "err", err)
+	if as.sendFails >= maxSendFailures && !as.sendStalled && o.o.Service != nil {
+		as.sendStalled = true
+		_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Messages to the " + role + " cannot be delivered",
+			Body:    fmt.Sprintf("Sending to the %s session failed %d times in a row (last error: %s). The daemon keeps trying about once a minute.", role, as.sendFails, store.Excerpt(err.Error(), 200)),
+			Data:    map[string]any{"cause": "send", "role": role},
+			IdemKey: fmt.Sprintf("stalled:send:%s:%s:%d", w.ID, role, o.o.Now().UnixNano())})
+	}
+}
+
+// backoff is the delay after the given number of failures in a row.
+func (o *Orchestrator) backoff(failures int) time.Duration {
+	if o.o.Backoff != nil {
+		return o.o.Backoff(failures)
+	}
+	return DefaultBackoff(failures, nil)
 }
 
 // nudge reminds a manager that ended its turn on a question in chat text, which the owner never
@@ -514,8 +750,13 @@ func (o *Orchestrator) reconcileWorker(w store.Work, st *runState) {
 		if st.wrk.skipResumed {
 			st.wrk.skipResumed = false
 		} else {
-			o.sendWorkerResumed(w)
+			o.sendWorkerResumed(w, false)
+			st.kickWrk = false
 		}
+	}
+	if st.kickWrk {
+		st.kickWrk = false
+		o.sendWorkerResumed(w, true)
 	}
 	o.deliver(w, RoleWorker, w.WorkerSession, wi, &st.wrk)
 	o.idle(w, wi)
@@ -524,7 +765,7 @@ func (o *Orchestrator) reconcileWorker(w store.Work, st *runState) {
 // startWorker creates the worker session the work item claimed. It is retried each reconcile and,
 // after maxFailures in a row, reported to the owner.
 func (o *Orchestrator) startWorker(w store.Work, st *runState) {
-	if st.startGaveUp {
+	if st.startGaveUp || o.o.Now().Before(st.startNext) {
 		return
 	}
 	plan, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent)
@@ -535,6 +776,7 @@ func (o *Orchestrator) startWorker(w store.Work, st *runState) {
 	if err != nil {
 		slog.Warn("work: starting the worker", "work", w.ID, "err", err)
 		st.startFails++
+		st.startNext = o.o.Now().Add(o.backoff(st.startFails))
 		if st.startFails >= maxFailures && !st.startGaveUp {
 			st.startGaveUp = true
 			_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The worker could not be started",
@@ -543,6 +785,7 @@ func (o *Orchestrator) startWorker(w store.Work, st *runState) {
 		return
 	}
 	st.startFails = 0
+	o.o.Service.LoopBaseline(w.ID, o.o.Agents.Fingerprint(w.WorkerSession))
 	st.wrk.skipResumed = true // its first message is the kickoff
 	st.wrk.sent = map[int64]sentMsg{}
 	_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleManager, Title: "Worker started",
@@ -555,7 +798,7 @@ func (o *Orchestrator) startWorker(w store.Work, st *runState) {
 }
 
 // sendWorkerResumed tells a worker whose conversation was restored that the daemon restarted.
-func (o *Orchestrator) sendWorkerResumed(w store.Work) {
+func (o *Orchestrator) sendWorkerResumed(w store.Work, afterPaused bool) {
 	var open []int64
 	if cs, _ := o.o.Store.OpenConsults(w.ID); len(cs) > 0 {
 		for _, c := range cs {
@@ -563,10 +806,15 @@ func (o *Orchestrator) sendWorkerResumed(w store.Work) {
 		}
 	}
 	version := w.ApprovedVersion
+	var plan *store.WorkPlan
 	if p, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent); ok {
-		version = p.Version
+		version, plan = p.Version, &p
 	}
 	text := WorkerResumedMessage(open, o.o.Agents.CutOff(w.WorkerSession), version)
+	if afterPaused {
+		text = afterPause(text)
+	}
+	text += "\n\n" + WorkerStateText(w, plan)
 	if _, err := o.o.Agents.Send(w.WorkerSession, text, RoleSystem); err != nil {
 		slog.Debug("work: resumed message not sent to the worker", "work", w.ID, "err", err)
 	}
@@ -603,7 +851,7 @@ func (o *Orchestrator) idle(w store.Work, wi SessionInfo) {
 // time on a fresh conversation with a bootstrap prompt built from the work item. After too many in
 // a row it stops and tells the owner.
 func (o *Orchestrator) handleExit(w store.Work, role, session string, as *agentState) {
-	if as.gaveUp {
+	if as.gaveUp || o.o.Now().Before(as.nextTry) {
 		return
 	}
 	if as.failures >= maxFailures {
@@ -616,6 +864,7 @@ func (o *Orchestrator) handleExit(w store.Work, role, session string, as *agentS
 		return
 	}
 	as.failures++
+	as.nextTry = o.o.Now().Add(o.backoff(as.failures)) // however this attempt goes, the next waits
 	note := "The " + role + " session ended; it was resumed."
 	var err error
 	if !as.retried {
@@ -630,6 +879,9 @@ func (o *Orchestrator) handleExit(w store.Work, role, session string, as *agentS
 		slog.Warn("work: relaunching a session", "work", w.ID, "role", role, "err", err)
 		as.lastErr = err.Error()
 		return
+	}
+	if as.rs != nil {
+		as.rs.count(&as.rs.restarts)
 	}
 	if o.o.Service != nil {
 		title := "Manager restarted"
@@ -696,10 +948,14 @@ func (o *Orchestrator) RestartRole(workID, role string) error {
 		return fmt.Errorf("role must be %s or %s", RoleManager, RoleWorker)
 	}
 	if session == "" {
-		return fmt.Errorf("this work item has no %s session", role)
+		return conflict("this work item has no %s session", role)
 	}
-	as.failures, as.retried, as.gaveUp = 0, false, false
-	return o.relaunchFresh(w, role, session, as)
+	as.failures, as.retried, as.gaveUp, as.nextTry = 0, false, false, time.Time{}
+	if err := o.relaunchFresh(w, role, session, as); err != nil {
+		return err
+	}
+	st.count(&st.restarts)
+	return nil
 }
 
 func reasonText(reason string) string {

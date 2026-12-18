@@ -30,7 +30,7 @@ func (s *Service) AnswerQuestion(workID string, entryID int64, a Answer) (store.
 		return store.WorkEntry{}, fmt.Errorf("entry %d is not a question of this work item", entryID)
 	}
 	if q.ResolvedAt != nil {
-		return store.WorkEntry{}, fmt.Errorf("question #%d is already answered", entryID)
+		return store.WorkEntry{}, conflict("question #%d is already answered", entryID)
 	}
 	var body string
 	data := map[string]any{}
@@ -63,7 +63,7 @@ func (s *Service) AnswerQuestion(workID string, entryID int64, a Answer) (store.
 	if ok, err := s.Store.ResolveEntry(entryID, s.now()); err != nil {
 		return store.WorkEntry{}, err
 	} else if !ok {
-		return store.WorkEntry{}, fmt.Errorf("question #%d is already answered", entryID)
+		return store.WorkEntry{}, conflict("question #%d is already answered", entryID)
 	}
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindOwnerAnswer, FromRole: RoleOwner, ToRole: RoleManager, Title: q.Title, Body: body,
 		ReplyTo: entryID, Class: q.Class, Data: data, IdemKey: fmt.Sprintf("answer:%d", entryID)})
@@ -154,23 +154,31 @@ func (s *Service) SetShape(workID, shape string) (store.Work, error) {
 // Approve approves a plan version: the handoff the manager submitted, or a proposed revision.
 // Approving what is already approved changes nothing.
 func (s *Service) Approve(workID string, version int) (store.Work, error) {
-	return s.settle(workID, version, true, "")
+	return s.settle(workID, version, true, "", 0)
+}
+
+// ApproveRaise is Approve with the owner's new cost cap in dollars, which only a cost cap request
+// uses: 0 raises the cap by half. Any other request ignores it.
+func (s *Service) ApproveRaise(workID string, version int, raiseTo float64) (store.Work, error) {
+	return s.settle(workID, version, true, "", raiseTo)
 }
 
 // Reject declines a plan version with the owner's reason; the manager is told and revises.
 func (s *Service) Reject(workID string, version int, reason string) (store.Work, error) {
-	return s.settle(workID, version, false, reason)
+	return s.settle(workID, version, false, reason, 0)
 }
 
-func (s *Service) settle(workID string, version int, approve bool, reason string) (store.Work, error) {
+func (s *Service) settle(workID string, version int, approve bool, reason string, raiseTo float64) (store.Work, error) {
 	defer s.lock(workID)()
 	w, err := s.open(workID)
 	if err != nil {
 		return w, err
 	}
-	plan, err := s.Store.GetPlan(workID, version)
-	if err != nil {
-		return w, err
+	var plan store.WorkPlan
+	if version > 0 { // a cost cap request raised before the handoff names version 0
+		if plan, err = s.Store.GetPlan(workID, version); err != nil {
+			return w, fmt.Errorf("%w: %v", ErrConflict, err)
+		}
 	}
 	var req *store.WorkEntry
 	items, _ := s.Store.OwnerItems(workID)
@@ -186,9 +194,28 @@ func (s *Service) settle(workID string, version int, approve bool, reason string
 		if approve && (plan.State == store.PlanCurrent && w.ApprovedVersion == version) {
 			return w, nil // already approved
 		}
-		return w, fmt.Errorf("plan version %d is not waiting for approval", version)
+		return w, conflict("plan version %d is not waiting for approval", version)
 	}
 	kind, _ := req.Data["kind"].(string)
+	if kind == "budget" && req.Data[costCapMarker] == true {
+		if !approve {
+			// The cap stays; the work stays paused until the owner raises it, resumes or cancels.
+			if _, err := s.Store.ResolveEntry(req.ID, s.now()); err != nil {
+				return w, err
+			}
+			_, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindApproval, FromRole: RoleOwner, ToRole: RoleSystem, ReplyTo: req.ID,
+				Title: "keeping the cost cap", Body: strings.TrimSpace(reason), Data: map[string]any{"approved": false, "kind": kind, costCapMarker: true, "version": version, "reason": reason},
+				IdemKey: fmt.Sprintf("approval:%d", req.ID)})
+			s.changed(workID)
+			return w, err
+		}
+		if w, err = s.raiseCap(w, *req, raiseTo); err != nil {
+			return w, err
+		}
+		s.changed(workID)
+		s.wake(workID)
+		return w, nil
+	}
 	if kind == "budget" {
 		// Starting the worker was held back by the budget warning. Approving lets the orchestrator
 		// start it; declining pauses the work so nothing starts by itself.
@@ -202,7 +229,7 @@ func (s *Service) settle(workID string, version int, approve bool, reason string
 		if _, ok, err := s.Store.ResolveProposed(workID, version, approve); err != nil {
 			return w, err
 		} else if !ok {
-			return w, fmt.Errorf("plan version %d is no longer proposed", version)
+			return w, conflict("plan version %d is no longer proposed", version)
 		}
 		if approve {
 			w, err = s.Store.UpdateWork(workID, func(x *store.Work) error { x.ApprovedVersion = version; return nil })
@@ -216,7 +243,7 @@ func (s *Service) settle(workID string, version int, approve bool, reason string
 	} else {
 		cur, ok, _ := s.Store.PlanInState(workID, store.PlanCurrent)
 		if !ok || cur.Version != version {
-			return w, fmt.Errorf("plan version %d is not the current plan any more", version)
+			return w, conflict("plan version %d is not the current plan any more", version)
 		}
 		if approve {
 			if err := s.handoff(&w, version, fmt.Sprintf("plan version %d approved by the owner", version)); err != nil {
@@ -270,6 +297,7 @@ func (s *Service) SetPaused(workID string, paused bool) (store.Work, error) {
 		title = "Paused"
 	} else {
 		s.resolveSessionClosed(workID) // resuming answers "a session was closed"
+		w = s.resetLoopLocked(w)       // and "continue" to the loop guard
 	}
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleOwner, Title: title, Data: map[string]any{"paused": paused}}); err != nil {
 		return w, err

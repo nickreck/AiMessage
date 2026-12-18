@@ -51,6 +51,18 @@ const (
 // ErrClosed is returned for a change to a work item that was cancelled or closed.
 var ErrClosed = errors.New("this work item is closed")
 
+// ErrConflict is returned for a change the work item's state does not allow (nothing waits for that
+// approval, the question was answered already, the session does not exist). The API answers 409.
+var ErrConflict = errors.New("conflict")
+
+// ErrBadRequest is returned for a request that is malformed whatever the state. The API answers 400.
+var ErrBadRequest = errors.New("bad request")
+
+// conflict makes an ErrConflict with a message for the owner.
+func conflict(format string, a ...any) error {
+	return fmt.Errorf("%w: %s", ErrConflict, fmt.Sprintf(format, a...))
+}
+
 // Service is the work item logic over the store: what the manager's tools do and what the owner's
 // actions do. Every change to one work item runs under that item's lock, so concurrent tool calls,
 // answers and the orchestrator never interleave halfway.
@@ -69,6 +81,9 @@ type Service struct {
 	ConsultWait time.Duration
 	// Quit, when closed, ends every waiting consult.
 	Quit <-chan struct{}
+	// Refresh checks the worker's branch tip (or ref) out into the manager's scratch tree; the
+	// daemon runs the git commands. Nil makes refresh_workspace unavailable.
+	Refresh func(w store.Work, ref string) (RefreshResult, error)
 
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
@@ -143,7 +158,8 @@ func (s *Service) appendEntry(w store.Work, e store.WorkEntry) (store.WorkEntry,
 		return got, created, err
 	}
 	completion, _ := got.Data["completion"].(bool)
-	if created && s.OwnerNeeded != nil && (got.Kind == KindOwnerQuestion || got.Kind == KindApprovalRequest || got.Kind == KindStalled || got.Kind == KindViolation || completion) {
+	notify, _ := got.Data["notify"].(bool)
+	if created && s.OwnerNeeded != nil && (got.Kind == KindOwnerQuestion || got.Kind == KindApprovalRequest || got.Kind == KindStalled || got.Kind == KindViolation || completion || notify) {
 		s.OwnerNeeded(w, got)
 	}
 	return got, created, nil
@@ -195,6 +211,8 @@ func (s *Service) Call(workID, role, name string, args map[string]any, idem stri
 		return s.instructWorker(workID, args, idem)
 	case "complete_work":
 		return s.completeWork(workID, args, idem)
+	case "refresh_workspace":
+		return s.refreshWorkspace(workID, args, idem)
 	case "get_work_state":
 		return s.getWorkState(workID)
 	case "post_checkpoint":
@@ -221,7 +239,7 @@ func boolArg(args map[string]any, k string) bool {
 
 // planBrief is a plan version without its history.
 func planBrief(p store.WorkPlan) map[string]any {
-	return map[string]any{"version": p.Version, "state": p.State, "body": p.Body, "change_note": p.ChangeNote, "change_class": p.ChangeClass}
+	return map[string]any{"version": p.Version, "state": p.State, "body": p.Body, "change_note": p.ChangeNote, "change_class": p.ChangeClass, "hash": PlanHash(p.Body)}
 }
 
 func (s *Service) getWorkState(workID string) (any, error) {
@@ -265,6 +283,10 @@ func (s *Service) getWorkState(workID string) (any, error) {
 		rec = append(rec, map[string]any{"id": e.ID, "kind": e.Kind, "from": e.FromRole, "title": e.Title, "class": e.Class, "resolved": e.ResolvedAt != nil})
 	}
 	out["recent_entries"] = rec
+	out["health"] = map[string]any{"rounds": ParseLoopState(w.LoopState).Rounds}
+	if limit := EffectiveCap(w, 0); limit > 0 {
+		out["cost_cap_usd"] = float64(limit) / 1e6
+	}
 	return out, nil
 }
 

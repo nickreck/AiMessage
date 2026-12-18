@@ -52,6 +52,11 @@ func (m *Manager) ChangeModel(id, model, tool string, confirm bool, summary stri
 	if err != nil {
 		return Row{}, err
 	}
+	if QuietRole(row.Session) {
+		// A work agent's model is chosen by the work item's settings; Retry, the rate-limit fallback
+		// and the work restart route keep working because they do not go through here.
+		return Row{}, errRestricted("Changing the model")
+	}
 	cfg, err := m.store.LoadConfig()
 	if err != nil {
 		return Row{}, err

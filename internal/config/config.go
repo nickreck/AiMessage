@@ -89,6 +89,13 @@ type Config struct {
 	WorkManagerEffort string `json:"work_manager_effort"`
 	WorkWorkerModel   string `json:"work_worker_model"`
 	WorkWorkerEffort  string `json:"work_worker_effort"`
+	// WorkLoopRounds is how many manager and worker rounds in a row (a consult answered, or the
+	// worker stopping after instructions) may pass without any change in the worker's branch before
+	// the work is paused and the owner asked. 0 turns the loop guard off.
+	WorkLoopRounds int `json:"work_loop_rounds"`
+	// WorkCostCapUSD is the default cost cap of a work item in dollars (the summed cost of its
+	// sessions). 0 means no cap. A work item can carry its own cap.
+	WorkCostCapUSD float64 `json:"work_cost_cap_usd"`
 }
 
 // DefaultReadonlyWritePaths are the caches Go, Swift, npm and Cargo builds write.
@@ -158,6 +165,7 @@ func Default() Config {
 		WorktreeCopy:        []string{".env", ".env.*", "*.local"},
 		ReadonlyWritePaths:  DefaultReadonlyWritePaths(),
 		WorkAutonomy:        3,
+		WorkLoopRounds:      6,
 		PrSummary:           true,
 		SwitchSummary:       true,
 		TimesheetIdleMin:    5,
@@ -413,6 +421,12 @@ func Validate(c *Config) error {
 	}
 	if c.WorkAutonomy < 0 || c.WorkAutonomy > 5 { // 0 is a config written before the setting existed: balanced
 		return fmt.Errorf("work_autonomy must be 1 to 5")
+	}
+	if c.WorkLoopRounds < 0 || c.WorkLoopRounds > 1000 {
+		return fmt.Errorf("work_loop_rounds must be 0 (off) to 1000")
+	}
+	if c.WorkCostCapUSD < 0 || c.WorkCostCapUSD != c.WorkCostCapUSD || c.WorkCostCapUSD > 1e6 {
+		return fmt.Errorf("work_cost_cap_usd must be 0 (no cap) to 1000000")
 	}
 	for key, effort := range map[string]string{"work_manager_effort": c.WorkManagerEffort, "work_worker_effort": c.WorkWorkerEffort} {
 		if err := agents.ValidEffort(agents.Claude, effort); err != nil {

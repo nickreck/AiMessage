@@ -588,6 +588,12 @@
           "work_autonomy": {
             "type": "integer"
           },
+          "work_cost_cap_usd": {
+            "type": "number"
+          },
+          "work_loop_rounds": {
+            "type": "integer"
+          },
           "work_manager_effort": {
             "type": "string"
           },
@@ -645,6 +651,8 @@
           "window_budget",
           "window_token_budget",
           "work_autonomy",
+          "work_cost_cap_usd",
+          "work_loop_rounds",
           "work_manager_effort",
           "work_manager_model",
           "work_worker_effort",
@@ -1066,6 +1074,33 @@
         "required": [
           "keys",
           "values"
+        ],
+        "type": "object"
+      },
+      "Health": {
+        "properties": {
+          "last_reconcile_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "panics": {
+            "type": "integer"
+          },
+          "restarts": {
+            "type": "integer"
+          },
+          "rounds": {
+            "type": "integer"
+          },
+          "send_failures": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "panics",
+          "restarts",
+          "rounds",
+          "send_failures"
         ],
         "type": "object"
       },
@@ -3156,6 +3191,9 @@
           "closed": {
             "type": "boolean"
           },
+          "cost_cap_micros": {
+            "type": "integer"
+          },
           "created_at": {
             "format": "date-time",
             "type": "string"
@@ -3235,6 +3273,9 @@
       },
       "WorkApproveRequest": {
         "properties": {
+          "raise_to": {
+            "type": "number"
+          },
           "reason": {
             "type": "string"
           },
@@ -3295,6 +3336,12 @@
       },
       "WorkCost": {
         "properties": {
+          "cap": {
+            "type": "string"
+          },
+          "cap_micros": {
+            "type": "integer"
+          },
           "cost": {
             "type": "string"
           },
@@ -3303,6 +3350,9 @@
           },
           "lower_bound": {
             "type": "boolean"
+          },
+          "percent": {
+            "type": "integer"
           }
         },
         "required": [
@@ -3329,6 +3379,9 @@
           },
           "confirm_budget": {
             "type": "boolean"
+          },
+          "cost_cap_usd": {
+            "type": "number"
           },
           "manager_effort": {
             "type": "string"
@@ -3362,6 +3415,9 @@
           },
           "groups": {
             "$ref": "#/components/schemas/WorkGroups"
+          },
+          "health": {
+            "$ref": "#/components/schemas/Health"
           },
           "needs_you": {
             "type": "integer"
@@ -3400,6 +3456,7 @@
         "required": [
           "cost",
           "groups",
+          "health",
           "needs_you",
           "open_consults",
           "open_items",
@@ -3652,6 +3709,9 @@
           },
           "closed": {
             "type": "boolean"
+          },
+          "cost_cap_micros": {
+            "type": "integer"
           },
           "created_at": {
             "format": "date-time",
@@ -6488,6 +6548,21 @@
           }
         },
         "summary": "Cancel: phase cancelled, the item closes, its sessions close and the manager's scratch worktree is force-removed."
+      }
+    },
+    "/v1/work/{id}/cap": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "summary": "POST /v1/work/{id}/cap"
       }
     },
     "/v1/work/{id}/close": {

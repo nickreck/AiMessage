@@ -40,6 +40,7 @@ type tripwire struct {
 	lastRun  map[string]time.Time
 	lastSeen map[string]string // last violation reported per session, so a tree we cannot reset is not announced every pass
 	running  map[string]bool
+	trees    map[string]*sync.Mutex // per session: held while its tree is being checked or refreshed
 }
 
 func newTripwire() *tripwire {
@@ -51,7 +52,22 @@ func newTripwire() *tripwire {
 		lastRun:   map[string]time.Time{},
 		lastSeen:  map[string]string{},
 		running:   map[string]bool{},
+		trees:     map[string]*sync.Mutex{},
 	}
+}
+
+// lockTree serializes a check of a session's tree with anything that moves HEAD on purpose (a
+// workspace refresh), and returns the unlock function.
+func (t *tripwire) lockTree(id string) func() {
+	t.mu.Lock()
+	m := t.trees[id]
+	if m == nil {
+		m = &sync.Mutex{}
+		t.trees[id] = m
+	}
+	t.mu.Unlock()
+	m.Lock()
+	return m.Unlock
 }
 
 // sweep checks every open read-only session that has settled and was not checked a moment ago.
@@ -92,6 +108,7 @@ func (t *tripwire) maybeCheck(sess store.Session, force bool) {
 }
 
 func (t *tripwire) check(sess store.Session, dir string) {
+	defer t.lockTree(sess.ID)()
 	base, ok := t.baseline(sess.ID)
 	if !ok {
 		return // launched before baselines existed, or not a git tree: nothing to compare

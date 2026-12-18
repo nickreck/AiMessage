@@ -120,7 +120,7 @@ func workMCPConfig(session, exe, token, role string) (string, error) {
 // workSvc is the work item logic, made on first use so a server built without Run has it too.
 func (s *Server) workSvc() *work.Service {
 	s.workOnce.Do(func() {
-		s.workService = &work.Service{Store: s.store, Changed: s.workChanged, OwnerNeeded: s.workOwnerNeeded, Wake: s.wakeWork, Quit: s.quit}
+		s.workService = &work.Service{Store: s.store, Changed: s.workChanged, OwnerNeeded: s.workOwnerNeeded, Wake: s.wakeWork, Quit: s.quit, Refresh: s.refreshWorkspace}
 	})
 	return s.workService
 }
@@ -154,7 +154,15 @@ func (s *Server) startWork(tick <-chan time.Time) {
 		go func() { <-s.quit; t.Stop() }()
 		tick = t.C
 	}
-	o := work.NewOrchestrator(work.Options{Store: s.store, Service: s.workSvc(), Agents: workAgents{m: s.sess, srv: s}, Tick: tick})
+	o := work.NewOrchestrator(work.Options{Store: s.store, Service: s.workSvc(), Agents: workAgents{m: s.sess, srv: s}, Tick: tick,
+		LoopRounds: func() int { return configOf(s.store).WorkLoopRounds },
+		CostCap:    func() int64 { return work.MicrosOfUSD(configOf(s.store).WorkCostCapUSD) },
+		CostEvery: func() time.Duration {
+			if d := time.Duration(s.workCostEvery.Load()); d > 0 {
+				return d
+			}
+			return 30 * time.Second
+		}})
 	s.orch.Store(o)
 	go o.Run(s.quit)
 }
@@ -217,6 +225,40 @@ func (a workAgents) Close(id string) error {
 }
 
 func (a workAgents) BudgetWarning() string { return a.srv.budgetWarning() }
+
+// Fingerprint is the loop guard's view of a session's worktree: HEAD, the status (which lists
+// untracked files) and the diff of tracked files against HEAD. "" when the tree cannot be read.
+func (a workAgents) Fingerprint(id string) string {
+	rec, err := a.srv.store.GetSession(id)
+	if err != nil || rec.Worktree == "" {
+		return ""
+	}
+	head, err := gitx.Head(rec.Worktree)
+	if err != nil {
+		return ""
+	}
+	status, _ := gitx.Run(rec.Worktree, "status", "--porcelain")
+	diff, _ := gitx.Run(rec.Worktree, "diff", "HEAD")
+	return work.Fingerprint(head, status, diff)
+}
+
+// Cost is the summed cost of the work item's sessions at list price.
+func (a workAgents) Cost(workID string) work.CostReading {
+	c := a.srv.workCost(a.srv.workSessions(workID))
+	if c.CostMicros == nil {
+		return work.CostReading{}
+	}
+	return work.CostReading{Micros: *c.CostMicros, Priced: true, LowerBound: c.LowerBound}
+}
+
+// Interrupt stops the session's turn in progress; the conversation stays open.
+func (a workAgents) Interrupt(id string) error {
+	ch, err := a.m.Chat(id)
+	if err != nil {
+		return err
+	}
+	return ch.Interrupt()
+}
 
 func (a workAgents) Info(id string) work.SessionInfo {
 	l := a.m.Liveness(id)

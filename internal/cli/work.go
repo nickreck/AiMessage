@@ -12,7 +12,7 @@ import (
 	"github.com/nickreck/aimessage/internal/store"
 )
 
-const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5] [--shape S] [-m MODEL] [--effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|autonomy WORK 1-5|approve|reject WORK [VERSION]|cancel WORK|restart WORK manager|worker"
+const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5] [--shape S] [-m MODEL] [--effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|autonomy WORK 1-5|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker"
 
 // workRef finds a work item by id, id prefix, exact title or unique title fragment, among all items.
 func workRef(ref string) (store.Work, error) {
@@ -48,7 +48,7 @@ func workCmd(args []string) error {
 		return workList(rest)
 	case "new":
 		return workNew(rest)
-	case "show", "plan", "answer", "message", "autonomy", "approve", "reject", "cancel", "restart":
+	case "show", "plan", "answer", "message", "autonomy", "approve", "reject", "cancel", "restart", "pause", "resume", "close", "cap":
 		if len(rest) == 0 {
 			return usageErr(workUsage)
 		}
@@ -121,6 +121,13 @@ func workNew(args []string) error {
 			var f string
 			if f, err = next(); err == nil {
 				attach = append(attach, f)
+			}
+		case "--cap":
+			var v string
+			if v, err = next(); err == nil {
+				if req.CostCapUSD, err = strconv.ParseFloat(v, 64); err != nil {
+					err = usageErr(workUsage)
+				}
 			}
 		case "--autonomy":
 			var v string
@@ -243,25 +250,35 @@ func workOn(verb string, w store.Work, args []string) error {
 		}
 		return workPost(base+"/autonomy", daemon.WorkAutonomyRequest{Level: n})
 	case "approve", "reject":
-		version := 0
+		version, asked := 0, false
 		if len(args) > 0 {
 			if n, err := strconv.Atoi(args[0]); err == nil {
-				version, args = n, args[1:]
+				version, asked, args = n, true, args[1:]
 			}
 		}
-		if version == 0 {
-			// The version the open approval request asks about.
+		raise := 0.0
+		if i := indexOf(args, "--raise-to"); i >= 0 && i+1 < len(args) {
+			v, err := strconv.ParseFloat(args[i+1], 64)
+			if err != nil {
+				return usageErr("work approve WORK [VERSION] [--raise-to USD]")
+			}
+			raise = v
+			args = append(append([]string{}, args[:i]...), args[i+2:]...)
+		}
+		if version == 0 && !asked {
+			// The version the open approval request asks about (0 for a cost cap request before any plan).
+			found := false
 			if err := client.Do(http.MethodGet, base, nil, &d); err != nil {
 				return err
 			}
 			for _, it := range d.OpenItems {
 				if it.Kind == "approval_request" {
 					if v, ok := it.Data["version"].(float64); ok {
-						version = int(v)
+						version, found = int(v), true
 					}
 				}
 			}
-			if version == 0 {
+			if !found {
 				return errors.New("nothing is waiting for approval")
 			}
 		}
@@ -269,9 +286,18 @@ func workOn(verb string, w store.Work, args []string) error {
 		if i := indexOf(args, "--reason"); i >= 0 && i+1 < len(args) {
 			reason = strings.Join(args[i+1:], " ")
 		}
-		return workPost(base+"/"+verb, daemon.WorkApproveRequest{Version: version, Reason: reason})
-	case "cancel":
-		return workPost(base+"/cancel", nil)
+		return workPost(base+"/"+verb, daemon.WorkApproveRequest{Version: version, Reason: reason, RaiseTo: raise})
+	case "cancel", "pause", "resume", "close":
+		return workPost(base+"/"+verb, nil)
+	case "cap":
+		if len(args) != 1 {
+			return usageErr("work cap WORK USD   (0 removes the item's own cap)")
+		}
+		usd, err := strconv.ParseFloat(strings.TrimPrefix(args[0], "$"), 64)
+		if err != nil {
+			return usageErr("work cap WORK USD   (0 removes the item's own cap)")
+		}
+		return workPost(base+"/cap", daemon.WorkCapRequest{USD: usd})
 	case "restart":
 		if len(args) != 1 || (args[0] != "manager" && args[0] != "worker") {
 			return usageErr("work restart WORK manager|worker")
@@ -309,7 +335,20 @@ func printWork(d daemon.WorkDetail) {
 		state += " (closed)"
 	}
 	fmt.Printf("%s  %s\n  id %s  phase %s  autonomy %d %s  shape %s\n", w.Title, w.Repo, w.ID, state, w.Autonomy, d.Policy.Name, orDash(w.Shape))
-	fmt.Printf("  plan: version %d, approved %d  cost %s\n", w.PlanVersion, w.ApprovedVersion, d.Cost.Cost)
+	cost := d.Cost.Cost
+	if d.Cost.LowerBound {
+		cost += "+"
+	}
+	if d.Cost.Cap != "" {
+		cost += fmt.Sprintf(" of %s cap (%d%%)", d.Cost.Cap, d.Cost.Percent)
+	}
+	fmt.Printf("  plan: version %d, approved %d  cost %s\n", w.PlanVersion, w.ApprovedVersion, cost)
+	h := d.Health
+	last := "never"
+	if h.LastReconcileAt != nil {
+		last = h.LastReconcileAt.Local().Format("15:04:05")
+	}
+	fmt.Printf("  health: %d round(s) without progress, %d restart(s), %d failed send(s), %d panic(s), last reconcile %s\n", h.Rounds, h.Restarts, h.SendFailures, h.Panics, last)
 	if len(d.OpenItems) == 0 {
 		fmt.Println("  nothing needs you")
 	}
