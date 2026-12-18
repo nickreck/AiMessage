@@ -27,8 +27,10 @@ import (
 	"github.com/nickreck/aimessage/internal/memory"
 	"github.com/nickreck/aimessage/internal/paths"
 	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/skills"
 	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/version"
+	"github.com/nickreck/aimessage/internal/work"
 )
 
 // Server is one running daemon.
@@ -61,6 +63,21 @@ type Server struct {
 
 	// tw checks read-only sessions' trees once they settle; nil until watchTripwire runs.
 	tw *tripwire
+
+	// Structured work: the tools and owner actions (made on first use), the orchestrator that
+	// drives every open work item (set by startWork) and the tokens of work sessions.
+	workOnce    sync.Once
+	workService *work.Service
+	orch        atomic.Pointer[work.Orchestrator]
+	// workCostEvery overrides how often a work item's cost is summed for its cap (tests).
+	workCostEvery atomic.Int64
+	workTokens    workTokens
+
+	// secrets holds skill credentials (the macOS Keychain; a test sets an in-memory fake).
+	secretsMu sync.Mutex
+	secrets   skills.Store
+	// skillsMu serializes changes to the skill library.
+	skillsMu sync.Mutex
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -113,6 +130,7 @@ func Run() error {
 	go srv.usageBackfillLoop()
 	go srv.prLoop(prPollEvery)
 	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
+	srv.startWork(nil) // after Restore: it relaunches or re-kicks what Restore could not
 	mux := http.NewServeMux()
 	srv.routes(mux)
 	srv.http = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
@@ -186,6 +204,9 @@ func (s *Server) shutdown() {
 		s.bus.Publish(events.Event{Type: "quit"})
 		close(s.quit)
 		<-s.loopDone
+		if o := s.orch.Load(); o != nil {
+			o.Wait() // quit is closed, so its goroutines are finishing
+		}
 		// Bounded wait for connected app streams to flush the quit event.
 		for deadline := time.Now().Add(2 * time.Second); s.apps.Load() > 0 && time.Now().Before(deadline); {
 			time.Sleep(10 * time.Millisecond)
@@ -212,6 +233,14 @@ func (s *Server) routeTable() []route {
 		{"GET /v1/health", s.health},
 		{"GET /v1/events", s.events},
 		{"POST /v1/quit", s.quitHandler},
+		{"GET /v1/skills", s.listSkills},
+		{"POST /v1/skills", s.createSkill},
+		{"POST /v1/skills/import", s.importSkill},
+		{"GET /v1/skills/{id}", s.getSkill},
+		{"PATCH /v1/skills/{id}", s.patchSkill},
+		{"DELETE /v1/skills/{id}", s.deleteSkill},
+		{"PUT /v1/skills/{id}/secrets/{name}", s.setSecret},
+		{"DELETE /v1/skills/{id}/secrets/{name}", s.deleteSecret},
 		{"POST /v1/viewing", s.viewing},
 		{"GET /v1/sessions", s.listSessions},
 		{"POST /v1/sessions", s.createSession},
@@ -259,6 +288,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/history/{id}/reopen", s.reopen},
 		{"POST /v1/history/{id}/forget", s.forget},
 		{"GET /v1/repos", s.repos},
+		{"PATCH /v1/repos/{name}", s.patchRepo},
 		{"POST /v1/repos", s.addRepo},
 		{"DELETE /v1/repos/{name}", s.removeRepo},
 		{"GET /v1/repos/{name}/branches", s.branches},
@@ -282,6 +312,8 @@ func (s *Server) routeTable() []route {
 		{"GET /v1/analytics", s.analytics},
 		{"GET /v1/analytics/schema", s.analyticsSchema},
 		{"GET /v1/analytics/explore", s.analyticsExplore},
+		{"GET /v1/analytics/business", s.analyticsBusiness},
+		{"GET /v1/analytics/delivery", s.analyticsDelivery},
 		{"POST /v1/analytics/import", s.analyticsImport},
 		{"GET /v1/meetings", s.meetings},
 		{"POST /v1/meetings", s.importMeetings},
@@ -319,6 +351,41 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/memory/tidy", s.memTidy},
 		{"POST /v1/hooks/{event}", s.memHook},
 		{"POST /v1/memory/call", s.memCall},
+		{"GET /v1/work", s.listWork},
+		{"POST /v1/work", s.createWork},
+		{"GET /v1/work/policy", s.workPolicy},
+		{"POST /v1/work/call", s.workCall},
+		{"POST /v1/work/tools", s.workTools},
+		{"GET /v1/work/questions", s.allWorkQuestions},
+		{"GET /v1/work/{id}/questions", s.workQuestions},
+		{"GET /v1/work/routing", s.getRouting},
+		{"POST /v1/work/routing", s.saveRouting},
+		{"POST /v1/work/routing/simulate", s.simulateRouting},
+		{"GET /v1/work/{id}/graph", s.workGraph},
+		{"POST /v1/work/{id}/pieces/{piece}/route", s.workPieceRoute},
+		{"GET /v1/work/{id}/pieces/{piece}/reviews", s.workPieceReviews},
+		{"POST /v1/work/{id}/pieces/{piece}/retry", s.workPieceRetry},
+		{"POST /v1/work/{id}/pieces/{piece}/skip", s.workPieceSkip},
+		{"POST /v1/work/{id}/pr/retry", s.workPRRetry},
+		{"GET /v1/work/{id}", s.getWork},
+		{"GET /v1/work/{id}/entries", s.workEntries},
+		{"GET /v1/work/{id}/chat", s.workChat},
+		{"POST /v1/work/{id}/chat/read", s.workChatRead},
+		{"GET /v1/work/{id}/plans", s.workPlans},
+		{"GET /v1/work/{id}/plans/{version}", s.workPlan},
+		{"POST /v1/work/{id}/autonomy", s.workAutonomy},
+		{"POST /v1/work/{id}/answer", s.workAnswer},
+		{"POST /v1/work/{id}/message", s.workMessage},
+		{"POST /v1/work/{id}/shape", s.workShape},
+		{"POST /v1/work/{id}/approve", s.workApprove},
+		{"POST /v1/work/{id}/reject", s.workReject},
+		{"POST /v1/work/{id}/pause", s.workPause},
+		{"POST /v1/work/{id}/resume", s.workResume},
+		{"POST /v1/work/{id}/cancel", s.workCancel},
+		{"POST /v1/work/{id}/close", s.workClose},
+		{"POST /v1/work/{id}/restart", s.workRestart},
+		{"POST /v1/work/{id}/cap", s.workCap},
+		{"POST /v1/work/{id}/handoff-session", s.workHandoffSession},
 		{"GET /v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write(OpenAPI())
@@ -431,12 +498,16 @@ func (s *Server) cancelIdleQuit(reason string) {
 func (s *Server) viewing(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		IDs []string `json:"ids"`
+		// WorkIDs are the work items whose request page is on screen; their viewed minutes are
+		// attributed to the work.
+		WorkIDs []string `json:"work_ids"`
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	s.sess.SetViewing(body.IDs)
+	s.sess.SetViewingWork(body.WorkIDs)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 

@@ -112,15 +112,17 @@ func TestClassifyDenied(t *testing.T) {
 
 func TestClassifyReasonsName(t *testing.T) {
 	for cmd, want := range map[string]string{
-		"rm x":            "rm changes files",
-		"git commit":      "git commit",
-		"echo a > b":      "redirecting output",
-		"aimessage ls":    "aimessage",
-		"echo $(id)":      "substitution",
-		"python -c 'x'":   "python",
-		"npm install":     "npm install",
-		"bash script.sh":  "script",
-		"curl http://x/y": "network",
+		"rm x":                   "rm changes files",
+		"git commit":             "git commit",
+		"echo a > b":             "redirecting output",
+		"aimessage ls":           "aimessage",
+		"echo $(id)":             "substitution",
+		"python -c 'x'":          "python",
+		"npm install":            "npm install",
+		"bash script.sh":         "script",
+		"scripts/demo-env.sh up": "readonly_allow_commands",
+		"bash x.sh":              "readonly_allow_commands",
+		"curl http://x/y":        "network",
 	} {
 		d := Classify(cmd)
 		if d.Allow {

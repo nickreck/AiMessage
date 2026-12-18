@@ -27,6 +27,37 @@ Sessions
   aimessage ship SESSION [-m title] [--base branch] [--yes] [--merge merge|squash|rebase]
   aimessage history [query]
 
+Work (a read-only manager plans, you steer with an autonomy slider)
+  aimessage work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5]
+                     [--shape solution|outcome|experiment|exploratory] [-m|--planner MODEL] [--effort|--planner-effort E]
+                     [--attach FILE]... [--cap USD] [--json]
+  aimessage work ls [--all] [--json]
+  aimessage work show WORK [--json]   phase, autonomy, what needs you, sessions, worker status, consults, cost
+  aimessage work plan WORK [VERSION]
+  aimessage work answer WORK ENTRY TEXT|--you-decide
+  aimessage work message WORK TEXT
+  aimessage work chat WORK [--json]   the conversation with the planner: your messages, its replies, questions and updates
+  aimessage work autonomy WORK 1-5
+  aimessage work approve|reject WORK [VERSION] [--reason TEXT] [--raise-to USD]
+  aimessage work pause|resume WORK
+  aimessage work cancel|close WORK
+  aimessage work cap WORK USD        this item's cost cap in dollars (0 removes it; --cap USD at "work new")
+  aimessage work restart WORK manager|worker [PIECE]   relaunch a session fresh from the plan and ledger (PIECE: that builder)
+  aimessage work questions [WORK] [--limit N] [--json]   what builders and reviewers asked the planner and what became of each (all requests without WORK)
+  aimessage work pieces WORK [--json]   every piece: status, builder model, cost, branch
+  aimessage work piece retry WORK PIECE   run a failed or blocked piece again
+  aimessage work piece skip WORK PIECE --confirm   drop a piece; its dependents go ahead without it
+  aimessage work pr retry WORK        try again to open the pull request of a finished request
+  aimessage work graph WORK [--json]   the plan graph: each piece's grade, tier, builder model and estimated cost
+  aimessage work route WORK PIECE MODEL [EFFORT]   choose the model for a piece yourself (routing keeps it)
+  aimessage work route show [--json]   the routing table, weights and default planner
+  aimessage work route simulate [--kind K] (--grade 1-5 | --facts FACT,FACT,...)
+                     [--risk low|medium|high] [--context small|medium|large] [--budget USD] [--json]
+                                      route a hypothetical piece: tier, candidates and why, cost range
+  aimessage work rubric show [grading|review|question]   the rubrics new requests are created with (JSON)
+  aimessage work rubric set FILE    replace rubrics from a JSON file (grading_rubric, review_rubric, question_rubric; - reads stdin)
+  aimessage work rubric reset [grading|review|question|all]   back to the shipped rubric
+
 Setup
   aimessage repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
   aimessage repo use NAME           set the current repo (checked against repo ls)
@@ -61,6 +92,8 @@ Other
 
 Budgets are monthly spend (dollars) and monthly tokens. Unpriced usage stays unavailable.
 ```
+
+`WORK` is a work item's id, an id prefix or its title (exact, then a unique fragment). See [Structured work](work.md).
 
 `SESSION` is an id, an id prefix, or a name (exact, then a unique substring), among open and closed sessions. Exit status is 0 on success, 1 on an error and 2 for a usage error.
 
@@ -104,6 +137,7 @@ A first word that is not a command runs the prompt once in this terminal, in the
 | --- | --- |
 | `/repo`, `/repo NAME-or-PATH` | List repos, or switch to one |
 | `/repo add PATH [NAME]`, `/repo clone URL [NAME]`, `/repo rm NAME` | Add, clone or remove |
+| `aimessage repo rename NAME TITLE`, `aimessage repo rename NAME --clear` | Set or clear a repo's display name (up to 60 characters). The name itself does not change |
 | `/model [NAME]`, `/model --clear`, `/model --default NAME` | Show, set for this shell, clear, or set the global default |
 | `/models [words]` | List models |
 | `/tool claude\|grok\|auto` | Force a tool, or route by model |
@@ -119,6 +153,8 @@ A first word that is not a command runs the prompt once in this terminal, in the
 ## Insight
 
 `usage` and its alias `budget` print the month. `analytics` and `timesheet` are in [Analytics](analytics.md); `--csv` prints the raw Hours CSV. `memory` is in [Memory](memory.md); `memory unwire` removes only AiMessage's hooks. `prompts` keeps saved prompts (`add NAME TEXT`), and `todos` (alias `todo`) keeps to-dos for the current repo (`--repo NAME` picks another, `--all` lists every repo's, and linking a session to a to-do with no repo adopts the session's): open ones sort by priority (`pri ID 0-3`), finished ones sink to the bottom. `todos run ID` starts a session on the to-do's prompt (or its title and notes) and links it; `ls` then shows that session's status, last commit and pull request, and the to-do finishes itself when the pull request merges. `link` attaches an existing session. Tags categorize to-dos like PR labels: `add --tag NAME TEXT`, `tag ID NAME` (or `-NAME` to remove), `tags` lists the ones in use, and `--tag NAME ls` filters. `ls` lists pinned sessions first (`pin`/`unpin`), then sessions needing you (approval, waiting, working), each newest prompt first.
+
+`skill` keeps the [skill library](skills.md): `list`, `add ID NAME`, `import PATH` (a skill folder, a folder of skills, a plugin folder or a .zip), `rm ID`, `secret set ID NAME` (the value is read from standard input, never from an argument) and `secret rm ID NAME`.
 
 ## Issues
 

@@ -10,6 +10,7 @@ import (
 	"github.com/nickreck/aimessage/internal/id"
 	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/work"
 )
 
 func (s *Server) todos(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +58,11 @@ func (s *Server) todoViews(repo string) ([]TodoView, error) {
 				changed = true
 			}
 		}
+		if td.WorkID != "" {
+			if wk, err := s.store.GetWork(td.WorkID); err == nil {
+				view.WorkLink = &TodoWorkLink{WorkID: wk.ID, Title: wk.Title, Phase: wk.Phase, Closed: wk.Closed}
+			}
+		}
 		out = append(out, view)
 	}
 	if changed {
@@ -79,6 +85,28 @@ func (s *Server) setTodosDone(sessionID string, done bool) {
 		}
 		td.Done = done
 		td.DoneAt = time.Time{}
+		_ = s.store.SaveTodo(td)
+	}
+}
+
+// workTodoSync finishes the to-dos planned as a work item once it is done or closed. Cancelling
+// leaves them open: the work did not happen. It runs from workChanged, so every way a work item
+// ends (the owner's close, the manager completing it, the worker's merged PR) takes the same path,
+// as closing a session does through setTodosDone.
+func (s *Server) workTodoSync(workID string) {
+	wk, err := s.store.GetWork(workID)
+	if err != nil || wk.Phase == work.PhaseCancelled || (wk.Phase != work.PhaseDone && !wk.Closed) {
+		return
+	}
+	list, err := s.store.ListTodos("")
+	if err != nil {
+		return
+	}
+	for _, td := range list {
+		if td.WorkID != workID || td.Done {
+			continue
+		}
+		td.Done = true
 		_ = s.store.SaveTodo(td)
 	}
 }
@@ -180,6 +208,19 @@ func (s *Server) updateTodo(w http.ResponseWriter, r *http.Request) {
 		if td.Repo == "" && td.SessionID != "" && (body.Repo == nil || *body.Repo == "") {
 			if row, err := s.sess.Get(td.SessionID); err == nil {
 				td.Repo = row.Repo
+			}
+		}
+	}
+	if body.WorkID != nil {
+		td.WorkID = *body.WorkID
+		if td.WorkID != "" {
+			wk, err := s.store.GetWork(td.WorkID)
+			if err != nil {
+				writeErr(w, http.StatusBadRequest, "no work item "+td.WorkID)
+				return
+			}
+			if td.Repo == "" {
+				td.Repo = wk.Repo
 			}
 		}
 	}

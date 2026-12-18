@@ -335,7 +335,7 @@ func (ch *Chat) Send(text string) error {
 }
 
 // SendAs is Send for a message that does not come from the owner. The message carries its
-// source (manager, worker or system) in the thread and starts with a visible tag such as
+// source (manager, worker, reviewer or system) in the thread and starts with a visible tag such as
 // "[from manager]", because a thread rebuilt from the agent's transcript loses the field.
 // Source "owner" or "" behaves like Send. It returns the id of the message added to the thread.
 func (ch *Chat) SendAs(text, source string) (string, error) {
@@ -345,7 +345,7 @@ func (ch *Chat) SendAs(text, source string) (string, error) {
 	switch source {
 	case "", SourceOwner:
 		source = ""
-	case SourceManager, SourceWorker, SourceSystem:
+	case SourceManager, SourceWorker, SourceReviewer, SourceSystem:
 		text = "[from " + source + "] " + text
 	default:
 		return "", fmt.Errorf("unknown message source %q", source)

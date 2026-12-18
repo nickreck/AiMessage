@@ -1,3 +1,4 @@
+import AgentKit
 import AppKit
 import SwiftUI
 
@@ -32,6 +33,14 @@ final class ListKeyMonitor {
         guard model.open == nil else { return false }
 
         if let responder = window.firstResponder, responder is NSText || responder is NSTextField {
+            // A page that has its own text boxes (Home answers decisions inline, a request has a message box) keeps the typing.
+            if !model.developerView, !model.searchActive, !SidebarID.isSession(model.selectedID) {
+                if key == "esc" {
+                    window.makeFirstResponder(nil)
+                    return true
+                }
+                return false
+            }
             if model.searchActive {
                 if key == "esc" {
                     model.query = ""
@@ -82,13 +91,14 @@ final class ListKeyMonitor {
     private func perform(_ action: String, model: AppModel) -> Bool {
         let current = model.selected
         switch action {
-        case "open": if let id = current?.id { model.openSession(id) }
-        case "new": model.present(.newSession(background: false, compare: false))
-        case "new_background": model.present(.newSession(background: true, compare: false))
-        case "quick": model.openQuick()
-        case "compare": model.present(.newSession(background: false, compare: true))
+        case "open": if let id = model.selectedID { model.openItem(id) }
+        case "new": if model.developerView { model.present(.newSession(background: false, compare: false)) } else { model.newRequest() }
+        case "new_background": if model.developerView { model.present(.newSession(background: true, compare: false)) } else { return false }
+        case "quick": if model.developerView { model.openQuick() } else { return false }
+        case "developer": model.toggleViewMode()
+        case "compare": if model.developerView { model.present(.newSession(background: false, compare: true)) } else { return false }
         case "ship": if let id = current?.id { model.present(.ship(id)) }
-        case "model": if let id = current?.id { model.present(.changeModel(id)) }
+        case "model": if let s = current, s.canChangeModel { model.present(.changeModel(s.id)) }
         case "rename": if let id = current?.id { model.present(.rename(id)) }
         case "close": if let id = current?.id { model.close(id) }
         case "retry": if let id = current?.id { model.retry(id) }

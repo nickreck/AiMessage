@@ -37,7 +37,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `repos_dir` | text | empty | Folder whose direct subfolders that are git repos show up as repos |
-| `repos` | list of `{name, path}` | empty | Repos you added. Use `repo add`, `repo clone` and `repo rm` |
+| `repos` | list of `{name, path, title}` | empty | Repos you added. Use `repo add`, `repo clone` and `repo rm`. `title` is an optional display name (up to 60 characters) the app shows instead of the name; set it with `repo rename NAME TITLE` |
 | `active_repo` | text | empty | Current repo for one shots, `new` and to-dos. Use `repo use` |
 | `tools` | list of `claude`, `grok` | empty | Enabled agents. Use `tools add` and `tools remove`, or setup |
 | `model` | text | `opusplan` | Default model for new sessions; the agent that lists it runs them. Empty means the first enabled agent's own default |
@@ -53,7 +53,25 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `timesheet_idle_min` | whole number, 0 or more | `5` | Pauses up to this many minutes inside a work stretch count as work. 0 turns it off |
 | `worktree_copy` | list of patterns | `.env`, `.env.*`, `*.local` | Git-ignored files copied into new worktrees |
 | `readonly_write_paths` | list of paths | Go, Swift, npm and Cargo caches, `~/.cache` | Folders the Bash sandbox of a [read-only session](sessions.md#read-only-sessions) may write besides its own scratch checkout, so tests and builds can fill their caches. `~` and `$VARS` expand when the session launches; an unset variable is dropped. Must be absolute or start with `~` or `$`, may not be `/` or the home folder, and may not be inside a `.git` folder |
-| `readonly_allow_commands` | list of text | empty | Extra commands a read-only session may run, each a command prefix such as `make lint` or `./scripts/ci`, allowed with any arguments. The guard still refuses redirects, substitution and anything chained to a command that is not allowed |
+| `readonly_allow_commands` | list of text | empty | Extra commands a read-only session may run, each a command prefix such as `make lint` or `./scripts/ci`, allowed with any arguments. A reviewer and a planner run read-only too, so a check that needs a script (an acceptance command such as `./scripts/demo-env.sh up`) comes back "could not check" in the review unless you allow that command here. The guard still refuses redirects, substitution and anything chained to a command that is not allowed |
+| `skills` | list of skills | empty | The [skill library](skills.md): each entry bundles a plugin folder, MCP servers and secret references (`keychain:NAME`, `env:NAME`; never a value) that a session can be given. Normally edited with `aimessage skill` or `/v1/skills`; a literal credential in `env` is refused |
+| `work_autonomy` | whole number 1 to 5 | `3` | The autonomy a new [work item](work.md) starts at: 1 free rein, 2 light touch, 3 balanced, 4 close, 5 strict. In the Mac app: Settings, General, Requests, where the slider saves as you move it (the planner, builder, loop rounds and budget fields save with Save). The New request sheet starts from these values |
+| `work_loop_rounds` | whole number 0 to 1000 | `6` | How many manager and worker rounds in a row may leave the worker's branch unchanged before the [work](work.md#loop-guard) is paused and you are asked. `0` turns the guard off |
+| `work_max_builders` | whole number 1 to 8 | `3` | How many builder sessions of one [work item](factory.md#execution-parallel-builders) run at the same time. Builders that wait for the planner's verification count too |
+| `work_consult_limit` | whole number 1 to 100 | `4` | How many consults one piece's builder may send the planner before the piece is [escalated](factory.md#escalation) to a stronger builder |
+| `work_cost_cap_usd` | number of dollars, 0 to 1000000 | `0` | Default [cost cap](work.md#cost-cap) of a work item (the cost of its sessions together). `0` means no cap; an item can carry its own with `aimessage work cap` |
+| `work_manager_model`, `work_worker_model` | text | empty | Model of a work item's manager and of its worker. Empty means the default model. Work agents are Claude. `work_manager_model` is the older name of the planner default: it applies when `work_planner_model` is empty. The worker setting is used when the plan has no [graph](factory.md#execution-parallel-builders); with a graph each builder runs on its piece's routed model |
+| `work_planner_model`, `work_planner_effort` | text | empty | The planner (the manager) a new request starts with, a Claude chat model; the effort is `low`, `medium`, `high`, `xhigh` or `max`. Empty falls back to `work_manager_model` and `work_manager_effort`. A request can choose its own (`planner_model`, `planner_effort`) |
+| `work_routing` | JSON | `null` (the shipped table) | Routing table of the [factory](factory.md#the-routing-table): tier `"1"` to `"5"` to an ordered list of `{model, effort, kinds?}`. Saved only if every tier has candidates, every model has a known price and every effort and kind is valid |
+| `work_grading_rubric` | JSON | `null` (the shipped rubric) | The [grading rubric](factory.md#grading-rubric-work_grading_rubric): categories with facts, levels and weights, floors, the risk and context rules and the facts code sets. Saving validates every reference and lists every problem. A request keeps the rubric it was created with |
+| `work_routing_weights` | JSON | `null` (ambiguity .20, blast_radius .15, security .15, external_impact .10, cost .05, latency .05, novelty .15, verifiability .15) | The older way to set the category weights: used only while there is no `work_grading_rubric` (which carries its own), as the weights of the shipped rubric. A value with the old keys (breadth, risk_score) reads as the defaults |
+| `work_question_rubric` | JSON | `null` (the shipped facts) | The [question rubric](factory.md#question-rubric-work_question_rubric): the yes or no facts the planner states when it answers a builder, which class each one forces, which make the decision important, and what a pure lookup with a true fact becomes |
+| `work_sensitive_paths` | JSON | `null` (the shipped paths that fit the rubric) | Path glob to [rubric fact](factory.md#facts-set-by-code): a piece whose scope reaches the glob gets that fact set to yes by code. Every fact must exist in the grading rubric; saving lists every problem. Editable in Settings, Routing, where each fact is picked from the grading rubric |
+| `work_reviewer_model`, `work_reviewer_effort` | text | `sonnet`, `medium` | Model and thinking effort of the independent [reviewer](factory.md#review) of each piece. A Claude chat model |
+| `work_review_rounds` | whole number 1 to 10 | `3` | How many times the planner may send a piece back after a review before it moves to a stronger builder |
+| `work_review_rubric` | JSON | `null` (the shipped items) | List of review items `{id, question, required?, when?}` the reviewer must answer; `when` is `<category> >= N` with a category of the grading rubric. `null` restores the shipped list (a "Reset to defaults" in Settings, Rubrics) |
+| `work_token_estimates` | JSON | `null` (the shipped table) | Token estimates by grade, with kind, effort and context scales and the low and high factors of the [cost range](factory.md#estimates) |
+| `work_manager_effort`, `work_worker_effort` | text | empty | Thinking effort of the manager and the worker: `low`, `medium`, `high`, `xhigh` or `max`. Empty means Claude's default |
 | `claude_path`, `grok_path` | text | empty | Binary to use. Empty means find it by name |
 | `claude_args`, `grok_args` | list of text | empty | Extra arguments added to every launch of that agent |
 | `claude_fallback`, `grok_fallback` | text | empty | Model that Retry, and the automatic switch on a usage limit, use |
@@ -94,10 +112,11 @@ The keymap maps an action to a list of bindings. A binding is a single key (`n`,
 
 | Action | Default keys |
 | --- | --- |
-| `new` | `n`, `cmd+n` |
-| `new_background` | `N`, `shift+cmd+n` |
-| `quick` | `a`, `shift+cmd+k` |
-| `compare` | `v` |
+| `new` (New request; New session in the Developer view) | `n`, `cmd+n` |
+| `new_background` (developer view) | `N`, `shift+cmd+n` |
+| `quick` (developer view) | `a`, `shift+cmd+k` |
+| `developer` (switch Factory and Developer views) | `shift+cmd+u` |
+| `compare` (developer view) | `v` |
 | `open` | `enter`, `l` |
 | `ship` | `p`, `shift+cmd+g` |
 | `model` | `c`, `shift+cmd+m` |
@@ -130,6 +149,20 @@ The keymap maps an action to a list of bindings. A binding is a single key (`n`,
 | `text_normal` | `esc`, `ctrl+[` |
 
 The command line reads one binding: `aimessage attach` detaches with the first `ctrl+KEY` binding of `back` (Ctrl-\ by default). The rest of the keymap is for the Mac app.
+
+## Rubrics pane
+
+Settings, Rubrics edits the three rubrics of the [factory](factory.md#rubrics-are-settings) without a rebuild, in three parts that save on their own:
+
+- **Grading**: the categories (name, what a high score means, weight) with their facts (a yes or no question and a level from 2 to 5), which can be added, removed and reordered. Below them, the minimum grades ("At least grade 4 when Security is at least 5"), the rules for risk and for how much there is to read, and the facts the app answers itself (pick the fact each one counts as, or Off, with its thresholds). Sensitive paths stay in Routing and pick from these facts.
+- **Review checks**: what the reviewer checks, each with "Must pass" and, optionally, "Only when <category> is at least N".
+- **Questions to the planner**: the yes or no questions the planner states when it answers a builder, which kind of decision each forces, which are important, and what a plain lookup with a true question becomes.
+
+Each part has Save (the form lists what is wrong before you can save, and the daemon's problems, one per line, if it refuses), Revert unsaved changes and Reset to defaults (asks first). Changes apply to new requests; requests already running keep the rules they started with. The simulator in Routing grades against the saved rubric.
+
+## Skills pane
+
+Settings, Skills lists the [skill library](skills.md#managing-skills-in-the-app): add, edit and remove skills and set their credentials.
 
 ## Tools pane
 

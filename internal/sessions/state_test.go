@@ -145,3 +145,24 @@ func (m *Manager) statusOf(id string) string {
 	defer m.mu.Unlock()
 	return m.live[id].rec.Status
 }
+
+// While a relaunch replaces a session's process it has no live entry; the work orchestrator must
+// not read that gap as a dead session and start a second, fresh copy.
+func TestLivenessDuringARelaunchIsNotExited(t *testing.T) {
+	m, _ := newTestManager(t)
+	if err := m.store.SaveSession(store.Session{ID: "s1", Status: StatusWorking}); err != nil {
+		t.Fatal(err)
+	}
+	if lv := m.Liveness("s1"); !lv.Exited {
+		t.Fatalf("a session with no process is exited: %+v", lv)
+	}
+	m.mu.Lock()
+	m.relaunching = map[string]bool{"s1": true}
+	m.mu.Unlock()
+	if lv := m.Liveness("s1"); lv.Exited || !lv.Exists {
+		t.Fatalf("a session being relaunched is not exited: %+v", lv)
+	}
+	if _, err := m.relaunch(store.Session{ID: "s1"}, "", true); err == nil {
+		t.Fatal("a second relaunch of the same session must be refused while one runs")
+	}
+}

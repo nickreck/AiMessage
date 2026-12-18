@@ -634,6 +634,18 @@ cat >/dev/null
 	}
 }
 
+func TestSendAsAcceptsTheReviewer(t *testing.T) {
+	ch := start(t, fakeAgent(t, `while IFS= read -r l; do :; done`), Options{})
+	id, err := ch.SendAs("verdict", SourceReviewer)
+	if err != nil || id == "" {
+		t.Fatalf("%q %v", id, err)
+	}
+	m := ch.Snapshot().Messages[0]
+	if m.Source != SourceReviewer || m.Parts[0].Text != "[from reviewer] verdict" {
+		t.Errorf("%+v", m)
+	}
+}
+
 func TestSendAsTagsAndStampsTheSource(t *testing.T) {
 	ch := start(t, fakeAgent(t, `while IFS= read -r l; do :; done`), Options{})
 	t.Cleanup(func() { _ = ch.Kill() })
@@ -680,6 +692,27 @@ func TestLaunchPermissionMode(t *testing.T) {
 	for _, c := range cases {
 		if got := launchPermissionMode(c.argv); got != c.want {
 			t.Errorf("%v: got %q, want %q", c.argv, got, c.want)
+		}
+	}
+}
+
+func TestRunningModelFollowsTheLatestReply(t *testing.T) {
+	c := newConvo()
+	feed(c, `{"type":"system","subtype":"init","model":"claude-sonnet-5-5","permissionMode":"auto"}`)
+	evs := feed(c, `{"type":"assistant","message":{"id":"a1","model":"claude-sonnet-5-5","content":[{"type":"text","text":"x"}]}}`)
+	for _, e := range evs {
+		if e.Type == EventInfo {
+			t.Fatalf("same model announced again: %+v", evs)
+		}
+	}
+	evs = feed(c, `{"type":"assistant","message":{"id":"a2","model":"claude-opus-5-5","content":[{"type":"text","text":"y"}]}}`)
+	if len(evs) == 0 || evs[0].Type != EventInfo || evs[0].Model != "claude-opus-5-5" || evs[0].PermissionMode != "auto" {
+		t.Fatalf("a reply from another model is not announced: %+v", evs)
+	}
+	evs = feed(c, `{"type":"assistant","message":{"id":"a3","model":"<synthetic>","content":[{"type":"text","text":"z"}]}}`)
+	for _, e := range evs {
+		if e.Type == EventInfo {
+			t.Fatalf("a synthetic reply is not a model: %+v", evs)
 		}
 	}
 }

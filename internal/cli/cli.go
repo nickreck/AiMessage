@@ -59,6 +59,8 @@ func Run(args []string) int {
 		return 0
 	case "mcp":
 		return mcp()
+	case "work-mcp":
+		return workMCP()
 	case "hook":
 		return hook(args[1:])
 	case "statusline":
@@ -106,7 +108,7 @@ func isCommand(name string) bool {
 	case "usage", "budget", "analytics", "timesheet", "config", "models", "model", "status",
 		"repo", "worktrees", "tools", "meetings", "memory", "issue", "feedback", "bug", "prompts",
 		"todos", "todo", "attach", "open", "kill", "close", "rm", "retry", "reopen", "rename", "pin", "unpin",
-		"switch", "diff", "ship", "history", "cost", "session":
+		"switch", "diff", "ship", "history", "cost", "session", "work", "skill", "skills":
 		return true
 	}
 	return false
@@ -710,11 +712,45 @@ Sessions
   aimessage ship SESSION [-m title] [--base branch] [--yes] [--merge merge|squash|rebase]
   aimessage history [query]
 
+Work (a read-only manager plans, you steer with an autonomy slider)
+  aimessage work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9]
+                     [--shape solution|outcome|experiment|exploratory] [-m|--planner MODEL] [--effort|--planner-effort E]
+                     [--attach FILE]... [--cap USD] [--json]
+  aimessage work ls [--all] [--json]
+  aimessage work show WORK [--json]   phase, autonomy, what needs you, sessions, worker status, consults, cost
+  aimessage work plan WORK [VERSION]
+  aimessage work answer WORK ENTRY TEXT|--you-decide
+  aimessage work message WORK TEXT
+  aimessage work chat WORK [--json]   the conversation with the planner (your messages, its replies, questions and updates)
+  aimessage work autonomy WORK 1-9
+  aimessage work approve|reject WORK [VERSION] [--reason TEXT] [--raise-to USD]
+  aimessage work pause|resume WORK
+  aimessage work cancel|close WORK
+  aimessage work cap WORK USD        this item's cost cap in dollars (0 removes it; --cap USD at "work new")
+  aimessage work restart WORK manager|worker [PIECE]   relaunch a session fresh from the plan and ledger (PIECE: that builder)
+  aimessage work pieces WORK [--json]   every piece: status, builder model, cost, branch
+  aimessage work questions [WORK] [--limit N] [--json]   what builders asked the planner and what became of it (all work items without WORK)
+  aimessage work piece retry WORK PIECE   run a failed or blocked piece again
+  aimessage work piece skip WORK PIECE --confirm   drop a piece; its dependents go ahead without it
+  aimessage work pr retry WORK        try again to open the pull request of a finished request
+  aimessage work graph WORK [--json]   the plan graph: each piece's grade, tier, builder model and estimated cost
+  aimessage work route WORK PIECE MODEL [EFFORT]   choose the model for a piece yourself (routing keeps it)
+  aimessage work route show [--json]   the routing table, weights and default planner
+  aimessage work route simulate [--kind K] (--grade 1-5 | --rubric B,A,R,N,V) [--planner-grade N]
+                     [--risk low|medium|high] [--context small|medium|large] [--budget USD] [--json]
+                                      route a hypothetical piece: tier, candidates and why, cost range
+  aimessage work rubric show [grading|review|question]   the rubrics new requests are created with (JSON)
+  aimessage work rubric set FILE    replace rubrics from a JSON file (grading_rubric, review_rubric, question_rubric; - reads stdin)
+  aimessage work rubric reset [grading|review|question|all]   back to the shipped rubric
+
 Setup
   aimessage repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
+  aimessage repo rename NAME TITLE  give a repo a display name (--clear removes it)
   aimessage repo use NAME           set the current repo (checked against repo ls)
   aimessage repo use --none         clear it; "repo use" alone prints it
   aimessage worktrees ls|prune|rm PATH [--force]
+  aimessage skill list|add ID NAME|import PATH|rm ID    the skill library (docs/skills.md)
+  aimessage skill secret set ID NAME|rm ID NAME         a skill's credential; "set" reads the value from stdin
   aimessage models [--refresh] [filter]   aimessage model ID [tool]
   aimessage tool claude|grok|auto         aimessage tools [check|add|remove claude|grok]
   aimessage config show|get KEY|set KEY VALUE|edit|path
@@ -744,7 +780,7 @@ Budgets are monthly spend (dollars) and monthly tokens. Unpriced usage stays una
 
 func isRepoVerb(v string) bool {
 	switch v {
-	case "ls", "add", "clone", "rm", "use":
+	case "ls", "add", "clone", "rename", "rm", "use":
 		return true
 	}
 	return false

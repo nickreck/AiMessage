@@ -58,6 +58,8 @@ type Session struct {
 	WorkID string `json:"work_id,omitempty"`
 	// Policy restricts the session: "" or "readonly".
 	Policy string `json:"policy,omitempty"`
+	// Skills are the ids of the skill library entries the session was given.
+	Skills []string `json:"skills,omitempty"`
 	// LastPromptAt is when a prompt was last sent to the session (its start counts).
 	LastPromptAt time.Time `json:"last_prompt_at"`
 }
@@ -164,6 +166,7 @@ func (s *Store) LoadConfig() (config.Config, error) {
 	if err := json.Unmarshal([]byte(raw), &c); err != nil {
 		return config.Config{}, err
 	}
+	c.Upgrade()
 	if c.Keymap == nil {
 		c.Keymap = config.DefaultKeymap()
 	}
@@ -223,8 +226,8 @@ func (s *Store) SaveSession(sess Session) error {
 	_, err := s.DB.Exec(`INSERT INTO sessions(
 		id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy)
-		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy, skills)
+		VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		 name=excluded.name, repo=excluded.repo, repo_path=excluded.repo_path, branch=excluded.branch,
 		 base_branch=excluded.base_branch, tool=excluded.tool, model=excluded.model,
@@ -234,18 +237,18 @@ func (s *Store) SaveSession(sess Session) error {
 		 pr_state=excluded.pr_state, pr_base=excluded.pr_base, pr_head=excluded.pr_head,
 		 fallback_model=excluded.fallback_model, hook_state=excluded.hook_state, status_source=excluded.status_source, effort=excluded.effort,
 		 pinned=excluded.pinned, last_prompt_at=excluded.last_prompt_at, mode=excluded.mode, chrome=excluded.chrome,
-		 role=excluded.role, work_id=excluded.work_id, policy=excluded.policy`,
+		 role=excluded.role, work_id=excluded.work_id, policy=excluded.policy, skills=excluded.skills`,
 		sess.ID, sess.Name, sess.Repo, sess.RepoPath, sess.Branch, sess.BaseBranch, sess.Tool, sess.Model,
 		sess.ProviderSession, sess.Worktree, sess.Prompt, sess.Status, sess.Activity,
 		sess.StartedAt.Unix(), sess.StateAt.Unix(), exit, closed, sess.PRNumber, sess.PRURL, sess.PRState,
 		sess.PRBase, sess.PRHead, sess.FallbackModel, sess.HookState, sess.StatusSource, sess.Effort,
-		pinned, sess.LastPromptAt.Unix(), sess.Mode, chrome, sess.Role, sess.WorkID, sess.Policy)
+		pinned, sess.LastPromptAt.Unix(), sess.Mode, chrome, sess.Role, sess.WorkID, sess.Policy, skillsJSON(sess.Skills))
 	return err
 }
 
 const sessionCols = `id, name, repo, repo_path, branch, base_branch, tool, model, provider_session, worktree, prompt,
 		status, activity, started_at, state_at, exit_code, closed, pr_number, pr_url, pr_state, pr_base, pr_head,
-		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy`
+		fallback_model, hook_state, status_source, effort, pinned, last_prompt_at, mode, chrome, role, work_id, policy, skills`
 
 // GetSession loads one session.
 func (s *Store) GetSession(id string) (Session, error) {
@@ -303,12 +306,16 @@ func scanSession(sc rowScanner) (Session, error) {
 	var exit sql.NullInt64
 	var closed, pinned, chrome int
 	var prompted int64
+	var skills string
 	err := sc.Scan(&sess.ID, &sess.Name, &sess.Repo, &sess.RepoPath, &sess.Branch, &sess.BaseBranch, &sess.Tool, &sess.Model,
 		&sess.ProviderSession, &sess.Worktree, &sess.Prompt, &sess.Status, &sess.Activity, &started, &state, &exit, &closed,
 		&sess.PRNumber, &sess.PRURL, &sess.PRState, &sess.PRBase, &sess.PRHead, &sess.FallbackModel, &sess.HookState, &sess.StatusSource, &sess.Effort,
-		&pinned, &prompted, &sess.Mode, &chrome, &sess.Role, &sess.WorkID, &sess.Policy)
+		&pinned, &prompted, &sess.Mode, &chrome, &sess.Role, &sess.WorkID, &sess.Policy, &skills)
 	if err != nil {
 		return Session{}, err
+	}
+	if skills != "" {
+		_ = json.Unmarshal([]byte(skills), &sess.Skills)
 	}
 	sess.Chrome = chrome != 0
 	sess.StartedAt = time.Unix(started, 0)
@@ -325,4 +332,13 @@ func scanSession(sc rowScanner) (Session, error) {
 		sess.ExitCode = &v
 	}
 	return sess, nil
+}
+
+// skillsJSON is the stored form of a session's skill ids: a JSON array, or "" for none.
+func skillsJSON(ids []string) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	raw, _ := json.Marshal(ids)
+	return string(raw)
 }

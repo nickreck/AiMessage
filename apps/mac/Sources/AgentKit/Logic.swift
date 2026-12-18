@@ -295,4 +295,34 @@ public enum TodoStyle {
         }
         return parts.joined(separator: " · ")
     }
+
+    /// What "Plan as work" starts the Plan Work sheet with, from a to-do.
+    public struct WorkPrefill: Equatable, Sendable {
+        public var title: String
+        public var objective: String
+        public var repo: String
+    }
+
+    /// The Plan Work objective for a to-do: its prompt (or its notes) under the title, and the
+    /// issue it came from, so the manager knows what success refers to.
+    public static func workPrefill(title: String, notes: String, prompt: String, repo: String,
+                                   issueNumber: Int64 = 0, issueURL: String = "") -> WorkPrefill {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let prompt = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+        var parts = [title]
+        let body = prompt.isEmpty ? notes : prompt
+        if !body.isEmpty { parts.append(body) }
+        if issueNumber > 0 { parts.append("This is GitHub issue #\(issueNumber)" + (issueURL.isEmpty ? "." : " (\(issueURL)).")) }
+        return WorkPrefill(title: title, objective: parts.filter { !$0.isEmpty }.joined(separator: "\n\n"), repo: repo)
+    }
+
+    /// One line about the work item a to-do was planned as: its title and where it stands.
+    public static func workLinkSummary(title: String, phase: String, closed: Bool) -> String {
+        let state = (closed && phase != "cancelled" && phase != "done") ? "closed" : WorkPhase.label(phase).lowercased()
+        return "Request: \(title) · \(state)"
+    }
+
+    /// Whether a to-do can still be planned as work: open, and not already linked to a work item.
+    public static func canPlanAsWork(done: Bool, workID: String) -> Bool { !done && workID.isEmpty }
 }

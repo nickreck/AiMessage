@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -190,12 +191,24 @@ func (s *Server) close(w http.ResponseWriter, r *http.Request) {
 		s.setTodosDone(id, true)
 		if row, gerr := s.sess.Get(id); gerr == nil {
 			s.cleanupClosed(row.Session)
+			if row.WorkID != "" {
+				s.wakeWork(row.WorkID) // a closed work session pauses the work and asks the owner
+			}
 		}
 	}
 	s.act(w, err)
 }
 func (s *Server) remove(w http.ResponseWriter, r *http.Request) {
-	s.act(w, s.sess.Remove(r.PathValue("id")))
+	id := r.PathValue("id")
+	workID := ""
+	if row, err := s.sess.Get(id); err == nil {
+		workID = row.WorkID
+	}
+	err := s.sess.Remove(id)
+	if err == nil && workID != "" {
+		s.wakeWork(workID)
+	}
+	s.act(w, err)
 }
 
 func (s *Server) act(w http.ResponseWriter, err error) {
@@ -360,6 +373,10 @@ func (s *Server) changeModel(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusConflict, map[string]any{"error": sn.Error(), "summary": sn.Preview})
 			return
 		}
+		if errors.Is(err, sessions.ErrRestricted) {
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -445,6 +462,11 @@ func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	title, terr := config.CleanRepoTitle(body.Title)
+	if terr != nil {
+		writeErr(w, http.StatusBadRequest, terr.Error())
+		return
+	}
 	cfg, _ := s.store.LoadConfig()
 	path := body.Path
 	if body.URL != "" {
@@ -477,7 +499,7 @@ func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, repo := range cfg.Repos {
 		if repo.Path == path {
-			writeJSON(w, http.StatusOK, RepoAddReply{Name: repo.Name, Path: repo.Path})
+			writeJSON(w, http.StatusOK, RepoAddReply{Name: repo.Name, Path: repo.Path, Title: repo.Title})
 			return
 		}
 	}
@@ -485,12 +507,53 @@ func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
 	for i := 2; repoNamed(cfg.Repos, name); i++ {
 		name = body.Name + "-" + strconv.Itoa(i)
 	}
-	cfg.Repos = append(cfg.Repos, config.Repo{Name: name, Path: path})
+	cfg.Repos = append(cfg.Repos, config.Repo{Name: name, Path: path, Title: title})
 	if err := s.store.SaveConfig(cfg); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, RepoAddReply{Name: name, Path: path})
+	writeJSON(w, http.StatusOK, RepoAddReply{Name: name, Path: path, Title: title})
+}
+
+// patchRepo sets or clears a repo's display name. A repo found under repos_dir
+// is saved to the list the first time it is renamed.
+func (s *Server) patchRepo(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var body RepoPatchRequest
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	title, err := config.CleanRepoTitle(body.Title)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	cfg, _ := s.store.LoadConfig()
+	var found *config.Repo
+	for i := range cfg.Repos {
+		if cfg.Repos[i].Name == name {
+			found = &cfg.Repos[i]
+		}
+	}
+	if found == nil {
+		for _, repo := range sessions.Repos(cfg) {
+			if repo.Name == name {
+				cfg.Repos = append(cfg.Repos, repo)
+				found = &cfg.Repos[len(cfg.Repos)-1]
+			}
+		}
+	}
+	if found == nil {
+		writeErr(w, http.StatusNotFound, "unknown repo "+name+" (GET /v1/repos lists them)")
+		return
+	}
+	found.Title = title
+	if err := s.store.SaveConfig(cfg); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, *found)
 }
 
 func repoNamed(repos []config.Repo, name string) bool {
@@ -710,6 +773,17 @@ func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
 		// A read-only session never opens a PR; one it merely read about ending is no reason to close it.
 		return
 	}
+	if (sess.Role == sessions.RoleManager || sess.Role == sessions.RoleWorker) && sess.WorkID != "" && !sess.Closed {
+		// A work item owns its sessions: a pull request that ended is an input to its orchestrator
+		// (verify, then complete), never a reason to close the session and delete its worktree.
+		if recap.ShouldClose(a) && sess.Role == sessions.RoleWorker {
+			if err := s.workSvc().PRMerged(sess.WorkID, sess.ID, a.NewlyClosed); err != nil {
+				slog.Debug("work: recording an ended pull request", "session", sess.ID, "err", err)
+			}
+			s.wakeWork(sess.WorkID)
+		}
+		return
+	}
 	if !recap.ShouldClose(a) {
 		return
 	}
@@ -814,7 +888,21 @@ func (s *Server) chatSend(w http.ResponseWriter, r *http.Request) {
 	}
 	s.sess.NoteInput(id)
 	_ = s.sess.NotePrompt(id)
+	s.mirrorToManager(id, text, len(atts))
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+// mirrorToManager tells a work item's manager what the owner typed into the worker's chat, so the
+// manager stays aligned. Only this path (the owner's own chat/send) mirrors: the daemon's and the
+// agents' messages are sent with a source and never come through here.
+func (s *Server) mirrorToManager(sessionID, text string, attachments int) {
+	rec, err := s.store.GetSession(sessionID)
+	if err != nil || rec.Role != sessions.RoleWorker || rec.WorkID == "" {
+		return
+	}
+	if _, err := s.workSvc().MirrorOwnerToWorker(rec.WorkID, sessionID, text, attachments); err != nil {
+		slog.Debug("mirroring the owner's message to the manager", "work", rec.WorkID, "err", err)
+	}
 }
 
 func (s *Server) chatPermissionMode(w http.ResponseWriter, r *http.Request) {

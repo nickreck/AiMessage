@@ -58,7 +58,26 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/setup"), ("POST", "/v1/setup/jobs"), ("GET", "/v1/setup/jobs/{id}"), ("POST", "/v1/setup/finish"),
         ("GET", "/v1/tools"), ("POST", "/v1/tools/check"), ("POST", "/v1/tools/{tool}/install"),
         ("POST", "/v1/issues"), ("POST", "/v1/terminals"), ("GET", "/v1/terminals/{id}/attach"),
+        ("GET", "/v1/work"), ("POST", "/v1/work"), ("GET", "/v1/work/policy"), ("GET", "/v1/work/{id}"),
+        ("GET", "/v1/work/{id}/entries"), ("GET", "/v1/work/{id}/plans"),
+        ("POST", "/v1/work/{id}/autonomy"), ("POST", "/v1/work/{id}/answer"), ("POST", "/v1/work/{id}/message"), ("GET", "/v1/work/{id}/chat"), ("POST", "/v1/work/{id}/chat/read"),
+        ("POST", "/v1/work/{id}/shape"), ("POST", "/v1/work/{id}/approve"), ("POST", "/v1/work/{id}/reject"),
+        ("POST", "/v1/work/{id}/pause"), ("POST", "/v1/work/{id}/resume"), ("POST", "/v1/work/{id}/cancel"),
+        ("POST", "/v1/work/{id}/close"), ("POST", "/v1/work/{id}/handoff-session"), ("POST", "/v1/work/{id}/restart"),
+        ("POST", "/v1/work/{id}/cap"),
+        ("GET", "/v1/work/routing"), ("POST", "/v1/work/routing"), ("POST", "/v1/work/routing/simulate"),
+        ("POST", "/v1/work/{id}/pieces/{piece}/route"), ("POST", "/v1/work/{id}/pieces/{piece}/retry"),
+        ("POST", "/v1/work/{id}/pieces/{piece}/skip"), ("POST", "/v1/work/{id}/pr/retry"),
+        ("GET", "/v1/work/{id}/pieces/{piece}/reviews"), ("GET", "/v1/work/{id}/questions"), ("GET", "/v1/work/questions"),
+        ("GET", "/v1/skills"), ("POST", "/v1/skills"), ("POST", "/v1/skills/import"), ("PATCH", "/v1/skills/{id}"), ("DELETE", "/v1/skills/{id}"),
+        ("PUT", "/v1/skills/{id}/secrets/{name}"), ("DELETE", "/v1/skills/{id}/secrets/{name}"),
+        ("GET", "/v1/analytics/business"),
+        ("GET", "/v1/analytics/delivery"),
     ]
+
+    /// Calls whose daemon side is being built on another branch and is not in api/openapi.json yet. Move them into `calls`
+    /// once the spec has them.
+    static let pendingSpec: [(String, String)] = []
 
     func testEveryCallTheAppMakesExistsInTheSpec() {
         for (method, path) in Self.calls {
@@ -73,7 +92,7 @@ final class ContractDriftTests: XCTestCase {
             .compactMap { $0 as? URL }.filter { $0.pathExtension == "swift" }
         XCTAssertFalse(files.isEmpty)
         let regex = try NSRegularExpression(pattern: #""(/v1/[^"?]*)"#)
-        let known = Set(Self.calls.map(\.1))
+        let known = Set((Self.calls + Self.pendingSpec).map(\.1))
         var seen = 0
         for file in files {
             let text = try String(contentsOf: file, encoding: .utf8)
@@ -148,7 +167,99 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/schemes/check", ["ratio", "pass"]),
         ("POST", "/v1/issues", ["url"]),
         ("POST", "/v1/memory/search", ["hits[].name", "hits[].label", "hits[].score", "hits[].summary"]),
+        // Structured work. The ids are concrete so /v1/work/policy is not mistaken for /v1/work/{id}.
+        ("GET", "/v1/work", ["work[].id", "work[].title", "work[].repo", "work[].base", "work[].objective", "work[].shape",
+                             "work[].autonomy", "work[].phase", "work[].paused", "work[].manager_session", "work[].worker_session",
+                             "work[].plan_version", "work[].approved_version", "work[].created_at", "work[].updated_at",
+                             "work[].closed", "work[].needs_you", "work[].manager_status"]),
+        ("POST", "/v1/work", workDetailKeys),
+        ("GET", "/v1/work/w1", workDetailKeys),
+        ("GET", "/v1/work/policy", ["default", "classes", "dispositions", "presets[].level", "presets[].name",
+                                    "presets[].policy.discovery", "presets[].policy.questions", "presets[].policy.plan_detail",
+                                    "presets[].policy.supervision", "presets[].policy.gates",
+                                    "presets[].groups.decides_alone", "presets[].groups.decides_and_tells", "presets[].groups.asks_first"]),
+        ("GET", "/v1/work/w1/entries", ["entries[].id", "entries[].at", "entries[].kind", "entries[].from_role", "entries[].to_role",
+                                        "entries[].title", "entries[].class", "entries[].body", "entries[].reply_to",
+                                        "entries[].delivered_at", "entries[].resolved_at", "entries[].data", "last"]),
+        ("GET", "/v1/work/w1/plans", ["plans[].version", "plans[].body", "plans[].change_note", "plans[].change_class",
+                                      "plans[].state", "plans[].created_at"]),
+        ("POST", "/v1/work/w1/autonomy", workDetailKeys),
+        ("POST", "/v1/work/w1/answer", workDetailKeys),
+        ("POST", "/v1/work/w1/message", workDetailKeys),
+        ("POST", "/v1/work/w1/approve", workDetailKeys),
+        ("POST", "/v1/work/w1/reject", workDetailKeys),
+        ("POST", "/v1/work/w1/pause", workDetailKeys),
+        ("POST", "/v1/work/w1/cancel", workDetailKeys),
+        ("POST", "/v1/work/w1/restart", workDetailKeys),
+        ("POST", "/v1/work/w1/cap", workDetailKeys),
+        ("POST", "/v1/work/w1/handoff-session", ["id", "name", "role", "work_id", "policy"]),
+        ("POST", "/v1/work/w1/pieces/p1/route", workDetailKeys),
+        ("POST", "/v1/work/w1/pieces/p1/retry", workDetailKeys),
+        ("POST", "/v1/work/w1/pieces/p1/skip", workDetailKeys),
+        ("POST", "/v1/work/w1/pr/retry", workDetailKeys),
+        ("GET", "/v1/work/routing", routingKeys),
+        ("POST", "/v1/work/routing", routingKeys),
+        ("GET", "/v1/work/w1/pieces/p1/reviews", ["piece", "reviews[].entry", "reviews[].round", "reviews[].verdict", "reviews[].items[].id",
+                                                  "reviews[].items[].result", "reviews[].findings[].severity", "reviews[].findings[].file",
+                                                  "reviews[].findings[].line", "reviews[].findings[].what", "reviews[].findings[].fix", "reviews[].summary"]),
+        ("GET", "/v1/work/w1/questions", questionKeys),
+        ("GET", "/v1/work/questions", questionKeys),
+        ("POST", "/v1/work/routing/simulate", ["grade.final", "grade.risk", "grade.categories[].id", "grade.categories[].score", "tier", "tier_steps", "status", "model", "effort", "reason", "est_low_usd", "est_high_usd",
+                                               "candidates[].model", "candidates[].effort", "candidates[].eligible",
+                                               "candidates[].rejected", "candidates[].chosen"]),
     ]
+
+    /// What the Questions section and the Analytics Questions tab read.
+    static let questionKeys = ["questions[].id", "questions[].work_id", "questions[].work_title", "questions[].piece", "questions[].asker_role",
+                               "questions[].asker_model", "questions[].question", "questions[].context", "questions[].asked_at",
+                               "questions[].answer", "questions[].wait_seconds", "questions[].disposition", "questions[].went_to_owner",
+                               "questions[].owner_answer", "questions[].status", "summary.asked", "summary.answered_alone",
+                               "summary.answered_and_told", "summary.sent_to_owner", "summary.waiting", "summary.median_wait_seconds"]
+
+    /// What the routing editor reads from GET and POST /v1/work/routing.
+    static let routingKeys = ["table", "weights.ambiguity", "weights.blast_radius", "weights.security", "weights.external_impact",
+                              "weights.cost", "weights.latency", "weights.novelty", "weights.verifiability", "rubric[].id", "rubric[].facts[].id", "rubric[].facts[].question", "rubric[].facts[].level",
+                              "review_rubric[].id", "review_rubric[].question", "review_rubric[].required", "review_rubric[].when",
+                              "review_rubric_default[].id", "sensitive_paths", "estimates.grade", "estimates.kind_scale", "estimates.effort_scale",
+                              "estimates.context_scale", "estimates.low_factor", "estimates.high_factor",
+                              // `defaults` is the factory's own Config, which the generated spec names Config like the
+                              // daemon settings, so its fields are not described there; the app reads table, weights, estimates.
+                              "defaults",
+                              "customized.table", "customized.weights", "customized.estimates", "customized.sensitive_paths", "customized.review_rubric",
+                              "models[].model", "models[].tool", "models[].installed", "models[].rate_limited",
+                              "models[].input_per_mtok", "kinds", "risks", "contexts", "efforts"]
+
+    /// What the pieces board and the Deliverable card read from a WorkDetail, beyond the work itself.
+    static let pieceKeys = ["plan_grade", "piece_counts", "deliverables[].url", "deliverables[].number", "deliverables[].title",
+                            "deliverables[].state", "graph.plan_grade", "graph.stale", "graph.est_low_micros", "graph.est_high_micros",
+                            "graph.pieces[].id", "graph.pieces[].title", "graph.pieces[].kind", "graph.pieces[].status",
+                            "graph.pieces[].grade", "graph.pieces[].tier", "graph.pieces[].model", "graph.pieces[].effort",
+                            "graph.pieces[].overridden", "graph.pieces[].depends_on", "graph.pieces[].skills", "graph.pieces[].est_low_micros",
+                            "graph.pieces[].est_high_micros", "graph.pieces[].cost_micros", "graph.pieces[].blocked_reason",
+                            "graph.pieces[].fail_reason", "graph.pieces[].escalations", "graph.pieces[].rejections",
+                            "graph.pieces[].review_round", "graph.pieces[].review.round", "graph.pieces[].review.verdict",
+                            "graph.pieces[].review.findings[].severity", "graph.pieces[].review.findings[].what",
+                            "graph.pieces[].grade_detail.final", "graph.pieces[].grade_detail.floor", "graph.pieces[].grade_detail.risk",
+                            "graph.pieces[].grade_detail.categories[].id", "graph.pieces[].grade_detail.categories[].score",
+                            "graph.pieces[].grade_detail.categories[].yes", "graph.pieces[].grade_detail.categories[].code",
+                            "graph.pieces[].grade_detail.facts[].id", "graph.pieces[].grade_detail.facts[].category",
+                            "graph.pieces[].grade_detail.facts[].set_by", "graph.pieces[].grade_detail.facts[].evidence",
+                            "graph.pieces[].grade_detail.facts[].reason", "graph.pieces[].assignment.reason",
+                            "graph.pieces[].assignment.considered[].model", "graph.pieces[].assignment.considered[].effort",
+                            "graph.pieces[].assignment.considered[].eligible", "graph.pieces[].assignment.considered[].rejected",
+                            "graph.pieces[].assignment.considered[].est_low_micros",
+                            "graph.pieces[].assignment.considered[].est_high_micros"]
+
+    /// What the app reads from a WorkDetail.
+    static let workDetailKeys = ["work.id", "work.title", "work.repo", "work.base", "work.objective", "work.shape", "work.autonomy",
+                                 "work.phase", "work.paused", "work.manager_session", "work.worker_session", "work.plan_version",
+                                 "work.approved_version", "work.created_at", "work.updated_at", "work.closed",
+                                 "policy.level", "policy.name", "plan.version", "plan.body", "plan.change_note", "plan.change_class",
+                                 "plan.state", "plan.created_at", "proposed_plan.version", "open_items", "needs_you", "open_consults", "sessions",
+                                 "groups.decides_alone", "groups.decides_and_tells", "groups.asks_first",
+                                 "cost.cost", "cost.cost_micros", "cost.lower_bound", "cost.cap_micros", "cost.cap", "cost.percent",
+                                 "health.rounds", "health.restarts", "health.send_failures", "health.panics", "health.last_reconcile_at"]
+        + pieceKeys
 
     /// Keys the app sends in requests, for routes whose body has a schema.
     static let requestKeys: [(String, String, [String])] = [
@@ -160,6 +271,20 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/issues", ["kind", "title", "body", "images"]),
         ("POST", "/v1/memory/search", ["query"]),
         ("POST", "/v1/tools/{tool}/set", ["field", "value"]),
+        ("POST", "/v1/work", ["repo", "objective", "title", "base", "branch", "shape", "autonomy", "manager_model", "manager_effort",
+                              "attachments", "confirm_budget", "cost_cap_usd"]),
+        ("POST", "/v1/work/{id}/autonomy", ["level"]),
+        ("POST", "/v1/work/{id}/answer", ["entry", "answers", "text", "you_decide"]),
+        ("POST", "/v1/work/{id}/message", ["text"]),
+        ("POST", "/v1/work/{id}/shape", ["shape"]),
+        ("POST", "/v1/work/{id}/approve", ["version", "raise_to"]),
+        ("POST", "/v1/work/{id}/cap", ["usd"]),
+        ("POST", "/v1/work/{id}/reject", ["version", "reason"]),
+        ("POST", "/v1/work/{id}/restart", ["role"]),
+        ("POST", "/v1/work/{id}/pieces/{piece}/route", ["model", "effort"]),
+        ("POST", "/v1/work/{id}/pieces/{piece}/skip", ["confirm"]),
+        ("POST", "/v1/work/routing", ["table", "weights", "estimates", "sensitive_paths", "reset"]),
+        ("POST", "/v1/work/routing/simulate", ["kind", "grade", "risk", "context", "facts", "budget_usd"]),
     ]
 
     func testResponseKeysTheAppReadsExist() {

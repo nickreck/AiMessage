@@ -137,6 +137,63 @@ func (s *Server) analyticsExplore(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
+// analyticsBusiness is the business report: requests, dollars and hours for a month, quarter or
+// year. format=csv returns the request list as CSV.
+func (s *Server) analyticsBusiness(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	page, ok := reportPage(w, q)
+	if !ok {
+		return
+	}
+	cfg, _ := s.store.LoadConfig()
+	rep, err := analytics.Business(s.store, cfg, q.Get("period"), page, time.Now())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if q.Get("format") == "csv" {
+		w.Header().Set("Content-Type", "text/csv")
+		_, _ = w.Write([]byte(rep.RequestsCSV()))
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
+// reportPage reads the page of a report window: 0 (the default) is the current one.
+func reportPage(w http.ResponseWriter, q url.Values) (int, bool) {
+	if v := q.Get("page"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			writeErr(w, http.StatusBadRequest, "page must be 0 (current) or a positive number")
+			return 0, false
+		}
+		return n, true
+	}
+	return 0, true
+}
+
+// analyticsDelivery is the project manager's report: what is in flight, what is stuck and on
+// whom, when it will land and how reliable delivery is. format=csv returns the in-flight list.
+func (s *Server) analyticsDelivery(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	page, ok := reportPage(w, q)
+	if !ok {
+		return
+	}
+	cfg, _ := s.store.LoadConfig()
+	rep, err := analytics.Delivery(s.store, cfg, q.Get("period"), page, time.Now())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if q.Get("format") == "csv" {
+		w.Header().Set("Content-Type", "text/csv")
+		_, _ = w.Write([]byte(rep.InFlightCSV()))
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}
+
 func (s *Server) analytics(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	from, to, ok := analyticsWindow(w, q)
