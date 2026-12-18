@@ -180,14 +180,12 @@ struct RequestListRow: View {
         HStack(alignment: .top, spacing: AppSpacing.xl) {
             RequestRing(item: item).padding(.top, 1)
             VStack(alignment: .leading, spacing: 1) {
+                Text(item.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                // The time sits beside the project, not the title, so a long title keeps the whole row width.
                 HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
-                    Text(item.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(item.project.isEmpty ? "" : model.projectTitle(item.project)).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                     Spacer(minLength: AppSpacing.sm)
-                    Text(RequestList.relativeTime(item.updatedAt)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                        .fixedSize()
-                }
-                if !item.project.isEmpty {
-                    Text(model.projectTitle(item.project)).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(RequestList.relativeTime(item.updatedAt)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                 }
                 HStack(spacing: AppSpacing.md) {
                     Text(item.status).font(.system(size: 12)).foregroundStyle(item.showsDot ? Color.primary : Color.secondary).lineLimit(1)

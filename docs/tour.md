@@ -4,15 +4,13 @@ Everything the app does, in the order you will meet it. The app is built for the
 
 Some of the recordings below show the earlier, session-first app. They are marked and still describe the developer view.
 
-## Home
+## The request list
 
-The first thing you see. Three lanes:
+The left column is one list of your requests, like the conversations in Messages. Each row has a progress ring, the title, the project, a one-line status ("Building · 2 of 4 tasks", "Waiting for you", "Delivered") and when it last moved. A red dot (or a count) marks a request that needs you; the Dock icon shows how many requests are waiting. Requests that need you come first, then the most recent. Finished and closed requests stay in the list, greyed, under **Earlier** (**Show more** loads older ones). Quick fixes are requests too.
 
-- **Needs you**: every decision and approval waiting on you, across all requests. Questions, plan approvals and budget approvals are answerable right here, with the same cards as on the request page. When there is nothing, the lane is not shown.
-- **In progress**: one card per request with its title, project, where it is (Planning, Waiting for your approval, Ready, Building, Reviewing), what it has spent against its budget, the planner's name, and the newest thing that happened. Click a card to open the request.
-- **Delivered**: what is finished, with its deliverable links (the pull requests), what it cost and how long it took.
+At the top, **All projects** narrows the list to one project (it is remembered), the pencil button (`cmd+n`) starts a new request, and the search field (`cmd+f`) finds requests by title or project. Right-click a row for the request menu. The toolbar's sidebar button hides and shows the list.
 
-With no requests yet, Home invites the first one.
+With nothing selected, the right side is the start box ("What do you want built?"). With no project yet it asks you to add one.
 
 Guide: [Structured work](work.md#in-the-mac-app)
 
@@ -33,7 +31,7 @@ Guide: [Structured work](work.md), [Quick mode](sessions.md#quick-mode)
 
 ## The request page
 
-Click a request in the rail (the slim column of icons on the left; the sidebar button in the toolbar widens it into a list with names). Top to bottom:
+Click a request in the list on the left. Top to bottom:
 
 - **Decisions** that need you, answered in place. A question card has a **You decide** button that hands the choice back to the planner; a plan approval shows a summary and what changed, and can be approved or sent back with a reason.
 - **Progress**: Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered. Paused and cancelled requests look different.
@@ -50,13 +48,9 @@ The request menu (More) pauses and resumes, changes the budget, restarts an agen
 
 Guide: [Structured work](work.md#in-the-mac-app)
 
-## Needs you
-
-The second icon of the rail (and the second row of the sidebar), with a badge of how many decisions are waiting. The same decisions as Home's first lane, on a page of their own. The dock badge and system notifications use the same count: "Needs your decision", "Plan ready for your approval", "Delivered".
-
 ## Projects
 
-Your repositories as projects: how many requests are active and delivered, and what they cost. Click one to see its requests, start a new request in it or show it in Finder. **Add a project** takes a folder or a web address.
+Projects are managed in **Settings > Projects**: **Add a project** takes a folder or a web address (and asks what to call it), the pencil renames it and the bin removes it from the list. The folder and its requests stay where they are.
 
 ## Spend
 
@@ -86,7 +80,7 @@ Guide: [The new-session wizard](sessions.md#the-new-session-wizard-mac-app)
 
 ![Switching between sessions](../assets/sessions.gif)
 
-`cmd+]` and `cmd+[` walk the rail (or the sidebar). `cmd+1` to `cmd+9` jump to an item: Home, Needs you, Projects, History, then the requests in progress. `cmd+k` finds any request, page or action by name.
+`cmd+]` and `cmd+[` walk the request list. `cmd+1` to `cmd+9` jump to a row. `cmd+k` finds any request or action by name.
 
 Guide: [Sessions](sessions.md)
 
