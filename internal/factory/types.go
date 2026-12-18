@@ -105,8 +105,11 @@ type Piece struct {
 type Graph struct {
 	// RubricVersion is the rubric the graph was graded with (0 for graphs from before the fact
 	// rubric: those keep their stored grades and are never regraded).
-	RubricVersion int     `json:"rubric_version,omitempty"`
-	Pieces        []Piece `json:"pieces"`
+	RubricVersion int `json:"rubric_version,omitempty"`
+	// RubricHash identifies the rubrics the graph was graded with (the hash of the work item's
+	// recorded rubrics); empty on a graph from before rubrics were settings.
+	RubricHash string  `json:"rubric_hash,omitempty"`
+	Pieces     []Piece `json:"pieces"`
 }
 
 // MaxPieces is the most pieces a graph may have.

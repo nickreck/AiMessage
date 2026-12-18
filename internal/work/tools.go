@@ -1,5 +1,11 @@
 package work
 
+import (
+	"fmt"
+
+	"github.com/nickreck/aimessage/internal/factory"
+)
+
 // ToolSpec is one MCP tool of the work server.
 type ToolSpec struct {
 	Name        string         `json:"name"`
@@ -39,8 +45,12 @@ func classEnumOrNone(desc string) props {
 	return tEnum(desc, names...)
 }
 
-// ManagerTools are the tools a work item's manager has.
-func ManagerTools() []ToolSpec {
+// ManagerTools are the tools a work item's manager has under the shipped rubrics.
+func ManagerTools() []ToolSpec { return ManagerToolsFor(factory.DefaultRubrics()) }
+
+// ManagerToolsFor are the tools of a manager whose work item uses these rubrics: the schema of
+// submit_plan_graph lists the facts of its grading rubric.
+func ManagerToolsFor(r factory.Rubrics) []ToolSpec {
 	return []ToolSpec{
 		{
 			Name:        "get_work_state",
@@ -98,7 +108,7 @@ func ManagerTools() []ToolSpec {
 		{
 			Name:        "submit_plan_graph",
 			Description: submitPlanGraphDescription,
-			InputSchema: object(props{"graph": graphSchema()}, "graph"),
+			InputSchema: object(props{"graph": graphSchema(r.Grading)}, "graph"),
 		},
 		{
 			Name:        "submit_plan",
@@ -108,27 +118,38 @@ func ManagerTools() []ToolSpec {
 	}
 }
 
-// SupervisionTools are the manager's tools for running the worker.
-func SupervisionTools() []ToolSpec {
+// SupervisionTools are the manager's tools for running the worker under the shipped rubrics.
+func SupervisionTools() []ToolSpec { return SupervisionToolsFor(factory.DefaultRubrics()) }
+
+// answerWorkerSchema is the schema of answer_worker, generated from the question rubric.
+func answerWorkerSchema(q factory.QuestionRubric) map[string]any {
+	fp := props{}
+	for _, f := range q.Facts {
+		fp[f.ID] = tBool(f.Question)
+	}
+	return object(props{
+		"consult_id": props{"type": "integer", "description": "The consult's id."},
+		"answer":     tStr("The answer: a decision and what the worker should do."),
+		"class":      classEnumOrNone("The decision class the question falls under, or none for a pure fact lookup with no decision in it."),
+		"facts":      object(fp, q.FactIDs()...),
+	}, "consult_id", "answer", "class", "facts")
+}
+
+func answerWorkerDescription(q factory.QuestionRubric) string {
+	return "Answer one of the worker's consults. This is the only way the answer reaches the worker: chat text does not. consult_id is the id in the consult message. " +
+		fmt.Sprintf("State honestly what kind of question it is: class (the decision class, or none for a pure fact lookup with no decision in it) and %d yes/no facts (%s). The daemon, not you, decides from them and from the autonomy policy whether the owner must be asked. ", len(q.Facts), questionFactsText(q)) +
+		questionRulesText(q) + " " +
+		"When the policy says ask, your answer is NOT delivered: it is held as your recommendation, a question goes to the owner, and you get {status: held}. When the owner has answered you are told; call answer_worker again for the same consult and it is delivered. Calling again before that changes nothing."
+}
+
+// SupervisionToolsFor are the manager's tools for running the worker, under the rubrics of its
+// work item: answer_worker asks for the facts of its question rubric.
+func SupervisionToolsFor(r factory.Rubrics) []ToolSpec {
 	return []ToolSpec{
 		{
-			Name: "answer_worker",
-			Description: "Answer one of the worker's consults. This is the only way the answer reaches the worker: chat text does not. consult_id is the id in the consult message. " +
-				"State honestly what kind of question it is: class (the decision class, or none for a pure fact lookup with no decision in it) and five yes/no facts. The daemon, not you, decides from them and from the autonomy policy whether the owner must be asked: " +
-				"irreversible_or_external or security_relevant force class risky, changes_acceptance_or_scope forces scope, any true fact makes it important. " +
-				"When the policy says ask, your answer is NOT delivered: it is held as your recommendation, a question goes to the owner, and you get {status: held}. When the owner has answered you are told; call answer_worker again for the same consult and it is delivered. Calling again before that changes nothing.",
-			InputSchema: object(props{
-				"consult_id": props{"type": "integer", "description": "The consult's id."},
-				"answer":     tStr("The answer: a decision and what the worker should do."),
-				"class":      classEnumOrNone("The decision class the question falls under, or none for a pure fact lookup with no decision in it."),
-				"facts": object(props{
-					"changes_acceptance_or_scope": tBool("The answer changes the acceptance criteria or the scope of the work."),
-					"irreversible_or_external":    tBool("The answer commits to something that cannot be undone or that reaches outside the repository."),
-					"security_relevant":           tBool("The answer touches security, secrets, permissions or sandbox limits."),
-					"adds_cost":                   tBool("The answer adds meaningful cost (money, time, or a larger change)."),
-					"owner_preference_only":       tBool("The answer is a matter of the owner's taste, not of fact or engineering."),
-				}, AnswerFacts...),
-			}, "consult_id", "answer", "class", "facts"),
+			Name:        "answer_worker",
+			Description: answerWorkerDescription(r.Question),
+			InputSchema: answerWorkerSchema(r.Question),
 		},
 		{
 			Name:        "instruct_worker",
@@ -230,11 +251,14 @@ func ReviewerTools() []ToolSpec {
 	}
 }
 
-// ToolsFor is the tool list of a session role; an unknown role has none.
-func ToolsFor(role string) []ToolSpec {
+// ToolsFor is the tool list of a session role under the shipped rubrics; an unknown role has none.
+func ToolsFor(role string) []ToolSpec { return ToolsForRubrics(role, factory.DefaultRubrics()) }
+
+// ToolsForRubrics is the tool list of a session role whose work item uses these rubrics.
+func ToolsForRubrics(role string, r factory.Rubrics) []ToolSpec {
 	switch role {
 	case RoleManager:
-		return append(ManagerTools(), SupervisionTools()...)
+		return append(ManagerToolsFor(r), SupervisionToolsFor(r)...)
 	case RoleWorker:
 		return WorkerTools()
 	case RoleReviewer:

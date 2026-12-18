@@ -55,21 +55,12 @@ func (s *Service) reviewRounds() int {
 	return defaultReviewRounds
 }
 
-func (s *Service) reviewRubric() []factory.ReviewItem {
-	if s.ReviewItems != nil {
-		if items := s.ReviewItems(); len(items) > 0 {
-			return items
-		}
-	}
-	return factory.ShippedReviewItems()
-}
-
 // pieceReviewItems are the items a reviewer of the piece must answer: the rubric items that apply
 // to the piece's grade, then the planner's requirements for the piece (req-1, req-2, ...).
-func (s *Service) pieceReviewItems(gx *ExecGraph, row store.WorkPiece) []factory.ReviewItem {
+func (s *Service) pieceReviewItems(w store.Work, gx *ExecGraph, row store.WorkPiece) []factory.ReviewItem {
 	var gr factory.Grade
 	_ = json.Unmarshal([]byte(row.GradeJSON), &gr)
-	items := factory.ReviewItemsFor(s.reviewRubric(), gr)
+	items := factory.ReviewItemsFor(RubricsOf(w).Review, gr)
 	if p, ok := gx.Graph.Piece(row.ID); ok {
 		items = append(items, factory.RequirementItems(p.Review)...)
 	}
@@ -251,7 +242,7 @@ func (s *Service) requestPieceReview(w store.Work, gx *ExecGraph, row store.Work
 	if rs := s.Reviews(w.ID, row.ID); len(rs) > 0 {
 		prev = &rs[len(rs)-1]
 	}
-	body := ReviewRequestText(ReviewRequest{Round: round, Piece: s.BuilderPieceFor(w, gx, row), Branch: row.Branch, Items: s.pieceReviewItems(gx, row), Previous: prev,
+	body := ReviewRequestText(ReviewRequest{Round: round, Piece: s.BuilderPieceFor(w, gx, row), Branch: row.Branch, Items: s.pieceReviewItems(w, gx, row), Previous: prev,
 		DoneSummary: summary, DoneVerification: verification})
 	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review %s, round %d", piece.Title, round), Body: body,
 		Data:    map[string]any{"piece": row.ID, "round": round, "branch": row.Branch},
@@ -335,7 +326,7 @@ func (s *Service) RequestIntegrationReview(w store.Work, gx *ExecGraph, tip stri
 		}
 	}
 	body := ReviewRequestText(ReviewRequest{Round: round, Integration: true, Piece: BuilderPiece{Title: w.Title, Acceptance: accept, Base: w.IntegrationBranch}, Branch: w.IntegrationBranch,
-		Items: factory.IntegrationReviewItems(), Previous: prev, Tip: tip})
+		Items: integrationItems(w), Previous: prev, Tip: tip})
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review the whole change, round %d", round), Body: body,
 		Data: map[string]any{"piece": "", "integration": true, "round": round, "tip": tip, "branch": w.IntegrationBranch}, IdemKey: key})
 	return e, err
@@ -361,7 +352,7 @@ func (s *Service) reviewerPlan(w store.Work, pieceID string, integration bool) (
 			pieces = append(pieces, s.pieceBrief(w, gx, r))
 		}
 		out["pieces"], out["integration_branch"] = pieces, w.IntegrationBranch
-		out["items"], out["previous_rounds"] = itemViews(factory.IntegrationReviewItems()), s.Reviews(w.ID, "")
+		out["items"], out["previous_rounds"] = itemViews(integrationItems(w)), s.Reviews(w.ID, "")
 		return out, nil
 	}
 	gx, row, err := s.pieceOf(w, pieceID)
@@ -374,7 +365,7 @@ func (s *Service) reviewerPlan(w store.Work, pieceID string, integration bool) (
 	for _, it := range factory.RequirementItems(piece.Review) {
 		reqs = append(reqs, map[string]any{"id": it.ID, "requirement": it.Question})
 	}
-	out["review"] = map[string]any{"round": row.ReviewRound, "requirements": reqs, "items": itemViews(s.pieceReviewItems(gx, row)), "previous_rounds": s.Reviews(w.ID, pieceID)}
+	out["review"] = map[string]any{"round": row.ReviewRound, "requirements": reqs, "items": itemViews(s.pieceReviewItems(w, gx, row)), "previous_rounds": s.Reviews(w.ID, pieceID)}
 	return out, nil
 }
 
@@ -444,7 +435,7 @@ func (s *Service) submitReview(w store.Work, args map[string]any, idem string) (
 		}
 		return nil, fmt.Errorf("no review is requested for piece %q now (it is %s): a review request arrives as a message", pieceID, row.Status)
 	}
-	items := s.pieceReviewItems(gx, row)
+	items := s.pieceReviewItems(w, gx, row)
 	verdict, more := factory.Verdict(items, ra.Items, ra.Findings)
 	if problems = append(problems, more...); len(problems) > 0 {
 		return nil, problemsError(problems)
@@ -502,7 +493,7 @@ func (s *Service) submitIntegrationReview(w store.Work, session string, ra revie
 	if v, ok := s.integrationReviewOf(w.ID, tip); ok {
 		return map[string]any{"status": "submitted", "verdict": v.Verdict, "note": "This change was reviewed already. End your turn."}, nil
 	}
-	verdict, more := factory.Verdict(factory.IntegrationReviewItems(), ra.Items, ra.Findings)
+	verdict, more := factory.Verdict(integrationItems(w), ra.Items, ra.Findings)
 	if problems = append(problems, more...); len(problems) > 0 {
 		return nil, problemsError(problems)
 	}
@@ -511,7 +502,7 @@ func (s *Service) submitIntegrationReview(w store.Work, session string, ra revie
 		round = int(n)
 	}
 	v := ReviewView{Integration: true, Round: round, Verdict: verdict, Items: ra.Items, Findings: ra.Findings, Summary: ra.Summary, Tip: tip}
-	v.Unverified, v.UnverifiedRequired = factory.Unverified(factory.IntegrationReviewItems(), ra.Items)
+	v.Unverified, v.UnverifiedRequired = factory.Unverified(integrationItems(w), ra.Items)
 	data := map[string]any{"piece": "", "integration": true, "round": round, "tip": tip, "verdict": verdict, "items": ra.Items, "findings": nonNilFindings(ra.Findings), "summary": ra.Summary,
 		"reviewer_session": session, "model": s.reviewerModel(w.ID, session)}
 	if len(v.Unverified) > 0 {
@@ -533,4 +524,9 @@ func (s *Service) submitIntegrationReview(w store.Work, session string, ra revie
 func isReviewerConsult(e store.WorkEntry) bool {
 	role, _ := e.Data["role"].(string)
 	return role == RoleReviewer
+}
+
+// integrationItems are the items of the whole-change review under the rubrics of the work item.
+func integrationItems(w store.Work) []factory.ReviewItem {
+	return factory.IntegrationReviewItemsOf(RubricsOf(w).Review)
 }

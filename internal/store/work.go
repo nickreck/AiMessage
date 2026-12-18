@@ -48,6 +48,12 @@ type Work struct {
 	// IntegrationReviewer is the session that reviews the whole integrated change (empty until
 	// every piece is merged).
 	IntegrationReviewer string `json:"integration_reviewer,omitempty"`
+	// RubricsJSON is the rubrics (grading, review, question, sensitive paths) in force when the
+	// item was created and RubricsHash their hash. Both are set once, at creation: editing the
+	// settings never changes a request that exists. Empty on an item from before they were
+	// recorded, which uses the shipped rubrics.
+	RubricsJSON string `json:"-"`
+	RubricsHash string `json:"-"`
 }
 
 // Plan states.
@@ -96,7 +102,7 @@ var ErrNoWork = errors.New("no such work item")
 
 const workCols = `id, title, repo, base, objective, shape, autonomy, policy_json, phase, paused, manager_session,
 	worker_session, plan_version, approved_version, created_at, updated_at, closed, cost_cap_micros, loop_state,
-	integration_branch, integration_worktree, integration_reviewer`
+	integration_branch, integration_worktree, integration_reviewer, rubrics_json, rubrics_hash`
 
 func scanWork(sc rowScanner) (Work, error) {
 	var w Work
@@ -104,7 +110,7 @@ func scanWork(sc rowScanner) (Work, error) {
 	var created, updated int64
 	if err := sc.Scan(&w.ID, &w.Title, &w.Repo, &w.Base, &w.Objective, &w.Shape, &w.Autonomy, &w.PolicyJSON, &w.Phase,
 		&paused, &w.ManagerSession, &w.WorkerSession, &w.PlanVersion, &w.ApprovedVersion, &created, &updated, &closed, &w.CostCapMicros, &w.LoopState,
-		&w.IntegrationBranch, &w.IntegrationWorktree, &w.IntegrationReviewer); err != nil {
+		&w.IntegrationBranch, &w.IntegrationWorktree, &w.IntegrationReviewer, &w.RubricsJSON, &w.RubricsHash); err != nil {
 		return Work{}, err
 	}
 	w.Paused, w.Closed = paused != 0, closed != 0
@@ -120,7 +126,7 @@ func (s *Store) SaveWork(w Work) error {
 	if w.CreatedAt.IsZero() {
 		w.CreatedAt = w.UpdatedAt
 	}
-	_, err := s.DB.Exec(`INSERT INTO work(`+workCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	_, err := s.DB.Exec(`INSERT INTO work(`+workCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		 integration_branch=excluded.integration_branch, integration_worktree=excluded.integration_worktree, integration_reviewer=excluded.integration_reviewer,
 		 title=excluded.title, repo=excluded.repo, base=excluded.base, objective=excluded.objective, shape=excluded.shape,
@@ -130,7 +136,7 @@ func (s *Store) SaveWork(w Work) error {
 		 updated_at=excluded.updated_at, closed=excluded.closed, cost_cap_micros=excluded.cost_cap_micros, loop_state=excluded.loop_state`,
 		w.ID, w.Title, w.Repo, w.Base, w.Objective, w.Shape, w.Autonomy, w.PolicyJSON, w.Phase, b2i(w.Paused),
 		w.ManagerSession, w.WorkerSession, w.PlanVersion, w.ApprovedVersion, w.CreatedAt.UnixMilli(), w.UpdatedAt.UnixMilli(), b2i(w.Closed), w.CostCapMicros, w.LoopState,
-		w.IntegrationBranch, w.IntegrationWorktree, w.IntegrationReviewer)
+		w.IntegrationBranch, w.IntegrationWorktree, w.IntegrationReviewer, w.RubricsJSON, w.RubricsHash)
 	return err
 }
 

@@ -104,23 +104,24 @@ func (t Table) Validate(pr Prices) []string {
 // Config is everything routing is configured by.
 type Config struct {
 	Table     Table     `json:"table"`
-	Weights   Weights   `json:"weights"`
 	Estimates Estimates `json:"estimates"`
-	// Sensitive maps path globs to the fact a scope entry reaching them sets.
+	// Grading is the grading rubric (with the category weights) and Sensitive maps path globs to
+	// the fact a scope entry reaching them sets.
+	Grading   GradingRubric     `json:"grading_rubric"`
 	Sensitive map[string]string `json:"sensitive_paths"`
 }
 
 // DefaultConfig is the shipped configuration.
 func DefaultConfig() Config {
-	return Config{Table: DefaultTable(), Weights: DefaultWeights(), Estimates: DefaultEstimates(), Sensitive: DefaultSensitivePaths()}
+	return Config{Table: DefaultTable(), Estimates: DefaultEstimates(), Grading: DefaultGrading(), Sensitive: DefaultSensitivePaths()}
 }
 
 // Validate checks the whole configuration and returns every problem.
 func (c Config) Validate(pr Prices) []string {
 	errs := c.Table.Validate(pr)
-	errs = append(errs, c.Weights.Validate()...)
 	errs = append(errs, c.Estimates.Validate()...)
-	errs = append(errs, ValidateSensitivePaths(c.Sensitive)...)
+	errs = append(errs, c.Grading.Validate()...)
+	errs = append(errs, ValidateSensitivePaths(c.Sensitive, c.Grading)...)
 	return errs
 }
 

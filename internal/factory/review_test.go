@@ -48,7 +48,7 @@ func TestReviewItemsForAppliesConditions(t *testing.T) {
 			}
 		}
 	}
-	if p := ValidateReviewItems(shipped); len(p) > 0 {
+	if p := ValidateReviewItems(shipped, DefaultGrading().CategoryIDs()); len(p) > 0 {
 		t.Fatalf("the shipped items are invalid: %v", p)
 	}
 	if got := itemIDs(IntegrationReviewItems()); got != "acceptance_met,tests_pass,no_unrelated_changes,contracts,repo_rules" {
@@ -58,10 +58,10 @@ func TestReviewItemsForAppliesConditions(t *testing.T) {
 
 func TestValidateReviewItems(t *testing.T) {
 	bad := []ReviewItem{{ID: "Bad Id", Question: "x"}, {ID: "a", Question: ""}, {ID: "a", Question: "y", When: "nonsense >= 3"}, {ID: "b", Question: "y", When: "security >= 9"}}
-	if got := ValidateReviewItems(bad); len(got) < 5 {
+	if got := ValidateReviewItems(bad, DefaultGrading().CategoryIDs()); len(got) < 5 {
 		t.Fatalf("problems %v", got)
 	}
-	if got := ValidateReviewItems(nil); len(got) != 1 {
+	if got := ValidateReviewItems(nil, nil); len(got) != 1 {
 		t.Fatalf("empty list: %v", got)
 	}
 }

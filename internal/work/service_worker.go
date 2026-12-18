@@ -115,7 +115,7 @@ func (s *Service) consultManager(workID string, args map[string]any, idem string
 	if question == "" {
 		return nil, errors.New("question is required")
 	}
-	data := map[string]any{"kind": kind, "question": question, "context": context}
+	data := map[string]any{"kind": kind, "question": question, "context": context, "answer_facts": RubricsOf(w).Question.FactIDs()}
 	if piece := str(args, pieceArg); piece != "" {
 		data["piece"] = piece // the consult belongs to that piece's builder, and counts against its limit
 	}

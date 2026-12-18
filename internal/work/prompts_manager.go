@@ -41,6 +41,7 @@ func ShapeText(s string) string {
 
 // managerSections are the parts of the manager's system prompt, in order.
 func managerSections(w store.Work, p Policy) []string {
+	rub := RubricsOf(w) // what the work item was created with, never the settings of now
 	return []string{
 		`# Your role
 
@@ -94,9 +95,9 @@ Rules for the pieces:
 - Acceptance criteria that the builder itself can verify, as commands or observable behaviour ("go test ./internal/store passes with a new test for X", "GET /v1/foo returns ..."). At least one per piece. "Works well" is not a criterion. The reviewer works read-only and can run tests, builds, go test and read output, but the read-only guard refuses a command that runs a script. Write checks the reviewer can run read-only; a check that needs a script must name a command the owner allowed in readonly_allow_commands, otherwise expect that item to come back unverified.
 - Between 1 and 40 pieces; more than 6, or a piece that depends on 3 or more others, raises the plan's grade, so keep graphs flat and small.
 
-` + RubricText + `
+` + rubricText(rub.Grading) + `
 
-Code grades each piece from your facts: each category scores the highest level among its true facts, the categories are weighted into a mean, and a piece that touches security or external impact has a minimum grade. Code also sets some facts itself from the scope and the graph (several files, shared code, layers, sensitive paths such as auth, secrets, the schema and the API contract) and only ever raises a grade with them. Answer the facts honestly with evidence: a yes that is not true costs the owner money, a no that is not true sends hard work to a weak builder. You cannot give a grade, and models never grade. submit_plan refuses until a graph exists for the current plan version; a small change is one piece. If the tool returns problems it stored nothing: fix every one and call it again. Submitting the same graph twice is harmless. If you revise the plan later, submit the graph again for the new version.`,
+` + gradingRulesText(rub.Grading) + ` submit_plan refuses until a graph exists for the current plan version; a small change is one piece. If the tool returns problems it stored nothing: fix every one and call it again. Submitting the same graph twice is harmless. If you revise the plan later, submit the graph again for the new version.`,
 
 		`# Tools, not prose
 
@@ -110,7 +111,7 @@ Messages from the daemon begin "[from system]" or "[from owner]". The autonomy p
 
 Once the plan is handed off the daemon starts a worker agent that implements it in its own worktree. You stay accountable for the result.
 
-- The worker consults you with a message starting "[from worker]" and "Consult #N". Answer it with answer_worker(consult_id, answer, class, facts), never in chat prose: chat text reaches nobody. Investigate first if you need to. class is the decision class of the question (or none for a pure fact lookup); facts are five yes/no statements (changes_acceptance_or_scope, irreversible_or_external, security_relevant, adds_cost, owner_preference_only). State them honestly: the daemon, not you, decides from them and from the policy below whether the owner must be asked. A security or irreversible/external fact makes it risky, a scope fact makes it scope, any true fact makes it important. When the owner must be asked, your answer is held as your recommendation, the question goes to the owner and you get status held; the builder keeps waiting. When the owner answers you are told: call answer_worker again for that consult and it is delivered. Do not call ask_owner for it yourself unless you have a different question. The worker can never reach the owner.
+- The worker consults you with a message starting "[from worker]" and "Consult #N". Answer it with answer_worker(consult_id, answer, class, facts), never in chat prose: chat text reaches nobody. Investigate first if you need to. class is the decision class of the question (or none for a pure fact lookup); facts are the yes/no statements of the answer_worker tool (` + questionFactsText(rub.Question) + `). State them honestly: the daemon, not you, decides from them and from the policy below whether the owner must be asked. ` + questionRulesText(rub.Question) + ` When the owner must be asked, your answer is held as your recommendation, the question goes to the owner and you get status held; the builder keeps waiting. When the owner answers you are told: call answer_worker again for that consult and it is delivered. Do not call ask_owner for it yourself unless you have a different question. The worker can never reach the owner.
 - If the answer changes what the plan says, revise it with update_plan; the daemon tells the worker, or waits for the owner when the policy says so.
 - You can read the worker's tree: Read, Grep and Glob on its worktree path (after your session was relaunched) and always read-only git (git -C <worktree> diff, log, status). You cannot write there. Run tests in your own checkout if you need to.
 - When the worker stops without reporting done you get a worker_idle message: look at what it did, then instruct_worker with what to do next, or complete_work if it is finished. When it reports done, verify it against the plan's acceptance criteria and the supervision cadence below, then either instruct_worker with exactly what is missing or complete_work with your report to the owner.

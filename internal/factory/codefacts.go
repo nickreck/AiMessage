@@ -13,17 +13,6 @@ type CodeFact struct {
 	Reason string `json:"reason"`
 }
 
-// SharedCodeDependents is the number of pieces that depend on a piece at which it counts as
-// shared code.
-const SharedCodeDependents = 3
-
-// LayerAreas is the number of distinct areas at which a piece spans layers; CrossCuttingAreas
-// the number at which it cuts across the system.
-const (
-	LayerAreas        = 3
-	CrossCuttingAreas = 5
-)
-
 // DefaultSensitivePaths are the shipped sensitive paths: a glob, and the fact a scope entry that
 // overlaps it sets.
 func DefaultSensitivePaths() map[string]string {
@@ -40,9 +29,13 @@ func DefaultSensitivePaths() map[string]string {
 	}
 }
 
-// ValidateSensitivePaths checks the glob to fact map of the work_sensitive_paths setting.
-func ValidateSensitivePaths(m map[string]string) []string {
+// ValidateSensitivePaths checks the glob to fact map of the work_sensitive_paths setting against
+// the facts of a grading rubric.
+func ValidateSensitivePaths(m map[string]string, r GradingRubric) []string {
 	var errs []string
+	if len(m) > maxSensitive {
+		errs = append(errs, fmt.Sprintf("there are %d sensitive paths; the most is %d", len(m), maxSensitive))
+	}
 	globs := make([]string, 0, len(m))
 	for g := range m {
 		globs = append(globs, g)
@@ -52,11 +45,23 @@ func ValidateSensitivePaths(m map[string]string) []string {
 		if strings.TrimSpace(g) == "" {
 			errs = append(errs, "a sensitive path has an empty glob")
 		}
-		if _, _, ok := FactLookup(m[g]); !ok {
+		if _, _, ok := r.Fact(m[g]); !ok {
 			errs = append(errs, fmt.Sprintf("sensitive path %q names the unknown fact %q", g, m[g]))
 		}
 	}
 	return errs
+}
+
+// SensitiveFor is the shipped sensitive paths that name a fact of the rubric: the paths in force
+// when the setting is null and the rubric is changed.
+func SensitiveFor(r GradingRubric) map[string]string {
+	out := map[string]string{}
+	for g, f := range DefaultSensitivePaths() {
+		if _, _, ok := r.Fact(f); ok {
+			out[g] = f
+		}
+	}
+	return out
 }
 
 // pathSegs is a scope entry as path segments, with whether it names a subtree (a directory, or a
@@ -144,7 +149,7 @@ func areaOf(entry string) string {
 // CodeFacts computes the facts code sets for a piece. dependents is how many pieces of the graph
 // list it in depends_on; sensitive maps path globs to the fact a scope entry overlapping one
 // sets. The result is in rubric order.
-func CodeFacts(p Piece, dependents int, sensitive map[string]string) []CodeFact {
+func CodeFacts(p Piece, dependents int, r GradingRubric, sensitive map[string]string) []CodeFact {
 	reasons := map[string]string{}
 	set := func(id, reason string) {
 		if _, ok := reasons[id]; !ok {
@@ -163,23 +168,29 @@ func CodeFacts(p Piece, dependents int, sensitive map[string]string) []CodeFact 
 		}
 		areas[areaOf(e)] = true
 	}
+	b := r.CodeFacts
+	bind := func(id, reason string) {
+		if id != "" {
+			set(id, reason)
+		}
+	}
 	switch {
 	case len(p.Scope) > 1:
-		set("several_files", fmt.Sprintf("the scope has %d entries", len(p.Scope)))
+		bind(b.SeveralFiles, fmt.Sprintf("the scope has %d entries", len(p.Scope)))
 	case multi:
-		set("several_files", "the scope is a folder or a glob")
+		bind(b.SeveralFiles, "the scope is a folder or a glob")
 	}
-	if dependents >= SharedCodeDependents {
-		set("touches_shared_code", fmt.Sprintf("%d pieces depend on it", dependents))
+	if dependents >= b.SharedCodeDependents && b.SharedCodeDependents > 0 {
+		bind(b.TouchesSharedCode, fmt.Sprintf("%d pieces depend on it", dependents))
 	}
-	if len(areas) >= LayerAreas {
-		set("spans_layers", fmt.Sprintf("the scope covers %d areas (%s)", len(areas), joinSorted(areas)))
+	if len(areas) >= b.LayerAreas && b.LayerAreas > 0 {
+		bind(b.SpansLayers, fmt.Sprintf("the scope covers %d areas (%s)", len(areas), joinSorted(areas)))
 	}
 	switch {
 	case whole:
-		set("cross_cutting", "the scope is the whole repository")
-	case len(areas) >= CrossCuttingAreas:
-		set("cross_cutting", fmt.Sprintf("the scope covers %d areas (%s)", len(areas), joinSorted(areas)))
+		bind(b.CrossCutting, "the scope is the whole repository")
+	case len(areas) >= b.CrossCuttingAreas && b.CrossCuttingAreas > 0:
+		bind(b.CrossCutting, fmt.Sprintf("the scope covers %d areas (%s)", len(areas), joinSorted(areas)))
 	}
 	globs := make([]string, 0, len(sensitive))
 	for g := range sensitive {
@@ -198,7 +209,7 @@ func CodeFacts(p Piece, dependents int, sensitive map[string]string) []CodeFact 
 		}
 	}
 	var out []CodeFact
-	for _, c := range rubric {
+	for _, c := range r.Categories {
 		for _, f := range c.Facts {
 			if r, ok := reasons[f.ID]; ok {
 				out = append(out, CodeFact{ID: f.ID, Reason: r})

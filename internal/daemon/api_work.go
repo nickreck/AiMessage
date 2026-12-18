@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/factory"
 	"github.com/nickreck/aimessage/internal/gitx"
 	"github.com/nickreck/aimessage/internal/id"
 	"github.com/nickreck/aimessage/internal/sessions"
@@ -122,6 +123,22 @@ type WorkDetail struct {
 	// Deliverables are the pull requests of the request: the integration pull request, the pull
 	// requests of builder or single-worker sessions.
 	Deliverables []work.Deliverable `json:"deliverables"`
+	// Rubrics says which rubrics the request uses: the ones recorded when it was created.
+	Rubrics WorkRubrics `json:"rubrics"`
+}
+
+// WorkRubrics is which rubrics a work item uses. A request keeps the rubrics (grading, review,
+// question and sensitive paths) that were in force when it was created; editing Settings changes
+// only requests created afterwards.
+type WorkRubrics struct {
+	// Hash identifies the rubrics the request uses (12 hex digits); the graph records the same hash.
+	Hash string `json:"hash"`
+	// CurrentHash is the hash of the rubrics in the settings now.
+	CurrentHash string `json:"current_hash"`
+	// Differs is true when the settings have changed since the request was created.
+	Differs bool `json:"differs"`
+	// Shipped is true when the request uses the shipped rubrics (all of them, no customization).
+	Shipped bool `json:"shipped"`
 }
 
 // WorkEntries is GET /v1/work/{id}/entries. Last is the id of the newest entry returned (or the
@@ -376,6 +393,9 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 		d.Integration = in
 	}
 	d.Deliverables = s.workDeliverables(wk, d.Sessions)
+	d.Rubrics = WorkRubrics{Hash: work.RubricHashOf(wk), CurrentHash: configOf(s.store).Rubrics().Hash()}
+	d.Rubrics.Differs = d.Rubrics.Hash != d.Rubrics.CurrentHash
+	d.Rubrics.Shipped = d.Rubrics.Hash == factory.DefaultRubrics().Hash()
 	return d
 }
 
@@ -500,6 +520,7 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 	}
 	wk := store.Work{ID: workID, Title: title, Repo: req.Repo, Base: base, Objective: objective, Shape: req.Shape, Autonomy: level,
 		PolicyJSON: pol.Marshal(), Phase: work.PhasePlanning, ManagerSession: mgrID, CostCapMicros: work.MicrosOfUSD(req.CostCapUSD)}
+	work.RecordRubrics(&wk, cfg.Rubrics()) // the request keeps these whatever the settings become
 	if err := s.store.SaveWork(wk); err != nil {
 		removeAttachments(workID)
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -919,6 +940,40 @@ func (s *Server) workCall(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, WorkCallReply{Result: out})
+}
+
+// WorkToolsRequest is POST /v1/work/tools, how `aimessage work-mcp` asks for its tool list.
+type WorkToolsRequest struct {
+	Session string `json:"session"`
+	Token   string `json:"token"`
+}
+
+// WorkToolsReply is the tool list of a work session: its role's tools with the schemas generated
+// from the rubrics of its work item.
+type WorkToolsReply struct {
+	Tools []work.ToolSpec `json:"tools"`
+}
+
+// workTools serves the tools of a work session. The schemas of submit_plan_graph and answer_worker
+// come from the rubrics recorded on the session's work item, so they match what the gate and the
+// grading will check, whatever the settings are now.
+func (s *Server) workTools(w http.ResponseWriter, r *http.Request) {
+	var req WorkToolsRequest
+	if err := readJSON(r, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	sess, err := s.store.GetSession(req.Session)
+	if err != nil || sess.WorkID == "" || sess.Closed || !s.workTokens.valid(req.Session, req.Token) {
+		writeErr(w, http.StatusForbidden, "not authorized")
+		return
+	}
+	wk, err := s.store.GetWork(sess.WorkID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, WorkToolsReply{Tools: work.ToolsForRubrics(sess.Role, work.RubricsOf(wk))})
 }
 
 func attachmentsOf(in []sessions.CreateAttachment) []ChatAttachment {

@@ -5,12 +5,15 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/nickreck/aimessage/internal/factory"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
-// AnswerFacts are the yes/no facts the manager states about a consult when it answers it. Code,
-// not the manager, turns them into whether the owner must be asked (decideConsult).
-var AnswerFacts = []string{"changes_acceptance_or_scope", "irreversible_or_external", "security_relevant", "adds_cost", "owner_preference_only"}
+// AnswerFacts are the ids of the shipped question rubric: the yes/no facts the manager states about
+// a consult when it answers it. A work item's own question rubric (work_question_rubric, recorded
+// when it was created) may list others. Code, not the manager, turns them into whether the owner
+// must be asked (decideConsult).
+var AnswerFacts = factory.DefaultQuestionRubric().FactIDs()
 
 // ClassNone is the class of a pure fact lookup: a question with no decision in it.
 const ClassNone = "none"
@@ -22,7 +25,7 @@ const DispositionOwnerAnswered = "owner_answered"
 type consultGate struct {
 	Class          string          // as the manager stated it
 	EffectiveClass string          // after the facts forced it
-	Facts          map[string]bool // all five, as stated
+	Facts          map[string]bool // every fact of the question rubric, as stated
 	Important      bool
 	Disposition    string // decide, inform, ask or owner_answered
 }
@@ -35,15 +38,16 @@ func (g consultGate) data() map[string]any {
 	return map[string]any{"class": g.Class, "effective_class": g.EffectiveClass, "facts": facts, "important": g.Important, "disposition": g.Disposition}
 }
 
-// parseAnswerFacts reads the five required booleans.
-func parseAnswerFacts(v any) (map[string]bool, error) {
+// parseAnswerFacts reads the required booleans of the question rubric.
+func parseAnswerFacts(q factory.QuestionRubric, v any) (map[string]bool, error) {
+	ids := q.FactIDs()
 	m, ok := v.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("facts is required: an object with the booleans %s", strings.Join(AnswerFacts, ", "))
+		return nil, fmt.Errorf("facts is required: an object with the booleans %s", strings.Join(ids, ", "))
 	}
 	out := map[string]bool{}
 	var bad []string
-	for _, k := range AnswerFacts {
+	for _, k := range ids {
 		b, ok := m[k].(bool)
 		if !ok {
 			bad = append(bad, k)
@@ -56,26 +60,12 @@ func parseAnswerFacts(v any) (map[string]bool, error) {
 	return out, nil
 }
 
-// decideConsult is the gate: the facts force the class, any true fact makes the decision
-// important, and the policy of the work item says what may be done with it. Nothing here is the
-// manager's judgement beyond the facts it states.
-func decideConsult(w store.Work, class string, facts map[string]bool) consultGate {
-	g := consultGate{Class: class, EffectiveClass: class, Facts: facts}
-	for _, v := range facts {
-		g.Important = g.Important || v
-	}
-	switch {
-	case facts["irreversible_or_external"] || facts["security_relevant"]:
-		g.EffectiveClass = string(ClassRisky)
-	case facts["changes_acceptance_or_scope"]:
-		g.EffectiveClass = string(ClassScope)
-	case class == ClassNone && g.Important:
-		// A lookup that carries a cost or an owner preference is still a decision.
-		g.EffectiveClass = string(ClassApproach)
-		if facts["owner_preference_only"] {
-			g.EffectiveClass = string(ClassAssumption)
-		}
-	}
+// decideConsult is the gate: the facts of the work item's question rubric force the class, a true
+// important fact makes the decision important, and the policy of the work item says what may be
+// done with it. Nothing here is the manager's judgement beyond the facts it states.
+func decideConsult(w store.Work, q factory.QuestionRubric, class string, facts map[string]bool) consultGate {
+	g := consultGate{Class: class, Facts: facts}
+	g.EffectiveClass, g.Important = q.Decide(class, facts)
 	if g.EffectiveClass == ClassNone {
 		g.Disposition = string(Decide)
 		return g
@@ -132,7 +122,7 @@ func (s *Service) answerWorker(workID string, args map[string]any) (any, error) 
 	if class != ClassNone && !ValidClass(class) {
 		return nil, fmt.Errorf("class is required and must be one of %s, or none for a pure fact lookup", classNames())
 	}
-	facts, err := parseAnswerFacts(args["facts"])
+	facts, err := parseAnswerFacts(RubricsOf(w).Question, args["facts"])
 	if err != nil {
 		return nil, err
 	}
@@ -144,7 +134,7 @@ func (s *Service) answerWorker(workID string, args map[string]any) (any, error) 
 	if old, found, _ := s.Store.AnswerOf(c.ID); found {
 		return map[string]any{"status": "already_answered", "entry": old.ID, "note": "This consult was answered already."}, nil
 	}
-	gate := decideConsult(w, class, facts)
+	gate := decideConsult(w, RubricsOf(w).Question, class, facts)
 	q, ownerAnswered, linked := s.consultQuestion(workID, c.ID)
 	switch {
 	case ownerAnswered:

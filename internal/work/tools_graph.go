@@ -1,9 +1,6 @@
 package work
 
 import (
-	"fmt"
-	"strings"
-
 	"github.com/nickreck/aimessage/internal/factory"
 )
 
@@ -21,11 +18,11 @@ func kindNames() []string {
 	return out
 }
 
-// factsSchema is the schema of a piece's facts, generated from the rubric so the two cannot drift.
-func factsSchema() props {
+// factsSchema is the schema of a piece's facts, generated from the grading rubric so the two cannot drift.
+func factsSchema(r factory.GradingRubric) props {
 	fp := props{}
 	var required []string
-	for _, c := range factory.Rubric() {
+	for _, c := range r.Categories {
 		for _, f := range c.Facts {
 			fp[f.ID] = object(props{
 				"yes":      tBool(f.Question + "?"),
@@ -38,7 +35,7 @@ func factsSchema() props {
 }
 
 // graphSchema is the input schema of the graph argument of submit_plan_graph.
-func graphSchema() props {
+func graphSchema(r factory.GradingRubric) props {
 	piece := object(props{
 		"id":         tStr("A short unique id (a-z, 0-9, dashes) other pieces use in depends_on."),
 		"title":      tStr("What the piece delivers, one line."),
@@ -46,28 +43,11 @@ func graphSchema() props {
 		"scope":      strList("The paths the piece may touch: path prefixes or globs such as internal/store/** or apps/mac/Sources/AiMessage/Rail.swift. Pieces that are not ordered by depends_on must have disjoint scopes."),
 		"acceptance": strList("Criteria a builder can verify itself (a test passes, a command's output, a behaviour). At least one."),
 		"depends_on": strList("Ids of pieces that must be merged before this one starts. Must form a DAG."),
-		"facts":      factsSchema(),
+		"facts":      factsSchema(r),
 		"review":     strList("Requirements for the reviewer of this piece: what to check beyond the acceptance criteria. Optional."),
 		"rationale":  tStr("One line note for the owner. It never changes a grade."),
 	}, "id", "title", "kind", "scope", "acceptance", "facts")
 	return props{"type": "object", "description": "The plan graph.", "properties": props{
 		"pieces": props{"type": "array", "minItems": 1, "maxItems": factory.MaxPieces, "items": piece},
 	}, "required": []string{"pieces"}}
-}
-
-// RubricText defines the rubric for the planner's prompt. It is generated from factory.Rubric(),
-// as the tool schema is, so neither can drift from the rubric code grades with.
-var RubricText = rubricText()
-
-func rubricText() string {
-	var b strings.Builder
-	b.WriteString("Answer every fact below for every piece: yes or no, and for every yes the evidence (what in the repository or the plan shows it). Code turns your answers into scores, adds the facts it can see itself (how many files and areas the scope covers, how many pieces depend on this one, sensitive paths) and derives risk and context. You give no scores, no risk, no context and no grade. Answer honestly: a yes you cannot back with evidence is a no. A true fact raises its category to the level shown; a category with no true fact scores 1.\n")
-	for _, c := range factory.Rubric() {
-		fmt.Fprintf(&b, "\n%s (%s):\n", c.ID, c.Summary)
-		for _, f := range c.Facts {
-			fmt.Fprintf(&b, "- %s (level %d): %s\n", f.ID, f.Level, f.Question)
-		}
-	}
-	b.WriteString("\nAlso give each piece a kind (ui, backend, refactor, test, docs, investigation, infra, other), and optionally review: requirements for the reviewer of that piece.")
-	return b.String()
 }

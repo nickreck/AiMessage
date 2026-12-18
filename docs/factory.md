@@ -51,7 +51,7 @@ Scope overlap: a path whose last part is not a file name or a wildcard covers it
 
 ## The rubric
 
-A piece is graded on eight **categories**. Each category has a fixed, ordered list of yes or no **facts**, each with a level from 2 to 5. The planner answers every fact; it never picks a number. `rubric_version` is 2.
+A piece is graded on **categories**. Each category has an ordered list of yes or no **facts**, each with a level from 2 to 5. The planner answers every fact; it never picks a number. `rubric_version` is 2. Everything below, the categories, facts, weights, floors, the risk and context rules and the facts code sets, is the **grading rubric**, a setting (`work_grading_rubric`) that can change without a new build; `null` is the shipped rubric, which is exactly the one described in the tables. See [Rubrics are settings](#rubrics-are-settings).
 
 | Category | Plain name in the app | Facts (level) |
 |---|---|---|
@@ -64,32 +64,160 @@ A piece is graded on eight **categories**. Each category has a fixed, ordered li
 | `novelty` | How new | `variation_of_existing_pattern` (2), `combines_patterns_newly` (3), `new_mechanism` (4), `no_precedent` (5) |
 | `verifiability` | How hard to check | `needs_new_tests` (2), `needs_harness_or_fixtures` (3), `needs_real_processes_timing_or_network` (4), `only_manual_or_judgement` (5) |
 
-The planner's prompt and the tool schema are generated from the same table (`factory.Rubric()`), so they cannot drift from the code. `GET /v1/work/routing` returns the rubric.
+The planner's prompt and the `submit_plan_graph` tool schema are generated from the request's rubric (see below), so they cannot drift from the code. `GET /v1/work/routing` returns the rubric in force and the shipped one.
 
 A category scores the **highest level among its facts that are yes**, and 1 when none is.
 
 ### Facts set by code
 
-Code adds facts that can only **raise** a score; each records `set_by: "code"` and its reason:
+Code adds facts that can only **raise** a score; each records `set_by: "code"` and its reason. Which fact each one sets is `code_facts` in the grading rubric (an empty id turns it off), with its threshold. Shipped:
 
 - `several_files`: the scope has more than one entry, or is a folder or a glob.
-- `touches_shared_code`: 3 or more pieces depend on this one.
-- `spans_layers`: the scope covers 3 or more areas (an area is the first two path segments).
-- `cross_cutting`: the scope is the whole repository, or covers 5 or more areas.
-- **Sensitive paths**: a scope entry that reaches a glob of `work_sensitive_paths` sets the fact beside it. The shipped paths are `**/auth/**` and `**/*token*` (`touches_auth_or_permissions`), `**/*secret*` and `**/*credential*` (`handles_secrets_or_credentials`), `internal/readonly/**` (`changes_sandbox_or_readonly_limits`), `internal/store/schema.go` (`changes_stored_data_or_schema`), `api/openapi.json` (`changes_public_api_or_cli`), `.github/workflows/**` (`irreversible_or_publishes_outside`) and `internal/pricing/**` (`changes_billing_budget_or_pricing`). Edit them in Settings, Routing, or with the setting; each fact must exist in the rubric.
+- `touches_shared_code`: 3 or more pieces depend on this one (`shared_code_dependents`).
+- `spans_layers`: the scope covers 3 or more areas (`layer_areas`; an area is the first two path segments).
+- `cross_cutting`: the scope is the whole repository, or covers 5 or more areas (`cross_cutting_areas`).
+- **Sensitive paths**: a scope entry that reaches a glob of `work_sensitive_paths` sets the fact beside it. The shipped paths are `**/auth/**` and `**/*token*` (`touches_auth_or_permissions`), `**/*secret*` and `**/*credential*` (`handles_secrets_or_credentials`), `internal/readonly/**` (`changes_sandbox_or_readonly_limits`), `internal/store/schema.go` (`changes_stored_data_or_schema`), `api/openapi.json` (`changes_public_api_or_cli`), `.github/workflows/**` (`irreversible_or_publishes_outside`) and `internal/pricing/**` (`changes_billing_budget_or_pricing`). Edit them in Settings, Routing, or with the setting; each fact must exist in the grading rubric. While the setting is `null`, the shipped paths that name a fact the rubric does not have are left out.
 
 ## Grading
 
 The grade of a piece is deterministic: the same facts always give the same grade.
 
-1. The **mean** is the weighted mean of the eight category scores. Default weights: ambiguity 0.20, blast_radius 0.15, security 0.15, external_impact 0.10, cost 0.05, latency 0.05, novelty 0.15, verifiability 0.15 (`work_routing_weights`; they need not sum to one, they are normalized; a stored value with the old five keys reads as the defaults).
+1. The **mean** is the weighted mean of the category scores, each category counting its `weight` (they need not sum to one, they are normalized). Shipped weights: ambiguity 0.20, blast_radius 0.15, security 0.15, external_impact 0.10, cost 0.05, latency 0.05, novelty 0.15, verifiability 0.15.
 2. The **computed grade** is the mean rounded to the nearest whole number (halves round up), 1 to 5.
-3. The **floor** is 4 when `security` or `external_impact` scores 5, and 3 when either scores 4. The **final grade** is the larger of the computed grade and the floor.
-4. **Risk** is derived: `high` when security or external impact is 4 or more, or the blast radius is 5; `medium` when any of the three is 3 or more; else `low`. **Context** is derived: `large` when the blast radius is 4 or more or the scope has more than 8 entries; `medium` when the radius is 3 or the scope has more than 3 entries; else `small`.
+3. The **floor** is the largest `grade` among the `floors` whose category scores `at_least` or more. Shipped: 4 when `security` or `external_impact` scores 5, and 3 when either scores 4. The **final grade** is the larger of the computed grade and the floor.
+4. **Risk** is derived from the `risk` rules: `high` when a `high` rule is met, else `medium` when a `medium` rule is met, else `low`. Shipped: high when security or external impact is 4 or more, or the blast radius is 5; medium when any of the three is 3 or more. **Context** is derived from the `context` rules: `large` when a `large` rule is met (a category at least a level, or the scope has more than `scope_entries_over` entries), else `medium` by the `medium` rule, else `small`. Shipped: large when the blast radius is 4 or more or the scope has more than 8 entries; medium when the radius is 3 or the scope has more than 3 entries.
 
 `grade_detail` shows how it was reached: `{mean, computed, floor, final, categories: [{id, score, yes, code}], facts: [{id, category, level, set_by, evidence?, reason?}], risk, context}`. The Mac app shows the category scores, the facts that were yes and who set them.
 
 The **plan grade** is the highest piece grade, plus one (capped at 5) when the plan has more than 6 pieces or any piece depends on 3 or more others. The reasons are recorded.
+
+## Rubrics are settings
+
+Three rubrics are settings, so they change without a new build. `null` means the shipped rubric, which reproduces what was built in exactly (a test grades random answers under both).
+
+### Grading rubric: `work_grading_rubric`
+
+```json
+{
+  "categories": [
+    {"id": "security", "label": "Security", "description": "exposure to attack, leaks or lost limits", "weight": 0.15,
+     "facts": [{"id": "handles_untrusted_input", "question": "Parses or acts on input from users, files, the network or agents", "level": 3}]}
+  ],
+  "floors": [{"category": "security", "at_least": 5, "grade": 4}, {"category": "security", "at_least": 4, "grade": 3}],
+  "risk": {"high": [{"category": "security", "at_least": 4}], "medium": [{"category": "security", "at_least": 3}]},
+  "context": {"large": {"rules": [{"category": "blast_radius", "at_least": 4}], "scope_entries_over": 8},
+              "medium": {"rules": [{"category": "blast_radius", "at_least": 3}], "scope_entries_over": 3}},
+  "code_facts": {"several_files": "several_files", "touches_shared_code": "touches_shared_code", "spans_layers": "spans_layers", "cross_cutting": "cross_cutting",
+                 "shared_code_dependents": 3, "layer_areas": 3, "cross_cutting_areas": 5}
+}
+```
+
+- `categories[]`: `id` (lowercase letters, digits, underscores), `label`, `description` (shown to the planner), `weight` (0 or more, not all zero) and `facts[]` of `{id, question, level 2-5}`. Fact ids are unique across the rubric.
+- `floors[]`: `{category, at_least 1-5, grade 2-5}`; the largest grade of the floors that apply is the minimum grade.
+- `risk.high` and `risk.medium`: lists of `{category, at_least}`; any one met is enough.
+- `context.large` and `context.medium`: `{rules: [{category, at_least}], scope_entries_over}`; any rule met, or more scope entries than `scope_entries_over` (0 turns the scope test off), is enough.
+- `code_facts`: the fact id each code-set fact sets (`""` turns it off) and the thresholds, each 1 to 100.
+
+`work_routing_weights` (the older setting) is folded in: when no grading rubric is stored, its weights are the shipped rubric's category weights, so a config written before the rubric was a setting loses nothing. A stored grading rubric carries its own weights and wins. `POST /v1/work/routing {weights}` edits the weights of the stored rubric, or sets `work_routing_weights` when there is none. A value written for the old five categories (it has `breadth` or `risk_score`) reads as the shipped weights.
+
+### Review rubric: `work_review_rubric`
+
+A list of `{id, question, required?, when?}` (see [Review](#review)). Items can be added, removed and edited freely; `when` is `<category> >= N` and the category must be one of the grading rubric. While the setting is `null`, the shipped items whose `when` names a category the grading rubric lacks are left out. The whole-change review uses the items with the ids `acceptance_met`, `tests_pass`, `no_unrelated_changes`, `contracts` and `repo_rules` (conditions removed), or all items when none has those ids.
+
+### Question rubric: `work_question_rubric`
+
+The yes or no facts `answer_worker` requires, and the rule of the [gate](work.md#gated-answers):
+
+```json
+{
+  "facts": [
+    {"id": "changes_acceptance_or_scope", "question": "The answer changes the acceptance criteria or the scope of the work.", "forces_class": "scope", "important": true},
+    {"id": "irreversible_or_external", "question": "...", "forces_class": "risky", "important": true},
+    {"id": "security_relevant", "question": "...", "forces_class": "risky", "important": true},
+    {"id": "adds_cost", "question": "...", "important": true},
+    {"id": "owner_preference_only", "question": "...", "important": true}
+  ],
+  "none_rule": {"default_class": "approach", "by_fact": [{"fact": "owner_preference_only", "class": "assumption"}]}
+}
+```
+
+- A true fact with `forces_class` makes the question that [decision class](work.md#autonomy) whatever the planner stated; when several force a class the strongest wins (`risky` over `scope` over the rest, in the order approach, assumption, handoff, plan_revision, scope, risky).
+- A true fact with `important` makes the decision important.
+- `none_rule`: a question stated as class `none` (a pure lookup) with any true fact is still a decision: the class of the first `by_fact` entry whose fact is true, else `default_class`.
+
+The `answer_worker` tool schema, its description, the planner prompt and the consult message are generated from it.
+
+### One rubric per request
+
+A work item records the rubrics (grading, review, question and sensitive paths) in force **when it is created**: the JSON and a hash, on the work row (`rubrics_json`, `rubrics_hash`). Its planner prompt, its `submit_plan_graph` and `answer_worker` schemas (served per session by the work MCP server through `POST /v1/work/tools`), the validation and grading of its graphs, the gate and its reviewers use that record, so editing Settings never changes a request that is already running. A request created before rubrics were recorded uses the shipped rubrics. A graph records `rubric_version` and `rubric_hash`, the hash of the rubrics it was graded with. `GET /v1/work/{id}` answers `rubrics: {hash, current_hash, differs, shipped}`: `differs` is true when the settings have changed since the request was created.
+
+### Validation
+
+Saving any of them validates the whole result and a `400` lists every problem at once: ids that are not lowercase letters, digits and underscores or are not unique, levels outside 2 to 5, negative weights or all weights zero, no category or no fact, a floor, risk, context, `code_facts`, sensitive-path, review `when` or `forces_class` that names something that does not exist, and over-long or empty text.
+
+## Rubrics are settings
+
+Three rubrics are settings, so they change without a new build. `null` means the shipped rubric, which reproduces what was built in exactly (a test grades random answers under both).
+
+### Grading rubric: `work_grading_rubric`
+
+```json
+{
+  "categories": [
+    {"id": "security", "label": "Security", "description": "exposure to attack, leaks or lost limits", "weight": 0.15,
+     "facts": [{"id": "handles_untrusted_input", "question": "Parses or acts on input from users, files, the network or agents", "level": 3}]}
+  ],
+  "floors": [{"category": "security", "at_least": 5, "grade": 4}, {"category": "security", "at_least": 4, "grade": 3}],
+  "risk": {"high": [{"category": "security", "at_least": 4}], "medium": [{"category": "security", "at_least": 3}]},
+  "context": {"large": {"rules": [{"category": "blast_radius", "at_least": 4}], "scope_entries_over": 8},
+              "medium": {"rules": [{"category": "blast_radius", "at_least": 3}], "scope_entries_over": 3}},
+  "code_facts": {"several_files": "several_files", "touches_shared_code": "touches_shared_code", "spans_layers": "spans_layers", "cross_cutting": "cross_cutting",
+                 "shared_code_dependents": 3, "layer_areas": 3, "cross_cutting_areas": 5}
+}
+```
+
+- `categories[]`: `id` (lowercase letters, digits, underscores), `label`, `description` (shown to the planner), `weight` (0 or more, not all zero) and `facts[]` of `{id, question, level 2-5}`. Fact ids are unique across the rubric.
+- `floors[]`: `{category, at_least 1-5, grade 2-5}`; the largest grade of the floors that apply is the minimum grade.
+- `risk.high` and `risk.medium`: lists of `{category, at_least}`; any one met is enough.
+- `context.large` and `context.medium`: `{rules: [{category, at_least}], scope_entries_over}`; any rule met, or more scope entries than `scope_entries_over` (0 turns the scope test off), is enough.
+- `code_facts`: the fact id each code-set fact sets (`""` turns it off) and the thresholds, each 1 to 100.
+
+`work_routing_weights` (the older setting) is folded in: when no grading rubric is stored, its weights are the shipped rubric's category weights, so a config written before the rubric was a setting loses nothing. A stored grading rubric carries its own weights and wins. `POST /v1/work/routing {weights}` edits the weights of the stored rubric, or sets `work_routing_weights` when there is none. A value written for the old five categories (it has `breadth` or `risk_score`) reads as the shipped weights.
+
+### Review rubric: `work_review_rubric`
+
+A list of `{id, question, required?, when?}` (see [Review](#review)). Items can be added, removed and edited freely; `when` is `<category> >= N` and the category must be one of the grading rubric. While the setting is `null`, the shipped items whose `when` names a category the grading rubric lacks are left out. The whole-change review uses the items with the ids `acceptance_met`, `tests_pass`, `no_unrelated_changes`, `contracts` and `repo_rules` (conditions removed), or all items when none has those ids.
+
+### Question rubric: `work_question_rubric`
+
+The yes or no facts `answer_worker` requires, and the rule of the [gate](work.md#gated-answers):
+
+```json
+{
+  "facts": [
+    {"id": "changes_acceptance_or_scope", "question": "The answer changes the acceptance criteria or the scope of the work.", "forces_class": "scope", "important": true},
+    {"id": "irreversible_or_external", "question": "...", "forces_class": "risky", "important": true},
+    {"id": "security_relevant", "question": "...", "forces_class": "risky", "important": true},
+    {"id": "adds_cost", "question": "...", "important": true},
+    {"id": "owner_preference_only", "question": "...", "important": true}
+  ],
+  "none_rule": {"default_class": "approach", "by_fact": [{"fact": "owner_preference_only", "class": "assumption"}]}
+}
+```
+
+- A true fact with `forces_class` makes the question that [decision class](work.md#autonomy) whatever the planner stated; when several force a class the strongest wins (`risky` over `scope` over the rest, in the order approach, assumption, handoff, plan_revision, scope, risky).
+- A true fact with `important` makes the decision important.
+- `none_rule`: a question stated as class `none` (a pure lookup) with any true fact is still a decision: the class of the first `by_fact` entry whose fact is true, else `default_class`.
+
+The `answer_worker` tool schema, its description, the planner prompt and the consult message are generated from it.
+
+### One rubric per request
+
+A work item records the rubrics (grading, review, question and sensitive paths) in force **when it is created**: the JSON and a hash, on the work row (`rubrics_json`, `rubrics_hash`). Its planner prompt, its `submit_plan_graph` and `answer_worker` schemas (served per session by the work MCP server through `POST /v1/work/tools`), the validation and grading of its graphs, the gate and its reviewers use that record, so editing Settings never changes a request that is already running. A request created before rubrics were recorded uses the shipped rubrics. A graph records `rubric_version` and `rubric_hash`, the hash of the rubrics it was graded with. `GET /v1/work/{id}` answers `rubrics: {hash, current_hash, differs, shipped}`: `differs` is true when the settings have changed since the request was created.
+
+### Validation
+
+Saving any of them validates the whole result and a `400` lists every problem at once: ids that are not lowercase letters, digits and underscores or are not unique, levels outside 2 to 5, negative weights or all weights zero, no category or no fact, a floor, risk, context, `code_facts`, sensitive-path, review `when` or `forces_class` that names something that does not exist, and over-long or empty text.
 
 ## Tier derivation
 
@@ -205,7 +333,7 @@ Every piece of a work item built by pieces is reviewed by an independent agent b
 
 **Reviewer.** A read-only Claude chat session (role `reviewer`) with the builder's worktree to read. There is one per piece, reused across rounds so it can check its own earlier findings; it is closed when the piece is merged, failed or skipped. It runs on `work_reviewer_model` (default `sonnet`) and `work_reviewer_effort` (default `medium`). Its cost counts in the piece's cost and under the cost cap. The reviewer can ask the planner questions with `consult_manager`, which are recorded like the builders' ([questions](work.md#questions)).
 
-**What it checks.** The review rubric is a list of items `{id, question, required, when?}`; `when` limits an item to pieces whose category scores high enough (for example `security >= 3`). The shipped items: acceptance criteria met, only the piece's scope changed, new behaviour has tests, tests and build pass, no unrelated changes, errors are handled, security (required when security is 3 or more), public contracts change only as planned (required when outside effects is 3 or more) and the repository's own rules are followed. Settings can replace the list (`work_review_rubric`). The reviewer also checks the piece's own `review` requirements from the graph.
+**What it checks.** The review rubric is a list of items `{id, question, required, when?}`; `when` limits an item to pieces whose category scores high enough (for example `security >= 3`). The shipped items: acceptance criteria met, only the piece's scope changed, new behaviour has tests, tests and build pass, no unrelated changes, errors are handled, security (required when security is 3 or more), public contracts change only as planned (required when outside effects is 3 or more) and the repository's own rules are followed. Settings can replace the list (`work_review_rubric`, see [Rubrics are settings](#rubrics-are-settings)); a request keeps the list it was created with. The reviewer also checks the piece's own `review` requirements from the graph.
 
 **`submit_review`.** The reviewer gives a result (`pass`, `fail`, `unverified` or `na`, with evidence) for **every** item and requirement, and findings `{severity: blocker|major|minor, file, line, requirement, what, fix}`. The **verdict is computed by code**, never chosen: `changes_requested` when a required item or requirement fails, or any finding is a blocker or major; otherwise `approved`.
 
@@ -225,15 +353,17 @@ Every piece of a work item built by pieces is reviewed by an independent agent b
 | Setting | Meaning |
 |---|---|
 | `work_routing` | JSON table of tier (`"1"` to `"5"`) to candidates; `null` uses the shipped table. |
-| `work_routing_weights` | JSON with one weight per category: `{ambiguity, blast_radius, security, external_impact, cost, latency, novelty, verifiability}`; `null` uses the defaults. A stored value with the old five keys reads as the defaults. |
-| `work_sensitive_paths` | JSON `{glob: fact_id}`: a scope entry reaching a glob sets that fact. `null` uses the shipped paths. |
+| `work_grading_rubric` | JSON grading rubric: categories with facts and weights, floors, risk and context rules, code facts (see [Rubrics are settings](#rubrics-are-settings)); `null` uses the shipped rubric. |
+| `work_question_rubric` | JSON `{facts: [{id, question, forces_class?, important}], none_rule: {default_class, by_fact}}`: what `answer_worker` requires and how the gate decides; `null` uses the shipped one. |
+| `work_routing_weights` | JSON with one weight per category id (the shipped ones: `{ambiguity, blast_radius, security, external_impact, cost, latency, novelty, verifiability}`); `null` uses the defaults. Used only while there is no `work_grading_rubric`, which carries its own weights. A stored value with the old five keys reads as the defaults. |
+| `work_sensitive_paths` | JSON `{glob: fact_id}`: a scope entry reaching a glob sets that fact (a fact of the grading rubric). `null` uses the shipped paths that fit the rubric. |
 | `work_reviewer_model`, `work_reviewer_effort` | The reviewer's model (default `sonnet`) and effort (default `medium`). |
 | `work_review_rounds` | Send-backs a piece gets before it moves to a stronger builder: 1 to 10, default 3. |
-| `work_review_rubric` | JSON list of review items `{id, question, required?, when?}`; `null` uses the shipped items. |
+| `work_review_rubric` | JSON list of review items `{id, question, required?, when?}`; `when` names a category of the grading rubric; `null` uses the shipped items. |
 | `work_token_estimates` | JSON `{grade: {"1": {input, output, cache_read, requests}, ...}, kind_scale, effort_scale, context_scale, low_factor, high_factor}`; `null` uses the shipped table. |
 | `work_planner_model`, `work_planner_effort` | The planner a new request starts with. When empty, the older `work_manager_model` and `work_manager_effort` apply, so settings written before v2 keep working. The planner is always a Claude chat model. |
 
-See [Settings](settings.md). The routing settings are validated when saved: an unknown tier, a model with no price, a bad effort or kind, a table missing a tier and negative weights are all refused, with every problem listed.
+See [Settings](settings.md). The routing settings are validated when saved: an unknown tier, a model with no price, a bad effort or kind, a table missing a tier, negative weights and every invalid rubric are all refused, with every problem listed. Requests created earlier keep the rubrics they were created with.
 
 ## The planner
 
@@ -245,8 +375,9 @@ All routes are in [`api/openapi.json`](../api/openapi.json).
 
 | Route | Does |
 |---|---|
-| `GET /v1/work/routing` | `{table, weights, estimates, defaults, rubric, rubric_version, sensitive_paths, review_rubric, review_rubric_default, customized, planner, models, kinds, risks, contexts, efforts}`: what is in force (the rubric and sensitive paths, and the review items in force with the shipped ones), the shipped defaults, which parts are customized and the models a table can name with price and availability. |
-| `POST /v1/work/routing` | `{table?, weights?, estimates?, sensitive_paths?, reset?}`: save (each present part replaces that part) and answer the same reply. `reset` lists parts to return to the defaults (`table`, `weights`, `estimates`, `sensitive_paths` or `all`). The review rubric is a plain setting: `POST /v1/settings {key: "work_review_rubric", value: "null"}` resets it. `400` lists every problem. |
+| `GET /v1/work/routing` | `{table, weights, estimates, defaults, rubric, rubric_version, sensitive_paths, review_rubric, review_rubric_default, grading_rubric, grading_rubric_default, question_rubric, question_rubric_default, decision_classes, customized, planner, models, kinds, risks, contexts, efforts}`: what is in force (the three rubrics and sensitive paths), the shipped defaults, which parts are customized (`customized.grading_rubric`, `review_rubric`, `question_rubric` and the older parts) and the models a table can name with price and availability. `weights` and `rubric` are views of `grading_rubric` (category weights by id; its categories). `decision_classes` are the classes a question fact may force, weakest first. |
+| `POST /v1/work/routing` | `{table?, weights?, estimates?, sensitive_paths?, grading_rubric?, review_rubric?, question_rubric?, reset?}`: save (each present part replaces that part) and answer the same reply. `reset` lists parts to return to the defaults (`table`, `weights`, `estimates`, `sensitive_paths`, `grading_rubric`, `review_rubric`, `question_rubric` or `all`). The whole result is validated together: `400` lists every problem, and nothing is saved. Only requests created afterwards use the new rubrics. |
+| `POST /v1/work/tools` | `{session, token}`: the tool list of a work session with the `submit_plan_graph` and `answer_worker` schemas generated from the rubrics recorded on its work item. Called by `aimessage work-mcp`; not for the app. |
 | `POST /v1/work/routing/simulate` | `{kind?, grade? or facts?, risk?, context?, budget_usd?}`: route a hypothetical piece (kind defaults to `backend`, risk to `low`, context to `medium`). `facts` is `{fact_id: true}` for the facts that are yes (the rest are no); the piece is graded from them and its risk and context are derived. Answers `{request, grade?, tier, tier_steps, status, model, effort, tool, reason, candidates: [{model, effort, tool, eligible, rejected?, est_low_micros, est_high_micros, chosen?}], est_low_usd, est_high_usd, assignment}`. |
 | `GET /v1/work/{id}/graph` | `{graph}`: the newest plan graph with grades and routing, or `{graph: null}`. |
 | `GET /v1/work/{id}/pieces/{piece}/reviews` | `{piece, reviews}`: every review of the piece, oldest first: `{entry, round, verdict, items: [{id, result, evidence}], findings, summary, reviewer_session, model, unverified?, unverified_required?, at}`. `404` for an unknown piece. |
@@ -258,7 +389,7 @@ All routes are in [`api/openapi.json`](../api/openapi.json).
 | `POST /v1/work/{id}/pr/retry` | Try the push and the pull request again after a `pr_failed` decision. `409` unless the work is done, has an integration branch and no pull request. |
 | `GET /v1/work` | Each summary gains `pieces_total`, `pieces_done`, `piece_counts`, `cost_micros`, `cost_usd`, `planner_model`, `planner_effort`, `plan_grade` and `deliverables`; `?limit=N` (default 200, 1 to 1000, newest first) alongside `?all=1`. |
 
-`graph` is `{version, plan_version, rubric_version, stale?, plan_grade, plan_grade_reasons?, max_piece_grade, est_low_micros, est_high_micros, est_low_usd, est_high_usd, blocked, created_at, pieces}`. `version` is the plan version the graph belongs to; `stale` is true when the plan has been revised since. Each piece is `{id, title, kind, scope, acceptance, depends_on, risk, est_context, facts, review_requirements?, rationale?, grade, grade_detail (see [Grading](#grading)), tier, status, blocked_reason?, model?, effort?, est_low_micros, est_high_micros, est_low_usd, est_high_usd, overridden?, assignment?}` where `status` is one of the [lifecycle](#piece-lifecycle) statuses and `assignment` is the full routing result (`reason`, `tier_steps`, `considered`, `escalations?`). Each piece also has `session`, `branch`, `worktree`, `attempts`, `escalations`, `rejections`, `merge_attempts`, `review_round`, `reviewer_session?`, `review?` (the newest review: `{round, verdict, findings, summary}`), `cost_micros`, `cost_usd`, `merged_sha`, `fail_reason`, `started_at` and `finished_at`.
+`graph` is `{version, plan_version, rubric_version, rubric_hash?, stale?, plan_grade, plan_grade_reasons?, max_piece_grade, est_low_micros, est_high_micros, est_low_usd, est_high_usd, blocked, created_at, pieces}`. `version` is the plan version the graph belongs to; `stale` is true when the plan has been revised since. Each piece is `{id, title, kind, scope, acceptance, depends_on, risk, est_context, facts, review_requirements?, rationale?, grade, grade_detail (see [Grading](#grading)), tier, status, blocked_reason?, model?, effort?, est_low_micros, est_high_micros, est_low_usd, est_high_usd, overridden?, assignment?}` where `status` is one of the [lifecycle](#piece-lifecycle) statuses and `assignment` is the full routing result (`reason`, `tier_steps`, `considered`, `escalations?`). Each piece also has `session`, `branch`, `worktree`, `attempts`, `escalations`, `rejections`, `merge_attempts`, `review_round`, `reviewer_session?`, `review?` (the newest review: `{round, verdict, findings, summary}`), `cost_micros`, `cost_usd`, `merged_sha`, `fail_reason`, `started_at` and `finished_at`.
 
 ## Ledger entries
 

@@ -53,7 +53,7 @@ func piece(id string, deps ...string) Piece {
 
 func TestValidateAcceptsAGoodGraph(t *testing.T) {
 	g := Graph{Pieces: []Piece{piece("a"), piece("b", "a"), piece("c", "a", "b")}}
-	if errs := Validate(g); len(errs) != 0 {
+	if errs := Validate(g, DefaultGrading()); len(errs) != 0 {
 		t.Fatalf("errors: %v", errs)
 	}
 }
@@ -69,7 +69,7 @@ func TestValidateReportsEveryProblem(t *testing.T) {
 	unknown := piece("u", "ghost")
 	self := piece("s", "s")
 	g := Graph{Pieces: []Piece{bad, dup, dup2, unknown, self}}
-	errs := strings.Join(Validate(g), "\n")
+	errs := strings.Join(Validate(g, DefaultGrading()), "\n")
 	for _, want := range []string{
 		"acceptance is empty", "kind \"weird\"", "are gone", "fact new_mechanism is yes but has no evidence",
 		"\"made_up\" is not a fact", "fact(s) are not answered", "no_precedent", "duplicate id \"dup\"", "unknown piece \"ghost\"", "depends on itself",
@@ -82,7 +82,7 @@ func TestValidateReportsEveryProblem(t *testing.T) {
 
 func TestValidateCycles(t *testing.T) {
 	g := Graph{Pieces: []Piece{piece("a", "c"), piece("b", "a"), piece("c", "b")}}
-	errs := strings.Join(Validate(g), "\n")
+	errs := strings.Join(Validate(g, DefaultGrading()), "\n")
 	if !strings.Contains(errs, "cycle") {
 		t.Fatalf("no cycle error: %s", errs)
 	}
@@ -92,18 +92,18 @@ func TestValidateCycles(t *testing.T) {
 }
 
 func TestValidatePieceCountBounds(t *testing.T) {
-	if errs := Validate(Graph{}); len(errs) != 1 || !strings.Contains(errs[0], "no pieces") {
+	if errs := Validate(Graph{}, DefaultGrading()); len(errs) != 1 || !strings.Contains(errs[0], "no pieces") {
 		t.Fatalf("empty: %v", errs)
 	}
 	var g Graph
 	for i := 0; i < MaxPieces+1; i++ {
 		g.Pieces = append(g.Pieces, piece(string(rune('a'+i%26))+strings.Repeat("x", i/26)))
 	}
-	if errs := strings.Join(Validate(g), "\n"); !strings.Contains(errs, "41 pieces") {
+	if errs := strings.Join(Validate(g, DefaultGrading()), "\n"); !strings.Contains(errs, "41 pieces") {
 		t.Fatalf("41 pieces: %s", errs)
 	}
 	g.Pieces = g.Pieces[:MaxPieces]
-	if errs := Validate(g); len(errs) != 0 {
+	if errs := Validate(g, DefaultGrading()); len(errs) != 0 {
 		t.Fatalf("40 pieces: %v", errs)
 	}
 }
@@ -112,19 +112,19 @@ func TestValidateScopeOverlapNeedsADependency(t *testing.T) {
 	a, b := piece("a"), piece("b")
 	a.Scope = []string{"internal/store/**"}
 	b.Scope = []string{"internal/store/work.go"}
-	errs := strings.Join(Validate(Graph{Pieces: []Piece{a, b}}), "\n")
+	errs := strings.Join(Validate(Graph{Pieces: []Piece{a, b}}, DefaultGrading()), "\n")
 	if !strings.Contains(errs, "scopes overlap") {
 		t.Fatalf("expected overlap error: %s", errs)
 	}
 	// A dependency, direct or through a third piece, orders them.
 	b.DependsOn = []string{"a"}
-	if errs := Validate(Graph{Pieces: []Piece{a, b}}); len(errs) != 0 {
+	if errs := Validate(Graph{Pieces: []Piece{a, b}}, DefaultGrading()); len(errs) != 0 {
 		t.Fatalf("direct dependency: %v", errs)
 	}
 	mid := piece("mid", "a")
 	mid.Scope = []string{"pkg/mid/**"}
 	b.DependsOn = []string{"mid"}
-	if errs := Validate(Graph{Pieces: []Piece{a, mid, b}}); len(errs) != 0 {
+	if errs := Validate(Graph{Pieces: []Piece{a, mid, b}}, DefaultGrading()); len(errs) != 0 {
 		t.Fatalf("transitive dependency: %v", errs)
 	}
 }
@@ -132,11 +132,11 @@ func TestValidateScopeOverlapNeedsADependency(t *testing.T) {
 func TestValidateScopeRules(t *testing.T) {
 	p := piece("a")
 	p.Scope = nil
-	if errs := strings.Join(Validate(Graph{Pieces: []Piece{p}}), "\n"); !strings.Contains(errs, "scope is empty") {
+	if errs := strings.Join(Validate(Graph{Pieces: []Piece{p}}, DefaultGrading()), "\n"); !strings.Contains(errs, "scope is empty") {
 		t.Fatalf("scope: %s", errs)
 	}
 	p.Kind = KindInvestigation
-	if errs := Validate(Graph{Pieces: []Piece{p}}); len(errs) != 0 {
+	if errs := Validate(Graph{Pieces: []Piece{p}}, DefaultGrading()); len(errs) != 0 {
 		t.Fatalf("an investigation may have no scope: %v", errs)
 	}
 }
@@ -150,7 +150,7 @@ func TestParseGraphRejectsUnknownFields(t *testing.T) {
 	if len(errs) != 0 || g.Pieces[0].Breadth != 3 {
 		t.Fatalf("old sub-scores must still decode: %+v %v", g, errs)
 	}
-	if v := Validate(Graph{Pieces: []Piece{g.Pieces[0]}}); !strings.Contains(strings.Join(v, "\n"), "are gone") {
+	if v := Validate(Graph{Pieces: []Piece{g.Pieces[0]}}, DefaultGrading()); !strings.Contains(strings.Join(v, "\n"), "are gone") {
 		t.Fatalf("a new graph must not carry old sub-scores: %v", v)
 	}
 	raw, _ := json.Marshal(piece("a"))
@@ -187,7 +187,7 @@ func TestGradePlan(t *testing.T) {
 			t.Errorf("%s: %d, want %d", c.name, got, c.want)
 		}
 	}
-	grades, plan := GradeGraph(Graph{Pieces: []Piece{piece("a"), piece("b")}}, DefaultWeights(), nil)
+	grades, plan := GradeGraph(Graph{Pieces: []Piece{piece("a"), piece("b")}}, DefaultGrading(), nil)
 	if len(grades) != 2 || plan.Grade != 1 {
 		t.Fatalf("GradeGraph: %+v %+v", grades, plan)
 	}

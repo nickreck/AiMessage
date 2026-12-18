@@ -353,6 +353,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work", s.createWork},
 		{"GET /v1/work/policy", s.workPolicy},
 		{"POST /v1/work/call", s.workCall},
+		{"POST /v1/work/tools", s.workTools},
 		{"GET /v1/work/questions", s.allWorkQuestions},
 		{"GET /v1/work/{id}/questions", s.workQuestions},
 		{"GET /v1/work/routing", s.getRouting},
