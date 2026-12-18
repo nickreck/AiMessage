@@ -10,6 +10,12 @@ import (
 
 // yes builds a piece with a single-file scope (no code facts) answering the given facts yes and
 // every other fact no.
+// weighted is the shipped rubric with these category weights (the others 0).
+func weighted(w Weights) GradingRubric {
+	r, _ := DefaultGrading().WithWeights(w)
+	return r
+}
+
 func yes(ids ...string) Piece {
 	p := Piece{ID: "p", Scope: []string{"x/y.go"}, Facts: NoFacts()}
 	for _, id := range ids {
@@ -47,7 +53,7 @@ func TestRubricShape(t *testing.T) {
 	if Rubric()[0].Facts[0].ID == "mutated" {
 		t.Fatal("Rubric() must return a copy")
 	}
-	if len(DefaultWeights().byCategory()) != len(cats) {
+	if len(DefaultWeights()) != len(cats) {
 		t.Fatal("one weight per category")
 	}
 }
@@ -55,7 +61,7 @@ func TestRubricShape(t *testing.T) {
 func TestEveryFactRaisesItsCategoryToItsLevel(t *testing.T) {
 	for _, c := range Rubric() {
 		for _, f := range c.Facts {
-			g := GradePiece(yes(f.ID), 0, DefaultWeights(), nil)
+			g := GradePiece(yes(f.ID), 0, DefaultGrading(), nil)
 			for _, cs := range g.Categories {
 				want := 1
 				if cs.ID == c.ID {
@@ -70,7 +76,7 @@ func TestEveryFactRaisesItsCategoryToItsLevel(t *testing.T) {
 }
 
 func TestCategoryScoreIsTheHighestYes(t *testing.T) {
-	g := GradePiece(yes("small_choices_only", "design_choices_remain", "details_need_judgement"), 0, DefaultWeights(), nil)
+	g := GradePiece(yes("small_choices_only", "design_choices_remain", "details_need_judgement"), 0, DefaultGrading(), nil)
 	if g.Score("ambiguity") != 4 {
 		t.Fatalf("ambiguity %d", g.Score("ambiguity"))
 	}
@@ -83,24 +89,24 @@ func TestGradeTable(t *testing.T) {
 	cases := []struct {
 		name  string
 		p     Piece
-		w     Weights
+		w     GradingRubric
 		final int
 		floor int
 		comp  int
 	}{
-		{"nothing", yes(), DefaultWeights(), 1, 0, 1},
-		{"untrusted input alone", yes("handles_untrusted_input"), DefaultWeights(), 1, 0, 1},
-		{"ambiguity 5 alone", yes("goal_has_open_questions"), DefaultWeights(), 2, 0, 2},
-		{"secrets raise the floor to 4", yes("handles_secrets_or_credentials"), DefaultWeights(), 4, 4, 2},
-		{"sandbox raises the floor to 4", yes("changes_sandbox_or_readonly_limits"), DefaultWeights(), 4, 4, 2},
-		{"irreversible raises the floor to 4", yes("irreversible_or_publishes_outside"), DefaultWeights(), 4, 4, 1},
-		{"auth raises the floor to 3", yes("touches_auth_or_permissions"), DefaultWeights(), 3, 3, 1},
-		{"schema raises the floor to 3", yes("changes_stored_data_or_schema"), DefaultWeights(), 3, 3, 1},
-		{"a high mean beats the floor", yes("goal_has_open_questions", "cross_cutting", "no_precedent", "only_manual_or_judgement", "touches_auth_or_permissions"), DefaultWeights(), 4, 3, 4},
-		{"halves round up", yes("details_need_judgement", "needs_new_tests"), Weights{Ambiguity: 1, Verifiability: 1}, 3, 0, 3},
-		{"just under a half", yes("small_choices_only"), Weights{Ambiguity: 1, Verifiability: 2}, 1, 0, 1},
-		{"one weight only", yes("no_precedent"), Weights{Novelty: 1}, 5, 0, 5},
-		{"zero weights fall back to defaults", yes("goal_has_open_questions"), Weights{}, 2, 0, 2},
+		{"nothing", yes(), DefaultGrading(), 1, 0, 1},
+		{"untrusted input alone", yes("handles_untrusted_input"), DefaultGrading(), 1, 0, 1},
+		{"ambiguity 5 alone", yes("goal_has_open_questions"), DefaultGrading(), 2, 0, 2},
+		{"secrets raise the floor to 4", yes("handles_secrets_or_credentials"), DefaultGrading(), 4, 4, 2},
+		{"sandbox raises the floor to 4", yes("changes_sandbox_or_readonly_limits"), DefaultGrading(), 4, 4, 2},
+		{"irreversible raises the floor to 4", yes("irreversible_or_publishes_outside"), DefaultGrading(), 4, 4, 1},
+		{"auth raises the floor to 3", yes("touches_auth_or_permissions"), DefaultGrading(), 3, 3, 1},
+		{"schema raises the floor to 3", yes("changes_stored_data_or_schema"), DefaultGrading(), 3, 3, 1},
+		{"a high mean beats the floor", yes("goal_has_open_questions", "cross_cutting", "no_precedent", "only_manual_or_judgement", "touches_auth_or_permissions"), DefaultGrading(), 4, 3, 4},
+		{"halves round up", yes("details_need_judgement", "needs_new_tests"), weighted(Weights{"ambiguity": 1, "verifiability": 1}), 3, 0, 3},
+		{"just under a half", yes("small_choices_only"), weighted(Weights{"ambiguity": 1, "verifiability": 2}), 1, 0, 1},
+		{"one weight only", yes("no_precedent"), weighted(Weights{"novelty": 1}), 5, 0, 5},
+		{"zero weights count every category alike", yes("goal_has_open_questions"), weighted(Weights{}), 2, 0, 2},
 	}
 	for _, c := range cases {
 		g := GradePiece(c.p, 0, c.w, nil)
@@ -112,7 +118,7 @@ func TestGradeTable(t *testing.T) {
 	for id := range all.Facts {
 		all.Facts[id] = FactAnswer{Yes: true, Evidence: "x"}
 	}
-	if g := GradePiece(all, 0, DefaultWeights(), nil); g.Final != 5 || g.Mean != 4.95 {
+	if g := GradePiece(all, 0, DefaultGrading(), nil); g.Final != 5 || g.Mean != 4.95 {
 		t.Fatalf("everything yes: %+v", g)
 	}
 }
@@ -133,7 +139,7 @@ func TestDerivedRiskAndContext(t *testing.T) {
 		{[]string{"cross_cutting"}, RiskHigh},
 	}
 	for _, c := range risk {
-		if got := GradePiece(yes(c.facts...), 0, DefaultWeights(), nil).Risk; got != c.want {
+		if got := GradePiece(yes(c.facts...), 0, DefaultGrading(), nil).Risk; got != c.want {
 			t.Errorf("%v: risk %q, want %q", c.facts, got, c.want)
 		}
 	}
@@ -157,7 +163,7 @@ func TestDerivedRiskAndContext(t *testing.T) {
 		for i := 0; i < c.entries; i++ {
 			p.Scope = append(p.Scope, "a/f"+strings.Repeat("x", i)+".go")
 		}
-		if got := GradePiece(p, 0, DefaultWeights(), nil).Context; got != c.want {
+		if got := GradePiece(p, 0, DefaultGrading(), nil).Context; got != c.want {
 			t.Errorf("%v/%d entries: context %q, want %q", c.facts, c.entries, got, c.want)
 		}
 	}
@@ -166,7 +172,7 @@ func TestDerivedRiskAndContext(t *testing.T) {
 func TestCodeFactsBlastRadius(t *testing.T) {
 	ids := func(p Piece, dependents int) []string {
 		var out []string
-		for _, c := range CodeFacts(p, dependents, nil) {
+		for _, c := range CodeFacts(p, dependents, DefaultGrading(), nil) {
 			out = append(out, c.ID)
 		}
 		return out
@@ -214,7 +220,7 @@ func TestSensitivePaths(t *testing.T) {
 	def := DefaultSensitivePaths()
 	set := func(scope ...string) []string {
 		var out []string
-		for _, c := range CodeFacts(Piece{Scope: scope}, 0, def) {
+		for _, c := range CodeFacts(Piece{Scope: scope}, 0, DefaultGrading(), def) {
 			switch c.ID {
 			case "several_files", "spans_layers", "cross_cutting":
 			default:
@@ -250,21 +256,21 @@ func TestSensitivePaths(t *testing.T) {
 	}
 	// A custom map replaces the defaults, and nil has no sensitive paths.
 	custom := map[string]string{"docs/**": "changes_public_api_or_cli"}
-	got := CodeFacts(Piece{Scope: []string{"docs/a.md"}}, 0, custom)
+	got := CodeFacts(Piece{Scope: []string{"docs/a.md"}}, 0, DefaultGrading(), custom)
 	if len(got) != 1 || got[0].ID != "changes_public_api_or_cli" || !strings.Contains(got[0].Reason, "docs/**") {
 		t.Fatalf("custom: %+v", got)
 	}
-	if got := CodeFacts(Piece{Scope: []string{"internal/auth/x.go"}}, 0, nil); len(got) != 0 {
+	if got := CodeFacts(Piece{Scope: []string{"internal/auth/x.go"}}, 0, DefaultGrading(), nil); len(got) != 0 {
 		t.Fatalf("nil map: %+v", got)
 	}
 	// The grade records the code fact with its reason.
-	g := GradePiece(yes(), 0, DefaultWeights(), def)
+	g := GradePiece(yes(), 0, DefaultGrading(), def)
 	if g.Final != 1 {
 		t.Fatal("setup")
 	}
 	p := yes()
 	p.Scope = []string{"internal/readonly/guard.go"}
-	g = GradePiece(p, 0, DefaultWeights(), def)
+	g = GradePiece(p, 0, DefaultGrading(), def)
 	if g.Final != 4 || g.Floor != 4 || g.Score("security") != 5 {
 		t.Fatalf("readonly piece: %+v", g)
 	}
@@ -296,21 +302,21 @@ func sameSet(a, b []string) bool {
 }
 
 func TestValidateSensitivePaths(t *testing.T) {
-	if errs := ValidateSensitivePaths(DefaultSensitivePaths()); len(errs) != 0 {
+	if errs := ValidateSensitivePaths(DefaultSensitivePaths(), DefaultGrading()); len(errs) != 0 {
 		t.Fatalf("defaults: %v", errs)
 	}
-	errs := strings.Join(ValidateSensitivePaths(map[string]string{"": "cross_cutting", "a/**": "not_a_fact"}), "\n")
+	errs := strings.Join(ValidateSensitivePaths(map[string]string{"": "cross_cutting", "a/**": "not_a_fact"}, DefaultGrading()), "\n")
 	if !strings.Contains(errs, "empty glob") || !strings.Contains(errs, "not_a_fact") {
 		t.Fatalf("errs: %s", errs)
 	}
-	if errs := ValidateSensitivePaths(nil); len(errs) != 0 {
+	if errs := ValidateSensitivePaths(nil, DefaultGrading()); len(errs) != 0 {
 		t.Fatalf("nil: %v", errs)
 	}
 }
 
 func TestValidateFactsListsEveryProblem(t *testing.T) {
 	p := Piece{ID: "a", Title: "A", Kind: KindBackend, Scope: []string{"a/b.go"}, Acceptance: []string{"ok"}}
-	errs := strings.Join(Validate(Graph{Pieces: []Piece{p}}), "\n")
+	errs := strings.Join(Validate(Graph{Pieces: []Piece{p}}, DefaultGrading()), "\n")
 	total := 0
 	for _, c := range Rubric() {
 		for _, f := range c.Facts {
@@ -326,7 +332,7 @@ func TestValidateFactsListsEveryProblem(t *testing.T) {
 	// One answer short.
 	p.Facts = NoFacts()
 	delete(p.Facts, "no_precedent")
-	errs = strings.Join(Validate(Graph{Pieces: []Piece{p}}), "\n")
+	errs = strings.Join(Validate(Graph{Pieces: []Piece{p}}, DefaultGrading()), "\n")
 	if !strings.Contains(errs, "1 fact(s) are not answered: no_precedent") {
 		t.Fatalf("errs: %s", errs)
 	}
@@ -334,13 +340,13 @@ func TestValidateFactsListsEveryProblem(t *testing.T) {
 	p.Facts = NoFacts()
 	p.Facts["cross_cutting"] = FactAnswer{Yes: true, Evidence: "  "}
 	p.Facts["bogus"] = FactAnswer{}
-	errs = strings.Join(Validate(Graph{Pieces: []Piece{p}}), "\n")
+	errs = strings.Join(Validate(Graph{Pieces: []Piece{p}}, DefaultGrading()), "\n")
 	if !strings.Contains(errs, "cross_cutting is yes but has no evidence") || !strings.Contains(errs, `"bogus" is not a fact`) {
 		t.Fatalf("errs: %s", errs)
 	}
 	p.Facts["cross_cutting"] = FactAnswer{Yes: true, Evidence: "touches every package"}
 	delete(p.Facts, "bogus")
-	if errs := Validate(Graph{Pieces: []Piece{p}}); len(errs) != 0 {
+	if errs := Validate(Graph{Pieces: []Piece{p}}, DefaultGrading()); len(errs) != 0 {
 		t.Fatalf("valid piece: %v", errs)
 	}
 }
@@ -364,8 +370,10 @@ func TestGradingIsDeterministicAndCodeFactsOnlyRaise(t *testing.T) {
 				p.Facts[id] = FactAnswer{Yes: true, Evidence: "e"}
 			}
 		}
-		w := Weights{Ambiguity: rng.Float64(), BlastRadius: rng.Float64(), Security: rng.Float64(), ExternalImpact: rng.Float64(),
-			Cost: rng.Float64(), Latency: rng.Float64(), Novelty: rng.Float64(), Verifiability: rng.Float64()}
+		w := DefaultGrading()
+		for i := range w.Categories {
+			w.Categories[i].Weight = rng.Float64()
+		}
 		base := GradePiece(p, 0, w, DefaultSensitivePaths())
 		again := GradePiece(p, 0, w, DefaultSensitivePaths())
 		if !reflect.DeepEqual(base, again) {
@@ -389,19 +397,21 @@ func TestWeightsDecodeFallsBackForOldKeys(t *testing.T) {
 	var w Weights
 	for _, raw := range []string{
 		`{"breadth":1,"ambiguity":0,"risk_score":0,"novelty":0,"verifiability":0}`,
-		`{"ambiguity":1,"mystery":2}`,
 	} {
 		w = Weights{}
-		if err := json.Unmarshal([]byte(raw), &w); err != nil || w != DefaultWeights() {
+		if err := json.Unmarshal([]byte(raw), &w); err != nil || !reflect.DeepEqual(w, DefaultWeights()) {
 			t.Errorf("%s: %+v %v", raw, w, err)
 		}
 	}
-	if err := json.Unmarshal([]byte(`{"ambiguity":1,"security":2}`), &w); err != nil || w.Ambiguity != 1 || w.Security != 2 || w.Novelty != 0 {
+	if err := json.Unmarshal([]byte(`{"ambiguity":1,"security":2}`), &w); err != nil || w["ambiguity"] != 1 || w["security"] != 2 || w["novelty"] != 0 {
 		t.Fatalf("new keys: %+v %v", w, err)
+	}
+	if err := json.Unmarshal([]byte(`{"danger":1}`), &w); err != nil || !reflect.DeepEqual(w, Weights{"danger": 1}) {
+		t.Fatalf("ids of a configured rubric are kept: %+v %v", w, err)
 	}
 	raw, _ := json.Marshal(DefaultWeights())
 	var back Weights
-	if err := json.Unmarshal(raw, &back); err != nil || back != DefaultWeights() {
+	if err := json.Unmarshal(raw, &back); err != nil || !reflect.DeepEqual(back, DefaultWeights()) {
 		t.Fatalf("round trip: %+v %v", back, err)
 	}
 	if err := json.Unmarshal([]byte(`[1]`), &w); err == nil {
@@ -425,7 +435,7 @@ func TestOldGraphJSONStillDecodes(t *testing.T) {
 	if _, errs := ParseGraph([]byte(old)); len(errs) != 0 {
 		t.Fatalf("parse: %v", errs)
 	}
-	if v := strings.Join(Validate(g), "\n"); !strings.Contains(v, "are gone") {
+	if v := strings.Join(Validate(g, DefaultGrading()), "\n"); !strings.Contains(v, "are gone") {
 		t.Fatalf("an old-form graph must not validate as a new submission: %s", v)
 	}
 	out, _ := json.Marshal(g)

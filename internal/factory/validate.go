@@ -22,7 +22,7 @@ func ParseGraph(raw []byte) (Graph, []string) {
 
 // Validate checks a graph and returns every problem it finds as readable sentences, so the planner
 // can fix them all at once. An empty list means the graph is valid.
-func Validate(g Graph) []string {
+func Validate(g Graph, r GradingRubric) []string {
 	var errs []string
 	add := func(format string, a ...any) { errs = append(errs, fmt.Sprintf(format, a...)) }
 
@@ -58,7 +58,7 @@ func Validate(g Graph) []string {
 		if p.Risk != "" || p.EstContext != "" || p.LegacyScores != (LegacyScores{}) || p.Grade != 0 {
 			add("%s: risk, est_context, breadth, ambiguity, risk_score, novelty, verifiability and grade are gone: answer the rubric facts instead (code derives the grade, risk and context)", label)
 		}
-		errs = append(errs, validateFacts(label, p)...)
+		errs = append(errs, validateFacts(label, p, r)...)
 		if blank(p.Acceptance) {
 			add("%s: acceptance is empty: list at least one criterion a builder can verify", label)
 		}
@@ -122,14 +122,12 @@ func Validate(g Graph) []string {
 
 // validateFacts checks a piece answers every fact of the rubric, only those, and gives evidence for
 // every yes. It lists every problem.
-func validateFacts(label string, p Piece) []string {
+func validateFacts(label string, p Piece, r GradingRubric) []string {
 	var errs []string
 	var missing []string
-	for _, c := range rubric {
-		for _, f := range c.Facts {
-			if _, ok := p.Facts[f.ID]; !ok {
-				missing = append(missing, f.ID)
-			}
+	for _, id := range r.FactIDs() {
+		if _, ok := p.Facts[id]; !ok {
+			missing = append(missing, id)
 		}
 	}
 	if len(missing) > 0 {
@@ -142,7 +140,7 @@ func validateFacts(label string, p Piece) []string {
 	sort.Strings(ids)
 	for _, id := range ids {
 		a := p.Facts[id]
-		if _, _, ok := FactLookup(id); !ok {
+		if _, _, ok := r.Fact(id); !ok {
 			errs = append(errs, fmt.Sprintf("%s: %q is not a fact of the rubric", label, id))
 			continue
 		}

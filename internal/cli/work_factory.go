@@ -1,8 +1,12 @@
 package cli
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -164,9 +168,14 @@ func routeShow(args []string) error {
 	if r.Customized.Table || r.Customized.Weights || r.Customized.Estimates || r.Customized.SensitivePaths {
 		custom = "customized (aimessage config get work_routing | work_routing_weights | work_token_estimates | work_sensitive_paths)"
 	}
-	wt := r.Weights
-	fmt.Printf("weights ambiguity %.2f blast_radius %.2f security %.2f external_impact %.2f cost %.2f latency %.2f novelty %.2f verifiability %.2f; %s\n",
-		wt.Ambiguity, wt.BlastRadius, wt.Security, wt.ExternalImpact, wt.Cost, wt.Latency, wt.Novelty, wt.Verifiability, custom)
+	var wts []string
+	for _, c := range r.GradingRubric.Categories {
+		wts = append(wts, fmt.Sprintf("%s %.2f", c.ID, c.Weight))
+	}
+	fmt.Printf("weights %s; %s\n", strings.Join(wts, " "), custom)
+	if r.Customized.GradingRubric || r.Customized.ReviewRubric || r.Customized.QuestionRubric {
+		fmt.Println("rubrics customized (aimessage work rubric show)")
+	}
 	var globs []string
 	for g := range r.SensitivePaths {
 		globs = append(globs, g)
@@ -177,6 +186,109 @@ func routeShow(args []string) error {
 	}
 	fmt.Printf("rubric version %d: %d categories (use --json for the facts)\n", r.RubricVersion, len(r.Rubric))
 	fmt.Printf("planner %s\n", orDash(r.Planner.Model+effortSuffix(r.Planner.Effort)))
+	return nil
+}
+
+const rubricUsage = "work rubric show [grading|review|question]|work rubric set FILE|work rubric reset [grading|review|question|all]"
+
+// rubricParts maps the part names of `work rubric` to the keys of the routing API.
+var rubricParts = map[string]string{"grading": "grading_rubric", "review": "review_rubric", "question": "question_rubric"}
+
+// workRubricCmd is `work rubric ...`: the grading, review and question rubrics that new requests
+// are created with.
+func workRubricCmd(args []string) error {
+	if len(args) == 0 {
+		return usageErr(rubricUsage)
+	}
+	switch args[0] {
+	case "show":
+		if len(args) > 2 {
+			return usageErr(rubricUsage)
+		}
+		part := ""
+		if len(args) == 2 {
+			if part = rubricParts[args[1]]; part == "" {
+				return usageErr(rubricUsage)
+			}
+		}
+		return withDaemonErr(func() error { return rubricShow(part) })
+	case "set":
+		if len(args) != 2 {
+			return usageErr(rubricUsage)
+		}
+		return withDaemonErr(func() error { return rubricSet(args[1]) })
+	case "reset":
+		if len(args) > 2 {
+			return usageErr(rubricUsage)
+		}
+		parts := []string{"grading_rubric", "review_rubric", "question_rubric"}
+		if len(args) == 2 && args[1] != "all" {
+			if p := rubricParts[args[1]]; p != "" {
+				parts = []string{p}
+			} else {
+				return usageErr(rubricUsage)
+			}
+		}
+		return withDaemonErr(func() error {
+			var r daemon.RoutingReply
+			if err := client.Do(http.MethodPost, "/v1/work/routing", daemon.RoutingSaveRequest{Reset: parts}, &r); err != nil {
+				return err
+			}
+			fmt.Printf("Reset %s to the shipped rubric. Requests that already exist keep theirs.\n", strings.Join(parts, ", "))
+			return nil
+		})
+	}
+	return usageErr(rubricUsage)
+}
+
+// rubricFile is what `work rubric set FILE` reads: any of the three rubrics.
+type rubricFile struct {
+	GradingRubric  *factory.GradingRubric  `json:"grading_rubric"`
+	ReviewRubric   *[]factory.ReviewItem   `json:"review_rubric"`
+	QuestionRubric *factory.QuestionRubric `json:"question_rubric"`
+}
+
+func rubricShow(part string) error {
+	var r daemon.RoutingReply
+	if err := client.Do(http.MethodGet, "/v1/work/routing", nil, &r); err != nil {
+		return err
+	}
+	switch part {
+	case "grading_rubric":
+		return dumpJSON(r.GradingRubric)
+	case "review_rubric":
+		return dumpJSON(r.ReviewRubric)
+	case "question_rubric":
+		return dumpJSON(r.QuestionRubric)
+	}
+	return dumpJSON(rubricFile{GradingRubric: &r.GradingRubric, ReviewRubric: &r.ReviewRubric, QuestionRubric: &r.QuestionRubric})
+}
+
+func rubricSet(path string) error {
+	var raw []byte
+	var err error
+	if path == "-" {
+		raw, err = io.ReadAll(os.Stdin)
+	} else {
+		raw, err = os.ReadFile(path)
+	}
+	if err != nil {
+		return err
+	}
+	var f rubricFile
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&f); err != nil {
+		return fmt.Errorf("%s: %w (expected an object with grading_rubric, review_rubric and/or question_rubric)", path, err)
+	}
+	if f.GradingRubric == nil && f.ReviewRubric == nil && f.QuestionRubric == nil {
+		return fmt.Errorf("%s has none of grading_rubric, review_rubric, question_rubric", path)
+	}
+	var r daemon.RoutingReply
+	if err := client.Do(http.MethodPost, "/v1/work/routing", daemon.RoutingSaveRequest{GradingRubric: f.GradingRubric, ReviewRubric: f.ReviewRubric, QuestionRubric: f.QuestionRubric}, &r); err != nil {
+		return err
+	}
+	fmt.Println("Saved. New requests are created with these rubrics; requests that already exist keep theirs.")
 	return nil
 }
 

@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -399,7 +400,7 @@ func TestRoutingSettingsAPI(t *testing.T) {
 	var r RoutingReply
 	w.want(200, "GET", "/v1/work/routing", nil, &r)
 	def := factory.DefaultConfig()
-	if r.Customized.Table || len(r.Table[2]) != 2 || r.Table[2][0].Model != "haiku" || r.Weights != def.Weights || r.Estimates.Grade["3"] != def.Estimates.Grade["3"] ||
+	if r.Customized.Table || len(r.Table[2]) != 2 || r.Table[2][0].Model != "haiku" || !reflect.DeepEqual(r.Weights, def.Grading.Weights()) || r.Estimates.Grade["3"] != def.Estimates.Grade["3"] ||
 		len(r.Defaults.Table) != 5 || len(r.Models) < 4 || len(r.Kinds) != 8 {
 		t.Fatalf("defaults: %+v", r)
 	}
@@ -435,7 +436,7 @@ func TestRoutingSettingsAPI(t *testing.T) {
 	// A valid table takes effect for the next routing, and survives in the settings.
 	good := factory.DefaultTable()
 	good[3] = []factory.Candidate{{Model: "opus", Effort: "low"}}
-	w.want(200, "POST", "/v1/work/routing", RoutingSaveRequest{Table: good, Weights: &factory.Weights{BlastRadius: 1}}, &r)
+	w.want(200, "POST", "/v1/work/routing", RoutingSaveRequest{Table: good, Weights: &factory.Weights{"blast_radius": 1}}, &r)
 	if !r.Customized.Table || !r.Customized.Weights || r.Table[3][0].Model != "opus" {
 		t.Fatalf("%+v", r.Customized)
 	}

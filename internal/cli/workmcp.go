@@ -72,13 +72,38 @@ func idemFor(name string, args map[string]any) string {
 	return "consult-" + hex.EncodeToString(sum[:12])
 }
 
-// workMCPServer is the work server for one session, reading from in and writing to out.
-func workMCPServer(role string, forward func(string, map[string]any) (any, error)) mcpserve.Server {
+// workTools builds the function that lists a session's tools. The daemon generates the schemas of
+// submit_plan_graph and answer_worker from the rubrics recorded on the session's work item, so
+// they match what grading and the gate check. When the daemon cannot be reached the shipped
+// schemas are listed: calls are checked by the daemon against the recorded rubrics anyway.
+func workTools(role, session, token string, do func(method, path string, in, out any) error, attempts int, wait time.Duration) func() any {
+	return func() any {
+		for i := 0; i < attempts; i++ {
+			if i > 0 {
+				time.Sleep(wait)
+			}
+			var reply struct {
+				Tools []work.ToolSpec `json:"tools"`
+			}
+			if err := do(http.MethodPost, "/v1/work/tools", map[string]any{"session": session, "token": token}, &reply); err == nil && len(reply.Tools) > 0 {
+				return reply.Tools
+			}
+		}
+		return work.ToolsFor(role)
+	}
+}
+
+// workMCPServer is the work server for one session, reading from in and writing to out. tools lists
+// the tools; nil lists the shipped ones for the role.
+func workMCPServer(role string, forward func(string, map[string]any) (any, error), tools func() any) mcpserve.Server {
+	if tools == nil {
+		tools = func() any { return work.ToolsFor(role) }
+	}
 	return mcpserve.Server{
 		Name:         "aimessage-work",
 		Instructions: work.Instructions,
 		PlainText:    true,
-		Tools:        func() any { return work.ToolsFor(role) },
+		Tools:        tools,
 		Call:         forward,
 	}
 }
@@ -99,7 +124,8 @@ func workMCP() int {
 		role = work.RoleManager
 	}
 	forward := workForward(session, token, client.Do, 3, 700*time.Millisecond)
-	if err := workMCPServer(role, forward).Serve(os.Stdin, io.Writer(os.Stdout)); err != nil {
+	tools := workTools(role, session, token, client.Do, 3, 400*time.Millisecond)
+	if err := workMCPServer(role, forward, tools).Serve(os.Stdin, io.Writer(os.Stdout)); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1
 	}

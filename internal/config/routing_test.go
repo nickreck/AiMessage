@@ -1,6 +1,7 @@
 package config
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -9,7 +10,7 @@ import (
 
 func TestRoutingConfigDefaultsAndOverrides(t *testing.T) {
 	var c Config
-	if got := c.RoutingConfig(); len(got.Table) != 5 || got.Weights != factory.DefaultWeights() || len(got.Estimates.Grade) != 5 {
+	if got := c.RoutingConfig(); len(got.Table) != 5 || !reflect.DeepEqual(got.Grading.Weights(), factory.DefaultWeights()) || len(got.Estimates.Grade) != 5 {
 		t.Fatalf("defaults: %+v", got)
 	}
 	if err := SetKey(&c, "work_routing", `{"1":[{"model":"sonnet","effort":"low"}],"2":[{"model":"haiku"}],"3":[{"model":"haiku"}],"4":[{"model":"opus"}],"5":[{"model":"opus"}]}`); err != nil {
@@ -19,7 +20,7 @@ func TestRoutingConfigDefaultsAndOverrides(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := c.RoutingConfig()
-	if got.Table[1][0].Model != "sonnet" || got.Weights.BlastRadius != 1 || got.Weights.Ambiguity != 0 {
+	if got.Table[1][0].Model != "sonnet" || got.Grading.Weights()["blast_radius"] != 1 || got.Grading.Weights()["ambiguity"] != 0 {
 		t.Fatalf("overrides: %+v", got)
 	}
 	if v, _ := GetKey(c, "work_routing_weights"); !strings.Contains(v, `"blast_radius":1`) {
@@ -84,7 +85,7 @@ func TestSensitivePathsSettingAndOldWeights(t *testing.T) {
 	if err := SetKey(&c, "work_routing_weights", `{"breadth":1,"ambiguity":0,"risk_score":0,"novelty":0,"verifiability":0}`); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.RoutingConfig().Weights; got != factory.DefaultWeights() {
+	if got := c.RoutingConfig().Grading.Weights(); !reflect.DeepEqual(got, factory.DefaultWeights()) {
 		t.Fatalf("old weights: %+v", got)
 	}
 }

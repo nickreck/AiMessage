@@ -9,7 +9,7 @@ import (
 func TestWorkMCPWorkerListsOnlyWorkerToolsAndRepeatsAConsultWithTheSameKey(t *testing.T) {
 	f := &fakeDaemon{reply: map[string]any{"status": "pending"}}
 	call := `{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"consult_manager","arguments":{"kind":"ambiguity","question":"Which?","context":"c"}}}`
-	srv := workMCPServer("worker", workForward("S2", "tok", f.do, 1, time.Millisecond))
+	srv := workMCPServer("worker", workForward("S2", "tok", f.do, 1, time.Millisecond), nil)
 	var out strings.Builder
 	in := `{"jsonrpc":"2.0","id":1,"method":"tools/list"}` + "\n" +
 		strings.Replace(call, "%d", "2", 1) + "\n" + strings.Replace(call, "%d", "3", 1) + "\n"

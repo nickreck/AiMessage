@@ -3,6 +3,7 @@ package daemon
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 	"sort"
 	"strings"
 	"time"
@@ -88,6 +89,20 @@ type RoutingCustomized struct {
 	SensitivePaths bool `json:"sensitive_paths"`
 	// ReviewRubric is true when work_review_rubric is set.
 	ReviewRubric bool `json:"review_rubric"`
+	// GradingRubric is true when work_grading_rubric is set; QuestionRubric when
+	// work_question_rubric is. Weights is also true when a grading rubric's category weights
+	// differ from the shipped ones.
+	GradingRubric  bool `json:"grading_rubric"`
+	QuestionRubric bool `json:"question_rubric"`
+}
+
+// RoutingDefaults are the shipped values of the routing settings, for "Reset to defaults".
+type RoutingDefaults struct {
+	Table          factory.Table         `json:"table"`
+	Weights        factory.Weights       `json:"weights"`
+	Estimates      factory.Estimates     `json:"estimates"`
+	SensitivePaths map[string]string     `json:"sensitive_paths"`
+	GradingRubric  factory.GradingRubric `json:"grading_rubric"`
 }
 
 // RoutingPlanner is the default planner for new requests.
@@ -99,12 +114,14 @@ type RoutingPlanner struct {
 // RoutingReply is GET and POST /v1/work/routing.
 type RoutingReply struct {
 	// Table, Weights and Estimates are what is in force: the settings, or the defaults.
-	Table     factory.Table     `json:"table"`
+	Table factory.Table `json:"table"`
+	// Weights are the category weights of the grading rubric in force, by category id (a view of
+	// grading_rubric.categories[].weight).
 	Weights   factory.Weights   `json:"weights"`
 	Estimates factory.Estimates `json:"estimates"`
 	// Defaults are the shipped values, for "Reset to defaults".
-	Defaults factory.Config `json:"defaults"`
-	// Rubric is the fact rubric every piece is graded with, and SensitivePaths the glob to fact
+	Defaults RoutingDefaults `json:"defaults"`
+	// Rubric is the categories of the grading rubric in force, and SensitivePaths the glob to fact
 	// map in force: a scope entry that reaches a glob sets its fact.
 	Rubric         []factory.Category `json:"rubric"`
 	RubricVersion  int                `json:"rubric_version"`
@@ -113,6 +130,16 @@ type RoutingReply struct {
 	// shipped items) and ReviewRubricDefault the shipped items, for "Reset".
 	ReviewRubric        []factory.ReviewItem `json:"review_rubric"`
 	ReviewRubricDefault []factory.ReviewItem `json:"review_rubric_default"`
+	// GradingRubric is the grading rubric in force (categories with facts and weights, floors,
+	// risk and context rules, code facts) and GradingRubricDefault the shipped one.
+	GradingRubric        factory.GradingRubric `json:"grading_rubric"`
+	GradingRubricDefault factory.GradingRubric `json:"grading_rubric_default"`
+	// QuestionRubric is the facts answer_worker requires and the gate rule in force, and
+	// QuestionRubricDefault the shipped one. DecisionClasses are the classes a fact may force,
+	// weakest first.
+	QuestionRubric        factory.QuestionRubric `json:"question_rubric"`
+	QuestionRubricDefault factory.QuestionRubric `json:"question_rubric_default"`
+	DecisionClasses       []string               `json:"decision_classes"`
 	// Customized says which parts the settings override.
 	Customized RoutingCustomized `json:"customized"`
 	Planner    RoutingPlanner    `json:"planner"`
@@ -127,11 +154,18 @@ type RoutingReply struct {
 
 // RoutingSaveRequest is POST /v1/work/routing. Each field present replaces that part of the
 // configuration; Reset lists parts to return to the defaults ("table", "weights", "estimates",
-// "sensitive_paths" or "all").
+// "sensitive_paths", "grading_rubric", "review_rubric", "question_rubric" or "all"). The whole
+// result is validated together and a 400 lists every problem.
 type RoutingSaveRequest struct {
-	Table     factory.Table      `json:"table,omitempty"`
+	Table factory.Table `json:"table,omitempty"`
+	// Weights sets the category weights: into the grading rubric when one is customized, else as
+	// work_routing_weights (which the shipped rubric takes over).
 	Weights   *factory.Weights   `json:"weights,omitempty"`
 	Estimates *factory.Estimates `json:"estimates,omitempty"`
+	// GradingRubric, ReviewRubric and QuestionRubric replace that rubric when present.
+	GradingRubric  *factory.GradingRubric  `json:"grading_rubric,omitempty"`
+	ReviewRubric   *[]factory.ReviewItem   `json:"review_rubric,omitempty"`
+	QuestionRubric *factory.QuestionRubric `json:"question_rubric,omitempty"`
 	// SensitivePaths replaces the glob to fact map when present (an empty map means none).
 	SensitivePaths map[string]string `json:"sensitive_paths,omitempty"`
 	Reset          []string          `json:"reset,omitempty"`
@@ -227,13 +261,20 @@ func (s *Server) routingReply(cfg config.Config) RoutingReply {
 	for i, c := range factory.Contexts {
 		ctxs[i] = string(c)
 	}
+	def := factory.DefaultConfig()
+	weights := eff.Grading.Weights()
 	return RoutingReply{
-		Table: eff.Table, Weights: eff.Weights, Estimates: eff.Estimates, Defaults: factory.DefaultConfig(),
-		Rubric: factory.Rubric(), RubricVersion: factory.RubricVersion, SensitivePaths: eff.Sensitive,
+		Table: eff.Table, Weights: weights, Estimates: eff.Estimates,
+		Defaults: RoutingDefaults{Table: def.Table, Weights: def.Grading.Weights(), Estimates: def.Estimates, SensitivePaths: def.Sensitive, GradingRubric: def.Grading},
+		Rubric:   eff.Grading.Categories, RubricVersion: factory.RubricVersion, SensitivePaths: eff.Sensitive,
 		ReviewRubric: cfg.ReviewItems(), ReviewRubricDefault: factory.ShippedReviewItems(),
-		Customized: RoutingCustomized{Table: len(cfg.WorkRouting) > 0, Weights: cfg.WorkRoutingWeights != nil, Estimates: cfg.WorkTokenEstimates != nil, SensitivePaths: cfg.WorkSensitivePaths != nil, ReviewRubric: len(cfg.WorkReviewRubric) > 0},
-		Planner:    RoutingPlanner{Model: cfg.PlannerModel(), Effort: cfg.PlannerEffort()},
-		Models:     models, Kinds: kinds, Risks: risks, Contexts: ctxs, Efforts: append([]string(nil), factory.Efforts...),
+		GradingRubric: eff.Grading, GradingRubricDefault: def.Grading,
+		QuestionRubric: cfg.QuestionRubric(), QuestionRubricDefault: factory.DefaultQuestionRubric(), DecisionClasses: append([]string(nil), factory.DecisionClasses...),
+		Customized: RoutingCustomized{Table: len(cfg.WorkRouting) > 0, Weights: cfg.WorkRoutingWeights != nil || !reflect.DeepEqual(weights, def.Grading.Weights()),
+			Estimates: cfg.WorkTokenEstimates != nil, SensitivePaths: cfg.WorkSensitivePaths != nil, ReviewRubric: len(cfg.WorkReviewRubric) > 0,
+			GradingRubric: cfg.WorkGradingRubric != nil, QuestionRubric: cfg.WorkQuestionRubric != nil},
+		Planner: RoutingPlanner{Model: cfg.PlannerModel(), Effort: cfg.PlannerEffort()},
+		Models:  models, Kinds: kinds, Risks: risks, Contexts: ctxs, Efforts: append([]string(nil), factory.Efforts...),
 	}
 }
 
@@ -249,9 +290,9 @@ func (s *Server) saveRouting(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, part := range req.Reset {
 		switch part {
-		case "all", "table", "weights", "estimates", "sensitive_paths":
+		case "all", "table", "weights", "estimates", "sensitive_paths", "grading_rubric", "review_rubric", "question_rubric":
 		default:
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("reset: %q is not table, weights, estimates, sensitive_paths or all", part))
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf("reset: %q is not table, weights, estimates, sensitive_paths, grading_rubric, review_rubric, question_rubric or all", part))
 			return
 		}
 	}
@@ -262,6 +303,16 @@ func (s *Server) saveRouting(w http.ResponseWriter, r *http.Request) {
 			}
 			if part == "all" || part == "weights" {
 				c.WorkRoutingWeights = nil
+				if c.WorkGradingRubric != nil { // the shipped weight of every category the rubric still has
+					def := factory.DefaultGrading().Weights()
+					r := c.WorkGradingRubric.Clone()
+					for i := range r.Categories {
+						if v, ok := def[r.Categories[i].ID]; ok {
+							r.Categories[i].Weight = v
+						}
+					}
+					c.WorkGradingRubric = &r
+				}
 			}
 			if part == "all" || part == "estimates" {
 				c.WorkTokenEstimates = nil
@@ -269,18 +320,46 @@ func (s *Server) saveRouting(w http.ResponseWriter, r *http.Request) {
 			if part == "all" || part == "sensitive_paths" {
 				c.WorkSensitivePaths = nil
 			}
+			if part == "all" || part == "grading_rubric" {
+				c.WorkGradingRubric, c.WorkRoutingWeights = nil, nil
+			}
+			if part == "all" || part == "review_rubric" {
+				c.WorkReviewRubric = nil
+			}
+			if part == "all" || part == "question_rubric" {
+				c.WorkQuestionRubric = nil
+			}
 		}
 		if len(req.Table) > 0 {
 			c.WorkRouting = req.Table
 		}
+		if req.GradingRubric != nil {
+			r := req.GradingRubric.Clone()
+			c.WorkGradingRubric, c.WorkRoutingWeights = &r, nil
+		}
 		if req.Weights != nil {
-			c.WorkRoutingWeights = req.Weights
+			if c.WorkGradingRubric != nil {
+				r, unknown := c.WorkGradingRubric.WithWeights(*req.Weights)
+				if len(unknown) > 0 {
+					return fmt.Errorf("weights: %s is not a category of the grading rubric", strings.Join(unknown, ", "))
+				}
+				c.WorkGradingRubric = &r
+			} else {
+				c.WorkRoutingWeights = req.Weights
+			}
 		}
 		if req.Estimates != nil {
 			c.WorkTokenEstimates = req.Estimates
 		}
 		if req.SensitivePaths != nil {
 			c.WorkSensitivePaths = req.SensitivePaths
+		}
+		if req.ReviewRubric != nil {
+			c.WorkReviewRubric = append([]factory.ReviewItem{}, *req.ReviewRubric...)
+		}
+		if req.QuestionRubric != nil {
+			q := req.QuestionRubric.Clone()
+			c.WorkQuestionRubric = &q
 		}
 		return nil
 	})
@@ -327,15 +406,15 @@ func (s *Server) simulateRouting(w http.ResponseWriter, r *http.Request) {
 	out := RoutingSimulateReply{}
 	grade := req.Grade
 	if req.Facts != nil {
-		piece := factory.Piece{Facts: factory.NoFacts()}
+		piece := factory.Piece{Facts: rc.Grading.NoFacts()}
 		for id, yes := range req.Facts {
-			if _, _, ok := factory.FactLookup(id); !ok {
+			if _, _, ok := rc.Grading.Fact(id); !ok {
 				writeErr(w, http.StatusBadRequest, fmt.Sprintf("%q is not a fact of the rubric", id))
 				return
 			}
 			piece.Facts[id] = factory.FactAnswer{Yes: yes, Evidence: "simulated"}
 		}
-		g := factory.GradePiece(piece, 0, rc.Weights, rc.Sensitive)
+		g := factory.GradePiece(piece, 0, rc.Grading, rc.Sensitive)
 		out.Grade, grade, risk, ctx = &g, g.Final, g.Risk, g.Context
 	}
 	var budget factory.Budget

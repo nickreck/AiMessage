@@ -292,3 +292,30 @@ func TestReviewColumnsMigration(t *testing.T) {
 		t.Fatalf("%+v", p)
 	}
 }
+
+// A work item records the rubrics it was created with; they survive every later update of the row,
+// and an item saved without them has none (it uses the shipped rubrics).
+func TestWorkRecordsItsRubricsOnce(t *testing.T) {
+	s := workStore(t)
+	if w, _ := s.GetWork("w1"); w.RubricsJSON != "" || w.RubricsHash != "" {
+		t.Fatalf("an item saved without rubrics has none: %+v", w)
+	}
+	if err := s.SaveWork(Work{ID: "w2", Title: "t", Repo: "r", Objective: "o", Autonomy: 3, Phase: "planning", ManagerSession: "m2", RubricsJSON: `{"grading":{}}`, RubricsHash: "abc123abc123"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateWork("w2", func(w *Work) error {
+		w.Phase = "ready"
+		w.RubricsJSON = "changed"
+		w.RubricsHash = "changed"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveWork(Work{ID: "w2", Title: "t2", Repo: "r", Objective: "o", Autonomy: 3, Phase: "ready", ManagerSession: "m2", RubricsJSON: "other", RubricsHash: "other"}); err != nil {
+		t.Fatal(err)
+	}
+	w, _ := s.GetWork("w2")
+	if w.RubricsJSON != `{"grading":{}}` || w.RubricsHash != "abc123abc123" || w.Phase != "ready" || w.Title != "t2" {
+		t.Fatalf("the recorded rubrics must never change: %+v", w)
+	}
+}

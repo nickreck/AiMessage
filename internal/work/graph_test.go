@@ -49,7 +49,7 @@ func TestManagerPromptSpellsOutTheRubricAndTheSlicingRules(t *testing.T) {
 }
 
 func TestGraphSchemaFactsAreGeneratedFromTheRubric(t *testing.T) {
-	piece := graphSchema()["properties"].(props)["pieces"].(props)["items"].(map[string]any)
+	piece := graphSchema(factory.DefaultGrading())["properties"].(props)["pieces"].(props)["items"].(map[string]any)
 	facts := piece["properties"].(props)["facts"].(props)
 	fp := facts["properties"].(props)
 	required := facts["required"].([]string)

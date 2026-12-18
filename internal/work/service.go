@@ -7,7 +7,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/factory"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
@@ -90,9 +89,8 @@ type Service struct {
 	// Routing supplies what routing needs for a work item: the configuration, what is installed
 	// and rate limited, prices and the remaining budget. Nil makes submit_plan_graph unavailable.
 	Routing func(w store.Work) RoutingEnv
-	// ReviewItems is the review rubric in force (work_review_rubric); nil or empty means the shipped
-	// items. ReviewRounds is work_review_rounds; nil or 0 means 3.
-	ReviewItems  func() []factory.ReviewItem
+	// ReviewRounds is work_review_rounds; nil or 0 means 3. (The review rubric is the work item's own
+	// recorded one, see RubricsOf.)
 	ReviewRounds func() int
 
 	mu      sync.Mutex

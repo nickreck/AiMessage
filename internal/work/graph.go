@@ -101,7 +101,10 @@ type GraphView struct {
 	Version     int `json:"version"`
 	PlanVersion int `json:"plan_version"`
 	// RubricVersion is the rubric the graph was graded with; 0 is the old five sub-scores.
-	RubricVersion int `json:"rubric_version"`
+	// RubricHash identifies the rubrics of the work item it was graded with (empty on a graph
+	// from before rubrics were recorded).
+	RubricVersion int    `json:"rubric_version"`
+	RubricHash    string `json:"rubric_hash,omitempty"`
 	// Stale is true when the plan has been revised since the graph was submitted.
 	Stale            bool        `json:"stale,omitempty"`
 	PlanGrade        int         `json:"plan_grade"`
@@ -149,7 +152,7 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 	for _, r := range rows {
 		byID[r.ID] = r
 	}
-	v := &GraphView{RubricVersion: graph.RubricVersion, Version: g.Version, PlanVersion: w.PlanVersion, Stale: g.Version < w.PlanVersion, PlanGrade: g.PlanGrade, CreatedAt: g.CreatedAt, Pieces: []PieceView{}}
+	v := &GraphView{RubricVersion: graph.RubricVersion, RubricHash: graph.RubricHash, Version: g.Version, PlanVersion: w.PlanVersion, Stale: g.Version < w.PlanVersion, PlanGrade: g.PlanGrade, CreatedAt: g.CreatedAt, Pieces: []PieceView{}}
 	final := make([]int, 0, len(graph.Pieces))
 	latest := s.latestReviews(w.ID)
 	for _, p := range graph.Pieces {
@@ -261,10 +264,14 @@ func shortHash(parts ...[]byte) string {
 }
 
 // routePieces grades and routes every piece of a valid graph, respecting the owner's overrides.
-func (s *Service) routePieces(workID string, g *factory.Graph, env RoutingEnv) ([]factory.Grade, factory.PlanGradeResult, []factory.Assignment, error) {
-	grades, plan := factory.GradeGraph(*g, env.Config.Weights, env.Config.Sensitive)
-	// Risk and context are derived from the graded facts; they are stored with the graph.
-	g.RubricVersion = factory.RubricVersion
+func (s *Service) routePieces(w store.Work, g *factory.Graph, env RoutingEnv) ([]factory.Grade, factory.PlanGradeResult, []factory.Assignment, error) {
+	workID := w.ID
+	// Grading uses the rubrics recorded on the work item, never the settings of now.
+	rub := RubricsOf(w)
+	grades, plan := factory.GradeGraph(*g, rub.Grading, rub.Sensitive)
+	// Risk and context are derived from the graded facts; they are stored with the graph, with the
+	// version and hash of the rubrics they were graded with.
+	g.RubricVersion, g.RubricHash = factory.RubricVersion, RubricHashOf(w)
 	for i := range g.Pieces {
 		g.Pieces[i].Risk, g.Pieces[i].EstContext = grades[i].Risk, grades[i].Context
 	}
@@ -360,7 +367,7 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 	}
 	graph, errs := factory.ParseGraph(rawJSON)
 	if len(errs) == 0 {
-		errs = factory.Validate(graph)
+		errs = factory.Validate(graph, RubricsOf(w).Grading)
 	}
 	if len(errs) > 0 {
 		return nil, fmt.Errorf("the graph was not stored; fix these %d problem(s) and submit it again:\n- %s", len(errs), strings.Join(errs, "\n- "))
@@ -376,7 +383,7 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 			return nil, conflict("the plan was handed off with its graph and the policy makes the owner approve plan revisions: revise the plan with update_plan (the owner approves it), then submit the graph for the new version")
 		}
 	}
-	grades, plan, assignments, err := s.routePieces(workID, &graph, env)
+	grades, plan, assignments, err := s.routePieces(w, &graph, env)
 	if err != nil {
 		return nil, err
 	}

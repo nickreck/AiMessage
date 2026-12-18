@@ -15,7 +15,6 @@ import (
 	"github.com/nickreck/aimessage/internal/agents"
 	"github.com/nickreck/aimessage/internal/chat"
 	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/factory"
 	"github.com/nickreck/aimessage/internal/gitx"
 	"github.com/nickreck/aimessage/internal/paths"
 	"github.com/nickreck/aimessage/internal/sessions"
@@ -122,7 +121,7 @@ func workMCPConfig(session, exe, token, role string) (string, error) {
 func (s *Server) workSvc() *work.Service {
 	s.workOnce.Do(func() {
 		s.workService = &work.Service{Store: s.store, Changed: s.workChanged, OwnerNeeded: s.workOwnerNeeded, Wake: s.wakeWork, Quit: s.quit, Refresh: s.refreshWorkspace, Routing: s.routingEnv,
-			ReviewItems: func() []factory.ReviewItem { return configOf(s.store).ReviewItems() }, ReviewRounds: func() int { return configOf(s.store).ReviewRounds() }}
+			ReviewRounds: func() int { return configOf(s.store).ReviewRounds() }}
 	})
 	return s.workService
 }

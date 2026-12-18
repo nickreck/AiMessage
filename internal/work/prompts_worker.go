@@ -108,6 +108,15 @@ func PlanChangedText(version int, note string) string {
 	return fmt.Sprintf("Plan version %d: %s. Call get_plan and adjust your work to it.", version, note)
 }
 
+// answerFactsOf are the facts of the answer_worker call for a consult, as the consult recorded them
+// (data.answer_facts, the facts of its work item's question rubric), else the shipped ones.
+func answerFactsOf(e store.WorkEntry) string {
+	if list := stringList(e.Data["answer_facts"]); len(list) > 0 {
+		return strings.Join(list, ", ")
+	}
+	return strings.Join(AnswerFacts, ", ")
+}
+
 // ConsultText is the message that carries a worker's consult to the manager.
 func ConsultText(e store.WorkEntry) string {
 	kind, _ := e.Data["kind"].(string)
@@ -128,6 +137,6 @@ func ConsultText(e store.WorkEntry) string {
 		b.WriteString("\nContext from " + who + ":\n" + context + "\n")
 	}
 	fmt.Fprintf(&b, "\nAnswer with answer_worker(consult_id=%d, answer=..., class=..., facts={...}). A reply in chat text does not reach "+who+". "+
-		"State honestly the class of the question (or none for a pure fact lookup) and the five facts (changes_acceptance_or_scope, irreversible_or_external, security_relevant, adds_cost, owner_preference_only): the daemon decides from them and the autonomy policy whether the owner must be asked, and holds your answer as a recommendation when so (you then get status held and, later, the owner's answer: call answer_worker again). You can still put a question to the owner yourself with ask_owner (pass consult_id=%d).", e.ID, e.ID)
+		"State honestly the class of the question (or none for a pure fact lookup) and the yes/no facts (%s): the daemon decides from them and the autonomy policy whether the owner must be asked, and holds your answer as a recommendation when so (you then get status held and, later, the owner's answer: call answer_worker again). You can still put a question to the owner yourself with ask_owner (pass consult_id=%d).", e.ID, answerFactsOf(e), e.ID)
 	return b.String()
 }

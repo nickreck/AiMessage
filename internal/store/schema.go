@@ -358,4 +358,8 @@ var migrations = []string{
 	`ALTER TABLE work_pieces ADD COLUMN review_round INTEGER NOT NULL DEFAULT 0;
 	 ALTER TABLE work_pieces ADD COLUMN reviewer_session TEXT NOT NULL DEFAULT '';
 	 ALTER TABLE work ADD COLUMN integration_reviewer TEXT NOT NULL DEFAULT '';`,
+	// Rubrics (v2): the rubrics in force when a work item was created, so editing the settings never
+	// changes a request that exists. Empty means the shipped rubrics.
+	`ALTER TABLE work ADD COLUMN rubrics_json TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE work ADD COLUMN rubrics_hash TEXT NOT NULL DEFAULT '';`,
 }

@@ -50,6 +50,8 @@ func workCmd(args []string) error {
 		return workNew(rest)
 	case "route":
 		return workRouteCmd(rest)
+	case "rubric":
+		return workRubricCmd(rest)
 	case "questions":
 		return workQuestionsCmd(rest)
 	case "graph":

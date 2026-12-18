@@ -99,7 +99,10 @@ type Config struct {
 	// WorkRouting maps each tier "1".."5" to its candidate models and efforts; null uses the
 	// shipped table. WorkRoutingWeights are the rubric weights and WorkTokenEstimates the token
 	// table behind the cost estimates; null uses the shipped ones. See docs/factory.md.
-	WorkRouting        factory.Table      `json:"work_routing"`
+	WorkRouting factory.Table `json:"work_routing"`
+	// WorkRoutingWeights are the category weights of the older settings. A work_grading_rubric
+	// carries its own weights and wins; without one these are folded into the shipped rubric, so a
+	// config written before the rubric was a setting keeps its weights.
 	WorkRoutingWeights *factory.Weights   `json:"work_routing_weights"`
 	WorkTokenEstimates *factory.Estimates `json:"work_token_estimates"`
 	// WorkSensitivePaths maps path globs to the rubric fact a scope entry reaching them sets
@@ -127,6 +130,12 @@ type Config struct {
 	WorkReviewerEffort string               `json:"work_reviewer_effort"`
 	WorkReviewRounds   int                  `json:"work_review_rounds"`
 	WorkReviewRubric   []factory.ReviewItem `json:"work_review_rubric"`
+	// WorkGradingRubric is the grading rubric: categories with facts and weights, floors, how risk
+	// and context are derived and which facts code sets. WorkQuestionRubric is the facts
+	// answer_worker requires and the gate rule. Null uses the shipped ones. A work item records the
+	// rubrics in force when it is created. See docs/factory.md.
+	WorkGradingRubric  *factory.GradingRubric  `json:"work_grading_rubric"`
+	WorkQuestionRubric *factory.QuestionRubric `json:"work_question_rubric"`
 }
 
 // Defaults of the builder settings.
@@ -162,12 +171,48 @@ func (c Config) ReviewRounds() int {
 	return c.WorkReviewRounds
 }
 
-// ReviewItems is the review rubric in force: work_review_rubric, or the shipped items when null.
+// ReviewItems is the review rubric in force: work_review_rubric, or the shipped items (those
+// whose condition names a category of the grading rubric) when null.
 func (c Config) ReviewItems() []factory.ReviewItem {
 	if len(c.WorkReviewRubric) > 0 {
 		return c.WorkReviewRubric
 	}
-	return factory.ShippedReviewItems()
+	return factory.ShippedReviewItemsFor(c.GradingRubric())
+}
+
+// GradingRubric is the grading rubric in force: work_grading_rubric; else the shipped rubric with
+// the weights of work_routing_weights when that is set.
+func (c Config) GradingRubric() factory.GradingRubric {
+	if c.WorkGradingRubric != nil {
+		return c.WorkGradingRubric.Clone()
+	}
+	r := factory.DefaultGrading()
+	if c.WorkRoutingWeights != nil {
+		r, _ = r.WithWeights(*c.WorkRoutingWeights)
+	}
+	return r
+}
+
+// QuestionRubric is the question rubric in force: work_question_rubric or the shipped one.
+func (c Config) QuestionRubric() factory.QuestionRubric {
+	if c.WorkQuestionRubric != nil {
+		return c.WorkQuestionRubric.Clone()
+	}
+	return factory.DefaultQuestionRubric()
+}
+
+// SensitivePaths are the sensitive paths in force: work_sensitive_paths, or the shipped paths that
+// name a fact of the grading rubric when null.
+func (c Config) SensitivePaths() map[string]string {
+	if c.WorkSensitivePaths != nil {
+		return c.WorkSensitivePaths
+	}
+	return factory.SensitiveFor(c.GradingRubric())
+}
+
+// Rubrics are all the rubrics in force: what a work item records when it is created.
+func (c Config) Rubrics() factory.Rubrics {
+	return factory.Rubrics{Grading: c.GradingRubric(), Review: c.ReviewItems(), Question: c.QuestionRubric(), Sensitive: c.SensitivePaths()}
 }
 
 // MaxBuilders is work_max_builders with its default applied.
@@ -545,10 +590,8 @@ func Validate(c *Config) error {
 	if c.WorkReviewRounds < 0 || c.WorkReviewRounds > 10 {
 		return fmt.Errorf("work_review_rounds must be 1 to 10")
 	}
-	if c.WorkReviewRubric != nil {
-		if errs := factory.ValidateReviewItems(c.WorkReviewRubric); len(errs) > 0 {
-			return fmt.Errorf("work_review_rubric: %s", strings.Join(errs, "; "))
-		}
+	if errs := c.validateRubrics(); len(errs) > 0 {
+		return fmt.Errorf("work rubrics: %s", strings.Join(errs, "; "))
 	}
 	for _, e := range []struct{ key, effort string }{{"work_manager_effort", c.WorkManagerEffort}, {"work_planner_effort", c.WorkPlannerEffort}, {"work_worker_effort", c.WorkWorkerEffort}, {"work_reviewer_effort", c.WorkReviewerEffort}} {
 		if err := agents.ValidEffort(agents.Claude, e.effort); err != nil {
@@ -603,15 +646,11 @@ func (c Config) RoutingConfig() factory.Config {
 	if len(c.WorkRouting) > 0 {
 		out.Table = c.WorkRouting.Clone()
 	}
-	if c.WorkRoutingWeights != nil {
-		out.Weights = *c.WorkRoutingWeights
-	}
 	if c.WorkTokenEstimates != nil {
 		out.Estimates = *c.WorkTokenEstimates
 	}
-	if c.WorkSensitivePaths != nil {
-		out.Sensitive = c.WorkSensitivePaths
-	}
+	out.Grading = c.GradingRubric()
+	out.Sensitive = c.SensitivePaths()
 	return out
 }
 
@@ -621,13 +660,33 @@ func (c Config) validateRouting() []string {
 	if len(c.WorkRouting) > 0 {
 		errs = append(errs, c.WorkRouting.Validate(factory.CatalogPrices{})...)
 	}
-	if c.WorkRoutingWeights != nil {
+	if c.WorkRoutingWeights != nil && c.WorkGradingRubric == nil {
 		errs = append(errs, c.WorkRoutingWeights.Validate()...)
+		if _, unknown := factory.DefaultGrading().WithWeights(*c.WorkRoutingWeights); len(unknown) > 0 {
+			errs = append(errs, fmt.Sprintf("work_routing_weights: %s is not a category of the grading rubric", strings.Join(unknown, ", ")))
+		}
 	}
 	if c.WorkTokenEstimates != nil {
 		errs = append(errs, c.WorkTokenEstimates.Validate()...)
 	}
-	errs = append(errs, factory.ValidateSensitivePaths(c.WorkSensitivePaths)...)
+	return errs
+}
+
+// validateRubrics checks the rubrics in force, every reference between them included, and lists
+// every problem.
+func (c Config) validateRubrics() []string {
+	r := c.Rubrics()
+	var errs []string
+	if c.WorkGradingRubric != nil {
+		errs = append(errs, c.WorkGradingRubric.Validate()...)
+	} else {
+		errs = append(errs, r.Grading.Validate()...)
+	}
+	if c.WorkReviewRubric != nil {
+		errs = append(errs, factory.ValidateReviewItems(c.WorkReviewRubric, r.Grading.CategoryIDs())...)
+	}
+	errs = append(errs, r.Question.Validate()...)
+	errs = append(errs, factory.ValidateSensitivePaths(r.Sensitive, r.Grading)...)
 	return errs
 }
 

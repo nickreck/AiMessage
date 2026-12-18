@@ -41,7 +41,7 @@ func (f *fakeDaemon) do(method, path string, in, out any) error {
 
 func serve(t *testing.T, f *fakeDaemon, attempts int, lines ...string) []map[string]any {
 	t.Helper()
-	srv := workMCPServer("manager", workForward("S1", "tok", f.do, attempts, time.Millisecond))
+	srv := workMCPServer("manager", workForward("S1", "tok", f.do, attempts, time.Millisecond), nil)
 	var out bytes.Buffer
 	if err := srv.Serve(strings.NewReader(strings.Join(lines, "\n")+"\n"), &out); err != nil {
 		t.Fatal(err)

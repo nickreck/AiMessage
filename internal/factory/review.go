@@ -51,7 +51,7 @@ const (
 // ShippedReviewItems are the review items used when the settings carry none.
 func ShippedReviewItems() []ReviewItem {
 	return []ReviewItem{
-		{ID: "acceptance_met", Question: "Every acceptance criterion of the piece holds, shown by a command or by reading the code", Required: true},
+		{ID: "acceptance_met", Question: shippedAcceptanceQuestion, Required: true},
 		{ID: "in_scope", Question: "Only paths in the piece's scope changed", Required: true},
 		{ID: "tests_cover_change", Question: "New or changed behaviour has automated tests", Required: true},
 		{ID: "tests_pass", Question: "The relevant tests and build pass in the reviewer's checkout", Required: true},
@@ -63,22 +63,52 @@ func ShippedReviewItems() []ReviewItem {
 	}
 }
 
-// IntegrationReviewItems are the items of the whole-change review of the integration branch.
-func IntegrationReviewItems() []ReviewItem {
-	keep := map[string]bool{"acceptance_met": true, "tests_pass": true, "contracts": true, "repo_rules": true, "no_unrelated_changes": true}
+// ShippedReviewItemsFor are the shipped review items that apply under a grading rubric: an item
+// whose condition names a category the rubric does not have is left out.
+func ShippedReviewItemsFor(r GradingRubric) []ReviewItem {
 	var out []ReviewItem
 	for _, it := range ShippedReviewItems() {
-		if !keep[it.ID] {
-			continue
-		}
-		it.When = "" // the whole change is judged without a piece's grade
-		if it.ID == "acceptance_met" {
-			it.Question = "Every acceptance criterion of the plan holds on the integrated result, shown by a command or by reading the code"
+		if strings.TrimSpace(it.When) != "" {
+			if cat, _, err := parseWhen(it.When); err == nil && !r.HasCategory(cat) {
+				continue
+			}
 		}
 		out = append(out, it)
 	}
 	return out
 }
+
+// IntegrationReviewItems are the items of the whole-change review of the integration branch under
+// the shipped review rubric.
+func IntegrationReviewItems() []ReviewItem { return IntegrationReviewItemsOf(ShippedReviewItems()) }
+
+// IntegrationReviewItemsOf are the items of the whole-change review for a review rubric: the
+// rubric's acceptance, tests, contracts, repository-rules and no-unrelated-changes items, without
+// their conditions (the whole change is judged without a piece's grade). A rubric with none of
+// those ids is used whole.
+func IntegrationReviewItemsOf(items []ReviewItem) []ReviewItem {
+	keep := map[string]bool{"acceptance_met": true, "tests_pass": true, "contracts": true, "repo_rules": true, "no_unrelated_changes": true}
+	var out []ReviewItem
+	for _, it := range items {
+		if !keep[it.ID] {
+			continue
+		}
+		it.When = ""
+		if it.ID == "acceptance_met" && it.Question == shippedAcceptanceQuestion {
+			it.Question = "Every acceptance criterion of the plan holds on the integrated result, shown by a command or by reading the code"
+		}
+		out = append(out, it)
+	}
+	if len(out) == 0 {
+		for _, it := range items {
+			it.When = ""
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+const shippedAcceptanceQuestion = "Every acceptance criterion of the piece holds, shown by a command or by reading the code"
 
 var itemIDRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 var whenRe = regexp.MustCompile(`^([a-z_]+)\s*>=\s*([0-9]+)$`)
@@ -90,40 +120,43 @@ func parseWhen(when string) (category string, n int, err error) {
 		return "", 0, fmt.Errorf("when %q must be empty or \"<category> >= N\"", when)
 	}
 	n, _ = strconv.Atoi(m[2])
-	known := false
-	for _, c := range rubric {
-		known = known || c.ID == m[1]
-	}
-	if !known {
-		return "", 0, fmt.Errorf("when %q: %q is not a rubric category", when, m[1])
-	}
 	if n < 1 || n > 5 {
 		return "", 0, fmt.Errorf("when %q: the level must be 1 to 5", when)
 	}
 	return m[1], n, nil
 }
 
-// ValidateReviewItems checks a list of review items and returns every problem.
-func ValidateReviewItems(items []ReviewItem) []string {
+// ValidateReviewItems checks a list of review items against the categories of the grading rubric
+// they may refer to in a "when" condition, and returns every problem.
+func ValidateReviewItems(items []ReviewItem, categories []string) []string {
 	var errs []string
 	if len(items) == 0 {
 		return []string{"the review rubric needs at least one item"}
 	}
+	if len(items) > maxReviewItems {
+		errs = append(errs, fmt.Sprintf("the review rubric has %d items; the most is %d", len(items), maxReviewItems))
+	}
+	cats := map[string]bool{}
+	for _, c := range categories {
+		cats[c] = true
+	}
 	seen := map[string]bool{}
 	for i, it := range items {
 		switch {
-		case !itemIDRe.MatchString(it.ID):
-			errs = append(errs, fmt.Sprintf("item %d: id %q must be lowercase letters, digits and underscores", i+1, it.ID))
+		case !itemIDRe.MatchString(it.ID) || len(it.ID) > maxIDLen:
+			errs = append(errs, fmt.Sprintf("item %d: id %q must be lowercase letters, digits and underscores (60 characters at most)", i+1, it.ID))
 		case seen[it.ID]:
 			errs = append(errs, fmt.Sprintf("item %q appears twice", it.ID))
 		}
 		seen[it.ID] = true
-		if strings.TrimSpace(it.Question) == "" {
-			errs = append(errs, fmt.Sprintf("item %q needs a question", it.ID))
+		if q := strings.TrimSpace(it.Question); q == "" || len(q) > 600 {
+			errs = append(errs, fmt.Sprintf("item %q needs a question of 1 to 600 characters", it.ID))
 		}
 		if strings.TrimSpace(it.When) != "" {
-			if _, _, err := parseWhen(it.When); err != nil {
+			if cat, _, err := parseWhen(it.When); err != nil {
 				errs = append(errs, fmt.Sprintf("item %q: %v", it.ID, err))
+			} else if !cats[cat] {
+				errs = append(errs, fmt.Sprintf("item %q: when %q: %q is not a category of the grading rubric", it.ID, it.When, cat))
 			}
 		}
 	}
