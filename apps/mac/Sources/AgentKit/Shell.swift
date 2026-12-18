@@ -353,7 +353,7 @@ public enum HomeSteps {
     }
 
     public static let all: [Step] = [
-        Step(symbol: "text.cursor", title: "Describe it", detail: "Say what you want in your own words."),
+        Step(symbol: "text.cursor", title: "Describe it", detail: "Type it in the box above, in plain words."),
         Step(symbol: "checkmark.seal", title: "Approve the plan", detail: "You see the plan and its cost before any work starts."),
         Step(symbol: "shippingbox", title: "Review the result", detail: "You hear back only when a decision is yours.")
     ]

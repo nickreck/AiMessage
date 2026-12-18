@@ -125,16 +125,19 @@ struct KeyChip: View {
 struct KeyButtonStyle: ButtonStyle {
     let key: String
     var prominent = false
+    /// The corner radius; a full-width button in the sidebar uses `AppRadius.field` to match the rows.
+    var radius: CGFloat = AppRadius.control
     @Environment(\.isEnabled) private var enabled
 
     func makeBody(configuration: Configuration) -> some View {
-        Inner(configuration: configuration, key: key, prominent: prominent, enabled: enabled)
+        Inner(configuration: configuration, key: key, prominent: prominent, radius: radius, enabled: enabled)
     }
 
     private struct Inner: View {
         let configuration: ButtonStyle.Configuration
         let key: String
         let prominent: Bool
+        let radius: CGFloat
         let enabled: Bool
         @State private var hover = false
         @Environment(\.appTheme) private var theme
@@ -158,14 +161,14 @@ struct KeyButtonStyle: ButtonStyle {
             .font(.body.weight(prominent ? .medium : .regular))
             .padding(.horizontal, AppSpacing.xxl)
             .padding(.vertical, 5)
-            .background(fill, in: RoundedRectangle(cornerRadius: AppRadius.control))
-            .overlay(RoundedRectangle(cornerRadius: AppRadius.control).strokeBorder(prominent ? Color.clear : Color(nsColor: .separatorColor)))
+            .background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(prominent ? Color.clear : Color(nsColor: .separatorColor)))
             .shadow(color: .black.opacity(prominent || !enabled ? 0 : 0.06), radius: 0.5, y: 0.5)
             .opacity(enabled ? 1 : 0.45)
             .onHover { hover = $0 }
             .appAnimation(AppMotion.hover, value: hover)
             .appAnimation(AppMotion.press, value: configuration.isPressed)
-            .contentShape(RoundedRectangle(cornerRadius: AppRadius.control))
+            .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         }
 
         // Pressed buttons darken, as in AppKit; hovering alone changes nothing on the default button.

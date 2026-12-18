@@ -50,10 +50,10 @@ struct FastStartField: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            // One quiet card: the line to type in, and under it where and with what it will run.
+            // The same surface as every other place you type, sized for the sidebar.
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 HStack(spacing: AppSpacing.sm) {
-                    TextField("Quick fix, then Return", text: $text)
+                    TextField("Quick fix", text: $text)
                         .textFieldStyle(.plain)
                         .font(AppFont.body)
                         .focusEffectDisabled()
@@ -61,10 +61,12 @@ struct FastStartField: View {
                         .disabled(busy)
                         .onSubmit { Task { await go(confirm: false) } }
                         .accessibilityLabel("Fast start")
-                        .help("Starts a small fix right away with one quick builder and no planning.")
-                    if busy { ProgressView().controlSize(.small) }
+                        .help("Starts a small fix right away, with no planning. Press Return to start.")
+                    SendButton(enabled: !text.trimmingCharacters(in: .whitespaces).isEmpty && !project.isEmpty,
+                               busy: busy, glyph: 20, help: "Start the quick fix") {
+                        Task { await go(confirm: false) }
+                    }
                 }
-                .padding(.horizontal, 18).padding(.top, AppSpacing.lg).padding(.bottom, AppSpacing.xs)
                 HStack(spacing: AppSpacing.xs) {
                     if !projects.isEmpty {
                         PickerChip(text: project, symbol: "folder", help: "Choose the project for the quick fix") {
@@ -74,8 +76,7 @@ struct FastStartField: View {
                         }
                     }
                     if !models.isEmpty {
-                        Text("with").font(AppFont.note).foregroundStyle(.tertiary)
-                        PickerChip(text: ModelNames.friendly(modelID), symbol: nil, help: "Choose the model for the quick fix") {
+                        PickerChip(text: ModelNames.friendly(modelID), symbol: "cpu", help: "Choose the model for the quick fix") {
                             ForEach(models.indices, id: \.self) { i in
                                 let id = models[i].str("id")
                                 Button(ModelNames.friendly(id)) { modelID = id }
@@ -84,11 +85,11 @@ struct FastStartField: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, 12).padding(.bottom, AppSpacing.md)
+                .padding(.leading, -AppSpacing.sm)
             }
-            .background(RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous).fill(Color.primary.opacity(0.05)))
-            .overlay(RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
-                .strokeBorder(focused ? theme.accent.opacity(0.8) : Color.primary.opacity(0.1), lineWidth: 1))
+            .padding(.leading, AppSpacing.lg).padding(.trailing, AppSpacing.xs).padding(.vertical, AppSpacing.sm)
+            .inputSurface(focused: focused, radius: AppRadius.field)
+            .onTapGesture { focused = true }
             if !error.isEmpty {
                 Text(error).font(AppFont.note).foregroundStyle(theme.bad)
                     .lineLimit(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)

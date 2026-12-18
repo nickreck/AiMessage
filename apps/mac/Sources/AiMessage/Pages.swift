@@ -323,10 +323,17 @@ private struct RequestDecisions: View {
 
 /// Needs you as a page of its own: the same decisions as Home's first lane.
 struct NeedsYouPage: View {
+    @EnvironmentObject var model: AppModel
+
     var body: some View {
         PageColumn {
             Text("Needs you").font(.title.bold())
-            DecisionsLane(title: "Decisions and approvals")
+            if model.needsYouCount == 0 {
+                EmptyState(symbol: "checkmark", title: "You're all caught up",
+                           message: "Questions and approvals from your requests show up here.")
+            } else {
+                DecisionsLane(title: "Decisions and approvals")
+            }
         }
     }
 }
@@ -365,14 +372,14 @@ struct ProjectsPage: View {
             }
             ErrorLine(text: error)
             if projects.isEmpty {
-                Text("No projects yet. Add the folder of a project you want built or changed, or copy one from a web address.")
-                    .font(AppFont.body).foregroundStyle(.secondary)
+                EmptyState(symbol: "folder", title: "No projects yet",
+                           message: "Add the folder of a project you want built or changed, or copy one from a web address.")
             }
             ForEach(projects) { p in
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
                     Button { selected = selected == p.name ? nil : p.name } label: {
-                        HStack(spacing: AppSpacing.lg) {
-                            Image(systemName: "folder").foregroundStyle(.secondary)
+                        HStack(spacing: AppSpacing.xl) {
+                            IconTile(symbol: "folder", size: 32)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(p.name).font(AppFont.label)
                                 Text(p.line).font(AppFont.meta).foregroundStyle(.secondary)
@@ -477,10 +484,14 @@ struct HistoryPage: View {
                 Button("Past sessions…") { model.present(.history) }
                     .help("Sessions you closed in the Developer view")
             }
-            TextField("Search past requests", text: $query).textFieldStyle(.roundedBorder)
-            if rows.isEmpty {
-                Text(query.isEmpty ? "Delivered and closed requests collect here." : "No past requests match.")
-                    .font(AppFont.body).foregroundStyle(.secondary)
+            if rows.isEmpty && query.isEmpty {
+                EmptyState(symbol: "clock.arrow.circlepath", title: "No past requests yet",
+                           message: "Delivered and closed requests collect here.")
+            } else {
+                SearchField(prompt: "Search past requests", text: $query)
+                if rows.isEmpty {
+                    Text("No past requests match.").font(AppFont.body).foregroundStyle(.secondary)
+                }
             }
             VStack(spacing: 0) {
                 ForEach(rows) { row in
@@ -500,5 +511,30 @@ struct HistoryPage: View {
                 }
             }
         }
+    }
+}
+
+/// A search box on the app's input surface.
+struct SearchField: View {
+    let prompt: String
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: AppSpacing.md) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField(prompt, text: $text)
+                .textFieldStyle(.plain)
+                .focusEffectDisabled()
+                .focused($focused)
+            if !text.isEmpty {
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill") }
+                    .buttonStyle(.plain).foregroundStyle(.tertiary).accessibilityLabel("Clear")
+            }
+        }
+        .font(AppFont.body)
+        .padding(.horizontal, AppSpacing.xxl).padding(.vertical, AppSpacing.md)
+        .inputSurface(focused: focused)
+        .onTapGesture { focused = true }
     }
 }

@@ -340,14 +340,8 @@ struct ChatScreen: View {
             .padding(.vertical, 7)
             .frame(minHeight: ComposerMetrics.control, alignment: .leading)
             .frame(maxWidth: ComposerMetrics.maxWidth, alignment: .leading)
-            .glassEffect(.regular, in: RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous))
-            // The whole pill is a click target, not just the text line inside it.
-            .contentShape(RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous))
+            .inputSurface(focused: composing, highlighted: dropTargeted)
             .onTapGesture { composing = true }
-            .overlay(
-                RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous)
-                    .strokeBorder(dropTargeted ? senderBlue : theme.text.opacity(composing ? 0.3 : 0.12), lineWidth: dropTargeted ? 2 : 1)
-            )
             .animation(motion(ChatMotion.quick), value: composing)
             .animation(motion(ChatMotion.quick), value: dropTargeted)
             if state.working {

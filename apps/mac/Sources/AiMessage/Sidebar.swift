@@ -11,7 +11,8 @@ struct Rail: View {
 
     var body: some View {
         let theme = model.theme
-        List(selection: $model.selectedID) {
+        // No list selection: the rows draw their own highlight, so the native one never doubles it.
+        List {
             Section {
                 NavRow(page: .home).selectable(SidebarID.page(.home), hovered: $hoveredID)
                 NavRow(page: .needs, badge: model.needsYouCount).selectable(SidebarID.page(.needs), hovered: $hoveredID)
@@ -34,17 +35,12 @@ struct Rail: View {
                     }
                 }
             }
-            if model.requestGroups.isEmpty {
-                Section("Requests") {
-                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                        Text(model.query.isEmpty ? "Nothing in flight" : "No requests match")
-                        if model.query.isEmpty {
-                            Text("Start one above and it shows up here.").foregroundStyle(.tertiary)
-                        }
-                    }
-                    .font(AppFont.meta).foregroundStyle(.secondary)
-                    .padding(.horizontal, AppSpacing.sm)
-                    .selectionDisabled()
+            // Nothing in flight needs no words here: Home already invites the next request.
+            if model.requestGroups.isEmpty && !model.query.isEmpty {
+                Section {
+                    Text("No requests match").font(AppFont.meta).foregroundStyle(.secondary)
+                        .padding(.horizontal, AppSpacing.sm)
+                        .selectionDisabled()
                 }
             }
         }
@@ -166,7 +162,7 @@ struct NewRequestButton: View {
             }
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(KeyButtonStyle(key: "", prominent: true))
+        .buttonStyle(KeyButtonStyle(key: "", prominent: true, radius: AppRadius.field))
         .padding(.horizontal, AppSpacing.lg)
         .padding(.top, AppSpacing.lg)
         .padding(.bottom, AppSpacing.md)
@@ -200,22 +196,34 @@ private struct NavRow: View {
     }
 }
 
-/// Projects and History, pinned under the list: two rows of one fixed height, each centred in its own
-/// highlight, with the same type and icon column as the list above.
+/// Projects and History, pinned under the list. They are the list's own NavRow, at the list's text
+/// size and padded to the list's row size, so they line up with Home and Needs you exactly.
 private struct PinnedNav: View {
     @EnvironmentObject var model: AppModel
 
-    static let rowHeight: CGFloat = 28
-
     var body: some View {
-        VStack(spacing: AppSpacing.xs) {
+        VStack(spacing: 0) {
             PinnedNavRow(page: .projects)
             PinnedNavRow(page: .history)
         }
         .padding(.horizontal, AppSpacing.lg)
-        .padding(.vertical, AppSpacing.md)
+        .padding(.vertical, AppSpacing.sm)
         .background(model.theme.isSystem ? Color.clear : model.theme.surface)
     }
+}
+
+/// The text size of a sidebar list row, which follows System Settings > Appearance > Sidebar icon size.
+enum SidebarMetrics {
+    static var fontSize: CGFloat {
+        switch UserDefaults.standard.integer(forKey: "NSTableViewDefaultSizeMode") {
+        case 1: return 11
+        case 3: return 15
+        default: return 13
+        }
+    }
+    /// What the sidebar list adds around a row's content, measured from the list: 8pt in from the
+    /// highlight's edge (6pt plus the row's own 6pt pad, measured) and 4pt above and below.
+    static let rowInset = EdgeInsets(top: 4, leading: 6, bottom: 4, trailing: 8)
 }
 
 private struct PinnedNavRow: View {
@@ -225,26 +233,23 @@ private struct PinnedNavRow: View {
 
     var body: some View {
         let selected = model.selectedID == SidebarID.page(page)
-        HStack(spacing: AppSpacing.md) {
-            Image(systemName: page.symbol).frame(width: 16).foregroundStyle(.secondary).accessibilityHidden(true)
-            Text(page.title)
-            Spacer(minLength: 0)
-        }
-        .font(.system(size: 13))
-        .padding(.horizontal, 12 + AppSpacing.sm)
-        .frame(maxWidth: .infinity)
-        .frame(height: PinnedNav.rowHeight, alignment: .center)
-        .background(
-            RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
-                .fill(selected ? model.theme.accent.opacity(0.28) : (hovered ? Color.primary.opacity(0.06) : Color.clear))
-        )
-        .contentShape(Rectangle())
-        .onTapGesture { model.openItem(SidebarID.page(page)) }
-        .onHover { hovered = $0 }
-        .appAnimation(AppMotion.select, value: selected)
-        .appAnimation(AppMotion.hover, value: hovered)
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isButton)
+        NavRow(page: page)
+            .font(.system(size: SidebarMetrics.fontSize))
+            .padding(SidebarMetrics.rowInset)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // The same highlight as the list rows: inset 2pt top and bottom, so neighbours keep a gap.
+            .background(
+                RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
+                    .fill(selected ? model.theme.accent.opacity(0.28) : (hovered ? Color.primary.opacity(0.06) : Color.clear))
+                    .padding(.vertical, AppSpacing.hairline)
+            )
+            .contentShape(Rectangle())
+            .onTapGesture { model.openItem(SidebarID.page(page)) }
+            .onHover { hovered = $0 }
+            .appAnimation(AppMotion.select, value: selected)
+            .appAnimation(AppMotion.hover, value: hovered)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
     }
 }
 

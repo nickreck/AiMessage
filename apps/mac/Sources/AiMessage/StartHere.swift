@@ -24,8 +24,8 @@ struct StartHere<Below: View>: View {
     var body: some View {
         ScrollView {
             VStack(spacing: AppSpacing.wide) {
-                VStack(spacing: AppSpacing.md) {
-                    Text("What do you want built?").font(.largeTitle.bold())
+                VStack(spacing: AppSpacing.sm) {
+                    Text("What do you want built?").font(.largeTitle.weight(.bold))
                     Text(subtitle).font(AppFont.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 if loaded && projects.isEmpty { addProject } else { startBox }
@@ -34,9 +34,9 @@ struct StartHere<Below: View>: View {
                 below.padding(.top, AppSpacing.section)
             }
             .padding(AppSpacing.wide)
-            .frame(maxWidth: 560)
+            .frame(maxWidth: ChatMetrics.maxWidth + 2 * AppSpacing.wide)
             .frame(maxWidth: .infinity, minHeight: 0)
-            .padding(.top, 48)
+            .padding(.top, 72)
         }
         .task { await load() }
         .sheet(isPresented: $showBudget) {
@@ -50,85 +50,61 @@ struct StartHere<Below: View>: View {
 
     private var subtitle: String {
         loaded && projects.isEmpty
-            ? "Start by adding the project you want built or changed."
-            : "Describe it in your own words. You approve the plan before any work starts."
+            ? "First, add the project you want built or changed."
+            : "Say it in your own words. You approve the plan before any work starts."
     }
 
     // MARK: The box
 
     private var startBox: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return VStack(alignment: .leading, spacing: 0) {
-            ZStack(alignment: .topLeading) {
-                if draft.objective.isEmpty {
-                    Text("For example: add a dark mode toggle to the settings page")
-                        .font(AppFont.body).foregroundStyle(.tertiary)
-                        .padding(.horizontal, 5).allowsHitTesting(false)
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            TextField("Describe what you want built", text: $draft.objective, axis: .vertical)
+                .textFieldStyle(.plain)
+                .font(.body)
+                .lineLimit(3...10)
+                .focused($focused)
+                .focusEffectDisabled()
+                .disabled(busy)
+                .accessibilityLabel("What do you want built?")
+                // Return starts, as in the chat and the quick fix; Shift-Return adds a line.
+                .onKeyPress(.return, phases: .down) { press in
+                    if press.modifiers.contains(.shift) {
+                        if let editor = NSApp.keyWindow?.firstResponder as? NSTextView {
+                            editor.insertNewlineIgnoringFieldEditor(nil)
+                        } else {
+                            draft.objective += "\n"
+                        }
+                        return .handled
+                    }
+                    Task { await start(confirm: false) }
+                    return .handled
                 }
-                TextEditor(text: $draft.objective)
-                    .font(AppFont.body)
-                    .scrollContentBackground(.hidden)
-                    .focused($focused)
-                    .disabled(busy)
-                    .frame(minHeight: 64, maxHeight: 200)
-                    .accessibilityLabel("What do you want built?")
-            }
-            .padding(.horizontal, 14).padding(.top, 14)
-            // The project on the left, the way to go on the right: one line, both inset like the text above.
             HStack(spacing: AppSpacing.sm) {
                 PickerChip(text: draft.project, symbol: "folder", help: "Choose the project") {
                     ForEach(names, id: \.self) { name in Button(name) { draft.project = name } }
                     Divider()
                     Button("Add a project…") { addFolder() }
                 }
+                .padding(.leading, -AppSpacing.sm)
                 Spacer()
-                startButton
-            }
-            .padding(.leading, 9).padding(.trailing, 10).padding(.vertical, 10)
-        }
-        .background(shape.fill(Color.primary.opacity(0.05)))
-        .overlay(shape.strokeBorder(focused ? theme.accent.opacity(0.55) : Color.primary.opacity(0.12), lineWidth: 1))
-        // A soft glow in place of a hard ring while you type.
-        .shadow(color: focused ? theme.accent.opacity(0.22) : .clear, radius: 8)
-        .appAnimation(AppMotion.hover, value: focused)
-    }
-
-    /// A round arrow, as in Messages: quiet until there is something to send, then the accent colour.
-    private var startButton: some View {
-        let ready = draft.canStart && !busy
-        return Button { Task { await start(confirm: false) } } label: {
-            ZStack {
-                Circle().fill(ready ? theme.accent : Color.primary.opacity(0.14))
-                if busy {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(ready ? theme.onAccent : Color.secondary)
+                SendButton(enabled: draft.canStart, busy: busy, help: "Start the request") {
+                    Task { await start(confirm: false) }
                 }
+                .keyboardShortcut(.return, modifiers: .command)
             }
-            .frame(width: 28, height: 28)
-            .contentShape(Circle())
         }
-        .buttonStyle(.plain)
-        .keyboardShortcut(.return, modifiers: .command)
-        .disabled(!ready)
-        .help("Start the request")
-        .accessibilityLabel("Start")
-        .appAnimation(AppMotion.hover, value: ready)
+        .padding(.leading, AppSpacing.page).padding(.trailing, AppSpacing.md)
+        .padding(.top, AppSpacing.xxl).padding(.bottom, AppSpacing.md)
+        .inputSurface(focused: focused)
+        .onTapGesture { focused = true }
     }
 
     private var addProject: some View {
-        VStack(spacing: AppSpacing.xl) {
-            Image(systemName: "folder.badge.plus").font(.system(size: 34)).foregroundStyle(.secondary)
-            Menu {
-                Button("Choose a folder…") { addFolder() }
-                Button("Copy from a web address…") { addFromURL() }
-            } label: { Text("Add a project") }
-                .menuStyle(.button).buttonStyle(KeyButtonStyle(key: "", prominent: true)).fixedSize()
-        }
-        .padding(AppSpacing.wide)
-        .frame(maxWidth: .infinity)
-        .background(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).fill(Color.primary.opacity(0.05)))
+        Menu {
+            Button("Choose a folder…") { addFolder() }
+            Button("Copy from a web address…") { addFromURL() }
+        } label: { Label("Add a project", systemImage: "folder.badge.plus") }
+            .menuStyle(.button).buttonStyle(KeyButtonStyle(key: "", prominent: true)).fixedSize()
     }
 
     // MARK: The three steps
@@ -137,7 +113,7 @@ struct StartHere<Below: View>: View {
         HStack(alignment: .top, spacing: AppSpacing.page) {
             ForEach(Array(HomeSteps.all.enumerated()), id: \.offset) { _, step in
                 VStack(spacing: AppSpacing.sm) {
-                    Image(systemName: step.symbol).font(.system(size: 20)).foregroundStyle(theme.accent).frame(height: 26)
+                    IconTile(symbol: step.symbol, size: 36).padding(.bottom, AppSpacing.xs)
                     Text(step.title).font(AppFont.label)
                     Text(step.detail).font(AppFont.meta).foregroundStyle(.secondary).multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
