@@ -39,14 +39,35 @@ final class AppModel: ObservableObject {
     @Published var focusSearch = false
     /// True while the sidebar's fast start field has focus, so list keys leave its typing alone.
     @Published var fastActive = false
-    /// Whether the developer view (the Sessions list, chat and terminal entry points, the wizard) shows in the sidebar.
-    @Published var developerView = UserDefaults.standard.bool(forKey: AppModel.developerViewKey) {
-        didSet {
-            UserDefaults.standard.set(developerView, forKey: Self.developerViewKey)
-            if !developerView, let id = selectedID, SidebarID.isSession(id) { selectedID = SidebarID.page(.home); open = nil }
+    /// Bumped to open the Developer view's Quick panel; the start bar watches it.
+    @Published var quickRequest = 0
+    /// Which complete experience the window shows. Remembered between launches; the old "Show developer view"
+    /// toggle migrates to Developer on first read.
+    @Published private(set) var viewMode = ViewMode.resolve(
+        stored: UserDefaults.standard.string(forKey: ViewMode.storageKey),
+        legacyDeveloper: UserDefaults.standard.object(forKey: ViewMode.legacyKey) as? Bool)
+    var developerView: Bool { viewMode == .developer }
+
+    /// Switches between Factory and Developer. A selection or open page that does not exist in the other mode
+    /// falls back (Factory: Home; Developer: the first session or the empty state), and a sheet that belongs
+    /// to the mode being left is closed.
+    func setViewMode(_ mode: ViewMode) {
+        guard mode != viewMode else { return }
+        UserDefaults.standard.set(mode.rawValue, forKey: ViewMode.storageKey)
+        UserDefaults.standard.removeObject(forKey: ViewMode.legacyKey)
+        switch sheet {
+        case .newRequest where mode == .developer, .newSession where mode == .factory: sheet = nil
+        default: break
         }
+        viewMode = mode
+        workPair = []
+        open = nil
+        selectedID = mode.selection(after: selectedID, sessions: visible.map(\.id))
+        query = ""
     }
-    static let developerViewKey = "showDeveloperView"
+
+    func toggleViewMode() { setViewMode(viewMode.other) }
+
     @Published var columns: NavigationSplitViewVisibility = .all
     /// True after the first attempt to load sessions, whether or not it worked.
     @Published private(set) var loaded = false
@@ -118,6 +139,12 @@ final class AppModel: ObservableObject {
         RequestGrouping.groups(works: works, fast: fastLane, query: query)
     }
 
+    /// The sessions the Developer view lists, narrowed by the sidebar search.
+    var visible: [Session] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty ? sessions : sessions.filter { $0.searchText.contains(q) }
+    }
+
     /// The sessions of the developer view, in display order (every session, each work agent too). The search narrows it.
     var sidebarEntries: [SidebarEntry] {
         SidebarEntry.build(sessions: sessions, works: [], query: query)
@@ -125,7 +152,7 @@ final class AppModel: ObservableObject {
 
     /// The ids ⌘-number, j/k and next/previous walk, in display order.
     var navIDs: [String] {
-        ShellNav.order(groups: requestGroups, sessions: developerView ? sidebarEntries.map(\.id) : [], developer: developerView)
+        viewMode.navOrder(groups: requestGroups, sessions: visible.map(\.id))
     }
 
     /// Decisions waiting on you across all requests: open questions and approvals, plus fast lane runs waiting for approval.
@@ -253,7 +280,10 @@ final class AppModel: ObservableObject {
             status = "\(error)"
         }
         loaded = true
-        if let id = selectedID, SidebarID.isSession(id), session(id) == nil { selectedID = SidebarID.page(.home) }
+        // A selection that is gone falls back: Factory to Home; Developer (which lists only sessions) to the first one.
+        if let id = selectedID, session(id) == nil, developerView || SidebarID.isSession(id) {
+            selectedID = viewMode.selection(after: nil, sessions: visible.map(\.id))
+        }
         if let id = open?.sessionID, session(id) == nil { open = nil }
         if !comparePair.isEmpty {
             let kept = comparePair.filter { session($0) != nil }
@@ -381,9 +411,16 @@ final class AppModel: ObservableObject {
 
     /// Shows Home, Needs you, Projects or Spend. A page is a selection, like a session's overview: nothing is "open".
     func openPage(_ page: ShellPage) {
+        if developerView { setViewMode(.factory) }
         workPair = []
         selectedID = SidebarID.page(page)
         open = nil
+    }
+
+    /// Opens the Quick panel in the Developer view's start bar, showing the sidebar first if it is hidden.
+    func openQuick() {
+        if columns == .detailOnly { columns = .all }
+        quickRequest += 1
     }
 
     /// The New request composer: the one way to start work.

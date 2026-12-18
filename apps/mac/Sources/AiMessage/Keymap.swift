@@ -5,7 +5,8 @@ import SwiftUI
 enum Keymap {
     static let defaults: [String: [String]] = [
         "new": ["n", "cmd+n"],
-        "new_session": ["N", "shift+cmd+n"],
+        "new_background": ["N", "shift+cmd+n"],
+        "quick": ["a", "shift+cmd+k"],
         "developer": ["shift+cmd+u"],
         "compare": ["v"],
         "open": ["enter", "l"],
@@ -44,7 +45,8 @@ enum Keymap {
     ]
 
     static let titles: [String: String] = [
-        "new": "New request", "new_session": "New session (developer)", "developer": "Show developer view", "compare": "Compare Claude and Grok (developer)",
+        "new": "New request (Factory) or new session (Developer)", "new_background": "New session in background (Developer)",
+        "quick": "Quick task (Developer)", "developer": "Switch between Factory and Developer view", "compare": "Compare Claude and Grok (Developer)",
         "open": "Open", "ship": "Ship", "model": "Change model", "rename": "Rename", "close": "Close",
         "history": "History", "retry": "Retry", "budget": "Budget", "usage": "Usage", "analytics": "Analytics",
         "settings": "Settings", "refresh": "Refresh", "help": "Help", "quit": "Quit", "feedback": "Report issue",
@@ -58,8 +60,10 @@ enum Keymap {
 
     /// One line under each action in Settings.
     static let details: [String: String] = [
-        "new": "Describe what you want. A planner makes the plan, you approve it, builders do the work. The fast lane switch skips planning for a small fix.",
-        "new_session": "Start a session by hand in the developer view.", "developer": "Show or hide the Sessions list and the other developer tools.",
+        "new": "Factory view: describe what you want. A planner makes the plan, you approve it, builders do the work. Developer view: start a session in a repo.",
+        "new_background": "Developer view: start a session without opening it.",
+        "quick": "Developer view: describe a problem, attach screenshots or a recording, and let an agent solve it in the background.",
+        "developer": "Switch the window between the Factory view and the Developer view.",
         "compare": "Developer view: run Claude and Grok on the same prompt.", "open": "Open the highlighted row.",
         "ship": "Developer view: commit, push and open a pull request.", "model": "Developer view: switch the model of the highlighted session.",
         "rename": "Developer view: rename the highlighted session.", "close": "Developer view: close the highlighted session.",
@@ -80,8 +84,8 @@ enum Keymap {
 
     /// The sections of the Keys pane, in order.
     static let groups: [(title: String, icon: String, actions: [String])] = [
-        ("Requests", "list.bullet.clipboard", ["open", "new"]),
-        ("Developer view", "terminal", ["developer", "new_session", "compare", "ship", "model", "rename", "close", "retry"]),
+        ("Open and new", "list.bullet.clipboard", ["open", "new"]),
+        ("View and Developer view", "terminal", ["developer", "new_background", "quick", "compare", "ship", "model", "rename", "close", "retry"]),
         ("Panels", "rectangle.stack", ["history", "todos", "memory", "analytics", "budget", "usage", "doctor", "feedback", "help", "settings", "palette", "command"]),
         ("Move", "arrow.up.and.down", ["down", "up", "top", "bottom", "half_down", "half_up", "search", "hints"]),
         ("Window", "macwindow", ["sidebar", "back", "next", "prev", "refresh", "quit"]),

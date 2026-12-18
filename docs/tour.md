@@ -63,7 +63,7 @@ This month against your budget, per tool, then what each request cost. **Open fu
 
 ## Under the hood
 
-View, Show Developer View (`shift+cmd+u`, or Settings, General, Under the hood) puts the developer tools back: a Sessions list in the sidebar with past sessions, a Developer menu with New Session (`N`), Compare Claude and Grok (`v`), Ship, Change Model and the rest, and the side-by-side toggle in the toolbar. Everything below this heading in the tour is the developer view. It is off by default. With it off, **Open in developer view** on a request's agents still opens that agent's chat directly.
+The Factory / Developer switch in the window header (also `shift+cmd+u`, View, Switch to Developer View, or Settings, General, View) puts the developer app back as a whole: the Sessions list with past sessions, New session (`n`), Compare Claude and Grok (`v`), Ship, Change Model and the rest, and the side-by-side toggle in the toolbar. Everything below this heading in the tour is the Developer view. Factory is the default. With it off, **Open in developer view** on a request's agents still opens that agent's chat directly.
 
 ## Talk to an agent
 
@@ -77,7 +77,7 @@ Guide: [Chat view](sessions.md#chat-view)
 
 ![The new-session wizard](../assets/wizard.gif)
 
-With the developer view on, press `N`. Five quick questions: repo, branch, model and effort, how it runs, a name. Every session gets its own branch and git worktree, so agents never step on each other.
+In the Developer view, press `n`. Five quick questions: repo, branch, model and effort, how it runs, a name. Every session gets its own branch and git worktree, so agents never step on each other.
 
 Guide: [The new-session wizard](sessions.md#the-new-session-wizard-mac-app)
 

@@ -162,9 +162,12 @@ private struct GeneralPane: View {
                 // The routing editor (which builder does which kind of piece) is added here as its own section.
 
                 Section {
-                    Toggle("Show developer view", isOn: $model.developerView)
-                } header: { Text("Under the hood") } footer: {
-                    Text("Adds the Sessions list, past sessions, the session wizard and compare to the sidebar. Every request can still open its planner or builder chat from its page, with this off.")
+                    Picker("View", selection: Binding(get: { model.viewMode }, set: { model.setViewMode($0) })) {
+                        ForEach(ViewMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                } header: { Text("View") } footer: {
+                    Text("Factory is for requests: you describe what you want and a planner and builders do it. Developer is the session list with New session, quick task and compare. The switch in the window header does the same. Every request can still open its planner or builder chat from its page in the Factory view.")
                 }
 
                 Section {

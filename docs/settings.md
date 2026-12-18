@@ -105,9 +105,10 @@ The keymap maps an action to a list of bindings. A binding is a single key (`n`,
 
 | Action | Default keys |
 | --- | --- |
-| `new` (New request) | `n`, `cmd+n` |
-| `new_session` (developer view) | `N`, `shift+cmd+n` |
-| `developer` (Show developer view) | `shift+cmd+u` |
+| `new` (New request; New session in the Developer view) | `n`, `cmd+n` |
+| `new_background` (developer view) | `N`, `shift+cmd+n` |
+| `quick` (developer view) | `a`, `shift+cmd+k` |
+| `developer` (switch Factory and Developer views) | `shift+cmd+u` |
 | `compare` (developer view) | `v` |
 | `open` | `enter`, `l` |
 | `ship` | `p`, `shift+cmd+g` |

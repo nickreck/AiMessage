@@ -832,12 +832,12 @@ struct PaletteSheet: View {
     private var items: [Item] {
         let m = model
         var out: [Item] = []
-        for page in ShellPage.allCases {
+        for page in ShellPage.allCases where !m.developerView {
             out.append(Item(id: "p-" + page.rawValue, group: "Go to", icon: page.symbol, title: page.title, hint: "") {
                 m.openPage(page); m.sheet = nil
             })
         }
-        for w in m.works {
+        for w in m.works where !m.developerView {
             let sub = [w.repo, w.phaseWithPause, w.needsYou > 0 ? "\(w.needsYou) need you" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
             out.append(Item(id: "w-" + w.id, group: "Requests", icon: "list.bullet.clipboard", title: w.title, subtitle: sub, hint: "") {
                 m.openWork(w.id); m.sheet = nil
@@ -854,17 +854,20 @@ struct PaletteSheet: View {
             }
         }
         out += [
-            Item(id: "new", group: "Start", icon: "plus", title: "New request", subtitle: "Describe what you want; a planner takes it from there", hint: m.keys("new")) { m.newRequest() },
+            m.developerView
+                ? Item(id: "new", group: "Start", icon: "plus", title: "New session", hint: m.keys("new")) { m.present(.newSession(background: false, compare: false)) }
+                : Item(id: "new", group: "Start", icon: "plus", title: "New request", subtitle: "Describe what you want; a planner takes it from there", hint: m.keys("new")) { m.newRequest() },
             Item(id: "history", group: "Start", icon: "clock.arrow.circlepath", title: "History", hint: m.keys("history")) { m.present(.history) },
             Item(id: "todos", group: "Start", icon: "checklist", title: "To-dos", hint: m.keys("todos")) { m.present(.todos) },
-            Item(id: "developer", group: "View", icon: "terminal", title: m.developerView ? "Hide developer view" : "Show developer view", hint: m.keys("developer")) {
-                m.sheet = nil; m.developerView.toggle()
+            Item(id: "developer", group: "View", icon: m.viewMode.other.symbol, title: m.viewMode.other == .developer ? "Switch to Developer view" : "Switch to Factory view",
+                 hint: m.keys("developer")) {
+                m.sheet = nil; m.toggleViewMode()
             },
         ]
         if m.developerView {
             out += [
-                Item(id: "new-session", group: "Developer", icon: "plus.square", title: "New session", hint: m.keys("new_session")) { m.present(.newSession(background: false, compare: false)) },
-                Item(id: "bg", group: "Developer", icon: "plus.square.on.square", title: "New session in background", hint: "") { m.present(.newSession(background: true, compare: false)) },
+                Item(id: "bg", group: "Developer", icon: "plus.square.on.square", title: "New session in background", hint: m.keys("new_background")) { m.present(.newSession(background: true, compare: false)) },
+                Item(id: "quick", group: "Developer", icon: "bolt.fill", title: "Quick task", hint: m.keys("quick")) { m.sheet = nil; m.openQuick() },
                 Item(id: "compare", group: "Developer", icon: "square.split.2x1", title: "Compare Claude and Grok", hint: m.keys("compare")) { m.present(.newSession(background: false, compare: true)) },
             ]
         }
@@ -1104,7 +1107,7 @@ struct HelpSheet: View {
         let inside = rows(["back", "prev", "next", "palette"])
         let anywhere = rows(["palette", "help", "settings", "refresh", "sidebar", "doctor", "feedback", "quit"])
             + [Row(key: "⌘1–⌘9", text: "Jump to row 1 to 9 of the sidebar: Home, Needs you, your requests, Projects, Spend")]
-        let cmp = rows(["new_session", "compare", "ship", "model", "rename", "close", "retry"]) + [
+        let cmp = rows(["new_background", "quick", "compare", "ship", "model", "rename", "close", "retry"]) + [
             Row(key: "Side by side", text: "Toolbar or View menu toggles both lanes at once"),
             Row(key: "Lanes", text: "Click a lane's strip to focus that agent"),
         ]

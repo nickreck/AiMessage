@@ -3,25 +3,11 @@ import AppKit
 import SwiftUI
 
 /// The left navigation, in business terms: one New request button, Home, Needs you, the requests in
-/// groups, Projects and Spend. The developer view (Sessions, Past sessions) joins it only when switched on.
+/// groups, Projects and Spend. The Developer view has its own sidebar (DeveloperRail).
 struct Rail: View {
     @EnvironmentObject var model: AppModel
     @FocusState private var searchFocused: Bool
     @State private var hoveredID: String?
-    @AppStorage("rail.pastExpanded") private var pastExpanded = false
-    @State private var past: [Session] = []
-
-    private static let pastLimit = 8
-
-    /// Closed sessions, newest first, narrowed by the sidebar search.
-    private var pastVisible: [Session] {
-        let q = model.query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? past : past.filter { $0.searchText.contains(q) }
-    }
-
-    private func loadPast() async {
-        if let rows = try? await model.getJSON("/v1/history").list("sessions").compactMap(Session.init) { past = rows }
-    }
 
     var body: some View {
         let theme = model.theme
@@ -51,10 +37,6 @@ struct Rail: View {
                 NavRow(page: .projects).selectable(SidebarID.page(.projects), hovered: $hoveredID)
                 NavRow(page: .spend).selectable(SidebarID.page(.spend), hovered: $hoveredID)
             }
-            if model.developerView { developerSections }
-        }
-        .task(id: "\(model.developerView)/\(pastExpanded)/\(model.sessions.count)") {
-            if model.developerView && pastExpanded { await loadPast() }
         }
         .scrollContentBackground(theme.isSystem ? .automatic : .hidden)
         .background(theme.isSystem ? Color.clear : theme.surface)
@@ -95,33 +77,6 @@ struct Rail: View {
         switch row.source {
         case .work(let w): WorkMenu(work: w)
         case .fast(let f): FastLaneMenu(item: f)
-        }
-    }
-
-    /// Under the hood: the sessions list and the closed sessions, as they were before the business shell.
-    @ViewBuilder
-    private var developerSections: some View {
-        Section("Sessions (developer)") {
-            ForEach(model.sidebarEntries) { entry in
-                if case .session(let session) = entry.row {
-                    SessionRow(session: session, isOpen: model.open?.sessionID == session.id)
-                        .contextMenu { SessionMenu(session: session) }
-                        .selectable(entry.id, hovered: $hoveredID)
-                }
-            }
-            if model.sessions.isEmpty {
-                Text("No sessions").font(AppFont.meta).foregroundStyle(.secondary).padding(.horizontal, AppSpacing.sm).selectionDisabled()
-            }
-        }
-        Section("Past sessions", isExpanded: $pastExpanded) {
-            ForEach(pastVisible.prefix(Self.pastLimit)) { s in
-                PastRow(session: s) { past.removeAll { $0.id == s.id } }
-            }
-            if pastVisible.count > Self.pastLimit || pastVisible.isEmpty {
-                Button(pastVisible.isEmpty ? "No past sessions" : "Show all \(pastVisible.count)…") { model.present(.history) }
-                    .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
-                    .disabled(pastVisible.isEmpty)
-            }
         }
     }
 }

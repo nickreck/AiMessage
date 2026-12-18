@@ -184,7 +184,7 @@ private final class TitlebarHostingView<Content: View>: NSHostingView<Content> {
 private final class PinnedTitleHost: NSHostingView<PinnedTitle> {
     override func mouseDown(with event: NSEvent) { titlebarMouseDown(event, super.mouseDown) }
     /// Space reserved on each side for the sidebar button / traffic lights and toolbar buttons.
-    static let sideReserve: CGFloat = 330
+    static let sideReserve: CGFloat = 400
     static let minTitleWidth: CGFloat = 130
     override func layout() {
         super.layout()
@@ -241,21 +241,25 @@ struct SessionControls: View {
     }
 
     var body: some View {
-        HStack(spacing: AppSpacing.hairline) {
-            control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
-            if model.developerView {
-                control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
-                        model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
-                    model.splitCompare.toggle()
+        HStack(spacing: 0) {
+            HStack(spacing: AppSpacing.hairline) {
+                control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
+                if model.developerView {
+                    control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
+                            model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
+                        model.splitCompare.toggle()
+                    }
+                    .disabled(!canSplit)
                 }
-                .disabled(!canSplit)
             }
+            .padding(.horizontal, 3)
+            .padding(.vertical, 3)
+            .modifier(ToolbarBubble())
+            .padding(.horizontal, AppSpacing.sm)
+            .frame(maxHeight: .infinity)
+            // The view switch lives here, not in the toolbar, so it stays put and shows in both views.
+            ViewSwitch()
         }
-        .padding(.horizontal, 3)
-        .padding(.vertical, 3)
-        .modifier(ToolbarBubble())
-        .padding(.horizontal, AppSpacing.sm)
-        .frame(maxHeight: .infinity)
     }
 
     private func control(_ symbol: String, _ tip: String, action: @escaping () -> Void) -> some View {
@@ -345,7 +349,7 @@ struct HintBar: View {
                 if let id = model.open?.sessionID {
                     hint("back", "overview")
                     hint("palette", "go to…")
-                    hint("new", "new request")
+                    hint("new", model.developerView ? "new" : "new request")
                     HStack(spacing: AppSpacing.xs) {
                         KeyChip(text: "⌘[")
                         KeyChip(text: "⌘]")
@@ -372,10 +376,17 @@ struct HintBar: View {
                         Text("move")
                     }
                     hint("open", "open")
-                    hint("new", "new request")
+                    if model.developerView {
+                        hint("new", "new session")
+                        hint("quick", "quick task")
+                        hint("compare", "compare")
+                        hint("ship", "ship")
+                    } else {
+                        hint("new", "new request")
+                    }
                     hint("search", "search")
                     hint("palette", "everything")
-                    if model.developerView { hint("developer", "developer view off") }
+                    hint("developer", model.viewMode.other == .developer ? "developer view" : "factory view")
                 }
                 hint("hints", "click anything")
                 hint("help", "help")
@@ -504,5 +515,34 @@ struct EmptyHome: View {
             Button("Restart daemon") { Task { await model.ensureDaemon(); await model.reload() } }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The Developer view's empty state, as in release 1.21.0: shown when no session is selected.
+struct DeveloperEmptyHome: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        if model.loaded && model.status != "Ready" {
+            EmptyHome()
+        } else {
+            VStack(spacing: AppSpacing.xxl) {
+                Image(systemName: "terminal").font(.system(size: 40)).foregroundStyle(.secondary)
+                Text("Your sessions live here").font(.title2.bold())
+                Text("A session is an AI agent (Claude or Grok) working in a repo. Start one and it shows up on the left.")
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 420)
+                HStack(spacing: AppSpacing.lg) {
+                    Button { model.present(.newSession(background: false, compare: false)) } label: { Text("New session") }
+                        .buttonStyle(KeyButtonStyle(key: model.firstKey("new"), prominent: true))
+                    Button { model.present(.newSession(background: false, compare: true)) } label: { Text("Compare Claude and Grok") }
+                        .buttonStyle(KeyButtonStyle(key: model.firstKey("compare")))
+                }
+                Text("Older sessions are under History.").font(AppFont.meta).foregroundStyle(.tertiary)
+            }
+            .padding(30)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }

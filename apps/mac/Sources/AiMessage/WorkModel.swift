@@ -164,6 +164,8 @@ extension AppModel {
     }
 
     func openWork(_ id: String) {
+        // A request page only exists in the Factory view; a notification or a session header can ask for one from Developer.
+        if developerView { setViewMode(.factory) }
         selectedID = SidebarID.work(id)
         open = .work(id)
     }

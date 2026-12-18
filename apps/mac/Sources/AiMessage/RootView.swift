@@ -37,7 +37,9 @@ struct RootView: View {
         return VStack(spacing: 0) {
             if let info = model.update { UpdateBanner(info: info) }
             NavigationSplitView(columnVisibility: $model.columns) {
-                Rail()
+                Group {
+                    if model.developerView { DeveloperRail() } else { Rail() }
+                }
                     .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
             } detail: {
                 content
@@ -71,7 +73,7 @@ struct RootView: View {
     @ViewBuilder
     private var content: some View {
         if let target = model.open {
-            if let workID = target.workID {
+            if let workID = target.workID, !model.developerView {
                 WorkView(controller: model.workController(for: workID))
                     .id(target.key)
             } else if model.splitPartner != nil {
@@ -90,6 +92,9 @@ struct RootView: View {
                 TerminalScreen(target: target)
                     .id(target.key)
             }
+        } else if model.developerView {
+            // The Developer view has no pages or requests: a session's overview, or the empty state.
+            if let session = model.selected { DetailView(session: session) } else { DeveloperEmptyHome() }
         } else if let page = model.selectedPage {
             PageHost(page: page).id(SidebarID.page(page))
         } else if let id = SidebarID.workID(model.selectedID) {
