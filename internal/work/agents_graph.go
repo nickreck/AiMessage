@@ -19,6 +19,21 @@ type BuilderSpec struct {
 	Branch string
 }
 
+// ReviewerSpec is what the daemon needs to create the reviewer session of a piece, or of the whole
+// change (Piece empty): a read-only chat session whose scratch checkout holds Ref.
+type ReviewerSpec struct {
+	Piece     string
+	SessionID string
+	Name      string
+	Model     string
+	Effort    string
+	// Kickoff is the reviewer's first message: the review request.
+	Kickoff string
+	// Ref is the branch whose tip the scratch checkout starts at: the piece branch, or the
+	// integration branch.
+	Ref string
+}
+
 // MergeOutcome is what merging a piece's branch into the integration branch did.
 type MergeOutcome struct {
 	// SHA is the merge commit.
@@ -48,6 +63,12 @@ type GraphAgents interface {
 	PrepareIntegration(w store.Work, branch string) (worktree string, err error)
 	// StartBuilder creates a builder session for a piece in its own worktree.
 	StartBuilder(w store.Work, spec BuilderSpec) (worktree, branch string, err error)
+	// StartReviewer creates a reviewer session: read-only, in a scratch checkout at spec.Ref, with the
+	// work server for the reviewer role. It returns the checkout.
+	StartReviewer(w store.Work, spec ReviewerSpec) (worktree string, err error)
+	// RefreshReviewer checks ref (a branch or commit) out into the reviewer's scratch checkout,
+	// detached and clean, and returns the commit.
+	RefreshReviewer(sessionID, ref string) (sha string, err error)
 	// MergePiece merges the piece's branch into the integration branch, in the integration
 	// worktree. It never leaves that worktree dirty.
 	MergePiece(w store.Work, p store.WorkPiece, message string) (MergeOutcome, error)

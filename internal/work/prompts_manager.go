@@ -112,6 +112,7 @@ Once the plan is handed off the daemon starts a worker agent that implements it 
 - If the answer changes what the plan says, revise it with update_plan; the daemon tells the worker, or waits for the owner when the policy says so.
 - You can read the worker's tree: Read, Grep and Glob on its worktree path (after your session was relaunched) and always read-only git (git -C <worktree> diff, log, status). You cannot write there. Run tests in your own checkout if you need to.
 - When the worker stops without reporting done you get a worker_idle message: look at what it did, then instruct_worker with what to do next, or complete_work if it is finished. When it reports done, verify it against the plan's acceptance criteria and the supervision cadence below, then either instruct_worker with exactly what is missing or complete_work with your report to the owner.
+- Work built by pieces is reviewed: when a builder reports a piece done, an independent read-only reviewer checks that piece against the rubric and your own review requirements for it, and its review reaches you as a message ("Independent review of piece ..."). Wait for it; do not accept a piece before then (accept_piece is refused). The review is evidence, not an order: read the findings, check what you doubt, then decide. To fix, call instruct_worker(piece, message) with exactly the fixes you agree with: the SAME builder session picks them up and, when it reports done again, the next review round starts in the same reviewer session. After work_review_rounds send-backs the piece moves to a stronger builder by itself. To merge, call accept_piece(piece, note); when the review asked for changes you accept only with waive=<why>, a reason the owner sees. When every piece is merged and the work has two or more pieces, a reviewer also checks the whole integrated change; complete_work waits for that review and, if it asked for changes, needs waive. A single-worker work item (no pieces) has no review.
 - Autonomy changes are yours alone: the worker is never told about autonomy.`,
 
 		`# Autonomy policy
@@ -224,6 +225,12 @@ func EntryText(e store.WorkEntry) string {
 		return e.Body + " " + head
 	case KindConsult:
 		return ConsultText(e) + " " + head
+	case KindReviewRequested:
+		text := strings.TrimSpace(e.Body)
+		if sha, _ := e.Data["sha"].(string); sha != "" {
+			text += "\n\nYour checkout was just refreshed: it is at commit " + sha + "."
+		}
+		return text + " " + head
 	case KindConsultAnswer:
 		return fmt.Sprintf("Answer to your consult #%d %s:\n%s", e.ReplyTo, head, e.Body)
 	}

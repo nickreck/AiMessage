@@ -10,6 +10,7 @@ const (
 	StatePlanned   = "planned"
 	StateReady     = "ready"
 	StateBuilding  = "building"
+	StateReviewing = "reviewing"
 	StateVerifying = "verifying"
 	StateMerged    = "merged"
 	StateFailed    = "failed"
@@ -28,8 +29,8 @@ type PieceState struct {
 
 // Limits bound what may run at once.
 type Limits struct {
-	// MaxBuilders is how many builder sessions may exist at the same time (building and verifying
-	// pieces both hold one). Zero or less means none may start.
+	// MaxBuilders is how many builder sessions may exist at the same time (building, reviewing and verifying
+	// pieces all hold one). Zero or less means none may start.
 	MaxBuilders int
 	// Budget is what the work may still spend. Reserved low estimates of the running pieces are
 	// taken off it here; the router checks the live figure again when a piece starts.
@@ -40,7 +41,9 @@ type Limits struct {
 func Done(status string) bool { return status == StateMerged || status == StateSkipped }
 
 // Running reports whether a piece holds a builder.
-func Running(status string) bool { return status == StateBuilding || status == StateVerifying }
+func Running(status string) bool {
+	return status == StateBuilding || status == StateReviewing || status == StateVerifying
+}
 
 // Next is the pieces to start now: those in status ready whose dependencies are all done, at most
 // as many as there are free builder slots, and (when the budget is limited) as many as fit the

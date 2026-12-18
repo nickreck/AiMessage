@@ -21,6 +21,9 @@ func (s *Server) profileFor(sess store.Session) agents.Profile {
 	if sess.Role == sessions.RoleManager {
 		return s.managerProfile(sess)
 	}
+	if sess.Role == sessions.RoleReviewer {
+		return s.reviewerProfile(sess)
+	}
 	if sess.Policy == sessions.PolicyReadOnly {
 		return readonlyProfile(sess, configOf(s.store), s.sess.Exe())
 	}
@@ -65,6 +68,50 @@ func (s *Server) managerProfile(sess store.Session) agents.Profile {
 	if dir := workAttachmentsDir(w.ID); dir != "" {
 		prof.AddDirs = append(prof.AddDirs, dir)
 	}
+	return prof
+}
+
+// reviewerProfile is the read-only profile plus what makes the session a reviewer: the reviewer
+// prompt for the piece (or the whole change) it serves, built from the database at every launch,
+// the work MCP server with the session's token (role reviewer), and no AskUserQuestion: a
+// reviewer cannot reach the owner. A reviewer that serves nothing does not start.
+func (s *Server) reviewerProfile(sess store.Session) agents.Profile {
+	w, err := s.store.GetWork(sess.WorkID)
+	if err != nil {
+		return agents.Profile{Err: fmt.Errorf("reviewer session %s: work item %q: %w", sess.ID, sess.WorkID, err)}
+	}
+	plan, ok, _ := s.store.PlanInState(w.ID, store.PlanCurrent)
+	if !ok {
+		return agents.Profile{Err: fmt.Errorf("reviewer session %s: work item %q has no current plan", sess.ID, w.ID)}
+	}
+	var piece *work.BuilderPiece
+	if p, ok, _ := s.store.PieceByReviewer(w.ID, sess.ID); ok {
+		gx, err := s.workSvc().ExecGraph(w)
+		if err != nil || gx == nil {
+			return agents.Profile{Err: fmt.Errorf("reviewer session %s: work item %q has no plan graph", sess.ID, w.ID)}
+		}
+		bp := s.workSvc().BuilderPieceFor(w, gx, p)
+		piece = &bp
+	} else if w.IntegrationReviewer != sess.ID {
+		return agents.Profile{Err: fmt.Errorf("reviewer session %s reviews nothing of work item %q", sess.ID, w.ID)}
+	}
+	prof := readonlyProfile(sess, configOf(s.store), s.sess.Exe())
+	if prof.Err != nil {
+		return prof
+	}
+	token, err := s.workTokens.token(sess.ID)
+	if err != nil {
+		return agents.Profile{Err: fmt.Errorf("reviewer session %s: token: %w", sess.ID, err)}
+	}
+	mcp, err := workMCPConfig(sess.ID, s.sess.Exe(), token, work.RoleReviewer)
+	if err != nil {
+		return agents.Profile{Err: fmt.Errorf("reviewer session %s: mcp config: %w", sess.ID, err)}
+	}
+	prof.AppendSystemPrompt += "\n\n" + work.ReviewerPrompt(w, plan, piece)
+	prof.AllowedTools = append(prof.AllowedTools, workToolsAllow)
+	prof.DisallowedTools = append(prof.DisallowedTools, "AskUserQuestion")
+	prof.MCPConfig = mcp
+	prof.Env = append(prof.Env, "AIMESSAGE_WORK_TOKEN="+token, "AIMESSAGE_WORK_ROLE="+work.RoleReviewer)
 	return prof
 }
 

@@ -344,6 +344,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/routing/simulate", s.simulateRouting},
 		{"GET /v1/work/{id}/graph", s.workGraph},
 		{"POST /v1/work/{id}/pieces/{piece}/route", s.workPieceRoute},
+		{"GET /v1/work/{id}/pieces/{piece}/reviews", s.workPieceReviews},
 		{"POST /v1/work/{id}/pieces/{piece}/retry", s.workPieceRetry},
 		{"POST /v1/work/{id}/pieces/{piece}/skip", s.workPieceSkip},
 		{"POST /v1/work/{id}/pr/retry", s.workPRRetry},

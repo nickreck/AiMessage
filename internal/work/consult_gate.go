@@ -159,7 +159,19 @@ func (s *Service) answerWorker(workID string, args map[string]any) (any, error) 
 	if ownerAnswered {
 		data["owner_question"] = q.ID
 	}
-	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindConsultAnswer, FromRole: RoleManager, ToRole: RoleWorker, ReplyTo: c.ID,
+	// The answer is addressed to whoever asked: a builder (its piece), a reviewer (its piece, or the
+	// whole change) or the single worker.
+	toRole := RoleWorker
+	if p, _ := c.Data["piece"].(string); p != "" {
+		data["piece"] = p
+	}
+	if role, _ := c.Data["role"].(string); role == RoleReviewer {
+		toRole, data["role"] = RoleReviewer, RoleReviewer
+		if in, _ := c.Data["integration"].(bool); in {
+			data["integration"] = true
+		}
+	}
+	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindConsultAnswer, FromRole: RoleManager, ToRole: toRole, ReplyTo: c.ID,
 		Title: fmt.Sprintf("Answer to consult #%d", c.ID), Body: answer, Class: gate.EffectiveClass, Data: data, IdemKey: fmt.Sprintf("consult_answer:%d", c.ID)})
 	if err != nil {
 		return nil, err
@@ -193,6 +205,12 @@ func (s *Service) holdConsult(w store.Work, c store.WorkEntry, answer string, ga
 	asker := "The worker"
 	if piece != "" {
 		asker = "The builder of piece " + piece
+	}
+	if role, _ := c.Data["role"].(string); role == RoleReviewer {
+		asker = "The reviewer of the whole change"
+		if piece != "" {
+			asker = "The reviewer of piece " + piece
+		}
 	}
 	body := asker + " asks:\n" + question + "\n"
 	if context != "" {

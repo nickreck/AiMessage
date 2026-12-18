@@ -21,16 +21,7 @@ func (s *Server) refreshWorkspace(w store.Work, ref string) (work.RefreshResult,
 	if err != nil {
 		return work.RefreshResult{}, err
 	}
-	dir := sessions.Workdir(mgr)
-	if !sessions.IsScratch(mgr) || dir == "" {
-		return work.RefreshResult{}, errors.New("the manager has no scratch tree to refresh")
-	}
-	var unlock func()
-	if s.tw != nil {
-		unlock = s.tw.lockTree(mgr.ID) // the tripwire must not look while HEAD is moving
-		defer unlock()
-	}
-	return refreshScratch(dir, mgr.ID, ref, func() (string, error) {
+	return s.refreshSession(mgr, "the manager", ref, func() (string, error) {
 		if w.IntegrationBranch != "" { // built by pieces: the integrated result is what the planner verifies
 			if sha := gitx.BranchTip(mgr.RepoPath, w.IntegrationBranch); sha != "" {
 				return sha, nil
@@ -46,6 +37,20 @@ func (s *Server) refreshWorkspace(w store.Work, ref string) (work.RefreshResult,
 		}
 		return gitx.Head(wk.Worktree)
 	})
+}
+
+// refreshSession checks ref out into a read-only session's scratch tree (the manager's or a
+// reviewer's), under the tripwire's tree lock so it does not look while HEAD is moving. tip is what
+// an empty ref means.
+func (s *Server) refreshSession(sess store.Session, who, ref string, tip func() (string, error)) (work.RefreshResult, error) {
+	dir := sessions.Workdir(sess)
+	if !sessions.IsScratch(sess) || dir == "" {
+		return work.RefreshResult{}, fmt.Errorf("%s has no scratch tree to refresh", who)
+	}
+	if s.tw != nil {
+		defer s.tw.lockTree(sess.ID)() // the tripwire must not look while HEAD is moving
+	}
+	return refreshScratch(dir, sess.ID, ref, tip)
 }
 
 // refreshScratch does the git work of a refresh in the scratch tree dir of session id.

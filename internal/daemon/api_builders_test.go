@@ -105,6 +105,60 @@ func (w *workHarness) waitPiece(id, piece, status string) work.PieceView {
 	return p
 }
 
+// reviewerLaunches are the logged launches of reviewer sessions (told apart by their prompt).
+func (w *workHarness) reviewerLaunches() []string {
+	var out []string
+	for _, l := range w.roLaunches() {
+		if strings.Contains(l, "independent REVIEWER") {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// waitReviewer waits until the piece is under review and its reviewer session exists.
+func (w *workHarness) waitReviewer(id, piece string) work.PieceView {
+	w.t.Helper()
+	var p work.PieceView
+	w.pump("piece "+piece+" has a reviewer", func() bool {
+		p = w.pieceView(id, piece)
+		if p.Status != "reviewing" || p.ReviewerSession == "" {
+			return false
+		}
+		rec, err := w.srv.store.GetSession(p.ReviewerSession)
+		return err == nil && rec.Worktree != ""
+	})
+	return p
+}
+
+// reviewPiece has the piece's reviewer submit a review through its tools, as the work MCP server would.
+func (w *workHarness) reviewPiece(id, piece string, approve bool) {
+	w.t.Helper()
+	p := w.waitReviewer(id, piece)
+	plan := w.mustTool(p.ReviewerSession, "get_plan", nil, "")
+	w.submitReviewWith(p.ReviewerSession, plan["review"].(map[string]any)["items"].([]any), approve)
+	w.waitPiece(id, piece, "verifying")
+}
+
+func (w *workHarness) submitReviewWith(session string, raw []any, approve bool) {
+	w.t.Helper()
+	var items []any
+	failed := false
+	for _, r := range raw {
+		it := r.(map[string]any)
+		res := "pass"
+		if !approve && !failed && it["required"] == true {
+			res, failed = "fail", true
+		}
+		items = append(items, map[string]any{"id": it["id"], "result": res, "evidence": "ran the tests in the checkout"})
+	}
+	findings := []any{}
+	if !approve {
+		findings = append(findings, map[string]any{"severity": "major", "what": "the criterion does not hold"})
+	}
+	w.mustTool(session, "submit_review", map[string]any{"items": items, "findings": findings, "summary": "reviewed"}, "")
+}
+
 // commitBuilder writes a file in the piece's worktree and commits it, as the builder would.
 func (w *workHarness) commitBuilder(t *testing.T, p work.PieceView, name, text string) {
 	t.Helper()
@@ -166,7 +220,40 @@ func TestThreePieceGraphBuildsInParallelMergesAndOpensOnePR(t *testing.T) {
 
 	w.commitBuilder(t, a, "pkg/a/a.txt", "a\n")
 	w.mustTool(a.Session, "report_done", map[string]any{"summary": "built a", "verification": "ok"}, "")
-	w.waitPiece(id, "a", "verifying")
+	ra := w.waitReviewer(id, "a")
+	// The reviewer is a read-only Claude chat session with the work server for its role, at the piece tip.
+	rl := w.reviewerLaunches()
+	if len(rl) != 1 || !strings.Contains(rl[0], "--model sonnet") || !strings.Contains(rl[0], "--disallowedTools Edit,Write,MultiEdit,NotebookEdit,AskUserQuestion") ||
+		!strings.Contains(rl[0], "mcp__aimessage-work__*") || !strings.Contains(rl[0], `Piece "a": Piece a`) {
+		t.Fatalf("one read-only reviewer launch: %v", rl)
+	}
+	rm := int64(500) // what the reviewer cost counts in the piece's cost
+	if err := w.srv.store.AddUsage(store.Usage{Tool: "claude", SessionID: ra.ReviewerSession, Model: "sonnet", CostMicros: &rm, Classification: "estimated", At: time.Now(), DedupeKey: "k-rev-a"}); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := w.srv.store.GetSession(ra.ReviewerSession)
+	if err != nil || rec.Role != "reviewer" || rec.Policy != "readonly" || rec.Branch != "" {
+		t.Fatalf("%+v %v", rec, err)
+	}
+	if got, err := os.ReadFile(filepath.Join(rec.Worktree, "pkg/a/a.txt")); err != nil || string(got) != "a\n" {
+		t.Fatalf("the reviewer's scratch checkout holds the piece branch tip: %q %v", got, err)
+	}
+	if code, _ := w.tool(ra.ReviewerSession, "report_done", map[string]any{"summary": "x"}, ""); code == 200 {
+		t.Fatal("a reviewer has no builder tools")
+	}
+	if code, _ := w.tool(mgr, "accept_piece", map[string]any{"piece": "a"}, ""); code == 200 {
+		t.Fatal("accept before the review")
+	}
+	w.reviewPiece(id, "a", true)
+	if p := w.pieceView(id, "a"); p.Review == nil || p.Review.Verdict != "approved" || p.Review.Round != 1 || p.ReviewRound != 1 {
+		t.Fatalf("%+v", p)
+	}
+	var rr WorkPieceReviewsReply
+	w.want(200, "GET", "/v1/work/"+id+"/pieces/a/reviews", nil, &rr)
+	if rr.Piece != "a" || len(rr.Reviews) != 1 || rr.Reviews[0].Verdict != "approved" || len(rr.Reviews[0].Items) == 0 || rr.Reviews[0].Reviewer != ra.ReviewerSession {
+		t.Fatalf("%+v", rr)
+	}
+	w.want(404, "GET", "/v1/work/"+id+"/pieces/zzz/reviews", nil, nil)
 	w.mustTool(mgr, "accept_piece", map[string]any{"piece": "a", "note": "fine"}, "")
 	merged := w.waitPiece(id, "a", "merged")
 	if merged.MergedSHA == "" {
@@ -178,6 +265,7 @@ func TestThreePieceGraphBuildsInParallelMergesAndOpensOnePR(t *testing.T) {
 
 	w.commitBuilder(t, b, "pkg/b/b.txt", "b\n")
 	w.mustTool(b.Session, "report_done", map[string]any{"summary": "built b"}, "")
+	w.reviewPiece(id, "b", true)
 	w.mustTool(mgr, "accept_piece", map[string]any{"piece": "b"}, "")
 	w.waitPiece(id, "b", "merged")
 	c := w.waitPiece(id, "c", "building")
@@ -197,14 +285,30 @@ func TestThreePieceGraphBuildsInParallelMergesAndOpensOnePR(t *testing.T) {
 
 	w.commitBuilder(t, c, "pkg/c/c.txt", "c\n")
 	w.mustTool(c.Session, "report_done", map[string]any{"summary": "built c"}, "")
+	w.reviewPiece(id, "c", true)
 	w.mustTool(mgr, "accept_piece", map[string]any{"piece": "c"}, "")
 	w.pump("integration verification", func() bool { return w.detail(id).Work.Phase == "verifying" })
+	// With three pieces the whole integrated change is reviewed too, and complete_work waits for it.
+	w.pump("the whole-change reviewer", func() bool {
+		wk, _ := w.srv.store.GetWork(id)
+		if wk.IntegrationReviewer == "" {
+			return false
+		}
+		rec, err := w.srv.store.GetSession(wk.IntegrationReviewer)
+		return err == nil && rec.Worktree != ""
+	})
+	if code, _ := w.tool(mgr, "complete_work", map[string]any{"report": "too early"}, ""); code == 200 {
+		t.Fatal("complete_work before the whole-change review")
+	}
+	wk, _ := w.srv.store.GetWork(id)
+	iplan := w.mustTool(wk.IntegrationReviewer, "get_plan", nil, "")
+	w.submitReviewWith(wk.IntegrationReviewer, iplan["items"].([]any), true)
 	d = w.detail(id)
 	if d.PieceCounts.Merged != 3 {
 		t.Fatalf("%+v", d.PieceCounts)
 	}
-	if got := w.pieceView(id, "a").CostMicros; got != 1500 {
-		t.Fatalf("a's builder cost %d", got)
+	if got := w.pieceView(id, "a").CostMicros; got != 2000 {
+		t.Fatalf("a's builder and reviewer cost %d", got)
 	}
 	if got := w.pieceView(id, "b").CostMicros; got != 2500 {
 		t.Fatalf("b's builder cost %d", got)
@@ -253,11 +357,13 @@ func TestEscalationStartsAStrongerBuilderOnTheSameBranchAndClosesTheOldOne(t *te
 		t.Fatal(err)
 	}
 	before := len(w.builderLaunches())
+	w.want(200, "POST", "/v1/settings", SettingRequest{Key: "work_review_rounds", Value: "2"}, nil)
 	for i := 0; i < 2; i++ {
 		w.mustTool(a.Session, "report_done", map[string]any{"summary": "done?"}, "")
-		w.waitPiece(id, "a", "verifying")
+		w.reviewPiece(id, "a", false)
 		w.mustTool(mgr, "instruct_worker", map[string]any{"piece": "a", "message": "not good enough"}, "")
 	}
+	reviewer := w.pieceView(id, "a").ReviewerSession
 	var b work.PieceView
 	w.pump("a new builder", func() bool {
 		b = w.pieceView(id, "a")
@@ -290,6 +396,13 @@ func TestEscalationStartsAStrongerBuilderOnTheSameBranchAndClosesTheOldOne(t *te
 	if es := entriesOfKind(w.entriesOf(id), work.KindPieceEscalated); len(es) != 1 {
 		t.Fatalf("%+v", es)
 	}
+	// The reviewer is kept through the escalation: same session, still open, one launch.
+	if rec, err := w.srv.store.GetSession(reviewer); err != nil || rec.Closed || b.ReviewerSession != reviewer || len(w.reviewerLaunches()) != 1 {
+		t.Fatalf("%+v %v %s %d", rec, err, b.ReviewerSession, len(w.reviewerLaunches()))
+	}
+	if reviews := w.srv.workSvc().Reviews(id, "a"); len(reviews) != 2 || reviews[1].Round != 2 {
+		t.Fatalf("%+v", reviews)
+	}
 }
 
 func TestCancelRemovesBuilderAndIntegrationWorktreesButKeepsBranchesWithCommits(t *testing.T) {
@@ -298,7 +411,24 @@ func TestCancelRemovesBuilderAndIntegrationWorktreesButKeepsBranchesWithCommits(
 	a, b := w.waitPiece(id, "a", "building"), w.waitPiece(id, "b", "building")
 	integ := w.detail(id).Integration
 	w.commitBuilder(t, a, "pkg/a/a.txt", "a\n")
+	w.mustTool(a.Session, "report_done", map[string]any{"summary": "built a"}, "")
+	ra := w.waitReviewer(id, "a")
+	rrec, _ := w.srv.store.GetSession(ra.ReviewerSession)
+	wk, _ := w.srv.store.GetWork(id)
+	listed := false
+	for _, sid := range w.srv.workSessionIDs(wk) { // pausing interrupts, resuming reopens: reviewers are among them
+		listed = listed || sid == ra.ReviewerSession
+	}
+	if !listed {
+		t.Errorf("the reviewer is one of the work's sessions: %v", w.srv.workSessionIDs(wk))
+	}
 	w.want(200, "POST", "/v1/work/"+id+"/cancel", nil, nil)
+	if rec, err := w.srv.store.GetSession(ra.ReviewerSession); err != nil || !rec.Closed {
+		t.Errorf("cancel closes the reviewer: %+v %v", rec, err)
+	}
+	if _, err := os.Stat(rrec.Worktree); err == nil {
+		t.Errorf("the reviewer's scratch checkout %s should be removed", rrec.Worktree)
+	}
 	for _, dir := range []string{a.Worktree, b.Worktree, integ.Worktree} {
 		if _, err := os.Stat(dir); err == nil {
 			t.Errorf("%s should be removed", dir)
@@ -338,6 +468,7 @@ func TestRestartMidBuildResumesBuildersWithoutStartingPiecesTwice(t *testing.T) 
 	// An accepted piece whose merge was interrupted is merged exactly once after the restart.
 	w.commitBuilder(t, a, "pkg/a/a.txt", "a\n")
 	w.mustTool(a.Session, "report_done", map[string]any{"summary": "built a"}, "")
+	w.reviewPiece(id, "a", true)
 	w.mustTool(mgr, "accept_piece", map[string]any{"piece": "a"}, "")
 	w.waitPiece(id, "a", "merged")
 	if n := len(entriesOfKind(w.entriesOf(id), work.KindPieceMerged)); n != 1 {

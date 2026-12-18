@@ -124,13 +124,13 @@ func SupervisionTools() []ToolSpec {
 		},
 		{
 			Name:        "instruct_worker",
-			Description: "Send the worker instructions: what to do next after it went idle, or exactly what is missing after you verified its report. Sending it back after it reported done returns the work to implementing.",
+			Description: "Send the worker instructions: what to do next after it went idle, or exactly what is missing after you verified its report. Sending it back after it reported done returns the work to implementing. For a piece, after a review: the SAME builder session picks up the fixes you agree with (never a new builder) and works on until it reports done again, which starts the next review round.",
 			InputSchema: object(props{"message": tStr("The instructions."), "piece": tStr("When the work is built by several builders: the id of the piece whose builder you are instructing. Required then.")}, "message"),
 		},
 		{
 			Name:        "accept_piece",
-			Description: "Accept a piece after you verified it against ITS acceptance criteria (only when work is built by pieces). The daemon then merges the piece's branch into the integration branch; if that conflicts, the builder is told to resolve it. If the piece is not right, use instruct_worker(piece, message) instead: a piece sent back twice moves to a stronger builder.",
-			InputSchema: object(props{"piece": tStr("The piece's id."), "note": tStr("What you verified and how.")}, "piece"),
+			Description: "Accept a piece after its independent review (only when work is built by pieces). It is refused until the reviewer has reported on the piece's current round. The daemon then merges the piece's branch into the integration branch; if that conflicts, the builder is told to resolve it. When the review asked for changes you may still accept, but only with waive: your reason, which is recorded and shown to the owner. If the piece is not right, use instruct_worker(piece, message) instead: a piece sent back as many times as work_review_rounds allows moves to a stronger builder.",
+			InputSchema: object(props{"piece": tStr("The piece's id."), "note": tStr("What you verified and how."), "waive": tStr("Required when the latest review asked for changes: why you accept the piece anyway.")}, "piece"),
 		},
 		{
 			Name:        "refresh_workspace",
@@ -139,8 +139,8 @@ func SupervisionTools() []ToolSpec {
 		},
 		{
 			Name:        "complete_work",
-			Description: "Declare the work done after you verified it against the plan's acceptance criteria. Your report goes to the owner; both sessions are closed and the worker's branch is left for the owner to review and merge.",
-			InputSchema: object(props{"report": tStr("What was done, how you verified it, what the owner should know or decide next.")}, "report"),
+			Description: "Declare the work done after you verified it against the plan's acceptance criteria. Your report goes to the owner; both sessions are closed and the worker's branch is left for the owner to review and merge. When the work was built by two or more pieces it is refused until the whole integrated change has been reviewed; if that review asked for changes you must give waive.",
+			InputSchema: object(props{"report": tStr("What was done, how you verified it, what the owner should know or decide next."), "waive": tStr("Required when the review of the whole change asked for changes: why you complete the work anyway.")}, "report"),
 		},
 	}
 }
@@ -178,6 +178,50 @@ func WorkerTools() []ToolSpec {
 	}
 }
 
+// ReviewerTools are the tools of a reviewer session: it reads the plan and what it must check,
+// can ask the planner, and reports its review. It has nothing that reaches the owner or a builder.
+func ReviewerTools() []ToolSpec {
+	finding := object(props{
+		"severity":    tEnum("blocker: the change is wrong or unsafe; major: it must change before it is merged; minor: worth a note.", "blocker", "major", "minor"),
+		"file":        tStr("The file the finding is about."),
+		"line":        props{"type": "integer", "description": "The line, when there is one."},
+		"requirement": tStr("The id of the review item or planner requirement (for example acceptance_met or req-1) this finding belongs to."),
+		"what":        tStr("What is wrong, specifically."),
+		"fix":         tStr("What would fix it."),
+	}, "severity", "what")
+	item := object(props{
+		"id":       tStr("The id of the item."),
+		"result":   tEnum("pass, fail, or na (not allowed for a required item).", "pass", "fail", "na"),
+		"evidence": tStr("The command you ran and what it showed, or the code you read."),
+	}, "id", "result", "evidence")
+	return []ToolSpec{
+		{
+			Name:        "get_plan",
+			Description: "The plan, the piece you review (or the whole change), the review items you must answer with the planner's requirements for the piece, and the findings of earlier rounds. Call it after a context compaction and when a message says the plan changed.",
+			InputSchema: object(props{}),
+		},
+		{
+			Name:        "consult_manager",
+			Description: "Ask the planner when the plan or the acceptance criteria are unclear and the code cannot tell you. It waits about 100 seconds for the answer; if it returns \"pending\", carry on with the checks that do not depend on it, or end your turn: the answer arrives as a message. You cannot ask the owner or the builder.",
+			InputSchema: object(props{
+				"kind":     tEnum("What this is about.", ConsultKinds...),
+				"question": tStr("The question."),
+				"context":  tStr("What you found, with paths and names."),
+			}, "kind", "question"),
+		},
+		{
+			Name: "submit_review",
+			Description: "Report your review. Give a result (pass, fail or na) with evidence for EVERY item and requirement of the review, and a finding for everything wrong. Code computes the verdict from them: a failed required item, or any blocker or major finding, asks for changes. " +
+				"An incomplete review is refused with every problem listed: fix them all and call again.",
+			InputSchema: object(props{
+				"items":    props{"type": "array", "items": item, "description": "One entry per item and per planner requirement (req-1, req-2, ...) of this review."},
+				"findings": props{"type": "array", "items": finding, "description": "Everything you found wrong or worth noting. Empty when there is nothing."},
+				"summary":  tStr("Two or three sentences for the planner: what you checked and what you conclude."),
+			}, "items", "summary"),
+		},
+	}
+}
+
 // ToolsFor is the tool list of a session role; an unknown role has none.
 func ToolsFor(role string) []ToolSpec {
 	switch role {
@@ -185,6 +229,8 @@ func ToolsFor(role string) []ToolSpec {
 		return append(ManagerTools(), SupervisionTools()...)
 	case RoleWorker:
 		return WorkerTools()
+	case RoleReviewer:
+		return ReviewerTools()
 	}
 	return nil
 }

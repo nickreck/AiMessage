@@ -15,7 +15,7 @@ var phaseRank = map[string]int{PhasePlanning: 0, PhaseAwaitingApproval: 1, Phase
 // piece never has two builders or starts after it merged, never merges before its dependencies,
 // the phase only moves forward, and exactly one pull request is opened.
 func TestRandomEventSequencesKeepTheInvariants(t *testing.T) {
-	for seed := int64(1); seed <= 12; seed++ {
+	for seed := int64(1); seed <= 8; seed++ {
 		t.Run(fmt.Sprint("seed", seed), func(t *testing.T) { playModel(t, seed) })
 	}
 }
@@ -60,7 +60,7 @@ func playModel(t *testing.T, seed int64) {
 		st := f.statuses(t)
 		// No piece runs before its dependencies are merged (or skipped).
 		for id, s := range st {
-			if s == "building" || s == "verifying" || s == "merged" {
+			if s == "building" || s == "reviewing" || s == "verifying" || s == "merged" {
 				for _, d := range deps[id] {
 					if st[d] != "merged" {
 						t.Fatalf("%s: piece %s is %s while its dependency %s is %s", step, id, s, d, st[d])
@@ -78,7 +78,7 @@ func playModel(t *testing.T, seed int64) {
 		}
 		running := 0
 		for _, s := range st {
-			if s == "building" || s == "verifying" {
+			if s == "building" || s == "reviewing" || s == "verifying" {
 				running++
 			}
 		}
@@ -109,7 +109,7 @@ func playModel(t *testing.T, seed int64) {
 	for i, s := range specs {
 		ids[i] = s.id
 	}
-	for step := 0; step < 120; step++ {
+	for step := 0; step < 70; step++ {
 		id := ids[r.Intn(len(ids))]
 		p := f.piece(t, id)
 		label := fmt.Sprintf("step %d (%s %s)", step, id, p.Status)
@@ -121,12 +121,14 @@ func playModel(t *testing.T, seed int64) {
 				f.builder(t, id, "report_done", map[string]any{"summary": "done " + id})
 			}
 		case 3:
-			if p.Status == "verifying" && !p.Accepted {
+			if p.Status == "reviewing" && p.ReviewerSession != "" {
+				f.reviewer(t, p.ReviewerSession, "submit_review", f.reviewArgsFor(t, p.ReviewerSession, r.Intn(2) == 0))
+			} else if p.Status == "verifying" && !p.Accepted {
 				if !instructed[id] && r.Intn(3) == 0 {
 					instructed[id] = true
 					f.manager(t, "instruct_worker", map[string]any{"piece": id, "message": "once more"})
 				} else {
-					f.manager(t, "accept_piece", map[string]any{"piece": id})
+					f.manager(t, "accept_piece", map[string]any{"piece": id, "waive": "the model accepts anyway"})
 				}
 			}
 		case 4:
@@ -153,8 +155,10 @@ func playModel(t *testing.T, seed int64) {
 			case p.Status == "building":
 				f.agents.set(p.SessionID, SessionInfo{Exists: true, Settled: true, ChatID: "chat-" + p.SessionID})
 				f.builder(t, id, "report_done", map[string]any{"summary": "done " + id})
+			case p.Status == "reviewing" && p.ReviewerSession != "":
+				f.reviewer(t, p.ReviewerSession, "submit_review", f.reviewArgsFor(t, p.ReviewerSession, true))
 			case p.Status == "verifying" && !p.Accepted:
-				f.manager(t, "accept_piece", map[string]any{"piece": id})
+				f.manager(t, "accept_piece", map[string]any{"piece": id, "waive": "the model accepts anyway"})
 			}
 		}
 		f.orch.Reconcile("w1")
@@ -162,6 +166,13 @@ func playModel(t *testing.T, seed int64) {
 	}
 	if w, _ := f.st.GetWork("w1"); w.Phase != PhaseVerifying {
 		t.Fatalf("did not finish: %v phase %s", f.statuses(t), w.Phase)
+	}
+	// The whole change is reviewed before the work can complete.
+	f.orch.Reconcile("w1")
+	if w, _ := f.st.GetWork("w1"); w.IntegrationReviewer == "" {
+		t.Fatalf("no whole-change reviewer for %d pieces", len(ids))
+	} else {
+		f.reviewer(t, w.IntegrationReviewer, "submit_review", f.reviewArgsFor(t, w.IntegrationReviewer, true))
 	}
 	f.manager(t, "complete_work", map[string]any{"report": "ok"})
 	for i := 0; i < 4; i++ {

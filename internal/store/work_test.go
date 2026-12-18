@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -208,7 +209,7 @@ func TestWorkTablesMigrateOnAnOldDatabase(t *testing.T) {
 // The slider went from 5 to 9 positions: the migration moves each stored level n to 2n-1, in the
 // column and in the stored policy JSON, and leaves anything else alone.
 func TestAutonomyScaleMigration(t *testing.T) {
-	last := len(migrations) - 1
+	last := migrationIndex(t, "autonomy * 2 - 1")
 	path := seedDB(t, migrations[:last])
 	db, err := sql.Open("sqlite", "file:"+path)
 	if err != nil {
@@ -242,5 +243,52 @@ func TestAutonomyScaleMigration(t *testing.T) {
 			}
 		}
 		_ = s.Close()
+	}
+}
+
+// migrationIndex is the position of the migration whose text contains needle.
+func migrationIndex(t *testing.T, needle string) int {
+	t.Helper()
+	for i, m := range migrations {
+		if strings.Contains(m, needle) {
+			return i
+		}
+	}
+	t.Fatalf("no migration contains %q", needle)
+	return -1
+}
+
+// The review migration adds the review columns with empty defaults to existing rows.
+func TestReviewColumnsMigration(t *testing.T) {
+	path := seedDB(t, migrations[:migrationIndex(t, "review_round")])
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO work(id, created_at, updated_at) VALUES ('w', 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`INSERT INTO work_pieces(work_id, id, version) VALUES ('w', 'p', 1)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	p, ok, err := s.GetPiece("w", 1, "p")
+	if err != nil || !ok || p.ReviewRound != 0 || p.ReviewerSession != "" {
+		t.Fatalf("%+v %v %v", p, ok, err)
+	}
+	w, err := s.GetWork("w")
+	if err != nil || w.IntegrationReviewer != "" {
+		t.Fatalf("%+v %v", w, err)
+	}
+	if _, _, err := s.ChangePiece("w", 1, "p", nil, func(p *WorkPiece) bool { p.ReviewRound, p.ReviewerSession = 2, "rv"; return true }); err != nil {
+		t.Fatal(err)
+	}
+	if p, _, _ := s.GetPiece("w", 1, "p"); p.ReviewRound != 2 || p.ReviewerSession != "rv" {
+		t.Fatalf("%+v", p)
 	}
 }

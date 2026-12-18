@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/nickreck/aimessage/internal/factory"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
@@ -88,6 +89,10 @@ type Service struct {
 	// Routing supplies what routing needs for a work item: the configuration, what is installed
 	// and rate limited, prices and the remaining budget. Nil makes submit_plan_graph unavailable.
 	Routing func(w store.Work) RoutingEnv
+	// ReviewItems is the review rubric in force (work_review_rubric); nil or empty means the shipped
+	// items. ReviewRounds is work_review_rounds; nil or 0 means 3.
+	ReviewItems  func() []factory.ReviewItem
+	ReviewRounds func() int
 
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
@@ -218,7 +223,7 @@ func (s *Service) Call(workID, role, name string, args map[string]any, idem stri
 func (s *Service) CallSession(workID, role, session, name string, args map[string]any, idem string) (any, error) {
 	clean := make(map[string]any, len(args)+1)
 	for k, v := range args {
-		if k != pieceArg {
+		if k != pieceArg && k != integrationArg && k != roleArg && k != sessionArg {
 			clean[k] = v
 		}
 	}
@@ -233,13 +238,43 @@ func (s *Service) CallSession(workID, role, session, name string, args map[strin
 			return nil, errors.New("this builder no longer serves a piece: it was replaced or its piece is done")
 		}
 	}
+	if role == RoleReviewer {
+		if session == "" {
+			return nil, errors.New("a reviewer's tools need its session")
+		}
+		w, err := s.Store.GetWork(workID)
+		if err != nil {
+			return nil, err
+		}
+		if p, ok, _ := s.Store.PieceByReviewer(workID, session); ok {
+			args[pieceArg] = p.ID
+		} else if w.IntegrationReviewer != "" && w.IntegrationReviewer == session {
+			args[integrationArg] = "1"
+		} else {
+			return nil, errors.New("this reviewer no longer serves a review: its piece is done or it was replaced")
+		}
+		args[roleArg], args[sessionArg] = RoleReviewer, session
+	}
 	if name == "consult_manager" {
 		return s.consultManager(workID, args, idem) // waits: it must not hold the work item's lock
 	}
 	defer s.lock(workID)()
 	switch name {
 	case "get_plan":
+		if role == RoleReviewer {
+			w, err := s.Store.GetWork(workID)
+			if err != nil {
+				return nil, err
+			}
+			return s.reviewerPlan(w, str(args, pieceArg), str(args, integrationArg) != "")
+		}
 		return s.getPlan(workID, str(args, pieceArg))
+	case "submit_review":
+		w, err := s.open(workID)
+		if err != nil {
+			return nil, err
+		}
+		return s.submitReview(w, args, idem)
 	case "accept_piece":
 		return s.acceptPiece(workID, args, idem)
 	case "report_progress":

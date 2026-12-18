@@ -20,13 +20,15 @@ type WorkGraph struct {
 }
 
 // Piece statuses. A piece is planned until its dependencies are merged, ready when they are,
-// building while a builder works on it, verifying while the planner checks it (and while its merge
-// into the integration branch is pending), then merged. failed and blocked wait for the owner;
+// building while a builder works on it, reviewing while its independent reviewer checks it,
+// verifying while the planner decides on the review (and while its merge into the integration
+// branch is pending), then merged. failed and blocked wait for the owner;
 // skipped is a piece the owner dropped (it counts as done for the pieces that depend on it).
 const (
 	PieceStatusPlanned   = "planned"
 	PieceStatusReady     = "ready"
 	PieceStatusBuilding  = "building"
+	PieceStatusReviewing = "reviewing"
 	PieceStatusVerifying = "verifying"
 	PieceStatusMerged    = "merged"
 	PieceStatusFailed    = "failed"
@@ -68,10 +70,14 @@ type WorkPiece struct {
 	StartedAt  *time.Time `json:"started_at,omitempty"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	FailReason string     `json:"fail_reason,omitempty"`
+	// ReviewRound counts the reviews asked for (one per report_done that went to review);
+	// ReviewerSession is the piece's reviewer, kept for every round.
+	ReviewRound     int    `json:"review_round"`
+	ReviewerSession string `json:"reviewer_session,omitempty"`
 }
 
 const pieceBaseCols = `work_id, id, version, kind, grade, tier, model, effort, est_low_micros, est_high_micros, status, blocked_reason, overridden, assignment_json, grade_json`
-const pieceCols = pieceBaseCols + `, session_id, branch, worktree, attempts, escalations, rejections, merge_attempts, accepted, merged_sha, started_at, finished_at, fail_reason`
+const pieceCols = pieceBaseCols + `, session_id, branch, worktree, attempts, escalations, rejections, merge_attempts, accepted, merged_sha, started_at, finished_at, fail_reason, review_round, reviewer_session`
 
 func scanPiece(sc rowScanner) (WorkPiece, error) {
 	var p WorkPiece
@@ -79,7 +85,7 @@ func scanPiece(sc rowScanner) (WorkPiece, error) {
 	var started, finished int64
 	err := sc.Scan(&p.WorkID, &p.ID, &p.Version, &p.Kind, &p.Grade, &p.Tier, &p.Model, &p.Effort, &p.EstLowMicros, &p.EstHighMicros,
 		&p.Status, &p.BlockedReason, &over, &p.AssignmentJSON, &p.GradeJSON,
-		&p.SessionID, &p.Branch, &p.Worktree, &p.Attempts, &p.Escalations, &p.Rejections, &p.MergeAttempts, &acc, &p.MergedSHA, &started, &finished, &p.FailReason)
+		&p.SessionID, &p.Branch, &p.Worktree, &p.Attempts, &p.Escalations, &p.Rejections, &p.MergeAttempts, &acc, &p.MergedSHA, &started, &finished, &p.FailReason, &p.ReviewRound, &p.ReviewerSession)
 	p.Overridden, p.Accepted = over != 0, acc != 0
 	if started > 0 {
 		t := time.UnixMilli(started)

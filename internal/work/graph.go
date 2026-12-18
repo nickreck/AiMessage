@@ -41,11 +41,11 @@ type PieceView struct {
 	DependsOn  []string `json:"depends_on"`
 	Risk       string   `json:"risk"`
 	EstContext string   `json:"est_context"`
-	// Facts are the planner's answers to the rubric and Review its requirements for the reviewer.
+	// Facts are the planner's answers to the rubric and ReviewRequirements its requirements for the reviewer.
 	// Both are empty on a graph from before the fact rubric, which instead carries the old
 	// sub-scores and holistic grade it was given (LegacyScores, PlannerGrade).
-	Facts  map[string]factory.FactAnswer `json:"facts,omitempty"`
-	Review []string                      `json:"review,omitempty"`
+	Facts              map[string]factory.FactAnswer `json:"facts,omitempty"`
+	ReviewRequirements []string                      `json:"review_requirements,omitempty"`
 	factory.LegacyScores
 	PlannerGrade int    `json:"planner_grade,omitempty"`
 	Rationale    string `json:"rationale,omitempty"`
@@ -66,19 +66,32 @@ type PieceView struct {
 	Assignment    *factory.Assignment `json:"assignment,omitempty"`
 	// Lifecycle (V1b): the builder session, its branch and worktree, the attempts and escalations
 	// so far, what the builders cost (filled in by the daemon from usage) and the merge.
-	Session       string     `json:"session,omitempty"`
-	Branch        string     `json:"branch,omitempty"`
-	Worktree      string     `json:"worktree,omitempty"`
-	Attempts      int        `json:"attempts"`
-	Escalations   int        `json:"escalations"`
-	Rejections    int        `json:"rejections"`
-	MergeAttempts int        `json:"merge_attempts"`
-	CostMicros    int64      `json:"cost_micros"`
-	CostUSD       float64    `json:"cost_usd"`
-	MergedSHA     string     `json:"merged_sha,omitempty"`
-	FailReason    string     `json:"fail_reason,omitempty"`
-	StartedAt     *time.Time `json:"started_at,omitempty"`
-	FinishedAt    *time.Time `json:"finished_at,omitempty"`
+	Session       string `json:"session,omitempty"`
+	Branch        string `json:"branch,omitempty"`
+	Worktree      string `json:"worktree,omitempty"`
+	Attempts      int    `json:"attempts"`
+	Escalations   int    `json:"escalations"`
+	Rejections    int    `json:"rejections"`
+	MergeAttempts int    `json:"merge_attempts"`
+	// ReviewRound is how many reviews were asked for; ReviewerSession is the piece's reviewer and
+	// Review its newest submitted review.
+	ReviewRound     int          `json:"review_round"`
+	ReviewerSession string       `json:"reviewer_session,omitempty"`
+	Review          *ReviewBrief `json:"review,omitempty"`
+	CostMicros      int64        `json:"cost_micros"`
+	CostUSD         float64      `json:"cost_usd"`
+	MergedSHA       string       `json:"merged_sha,omitempty"`
+	FailReason      string       `json:"fail_reason,omitempty"`
+	StartedAt       *time.Time   `json:"started_at,omitempty"`
+	FinishedAt      *time.Time   `json:"finished_at,omitempty"`
+}
+
+// ReviewBrief is a piece's newest review: GET /v1/work/{id}/pieces/{piece}/reviews has them all.
+type ReviewBrief struct {
+	Round    int               `json:"round"`
+	Verdict  string            `json:"verdict"`
+	Findings []factory.Finding `json:"findings"`
+	Summary  string            `json:"summary,omitempty"`
 }
 
 // GraphView is a stored plan graph with its routing: GET /v1/work/{id}/graph and the graph of
@@ -138,15 +151,20 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 	}
 	v := &GraphView{RubricVersion: graph.RubricVersion, Version: g.Version, PlanVersion: w.PlanVersion, Stale: g.Version < w.PlanVersion, PlanGrade: g.PlanGrade, CreatedAt: g.CreatedAt, Pieces: []PieceView{}}
 	final := make([]int, 0, len(graph.Pieces))
+	latest := s.latestReviews(w.ID)
 	for _, p := range graph.Pieces {
 		row := byID[p.ID]
 		pv := PieceView{ID: p.ID, Title: p.Title, Kind: string(p.Kind), Scope: nonNil(p.Scope), Acceptance: nonNil(p.Acceptance), DependsOn: nonNil(p.DependsOn),
-			Risk: string(p.Risk), EstContext: string(p.EstContext), Facts: p.Facts, Review: nonNil(p.Review), LegacyScores: p.LegacyScores, PlannerGrade: p.Grade, Rationale: p.Rationale,
+			Risk: string(p.Risk), EstContext: string(p.EstContext), Facts: p.Facts, ReviewRequirements: nonNil(p.Review), LegacyScores: p.LegacyScores, PlannerGrade: p.Grade, Rationale: p.Rationale,
 			Grade: row.Grade, Tier: row.Tier, Status: row.Status, BlockedReason: row.BlockedReason, Model: row.Model, Effort: row.Effort,
 			EstLowMicros: row.EstLowMicros, EstHighMicros: row.EstHighMicros, EstLowUSD: usdOf(row.EstLowMicros), EstHighUSD: usdOf(row.EstHighMicros),
 			Overridden: row.Overridden, Session: row.SessionID, Branch: row.Branch, Worktree: row.Worktree, Attempts: row.Attempts, Escalations: row.Escalations,
 			Rejections: row.Rejections, MergeAttempts: row.MergeAttempts, MergedSHA: row.MergedSHA, FailReason: row.FailReason, StartedAt: row.StartedAt, FinishedAt: row.FinishedAt}
 		_ = json.Unmarshal([]byte(row.GradeJSON), &pv.GradeDetail)
+		pv.ReviewRound, pv.ReviewerSession = row.ReviewRound, row.ReviewerSession
+		if rv, ok := latest[p.ID]; ok {
+			pv.Review = &ReviewBrief{Round: rv.Round, Verdict: rv.Verdict, Findings: rv.Findings, Summary: rv.Summary}
+		}
 		if row.AssignmentJSON != "" {
 			var a factory.Assignment
 			if json.Unmarshal([]byte(row.AssignmentJSON), &a) == nil {
@@ -376,7 +394,7 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 		if have, _ := s.Store.Pieces(workID, version); len(have) > 0 {
 			for _, h := range have {
 				switch h.Status {
-				case store.PieceStatusBuilding, store.PieceStatusVerifying, store.PieceStatusMerged, store.PieceStatusFailed, store.PieceStatusSkipped:
+				case store.PieceStatusBuilding, store.PieceStatusReviewing, store.PieceStatusVerifying, store.PieceStatusMerged, store.PieceStatusFailed, store.PieceStatusSkipped:
 					return nil, conflict("piece %q of this graph is already %s: a graph that is being built is not replaced; revise the plan and slice it again for the new version", h.ID, h.Status)
 				}
 			}
@@ -534,7 +552,7 @@ func (s *Service) RoutePiece(workID, pieceID, model, effort string) (*GraphView,
 		return nil, fmt.Errorf("piece %q has no routing row", pieceID)
 	}
 	switch row.Status {
-	case store.PieceStatusBuilding, store.PieceStatusVerifying, store.PieceStatusMerged, store.PieceStatusSkipped:
+	case store.PieceStatusBuilding, store.PieceStatusReviewing, store.PieceStatusVerifying, store.PieceStatusMerged, store.PieceStatusSkipped:
 		return nil, conflict("piece %q is %s: its route can no longer be changed (escalation moves it up by itself)", pieceID, row.Status)
 	}
 	var gr factory.Grade

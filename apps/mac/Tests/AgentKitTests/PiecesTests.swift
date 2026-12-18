@@ -23,6 +23,8 @@ final class PiecesTests: XCTestCase {
         XCTAssertEqual(PieceText.status("ready"), "Ready to build")
         XCTAssertEqual(PieceText.status("building"), "Building")
         XCTAssertEqual(PieceText.status("verifying"), "Reviewing")
+        XCTAssertEqual(PieceText.status("reviewing"), "Reviewing")
+        XCTAssertEqual(PieceText.tone("reviewing"), .wait)
         XCTAssertEqual(PieceText.status("merged"), "Merged")
         XCTAssertEqual(PieceText.status("blocked"), "Blocked")
         XCTAssertEqual(PieceText.status("failed"), "Failed")

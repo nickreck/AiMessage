@@ -119,7 +119,17 @@ func (s *Service) consultManager(workID string, args map[string]any, idem string
 	if piece := str(args, pieceArg); piece != "" {
 		data["piece"] = piece // the consult belongs to that piece's builder, and counts against its limit
 	}
-	c, created, err := s.appendEntry(w, store.WorkEntry{Kind: KindConsult, FromRole: RoleWorker, ToRole: RoleManager,
+	from := RoleWorker
+	if str(args, roleArg) == RoleReviewer {
+		// A reviewer's consult is recorded with its role and session; it is never counted against the
+		// builder's consult limit, and its answer goes to the reviewer.
+		from = RoleReviewer
+		data["role"], data["session"] = RoleReviewer, str(args, sessionArg)
+		if str(args, integrationArg) != "" {
+			data["integration"], data["piece"] = true, ""
+		}
+	}
+	c, created, err := s.appendEntry(w, store.WorkEntry{Kind: KindConsult, FromRole: from, ToRole: RoleManager,
 		Title: store.Excerpt(question, 140), Body: question, Data: data,
 		IdemKey: key(workID, idem, "")})
 	if err != nil {
@@ -343,6 +353,7 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 	if report == "" {
 		return nil, errors.New("report is required: what was done, how it was verified, what the owner should know")
 	}
+	waive, waived := str(args, "waive"), false
 	if w.IntegrationBranch != "" {
 		gx, err := s.ExecGraph(w)
 		if err != nil {
@@ -359,6 +370,19 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 			}
 			return nil, fmt.Errorf("the work cannot be completed yet: these pieces are not merged: %s", strings.Join(open, ", "))
 		}
+		if w.Phase != PhaseDone && needsIntegrationReview(gx) {
+			tip := s.IntegrationTip(w.ID)
+			rv, ok := s.integrationReviewOf(w.ID, tip)
+			if !ok {
+				return nil, errors.New("the work cannot be completed yet: the whole integrated change has not been reviewed. The reviewer's verdict arrives as a message; then you complete the work")
+			}
+			if rv.Verdict == factory.VerdictChangesRequested {
+				if waive == "" {
+					return nil, errors.New("the review of the whole change asked for changes: put what is wrong to the owner with ask_owner, or complete with waive=<why you complete the work anyway>")
+				}
+				waived = true
+			}
+		}
 	} else if w.WorkerSession == "" || (w.Phase != PhaseImplementing && w.Phase != PhaseVerifying && w.Phase != PhaseDone) {
 		return nil, errors.New("the work cannot be completed in this phase")
 	}
@@ -366,7 +390,7 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 		return nil, err
 	}
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindCheckpoint, FromRole: RoleManager, ToRole: RoleOwner, Title: "Work complete: " + w.Title, Body: report,
-		Data: map[string]any{"checkpoint_kind": "completion", "completion": true}, IdemKey: key(workID, idem, "") + "complete:" + workID}); err != nil {
+		Data: completionData(waived, waive), IdemKey: key(workID, idem, "") + "complete:" + workID}); err != nil {
 		return nil, err
 	}
 	s.changed(workID)
@@ -521,4 +545,14 @@ func (s *Service) PRMerged(workID, sessionID string, prs []int) error {
 	s.changed(workID)
 	s.wake(workID)
 	return nil
+}
+
+// completionData is the data of the completion checkpoint; a completion that waived the review of
+// the whole change says so.
+func completionData(waived bool, reason string) map[string]any {
+	d := map[string]any{"checkpoint_kind": "completion", "completion": true}
+	if waived {
+		d["waived"], d["waive_reason"] = true, reason
+	}
+	return d
 }

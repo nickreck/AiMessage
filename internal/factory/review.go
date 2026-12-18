@@ -1,0 +1,236 @@
+package factory
+
+import (
+	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+)
+
+// The review rubric: what the independent reviewer of a piece checks. It is pure data and code:
+// the planner can add requirements per piece (Piece.Review), the settings can replace the items,
+// and the verdict is computed here from what the reviewer reports, never chosen by the reviewer.
+
+// ReviewItem is one thing a reviewer must check and give a result for.
+type ReviewItem struct {
+	ID       string `json:"id"`
+	Question string `json:"question"`
+	// Required items must pass: a failed required item makes the verdict changes_requested, and a
+	// required item cannot be answered na.
+	Required bool `json:"required,omitempty"`
+	// When limits the item to pieces whose grade says so: "" (always) or "<category> >= N", for
+	// example "security >= 3".
+	When string `json:"when,omitempty"`
+}
+
+// Review results of one item.
+const (
+	ResultPass = "pass"
+	ResultFail = "fail"
+	ResultNA   = "na"
+)
+
+// Review verdicts.
+const (
+	VerdictApproved         = "approved"
+	VerdictChangesRequested = "changes_requested"
+)
+
+// Finding severities.
+const (
+	SeverityBlocker = "blocker"
+	SeverityMajor   = "major"
+	SeverityMinor   = "minor"
+)
+
+// ShippedReviewItems are the review items used when the settings carry none.
+func ShippedReviewItems() []ReviewItem {
+	return []ReviewItem{
+		{ID: "acceptance_met", Question: "Every acceptance criterion of the piece holds, shown by a command or by reading the code", Required: true},
+		{ID: "in_scope", Question: "Only paths in the piece's scope changed", Required: true},
+		{ID: "tests_cover_change", Question: "New or changed behaviour has automated tests", Required: true},
+		{ID: "tests_pass", Question: "The relevant tests and build pass in the reviewer's checkout", Required: true},
+		{ID: "no_unrelated_changes", Question: "No unrelated edits, debug output or dead code"},
+		{ID: "error_handling", Question: "Errors are handled and reported, not swallowed"},
+		{ID: "security", Question: "No new way to leak secrets, bypass checks or run untrusted input", Required: true, When: "security >= 3"},
+		{ID: "contracts", Question: "Public API, CLI, stored data and settings change only as the plan says", Required: true, When: "external_impact >= 3"},
+		{ID: "repo_rules", Question: "The repository's own rules (CLAUDE.md and the like) are followed", Required: true},
+	}
+}
+
+// IntegrationReviewItems are the items of the whole-change review of the integration branch.
+func IntegrationReviewItems() []ReviewItem {
+	keep := map[string]bool{"acceptance_met": true, "tests_pass": true, "contracts": true, "repo_rules": true, "no_unrelated_changes": true}
+	var out []ReviewItem
+	for _, it := range ShippedReviewItems() {
+		if !keep[it.ID] {
+			continue
+		}
+		it.When = "" // the whole change is judged without a piece's grade
+		if it.ID == "acceptance_met" {
+			it.Question = "Every acceptance criterion of the plan holds on the integrated result, shown by a command or by reading the code"
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+var itemIDRe = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+var whenRe = regexp.MustCompile(`^([a-z_]+)\s*>=\s*([0-9]+)$`)
+
+// parseWhen reads a "<category> >= N" condition.
+func parseWhen(when string) (category string, n int, err error) {
+	m := whenRe.FindStringSubmatch(strings.TrimSpace(when))
+	if m == nil {
+		return "", 0, fmt.Errorf("when %q must be empty or \"<category> >= N\"", when)
+	}
+	n, _ = strconv.Atoi(m[2])
+	known := false
+	for _, c := range rubric {
+		known = known || c.ID == m[1]
+	}
+	if !known {
+		return "", 0, fmt.Errorf("when %q: %q is not a rubric category", when, m[1])
+	}
+	if n < 1 || n > 5 {
+		return "", 0, fmt.Errorf("when %q: the level must be 1 to 5", when)
+	}
+	return m[1], n, nil
+}
+
+// ValidateReviewItems checks a list of review items and returns every problem.
+func ValidateReviewItems(items []ReviewItem) []string {
+	var errs []string
+	if len(items) == 0 {
+		return []string{"the review rubric needs at least one item"}
+	}
+	seen := map[string]bool{}
+	for i, it := range items {
+		switch {
+		case !itemIDRe.MatchString(it.ID):
+			errs = append(errs, fmt.Sprintf("item %d: id %q must be lowercase letters, digits and underscores", i+1, it.ID))
+		case seen[it.ID]:
+			errs = append(errs, fmt.Sprintf("item %q appears twice", it.ID))
+		}
+		seen[it.ID] = true
+		if strings.TrimSpace(it.Question) == "" {
+			errs = append(errs, fmt.Sprintf("item %q needs a question", it.ID))
+		}
+		if strings.TrimSpace(it.When) != "" {
+			if _, _, err := parseWhen(it.When); err != nil {
+				errs = append(errs, fmt.Sprintf("item %q: %v", it.ID, err))
+			}
+		}
+	}
+	return errs
+}
+
+// ReviewItemsFor returns the items that apply to a piece with the given grade, in order. An item
+// with a condition the grade does not meet is left out; a condition that cannot be read applies.
+func ReviewItemsFor(items []ReviewItem, g Grade) []ReviewItem {
+	var out []ReviewItem
+	for _, it := range items {
+		if strings.TrimSpace(it.When) != "" {
+			if cat, n, err := parseWhen(it.When); err == nil && g.Score(cat) < n {
+				continue
+			}
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
+// RequirementItems turns the planner's review requirements of a piece into required items with
+// the ids req-1, req-2, and so on (the number is the position in the list).
+func RequirementItems(reqs []string) []ReviewItem {
+	var out []ReviewItem
+	for i, r := range reqs {
+		if strings.TrimSpace(r) == "" {
+			continue
+		}
+		out = append(out, ReviewItem{ID: fmt.Sprintf("req-%d", i+1), Question: strings.TrimSpace(r), Required: true})
+	}
+	return out
+}
+
+// ItemResult is a reviewer's result for one item.
+type ItemResult struct {
+	ID       string `json:"id"`
+	Result   string `json:"result"`
+	Evidence string `json:"evidence,omitempty"`
+}
+
+// Finding is one thing the reviewer found.
+type Finding struct {
+	Severity    string `json:"severity"`
+	File        string `json:"file,omitempty"`
+	Line        int    `json:"line,omitempty"`
+	Requirement string `json:"requirement,omitempty"`
+	What        string `json:"what"`
+	Fix         string `json:"fix,omitempty"`
+}
+
+// Verdict computes the verdict of a review. items are every item the review had to answer (the
+// applicable rubric items and the planner's requirements from RequirementItems). Every item needs
+// a result of pass, fail or na (na is not allowed for a required item), every result needs
+// evidence, and every finding a known severity and a description; anything else is a problem and
+// there is no verdict. The verdict is changes_requested when a required item failed or a finding
+// is a blocker or major, otherwise approved. A failed item that is not required does not change
+// the verdict by itself.
+func Verdict(items []ReviewItem, results []ItemResult, findings []Finding) (verdict string, problems []string) {
+	byID := map[string]ItemResult{}
+	for _, r := range results {
+		if _, dup := byID[r.ID]; dup {
+			problems = append(problems, fmt.Sprintf("item %q has more than one result", r.ID))
+		}
+		byID[r.ID] = r
+	}
+	known := map[string]bool{}
+	changes := false
+	for _, it := range items {
+		known[it.ID] = true
+		r, ok := byID[it.ID]
+		if !ok {
+			problems = append(problems, fmt.Sprintf("item %q has no result: answer it with pass, fail or na", it.ID))
+			continue
+		}
+		switch r.Result {
+		case ResultPass:
+		case ResultFail:
+			changes = changes || it.Required
+		case ResultNA:
+			if it.Required {
+				problems = append(problems, fmt.Sprintf("item %q is required: it cannot be na", it.ID))
+			}
+		default:
+			problems = append(problems, fmt.Sprintf("item %q: result %q must be pass, fail or na", it.ID, r.Result))
+		}
+		if strings.TrimSpace(r.Evidence) == "" {
+			problems = append(problems, fmt.Sprintf("item %q needs evidence: the command you ran or the code you read", it.ID))
+		}
+	}
+	for _, r := range results {
+		if !known[r.ID] {
+			problems = append(problems, fmt.Sprintf("%q is not an item of this review", r.ID))
+		}
+	}
+	for i, f := range findings {
+		switch f.Severity {
+		case SeverityBlocker, SeverityMajor:
+			changes = true
+		case SeverityMinor:
+		default:
+			problems = append(problems, fmt.Sprintf("finding %d: severity %q must be blocker, major or minor", i+1, f.Severity))
+		}
+		if strings.TrimSpace(f.What) == "" {
+			problems = append(problems, fmt.Sprintf("finding %d: what is required", i+1))
+		}
+	}
+	if len(problems) > 0 {
+		return "", problems
+	}
+	if changes {
+		return VerdictChangesRequested, nil
+	}
+	return VerdictApproved, nil
+}

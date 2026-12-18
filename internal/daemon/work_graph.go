@@ -84,6 +84,33 @@ func (a workAgents) StartBuilder(w store.Work, spec work.BuilderSpec) (string, s
 	return row.Worktree, row.Branch, nil
 }
 
+// StartReviewer creates a reviewer session: read-only, in a scratch worktree that starts at the tip of
+// spec.Ref (the piece branch or the integration branch), with the work server for the reviewer role.
+func (a workAgents) StartReviewer(w store.Work, spec work.ReviewerSpec) (string, error) {
+	row, err := a.srv.startSession(sessions.CreateRequest{ID: spec.SessionID, Name: spec.Name, Repo: w.Repo, Base: spec.Ref, Tool: agents.Claude, Model: spec.Model, Effort: spec.Effort,
+		Role: sessions.RoleReviewer, WorkID: w.ID, Policy: sessions.PolicyReadOnly, Mode: sessions.ModeChat, Prompt: spec.Kickoff})
+	if err != nil {
+		return "", err
+	}
+	return row.Worktree, nil
+}
+
+// RefreshReviewer checks ref out into the reviewer's scratch tree, detached and clean.
+func (a workAgents) RefreshReviewer(sessionID, ref string) (string, error) {
+	rec, err := a.srv.store.GetSession(sessionID)
+	if err != nil {
+		return "", err
+	}
+	if ref == "" {
+		return "", errors.New("a reviewer is refreshed to a branch or commit")
+	}
+	res, err := a.srv.refreshSession(rec, "the reviewer", ref, func() (string, error) { return "", errors.New("no ref") })
+	if err != nil {
+		return "", err
+	}
+	return res.SHA, nil
+}
+
 func (a workAgents) MergePiece(w store.Work, p store.WorkPiece, message string) (work.MergeOutcome, error) {
 	if p.Branch == "" {
 		return work.MergeOutcome{}, fmt.Errorf("piece %s has no branch", p.ID)
@@ -183,6 +210,14 @@ func (s *Server) pieceCosts(workID string) map[string]int64 {
 	if err != nil {
 		return out
 	}
+	if revs, err := s.store.ReviewSessionMap(workID); err == nil {
+		for piece, sess := range revs {
+			if piece == "" {
+				continue // the whole-change reviewer counts in the work's cost, not in a piece's
+			}
+			byPiece[piece] = append(byPiece[piece], sess...) // a piece's cost includes its reviewer
+		}
+	}
 	for piece, sess := range byPiece {
 		var total int64
 		for _, sid := range sess {
@@ -201,9 +236,10 @@ func (s *Server) workSessionIDs(w store.Work) []string {
 	ids := []string{w.ManagerSession, w.WorkerSession}
 	if rows, err := s.workSvc().PieceRows(w); err == nil {
 		for _, r := range rows {
-			ids = append(ids, r.SessionID)
+			ids = append(ids, r.SessionID, r.ReviewerSession)
 		}
 	}
+	ids = append(ids, w.IntegrationReviewer)
 	var out []string
 	for _, id := range ids {
 		if id != "" {
@@ -242,6 +278,14 @@ func (s *Server) teardownWork(w store.Work, cancel bool) {
 	}
 	repo, _ := s.workRepoPath(w)
 	byPiece, _ := s.store.PieceSessionMap(w.ID)
+	if revs, err := s.store.ReviewSessionMap(w.ID); err == nil {
+		for piece, sids := range revs { // reviewers are closed with the builders; they have no branch of their own
+			byPiece[piece] = append(byPiece[piece], sids...)
+		}
+	}
+	if w.IntegrationReviewer != "" {
+		byPiece[""] = append(byPiece[""], w.IntegrationReviewer)
+	}
 	var branches []string
 	for _, sids := range byPiece {
 		for _, sid := range sids {

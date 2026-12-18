@@ -29,6 +29,49 @@ type fakeGraph struct {
 	costs      map[string]int64
 	removed    int
 	fkBranches int
+	// reviewers: StartReviewer specs, RefreshReviewer calls ("session ref"), and their errors.
+	reviewSpecs   []ReviewerSpec
+	refreshes     []string
+	refreshErr    error
+	startRevErr   error
+	revStartCalls int
+}
+
+func (f *fakeAgents) StartReviewer(w store.Work, spec ReviewerSpec) (string, error) {
+	f.gmu.Lock()
+	f.revStartCalls++
+	if f.startRevErr != nil {
+		err := f.startRevErr
+		f.gmu.Unlock()
+		return "", err
+	}
+	f.reviewSpecs = append(f.reviewSpecs, spec)
+	f.gmu.Unlock()
+	f.set(spec.SessionID, SessionInfo{Exists: true, ChatID: "rchat-" + spec.SessionID})
+	return "/scratch/" + spec.SessionID, nil
+}
+
+func (f *fakeAgents) RefreshReviewer(sessionID, ref string) (string, error) {
+	f.gmu.Lock()
+	defer f.gmu.Unlock()
+	if f.refreshErr != nil {
+		return "", f.refreshErr
+	}
+	f.refreshes = append(f.refreshes, sessionID+" "+ref)
+	return fmt.Sprintf("tip%d", len(f.refreshes)), nil
+}
+
+// reviewerSpecs are the reviewers started so far.
+func (f *fakeAgents) reviewerSpecs() []ReviewerSpec {
+	f.gmu.Lock()
+	defer f.gmu.Unlock()
+	return append([]ReviewerSpec(nil), f.reviewSpecs...)
+}
+
+func (f *fakeAgents) refreshLog() []string {
+	f.gmu.Lock()
+	defer f.gmu.Unlock()
+	return append([]string(nil), f.refreshes...)
 }
 
 func (f *fakeAgents) PrepareIntegration(w store.Work, branch string) (string, error) {
@@ -218,6 +261,7 @@ func (f *orchFixture) manager(t *testing.T, tool string, args map[string]any) an
 func (f *orchFixture) finishPiece(t *testing.T, id string) {
 	t.Helper()
 	f.builder(t, id, "report_done", map[string]any{"summary": "built " + id, "verification": "go test"})
+	f.review(t, id, true)
 	f.manager(t, "accept_piece", map[string]any{"piece": id, "note": "ok"})
 	f.orch.Reconcile("w1")
 }
@@ -267,6 +311,8 @@ func TestScheduledPiecesRunInParallelAndADependentWaitsForBoth(t *testing.T) {
 	if w.Phase != PhaseVerifying {
 		t.Fatalf("every piece merged: the integrated result is verified next, phase %s", w.Phase)
 	}
+	f.orch.Reconcile("w1")
+	f.reviewWhole(t, true)
 	f.manager(t, "complete_work", map[string]any{"report": "All good."})
 	f.orch.Reconcile("w1")
 	f.orch.Reconcile("w1")
@@ -345,7 +391,7 @@ func TestBuilderToolsAreBoundToTheirPiece(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = out
-	if st := f.statuses(t); st["a"] != "verifying" || st["b"] != "building" {
+	if st := f.statuses(t); st["a"] != "reviewing" || st["b"] != "building" {
 		t.Fatalf("%v", st)
 	}
 	// A consult is tagged with its piece.
@@ -389,6 +435,7 @@ func TestMessagesGoOnlyToTheirPiecesBuilder(t *testing.T) {
 func TestRejectedTwiceEscalatesToAStrongerBuilderOnTheSameBranch(t *testing.T) {
 	f := newOrch(t)
 	f.graphWork(t, pieceSpec{"a", 3, nil})
+	f.orch.o.ReviewRounds = func() int { return 2 }
 	f.orch.Reconcile("w1")
 	old := f.piece(t, "a")
 	if old.Model != "sonnet" || old.Effort != "medium" {
@@ -396,6 +443,7 @@ func TestRejectedTwiceEscalatesToAStrongerBuilderOnTheSameBranch(t *testing.T) {
 	}
 	for i := 0; i < 2; i++ {
 		f.builder(t, "a", "report_done", map[string]any{"summary": "done?"})
+		f.review(t, "a", false)
 		f.manager(t, "instruct_worker", map[string]any{"piece": "a", "message": fmt.Sprintf("not yet, round %d", i)})
 	}
 	f.orch.Reconcile("w1")
@@ -403,7 +451,7 @@ func TestRejectedTwiceEscalatesToAStrongerBuilderOnTheSameBranch(t *testing.T) {
 	if p.Escalations != 1 || p.Tier != 4 || p.SessionID == old.SessionID || p.Status != "building" {
 		t.Fatalf("%+v", p)
 	}
-	if len(f.agents.closed) != 1 || f.agents.closed[0] != old.SessionID || len(f.agents.salvaged) != 1 {
+	if len(f.agents.closed) != 1 || f.agents.closed[0] != old.SessionID || len(f.agents.salvaged) != 3 {
 		t.Fatalf("the old builder is closed by the normal path after its work was saved: closed=%v salvaged=%v", f.agents.closed, f.agents.salvaged)
 	}
 	spec, _ := f.agents.specFor("a")
@@ -416,7 +464,7 @@ func TestRejectedTwiceEscalatesToAStrongerBuilderOnTheSameBranch(t *testing.T) {
 		}
 	}
 	es := f.entriesOfKind(KindPieceEscalated)
-	if len(es) != 1 || es[0].Data["piece"] != "a" || !strings.Contains(fmt.Sprint(es[0].Data["reason"]), "twice") {
+	if len(es) != 1 || es[0].Data["piece"] != "a" || !strings.Contains(fmt.Sprint(es[0].Data["reason"]), "2 times") {
 		t.Fatalf("%+v", es)
 	}
 	// The old builder can no longer call tools.
@@ -434,6 +482,7 @@ func TestRejectedTwiceEscalatesToAStrongerBuilderOnTheSameBranch(t *testing.T) {
 func TestEscalatedTwiceThenFailsWithADecisionForTheOwner(t *testing.T) {
 	f := newOrch(t)
 	f.graphWork(t, pieceSpec{"a", 2, nil})
+	f.orch.o.ReviewRounds = func() int { return 2 }
 	f.orch.Reconcile("w1")
 	for round := 0; round < 3; round++ {
 		if f.piece(t, "a").Status == "failed" {
@@ -441,6 +490,7 @@ func TestEscalatedTwiceThenFailsWithADecisionForTheOwner(t *testing.T) {
 		}
 		for i := 0; i < 2; i++ {
 			f.builder(t, "a", "report_done", map[string]any{"summary": "done?"})
+			f.review(t, "a", false)
 			f.manager(t, "instruct_worker", map[string]any{"piece": "a", "message": "no"})
 		}
 		f.orch.Reconcile("w1")
@@ -571,6 +621,7 @@ func TestMergeAlreadyPresentAfterARestartIsMergedOnce(t *testing.T) {
 	f.graphWork(t, pieceSpec{"a", 1, nil}, pieceSpec{"b", 1, []string{"a"}})
 	f.orch.Reconcile("w1")
 	f.builder(t, "a", "report_done", map[string]any{"summary": "x"})
+	f.review(t, "a", true)
 	f.manager(t, "accept_piece", map[string]any{"piece": "a"})
 	// The daemon died after the merge commit but before recording it: git already has it.
 	f.agents.mergeQueue = map[string][]MergeOutcome{"a": {{SHA: "sha-existing", Already: true}}}
@@ -689,10 +740,11 @@ func TestPausedWorkSchedulesNothingAndInterruptsBuilders(t *testing.T) {
 	f := newOrch(t)
 	f.graphWork(t, pieceSpec{"a", 1, nil}, pieceSpec{"b", 1, []string{"a"}})
 	f.orch.Reconcile("w1")
+	f.builder(t, "a", "report_done", map[string]any{"summary": "x"})
+	f.review(t, "a", true)
 	if _, err := f.svc.SetPaused("w1", true); err != nil {
 		t.Fatal(err)
 	}
-	f.builder(t, "a", "report_done", map[string]any{"summary": "x"})
 	f.manager(t, "accept_piece", map[string]any{"piece": "a"})
 	f.orch.Reconcile("w1")
 	if st := f.statuses(t); st["a"] != "verifying" || st["b"] != "planned" {
@@ -786,6 +838,7 @@ func TestAcceptPieceIsIdempotentAndNeedsAVerifyingPiece(t *testing.T) {
 		t.Fatal("a piece that is still being built cannot be accepted")
 	}
 	f.builder(t, "a", "report_done", map[string]any{"summary": "x"})
+	f.review(t, "a", true)
 	f.manager(t, "accept_piece", map[string]any{"piece": "a"})
 	out := f.manager(t, "accept_piece", map[string]any{"piece": "a"}).(map[string]any)
 	if out["status"] != "accepted" {
