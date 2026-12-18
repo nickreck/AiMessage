@@ -62,7 +62,7 @@ struct StartHere<Below: View>: View {
                 if draft.objective.isEmpty {
                     Text("For example: add a dark mode toggle to the settings page")
                         .font(AppFont.body).foregroundStyle(.tertiary)
-                        .padding(.horizontal, 5).padding(.top, 8).allowsHitTesting(false)
+                        .padding(.horizontal, 5).allowsHitTesting(false)
                 }
                 TextEditor(text: $draft.objective)
                     .font(AppFont.body)
