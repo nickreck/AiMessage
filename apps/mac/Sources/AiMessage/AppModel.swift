@@ -409,7 +409,7 @@ final class AppModel: ObservableObject {
         if let page = SidebarID.pageOf(id) { openPage(page) } else if let work = SidebarID.workID(id) { openWork(work) } else { openSession(id) }
     }
 
-    /// Shows Home, Needs you, Projects or Spend. A page is a selection, like a session's overview: nothing is "open".
+    /// Shows Home, Needs you, Projects or History. A page is a selection, like a session's overview: nothing is "open".
     func openPage(_ page: ShellPage) {
         if developerView { setViewMode(.factory) }
         workPair = []

@@ -250,17 +250,17 @@ final class ShellTests: XCTestCase {
         let works = [work("a", phase: "implementing"), work("b", needs: 1), work("c", phase: "done", extra: ["closed": true])]
         let groups = RequestGrouping.groups(works: works)
         let ids = ShellNav.order(groups: groups, sessions: ["s1", "s2"], developer: false)
-        XCTAssertEqual(ids, ["p:home", "p:needs", "w:a", "w:b", "w:c", "p:projects", "p:spend"],
+        XCTAssertEqual(ids, ["p:home", "p:needs", "w:a", "w:b", "w:c", "p:projects", "p:history"],
                        "requests in the order the groups list them; sessions only in the developer view")
         let dev = ShellNav.order(groups: groups, sessions: ["s1", "s2"], developer: true)
         XCTAssertEqual(Array(dev.suffix(2)), ["s1", "s2"])
         XCTAssertEqual(ShellNav.move(ids, from: "p:home", by: 1), "p:needs")
-        XCTAssertEqual(ShellNav.move(ids, from: "p:spend", by: 1), "p:spend", "stops at the end")
+        XCTAssertEqual(ShellNav.move(ids, from: "p:history", by: 1), "p:history", "stops at the end")
         XCTAssertEqual(ShellNav.move(ids, from: "p:home", by: -1), "p:home", "stops at the start")
         XCTAssertEqual(ShellNav.move(ids, from: nil, by: 1), "p:home")
-        XCTAssertEqual(ShellNav.move(ids, from: nil, by: -1), "p:spend")
+        XCTAssertEqual(ShellNav.move(ids, from: nil, by: -1), "p:history")
         XCTAssertEqual(ShellNav.move(ids, from: "gone", by: 1), "p:home")
-        XCTAssertEqual(ShellNav.move(ids, from: "p:home", by: 6), "p:spend", "half pages clamp")
+        XCTAssertEqual(ShellNav.move(ids, from: "p:home", by: 6), "p:history", "half pages clamp")
         XCTAssertNil(ShellNav.move([], from: nil, by: 1))
         XCTAssertEqual(ShellNav.jump(ids, to: 1), "p:home")
         XCTAssertEqual(ShellNav.jump(ids, to: 3), "w:a")
@@ -268,9 +268,18 @@ final class ShellTests: XCTestCase {
         XCTAssertNil(ShellNav.jump(ids, to: 99))
     }
 
+    func testHistoryListsEveryPastRequestNewestFirst() {
+        var works = [work("a", phase: "implementing"), work("b", phase: "done"), work("c", phase: "done", extra: ["closed": true])]
+        for i in 0..<20 { works.append(work("old\(i)", phase: "done")) }
+        let rows = RequestGrouping.past(works: works)
+        XCTAssertEqual(rows.count, 22, "no cut-off, unlike the sidebar's delivered list; live requests left out")
+        XCTAssertFalse(rows.contains { $0.id == "w:a" })
+        XCTAssertEqual(RequestGrouping.past(works: works, query: "zzz").count, 0)
+    }
+
     func testSelectionValidity() {
         let ids = ["p:home", "w:a", "s1"]
-        XCTAssertEqual(ShellNav.valid("p:spend", among: ids), "p:spend", "pages always exist")
+        XCTAssertEqual(ShellNav.valid("p:history", among: ids), "p:history", "pages always exist")
         XCTAssertEqual(ShellNav.valid("w:a", among: ids), "w:a")
         XCTAssertNil(ShellNav.valid("w:gone", among: ids))
         XCTAssertNil(ShellNav.valid("s9", among: ids))

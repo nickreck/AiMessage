@@ -7,14 +7,14 @@ import Foundation
 
 /// The pages of the left navigation that are not a request or a session.
 public enum ShellPage: String, CaseIterable, Sendable {
-    case home, needs, projects, spend
+    case home, needs, projects, history
 
     public var title: String {
         switch self {
         case .home: return "Home"
         case .needs: return "Needs you"
         case .projects: return "Projects"
-        case .spend: return "Spend"
+        case .history: return "History"
         }
     }
 
@@ -23,7 +23,7 @@ public enum ShellPage: String, CaseIterable, Sendable {
         case .home: return "house"
         case .needs: return "bell.badge"
         case .projects: return "folder"
-        case .spend: return "dollarsign.circle"
+        case .history: return "clock.arrow.circlepath"
         }
     }
 }
@@ -133,6 +133,23 @@ public enum RequestGrouping {
         return .inProgress
     }
 
+    /// Every delivered or closed request, newest change first, with no cut-off: what the History page lists.
+    public static func past(works: [WorkItem], fast: [FastLaneItem] = [], query: String = "") -> [RequestRow] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        var rows: [(date: Date, row: RequestRow)] = []
+        for w in works where [.delivered, .cancelled].contains(kind(of: w)) && (q.isEmpty || w.searchText.contains(q)) {
+            rows.append((SessionOrder.date(w.updatedAt) ?? .distantPast,
+                         RequestRow(id: SidebarID.work(w.id), source: .work(w), title: w.title, project: w.repo, stage: w.phaseWithPause, needsYou: 0)))
+        }
+        for f in fast where f.group == .delivered && (q.isEmpty || [f.name, f.project].joined(separator: " ").lowercased().contains(q)) {
+            rows.append((SessionOrder.date(f.updatedAt) ?? .distantPast,
+                         RequestRow(id: f.id, source: .fast(f), title: f.name, project: f.project, stage: f.stage, needsYou: 0)))
+        }
+        return rows.enumerated().sorted { a, b in
+            a.element.date != b.element.date ? a.element.date > b.element.date : a.offset < b.offset
+        }.map(\.element.row)
+    }
+
     /// Requests in their groups, each newest change first, empty groups left out. The search narrows
     /// titles and projects. Delivered and cancelled lists are cut to the newest few.
     public static func groups(works: [WorkItem], fast: [FastLaneItem] = [], query: String = "") -> [RequestGroup] {
@@ -164,11 +181,11 @@ public enum RequestGrouping {
 
 public enum ShellNav {
     /// Every row j, k, next, previous and Command-number walk, top to bottom: Home, Needs you, the requests
-    /// as the groups list them, Projects, Spend, then the sessions of the developer view when it is shown.
+    /// as the groups list them, Projects, History, then the sessions of the developer view when it is shown.
     public static func order(groups: [RequestGroup], sessions: [String], developer: Bool) -> [String] {
         var ids = [SidebarID.page(.home), SidebarID.page(.needs)]
         ids += groups.flatMap { $0.rows.map(\.id) }
-        ids += [SidebarID.page(.projects), SidebarID.page(.spend)]
+        ids += [SidebarID.page(.projects), SidebarID.page(.history)]
         if developer { ids += sessions }
         return ids
     }

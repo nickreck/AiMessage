@@ -2,7 +2,7 @@ import AgentKit
 import AppKit
 import SwiftUI
 
-/// The page a navigation selection shows: Home, Needs you, Projects or Spend.
+/// The page a navigation selection shows: Home, Needs you, Projects or History.
 struct PageHost: View {
     let page: ShellPage
 
@@ -11,7 +11,7 @@ struct PageHost: View {
         case .home: HomeView()
         case .needs: NeedsYouPage()
         case .projects: ProjectsPage()
-        case .spend: SpendPage()
+        case .history: HistoryPage()
         }
     }
 }
@@ -477,94 +477,45 @@ struct ProjectsPage: View {
     }
 }
 
-// MARK: - Spend
+// MARK: - History
 
-/// Spend: this month against your budget, what each request cost, and a way into the full analytics.
-struct SpendPage: View {
+/// History: every delivered or closed request, newest first, as the sidebar's short lists cut them off.
+struct HistoryPage: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.appTheme) private var theme
+    @State private var query = ""
 
-    private var lines: [BudgetLine] { model.budget.list("tools").map(BudgetLine.init) }
-    private var tokenMode: Bool { model.budget.str("mode") == "tokens" }
-
-    /// Dollars by request from what each request's page holds; the biggest first.
-    private var perRequest: [(work: WorkItem, usd: Double)] {
-        model.works.compactMap { w in
-            model.workController(for: w.id).detail?.costMicros.map { (w, Double($0) / 1_000_000) }
-        }
-        .filter { $0.1 > 0 }
-        .sorted { $0.1 > $1.1 }
-    }
+    private var rows: [RequestRow] { RequestGrouping.past(works: model.works, fast: model.fastLane, query: query) }
 
     var body: some View {
         PageColumn {
             HStack(alignment: .firstTextBaseline) {
-                Text("Spend").font(.title.bold())
+                Text("History").font(.title.bold())
                 Spacer()
-                Button("Open full analytics") { model.present(.analytics) }
-                    .buttonStyle(KeyButtonStyle(key: model.firstKey("analytics")))
+                Button("Past sessions…") { model.present(.history) }
+                    .help("Sessions you closed in the Developer view")
             }
-            VStack(alignment: .leading, spacing: AppSpacing.xl) {
-                Text("This month").font(AppFont.section)
-                if lines.isEmpty {
-                    Text("No spend to show yet.").font(AppFont.body).foregroundStyle(.secondary)
-                }
-                ForEach(lines.indices, id: \.self) { i in budgetCard(lines[i]) }
+            TextField("Search past requests", text: $query).textFieldStyle(.roundedBorder)
+            if rows.isEmpty {
+                Text(query.isEmpty ? "Delivered and closed requests collect here." : "No past requests match.")
+                    .font(AppFont.body).foregroundStyle(.secondary)
             }
-            VStack(alignment: .leading, spacing: AppSpacing.xl) {
-                Text("By request").font(AppFont.section)
-                if perRequest.isEmpty {
-                    Text("Requests show here once they have cost something.").font(AppFont.body).foregroundStyle(.secondary)
-                }
-                ForEach(perRequest, id: \.work.id) { row in
-                    Button { model.openWork(row.work.id) } label: {
-                        HStack {
-                            Text(row.work.title).lineLimit(1)
-                            Text(row.work.repo).font(AppFont.meta).foregroundStyle(.secondary)
-                            Spacer()
-                            Text(Fmt.dollars(row.usd)).font(AppFont.body.monospacedDigit())
+            VStack(spacing: 0) {
+                ForEach(rows) { row in
+                    Button { model.openItem(row.id) } label: {
+                        HStack(spacing: AppSpacing.lg) {
+                            Image(systemName: row.isFast ? "bolt.fill" : "list.bullet.clipboard").foregroundStyle(.secondary).frame(width: 16)
+                            Text(row.title).lineLimit(1)
+                            Spacer(minLength: AppSpacing.lg)
+                            Text(row.project).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
+                            Text(row.stage).font(AppFont.meta).foregroundStyle(.tertiary).lineLimit(1)
                         }
-                        .padding(.vertical, AppSpacing.xs)
+                        .padding(.vertical, AppSpacing.md)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    Divider()
                 }
             }
         }
-        .task {
-            await model.reloadBudget()
-            for w in model.works where model.workController(for: w.id).detail == nil { await model.workController(for: w.id).refresh() }
-        }
-    }
-
-    @ViewBuilder
-    private func budgetCard(_ l: BudgetLine) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            Text(l.name).font(AppFont.label)
-            if l.windows.isEmpty {
-                Text("\(l.spendDisplay) · \(Fmt.tokens(l.tokens)) tokens").font(.title3.weight(.semibold).monospacedDigit())
-            }
-            ForEach(l.windows.indices, id: \.self) { i in
-                let w = l.windows[i]
-                let tint = theme.tone(w.tone(tokenMode: tokenMode))
-                let used = tokenMode ? Fmt.tokens(w.tokens) : (w.spendLabel == "unavailable" ? "spend unavailable" : w.spendLabel)
-                let cap = tokenMode ? w.tokenBudget.map { Fmt.tokens($0) } : w.spendBudget.map { Fmt.dollars($0) }
-                VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                    if l.windows.count > 1 { Text(w.label).font(AppFont.meta).foregroundStyle(.secondary) }
-                    Text(cap.map { "\(used) of \($0)" } ?? used).font(.title3.weight(.semibold).monospacedDigit()).foregroundStyle(tint)
-                    if let ratio = w.ratio(tokenMode: tokenMode) {
-                        ProgressView(value: min(max(ratio, 0), 1)).tint(tint)
-                    } else if cap == nil {
-                        Text(tokenMode ? "limit unknown" : "no limit set").font(AppFont.meta).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            if l.windows.count == 1 || !l.windows.isEmpty, !resetsText(to: model.budget.str("to")).isEmpty {
-                Text(resetsText(to: model.budget.str("to"))).font(AppFont.meta).foregroundStyle(.tertiary)
-            }
-        }
-        .padding(AppSpacing.xl)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overviewCardBackground()
     }
 }

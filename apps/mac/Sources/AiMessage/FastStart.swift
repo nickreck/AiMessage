@@ -49,7 +49,7 @@ struct FastStartField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
             HStack(spacing: AppSpacing.sm) {
-                TextField("Quick fix… press Return to start", text: $text)
+                TextField("Quick fix, then Return", text: $text)
                     .textFieldStyle(.roundedBorder)
                     .font(AppFont.meta)
                     .focused($focused)
@@ -59,16 +59,16 @@ struct FastStartField: View {
                     .help("Starts a small fix right away with one quick builder and no planning.")
                 if busy { ProgressView().controlSize(.small) }
             }
-            if !projects.isEmpty {
+            if projects.count > 1 {
                 Menu {
                     ForEach(projects, id: \.self) { name in
                         Button(name) { project = name; FastStartMemory.remember(project: name) }
                     }
                 } label: {
-                    Text("in \(project)").font(AppFont.note).foregroundStyle(.secondary)
+                    Label(project, systemImage: "folder").font(AppFont.note).foregroundStyle(.secondary)
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("Project for the fast start")
+                .help("The project the quick fix is made in")
             }
             if !error.isEmpty {
                 Text(error).font(AppFont.note).foregroundStyle(theme.bad)
@@ -76,7 +76,7 @@ struct FastStartField: View {
             }
         }
         .padding(.horizontal, AppSpacing.md)
-        .padding(.bottom, AppSpacing.md)
+        .padding(.bottom, AppSpacing.lg)
         .task { await loadProjects() }
         .onChange(of: focused) { _, on in
             model.fastActive = on

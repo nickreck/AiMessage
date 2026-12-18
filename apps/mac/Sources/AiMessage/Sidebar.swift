@@ -33,10 +33,6 @@ struct Rail: View {
                         .selectionDisabled()
                 }
             }
-            Section {
-                NavRow(page: .projects).selectable(SidebarID.page(.projects), hovered: $hoveredID)
-                NavRow(page: .spend).selectable(SidebarID.page(.spend), hovered: $hoveredID)
-            }
         }
         .scrollContentBackground(theme.isSystem ? .automatic : .hidden)
         .background(theme.isSystem ? Color.clear : theme.surface)
@@ -47,6 +43,18 @@ struct Rail: View {
                 Rectangle().fill(theme.border).frame(height: 1)
                 NewRequestButton()
                 FastStartField()
+            }
+        }
+        // Projects and History stay in reach at the foot, whatever the list above holds.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 0) {
+                Rectangle().fill(theme.border).frame(height: 1)
+                VStack(spacing: AppSpacing.hairline) {
+                    PinnedNavRow(page: .projects)
+                    PinnedNavRow(page: .history)
+                }
+                .padding(.horizontal, AppSpacing.md)
+                .padding(.vertical, AppSpacing.md)
             }
         }
         .searchable(text: $model.query, placement: .sidebar, prompt: "Search")
@@ -125,13 +133,14 @@ struct NewRequestButton: View {
         }
         .buttonStyle(KeyButtonStyle(key: model.firstKey("new"), prominent: true))
         .padding(.horizontal, AppSpacing.md)
-        .padding(.vertical, AppSpacing.md)
+        .padding(.top, AppSpacing.lg)
+        .padding(.bottom, AppSpacing.md)
         .help(model.tip("New request", "new"))
         .accessibilityLabel("New request")
     }
 }
 
-/// Home, Needs you, Projects or Spend in the sidebar; Needs you carries the count of open decisions.
+/// Home, Needs you, Projects or History in the sidebar; Needs you carries the count of open decisions.
 private struct NavRow: View {
     @Environment(\.appTheme) private var theme
     let page: ShellPage
@@ -153,6 +162,29 @@ private struct NavRow: View {
         }
         .padding(.vertical, 3)
         .padding(.horizontal, AppSpacing.sm)
+    }
+}
+
+/// Projects or History, pinned under the list: the same row as the pages above, with its own highlight.
+private struct PinnedNavRow: View {
+    @EnvironmentObject var model: AppModel
+    @State private var hovered = false
+    let page: ShellPage
+
+    var body: some View {
+        let selected = model.selectedID == SidebarID.page(page)
+        NavRow(page: page)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
+                    .fill(selected ? model.theme.accent.opacity(0.28) : (hovered ? Color.primary.opacity(0.06) : Color.clear))
+            )
+            .contentShape(Rectangle())
+            .onTapGesture { model.openItem(SidebarID.page(page)) }
+            .onHover { hovered = $0 }
+            .appAnimation(AppMotion.select, value: selected)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
     }
 }
 
