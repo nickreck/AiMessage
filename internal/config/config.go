@@ -102,6 +102,9 @@ type Config struct {
 	WorkRouting        factory.Table      `json:"work_routing"`
 	WorkRoutingWeights *factory.Weights   `json:"work_routing_weights"`
 	WorkTokenEstimates *factory.Estimates `json:"work_token_estimates"`
+	// WorkSensitivePaths maps path globs to the rubric fact a scope entry reaching them sets
+	// (touches_auth_or_permissions and so on); null uses the shipped paths, {} has none.
+	WorkSensitivePaths map[string]string `json:"work_sensitive_paths"`
 	// WorkLoopRounds is how many manager and worker rounds in a row (a consult answered, or the
 	// worker stopping after instructions) may pass without any change in the worker's branch before
 	// the work is paused and the owner asked. 0 turns the loop guard off.
@@ -551,6 +554,9 @@ func (c Config) RoutingConfig() factory.Config {
 	if c.WorkTokenEstimates != nil {
 		out.Estimates = *c.WorkTokenEstimates
 	}
+	if c.WorkSensitivePaths != nil {
+		out.Sensitive = c.WorkSensitivePaths
+	}
 	return out
 }
 
@@ -566,6 +572,7 @@ func (c Config) validateRouting() []string {
 	if c.WorkTokenEstimates != nil {
 		errs = append(errs, c.WorkTokenEstimates.Validate()...)
 	}
+	errs = append(errs, factory.ValidateSensitivePaths(c.WorkSensitivePaths)...)
 	return errs
 }
 

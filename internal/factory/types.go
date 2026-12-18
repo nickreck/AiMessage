@@ -67,14 +67,14 @@ func ValidContext(c Context) bool {
 	return c == ContextSmall || c == ContextMedium || c == ContextLarge
 }
 
-// Rubric is the five sub-scores of a piece, each 1 to 5. Higher is harder, including
-// Verifiability: 5 means hard to verify.
-type Rubric struct {
-	Breadth       int `json:"breadth"`
-	Ambiguity     int `json:"ambiguity"`
-	RiskScore     int `json:"risk_score"`
-	Novelty       int `json:"novelty"`
-	Verifiability int `json:"verifiability"`
+// LegacyScores are the five sub-scores graphs used before the fact rubric (version 2). They are
+// kept so old stored graphs decode and display; a graph a planner submits now must not carry them.
+type LegacyScores struct {
+	Breadth       int `json:"breadth,omitempty"`
+	Ambiguity     int `json:"ambiguity,omitempty"`
+	RiskScore     int `json:"risk_score,omitempty"`
+	Novelty       int `json:"novelty,omitempty"`
+	Verifiability int `json:"verifiability,omitempty"`
 }
 
 // Piece is one independent slice of a plan.
@@ -86,18 +86,27 @@ type Piece struct {
 	Scope      []string `json:"scope"`
 	Acceptance []string `json:"acceptance"`
 	DependsOn  []string `json:"depends_on,omitempty"`
-	Risk       Risk     `json:"risk"`
-	EstContext Context  `json:"est_context"`
-	Rubric
-	// Grade is the planner's own holistic grade, 1 to 5. It can only raise the computed grade.
-	// Zero means the planner gave none.
-	Grade     int    `json:"grade,omitempty"`
+	// Facts are the planner's answers to the rubric, by fact id. Every fact is answered.
+	Facts map[string]FactAnswer `json:"facts,omitempty"`
+	// Review are requirements for the reviewer of the piece.
+	Review []string `json:"review,omitempty"`
+	// Rationale is a note for the owner; it never changes a grade.
 	Rationale string `json:"rationale,omitempty"`
+	// Risk and EstContext are derived from the graded facts and filled in by the daemon when the
+	// graph is stored; a planner does not give them. Old graphs carry what their planner gave.
+	Risk       Risk    `json:"risk,omitempty"`
+	EstContext Context `json:"est_context,omitempty"`
+	// Legacy fields of graphs before rubric version 2: a planner no longer gives them.
+	LegacyScores
+	Grade int `json:"grade,omitempty"`
 }
 
 // Graph is a plan sliced into pieces.
 type Graph struct {
-	Pieces []Piece `json:"pieces"`
+	// RubricVersion is the rubric the graph was graded with (0 for graphs from before the fact
+	// rubric: those keep their stored grades and are never regraded).
+	RubricVersion int     `json:"rubric_version,omitempty"`
+	Pieces        []Piece `json:"pieces"`
 }
 
 // MaxPieces is the most pieces a graph may have.
