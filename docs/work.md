@@ -77,6 +77,7 @@ The manager gets one MCP server, `aimessage-work`, launched as `aimessage work-m
 | `post_checkpoint(kind, class?, title, body, important?)` | `kind` is `finding`, `hypothesis`, `risk`, `alternative`, `shape` (title is the shape), `decision` or `direction`. A decision or direction returns `proceed` or `ask` by the policy for its `class` (default `approach`, `scope` for a direction); on `ask` it is also recorded as an open question. |
 | `ask_owner(questions, context, class?, consult_id?)` | **Asynchronous.** Records an open `owner_question` and returns at once with its id. The answer arrives later as a chat message to the manager, tagged with the ledger id. |
 | `update_plan(body, change_note, change_class?)` | Writes the next plan version (the whole plan). The same text as the newest version is not a new version. Before handoff it is current; after handoff it is `proposed` when the class's disposition is `ask`. A new version supersedes a waiting proposal. Editing the plan while it awaits approval withdraws that request and returns to `planning`. |
+| `reply_owner(text, reply_to?)` | Answers a message the owner sent in the chat, like a chat message. Writes a `planner_reply` entry (manager to owner, `reply_to` the ledger id of the owner's message) and returns `{status: "sent", entry}`. It reaches the owner only, never a session, and changes nothing else. See [Chatting with the planner](#chatting-with-the-planner). |
 | `answer_worker(consult_id, answer)` | Answers a consult. The only way an answer reaches the worker. |
 | `instruct_worker(message)` | Sends the worker instructions (after it went idle, or after verifying). From `verifying` it moves the work back to `implementing`. |
 | `refresh_workspace(ref?)` | See [refresh_workspace](#refresh_workspace). |
@@ -85,6 +86,22 @@ The manager gets one MCP server, `aimessage-work`, launched as `aimessage work-m
 | `submit_plan` | Declares the current plan ready. When `handoff` is `ask`: phase `awaiting_approval` and an `approval_request`. Otherwise: phase `ready` at once, with an `approval` entry marked `auto`. Idempotent. |
 
 Every call is idempotent on the `idem_key` the MCP server sends (one key per call, reused when it retries), so a retry after a timeout cannot write twice. If the daemon cannot be reached the tool returns text starting `pending, retry` instead of an error. Tools are filtered by the calling session's role: the manager's list above, and the worker's, below. The worker has no tool that reaches the owner, and the daemon refuses every manager tool when a worker calls it.
+
+## Chatting with the planner
+
+The planner's own chat text reaches nobody; it talks to you through tools. You can write to it at any time with `POST /v1/work/{id}/message` (`aimessage work message WORK TEXT`): to change your mind about the design or add requirements. Your message is a `directive` entry delivered to the planner as `[from owner] ... (ledger #N)`. The planner is told to answer with `reply_owner(text, reply_to=N)` (short and plain) and still to act through the tools: a change to what is built goes through `update_plan` with the right `change_class`, so the autonomy policy decides whether you must approve it; a decision through `post_checkpoint`; a question through `ask_owner`. A plan change is never only in a reply.
+
+`GET /v1/work/{id}/chat` (`aimessage work chat WORK [--json]`) is the conversation, oldest first, a read model over the ledger: `{messages, unread, last_read}`. Each message is `{id, at, from, kind, title?, text, reply_to?, question_id?, open?, questions?}`:
+
+| Ledger entry | `from` | `kind` | Notes |
+|---|---|---|---|
+| your `directive` | `you` | `message` | Shape corrections and mirrored builder messages are not shown. |
+| `planner_reply` | `planner` | `reply` | `reply_to` is your message's id. |
+| `owner_question` | `planner` | `question` | `question_id` is the entry id (answer it with `POST .../answer`), `open` while unanswered, `text` the questions as plain text, `questions` the raw payload. |
+| `owner_answer` | `you` | `answer` | `reply_to` is the question. |
+| manager `checkpoint` and `decision` | `planner` | `update` | `title` and `text`. |
+
+`unread` counts the planner's items (reply, question, update) with an id above `last_read`. The marker is stored per work item; `POST /v1/work/{id}/chat/read` `{up_to}` moves it forward (never back) and answers the new view. `WorkDetail` and the items of `GET /v1/work` carry `chat_unread` for a badge.
 
 ## The worker
 
@@ -198,7 +215,9 @@ All routes are in [`api/openapi.json`](../api/openapi.json). Errors are `{"error
 | `GET /v1/work/{id}/plans`, `.../plans/{version}` | `{plans}`; one plan. |
 | `POST /v1/work/{id}/autonomy` | `{level}` 1 to 5. |
 | `POST /v1/work/{id}/answer` | `{entry, answers? | text? | you_decide?}`. Answering twice is `400`. |
-| `POST /v1/work/{id}/message` | `{text}` to the manager. |
+| `POST /v1/work/{id}/message` | `{text}` to the manager; it answers in the chat. |
+| `GET /v1/work/{id}/chat` | The conversation with the planner: `{messages, unread, last_read}`. |
+| `POST /v1/work/{id}/chat/read` | `{up_to}`: mark the chat read up to a ledger id; only moves forward. Answers the same view. |
 | `POST /v1/work/{id}/shape` | `{shape}`: `solution`, `outcome`, `experiment`, `exploratory` or `""`. |
 | `POST /v1/work/{id}/approve`, `.../reject` | `{version, reason?, raise_to?}`: the plan version an open `approval_request` names (`raise_to`, dollars, is for a cost cap request). Approving what is already approved is a no-op. |
 | `POST /v1/work/{id}/pause`, `.../resume`, `.../cancel`, `.../close` | No body. `resume` also reopens a manager or worker session that was closed by hand. |
@@ -214,7 +233,7 @@ Every route except `call` and the reads answers (or, for actions, returns) a `Wo
 
 `POST /v1/work` body: `{title?, cost_cap_usd?, repo, base?, branch?, objective, shape?, autonomy?, planner_model?, planner_effort?, manager_model?, manager_effort?, attachments?, confirm_budget?}`. `repo` and `objective` are required. `planner_model` and `planner_effort` choose the planner (the manager); they default from `work_planner_model` and `work_planner_effort`, which fall back to the older `work_manager_*` settings, and `manager_model` and `manager_effort` remain accepted as aliases. A model that is not a Claude model is a `400`. `autonomy` 0 or absent uses the `work_autonomy` setting. `base` (or `branch`, an alias) is where the manager's scratch checkout starts. Attachments are `{name, media_type, data (base64)}`, saved under `state/attachments/<work id>`; their paths are in the kickoff and the folder is readable by the manager.
 
-`WorkDetail`: `{work, policy, groups, plan?, proposed_plan?, open_items, needs_you, open_consults, sessions, cost, health, planner_model?, planner_effort?, graph?, plan_grade?}`. `graph` and `plan_grade` appear once the planner has submitted a plan graph (see [The factory](factory.md)). `open_consults` are the worker consults without an answer (ledger entries; they are not owner items). `work` is `{id, title, repo, base, objective, shape, autonomy, phase, paused, manager_session, worker_session, plan_version, approved_version, created_at, updated_at, closed}`. `policy` is `{level, name, gates: {class: {disposition, if_important?, note?}}, discovery, questions, plan_detail, supervision}`. `sessions` are session rows with the work item's id (the manager, the worker and any session started from the plan). `cost` is `{cost_micros?, cost, lower_bound?}` summed over those sessions at list price; `cost` reads `unavailable` when nothing was priced.
+`WorkDetail`: `{work, policy, groups, plan?, proposed_plan?, open_items, needs_you, chat_unread, open_consults, sessions, cost, health, planner_model?, planner_effort?, graph?, plan_grade?}`. `graph` and `plan_grade` appear once the planner has submitted a plan graph (see [The factory](factory.md)). `open_consults` are the worker consults without an answer (ledger entries; they are not owner items). `work` is `{id, title, repo, base, objective, shape, autonomy, phase, paused, manager_session, worker_session, plan_version, approved_version, created_at, updated_at, closed}`. `policy` is `{level, name, gates: {class: {disposition, if_important?, note?}}, discovery, questions, plan_detail, supervision}`. `sessions` are session rows with the work item's id (the manager, the worker and any session started from the plan). `cost` is `{cost_micros?, cost, lower_bound?}` summed over those sessions at list price; `cost` reads `unavailable` when nothing was priced.
 
 ## Events
 

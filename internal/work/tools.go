@@ -79,6 +79,14 @@ func ManagerTools() []ToolSpec {
 			}, "questions", "context"),
 		},
 		{
+			Name:        "reply_owner",
+			Description: "Answer a message the owner sent you in the chat, like a chat message: short and plain. It reaches only the owner. It changes nothing else: a change to what is being built still goes through update_plan, a decision through post_checkpoint and a question for the owner through ask_owner.",
+			InputSchema: object(props{
+				"text":     tStr("Your answer."),
+				"reply_to": props{"type": "integer", "description": "The ledger id (the number after \"ledger #\") of the owner's message you answer."},
+			}, "text"),
+		},
+		{
 			Name:        "update_plan",
 			Description: "Write the plan: the whole plan as free-form text for another AI agent, not a diff. Every call is a new version; the same text as the latest version is not. Before handoff a revision is simply the new current plan. After handoff, a revision whose class the policy makes the owner approve is only proposed until they do.",
 			InputSchema: object(props{

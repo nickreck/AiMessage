@@ -17,6 +17,7 @@ import (
 	"github.com/nickreck/aimessage/internal/ship"
 	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/aimessage/internal/work"
 )
 
 // shape describes one operation beyond its method and path. req and res are
@@ -120,6 +121,8 @@ func shapes() map[string]shape {
 		"GET /v1/work/{id}/plans/{version}":        {summary: "One plan version.", res: store.WorkPlan{}},
 		"POST /v1/work/{id}/autonomy":              {summary: "Move the autonomy slider: re-resolves and stores the policy, writes an autonomy_changed entry and delivers the new policy to the manager as a message. Same level again changes nothing.", req: WorkAutonomyRequest{}, res: WorkDetail{}},
 		"POST /v1/work/{id}/answer":                {summary: "Answer an open owner_question with answers (keyed by question text), text, or you_decide (delegates that one decision). The answer reaches the manager as a message, once. 400 when already answered.", req: WorkAnswerRequest{}, res: WorkDetail{}},
+		"GET /v1/work/{id}/chat":                   {summary: "The owner's conversation with the planner, oldest first: your messages and answers, and the planner's replies, questions and updates. unread counts the planner's items after last_read.", res: work.ChatView{}},
+		"POST /v1/work/{id}/chat/read":             {summary: "Mark the chat read up to a ledger entry id (up_to). The marker only moves forward.", req: WorkChatReadRequest{}, res: work.ChatView{}},
 		"POST /v1/work/{id}/message":               {summary: "Send the manager a message from the owner.", req: WorkMessageRequest{}, res: WorkDetail{}},
 		"POST /v1/work/{id}/shape":                 {summary: "Correct the kind of objective (solution, outcome, experiment, exploratory, or empty for the manager to judge); the manager is told.", req: WorkShapeRequest{}, res: WorkDetail{}},
 		"POST /v1/work/{id}/approve":               {summary: "Approve a plan version that an approval_request entry asks about: the handoff (phase ready) or a proposed revision (it becomes current). Approving what is already approved changes nothing; 400 for a version that is not waiting.", req: WorkApproveRequest{}, res: WorkDetail{}},

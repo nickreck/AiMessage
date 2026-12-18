@@ -463,6 +463,47 @@
         ],
         "type": "object"
       },
+      "ChatItem": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "question_id": {
+            "type": "integer"
+          },
+          "questions": {},
+          "reply_to": {
+            "type": "integer"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "from",
+          "id",
+          "kind",
+          "text"
+        ],
+        "type": "object"
+      },
       "ChatPermissionModeRequest": {
         "properties": {
           "mode": {
@@ -512,6 +553,28 @@
         },
         "required": [
           "text"
+        ],
+        "type": "object"
+      },
+      "ChatView": {
+        "properties": {
+          "last_read": {
+            "type": "integer"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/ChatItem"
+            },
+            "type": "array"
+          },
+          "unread": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "last_read",
+          "messages",
+          "unread"
         ],
         "type": "object"
       },
@@ -4766,6 +4829,17 @@
         ],
         "type": "object"
       },
+      "WorkChatReadRequest": {
+        "properties": {
+          "up_to": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "up_to"
+        ],
+        "type": "object"
+      },
       "WorkCost": {
         "properties": {
           "cap": {
@@ -4848,6 +4922,9 @@
       },
       "WorkDetail": {
         "properties": {
+          "chat_unread": {
+            "type": "integer"
+          },
           "cost": {
             "$ref": "#/components/schemas/WorkCost"
           },
@@ -4916,6 +4993,7 @@
           }
         },
         "required": [
+          "chat_unread",
           "cost",
           "deliverables",
           "groups",
@@ -5222,6 +5300,9 @@
           "base": {
             "type": "string"
           },
+          "chat_unread": {
+            "type": "integer"
+          },
           "closed": {
             "type": "boolean"
           },
@@ -5315,6 +5396,7 @@
         "required": [
           "approved_version",
           "autonomy",
+          "chat_unread",
           "closed",
           "cost_micros",
           "cost_usd",
@@ -8259,6 +8341,90 @@
           }
         ],
         "summary": "POST /v1/work/{id}/cap"
+      }
+    },
+    "/v1/work/{id}/chat": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The owner's conversation with the planner, oldest first: your messages and answers, and the planner's replies, questions and updates. unread counts the planner's items after last_read."
+      }
+    },
+    "/v1/work/{id}/chat/read": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkChatReadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Mark the chat read up to a ledger entry id (up_to). The marker only moves forward."
       }
     },
     "/v1/work/{id}/close": {

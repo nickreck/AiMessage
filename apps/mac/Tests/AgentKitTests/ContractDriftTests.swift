@@ -60,7 +60,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/issues"), ("POST", "/v1/terminals"), ("GET", "/v1/terminals/{id}/attach"),
         ("GET", "/v1/work"), ("POST", "/v1/work"), ("GET", "/v1/work/policy"), ("GET", "/v1/work/{id}"),
         ("GET", "/v1/work/{id}/entries"), ("GET", "/v1/work/{id}/plans"),
-        ("POST", "/v1/work/{id}/autonomy"), ("POST", "/v1/work/{id}/answer"), ("POST", "/v1/work/{id}/message"),
+        ("POST", "/v1/work/{id}/autonomy"), ("POST", "/v1/work/{id}/answer"), ("POST", "/v1/work/{id}/message"), ("GET", "/v1/work/{id}/chat"), ("POST", "/v1/work/{id}/chat/read"),
         ("POST", "/v1/work/{id}/shape"), ("POST", "/v1/work/{id}/approve"), ("POST", "/v1/work/{id}/reject"),
         ("POST", "/v1/work/{id}/pause"), ("POST", "/v1/work/{id}/resume"), ("POST", "/v1/work/{id}/cancel"),
         ("POST", "/v1/work/{id}/close"), ("POST", "/v1/work/{id}/handoff-session"), ("POST", "/v1/work/{id}/restart"),

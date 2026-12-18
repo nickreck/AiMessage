@@ -12,7 +12,7 @@ import (
 	"github.com/nickreck/aimessage/internal/store"
 )
 
-const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--shape S] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|autonomy WORK 1-9|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker [PIECE]|graph WORK|pieces WORK|questions [WORK] [--limit N]|piece retry|skip WORK PIECE|pr retry WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
+const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--shape S] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|chat WORK [--json]|autonomy WORK 1-9|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker [PIECE]|graph WORK|pieces WORK|questions [WORK] [--limit N]|piece retry|skip WORK PIECE|pr retry WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
 
 // workRef finds a work item by id, id prefix, exact title or unique title fragment, among all items.
 func workRef(ref string) (store.Work, error) {
@@ -88,7 +88,7 @@ func workCmd(args []string) error {
 			return err
 		}
 		return workPost("/v1/work/"+w.ID+"/pr/retry", nil)
-	case "show", "plan", "answer", "message", "autonomy", "approve", "reject", "cancel", "restart", "pause", "resume", "close", "cap":
+	case "show", "plan", "answer", "message", "chat", "autonomy", "approve", "reject", "cancel", "restart", "pause", "resume", "close", "cap":
 		if len(rest) == 0 {
 			return usageErr(workUsage)
 		}
@@ -280,6 +280,8 @@ func workOn(verb string, w store.Work, args []string) error {
 			return usageErr("work message WORK TEXT")
 		}
 		return workPost(base+"/message", daemon.WorkMessageRequest{Text: strings.Join(args, " ")})
+	case "chat":
+		return workChatCmd(base, args)
 	case "autonomy":
 		if len(args) != 1 {
 			return usageErr("work autonomy WORK 1-9")
