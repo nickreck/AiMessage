@@ -62,7 +62,7 @@ struct HomeView: View {
         if model.loaded && model.status != "Ready" {
             EmptyHome()
         } else if HomeLanes.isEmpty(works: model.works, fast: fast) {
-            FirstRequest()
+            StartHere()
         } else {
             PageColumn {
                 HStack(alignment: .firstTextBaseline) {
@@ -102,27 +102,6 @@ struct HomeView: View {
                 ForEach(Array(done), id: \.id) { f in FastLaneCard(item: f) }
             }
         }
-    }
-}
-
-/// The empty state: invite the first request.
-private struct FirstRequest: View {
-    @EnvironmentObject var model: AppModel
-
-    var body: some View {
-        VStack(spacing: AppSpacing.xxl) {
-            Image(systemName: "list.bullet.clipboard").font(.system(size: 40)).foregroundStyle(.secondary)
-            Text("What do you want built?").font(.title2.bold())
-            Text("Describe it in your own words. A planner turns it into a plan, you approve it, and builders do the work. You only hear from it when it needs a decision.")
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.secondary)
-                .frame(maxWidth: 440)
-            Button { model.newRequest() } label: { Text("New request") }
-                .buttonStyle(KeyButtonStyle(key: "", prominent: true))
-            Text("Everything you start shows up here, and under Requests on the left.").font(AppFont.meta).foregroundStyle(.tertiary)
-        }
-        .padding(30)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

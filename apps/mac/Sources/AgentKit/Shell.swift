@@ -338,3 +338,20 @@ public enum Projects {
         }
     }
 }
+
+// MARK: Empty Home
+
+/// The three steps the empty Home shows under its start box, in the owner's words.
+public enum HomeSteps {
+    public struct Step: Equatable, Sendable {
+        public let symbol: String
+        public let title: String
+        public let detail: String
+    }
+
+    public static let all: [Step] = [
+        Step(symbol: "text.cursor", title: "Describe it", detail: "Say what you want in your own words."),
+        Step(symbol: "checkmark.seal", title: "Approve the plan", detail: "You see the plan and its cost before any work starts."),
+        Step(symbol: "shippingbox", title: "Review the result", detail: "You hear back only when a decision is yours.")
+    ]
+}

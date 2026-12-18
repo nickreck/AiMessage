@@ -287,6 +287,14 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(RequestGrouping.past(works: works, query: "zzz").count, 0)
     }
 
+    func testEmptyHomeStepsAreShortAndPlain() {
+        XCTAssertEqual(HomeSteps.all.count, 3)
+        for step in HomeSteps.all {
+            assertPlain(step.title + " " + step.detail, "home step \(step.title)")
+            XCTAssertLessThanOrEqual(step.title.count, 20, "titles stay one short line")
+        }
+    }
+
     func testSelectionValidity() {
         let ids = ["p:home", "w:a", "s1"]
         XCTAssertEqual(ShellNav.valid("p:history", among: ids), "p:history", "pages always exist")
