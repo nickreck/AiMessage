@@ -339,7 +339,7 @@ struct RoutingPane: View {
                 .padding(.top, AppSpacing.sm)
             }
         } header: { Text("Review") } footer: {
-            Text("When a builder says a piece is done, a separate reviewer checks it against this list and the planner's own requirements. The planner then sends it back or accepts it. After this many send-backs a piece moves to a stronger builder. The list itself is set in the settings file as work_review_rubric.")
+            Text("When a builder says a piece is done, a separate reviewer checks it against this list and the planner's own requirements. The planner then sends it back or accepts it. After this many send-backs a piece moves to a stronger builder. The list ships with AiMessage. It can be changed in the settings file.")
         }
     }
 
