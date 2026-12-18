@@ -56,9 +56,11 @@ type reqFact struct {
 	prNumber    int
 	prMerged    bool
 	pieces      []store.WorkPiece
-	events      []spendEvent
-	unpriced    bool
-	acts        map[int64]*minuteAct
+	// approvedPieces are the tasks of the plan version the owner first approved (nil when unknown).
+	approvedPieces []store.WorkPiece
+	events         []spendEvent
+	unpriced       bool
+	acts           map[int64]*minuteAct
 }
 
 // loadFacts reads every request with its spend, time and delivery. now bounds open requests.
@@ -113,6 +115,11 @@ func loadFacts(st *store.Store, cfg config.Config, now time.Time) ([]*reqFact, e
 			f.pieces, _ = st.Pieces(w.ID, g.Version)
 		}
 		f.readLedger(now)
+		if v := f.firstApprovedVersion(); v > 0 {
+			if g, ok, err := st.LatestGraph(w.ID, v); err == nil && ok {
+				f.approvedPieces, _ = st.Pieces(w.ID, g.Version)
+			}
+		}
 		f.readEstimate()
 		var sess []store.Session
 		sess = append(sess, byWork[w.ID]...)
