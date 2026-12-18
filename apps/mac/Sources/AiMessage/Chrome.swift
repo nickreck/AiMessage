@@ -339,11 +339,32 @@ enum SidebarAccessory {
         window.addTitlebarAccessoryViewController(vc)
     }
 
-    /// Hides the system's own sidebar toggle items so only ours shows.
+    /// Hides the system's own sidebar toggle items so only ours shows, and keeps them hidden. AppKit puts the item
+    /// back to visible whenever the toolbar re-syncs (for instance when a text field takes focus), and a visible
+    /// zero-width item counts as clipped, so the toolbar grows a ">>" overflow chevron next to search.
     static func hideSystemToggle(in window: NSWindow) {
-        for item in window.toolbar?.items ?? [] where item.itemIdentifier.rawValue.contains("toggleSidebar") {
+        hideNow(in: window)
+        guard objc_getAssociatedObject(window, &watchKey) == nil else { return }
+        let token = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: window, queue: .main) { note in
+            guard let window = note.object as? NSWindow else { return }
+            MainActor.assumeIsolated { hideNow(in: window) }
+        }
+        objc_setAssociatedObject(window, &watchKey, WatchToken(token), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+
+    private static func hideNow(in window: NSWindow) {
+        for item in window.toolbar?.items ?? [] where item.itemIdentifier.rawValue.contains("toggleSidebar") && !item.isHidden {
             item.isHidden = true
         }
+    }
+
+    private static var watchKey: UInt8 = 0
+
+    /// Removes the observer when the window goes away.
+    private final class WatchToken {
+        let token: NSObjectProtocol
+        init(_ token: NSObjectProtocol) { self.token = token }
+        deinit { NotificationCenter.default.removeObserver(token) }
     }
 }
 

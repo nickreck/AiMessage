@@ -11,6 +11,8 @@ import SwiftUI
 /// the same with every collapsible section open, "fixture:chat" the same with the planner chat panel open; "fixture:questions" (the Analytics Questions tab) and "settings:routing"
 /// (the Routing pane) are drawn from fixed data too. These pages are drawn in an offscreen window of that size, so a long page
 /// is not cut off by the screen.
+/// AIMESSAGE_SNAPSHOT_WINDOW=WxH sets the live window's content size (820 is the narrowest it goes), and <dir>/toolbar.txt then says
+/// per live page whether the toolbar shows its ">>" overflow chevron.
 /// "sheet:new" opens the New request sheet and pictures it ("sheet:new-options" is the same: the options are always shown).
 @MainActor
 enum Snapshot {
@@ -24,8 +26,12 @@ enum Snapshot {
         let want = size.count == 2 ? CGSize(width: size[0], height: size[1]) : nil
         if env["AIMESSAGE_SNAPSHOT_APPEARANCE"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
         if env["AIMESSAGE_SNAPSHOT_RAIL"] == "1" { SnapshotFixture.shellWorks = SnapshotFixture.makeShellWorks() }
+        let windowSize = (env["AIMESSAGE_SNAPSHOT_WINDOW"] ?? "").split(separator: "x").compactMap { Double($0) }
         Task { @MainActor in
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            if windowSize.count == 2, let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.sheetParent == nil }) {
+                w.setContentSize(NSSize(width: windowSize[0], height: windowSize[1]))
+            }
             // Let the daemon connect and the first lists load.
             try? await Task.sleep(for: .seconds(4))
             for (i, id) in pages.enumerated() {
@@ -52,6 +58,7 @@ enum Snapshot {
                     }
                     try? await Task.sleep(for: .seconds(2))
                     write(to: url)
+                    logToolbar(id, dir: dir)
                     SnapshotFixture.openChat = false
                 } else if id.hasPrefix("fixture:") || id == "settings:routing" {
                     await writeFixture(id, want: want, to: url)
@@ -59,10 +66,28 @@ enum Snapshot {
                     AppModel.shared.openItem(id)
                     try? await Task.sleep(for: .seconds(1.5))
                     write(to: url)
+                    logToolbar(id, dir: dir)
                 }
             }
             FileManager.default.createFile(atPath: (dir as NSString).appendingPathComponent("done"), contents: Data())
         }
+    }
+
+    /// Appends the window width, the toolbar's items and whether it shows its ">>" overflow chevron to <dir>/toolbar.txt.
+    private static func logToolbar(_ id: String, dir: String) {
+        guard let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.sheetParent == nil }),
+              let tb = w.toolbar else { return }
+        var chevron = false
+        func find(_ v: NSView) {
+            if String(describing: type(of: v)) == "NSToolbarClippedItemsIndicator" { chevron = true }
+            v.subviews.forEach(find)
+        }
+        if let root = w.contentView?.superview { find(root) }
+        let items = tb.items.map { "\($0.itemIdentifier.rawValue.suffix(24))(hidden=\($0.isHidden))" }
+        let line = "\(id) width=\(Int(w.frame.width)) chevron=\(chevron) items=\(items)\n"
+        let path = (dir as NSString).appendingPathComponent("toolbar.txt")
+        if let h = FileHandle(forWritingAtPath: path) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+        else { try? line.write(toFile: path, atomically: true, encoding: .utf8) }
     }
 
     private static func writeFixture(_ id: String, want: CGSize?, to url: URL) async {
@@ -131,6 +156,36 @@ enum Snapshot {
         guard let frame = window.contentView?.superview ?? window.contentView,
               let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { return }
         frame.cacheDisplay(in: frame.bounds, to: rep)
-        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+        try? withLiveLists(rep, in: frame).representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    /// A sidebar list in the live window comes out as a blank column in `cacheDisplay` of the window: the sidebar column
+    /// sits in a floating glass layer and the list's rows are layer-hosted, which `cacheDisplay` does not walk (the rows
+    /// are in the view tree and draw on screen: the table has them and the offscreen render shows them). So each list's
+    /// own layer tree is rendered with Core Animation and drawn over its place in the picture.
+    private static func withLiveLists(_ rep: NSBitmapImageRep, in frame: NSView) -> NSBitmapImageRep {
+        var lists: [NSTableView] = []
+        func find(_ v: NSView) {
+            if let table = v as? NSTableView { lists.append(table) }
+            v.subviews.forEach(find)
+        }
+        find(frame)
+        guard !lists.isEmpty, let base = rep.cgImage else { return rep }
+        let scale = CGFloat(rep.pixelsWide) / frame.bounds.width
+        guard let ctx = CGContext(data: nil, width: rep.pixelsWide, height: rep.pixelsHigh, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return rep }
+        ctx.draw(base, in: CGRect(x: 0, y: 0, width: rep.pixelsWide, height: rep.pixelsHigh))
+        for list in lists {
+            guard let layer = list.layer else { continue }
+            let r = list.convert(list.bounds, to: frame)
+            ctx.saveGState()
+            // A table is a flipped view: its layer's origin is the top left.
+            ctx.translateBy(x: r.minX * scale, y: (list.isFlipped ? r.maxY : r.minY) * scale)
+            ctx.scaleBy(x: scale, y: list.isFlipped ? -scale : scale)
+            layer.render(in: ctx)
+            ctx.restoreGState()
+        }
+        guard let image = ctx.makeImage() else { return rep }
+        return NSBitmapImageRep(cgImage: image)
     }
 }
