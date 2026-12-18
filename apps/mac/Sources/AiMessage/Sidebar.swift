@@ -106,7 +106,7 @@ private struct SelectableRow: ViewModifier {
             .listRowBackground(
                 RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
                     .fill(selected ? model.theme.accent.opacity(0.28) : (hovered == id ? Color.primary.opacity(0.06) : Color.clear))
-                    .padding(.horizontal, AppSpacing.sm)
+                    .padding(.horizontal, AppSpacing.lg)
                     .appAnimation(AppMotion.select, value: selected)
                     .appAnimation(AppMotion.hover, value: hovered)
             )
@@ -127,8 +127,8 @@ struct NewRequestButton: View {
             .frame(maxWidth: .infinity)
         }
         .buttonStyle(KeyButtonStyle(key: "", prominent: true))
-        .padding(.horizontal, AppSpacing.xl)
-        .padding(.top, AppSpacing.xl)
+        .padding(.horizontal, AppSpacing.lg)
+        .padding(.top, AppSpacing.lg)
         .padding(.bottom, AppSpacing.md)
         .help(model.tip("New request", "new"))
         .accessibilityLabel("New request")
@@ -175,7 +175,8 @@ private struct PinnedNav: View {
         .scrollDisabled(true)
         .scrollContentBackground(theme.isSystem ? .automatic : .hidden)
         .background(theme.isSystem ? Color.clear : theme.surface)
-        .frame(height: 84)
+        .contentMargins(.vertical, AppSpacing.sm, for: .scrollContent)
+        .frame(height: 2 * 28 + 2 * AppSpacing.sm + 4)
     }
 }
 

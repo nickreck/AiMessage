@@ -69,7 +69,7 @@ struct FastStartField: View {
                         .help("Starts a small fix right away with one quick builder and no planning.")
                     if busy { ProgressView().controlSize(.small) }
                 }
-                .padding(.horizontal, AppSpacing.lg).padding(.top, AppSpacing.md)
+                .padding(.horizontal, 18).padding(.top, AppSpacing.lg).padding(.bottom, AppSpacing.xs)
                 HStack(spacing: AppSpacing.xs) {
                     if !projects.isEmpty {
                         PickerChip(text: project, symbol: "folder", help: "Choose the project for the quick fix") {
@@ -89,7 +89,7 @@ struct FastStartField: View {
                     }
                     Spacer(minLength: 0)
                 }
-                .padding(.horizontal, AppSpacing.sm).padding(.bottom, AppSpacing.sm)
+                .padding(.horizontal, 12).padding(.bottom, AppSpacing.md)
             }
             .background(RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous).fill(Color.primary.opacity(0.05)))
             .overlay(RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
@@ -99,7 +99,7 @@ struct FastStartField: View {
                     .lineLimit(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
             }
         }
-        .padding(.horizontal, AppSpacing.xl)
+        .padding(.horizontal, AppSpacing.lg)
         .padding(.bottom, AppSpacing.md)
         .task { await loadProjects() }
         .onChange(of: focused) { _, on in
