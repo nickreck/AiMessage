@@ -90,6 +90,40 @@ enum SnapshotFixture {
         ] as [JSON]]
     }
 
+    /// Which part of the Rubrics pane the snapshot "settings:rubrics-review" and "settings:rubrics-questions" draw.
+    static var rubricSection: RubricSection = .grading
+
+    /// A grading rubric for the Rubrics pane: the shipped shape with a customized Security category and one added category.
+    static func gradingRubric(customized: Bool) -> JSON {
+        func cat(_ id: String, _ label: String, _ desc: String, _ w: Double, _ facts: [(String, String, Int)]) -> JSON {
+            ["id": id, "label": label, "description": desc, "weight": w, "facts": facts.map { ["id": $0.0, "question": $0.1, "level": $0.2] as JSON }]
+        }
+        var cats: [JSON] = [
+            cat("ambiguity", "How unclear", "Fully specified or still contested", 0.2, [("small_choices_only", "Only small choices are left open", 2), ("design_choices_remain", "A real design choice is still open", 4)]),
+            cat("blast_radius", "How much it touches", "One file or the whole system", 0.15, [("several_files", "Changes several files", 2), ("touches_shared_code", "Touches code other tasks depend on", 3), ("spans_layers", "Spans several layers", 4)]),
+            cat("security", "Security", "Nothing sensitive or secrets, permissions and limits", 0.15,
+                [("handles_untrusted_input", "Parses or acts on input from users, files, the network or agents", 3), ("touches_auth_or_permissions", "Changes who may sign in or what they may do", 4)]
+                + (customized ? [("calls_the_production_database", "Reads or writes the production database", 5)] : [])),
+            cat("external_impact", "Outside effects", "Internal only or public contracts and things that cannot be undone", 0.1, [("changes_public_api_or_cli", "Changes a public API or command", 3), ("irreversible_or_publishes_outside", "Publishes something or cannot be undone", 5)]),
+        ]
+        if customized { cats.append(cat("accessibility", "Accessibility", "Affects people using assistive tools", 0.1, [("changes_keyboard_or_screen_reader_behaviour", "Changes keyboard or screen reader behaviour", 4)])) }
+        return ["categories": cats,
+                "floors": [["category": "security", "at_least": 5, "grade": 4], ["category": "security", "at_least": 4, "grade": 3]] as [JSON],
+                "risk": ["high": [["category": "security", "at_least": 4]] as [JSON], "medium": [["category": "security", "at_least": 3], ["category": "external_impact", "at_least": 3]] as [JSON]] as JSON,
+                "context": ["large": ["rules": [["category": "blast_radius", "at_least": 4]] as [JSON], "scope_entries_over": 8] as JSON,
+                            "medium": ["rules": [["category": "blast_radius", "at_least": 3]] as [JSON], "scope_entries_over": 3] as JSON] as JSON,
+                "code_facts": ["several_files": "several_files", "touches_shared_code": "touches_shared_code", "spans_layers": "spans_layers", "cross_cutting": "",
+                               "shared_code_dependents": 3, "layer_areas": 3, "cross_cutting_areas": 5] as JSON]
+    }
+
+    static func questionRubric() -> JSON {
+        ["facts": [["id": "changes_acceptance_or_scope", "question": "The answer changes the acceptance criteria or the scope of the work.", "forces_class": "scope", "important": true],
+                   ["id": "irreversible_or_external", "question": "The answer leads to something that cannot be undone or that reaches outside the repository.", "forces_class": "risky", "important": true],
+                   ["id": "adds_cost", "question": "The answer adds cost.", "important": true],
+                   ["id": "owner_preference_only", "question": "It comes down to the owner's preference.", "important": false]] as [JSON],
+         "none_rule": ["default_class": "approach", "by_fact": [["fact": "owner_preference_only", "class": "assumption"]] as [JSON]] as JSON]
+    }
+
     /// The routing reply, as GET /v1/work/routing sends it, with a customized table and sensitive paths.
     static var routing: JSON {
         let table: JSON = [
@@ -111,7 +145,7 @@ enum SnapshotFixture {
         }
         return ["table": table, "weights": weights, "estimates": estimates, "sensitive_paths": sensitive,
                 "defaults": ["table": table, "weights": weights, "estimates": estimates, "sensitive_paths": ["**/auth/**": "touches_auth_or_permissions"]] as JSON,
-                "customized": ["table": true, "weights": false, "estimates": false, "sensitive_paths": true, "review_rubric": false] as JSON,
+                "customized": ["table": true, "weights": false, "estimates": false, "sensitive_paths": true, "review_rubric": true, "grading_rubric": true, "question_rubric": false] as JSON,
                 "rubric": [facts("ambiguity", [("small_choices_only", "Only small choices are left open", 2), ("design_choice_open", "A real design choice is still open", 4)]),
                            facts("security", [("touches_auth_or_permissions", "Changes who may sign in or what they may do", 4), ("handles_secrets", "Handles secrets or keys", 5)]),
                            facts("external_impact", [("changes_public_api_or_cli", "Changes a public API or command", 3), ("irreversible_or_publishes_outside", "Publishes something or cannot be undone", 5)])] as [JSON],
@@ -123,7 +157,29 @@ enum SnapshotFixture {
                            ["model": "claude-sonnet-4-5", "tool": "claude", "installed": true, "rate_limited": false, "input_per_mtok": 3.0],
                            ["model": "claude-opus-4-5", "tool": "claude", "installed": true, "rate_limited": false, "input_per_mtok": 5.0]] as [JSON],
                 "kinds": ["ui", "backend", "refactor", "test", "docs", "investigation", "infra", "other"], "risks": ["low", "medium", "high"],
-                "contexts": ["small", "medium", "large"], "efforts": ["low", "medium", "high", "xhigh", "max"]]
+                "contexts": ["small", "medium", "large"], "efforts": ["low", "medium", "high", "xhigh", "max"],
+                "grading_rubric": gradingRubric(customized: true), "grading_rubric_default": gradingRubric(customized: false),
+                "question_rubric": questionRubric(), "question_rubric_default": questionRubric(),
+                "decision_classes": ["approach", "assumption", "handoff", "plan_revision", "scope", "risky"]]
+    }
+
+    /// GET /v1/skills for the Skills pane: a read-only database skill whose credential is set, and a cloud skill that lacks one.
+    static var skills: JSON {
+        ["skills": [
+            ["id": "prod-db", "name": "Production database", "description": "Query the read replica to check how real data looks before changing a query.",
+             "projects": ["api"], "read_only": true, "plugin": true,
+             "mcp_servers": ["pg": ["command": "pg-mcp", "args": ["--ro", "--port", "5432"], "env": ["PGPASSWORD": "keychain:DB_PASSWORD"]] as JSON] as JSON,
+             "env": ["DB_PASSWORD": "keychain:DB_PASSWORD"], "allow_commands": [] as [String], "risk": ["changes_stored_data_or_schema"],
+             "secrets": [["name": "DB_PASSWORD", "ref": "keychain:DB_PASSWORD", "set": true]] as [JSON]] as JSON,
+            ["id": "aws", "name": "AWS", "description": "Look at the staging account: logs, queues and deploys.",
+             "projects": ["*"], "read_only": false, "plugin": true,
+             "mcp_servers": ["aws": ["type": "http", "url": "https://mcp.example.test/aws", "headers": ["Authorization": "keychain:AWS_TOKEN"]] as JSON] as JSON,
+             "env": ["AWS_TOKEN": "keychain:AWS_TOKEN", "AWS_REGION_TOKEN": "env:AWS_REGION_TOKEN"], "allow_commands": [] as [String], "risk": [] as [String],
+             "secrets": [["name": "AWS_TOKEN", "ref": "keychain:AWS_TOKEN", "set": false], ["name": "AWS_REGION_TOKEN", "ref": "env:AWS_REGION_TOKEN", "set": true]] as [JSON]] as JSON,
+            ["id": "design-notes", "name": "Design notes", "description": "The team's writing and design guidelines.",
+             "projects": ["web", "api"], "read_only": true, "plugin": true, "mcp_servers": [:] as JSON, "env": [:] as JSON,
+             "allow_commands": [] as [String], "risk": [] as [String], "secrets": [] as [JSON]] as JSON,
+        ] as [JSON]]
     }
 
     /// What POST /v1/work/routing/simulate answers for two true facts.
@@ -177,7 +233,7 @@ enum SnapshotFixture {
             ] as [JSON],
         ]
         let pieces: [JSON] = [
-            piece("login", "Login endpoint", "reviewing", grade: 4, extra: ["review_round": 2, "rejections": 1, "review": review, "session": "fx-w"]),
+            piece("login", "Login endpoint", "reviewing", grade: 4, extra: ["skills": ["prod-db", "aws"], "review_round": 2, "rejections": 1, "review": review, "session": "fx-w"]),
             piece("ui", "Login screen", "verifying", grade: 3, extra: ["review_round": 1, "reviewer_session": "fx-r", "review": ["round": 1, "verdict": "changes_requested", "summary": "Accepted by the planner with a reason.",
                 "findings": [["severity": "minor", "file": "Sources/Login.swift", "line": 20, "what": "The button label is not localised.", "fix": "Use the string table."]] as [JSON]] as JSON]),
             piece("docs", "Docs for login", "merged", grade: 2, extra: ["review_round": 1, "review": ["round": 1, "verdict": "approved", "findings": [] as [JSON]] as JSON]),

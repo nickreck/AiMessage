@@ -67,20 +67,6 @@ final class RoutingEditorModel: ObservableObject {
     /// Puts the sensitive paths back to the shipped list.
     func resetSensitivePaths(_ model: AppModel) async { await send(model, ["reset": ["sensitive_paths"]]) }
 
-    /// Puts the review rubric back to the shipped items.
-    func resetReviewRubric(_ model: AppModel) async {
-        busy = true
-        defer { busy = false }
-        do {
-            try await model.setSetting("work_review_rubric", "null")
-            apply(RoutingConfig(try await model.getJSON("/v1/work/routing")))
-            error = ""
-            saved = true
-        } catch {
-            self.error = errorText(error)
-        }
-    }
-
     private func send(_ model: AppModel, _ body: JSON) async {
         busy = true
         defer { busy = false }
@@ -115,8 +101,6 @@ struct RoutingPane: View {
     @State private var confirmReset = false
     @State private var simKind = "backend"
     @State private var simFacts: Set<String> = SnapshotFixture.useFixtures ? ["touches_auth_or_permissions", "changes_public_api_or_cli"] : []
-    @State private var openRubric = SnapshotFixture.openAll
-    @State private var openReview = SnapshotFixture.openAll
     @State private var openEstimates = SnapshotFixture.openAll
     @State private var openSim = SnapshotFixture.openAll
 
@@ -125,12 +109,10 @@ struct RoutingPane: View {
             if let config = editor.config {
                 Form {
                     Section {
-                        Text("Each task of a request is graded from 1 to 5 on yes or no facts about it, and the grade picks a level. The cheapest builder listed for that level that can run right now takes the task.")
+                        Text("Each task of a request is graded from 1 to 5 on yes or no facts about it (see the Rubrics tab), and the grade picks a level. The cheapest builder listed for that level that can run right now takes the task.")
                             .font(AppFont.body).foregroundStyle(.secondary)
                     }
                     ForEach(RoutingDraft.tiers, id: \.self) { tier in tierSection(tier, config) }
-                    weightsSection
-                    rubricSection(config)
                     sensitiveSection(config)
                     estimatesSection
                     reviewSection(config)
@@ -238,33 +220,6 @@ struct RoutingPane: View {
         .buttonStyle(.borderless)
     }
 
-    // MARK: The rubric
-
-    /// The facts a piece is graded on, read only: the planner answers each one yes or no with evidence.
-    private func rubricSection(_ config: RoutingConfig) -> some View {
-        Section {
-            DisclosureGroup("The facts a task is graded on", isExpanded: $openRubric) {
-                VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                    ForEach(config.rubric) { c in
-                        VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                            Text(c.name).font(AppFont.label)
-                            ForEach(c.facts) { f in
-                                HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
-                                    Text("\(f.level)").font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary).frame(width: 12)
-                                    Text(f.question).font(AppFont.meta).fixedSize(horizontal: false, vertical: true)
-                                }
-                            }
-                        }
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, AppSpacing.sm)
-            }
-        } footer: {
-            Text("A category scores as high as its highest fact that is true, and 1 when none is. The number is that score. This list ships with AiMessage and cannot be changed here.")
-        }
-    }
-
     // MARK: Sensitive paths
 
     private func sensitiveSection(_ config: RoutingConfig) -> some View {
@@ -319,55 +274,12 @@ struct RoutingPane: View {
                 TextField("", text: $editor.review.rounds).frame(width: 60).multilineTextAlignment(.trailing)
             }
             if let problem = editor.review.roundsError { Text(problem).font(AppFont.meta).foregroundStyle(.red) }
-            DisclosureGroup("What the reviewer checks", isExpanded: $openReview) {
-                VStack(alignment: .leading, spacing: AppSpacing.md) {
-                    ForEach(config.reviewRubric) { item in
-                        VStack(alignment: .leading, spacing: AppSpacing.hairline) {
-                            HStack(spacing: AppSpacing.sm) {
-                                Text(item.question).font(AppFont.meta).fixedSize(horizontal: false, vertical: true)
-                                if item.required { TonePill(text: "Must pass", tone: .quiet) }
-                            }
-                            if !item.whenText.isEmpty { Text(item.whenText).font(AppFont.meta).foregroundStyle(.secondary) }
-                        }
-                    }
-                    if config.reviewRubricCustomized {
-                        Button("Reset to the shipped list") { Task { await editor.resetReviewRubric(model) } }
-                            .buttonStyle(.borderless).disabled(editor.busy)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, AppSpacing.sm)
-            }
         } header: { Text("Review") } footer: {
-            Text("When a builder says a task is done, a separate reviewer checks it against this list and the planner's own requirements. The planner then sends it back or accepts it. After this many send-backs a task moves to a stronger builder. The list ships with AiMessage. It can be changed in the settings file.")
+            Text("When a builder says a task is done, a separate reviewer checks it and the planner then sends it back or accepts it. After this many send-backs a task moves to a stronger builder. What the reviewer checks is in the Rubrics tab.")
         }
     }
 
-    // MARK: Weights and cost numbers
-
-    private var weightsSection: some View {
-        Section {
-            ForEach(RoutingDraft.weightKeys, id: \.key) { w in
-                LabeledContent {
-                    HStack {
-                        TextField("", value: weightBinding(w.key), format: .number).frame(width: 60).multilineTextAlignment(.trailing)
-                        Text("\(editor.draft.weightShare(w.key))%").foregroundStyle(.secondary).monospacedDigit().frame(width: 40, alignment: .trailing)
-                    }
-                } label: {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(w.label)
-                        Text(w.help).font(AppFont.meta).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        } header: { Text("How tasks are graded") } footer: {
-            Text("Each task is scored from 1 to 5 on each of these eight, from yes or no facts about it. The weights say how much each counts. They do not have to add up to anything.")
-        }
-    }
-
-    private func weightBinding(_ key: String) -> Binding<Double> {
-        Binding(get: { editor.draft.weights[key] ?? 0 }, set: { editor.draft.weights[key] = $0 })
-    }
+    // MARK: Cost numbers
 
     private var estimatesSection: some View {
         Section {

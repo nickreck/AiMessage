@@ -217,6 +217,8 @@ public struct WorkEntry: Identifiable, @unchecked Sendable {
     public var version: Int { Int(data.int("version") ?? 0) }
     /// `handoff`, `plan_revision` or `budget` for an approval request.
     public var approvalKind: String { data.str("kind") }
+    /// The skills the plan gives its builders, when the daemon names them (`data.skills`); empty otherwise.
+    public var approvalSkills: [ApprovalSkill] { ApprovalSkill.list(data) }
     /// The manager's final report: a checkpoint with `data.completion`.
     public var isCompletion: Bool { kind == "checkpoint" && data.bool("completion") }
     /// A budget approval: the worker was not started because the monthly budget warning is active.
@@ -973,5 +975,20 @@ public enum WorkCostSplit {
         var out = "Planner " + Money.usd(split.manager)
         if hasWorker { out += " · Builder " + Money.usd(split.worker) + " (\(split.workerShare)%)" }
         return out
+    }
+}
+
+/// One skill an approval request says the builders get: `data.skills: [{id, name, read_only}]`.
+public struct ApprovalSkill: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let name: String
+    public let readOnly: Bool
+
+    public static func list(_ data: JSON) -> [ApprovalSkill] {
+        data.list("skills").compactMap { j in
+            let id = j.str("id")
+            guard !id.isEmpty else { return nil }
+            return ApprovalSkill(id: id, name: j.str("name").isEmpty ? id : j.str("name"), readOnly: j.bool("read_only"))
+        }
     }
 }

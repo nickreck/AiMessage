@@ -11,6 +11,8 @@ struct SettingsView: View {
             ProjectsPane().tabItem { Label("Projects", systemImage: "folder") }
             BudgetPane().tabItem { Label("Budgets", systemImage: "dollarsign.circle") }
             RoutingPane().tabItem { Label("Routing", systemImage: "arrow.triangle.branch") }
+            RubricsPane().tabItem { Label("Rubrics", systemImage: "checklist") }
+            SkillsPane().tabItem { Label("Skills", systemImage: "puzzlepiece.extension") }
             ToolsPane().tabItem { Label("Tools", systemImage: "wrench.and.screwdriver") }
             MemoryPane().tabItem { Label("Memory", systemImage: "brain") }
             AppearancePane().tabItem { Label("Appearance", systemImage: "paintpalette") }

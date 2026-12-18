@@ -69,6 +69,8 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/{id}/pieces/{piece}/route"), ("POST", "/v1/work/{id}/pieces/{piece}/retry"),
         ("POST", "/v1/work/{id}/pieces/{piece}/skip"), ("POST", "/v1/work/{id}/pr/retry"),
         ("GET", "/v1/work/{id}/pieces/{piece}/reviews"), ("GET", "/v1/work/{id}/questions"), ("GET", "/v1/work/questions"),
+        ("GET", "/v1/skills"), ("POST", "/v1/skills"), ("POST", "/v1/skills/import"), ("PATCH", "/v1/skills/{id}"), ("DELETE", "/v1/skills/{id}"),
+        ("PUT", "/v1/skills/{id}/secrets/{name}"), ("DELETE", "/v1/skills/{id}/secrets/{name}"),
     ]
 
     func testEveryCallTheAppMakesExistsInTheSpec() {
