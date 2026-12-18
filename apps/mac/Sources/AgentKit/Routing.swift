@@ -56,20 +56,99 @@ public struct RoutingModelInfo: Identifiable, Equatable, Sendable {
     }
 }
 
+/// One sensitive path: a path pattern and the rubric fact a piece reaching it gets.
+public struct SensitivePath: Identifiable, Equatable, Sendable {
+    public let uid: Int
+    public var path: String
+    public var fact: String
+    public var id: Int { uid }
+
+    public init(uid: Int, path: String, fact: String) {
+        self.uid = uid
+        self.path = path
+        self.fact = fact
+    }
+}
+
+/// One yes or no fact of the rubric.
+public struct RubricFact: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let question: String
+    public let level: Int
+}
+
+/// One category of the rubric with its facts, lowest level first.
+public struct RubricCategory: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let facts: [RubricFact]
+    public var name: String { RubricText.category(id) }
+}
+
+/// One thing the reviewer checks.
+public struct ReviewRubricItem: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let question: String
+    public let required: Bool
+    public let when: String
+
+    public init(_ j: JSON) {
+        id = j.str("id")
+        question = j.str("question")
+        required = j.bool("required")
+        when = j.str("when")
+    }
+
+    /// "Only when Security scores 3 or more", empty for an item that always applies.
+    public var whenText: String {
+        let parts = when.components(separatedBy: ">=").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard parts.count == 2 else { return "" }
+        return "Only when \(RubricText.category(parts[0])) scores \(parts[1]) or more"
+    }
+}
+
+/// The reviewer settings: model and effort of the reviewer sessions, and how many send-backs a piece gets.
+public struct ReviewSettings: Equatable, Sendable {
+    public static let defaultModel = "sonnet", defaultEffort = "medium", defaultRounds = 3
+    public var model: String
+    public var effort: String
+    public var rounds: String
+
+    public init(model: String = defaultModel, effort: String = defaultEffort, rounds: String = String(defaultRounds)) {
+        self.model = model
+        self.effort = effort
+        self.rounds = rounds
+    }
+
+    /// From GET /v1/settings; an unset value shows its default.
+    public init(settings j: JSON) {
+        model = j.str("work_reviewer_model").isEmpty ? Self.defaultModel : j.str("work_reviewer_model")
+        effort = j.str("work_reviewer_effort").isEmpty ? Self.defaultEffort : j.str("work_reviewer_effort")
+        let n = j.int("work_review_rounds") ?? 0
+        rounds = String(n > 0 ? n : Int64(Self.defaultRounds))
+    }
+
+    public var roundsValue: Int? {
+        guard let n = Int(rounds.trimmingCharacters(in: .whitespaces)), (1...10).contains(n) else { return nil }
+        return n
+    }
+
+    public var roundsError: String? { roundsValue == nil ? "Use a whole number from 1 to 10." : nil }
+
+    /// The settings to save (key, value) for what differs from `saved`.
+    public func changes(from saved: ReviewSettings) -> [(String, Any?)] {
+        var out: [(String, Any?)] = []
+        if model != saved.model { out.append(("work_reviewer_model", model)) }
+        if effort != saved.effort { out.append(("work_reviewer_effort", effort)) }
+        if rounds != saved.rounds, let n = roundsValue { out.append(("work_review_rounds", n)) }
+        return out
+    }
+}
+
 /// Everything the editor changes, as one value that can be compared with what is saved.
 public struct RoutingDraft: Equatable, Sendable {
     public static let tiers = [1, 2, 3, 4, 5]
-    /// The rubric categories in the order the editor lists them, with their plain names.
-    public static let weightKeys: [(key: String, label: String, help: String)] = [
-        ("ambiguity", "How unclear it is", "Fully specified or still contested"),
-        ("blast_radius", "How much it touches", "One file or the whole system"),
-        ("security", "Security exposure", "Nothing sensitive or secrets, permissions and limits"),
-        ("external_impact", "Effect outside the code", "Internal only or public contracts, stored data, things that cannot be undone"),
-        ("cost", "What it can spend", "Spends nothing or could spend without limit"),
-        ("latency", "Effect on speed", "Off the hot path or locks, waits and timing"),
-        ("novelty", "How new it is", "Copies a pattern or breaks new ground"),
-        ("verifiability", "How hard it is to check", "An existing test proves it or only judgement can"),
-    ]
+    /// The rubric categories in the order the editor lists them, with their plain names (RubricText holds them).
+    public static let weightKeys: [(key: String, label: String, help: String)] = RubricText.categories.map { ($0.id, $0.name, $0.help) }
 
     public var table: [Int: [RoutingCandidate]]
     public var weights: [String: Double]
@@ -79,10 +158,12 @@ public struct RoutingDraft: Equatable, Sendable {
     public var contextScale: [String: Double]
     public var lowFactor: Double
     public var highFactor: Double
+    /// Path globs that set a rubric fact when a piece's scope reaches them.
+    public var sensitive: [SensitivePath]
 
     public init(table: [Int: [RoutingCandidate]] = [:], weights: [String: Double] = [:], tokens: [Int: TokenEstimate] = [:],
                 kindScale: [String: Double] = [:], effortScale: [String: Double] = [:], contextScale: [String: Double] = [:],
-                lowFactor: Double = 0.6, highFactor: Double = 2) {
+                lowFactor: Double = 0.6, highFactor: Double = 2, sensitive: [SensitivePath] = []) {
         self.table = table
         self.weights = weights
         self.tokens = tokens
@@ -91,10 +172,11 @@ public struct RoutingDraft: Equatable, Sendable {
         self.contextScale = contextScale
         self.lowFactor = lowFactor
         self.highFactor = highFactor
+        self.sensitive = sensitive
     }
 
     /// Reads a table, weights and estimates as the routing reply (or its `defaults`) carries them.
-    public init(table t: JSON, weights w: JSON, estimates e: JSON) {
+    public init(table t: JSON, weights w: JSON, estimates e: JSON, sensitive paths: JSON = [:]) {
         var uid = 0
         var table: [Int: [RoutingCandidate]] = [:]
         for tier in Self.tiers {
@@ -118,7 +200,8 @@ public struct RoutingDraft: Equatable, Sendable {
             return out
         }
         self.init(table: table, weights: weights, tokens: tokens, kindScale: scales("kind_scale"), effortScale: scales("effort_scale"),
-                  contextScale: scales("context_scale"), lowFactor: e.double("low_factor") ?? 0.6, highFactor: e.double("high_factor") ?? 2)
+                  contextScale: scales("context_scale"), lowFactor: e.double("low_factor") ?? 0.6, highFactor: e.double("high_factor") ?? 2,
+                  sensitive: RubricText.sensitive(paths).enumerated().map { SensitivePath(uid: $0 + 1, path: $1.path, fact: $1.fact) })
     }
 
     // MARK: To the API
@@ -153,6 +236,12 @@ public struct RoutingDraft: Equatable, Sendable {
                 "low_factor": lowFactor, "high_factor": highFactor]
     }
 
+    public var sensitiveJSON: JSON {
+        var out: JSON = [:]
+        for s in sensitive { out[s.path.trimmingCharacters(in: .whitespaces)] = s.fact }
+        return out
+    }
+
     // MARK: Checks
 
     /// Problems found before sending, in plain words; the daemon checks the rest and lists every problem.
@@ -166,6 +255,11 @@ public struct RoutingDraft: Equatable, Sendable {
         } }
         if weights.values.contains(where: { $0 < 0 }) { out.append("Weights cannot be negative.") }
         if weights.values.allSatisfy({ $0 <= 0 }) { out.append("At least one weight must be above zero.") }
+        if sensitive.contains(where: { $0.path.trimmingCharacters(in: .whitespaces).isEmpty || $0.fact.isEmpty }) {
+            out.append("Every sensitive path needs a pattern and a fact.")
+        }
+        let patterns = sensitive.map { $0.path.trimmingCharacters(in: .whitespaces) }
+        if Set(patterns).count != patterns.count { out.append("A sensitive path is listed twice.") }
         if lowFactor <= 0 || highFactor < lowFactor { out.append("The cost range needs a low factor above zero and a high factor at least as large.") }
         return out
     }
@@ -187,6 +281,10 @@ public struct RoutingDraft: Equatable, Sendable {
         table[tier, default: []].append(c)
     }
 
+    public mutating func addSensitive(path: String = "", fact: String) {
+        sensitive.append(SensitivePath(uid: (sensitive.map(\.uid).max() ?? 0) + 1, path: path, fact: fact))
+    }
+
     public mutating func remove(tier: Int, uid: Int) { table[tier]?.removeAll { $0.uid == uid } }
 
     /// Moves a candidate one place earlier (`-1`) or later (`1`); ties in cost go to the earlier one.
@@ -198,12 +296,13 @@ public struct RoutingDraft: Equatable, Sendable {
         table[tier] = list
     }
 
-    /// Which parts differ from `other`: "table", "weights" and "estimates". Candidate ids are not compared.
+    /// Which parts differ from `other`: "table", "weights", "estimates" and "sensitive_paths". Candidate ids are not compared.
     public func changedParts(from other: RoutingDraft) -> [String] {
         var out: [String] = []
         if !NSDictionary(dictionary: tableJSON).isEqual(to: other.tableJSON) { out.append("table") }
         if weights != other.weights { out.append("weights") }
         if !NSDictionary(dictionary: estimatesJSON).isEqual(to: other.estimatesJSON) { out.append("estimates") }
+        if !NSDictionary(dictionary: sensitiveJSON).isEqual(to: other.sensitiveJSON) { out.append("sensitive_paths") }
         return out
     }
 
@@ -215,6 +314,7 @@ public struct RoutingDraft: Equatable, Sendable {
         if parts.contains("table") { body["table"] = tableJSON }
         if parts.contains("weights") { body["weights"] = weightsJSON }
         if parts.contains("estimates") { body["estimates"] = estimatesJSON }
+        if parts.contains("sensitive_paths") { body["sensitive_paths"] = sensitiveJSON }
         return body
     }
 }
@@ -229,13 +329,27 @@ public struct RoutingConfig: Equatable, Sendable {
     public let risks: [String]
     public let contexts: [String]
     public let efforts: [String]
+    /// The facts every piece is graded on, by category.
+    public let rubric: [RubricCategory]
+    /// What the reviewers check, in force, and the shipped list.
+    public let reviewRubric: [ReviewRubricItem]
+    public let reviewRubricDefault: [ReviewRubricItem]
+    public let reviewRubricCustomized: Bool
 
     public init(_ j: JSON) {
-        current = RoutingDraft(table: j.obj("table"), weights: j.obj("weights"), estimates: j.obj("estimates"))
+        current = RoutingDraft(table: j.obj("table"), weights: j.obj("weights"), estimates: j.obj("estimates"), sensitive: j.obj("sensitive_paths"))
         let d = j.obj("defaults")
-        defaults = RoutingDraft(table: d.obj("table"), weights: d.obj("weights"), estimates: d.obj("estimates"))
+        defaults = RoutingDraft(table: d.obj("table"), weights: d.obj("weights"), estimates: d.obj("estimates"), sensitive: d.obj("sensitive_paths"))
         let c = j.obj("customized")
         customized = c.bool("table") || c.bool("weights") || c.bool("estimates") || c.bool("sensitive_paths")
+        reviewRubricCustomized = c.bool("review_rubric")
+        reviewRubric = j.list("review_rubric").map(ReviewRubricItem.init).filter { !$0.id.isEmpty }
+        reviewRubricDefault = j.list("review_rubric_default").map(ReviewRubricItem.init).filter { !$0.id.isEmpty }
+        rubric = j.list("rubric").map { cat in
+            RubricCategory(id: cat.str("id"), facts: cat.list("facts").map {
+                RubricFact(id: $0.str("id"), question: $0.str("question"), level: Int($0.int("level") ?? 0))
+            })
+        }.filter { !$0.id.isEmpty }
         models = j.list("models").map {
             RoutingModelInfo(model: $0.str("model"), tool: $0.str("tool"), installed: $0.bool("installed"),
                              rateLimited: $0.bool("rate_limited"), hasPrice: ($0.double("input_per_mtok") ?? 0) > 0)
@@ -245,6 +359,14 @@ public struct RoutingConfig: Equatable, Sendable {
         risks = values("risks", ["low", "medium", "high"])
         contexts = values("contexts", ["small", "medium", "large"])
         efforts = values("efforts", ["low", "medium", "high", "xhigh", "max"])
+    }
+
+    /// Every fact id of the rubric, for the sensitive-path picker.
+    public var factIDs: [String] { rubric.flatMap { $0.facts.map(\.id) } }
+
+    /// The question of a fact, or its id in words when the rubric did not come.
+    public func question(of fact: String) -> String {
+        rubric.flatMap(\.facts).first { $0.id == fact }?.question ?? RubricText.sentence(fact)
     }
 
     /// The models a candidate can pick, plus the one it already names when that is not in the list.
@@ -280,8 +402,16 @@ public struct RoutingSimulation: Equatable, Sendable {
     public let estLowUSD: Double
     public let estHighUSD: Double
     public let candidates: [Candidate]
+    /// How the grade came out when facts were given: the grade, its risk and the categories that scored above 1.
+    public let grade: Int
+    public let risk: String
+    public let raised: [CategoryScore]
 
     public init(_ j: JSON) {
+        let g = j.obj("grade")
+        grade = Int(g.int("final") ?? 0)
+        risk = g.str("risk")
+        raised = g.list("categories").map(CategoryScore.init).filter { $0.score > 1 }
         blocked = j.str("status") == "blocked" || j.str("model").isEmpty
         model = j.str("model")
         effort = j.str("effort")
@@ -307,12 +437,30 @@ public struct RoutingSimulation: Equatable, Sendable {
     }
 
     public var levelText: String { tier > 0 ? "Level \(tier) of 5" : "" }
+
+    /// "Grade 4 · Some risk".
+    public var gradeText: String {
+        guard grade > 0 else { return "" }
+        return ["Grade \(grade)", RubricText.risk(risk)].filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
+    /// What raised the grade: "Security 4, Cost 3".
+    public var raisedText: String { raised.map { "\($0.name) \($0.score)" }.joined(separator: ", ") }
 }
 
 public enum RoutingSimulationRequest {
     /// The body of POST /v1/work/routing/simulate. `grade` is 1 to 5, `budgetUSD` 0 for no limit.
     public static func body(kind: String, grade: Int, risk: String, context: String, budgetUSD: Double = 0) -> JSON {
         var body: JSON = ["kind": kind, "grade": min(max(grade, 1), 5), "risk": risk, "context": context]
+        if budgetUSD > 0 { body["budget_usd"] = budgetUSD }
+        return body
+    }
+
+    /// The body that grades a piece from the facts that are true (every other fact is no); the daemon derives risk and context.
+    public static func body(kind: String, facts: Set<String>, budgetUSD: Double = 0) -> JSON {
+        var answers: JSON = [:]
+        for f in facts { answers[f] = true }
+        var body: JSON = ["kind": kind, "facts": answers]
         if budgetUSD > 0 { body["budget_usd"] = budgetUSD }
         return body
     }

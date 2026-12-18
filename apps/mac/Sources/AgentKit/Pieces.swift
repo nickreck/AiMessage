@@ -13,7 +13,8 @@ public enum PieceText {
         case "planned": return waitingOn.isEmpty ? "Waiting on others" : "Waiting on " + list(waitingOn)
         case "ready": return "Ready to build"
         case "building": return "Building"
-        case "reviewing", "verifying": return "Reviewing"
+        case "reviewing": return "Being reviewed"
+        case "verifying": return "Planner is deciding"
         case "merged": return "Merged"
         case "blocked": return "Blocked"
         case "failed": return "Failed"
@@ -136,6 +137,14 @@ public struct PieceRow: Identifiable, Equatable, Sendable {
     public let failReason: String
     public let escalations: Int
     public let choices: [RouteChoice]
+    /// How the grade was reached; no categories for a graph from before the fact rubric.
+    public let breakdown: GradeBreakdown
+    /// Why routing chose this builder, in the daemon's words.
+    public let routeReason: String
+    public let rejections: Int
+    /// How many reviews were asked for, and the newest one the reviewer submitted.
+    public let reviewRound: Int
+    public let review: PieceReview?
 
     public init?(_ j: JSON) {
         let id = j.str("id")
@@ -158,6 +167,11 @@ public struct PieceRow: Identifiable, Equatable, Sendable {
         blockedReason = j.str("blocked_reason")
         failReason = j.str("fail_reason")
         escalations = Int(j.int("escalations") ?? 0)
+        breakdown = GradeBreakdown(detail)
+        routeReason = assignment.str("reason")
+        rejections = Int(j.int("rejections") ?? 0)
+        reviewRound = Int(j.int("review_round") ?? 0)
+        review = j["review"] is JSON ? PieceReview(j.obj("review")) : nil
         let (m, e) = (model, effort)
         var seen = Set<String>()
         choices = assignment.list("considered").compactMap { c in
@@ -181,6 +195,8 @@ public struct PieceRow: Identifiable, Equatable, Sendable {
     public var builderText: String { PieceText.builder(model: model, effort: effort) }
     public var estimateText: String { PieceText.costRange(lowMicros: estLowMicros, highMicros: estHighMicros) }
     public var gradeText: String { grade > 0 ? "Grade \(grade)" : "" }
+    /// A piece in review, or one that has had a review, can show it.
+    public var hasReview: Bool { reviewRound > 0 || review != nil }
 
     /// "Estimated $0.40 to $1.32 · spent $0.21"; either half is left out when unknown.
     public var costText: String {
@@ -357,7 +373,12 @@ public enum PieceDecisions {
         case "plan_graded": return ("chart.bar", e.title.isEmpty ? "The plan was graded" : e.title, "")
         case "piece_started": return ("play.circle", with("A builder started a piece"), "")
         case "piece_done": return ("checkmark.circle", with("A builder finished a piece"), d.str("summary"))
-        case "piece_accepted": return ("checkmark.seal", with("A piece passed review"), d.str("note"))
+        case "piece_accepted":
+            return d.bool("waived") ? ("checkmark.seal", with("A piece was accepted although the review asked for changes"), d.str("waive_reason"))
+                : ("checkmark.seal", with("A piece passed review"), d.str("note"))
+        case "review":
+            let verdict = ReviewText.verdict(d.str("verdict")).lowercased()
+            return ("text.magnifyingglass", d.bool("integration") ? "The whole change was reviewed: \(verdict)" : with("A piece was reviewed: \(verdict)"), d.str("summary"))
         case "piece_merged": return ("arrow.triangle.merge", with("A piece was merged"), "")
         case "piece_escalated": return ("arrow.up.circle", with("A piece moved to a stronger builder"), d.str("reason"))
         case "piece_failed": return ("exclamationmark.triangle", with("A piece failed"), d.str("reason"))

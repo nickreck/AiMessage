@@ -3093,6 +3093,9 @@
           "estimates": {
             "type": "boolean"
           },
+          "review_rubric": {
+            "type": "boolean"
+          },
           "sensitive_paths": {
             "type": "boolean"
           },
@@ -3105,6 +3108,7 @@
         },
         "required": [
           "estimates",
+          "review_rubric",
           "sensitive_paths",
           "table",
           "weights"
@@ -3199,6 +3203,18 @@
           "planner": {
             "$ref": "#/components/schemas/RoutingPlanner"
           },
+          "review_rubric": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "type": "array"
+          },
+          "review_rubric_default": {
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "type": "array"
+          },
           "risks": {
             "items": {
               "type": "string"
@@ -3242,6 +3258,8 @@
           "kinds",
           "models",
           "planner",
+          "review_rubric",
+          "review_rubric_default",
           "risks",
           "rubric",
           "rubric_version",
