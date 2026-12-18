@@ -83,6 +83,26 @@ public enum PlannerChoices {
     }
 }
 
+// MARK: Fast start
+
+/// Pure choices behind the sidebar's fast start (and the composer's project memory).
+public enum FastStart {
+    /// The project to use: the last one the owner chose, else the fallback memory, else the first project. "" when there are none.
+    public static func project(remembered: String?, fallback: String?, names: [String]) -> String {
+        for candidate in [remembered, fallback] {
+            if let c = candidate, !c.isEmpty, names.contains(c) { return c }
+        }
+        return names.first ?? ""
+    }
+
+    /// The request's title: its first line, shortened. Empty text gives "".
+    public static func title(_ text: String) -> String {
+        var d = RequestDraft()
+        d.objective = text
+        return d.effectiveTitle
+    }
+}
+
 // MARK: The New request form
 
 /// What the composer holds, and whether it may start. Fast lane skips planning: no autonomy, planner or budget.

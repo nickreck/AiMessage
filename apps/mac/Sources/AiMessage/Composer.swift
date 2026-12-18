@@ -12,8 +12,8 @@ enum RequestMemory {
     static let budgetKey = "newRequest.budget"
 }
 
-/// New request: the one way to start work. A roomy sheet with what you want, which project, how involved
-/// you want to be, who plans it, and what you will spend. The Fast lane switch skips planning for a small fix.
+/// New request: what you want and which project, with the less-used choices (how involved, planner,
+/// budget) folded under Options. Small fixes start from the sidebar's fast start instead.
 struct NewRequestSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -44,6 +44,7 @@ struct NewRequestSheet: View {
     @State private var busy = false
     @State private var budgetWarning = ""
     @State private var showBudget = false
+    @State private var optionsOpen = false
 
     private var planners: [JSON] { PlannerChoices.models(models) }
 
@@ -57,15 +58,10 @@ struct NewRequestSheet: View {
             .padding([.horizontal, .top], AppSpacing.section).padding(.bottom, AppSpacing.lg)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: AppSpacing.wide) {
+                VStack(alignment: .leading, spacing: AppSpacing.xxl) {
                     objectiveSection
-                    projectSection
-                    fastLaneSection
-                    if !draft.fastLane {
-                        involvementSection
-                        plannerSection
-                        budgetSection
-                    }
+                    projectRow
+                    optionsSection
                     ErrorLine(text: error)
                 }
                 .padding(AppSpacing.section)
@@ -73,7 +69,7 @@ struct NewRequestSheet: View {
             Divider()
             footer.padding(.horizontal, AppSpacing.section).padding(.vertical, AppSpacing.xl)
         }
-        .frame(width: 700, height: 720)
+        .frame(width: 640, height: 540)
         .task { await load() }
         .onAppear { pasteMonitor.start { add($0) } }
         .onDisappear { pasteMonitor.stop() }
@@ -88,22 +84,14 @@ struct NewRequestSheet: View {
 
     // MARK: Sections
 
-    private func heading(_ title: String, _ hint: String = "") -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            Text(title).font(AppFont.section)
-            if !hint.isEmpty {
-                Text(hint).font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
     private var objectiveSection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            heading("What do you want?", "Say what you want and why, and what done looks like. Screenshots, logs and recordings help.")
+            Text("What do you want?").font(AppFont.section)
+                .help("Say what you want and why, and what done looks like. Screenshots, logs and recordings help.")
             if !attachments.isEmpty {
                 AttachmentStrip(items: attachments) { a in attachments.removeAll { $0.id == a.id } }
             }
-            NoteEditor(text: $draft.objective, minHeight: 190, autofocus: true)
+            NoteEditor(text: $draft.objective, minHeight: 170, autofocus: true)
                 .overlay {
                     if dropTargeted {
                         RoundedRectangle(cornerRadius: AppRadius.control)
@@ -119,66 +107,86 @@ struct NewRequestSheet: View {
                     .buttonStyle(IconButtonStyle(tint: .secondary))
                     .help("Attach screenshots, logs or a screen recording")
                     .accessibilityLabel("Attach files")
-                Text("Paste or drop screenshots, logs and recordings").font(AppFont.meta).foregroundStyle(.secondary)
+                Text("Paste or drop files").font(AppFont.note).foregroundStyle(.tertiary)
                 if extracting { ProgressView().controlSize(.small) }
             }
         }
     }
 
-    private var projectSection: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            heading("Which project is it for?")
-            HStack(spacing: AppSpacing.lg) {
-                if loaded && projects.isEmpty {
-                    Text("No projects yet. Add one to start.").font(AppFont.body).foregroundStyle(.secondary)
-                } else {
-                    Picker("Project", selection: $draft.project) {
-                        if draft.project.isEmpty { Text("Choose a project").tag("") }
-                        if !draft.project.isEmpty && !projects.contains(where: { $0.str("name") == draft.project }) {
-                            Text(draft.project).tag(draft.project)
-                        }
-                        ForEach(Array(projects.enumerated()), id: \.offset) { _, p in Text(p.str("name")).tag(p.str("name")) }
+    private var projectRow: some View {
+        HStack(spacing: AppSpacing.lg) {
+            Text("Project").font(AppFont.label)
+            if loaded && projects.isEmpty {
+                Text("No projects yet. Add one to start.").font(AppFont.body).foregroundStyle(.secondary)
+            } else {
+                Picker("Project", selection: $draft.project) {
+                    if draft.project.isEmpty { Text("Choose a project").tag("") }
+                    if !draft.project.isEmpty && !projects.contains(where: { $0.str("name") == draft.project }) {
+                        Text(draft.project).tag(draft.project)
                     }
-                    .labelsHidden()
-                    .frame(maxWidth: 280)
+                    ForEach(Array(projects.enumerated()), id: \.offset) { _, p in Text(p.str("name")).tag(p.str("name")) }
                 }
-                Menu("Add a project") {
-                    Button("Choose a folder…") { addFolder() }
-                    Button("Copy from a web address…") { addFromURL() }
-                }
-                .menuStyle(.button).fixedSize()
-                if busy && !loaded { ProgressView().controlSize(.small) }
+                .labelsHidden()
+                .frame(maxWidth: 260)
             }
+            Menu("Add a project") {
+                Button("Choose a folder…") { addFolder() }
+                Button("Copy from a web address…") { addFromURL() }
+            }
+            .menuStyle(.button).fixedSize()
+            if busy && !loaded { ProgressView().controlSize(.small) }
+            Spacer(minLength: 0)
         }
     }
 
-    private var fastLaneSection: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Toggle(isOn: $draft.fastLane) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Fast lane").font(AppFont.label)
-                    Text("No planning. One quick builder starts right away. Best for small fixes.")
-                        .font(AppFont.meta).foregroundStyle(.secondary)
+    /// How involved, who plans and the budget: the choices most requests leave alone, folded into one line when closed.
+    private var optionsSection: some View {
+        DisclosureGroup(isExpanded: $optionsOpen) {
+            VStack(alignment: .leading, spacing: AppSpacing.xxl) {
+                involvementOption
+                plannerOption
+                budgetOption
+            }
+            .padding(.top, AppSpacing.lg)
+        } label: {
+            HStack(spacing: AppSpacing.lg) {
+                Text("Options").font(AppFont.label)
+                if !optionsOpen {
+                    Text(optionsSummary).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
-            .toggleStyle(.switch)
+            .contentShape(Rectangle())
+            .onTapGesture { optionsOpen.toggle() }
         }
-        .padding(AppSpacing.xl)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overviewCardBackground()
     }
 
-    private var involvementSection: some View {
+    private var optionsSummary: String {
+        let planner = draft.plannerModel.isEmpty ? "default" : ModelNames.friendly(draft.plannerModel)
+        let budget = draft.budgetText.trimmingCharacters(in: .whitespaces)
+        return "\(model.policySet.name(draft.level)) · Planner: \(planner) · Budget \(budget.isEmpty ? "default" : "$" + budget)"
+    }
+
+    private func optionLabel(_ title: String, _ hint: String, help: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
+            Text(title).font(AppFont.label)
+            Text(hint).font(AppFont.meta).foregroundStyle(.secondary)
+        }
+        .help(help)
+    }
+
+    private var involvementOption: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            heading("How involved do you want to be?", "You can change this at any time while it works. Questions already waiting stay open.")
+            optionLabel("How involved", "Change it any time while it works.",
+                        help: "You can change this at any time while it works. Questions already waiting stay open.")
             AutonomySlider(level: $draft.level, policy: model.policySet)
                 .padding(.horizontal, AppSpacing.xs)
         }
     }
 
-    private var plannerSection: some View {
+    private var plannerOption: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            heading("Who plans it?", "The planner reads your project, writes the plan and splits the work. It cannot change anything until you approve.")
+            optionLabel("Planner", "Reads your project and writes the plan.",
+                        help: "The planner reads your project, writes the plan and splits the work. It cannot change anything until you approve.")
             HStack(spacing: AppSpacing.xl) {
                 Picker("Planner", selection: $draft.plannerModel) {
                     if draft.plannerModel.isEmpty { Text("Default").tag("") }
@@ -189,7 +197,8 @@ struct NewRequestSheet: View {
                         Text(ModelNames.friendly(m.str("id"))).tag(m.str("id"))
                     }
                 }
-                .frame(maxWidth: 280)
+                .labelsHidden()
+                .frame(maxWidth: 240)
                 Picker("Care", selection: $draft.plannerEffort) {
                     ForEach(ModelChoice.efforts(tool: "claude"), id: \.id) { e in
                         Text(e.label).tag(e.id == ModelChoice.defaultEffort ? "" : e.id)
@@ -202,9 +211,10 @@ struct NewRequestSheet: View {
         }
     }
 
-    private var budgetSection: some View {
+    private var budgetOption: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            heading("Budget", "The request pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
+            optionLabel("Budget", "Asks before spending more.",
+                        help: "The request pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
             HStack {
                 Text("$")
                 TextField("", text: $draft.budgetText, prompt: Text(defaultBudgetPrompt))
@@ -227,7 +237,7 @@ struct NewRequestSheet: View {
             if let first = draft.issues.first, !draft.objective.isEmpty || !draft.project.isEmpty {
                 Text(first).font(AppFont.meta).foregroundStyle(.secondary)
             }
-            Button(draft.fastLane ? "Start in the fast lane" : "Start") { Task { await start(confirm: false) } }
+            Button("Start") { Task { await start(confirm: false) } }
                 .buttonStyle(KeyButtonStyle(key: "⌘⏎", prominent: true))
                 .keyboardShortcut(.return, modifiers: .command)
                 .disabled(!draft.canStart || busy || extracting)
@@ -248,11 +258,8 @@ struct NewRequestSheet: View {
         if draft.plannerModel.isEmpty { draft.plannerModel = PlannerChoices.defaultPlanner(models, settings: model.settings) }
         draft.plannerEffort = d.string(forKey: RequestMemory.effortKey) ?? PlannerChoices.defaultEffort(settings: model.settings)
         draft.budgetText = d.string(forKey: RequestMemory.budgetKey) ?? ""
-        draft.fastLane = d.bool(forKey: RequestMemory.fastLaneKey)
         if draft.project.isEmpty {
-            let last = d.string(forKey: RequestMemory.projectKey) ?? d.string(forKey: QuickStartMemory.repoKey) ?? ""
-            let names = projects.map { $0.str("name") }
-            draft.project = names.contains(last) ? last : (names.first ?? "")
+            draft.project = FastStartMemory.project(names: projects.map { $0.str("name") })
         }
     }
 
@@ -301,26 +308,6 @@ struct NewRequestSheet: View {
         error = ""
         defer { busy = false }
         let remember = UserDefaults.standard
-        if draft.fastLane {
-            let builder = PlannerChoices.fastLaneModel(models)
-            let tool = builder.isEmpty ? "claude" : (models.first { $0.str("id") == builder }?.str("tool") ?? "claude")
-            let outcome = await model.create(
-                repo: draft.project, model: builder, tool: tool, name: draft.effectiveTitle,
-                prompt: draft.objective, background: true, compare: false, confirmBudget: confirm, role: "quick", attachments: attachments)
-            switch outcome {
-            case .started:
-                remember.set(true, forKey: RequestMemory.fastLaneKey)
-                remember.set(draft.project, forKey: RequestMemory.projectKey)
-                remember.set(draft.project, forKey: QuickStartMemory.repoKey)
-                model.openPage(.home)
-                model.toast = "Started in the fast lane. It shows under In progress."
-                dismiss()
-            case .conflicts(let list): error = list.joined(separator: "\n")
-            case .budgetWarning(let text): budgetWarning = text; showBudget = true
-            case .failed(let text): error = text
-            }
-            return
-        }
         let outcome = await model.createWork(
             repo: draft.project, objective: draft.objective.trimmingCharacters(in: .whitespacesAndNewlines),
             title: draft.title.trimmingCharacters(in: .whitespaces),
@@ -329,7 +316,6 @@ struct NewRequestSheet: View {
         switch outcome {
         case .created(let id):
             await onCreated?(id)
-            remember.set(false, forKey: RequestMemory.fastLaneKey)
             remember.set(draft.project, forKey: RequestMemory.projectKey)
             remember.set(draft.project, forKey: QuickStartMemory.repoKey)
             remember.set(draft.level, forKey: RequestMemory.levelKey)

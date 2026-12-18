@@ -37,6 +37,8 @@ final class AppModel: ObservableObject {
     @Published var query = ""
     @Published var searchActive = false
     @Published var focusSearch = false
+    /// True while the sidebar's fast start field has focus, so list keys leave its typing alone.
+    @Published var fastActive = false
     /// Whether the developer view (the Sessions list, chat and terminal entry points, the wizard) shows in the sidebar.
     @Published var developerView = UserDefaults.standard.bool(forKey: AppModel.developerViewKey) {
         didSet {

@@ -64,6 +64,7 @@ struct Rail: View {
             VStack(spacing: 0) {
                 Rectangle().fill(theme.border).frame(height: 1)
                 NewRequestButton()
+                FastStartField()
             }
         }
         .searchable(text: $model.query, placement: .sidebar, prompt: "Search")
