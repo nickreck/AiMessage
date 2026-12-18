@@ -742,6 +742,7 @@ Work (a read-only manager plans, you steer with an autonomy slider)
 
 Setup
   aimessage repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
+  aimessage repo rename NAME TITLE  give a repo a display name (--clear removes it)
   aimessage repo use NAME           set the current repo (checked against repo ls)
   aimessage repo use --none         clear it; "repo use" alone prints it
   aimessage worktrees ls|prune|rm PATH [--force]
@@ -774,7 +775,7 @@ Budgets are monthly spend (dollars) and monthly tokens. Unpriced usage stays una
 
 func isRepoVerb(v string) bool {
 	switch v {
-	case "ls", "add", "clone", "rm", "use":
+	case "ls", "add", "clone", "rename", "rm", "use":
 		return true
 	}
 	return false

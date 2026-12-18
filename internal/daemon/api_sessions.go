@@ -462,6 +462,11 @@ func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	title, terr := config.CleanRepoTitle(body.Title)
+	if terr != nil {
+		writeErr(w, http.StatusBadRequest, terr.Error())
+		return
+	}
 	cfg, _ := s.store.LoadConfig()
 	path := body.Path
 	if body.URL != "" {
@@ -494,7 +499,7 @@ func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, repo := range cfg.Repos {
 		if repo.Path == path {
-			writeJSON(w, http.StatusOK, RepoAddReply{Name: repo.Name, Path: repo.Path})
+			writeJSON(w, http.StatusOK, RepoAddReply{Name: repo.Name, Path: repo.Path, Title: repo.Title})
 			return
 		}
 	}
@@ -502,12 +507,53 @@ func (s *Server) addRepo(w http.ResponseWriter, r *http.Request) {
 	for i := 2; repoNamed(cfg.Repos, name); i++ {
 		name = body.Name + "-" + strconv.Itoa(i)
 	}
-	cfg.Repos = append(cfg.Repos, config.Repo{Name: name, Path: path})
+	cfg.Repos = append(cfg.Repos, config.Repo{Name: name, Path: path, Title: title})
 	if err := s.store.SaveConfig(cfg); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, RepoAddReply{Name: name, Path: path})
+	writeJSON(w, http.StatusOK, RepoAddReply{Name: name, Path: path, Title: title})
+}
+
+// patchRepo sets or clears a repo's display name. A repo found under repos_dir
+// is saved to the list the first time it is renamed.
+func (s *Server) patchRepo(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	var body RepoPatchRequest
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	title, err := config.CleanRepoTitle(body.Title)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	cfg, _ := s.store.LoadConfig()
+	var found *config.Repo
+	for i := range cfg.Repos {
+		if cfg.Repos[i].Name == name {
+			found = &cfg.Repos[i]
+		}
+	}
+	if found == nil {
+		for _, repo := range sessions.Repos(cfg) {
+			if repo.Name == name {
+				cfg.Repos = append(cfg.Repos, repo)
+				found = &cfg.Repos[len(cfg.Repos)-1]
+			}
+		}
+	}
+	if found == nil {
+		writeErr(w, http.StatusNotFound, "unknown repo "+name+" (GET /v1/repos lists them)")
+		return
+	}
+	found.Title = title
+	if err := s.store.SaveConfig(cfg); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, *found)
 }
 
 func repoNamed(repos []config.Repo, name string) bool {

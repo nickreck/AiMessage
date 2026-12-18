@@ -155,12 +155,20 @@ type RepoAddRequest struct {
 	Name string `json:"name,omitempty"`
 	Path string `json:"path,omitempty"`
 	URL  string `json:"url,omitempty"`
+	// Title is an optional display name (1 to 60 characters); empty shows the name.
+	Title string `json:"title,omitempty"`
+}
+
+// RepoPatchRequest is PATCH /v1/repos/{name}: sets the display name, or clears it when empty.
+type RepoPatchRequest struct {
+	Title string `json:"title"`
 }
 
 // RepoAddReply is the repo that was added (or already existed).
 type RepoAddReply struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
+	Name  string `json:"name"`
+	Path  string `json:"path"`
+	Title string `json:"title,omitempty"`
 }
 
 // ChromeRequest is POST /v1/sessions/{id}/chrome: whether Claude may use the browser.

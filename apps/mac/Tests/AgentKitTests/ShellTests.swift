@@ -344,14 +344,6 @@ final class ShellTests: XCTestCase {
         XCTAssertNotEqual(StartMode.plan.placeholder, StartMode.quick.placeholder)
     }
 
-    func testEmptyHomeStepsAreShortAndPlain() {
-        XCTAssertEqual(HomeSteps.all.count, 3)
-        for step in HomeSteps.all {
-            assertPlain(step.title + " " + step.detail, "home step \(step.title)")
-            XCTAssertLessThanOrEqual(step.title.count, 20, "titles stay one short line")
-        }
-    }
-
     func testSelectionValidity() {
         let ids = ["p:home", "w:a", "s1"]
         XCTAssertEqual(ShellNav.valid("p:history", among: ids), "p:history", "pages always exist")
@@ -435,26 +427,6 @@ final class ShellTests: XCTestCase {
         XCTAssertTrue(Deliverables.from(sessions: [], entries: []).isEmpty)
     }
 
-    func testHomeLanes() {
-        let works = [
-            work("a", phase: "implementing", updated: "2026-12-17T09:00:00Z"),
-            work("b", needs: 1),
-            work("c", phase: "done", updated: "2026-12-17T07:00:00Z", extra: ["closed": true]),
-            work("d", phase: "done", updated: "2026-12-17T12:00:00Z", extra: ["closed": true]),
-            work("e", phase: "cancelled", extra: ["closed": true]),
-        ]
-        XCTAssertEqual(HomeLanes.inProgress(works).map(\.id), ["b", "a"], "those that need you come first; cancelled and delivered are not in progress")
-        XCTAssertEqual(HomeLanes.delivered(works).map(\.id), ["d", "c"])
-        XCTAssertEqual(HomeLanes.delivered(works, limit: 1).map(\.id), ["d"])
-        XCTAssertTrue(HomeLanes.needsStart(works: [], fast: []))
-        XCTAssertTrue(HomeLanes.needsStart(works: [work("x", phase: "cancelled", extra: ["closed": true])], fast: []), "a closed request is not active")
-        XCTAssertTrue(HomeLanes.needsStart(works: [work("d", phase: "done")], fast: []), "a delivered request is not active")
-        XCTAssertFalse(HomeLanes.needsStart(works: [work("a", phase: "implementing")], fast: []))
-        XCTAssertFalse(HomeLanes.needsStart(works: [work("b", needs: 1)], fast: []), "one waiting on you is active")
-        XCTAssertFalse(HomeLanes.needsStart(works: [], fast: [FastLaneItem(id: "s", name: "n", project: "p", status: "working", exited: false)]))
-        XCTAssertTrue(HomeLanes.needsStart(works: [], fast: [FastLaneItem(id: "s", name: "n", project: "p", status: "idle", exited: true)]), "a finished quick fix is not active")
-    }
-
     func testDecisionsAcrossRequests() {
         let a = work("a", needs: 2), b = work("b", needs: 1), gone = work("g", phase: "cancelled", extra: ["closed": true])
         let items = DecisionText.collect([
@@ -490,8 +462,27 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(list[0].path, "/r/app")
         XCTAssertEqual(list[0].line, "2 active · 1 delivered · $3.50")
         XCTAssertEqual(list[1].line, "0 active · 0 delivered")
+        XCTAssertEqual(list.map(\.title), ["app", "empty", "old"], "no titles: the name is shown")
+        let named = Projects.summarize(repos: [("app", "/r/app")], works: works, spend: [:], titles: ["app": "Shop", "old": "Legacy"])
+        XCTAssertEqual(named.map(\.name), ["app", "old"], "the name stays the identifier")
+        XCTAssertEqual(named.map(\.title), ["Shop", "Legacy"])
         XCTAssertEqual(list[2].path, "")
         XCTAssertEqual(list[0].requestIDs.count, 3)
+    }
+
+    func testProjectNames() {
+        XCTAssertEqual(ProjectNames.title("app", titles: ["app": "  Shop  "]), "Shop")
+        XCTAssertEqual(ProjectNames.title("app", titles: ["app": "  "]), "app")
+        XCTAssertEqual(ProjectNames.title("app", titles: [:]), "app")
+        let repos: [JSON] = [["name": "a", "path": "/a", "title": "Alpha"], ["name": "b", "path": "/b"], ["name": "c", "title": " "]]
+        XCTAssertEqual(ProjectNames.titles(from: repos), ["a": "Alpha"])
+        XCTAssertEqual(ProjectNames.cleaned("  Shop "), "Shop")
+        XCTAssertNil(ProjectNames.cleaned("   "))
+        XCTAssertNil(ProjectNames.cleaned(String(repeating: "x", count: 61)))
+        XCTAssertEqual(ProjectNames.cleaned(String(repeating: "x", count: 60))?.count, 60)
+        XCTAssertEqual(ProjectNames.suggested(from: "/Users/me/src/my-shop/"), "my-shop")
+        XCTAssertEqual(ProjectNames.suggested(from: "https://github.com/acme/shop.git"), "shop")
+        XCTAssertEqual(ProjectNames.suggested(from: "git@github.com:acme/api.git"), "api")
     }
 
     func testDurationText() {

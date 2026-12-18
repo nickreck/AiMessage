@@ -92,11 +92,22 @@ enum RepoSteps {
     }
 
     /// Adds a repo from a folder or a clone URL; answers its name and the new list.
-    static func add(_ model: AppModel, path: String = "", url: String = "") async throws -> (name: String, repos: [JSON]) {
-        let body: JSON = url.isEmpty ? ["path": path] : ["url": url]
+    static func add(_ model: AppModel, path: String = "", url: String = "", title: String = "") async throws -> (name: String, repos: [JSON]) {
+        var body: JSON = url.isEmpty ? ["path": path] : ["url": url]
+        if !title.isEmpty { body["title"] = title }
         let r = try await model.postJSON("/v1/repos", body)
         let list = try await model.getJSON("/v1/repos")
         return (r.str("name"), list.list("repos"))
+    }
+
+    /// Asks what to call a project about to be added, prefilled with its folder or repo name. Nil when cancelled;
+    /// an emptied box falls back to the suggestion.
+    @MainActor
+    static func askName(suggested: String) -> String? {
+        guard let typed = promptText("Name this project", "Pick a name you will recognise. You can change it later on the Projects page.",
+                                     "Add", initial: suggested, placeholder: "Project name") else { return nil }
+        let t = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        return String((t.isEmpty ? suggested : t).prefix(ProjectNames.maxLength))
     }
 
     /// The system folder picker, opened in the repositories folder. Nil when cancelled.

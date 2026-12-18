@@ -37,7 +37,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | Key | Type | Default | Meaning |
 | --- | --- | --- | --- |
 | `repos_dir` | text | empty | Folder whose direct subfolders that are git repos show up as repos |
-| `repos` | list of `{name, path}` | empty | Repos you added. Use `repo add`, `repo clone` and `repo rm` |
+| `repos` | list of `{name, path, title}` | empty | Repos you added. Use `repo add`, `repo clone` and `repo rm`. `title` is an optional display name (up to 60 characters) the app shows instead of the name; set it with `repo rename NAME TITLE` |
 | `active_repo` | text | empty | Current repo for one shots, `new` and to-dos. Use `repo use` |
 | `tools` | list of `claude`, `grok` | empty | Enabled agents. Use `tools add` and `tools remove`, or setup |
 | `model` | text | `opusplan` | Default model for new sessions; the agent that lists it runs them. Empty means the first enabled agent's own default |

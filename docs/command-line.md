@@ -134,6 +134,7 @@ A first word that is not a command runs the prompt once in this terminal, in the
 | --- | --- |
 | `/repo`, `/repo NAME-or-PATH` | List repos, or switch to one |
 | `/repo add PATH [NAME]`, `/repo clone URL [NAME]`, `/repo rm NAME` | Add, clone or remove |
+| `aimessage repo rename NAME TITLE`, `aimessage repo rename NAME --clear` | Set or clear a repo's display name (up to 60 characters). The name itself does not change |
 | `/model [NAME]`, `/model --clear`, `/model --default NAME` | Show, set for this shell, clear, or set the global default |
 | `/models [words]` | List models |
 | `/tool claude\|grok\|auto` | Force a tool, or route by model |

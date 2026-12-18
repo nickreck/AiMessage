@@ -277,38 +277,49 @@ public enum RequestSummaries {
     }
 }
 
-// MARK: Home lanes
+// MARK: Projects
 
-public enum HomeLanes {
-    public static let deliveredLimit = 6
+/// A project's display name. The name (the repo's identifier) is what requests and sessions store; the title is only
+/// what the app shows, and is empty when the owner has not given one.
+public enum ProjectNames {
+    public static let maxLength = 60
 
-    /// Requests that are still going (waiting for you or in progress), those waiting on you first.
-    public static func inProgress(_ works: [WorkItem]) -> [WorkItem] {
-        let live = works.filter { [.inProgress, .waiting].contains(RequestGrouping.kind(of: $0)) }
-        return WorkOrder.sorted(live)
+    /// The title to show for a project name: its display name, else the name itself.
+    public static func title(_ name: String, titles: [String: String]) -> String {
+        let t = (titles[name] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty ? name : t
     }
 
-    /// Delivered requests, newest first, at most `limit`.
-    public static func delivered(_ works: [WorkItem], limit: Int = deliveredLimit) -> [WorkItem] {
-        let done = works.filter { RequestGrouping.kind(of: $0) == .delivered }
-        let sorted = done.enumerated().sorted { a, b in
-            let (x, y) = (SessionOrder.date(a.element.updatedAt) ?? .distantPast, SessionOrder.date(b.element.updatedAt) ?? .distantPast)
-            return x != y ? x > y : a.offset < b.offset
-        }.map(\.element)
-        return Array(sorted.prefix(limit))
+    /// name to title, for the repos that have a title, from GET /v1/repos.
+    public static func titles(from repos: [JSON]) -> [String: String] {
+        var out: [String: String] = [:]
+        for r in repos {
+            let t = r.str("title").trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty { out[r.str("name")] = t }
+        }
+        return out
     }
 
-    /// True when nothing is being built or waiting on the owner, so Home leads with the start box.
-    /// Delivered and closed requests do not count: a finished request is no reason to hide the way to start the next.
-    public static func needsStart(works: [WorkItem], fast: [FastLaneItem]) -> Bool {
-        inProgress(works).isEmpty && !fast.contains { $0.group == .inProgress || $0.group == .waiting }
+    /// What the owner typed as a display name, trimmed; nil when it is empty or longer than the daemon accepts.
+    public static func cleaned(_ text: String) -> String? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty || t.count > maxLength ? nil : t
+    }
+
+    /// The name to suggest when adding a folder or a web address: the last part of it, without ".git".
+    public static func suggested(from location: String) -> String {
+        var s = location.trimmingCharacters(in: .whitespacesAndNewlines)
+        while s.hasSuffix("/") { s.removeLast() }
+        var last = s.split(whereSeparator: { $0 == "/" || $0 == ":" }).last.map(String.init) ?? ""
+        if last.hasSuffix(".git") { last.removeLast(4) }
+        return last
     }
 }
 
-// MARK: Projects
-
 public struct ProjectSummary: Identifiable, Equatable, Sendable {
     public let name: String
+    /// What the apps show: the project's display name, or its name when it has none.
+    public let title: String
     public let path: String
     public let active: Int
     public let delivered: Int
@@ -326,14 +337,15 @@ public struct ProjectSummary: Identifiable, Equatable, Sendable {
 public enum Projects {
     /// Repos as projects, in the order given, then any project a request names that is no longer in the list.
     /// `spend` is dollars by work id.
-    public static func summarize(repos: [(name: String, path: String)], works: [WorkItem], spend: [String: Double]) -> [ProjectSummary] {
+    public static func summarize(repos: [(name: String, path: String)], works: [WorkItem], spend: [String: Double],
+                                 titles: [String: String] = [:]) -> [ProjectSummary] {
         var names = repos.map(\.name)
         for w in works where !w.repo.isEmpty && !names.contains(w.repo) { names.append(w.repo) }
         return names.map { name in
             let mine = works.filter { $0.repo == name }
             let kinds = mine.map(RequestGrouping.kind(of:))
             return ProjectSummary(
-                name: name, path: repos.first { $0.name == name }?.path ?? "",
+                name: name, title: ProjectNames.title(name, titles: titles), path: repos.first { $0.name == name }?.path ?? "",
                 active: kinds.filter { $0 == .inProgress || $0 == .waiting }.count,
                 delivered: kinds.filter { $0 == .delivered }.count,
                 spendUSD: mine.reduce(0) { $0 + (spend[$1.id] ?? 0) },
@@ -342,7 +354,7 @@ public enum Projects {
     }
 }
 
-// MARK: Empty Home
+// MARK: Start modes
 
 /// How the Home composer starts work: a planner writes a plan you approve, or one builder starts right away.
 public enum StartMode: String, CaseIterable, Sendable {
@@ -355,19 +367,4 @@ public enum StartMode: String, CaseIterable, Sendable {
     }
     public var placeholder: String { self == .plan ? "Describe what you want built" : "Describe the small fix" }
     public var sendHelp: String { self == .plan ? "Start the request" : "Start the quick fix" }
-}
-
-/// The three steps the empty Home shows under its start box, in the owner's words.
-public enum HomeSteps {
-    public struct Step: Equatable, Sendable {
-        public let symbol: String
-        public let title: String
-        public let detail: String
-    }
-
-    public static let all: [Step] = [
-        Step(symbol: "text.cursor", title: "Describe it", detail: "Type it in the box above, in plain words."),
-        Step(symbol: "checkmark.seal", title: "Approve the plan", detail: "You see the plan and its cost before any work starts."),
-        Step(symbol: "shippingbox", title: "Review the result", detail: "You hear back only when a decision is yours.")
-    ]
 }

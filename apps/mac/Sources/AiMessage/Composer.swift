@@ -65,7 +65,7 @@ struct NewRequestSheet: View {
                     .accessibilityLabel("Close")
             }
             RequestComposer(objective: $draft.objective, project: $draft.project, attachments: $attachments,
-                            names: projects.map { $0.str("name") }, busy: busy, canStart: draft.canStart,
+                            names: projects.map { $0.str("name") }, titles: model.projectTitles, busy: busy, canStart: draft.canStart,
                             minLines: 5, maxLines: 14, autofocus: true,
                             onStart: { Task { await start(confirm: false) } },
                             onAddFolder: addFolder, onAddURL: addFromURL)
@@ -120,24 +120,26 @@ struct NewRequestSheet: View {
     }
 
     private func addFolder() {
-        guard let path = RepoSteps.chooseFolder(model) else { return }
-        Task { await addProject(path: path) }
+        guard let path = RepoSteps.chooseFolder(model),
+              let title = RepoSteps.askName(suggested: ProjectNames.suggested(from: path)) else { return }
+        Task { await addProject(path: path, title: title) }
     }
 
     private func addFromURL() {
         guard let url = promptText("Copy a project from the web", "A git address. It is copied into your projects folder.", "Add", placeholder: "https://github.com/owner/repo.git") else { return }
         let trimmed = url.trimmingCharacters(in: .whitespaces)
-        guard !trimmed.isEmpty else { return }
-        Task { await addProject(url: trimmed) }
+        guard !trimmed.isEmpty, let title = RepoSteps.askName(suggested: ProjectNames.suggested(from: trimmed)) else { return }
+        Task { await addProject(url: trimmed, title: title) }
     }
 
-    private func addProject(path: String = "", url: String = "") async {
+    private func addProject(path: String = "", url: String = "", title: String = "") async {
         busy = true
         error = ""
         defer { busy = false }
         do {
-            let added = try await RepoSteps.add(model, path: path, url: url)
+            let added = try await RepoSteps.add(model, path: path, url: url, title: title)
             projects = added.repos
+            await model.reloadProjects()
             draft.project = added.name
         } catch { self.error = errorText(error) }
     }

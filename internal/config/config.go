@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/nickreck/aimessage/internal/agents"
 	"github.com/nickreck/aimessage/internal/factory"
@@ -16,6 +17,22 @@ import (
 type Repo struct {
 	Name string `json:"name"`
 	Path string `json:"path"`
+	// Title is the display name shown in the apps; empty means show Name.
+	// Name stays the identifier that work items, sessions and rows refer to.
+	Title string `json:"title,omitempty"`
+}
+
+// MaxRepoTitle is the longest display name a repo can have, in characters.
+const MaxRepoTitle = 60
+
+// CleanRepoTitle trims a display name and checks its length. An empty result
+// is valid and means "show the repo name".
+func CleanRepoTitle(title string) (string, error) {
+	title = strings.TrimSpace(title)
+	if n := utf8.RuneCountInString(title); n > MaxRepoTitle {
+		return "", fmt.Errorf("a project name can be at most %d characters (this one is %d)", MaxRepoTitle, n)
+	}
+	return title, nil
 }
 
 // Scheme is a color palette. Name "system" follows the OS appearance.
@@ -478,6 +495,13 @@ func expandHome(p string) string {
 
 // Validate checks fields that have a closed set of values.
 func Validate(c *Config) error {
+	for i := range c.Repos {
+		t, err := CleanRepoTitle(c.Repos[i].Title)
+		if err != nil {
+			return fmt.Errorf("repos[%d].title: %w", i, err)
+		}
+		c.Repos[i].Title = t
+	}
 	switch c.UsageMode {
 	case "", "cost", "tokens":
 	default:

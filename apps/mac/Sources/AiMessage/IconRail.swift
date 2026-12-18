@@ -236,8 +236,17 @@ private struct RequestRingButton: View {
         }
     }
 
+    /// The project the request belongs to (its name; the tooltip shows its title).
+    private var projectName: String? {
+        let name: String
+        if let id = SidebarID.workID(item.id), let work = model.workItem(id) { name = work.repo }
+        else { name = model.fastLane.first(where: { $0.id == item.id })?.project ?? "" }
+        return name.isEmpty ? nil : name
+    }
+
     private var tooltip: String {
         var lines = [item.title, item.status]
+        if let project = projectName { lines.append("Project: " + model.projectTitle(project)) }
         if let spend = model.requestSpend(id: item.id) { lines.append(Fmt.dollars(spend)) }
         return lines.filter { !$0.isEmpty }.joined(separator: "\n")
     }

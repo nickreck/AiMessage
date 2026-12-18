@@ -1347,3 +1347,39 @@ func TestCleanupMergedRemovesWorktreeAndBranch(t *testing.T) {
 		t.Fatal("uncommitted work must not be deleted")
 	}
 }
+
+func TestRepoTitle(t *testing.T) {
+	h := newHarness(t)
+	dir := gitRepo(t)
+	var added RepoAddReply
+	h.want(200, "POST", "/v1/repos", RepoAddRequest{Path: dir, Title: "  My app  "}, &added)
+	if added.Name != "proj" || added.Title != "My app" {
+		t.Fatalf("%+v", added)
+	}
+	var list RepoList
+	h.want(200, "GET", "/v1/repos", nil, &list)
+	if len(list.Repos) != 1 || list.Repos[0].Name != "proj" || list.Repos[0].Title != "My app" {
+		t.Fatalf("%+v", list)
+	}
+	// Rename keeps the identifier.
+	var got config.Repo
+	h.want(200, "PATCH", "/v1/repos/proj", RepoPatchRequest{Title: "Shop"}, &got)
+	if got.Name != "proj" || got.Title != "Shop" {
+		t.Fatalf("%+v", got)
+	}
+	h.want(200, "GET", "/v1/repos", nil, &list)
+	if list.Repos[0].Title != "Shop" {
+		t.Fatalf("%+v", list)
+	}
+	h.want(400, "PATCH", "/v1/repos/proj", RepoPatchRequest{Title: strings.Repeat("x", 61)}, nil)
+	h.want(404, "PATCH", "/v1/repos/ghost", RepoPatchRequest{Title: "Nope"}, nil)
+	h.want(400, "POST", "/v1/repos", RepoAddRequest{Path: dir, Title: strings.Repeat("x", 61)}, nil)
+	// An empty title clears it (fresh values: omitted fields do not reset old ones).
+	got = config.Repo{}
+	list = RepoList{}
+	h.want(200, "PATCH", "/v1/repos/proj", RepoPatchRequest{}, &got)
+	h.want(200, "GET", "/v1/repos", nil, &list)
+	if got.Title != "" || list.Repos[0].Title != "" {
+		t.Fatalf("%+v %+v", got, list)
+	}
+}
