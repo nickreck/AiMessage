@@ -49,6 +49,8 @@ type WorkSummary struct {
 	store.Work
 	// NeedsYou counts the open items that wait on the owner.
 	NeedsYou int `json:"needs_you"`
+	// ChatUnread counts the planner's chat items (replies, questions, updates) the owner has not read.
+	ChatUnread int `json:"chat_unread"`
 	// ManagerStatus is the manager session's status (working, waiting, stopped...).
 	ManagerStatus string `json:"manager_status,omitempty"`
 	// PiecesTotal and PiecesDone (merged or skipped) count the pieces of the executed graph;
@@ -95,6 +97,8 @@ type WorkDetail struct {
 	// OpenItems are the unresolved owner_question and approval_request entries ("needs you").
 	OpenItems []store.WorkEntry `json:"open_items"`
 	NeedsYou  int               `json:"needs_you"`
+	// ChatUnread counts the planner's chat items the owner has not read (see GET /v1/work/{id}/chat).
+	ChatUnread int `json:"chat_unread"`
 	// OpenConsults are the worker's consults the manager has not answered yet. They do not need the
 	// owner (unless the manager passed one up, which is then an open item too).
 	OpenConsults []store.WorkEntry `json:"open_consults"`
@@ -249,7 +253,7 @@ func (s *Server) listWork(w http.ResponseWriter, r *http.Request) {
 	out := make([]WorkSummary, 0, len(items))
 	for _, it := range items {
 		open, _ := s.store.OwnerItems(it.ID)
-		sum := WorkSummary{Work: it, NeedsYou: len(open), Deliverables: []work.Deliverable{}}
+		sum := WorkSummary{Work: it, NeedsYou: len(open), ChatUnread: s.workSvc().ChatUnread(it.ID), Deliverables: []work.Deliverable{}}
 		if it.ManagerSession != "" {
 			sum.ManagerStatus = s.sess.Liveness(it.ManagerSession).Status
 			if rec, err := s.store.GetSession(it.ManagerSession); err == nil {
@@ -340,6 +344,7 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 	}
 	d.OpenItems, _ = s.store.OwnerItems(wk.ID)
 	d.NeedsYou = len(d.OpenItems)
+	d.ChatUnread = s.workSvc().ChatUnread(wk.ID)
 	d.OpenConsults, _ = s.store.OpenConsults(wk.ID)
 	d.Sessions = s.workSessions(wk.ID)
 	d.Cost = s.workCost(d.Sessions)

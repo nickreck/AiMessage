@@ -36,6 +36,7 @@ const (
 	KindOwnerQuestion   = "owner_question"
 	KindOwnerAnswer     = "owner_answer"
 	KindDirective       = "directive"
+	KindPlannerReply    = "planner_reply" // the planner answering an owner message in the chat
 	KindPlanRevised     = "plan_revised"
 	KindApprovalRequest = "approval_request"
 	KindApproval        = "approval"
@@ -295,6 +296,8 @@ func (s *Service) CallSession(workID, role, session, name string, args map[strin
 		return s.postCheckpoint(workID, args, idem)
 	case "ask_owner":
 		return s.askOwner(workID, args, idem)
+	case "reply_owner":
+		return s.replyOwner(workID, args, idem)
 	case "update_plan":
 		return s.updatePlan(workID, args, idem)
 	case "submit_plan":
@@ -562,6 +565,35 @@ func (s *Service) askOwner(workID string, args map[string]any, idem string) (any
 		s.changed(workID)
 	}
 	return map[string]any{"status": "asked", "question": e.ID, "note": "Recorded for the owner; this returns at once. Their answer arrives later as a message that names question #" + fmt.Sprint(e.ID) + ". Carry on with work that does not depend on it, or end your turn."}, nil
+}
+
+// replyOwner is the manager's reply_owner tool: a short conversational answer to a message the owner
+// sent. It is for the owner only; no session is sent it.
+func (s *Service) replyOwner(workID string, args map[string]any, idem string) (any, error) {
+	w, err := s.open(workID)
+	if err != nil {
+		return nil, err
+	}
+	text := str(args, "text")
+	if text == "" {
+		return nil, errors.New("text is required")
+	}
+	var replyTo int64
+	if v, ok := args["reply_to"].(float64); ok && v > 0 {
+		replyTo = int64(v)
+		if m, err := s.Store.GetEntry(replyTo); err != nil || m.WorkID != workID {
+			return nil, fmt.Errorf("reply_to %d is not an entry of this work item", replyTo)
+		}
+	}
+	e, created, err := s.appendEntry(w, store.WorkEntry{Kind: KindPlannerReply, FromRole: RoleManager, ToRole: RoleOwner,
+		Title: store.Excerpt(text, 80), Body: text, ReplyTo: replyTo, IdemKey: key(workID, idem, "")})
+	if err != nil {
+		return nil, err
+	}
+	if created {
+		s.changed(workID)
+	}
+	return map[string]any{"status": "sent", "entry": e}, nil
 }
 
 func (s *Service) updatePlan(workID string, args map[string]any, idem string) (any, error) {

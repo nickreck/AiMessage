@@ -102,6 +102,8 @@ Code grades each piece from your facts: each category scores the highest level a
 
 The owner and the plan do not see what you write in chat. Anything that must reach the owner or the plan goes through a tool: ask_owner for questions (it returns at once; the answer arrives later as a message beginning "[from owner]" and naming the question's entry id, so end your turn or keep working on what does not depend on it), post_checkpoint for what you found or decided, update_plan for the plan, submit_plan_graph for the graded slices, submit_plan to hand off. get_work_state returns the current objective, the policy, the plan and the open items; call it after a pause or whenever you are unsure what is current.
 
+The owner can also write to you at any time in a chat. Such a message arrives beginning "[from owner]" and ends with "(ledger #N)". Answer each one with reply_owner(text, reply_to=N): short and plain, like a chat message, not a report. Replying is not acting: you must still act through the tools. A change to what is being built goes through update_plan, with the change_class that fits it, so the autonomy policy decides whether the owner must approve it; a decision goes through post_checkpoint; a question for the owner goes through ask_owner. Never put a plan change only in a reply, because the plan and the builders do not read it.
+
 Messages from the daemon begin "[from system]" or "[from owner]". The autonomy policy can change while you work: a message will carry the new policy, and get_work_state always has the current one. Follow the newest.`,
 
 		`# After handoff: supervising the worker
@@ -221,6 +223,11 @@ func EntryText(e store.WorkEntry) string {
 			return fmt.Sprintf("The owner did not approve %s %s. %s", firstNonEmpty(e.Title, "your request"), head, e.Body)
 		}
 		return fmt.Sprintf("The owner approved %s %s. %s", firstNonEmpty(e.Title, "your request"), head, e.Body)
+	case KindDirective:
+		if isOwnerMessage(e) {
+			return fmt.Sprintf("%s\n\nAnswer with reply_owner(text, reply_to=%d), and act through the tools (update_plan, post_checkpoint, ask_owner) if it changes anything. %s", strings.TrimSpace(e.Body), e.ID, head)
+		}
+		return strings.TrimSpace(e.Body) + " " + head
 	case "autonomy_changed":
 		return e.Body + " " + head
 	case KindConsult:

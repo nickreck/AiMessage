@@ -721,6 +721,7 @@ Work (a read-only manager plans, you steer with an autonomy slider)
   aimessage work plan WORK [VERSION]
   aimessage work answer WORK ENTRY TEXT|--you-decide
   aimessage work message WORK TEXT
+  aimessage work chat WORK [--json]   the conversation with the planner (your messages, its replies, questions and updates)
   aimessage work autonomy WORK 1-9
   aimessage work approve|reject WORK [VERSION] [--reason TEXT] [--raise-to USD]
   aimessage work pause|resume WORK

@@ -209,6 +209,9 @@ func (s *Service) tryInband(c store.WorkEntry) (any, bool) {
 // entry that was already delivered (in-band). When the wait has no live caller (the daemon
 // restarted) it is ended here, so the answer goes as a message.
 func (s *Service) Deliverable(e store.WorkEntry) bool {
+	if e.Kind == KindPlannerReply {
+		return false // for the owner only
+	}
 	if e.Kind == KindConsultAnswer {
 		c, err := s.Store.GetEntry(e.ReplyTo)
 		if err == nil && c.ResolvedAt == nil {
