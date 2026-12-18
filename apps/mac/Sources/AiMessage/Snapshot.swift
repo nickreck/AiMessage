@@ -57,7 +57,10 @@ enum Snapshot {
                     SnapshotFixture.useFixtures = true
                     SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
                     await model.reloadProjects()
+                    // "list:closed" shows the mini rail with a request selected; every other list page the open list.
+                    model.railOpen = id != "list:closed"
                     switch id {
+                    case "list:closed": model.openItem(SidebarID.work(SnapshotFixture.workID))
                     case "list:selected": model.openItem(SidebarID.work(SnapshotFixture.workID))
                     case "list:compose": model.newRequest()
                     case "list:filtered": model.projectFilter = "api"; model.selectedID = nil; model.open = nil

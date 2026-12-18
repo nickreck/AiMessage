@@ -41,18 +41,37 @@ struct RootView: View {
             .overlay(alignment: .leading) { Rectangle().fill(theme.border).frame(width: 1) }
     }
 
+    /// The Factory view's column is never hidden (closed, it is the mini rail); only the Developer view hides it.
+    private var columnVisibility: Binding<NavigationSplitViewVisibility> {
+        Binding(get: { model.developerView ? model.columns : .all },
+                set: { if model.developerView { model.columns = $0 } })
+    }
+
+    /// The sidebar column. Factory: the request list at its usual range, or, closed, the mini rail at one fixed width
+    /// (a fixed width has no drag range, so the divider cannot be pulled to an odd size).
+    @ViewBuilder
+    private var sidebar: some View {
+        if model.developerView {
+            DeveloperRail()
+                .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
+        } else if model.railOpen {
+            RequestSidebar()
+                .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
+        } else {
+            MiniRailView()
+                .navigationSplitViewColumnWidth(MiniRail.closedWidth)
+        }
+    }
+
     private var main: some View {
         let theme = model.theme
         return VStack(spacing: 0) {
             if let info = model.update { UpdateBanner(info: info) }
             // One split view for both views: the sidebar column is the session list (Developer) or the request list (Factory),
             // and the toolbar's sidebar button hides and shows it.
-            NavigationSplitView(columnVisibility: $model.columns) {
-                Group {
-                    if model.developerView { DeveloperRail() } else { RequestSidebar() }
-                }
-                .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
-                .background(SidebarWidthSetter(ideal: AppLayout.sidebarIdeal))
+            NavigationSplitView(columnVisibility: columnVisibility) {
+                sidebar
+                    .background(SidebarWidthSetter(ideal: AppLayout.sidebarIdeal))
             } detail: {
                 page(theme)
             }

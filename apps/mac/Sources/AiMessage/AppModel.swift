@@ -72,6 +72,8 @@ final class AppModel: ObservableObject {
     func toggleViewMode() { setViewMode(viewMode.other) }
 
     @Published var columns: NavigationSplitViewVisibility = .all
+    /// The Factory view's sidebar: the full request list (open) or the slim rail (closed). Remembered between launches.
+    @Published var railOpen = MiniRail.isOpen()
     /// The Factory view's project filter: a project name, or "" for every project. Remembered across launches.
     @Published var projectFilter = UserDefaults.standard.string(forKey: AppModel.projectFilterKey) ?? "" {
         didSet {
@@ -485,7 +487,14 @@ final class AppModel: ObservableObject {
     func openInDeveloperView(_ sessionID: String) { openSession(sessionID) }
 
     /// The sidebar toggle: hides and shows the left column (the session list or the request list).
+    /// In the Factory view it switches the request list between open and the mini rail, and never hides the column.
     func toggleSidebar() {
+        if !developerView {
+            let open = !railOpen
+            MiniRail.save(open: open)
+            withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { railOpen = open }
+            return
+        }
         withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { columns = columns == .detailOnly ? .all : .detailOnly }
     }
 
