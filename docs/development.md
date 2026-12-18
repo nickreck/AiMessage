@@ -89,6 +89,20 @@ EXPECT_VERSION=1.2.3 SMOKE_GUI=0 scripts/smoke-test.sh dist/AiMessage.app
 
 It runs the bundle's own `aimessage-cli daemon` against a throwaway short-path `AIMESSAGE_HOME` (a stub `claude`, hash embeddings, as in `DaemonFixture`), waits for health, calls `/v1/health`, `/v1/models`, `/v1/repos`, `/v1/sessions`, `/v1/settings` and `/v1/sessions/preflight` (no repo), runs `aimessage-cli doctor`, stops the daemon, then launches the GUI binary for 10 seconds (`SMOKE_GUI_SECONDS`), checks it is still running and started its daemon, and kills it. `SMOKE_GUI=0` skips the GUI (no window server). Your real `~/.aimessage` is never used.
 
+## Demo environment
+
+`scripts/demo-env.sh` starts a throwaway AiMessage so you can look at the UIs without touching real data.
+
+```sh
+eval "$(scripts/demo-env.sh up [path/to/AiMessage.app])"   # defaults to /Applications/AiMessage.app
+open "path/to/AiMessage.app"                              # the app now talks to the demo daemon
+scripts/demo-env.sh down                                   # stops the daemon and deletes /tmp/ac-demo
+```
+
+It seeds three git repos (storefront, billing-api, docs-site), a stand-in `claude` that draws a believable session, three ordinary sessions, a read-only session and a Quick session. Use an app build that includes the roles and read-only work (a PR preview), or those two show as ordinary sessions.
+
+It is isolated: its own `HOME`, `AIMESSAGE_HOME` and `PATH` live under `/tmp/ac-demo` (override with `DEMO_DIR`), and nothing reads or writes your real `~/.aimessage`, `~/.claude` or `~/.grok`.
+
 ## Previews
 
 `AIMESSAGE_PREVIEW=1 VERSION=1.2.3-prN.1 scripts/build-mac-app.sh` builds the same preview CI makes for a pull request. Install a PR's CI build with `scripts/install-preview.sh <PR>`, or a local zip with `--zip <path>` (`--dest <dir>` to avoid `/Applications`); see [Releasing](releasing.md#pr-previews).
