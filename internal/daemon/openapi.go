@@ -60,6 +60,7 @@ func shapes() map[string]shape {
 		"POST /v1/models/default":                     {summary: "Set the default model (and tool).", req: DefaultModelRequest{}, res: config.Config{}},
 		"GET /v1/repos":                               {summary: "Known repos and the active one.", res: RepoList{}},
 		"POST /v1/repos":                              {summary: "Add a repo by path, or clone one by url.", req: RepoAddRequest{}, res: RepoAddReply{}},
+		"PATCH /v1/repos/{name}":                      {summary: "Set a repo's display name (title, 1 to 60 characters); an empty title clears it. The name stays the identifier.", req: RepoPatchRequest{}, res: config.Repo{}},
 		"POST /v1/repos/active":                       {summary: "Set the active repo (must exist); empty name clears it.", req: ActiveRepoRequest{}},
 		"POST /v1/todos/{id}":                         {summary: "Change fields of a todo. priority is 0 (none) to 3 (high); session_id links a session.", req: TodoChange{}},
 		"GET /v1/todos/tags":                          {summary: "Every to-do tag in use with its count, most used first. Pick from these or send new names in a to-do's tags.", res: TagList{}},

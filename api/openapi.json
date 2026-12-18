@@ -2948,6 +2948,9 @@
           },
           "path": {
             "type": "string"
+          },
+          "title": {
+            "type": "string"
           }
         },
         "required": [
@@ -2963,6 +2966,9 @@
           },
           "path": {
             "type": "string"
+          },
+          "title": {
+            "type": "string"
           }
         },
         "required": [
@@ -2977,6 +2983,9 @@
             "type": "string"
           },
           "path": {
+            "type": "string"
+          },
+          "title": {
             "type": "string"
           },
           "url": {
@@ -3000,6 +3009,17 @@
         "required": [
           "active",
           "repos"
+        ],
+        "type": "object"
+      },
+      "RepoPatchRequest": {
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
         ],
         "type": "object"
       },
@@ -6315,6 +6335,51 @@
           }
         ],
         "summary": "DELETE /v1/repos/{name}"
+      },
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RepoPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Repo"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Set a repo's display name (title, 1 to 60 characters); an empty title clears it. The name stays the identifier."
       }
     },
     "/v1/repos/{name}/branches": {
