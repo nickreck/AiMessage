@@ -298,10 +298,10 @@ public enum HomeLanes {
         return Array(sorted.prefix(limit))
     }
 
-    /// True when Home has nothing to show in its lanes (closed requests live in History, not here),
-    /// so it invites a request instead of showing two empty lists.
-    public static func isEmpty(works: [WorkItem], fast: [FastLaneItem]) -> Bool {
-        inProgress(works).isEmpty && delivered(works).isEmpty && fast.isEmpty
+    /// True when nothing is being built or waiting on the owner, so Home leads with the start box.
+    /// Delivered and closed requests do not count: a finished request is no reason to hide the way to start the next.
+    public static func needsStart(works: [WorkItem], fast: [FastLaneItem]) -> Bool {
+        inProgress(works).isEmpty && !fast.contains { $0.group == .inProgress || $0.group == .waiting }
     }
 }
 

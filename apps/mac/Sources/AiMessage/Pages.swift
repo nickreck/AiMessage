@@ -61,8 +61,12 @@ struct HomeView: View {
     var body: some View {
         if model.loaded && model.status != "Ready" {
             EmptyHome()
-        } else if HomeLanes.isEmpty(works: model.works, fast: fast) {
-            StartHere()
+        } else if HomeLanes.needsStart(works: model.works, fast: fast) {
+            // Nothing is active: lead with the start box, and keep what was delivered underneath.
+            StartHere { deliveredLane }
+                .task(id: refreshKey) {
+                    for w in delivered { await model.workController(for: w.id).refresh() }
+                }
         } else {
             PageColumn {
                 HStack(alignment: .firstTextBaseline) {

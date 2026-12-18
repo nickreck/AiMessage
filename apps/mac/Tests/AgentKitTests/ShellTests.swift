@@ -389,10 +389,13 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(HomeLanes.inProgress(works).map(\.id), ["b", "a"], "those that need you come first; cancelled and delivered are not in progress")
         XCTAssertEqual(HomeLanes.delivered(works).map(\.id), ["d", "c"])
         XCTAssertEqual(HomeLanes.delivered(works, limit: 1).map(\.id), ["d"])
-        XCTAssertTrue(HomeLanes.isEmpty(works: [], fast: []))
-        XCTAssertFalse(HomeLanes.isEmpty(works: works, fast: []))
-        XCTAssertTrue(HomeLanes.isEmpty(works: [work("x", phase: "cancelled", extra: ["closed": true])], fast: []), "a closed request shows nowhere on Home, so Home is still empty")
-        XCTAssertFalse(HomeLanes.isEmpty(works: [], fast: [FastLaneItem(id: "s", name: "n", project: "p", status: "working", exited: false)]))
+        XCTAssertTrue(HomeLanes.needsStart(works: [], fast: []))
+        XCTAssertTrue(HomeLanes.needsStart(works: [work("x", phase: "cancelled", extra: ["closed": true])], fast: []), "a closed request is not active")
+        XCTAssertTrue(HomeLanes.needsStart(works: [work("d", phase: "done")], fast: []), "a delivered request is not active")
+        XCTAssertFalse(HomeLanes.needsStart(works: [work("a", phase: "implementing")], fast: []))
+        XCTAssertFalse(HomeLanes.needsStart(works: [work("b", needs: 1)], fast: []), "one waiting on you is active")
+        XCTAssertFalse(HomeLanes.needsStart(works: [], fast: [FastLaneItem(id: "s", name: "n", project: "p", status: "working", exited: false)]))
+        XCTAssertTrue(HomeLanes.needsStart(works: [], fast: [FastLaneItem(id: "s", name: "n", project: "p", status: "idle", exited: true)]), "a finished quick fix is not active")
     }
 
     func testDecisionsAcrossRequests() {

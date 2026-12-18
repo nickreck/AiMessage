@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The empty Home: a box to start the first request from the page itself, three steps of how it goes,
 /// and, when there is no project yet, the one thing to do first: add one.
-struct StartHere: View {
+struct StartHere<Below: View>: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
     @FocusState private var focused: Bool
@@ -15,6 +15,9 @@ struct StartHere: View {
     @State private var error = ""
     @State private var budgetWarning = ""
     @State private var showBudget = false
+    private let below: Below
+
+    init(@ViewBuilder below: () -> Below) { self.below = below() }
 
     private var names: [String] { projects.map { $0.str("name") } }
 
@@ -28,6 +31,7 @@ struct StartHere: View {
                 if loaded && projects.isEmpty { addProject } else { startBox }
                 ErrorLine(text: error)
                 steps
+                below.padding(.top, AppSpacing.section)
             }
             .padding(AppSpacing.wide)
             .frame(maxWidth: 560)
