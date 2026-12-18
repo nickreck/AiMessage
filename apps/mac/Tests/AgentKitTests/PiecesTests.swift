@@ -65,7 +65,7 @@ final class PiecesTests: XCTestCase {
         XCTAssertEqual(ui.gradeText, "Grade 3")
         XCTAssertEqual(ui.costText, "Estimated $0.40 to $1.32 · spent $0.21")
         XCTAssertEqual(board.piece("docs")?.costText, "Estimated $0.40 to $1.32 · spent $0.21")
-        XCTAssertEqual(board.summary, "3 pieces: 1 merged, 1 building, 1 waiting")
+        XCTAssertEqual(board.summary, "3 tasks: 1 merged, 1 building, 1 waiting")
         XCTAssertEqual(board.dependents(of: "api"), ["Ui"])
         XCTAssertEqual(board.dependents(of: "docs"), ["Ui"])
     }
@@ -122,7 +122,7 @@ final class PiecesTests: XCTestCase {
 
     func testBudgetLine() {
         XCTAssertEqual(WorkBudgetText.line(spentMicros: 1_200_000, capMicros: 5_000_000, estLowMicros: 3_100_000, estHighMicros: 9_400_000),
-                       "Spent $1.20 of your $5.00 budget. Expected cost of all the pieces: $3.10 to $9.40. The high estimate is above the budget.")
+                       "Spent $1.20 of your $5.00 budget. Expected cost of all the tasks: $3.10 to $9.40. The high estimate is above the budget.")
         XCTAssertEqual(WorkBudgetText.line(spentMicros: 1_200_000, capMicros: nil, estLowMicros: 0, estHighMicros: 0), "Spent $1.20.")
         XCTAssertEqual(WorkBudgetText.line(spentMicros: nil, capMicros: nil, estLowMicros: 0, estHighMicros: 0), "")
     }
@@ -155,14 +155,14 @@ final class PiecesTests: XCTestCase {
         XCTAssertFalse(PieceDecisions.isPieceDecision(entry("loop_guard")))
         // Home and Needs you list the same plain headline.
         XCTAssertEqual(DecisionText.headline(entry("pr_failed", piece: "")), "The pull request could not be opened. Try again?")
-        XCTAssertEqual(DecisionText.kindLabel(entry("piece_blocked")), "Piece")
+        XCTAssertEqual(DecisionText.kindLabel(entry("piece_blocked")), "Task")
         XCTAssertEqual(DecisionText.kindLabel(entry("pr_failed", piece: "")), "Delivery")
         XCTAssertEqual(ActivityText.row(entry("piece_failed")).headline, "\u{201C}api\u{201D} did not work out. Try again or skip it?")
     }
 
     func testFactoryLedgerEntriesHavePlainSentences() throws {
         let merged = try XCTUnwrap(WorkEntry(["id": 1, "kind": "piece_merged", "title": "Add search", "data": ["piece": "api"] as JSON]))
-        XCTAssertEqual(ActivityText.row(merged).headline, "A piece was merged: Add search")
+        XCTAssertEqual(ActivityText.row(merged).headline, "A task was merged: Add search")
         let pr = try XCTUnwrap(WorkEntry(["id": 2, "kind": "deliverable", "data": [:] as JSON]))
         XCTAssertEqual(ActivityText.row(pr).headline, "Pull request opened")
         let unknown = try XCTUnwrap(WorkEntry(["id": 3, "kind": "brand_new", "title": "Something"]))

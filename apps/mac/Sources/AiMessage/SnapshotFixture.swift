@@ -40,7 +40,7 @@ enum SnapshotFixture {
     /// What the live box shows: a planner thinking, and the tool it is running.
     static var live: LiveSnapshot {
         LiveSnapshot(thinking: "The review says the token is compared with ==, which leaks timing. I should send the same builder back with the exact fix, "
-                     + "then check that the login screen posts to the new endpoint before I accept the piece. Let me look at how the session code compares tokens first.",
+                     + "then check that the login screen posts to the new endpoint before I accept the task. Let me look at how the session code compares tokens first.",
                      doing: "Reading internal/auth/session.go", last: "Searching for ConstantTimeCompare", working: true)
     }
 
@@ -57,7 +57,7 @@ enum SnapshotFixture {
                                          ["label": "Until reset by email", "description": "Safest, most support."]] as [JSON]] as JSON]
         return ["unread": 2, "last_read": 3, "messages": [
             item(1, "2026-12-18T09:40:00Z", "you", "message", "Please also lock the account after five wrong passwords."),
-            item(2, "2026-12-18T09:41:00Z", "planner", "reply", "Good call. I added a lockout to the plan as version 2. It touches the login endpoint and its tests, so I am sending that piece back with the change."),
+            item(2, "2026-12-18T09:41:00Z", "planner", "reply", "Good call. I added a lockout to the plan as version 2. It touches the login endpoint and its tests, so I am sending that task back with the change."),
             item(3, "2026-12-18T09:41:30Z", "planner", "update", "", title: "Plan updated to version 2: lock the account after five wrong passwords"),
             item(4, "2026-12-18T10:20:00Z", "planner", "update", "Skipped the ten-minute cool-down: five tries are enough for now.", title: "Decision: no cool-down between tries"),
             item(5, "2026-12-18T10:21:00Z", "planner", "question", "The plan does not say how long a lockout lasts.", title: "Lockout length",
@@ -156,7 +156,7 @@ enum SnapshotFixture {
             piece("ui", "Login screen", "verifying", grade: 3, extra: ["review_round": 1, "reviewer_session": "fx-r", "review": ["round": 1, "verdict": "changes_requested", "summary": "Accepted by the planner with a reason.",
                 "findings": [["severity": "minor", "file": "Sources/Login.swift", "line": 20, "what": "The button label is not localised.", "fix": "Use the string table."]] as [JSON]] as JSON]),
             piece("docs", "Docs for login", "merged", grade: 2, extra: ["review_round": 1, "review": ["round": 1, "verdict": "approved", "findings": [] as [JSON]] as JSON]),
-            ["id": "old", "title": "An older piece", "kind": "docs", "status": "merged", "grade": 3, "tier": 3, "grade_detail": ["final": 3] as JSON,
+            ["id": "old", "title": "An older task", "kind": "docs", "status": "merged", "grade": 3, "tier": 3, "grade_detail": ["final": 3] as JSON,
              "model": "claude-haiku-4-5", "effort": "low", "depends_on": [] as [String]] as JSON,
         ]
         let detail: JSON = [
@@ -173,10 +173,10 @@ enum SnapshotFixture {
             "deliverables": [] as [JSON],
         ]
         let entries: [JSON] = [
-            ["id": 1, "kind": "piece_accepted", "from_role": "manager", "to_role": "owner", "title": "Piece ui accepted although the review asked for changes", "body": "",
-             "data": ["piece": "ui", "waived": true, "waive_reason": "The label is localised in a later piece, so I accept it as it is.", "review_round": 1] as JSON],
+            ["id": 1, "kind": "piece_accepted", "from_role": "manager", "to_role": "owner", "title": "Task ui accepted although the review asked for changes", "body": "",
+             "data": ["piece": "ui", "waived": true, "waive_reason": "The label is localised in a later task, so I accept it as it is.", "review_round": 1] as JSON],
             ["id": 2, "kind": "review", "from_role": "reviewer", "to_role": "manager", "title": "Review of the whole change, round 1: changes_requested", "body": "",
-             "data": ["piece": "", "integration": true, "round": 1, "verdict": "changes_requested", "summary": "The pieces fit together, but the login screen does not call the new endpoint yet.",
+             "data": ["piece": "", "integration": true, "round": 1, "verdict": "changes_requested", "summary": "The tasks fit together, but the login screen does not call the new endpoint yet.",
                       "findings": [["severity": "major", "file": "Sources/Login.swift", "line": 55, "what": "The screen still posts to /v1/session.", "fix": "Post to /v1/login."]] as [JSON]] as JSON],
         ]
         c.seed(detail: detail, entries: entries, questions: questions(all: false), chat: chat)

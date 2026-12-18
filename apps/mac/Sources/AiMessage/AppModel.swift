@@ -69,19 +69,8 @@ final class AppModel: ObservableObject {
     func toggleViewMode() { setViewMode(viewMode.other) }
 
     @Published var columns: NavigationSplitViewVisibility = .all
-    static let sidebarFullKey = "factorySidebarFull"
-    /// The Factory view's left column: the slim icon rail (default) or the full sidebar with names. It changes only on a click or
-    /// the shortcut, never with the pointer. Persisted.
-    @Published var sidebarFull: Bool = (UserDefaults.standard.object(forKey: AppModel.sidebarFullKey) as? Bool) ?? false {
-        didSet {
-            // Snapshot runs must not write the real preferences.
-            if SnapshotFixture.shellWorks == nil { UserDefaults.standard.set(sidebarFull, forKey: Self.sidebarFullKey) }
-            // The search field lives in the full sidebar; leaving it must not leave a filter nobody can see.
-            if !sidebarFull { query = "" }
-        }
-    }
-    /// The Factory view with its icon rail showing.
-    var showsRail: Bool { !developerView && !sidebarFull }
+    /// The Factory view's icon rail always shows; resting the pointer on it opens a wide panel over the page.
+    let railHover = RailHoverController()
     /// True after the first attempt to load sessions, whether or not it worked.
     @Published private(set) var loaded = false
     /// True once the settings (and so the colour scheme) have been read, or the attempt failed. The window stays hidden until then.
@@ -457,12 +446,9 @@ final class AppModel: ObservableObject {
     /// Opens an agent of a request (or any session) in the developer view's chat or terminal. Works with the toggle off.
     func openInDeveloperView(_ sessionID: String) { openSession(sessionID) }
 
+    /// The Developer view's sidebar toggle. The Factory view has no toggle: its rail is always there.
     func toggleSidebar() {
-        if !developerView {
-            // The Factory view switches between the icon rail and the full sidebar.
-            sidebarFull.toggle()
-            return
-        }
+        guard developerView else { return }
         withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { columns = columns == .detailOnly ? .all : .detailOnly }
     }
 

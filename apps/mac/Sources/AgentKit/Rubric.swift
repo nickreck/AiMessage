@@ -1,6 +1,6 @@
 import Foundation
 
-// How a piece was graded, in the owner's words (docs/factory.md, "The grade of a piece"). One place holds
+// How a piece was graded, in the owner's words (docs/factory.md, "The grade of a task"). One place holds
 // the plain names of the eight categories so the pieces board and the Routing settings say the same thing.
 // Pure logic only; every field is read tolerantly, so a graph from before the fact rubric still reads.
 

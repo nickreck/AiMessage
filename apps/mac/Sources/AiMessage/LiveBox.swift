@@ -81,9 +81,12 @@ private struct LiveBoxCard: View {
     let loadFailed: Bool
     let openFull: () -> Void
 
-    /// The card's height, fixed on purpose.
-    static let height: CGFloat = 148
-    private static let thinkingHeight: CGFloat = 58
+    /// The card's height: the remembered size the owner dragged it to, never anything the content decides.
+    @State private var height = CGFloat(LiveBoxSize.saved())
+    @State private var dragStart: CGFloat?
+    /// What the chips, the status line, the spacing and the padding take; the thought gets the rest.
+    private static let chrome: CGFloat = 90
+    private var thinkingHeight: CGFloat { max(40, height - Self.chrome) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
@@ -94,8 +97,30 @@ private struct LiveBoxCard: View {
         .padding(.horizontal, AppSpacing.xl)
         .padding(.vertical, AppSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .frame(height: Self.height, alignment: .topLeading)
+        .frame(height: height, alignment: .topLeading)
         .overviewCardBackground()
+        .overlay(alignment: .bottom) { resizeHandle }
+    }
+
+    /// A small grip on the bottom edge. The drag is measured in the window's space, not the card's, so the
+    /// card growing under the pointer never feeds back into the gesture.
+    private var resizeHandle: some View {
+        Capsule().fill(theme.text.opacity(0.22)).frame(width: 36, height: 4)
+            .frame(maxWidth: .infinity).frame(height: 14)
+            .contentShape(Rectangle())
+            .pointerStyle(.rowResize)
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+                .onChanged { v in
+                    let start = dragStart ?? height
+                    dragStart = start
+                    height = CGFloat(LiveBoxSize.clamp(Double(start + v.translation.height)))
+                }
+                .onEnded { _ in
+                    dragStart = nil
+                    LiveBoxSize.save(Double(height))
+                })
+            .help("Drag to resize")
+            .accessibilityLabel("Resize the live box")
     }
 
     private var chips: some View {
@@ -131,13 +156,13 @@ private struct LiveBoxCard: View {
                     .font(AppFont.body).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .frame(height: Self.thinkingHeight, alignment: .bottomLeading)
+                    .frame(height: thinkingHeight, alignment: .bottomLeading)
                     .clipped()
                     .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black.opacity(0.35), location: 0.28),
                                                  .init(color: .black, location: 0.7)], startPoint: .top, endPoint: .bottom))
             }
         }
-        .frame(height: Self.thinkingHeight, alignment: .bottomLeading)
+        .frame(height: thinkingHeight, alignment: .bottomLeading)
         .clipped()
         .textSelection(.disabled)
     }

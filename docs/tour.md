@@ -37,7 +37,8 @@ Click a request in the rail (the slim column of icons on the left; the sidebar b
 
 - **Decisions** that need you, answered in place. A question card has a **You decide** button that hands the choice back to the planner; a plan approval shows a summary and what changed, and can be approved or sent back with a reason.
 - **Progress**: Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered. Paused and cancelled requests look different.
-- **Plan**: a short summary first (its heading, the opening paragraph, how long it is). **Full plan** opens the whole text, the earlier versions and a line-by-line comparison.
+- **Plan**: one row, folded away: the version, how old it is and how long it takes to read. Click it to read the whole plan, with the earlier versions and a line-by-line comparison.
+- **Tasks**: the plan cut into tasks, with who builds each, where it stands and what it cost.
 - **Deliverable**: the link to what was built, once there is one.
 - **Spend**: "$1.20 of $5.00" with a bar, and the split between planner and builder. **Change budget** is there too.
 - **How involved do you want to be?** The slider, live.

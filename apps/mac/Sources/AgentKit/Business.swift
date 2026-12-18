@@ -375,7 +375,7 @@ public enum DecisionText {
 
 // MARK: Pieces and deliverables
 
-/// "3 of 5 pieces", from whatever the daemon sends about a plan graph; nil when it sends nothing usable.
+/// "3 of 5 tasks", from whatever the daemon sends about a plan graph; nil when it sends nothing usable.
 public struct PieceProgress: Equatable, Sendable {
     public let done: Int
     public let total: Int
@@ -407,7 +407,7 @@ public struct PieceProgress: Equatable, Sendable {
         return nil
     }
 
-    public var text: String { "\(done) of \(total) piece\(total == 1 ? "" : "s")" }
+    public var text: String { "\(done) of \(total) task\(total == 1 ? "" : "s")" }
 }
 
 public struct Deliverable: Identifiable, Equatable, Sendable {

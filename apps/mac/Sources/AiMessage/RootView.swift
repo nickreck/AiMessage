@@ -32,8 +32,7 @@ struct RootView: View {
         }
     }
 
-    /// Developer view: the toggle's state. Factory view: the column is always there, as the icon rail or the full sidebar,
-    /// and only an explicit click or shortcut switches between them.
+    /// Developer view: the toggle's state. Factory view: the icon rail is always there.
     private var columnVisibility: Binding<NavigationSplitViewVisibility> {
         Binding(
             get: { model.developerView ? model.columns : .all },
@@ -41,9 +40,9 @@ struct RootView: View {
             )
     }
 
-    /// The sidebar column's widths: fixed for the rail, the usual range for the full sidebar and the Developer view.
+    /// The sidebar column's widths: fixed for the rail, the usual range for the Developer view.
     private var sidebarWidth: (min: CGFloat, ideal: CGFloat, max: CGFloat) {
-        model.showsRail ? (IconRail.width, IconRail.width, IconRail.width) : (AppLayout.sidebarMin, AppLayout.sidebarIdeal, AppLayout.sidebarMax)
+        !model.developerView ? (IconRail.width, IconRail.width, IconRail.width) : (AppLayout.sidebarMin, AppLayout.sidebarIdeal, AppLayout.sidebarMax)
     }
 
     private var main: some View {
@@ -52,7 +51,7 @@ struct RootView: View {
             if let info = model.update { UpdateBanner(info: info) }
             NavigationSplitView(columnVisibility: columnVisibility) {
                 Group {
-                    if model.developerView { DeveloperRail() } else if model.sidebarFull { Rail() } else { IconRail() }
+                    if model.developerView { DeveloperRail() } else { IconRail() }
                 }
                     .navigationSplitViewColumnWidth(min: sidebarWidth.min, ideal: sidebarWidth.ideal, max: sidebarWidth.max)
             } detail: {
@@ -64,6 +63,10 @@ struct RootView: View {
                     .overlay(alignment: .leading) { Rectangle().fill(theme.border).frame(width: 1) }
             }
             .toolbar(removing: .sidebarToggle)
+            // The rail's wide panel lies over the page and the rail's own column, so opening it moves nothing.
+            .overlay(alignment: .leading) {
+                if !model.developerView { RailOverlay(hover: model.railHover) }
+            }
             // The key hints are for the Developer view; the Factory view is for people who point and click.
             if model.developerView { HintBar() }
         }
