@@ -123,7 +123,7 @@ public struct RequestGroup: Equatable, Sendable {
 }
 
 public enum RequestGrouping {
-    public static let deliveredLimit = 12
+    public static let deliveredLimit = 5
     public static let cancelledLimit = 5
 
     public static func kind(of w: WorkItem) -> RequestGroupKind {
@@ -151,8 +151,8 @@ public enum RequestGrouping {
     }
 
     /// Requests in their groups, each newest change first, empty groups left out. The search narrows
-    /// titles and projects. Delivered and cancelled lists are cut to the newest few.
-    public static func groups(works: [WorkItem], fast: [FastLaneItem] = [], query: String = "") -> [RequestGroup] {
+    /// titles and projects. Delivered and cancelled lists are cut to the newest few; the full list is `past`.
+    public static func groups(works: [WorkItem], fast: [FastLaneItem] = [], query: String = "", showClosed: Bool = true) -> [RequestGroup] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         var buckets: [RequestGroupKind: [(date: Date, row: RequestRow)]] = [:]
         for w in works where q.isEmpty || w.searchText.contains(q) {
@@ -164,7 +164,8 @@ public enum RequestGrouping {
             let row = RequestRow(id: f.id, source: .fast(f), title: f.name, project: f.project, stage: f.stage, needsYou: f.status == "approval" && !f.exited ? 1 : 0)
             buckets[f.group, default: []].append((SessionOrder.date(f.updatedAt) ?? .distantPast, row))
         }
-        let order: [RequestGroupKind] = [.inProgress, .waiting, .delivered, .cancelled]
+        // What is waiting on you comes first. Closed requests only show when asked for (the sidebar leaves them to History).
+        let order: [RequestGroupKind] = showClosed ? [.waiting, .inProgress, .delivered, .cancelled] : [.waiting, .inProgress, .delivered]
         return order.compactMap { kind in
             var list = (buckets[kind] ?? []).enumerated().sorted { a, b in
                 a.element.date != b.element.date ? a.element.date > b.element.date : a.offset < b.offset

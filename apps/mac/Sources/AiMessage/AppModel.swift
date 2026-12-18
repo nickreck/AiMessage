@@ -136,7 +136,8 @@ final class AppModel: ObservableObject {
 
     /// The requests, grouped for the sidebar: waiting for you, in progress, delivered. The search narrows them.
     var requestGroups: [RequestGroup] {
-        RequestGrouping.groups(works: works, fast: fastLane, query: query)
+        // Closed requests live in History; a search still finds them.
+        RequestGrouping.groups(works: works, fast: fastLane, query: query, showClosed: !query.trimmingCharacters(in: .whitespaces).isEmpty)
     }
 
     /// The sessions the Developer view lists, narrowed by the sidebar search.

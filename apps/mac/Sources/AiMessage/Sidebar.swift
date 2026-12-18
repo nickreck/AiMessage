@@ -3,7 +3,7 @@ import AppKit
 import SwiftUI
 
 /// The left navigation, in business terms: one New request button, Home, Needs you, the requests in
-/// groups, Projects and Spend. The Developer view has its own sidebar (DeveloperRail).
+/// groups, with Projects and History pinned at the foot. The Developer view has its own sidebar (DeveloperRail).
 struct Rail: View {
     @EnvironmentObject var model: AppModel
     @FocusState private var searchFocused: Bool
@@ -23,14 +23,28 @@ struct Rail: View {
                             .contextMenu { menu(for: row) }
                             .selectable(row.id, hovered: $hoveredID)
                     }
+                    if group.kind == .delivered && model.query.isEmpty {
+                        Button { model.openPage(.history) } label: {
+                            Text("All past requests").font(AppFont.meta).foregroundStyle(.secondary)
+                                .padding(.horizontal, AppSpacing.sm).padding(.vertical, AppSpacing.xs)
+                        }
+                        .buttonStyle(.plain)
+                        .selectionDisabled()
+                        .listRowSeparator(.hidden)
+                    }
                 }
             }
             if model.requestGroups.isEmpty {
                 Section("Requests") {
-                    Text(model.query.isEmpty ? "No requests yet" : "No requests match")
-                        .font(AppFont.meta).foregroundStyle(.secondary)
-                        .padding(.horizontal, AppSpacing.sm)
-                        .selectionDisabled()
+                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                        Text(model.query.isEmpty ? "Nothing in flight" : "No requests match")
+                        if model.query.isEmpty {
+                            Text("Start one above and it shows up here.").foregroundStyle(.tertiary)
+                        }
+                    }
+                    .font(AppFont.meta).foregroundStyle(.secondary)
+                    .padding(.horizontal, AppSpacing.sm)
+                    .selectionDisabled()
                 }
             }
         }

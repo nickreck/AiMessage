@@ -209,15 +209,16 @@ final class ShellTests: XCTestCase {
             work("f", phase: "implementing", needs: 1, extra: ["paused": true]),
         ]
         let groups = RequestGrouping.groups(works: works)
-        XCTAssertEqual(groups.map(\.kind), [.inProgress, .waiting, .delivered, .cancelled])
-        XCTAssertEqual(groups[0].rows.map(\.id), ["w:e", "w:a"], "newest change first")
-        XCTAssertEqual(groups[1].rows.map(\.id).sorted(), ["w:b", "w:f"])
+        XCTAssertEqual(groups.map(\.kind), [.waiting, .inProgress, .delivered, .cancelled], "what waits on you comes first")
+        XCTAssertEqual(RequestGrouping.groups(works: works, showClosed: false).map(\.kind), [.waiting, .inProgress, .delivered], "the sidebar leaves closed ones to History")
+        XCTAssertEqual(groups[1].rows.map(\.id), ["w:e", "w:a"], "newest change first")
+        XCTAssertEqual(groups[0].rows.map(\.id).sorted(), ["w:b", "w:f"])
         XCTAssertEqual(groups[2].rows.map(\.id), ["w:c"])
         XCTAssertEqual(groups[3].rows.map(\.id), ["w:d"])
         XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "done")), .delivered, "a done request is delivered even before it closes")
         XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "planning", extra: ["closed": true])), .cancelled, "closed before it was delivered is not delivered")
         XCTAssertEqual(RequestGroupKind.cancelled.title, "Closed")
-        XCTAssertEqual(groups[1].rows.first { $0.id == "w:b" }?.needsYou, 2)
+        XCTAssertEqual(groups[0].rows.first { $0.id == "w:b" }?.needsYou, 2)
     }
 
     func testRequestGroupingSearchAndLimits() {
@@ -250,7 +251,7 @@ final class ShellTests: XCTestCase {
         let works = [work("a", phase: "implementing"), work("b", needs: 1), work("c", phase: "done", extra: ["closed": true])]
         let groups = RequestGrouping.groups(works: works)
         let ids = ShellNav.order(groups: groups, sessions: ["s1", "s2"], developer: false)
-        XCTAssertEqual(ids, ["p:home", "p:needs", "w:a", "w:b", "w:c", "p:projects", "p:history"],
+        XCTAssertEqual(ids, ["p:home", "p:needs", "w:b", "w:a", "w:c", "p:projects", "p:history"],
                        "requests in the order the groups list them; sessions only in the developer view")
         let dev = ShellNav.order(groups: groups, sessions: ["s1", "s2"], developer: true)
         XCTAssertEqual(Array(dev.suffix(2)), ["s1", "s2"])
@@ -263,7 +264,7 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(ShellNav.move(ids, from: "p:home", by: 6), "p:history", "half pages clamp")
         XCTAssertNil(ShellNav.move([], from: nil, by: 1))
         XCTAssertEqual(ShellNav.jump(ids, to: 1), "p:home")
-        XCTAssertEqual(ShellNav.jump(ids, to: 3), "w:a")
+        XCTAssertEqual(ShellNav.jump(ids, to: 3), "w:b")
         XCTAssertNil(ShellNav.jump(ids, to: 0))
         XCTAssertNil(ShellNav.jump(ids, to: 99))
     }
