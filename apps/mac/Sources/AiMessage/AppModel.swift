@@ -456,7 +456,8 @@ final class AppModel: ObservableObject {
     func reloadClosedTasks() async {
         guard let obj = try? await client.json("GET", "/v1/sessions?closed=1") as? JSON else { return }
         let open = Set(sessions.map(\.id))
-        let next = obj.list("sessions").compactMap(Session.init).filter { !open.contains($0.id) && $0.workID.isEmpty && !$0.isWorkAgent }
+        let next = obj.list("sessions").compactMap(Session.init)
+            .filter { $0.closed && !open.contains($0.id) && $0.workID.isEmpty && !$0.isWorkAgent }
         closedTasksLoaded = true
         if next != closedTasks { closedTasks = next }
         updateBadge()
