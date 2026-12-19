@@ -715,7 +715,7 @@ Sessions
 Work (a read-only manager plans, you steer with an autonomy slider)
   aimessage work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9]
                      [--shape solution|outcome|experiment|exploratory] [-m|--planner MODEL] [--effort|--planner-effort E]
-                     [--attach FILE]... [--cap USD] [--json]
+                     [--attach FILE]... [--cap USD] [--review-rounds 1-10] [--consult-limit 1-100] [--json]
   aimessage work ls [--all] [--json]
   aimessage work show WORK [--json]   phase, autonomy, what needs you, sessions, worker status, consults, cost
   aimessage work plan WORK [VERSION]
