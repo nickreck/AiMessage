@@ -525,17 +525,15 @@ final class ShellTests: XCTestCase {
         XCTAssertNil(plain["attachments"])
     }
 
-    func testJobKindAndStrictnessGoOnTheBodyOnlyWhenChosen() {
+    func testJobKindGoesOnTheBodyOnlyWhenChosen() {
         var d = RequestDraft()
         d.objective = "Do it"
         d.project = "app"
         d.shape = "solution"
-        d.reviewRounds = 2
-        d.consultLimit = 5
         let set = d.workBody()
         XCTAssertEqual(set.str("shape"), "solution")
-        XCTAssertEqual(set.int("review_rounds"), 2)
-        XCTAssertEqual(set.int("consult_limit"), 5)
+        XCTAssertNil(set["review_rounds"], "the form no longer sets the limits; Settings applies")
+        XCTAssertNil(set["consult_limit"])
 
         var alone = RequestDraft()
         alone.objective = "Do it"
@@ -557,15 +555,6 @@ final class ShellTests: XCTestCase {
         XCTAssertNil(zero["consult_limit"])
     }
 
-    func testStrictnessDefaultsFallBackToSettingsThenThreeAndFour() {
-        XCTAssertEqual(ReviewStrictness.effectiveRounds(["work_review_rounds": 6]), 6, "the Settings value")
-        XCTAssertEqual(ReviewStrictness.effectiveConsultLimit(["work_consult_limit": 9]), 9)
-        XCTAssertEqual(ReviewStrictness.effectiveRounds(["work_review_rounds": 0]), 3, "0 falls back to the default")
-        XCTAssertEqual(ReviewStrictness.effectiveConsultLimit(["work_consult_limit": 0]), 4)
-        XCTAssertEqual(ReviewStrictness.effectiveRounds([:]), 3, "a missing value falls back to the default")
-        XCTAssertEqual(ReviewStrictness.effectiveConsultLimit([:]), 4)
-    }
-
     func testJobKindChoicesAreUniqueAndPlain() {
         let ids = JobKind.choices.map(\.id)
         XCTAssertEqual(ids, ["", "solution", "outcome", "experiment", "exploratory"])
@@ -575,7 +564,5 @@ final class ShellTests: XCTestCase {
             assertPlain(c.label, "kind label")
             assertPlain(c.help, "kind help")
         }
-        assertPlain("Send-backs", "stepper name")
-        assertPlain("Questions", "stepper name")
     }
 }

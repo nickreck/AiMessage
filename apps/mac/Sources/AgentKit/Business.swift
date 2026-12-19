@@ -136,25 +136,6 @@ public enum JobKind {
     public static func choice(_ id: String) -> Choice { choices.first { $0.id == id } ?? choices[0] }
 }
 
-/// The two per-job limits on review and questions, and the Settings values they fall back to. 0 in a draft means "use Settings".
-public enum ReviewStrictness {
-    public static let roundsRange = 1...10
-    public static let consultRange = 1...100
-    public static let defaultConsultLimit = 4
-
-    /// work_review_rounds from GET /v1/settings, or the default when unset or 0.
-    public static func effectiveRounds(_ settings: JSON) -> Int {
-        let n = settings.int("work_review_rounds") ?? 0
-        return n > 0 ? Int(n) : ReviewSettings.defaultRounds
-    }
-
-    /// work_consult_limit from GET /v1/settings, or the default when unset or 0.
-    public static func effectiveConsultLimit(_ settings: JSON) -> Int {
-        let n = settings.int("work_consult_limit") ?? 0
-        return n > 0 ? Int(n) : defaultConsultLimit
-    }
-}
-
 /// What the composer holds, and whether it may start. Fast lane skips planning: no autonomy, planner or budget.
 public struct RequestDraft: Equatable, Sendable {
     public var objective = ""
@@ -167,9 +148,6 @@ public struct RequestDraft: Equatable, Sendable {
     public var title = ""
     /// The kind of job (`JobKind`); "" lets the planner judge.
     public var shape = ""
-    /// Per-job limits; 0 means the Settings value applies (`ReviewStrictness`).
-    public var reviewRounds = 0
-    public var consultLimit = 0
     /// The fine-tuned dials (`WorkDials`); nil follows the preset of `level`. Only custom dials are sent.
     public var dials: WorkDials?
 
@@ -210,8 +188,7 @@ public struct RequestDraft: Equatable, Sendable {
         WorkCreateBody.make(repo: project, objective: objective.trimmingCharacters(in: .whitespacesAndNewlines),
                             title: title.trimmingCharacters(in: .whitespaces), shape: shape, autonomy: level,
                             managerModel: plannerModel, managerEffort: plannerEffort,
-                            attachments: attachments, costCapUSD: budgetUSD, confirmBudget: confirmBudget,
-                            reviewRounds: reviewRounds, consultLimit: consultLimit, dials: dials)
+                            attachments: attachments, costCapUSD: budgetUSD, confirmBudget: confirmBudget, dials: dials)
     }
 }
 
