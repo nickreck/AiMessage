@@ -2706,6 +2706,314 @@
         ],
         "type": "object"
       },
+      "JobEvent": {
+        "properties": {
+          "actor_role": {
+            "type": "string"
+          },
+          "at": {
+            "type": "string"
+          },
+          "attrs": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "body": {
+            "type": "string"
+          },
+          "cache_read_tokens": {
+            "type": "integer"
+          },
+          "cache_write_tokens": {
+            "type": "integer"
+          },
+          "cost_micros": {
+            "type": "integer"
+          },
+          "duration_ms": {
+            "type": "integer"
+          },
+          "effort": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "input_tokens": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "output_tokens": {
+            "type": "integer"
+          },
+          "piece_id": {
+            "type": "string"
+          },
+          "plan_version": {
+            "type": "integer"
+          },
+          "round": {
+            "type": "integer"
+          },
+          "schema_version": {
+            "type": "integer"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "actor_role",
+          "at",
+          "attrs",
+          "body",
+          "cache_read_tokens",
+          "cache_write_tokens",
+          "cost_micros",
+          "duration_ms",
+          "effort",
+          "id",
+          "input_tokens",
+          "kind",
+          "model",
+          "output_tokens",
+          "piece_id",
+          "plan_version",
+          "round",
+          "schema_version",
+          "session_id",
+          "source",
+          "title",
+          "work_id"
+        ],
+        "type": "object"
+      },
+      "JobEventsReply": {
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/JobEvent"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "events",
+          "next_cursor"
+        ],
+        "type": "object"
+      },
+      "JobSummariesReply": {
+        "properties": {
+          "summaries": {
+            "items": {
+              "$ref": "#/components/schemas/JobSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "summaries"
+        ],
+        "type": "object"
+      },
+      "JobSummary": {
+        "properties": {
+          "agent_turns": {
+            "type": "integer"
+          },
+          "approvals": {
+            "type": "integer"
+          },
+          "autonomy": {
+            "type": "integer"
+          },
+          "awaiting_approval_sec": {
+            "type": "number"
+          },
+          "building_sec": {
+            "type": "number"
+          },
+          "checking_sec": {
+            "type": "number"
+          },
+          "consults": {
+            "type": "integer"
+          },
+          "consults_held": {
+            "type": "integer"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "directives_to_builders": {
+            "type": "integer"
+          },
+          "ended_at": {
+            "type": "string"
+          },
+          "escalations": {
+            "type": "integer"
+          },
+          "est_high_usd": {
+            "type": "number"
+          },
+          "est_low_usd": {
+            "type": "number"
+          },
+          "final_phase": {
+            "type": "string"
+          },
+          "input_tokens": {
+            "type": "integer"
+          },
+          "lead_time_sec": {
+            "type": "number"
+          },
+          "median_owner_wait_sec": {
+            "type": "number"
+          },
+          "merge_conflicts": {
+            "type": "integer"
+          },
+          "models_by_role": {
+            "type": "string"
+          },
+          "output_tokens": {
+            "type": "integer"
+          },
+          "owner_answers": {
+            "type": "integer"
+          },
+          "owner_questions": {
+            "type": "integer"
+          },
+          "pieces": {
+            "type": "integer"
+          },
+          "plan_grade": {
+            "type": "integer"
+          },
+          "plan_versions": {
+            "type": "integer"
+          },
+          "planning_sec": {
+            "type": "number"
+          },
+          "rejections": {
+            "type": "integer"
+          },
+          "relaunches": {
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "review_rounds_max_per_piece": {
+            "type": "integer"
+          },
+          "review_rounds_setting": {
+            "type": "integer"
+          },
+          "review_rounds_total": {
+            "type": "integer"
+          },
+          "reviews_changes_requested": {
+            "type": "integer"
+          },
+          "rework_spend_usd": {
+            "type": "number"
+          },
+          "shape": {
+            "type": "string"
+          },
+          "spend_usd": {
+            "type": "number"
+          },
+          "title": {
+            "type": "string"
+          },
+          "tool_call_errors": {
+            "type": "integer"
+          },
+          "tool_calls": {
+            "type": "integer"
+          },
+          "type": {
+            "type": "string"
+          },
+          "waiting_on_you_sec": {
+            "type": "number"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "agent_turns",
+          "approvals",
+          "autonomy",
+          "awaiting_approval_sec",
+          "building_sec",
+          "checking_sec",
+          "consults",
+          "consults_held",
+          "created_at",
+          "directives_to_builders",
+          "ended_at",
+          "escalations",
+          "final_phase",
+          "input_tokens",
+          "lead_time_sec",
+          "median_owner_wait_sec",
+          "merge_conflicts",
+          "models_by_role",
+          "output_tokens",
+          "owner_answers",
+          "owner_questions",
+          "pieces",
+          "plan_grade",
+          "plan_versions",
+          "planning_sec",
+          "rejections",
+          "relaunches",
+          "repo",
+          "review_rounds_max_per_piece",
+          "review_rounds_setting",
+          "review_rounds_total",
+          "reviews_changes_requested",
+          "rework_spend_usd",
+          "shape",
+          "spend_usd",
+          "title",
+          "tool_call_errors",
+          "tool_calls",
+          "type",
+          "waiting_on_you_sec",
+          "work_id"
+        ],
+        "type": "object"
+      },
       "Kinds": {
         "properties": {
           "cache_read": {
@@ -10749,6 +11057,67 @@
         "summary": "A tool call forwarded by `aimessage work-mcp` for a work session. Authenticated by session and per-launch token; tools are filtered by the session's role. Not for the app."
       }
     },
+    "/v1/work/events": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobEventsReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The job event stream across every job: one versioned event (schema_version 1) per thing that happened, oldest first, a page at a time. limit is 1 to 5000 (default 1000); since is RFC3339 or a duration such as 30d; text=1 adds the text of messages. next_cursor is empty on the last page; send it back as cursor for the next. Fields and kinds are in docs/analytics.md."
+      }
+    },
     "/v1/work/policy": {
       "get": {
         "responses": {
@@ -10910,6 +11279,43 @@
           }
         },
         "summary": "Route a hypothetical piece with the configuration and availability in force: the tier and how it was derived, the chosen model and effort, every candidate considered with why it was rejected, and the cost range. Give grade, or rubric (the five sub-scores)."
+      }
+    },
+    "/v1/work/summaries": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobSummariesReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "One summary row per job: lead time, stage times, spend, models, review rounds and counts. since is RFC3339 or a duration such as 30d. Fields are in docs/analytics.md."
       }
     },
     "/v1/work/tools": {
@@ -11351,6 +11757,51 @@
           }
         },
         "summary": "The ledger, oldest first: entries with an id above after (default 0), at most limit. last is the cursor for the next call. Kinds and their data are in docs/work.md."
+      }
+    },
+    "/v1/work/{id}/events": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "text",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobEventsReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "One job's whole event stream, oldest first, with no paging (next_cursor is empty). text=1 adds the text of messages."
       }
     },
     "/v1/work/{id}/graph": {

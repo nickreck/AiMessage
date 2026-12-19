@@ -12,7 +12,7 @@ import (
 	"github.com/nickreck/aimessage/internal/store"
 )
 
-const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--shape S] [--review-rounds 1-10] [--consult-limit 1-100] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|chat WORK [--json]|autonomy WORK 1-9|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker [PIECE]|graph WORK|pieces WORK|questions [WORK] [--limit N]|piece retry|skip WORK PIECE|pr retry WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
+const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--shape S] [--review-rounds 1-10] [--consult-limit 1-100] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|chat WORK [--json]|autonomy WORK 1-9|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker [PIECE]|graph WORK|pieces WORK|questions [WORK] [--limit N]|events [--work ID] [--since S] [--text] [--format jsonl|csv]|summaries [--since S] [--format csv|jsonl]|piece retry|skip WORK PIECE|pr retry WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
 
 // workRef finds a work item by id, id prefix, exact title or unique title fragment, among all items.
 func workRef(ref string) (store.Work, error) {
@@ -54,6 +54,10 @@ func workCmd(args []string) error {
 		return workRubricCmd(rest)
 	case "questions":
 		return workQuestionsCmd(rest)
+	case "events":
+		return workEventsCmd(rest)
+	case "summaries":
+		return workSummariesCmd(rest)
 	case "graph":
 		if len(rest) == 0 {
 			return usageErr(workUsage)

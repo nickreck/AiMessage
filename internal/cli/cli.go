@@ -730,6 +730,8 @@ Work (a read-only manager plans, you steer with an autonomy slider)
   aimessage work restart WORK manager|worker [PIECE]   relaunch a session fresh from the plan and ledger (PIECE: that builder)
   aimessage work pieces WORK [--json]   every piece: status, builder model, cost, branch
   aimessage work questions [WORK] [--limit N] [--json]   what builders asked the planner and what became of it (all work items without WORK)
+  aimessage work events [--work ID] [--since 30d|RFC3339] [--text] [--format jsonl|csv]   the job event stream (every job without --work), jsonl by default
+  aimessage work summaries [--since 30d|RFC3339] [--format csv|jsonl]   one row per job, csv by default
   aimessage work piece retry WORK PIECE   run a failed or blocked piece again
   aimessage work piece skip WORK PIECE --confirm   drop a piece; its dependents go ahead without it
   aimessage work pr retry WORK        try again to open the pull request of a finished request

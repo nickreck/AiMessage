@@ -233,6 +233,7 @@ All routes are in [`api/openapi.json`](../api/openapi.json). Errors are `{"error
 | `GET /v1/work/{id}/graph` | `{graph}`: the plan graph with each piece's grade, tier, builder model and estimated cost, or `{graph: null}`. See [The factory](factory.md). |
 | `POST /v1/work/{id}/pieces/{piece}/route` | `{model, effort?}`: choose the model of a piece yourself. |
 | `GET /v1/work/routing`, `POST /v1/work/routing`, `POST /v1/work/routing/simulate` | The routing table, weights and token estimates, and the simulator. See [The factory](factory.md#api). |
+| `GET /v1/work/events?since=&limit=&cursor=&text=1`, `GET /v1/work/{id}/events`, `GET /v1/work/summaries?since=` | The versioned job event stream (every job, paged; one job) and one summary row per job. See [Job events](analytics.md#job-events). |
 | `POST /v1/work/call` | Tool forward for `aimessage work-mcp`; authenticated by session and token. Not for the app. |
 
 Every route except `call` and the reads answers (or, for actions, returns) a `WorkDetail`.
