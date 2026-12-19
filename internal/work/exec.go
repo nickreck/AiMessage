@@ -224,6 +224,7 @@ func (o *Orchestrator) driveBuilder(w store.Work, gx *ExecGraph, row store.WorkP
 		o.sessionClosed(w, RoleWorker, sid)
 		return
 	}
+	o.recordBuilder(w, row)
 	if !row.Accepted && row.Status != store.PieceStatusReviewing {
 		if row.Rejections >= o.reviewRounds() {
 			o.escalate(w, row, st, fmt.Sprintf("the planner sent it back %d times after a review", row.Rejections))
@@ -264,6 +265,25 @@ func (o *Orchestrator) driveBuilder(w store.Work, gx *ExecGraph, row store.WorkP
 	}
 	o.deliver(w, RoleWorker, sid, wi, &pr.as, row.ID)
 	o.idlePiece(w, row, wi)
+}
+
+// recordBuilder repairs a builder that was created but whose record was not written (the daemon
+// stopped between creating the session and recording it): the piece gets the worktree and branch
+// the session holds and the piece_started entry its cost is attributed through. Both writes are
+// idempotent, so it is safe to run on every reconcile; it does nothing once the piece is recorded.
+func (o *Orchestrator) recordBuilder(w store.Work, row store.WorkPiece) {
+	if row.Worktree != "" && row.Branch != "" {
+		if _, ok, _ := o.o.Store.EntryByIdem("piecestarted:" + row.SessionID); ok {
+			return
+		}
+	}
+	worktree, branch, ok := o.o.Agents.SessionPlace(row.SessionID)
+	if !ok || branch == "" {
+		return
+	}
+	if err := o.o.Service.PieceStarted(w.ID, row.ID, row.SessionID, worktree, branch); err != nil {
+		slog.Warn("work: recording a builder that was created earlier", "work", w.ID, "piece", row.ID, "err", err)
+	}
 }
 
 // sendPieceResumed tells a live builder the daemon restarted (or the owner resumed the work).

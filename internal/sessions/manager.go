@@ -429,6 +429,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		sess.Name = "session"
 	}
 	dir := paths.ChatDir()
+	createdBranch := false // this call made the branch, so a failed launch removes it again
 	if !req.NoRepo {
 		repo, err := m.lookupRepo(cfg, req.Repo)
 		if err != nil {
@@ -473,6 +474,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 			if err := gitx.AddWorktree(repo.Path, pre.Worktree, pre.Branch, from, create); err != nil {
 				return Row{}, err
 			}
+			createdBranch = create
 			_ = gitx.CopyIgnored(repo.Path, pre.Worktree, cfg.WorktreeCopy)
 			sess.Worktree = pre.Worktree
 			dir = pre.Worktree
@@ -484,6 +486,9 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	cleanup := func() {
 		if sess.Worktree != "" {
 			_ = gitx.RemoveWorktree(sess.RepoPath, sess.Worktree, true)
+		}
+		if createdBranch && sess.Branch != "" {
+			_ = gitx.DeleteBranch(sess.RepoPath, sess.Branch)
 		}
 		if sess.Policy == PolicyReadOnly {
 			readonly.RemoveBaseline(sess.ID)

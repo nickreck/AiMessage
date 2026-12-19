@@ -85,6 +85,15 @@ func (a workAgents) StartBuilder(w store.Work, spec work.BuilderSpec) (string, s
 	return row.Worktree, row.Branch, nil
 }
 
+// SessionPlace is the worktree and branch a builder's session record holds.
+func (a workAgents) SessionPlace(sessionID string) (string, string, bool) {
+	rec, err := a.srv.store.GetSession(sessionID)
+	if err != nil || rec.Branch == "" {
+		return "", "", false
+	}
+	return rec.Worktree, rec.Branch, true
+}
+
 // StartReviewer creates a reviewer session: read-only, in a scratch worktree that starts at the tip of
 // spec.Ref (the piece branch or the integration branch), with the work server for the reviewer role.
 func (a workAgents) StartReviewer(w store.Work, spec work.ReviewerSpec) (string, error) {

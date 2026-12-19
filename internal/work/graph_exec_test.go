@@ -29,6 +29,10 @@ type fakeGraph struct {
 	costs      map[string]int64
 	removed    int
 	fkBranches int
+	// crashAfterStart makes StartBuilder create the session and then panic, as a daemon dying before
+	// it could record the builder does; placed is where each session was put.
+	crashAfterStart bool
+	placed          map[string][2]string
 	// reviewers: StartReviewer specs, RefreshReviewer calls ("session ref"), and their errors.
 	reviewSpecs   []ReviewerSpec
 	refreshes     []string
@@ -97,9 +101,24 @@ func (f *fakeAgents) StartBuilder(w store.Work, spec BuilderSpec) (string, strin
 	if branch == "" {
 		branch = fmt.Sprintf("agent/%s-%d", spec.Piece, f.fkBranches)
 	}
+	if f.placed == nil {
+		f.placed = map[string][2]string{}
+	}
+	f.placed[spec.SessionID] = [2]string{"/wt/" + spec.SessionID, branch}
+	crash := f.crashAfterStart
 	f.gmu.Unlock()
 	f.set(spec.SessionID, SessionInfo{Exists: true, ChatID: "bchat-" + spec.SessionID})
+	if crash {
+		panic("the daemon died after creating the builder")
+	}
 	return "/wt/" + spec.SessionID, branch, nil
+}
+
+func (f *fakeAgents) SessionPlace(sessionID string) (string, string, bool) {
+	f.gmu.Lock()
+	defer f.gmu.Unlock()
+	p, ok := f.placed[sessionID]
+	return p[0], p[1], ok
 }
 
 func (f *fakeAgents) MergePiece(w store.Work, p store.WorkPiece, message string) (MergeOutcome, error) {
@@ -846,5 +865,33 @@ func TestAcceptPieceIsIdempotentAndNeedsAVerifyingPiece(t *testing.T) {
 	}
 	if _, err := f.svc.Call("w1", RoleManager, "accept_piece", map[string]any{"piece": "nope"}, ""); err == nil {
 		t.Fatal("unknown piece")
+	}
+}
+
+// A builder that was created but never recorded (the daemon died in between) is repaired: its piece
+// gets the branch and worktree its session holds, so it can be reviewed and merged.
+func TestBuilderCreatedButNotRecordedIsRepaired(t *testing.T) {
+	f := newOrch(t)
+	f.graphWork(t, pieceSpec{"a", 1, nil})
+	f.agents.crashAfterStart = true
+	f.orch.Reconcile("w1") // panics inside StartBuilder; the reconcile recovers
+	sid := f.piece(t, "a").SessionID
+	if sid == "" || f.piece(t, "a").Branch != "" {
+		t.Fatalf("setup: the piece is claimed but not recorded: %+v", f.piece(t, "a"))
+	}
+	f.agents.crashAfterStart = false
+	f.newOrchestrator()
+	f.orch.Reconcile("w1")
+	f.orch.Reconcile("w1")
+	p := f.piece(t, "a")
+	wt, br, _ := f.agents.SessionPlace(sid)
+	if p.Branch != br || p.Worktree != wt || p.Branch == "" {
+		t.Fatalf("the piece was not repaired: %+v want %s %s", p, wt, br)
+	}
+	if _, ok, _ := f.st.EntryByIdem("piecestarted:" + sid); !ok {
+		t.Fatal("the builder's piece_started entry is missing")
+	}
+	if got := len(f.agents.startedPieces()); got != 1 {
+		t.Fatalf("the builder was started %d times", got)
 	}
 }

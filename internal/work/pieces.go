@@ -402,11 +402,17 @@ func (s *Service) PieceStarted(workID, pieceID, sessionID, worktree, branch stri
 	piece, _ := gx.Graph.Piece(pieceID)
 	data := map[string]any{"piece": pieceID, "session": sessionID, "worktree": worktree, "branch": branch, "model": row.Model, "effort": row.Effort,
 		"tier": row.Tier, "attempt": row.Attempts, "plan_version": w.ApprovedVersion}
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindPieceStarted, FromRole: RoleSystem, ToRole: RoleOwner, Title: fmt.Sprintf("Builder started: %s", piece.Title),
-		Body: fmt.Sprintf("A builder (%s) started on piece %s on branch %s.", row.Model, pieceID, branch), Data: data, IdemKey: "piecestarted:" + sessionID})
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleManager, Title: "Builder started: " + pieceID,
+	// The ledger entries are what the piece's cost is attributed through; a failure is returned so the
+	// next reconcile (which repairs a builder with no piece_started entry) writes them again.
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindPieceStarted, FromRole: RoleSystem, ToRole: RoleOwner, Title: fmt.Sprintf("Builder started: %s", piece.Title),
+		Body: fmt.Sprintf("A builder (%s) started on piece %s on branch %s.", row.Model, pieceID, branch), Data: data, IdemKey: "piecestarted:" + sessionID}); err != nil {
+		return err
+	}
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleManager, Title: "Builder started: " + pieceID,
 		Body: BuilderStartedText(pieceID, piece.Title, worktree, branch, row.Model), Data: map[string]any{"piece": pieceID, "session": sessionID, "worktree": worktree, "branch": branch},
-		IdemKey: "builderstarted:" + sessionID})
+		IdemKey: "builderstarted:" + sessionID}); err != nil {
+		return err
+	}
 	s.changed(workID)
 	return nil
 }
