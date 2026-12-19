@@ -344,7 +344,7 @@ struct ReportSection<Content: View>: View {
 
 /// Headline tiles in rows that wrap with the window.
 struct ReportGrid<Content: View>: View {
-    var minimum: CGFloat = 170
+    var minimum: CGFloat = 150
     @ViewBuilder var content: Content
     var body: some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: AppSpacing.xl)], alignment: .leading, spacing: AppSpacing.xl) { content }

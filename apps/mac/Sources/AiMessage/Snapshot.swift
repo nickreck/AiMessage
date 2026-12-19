@@ -201,7 +201,7 @@ enum Snapshot {
                 let report = BusinessReport(SnapshotFixture.businessReport)
                 _ = BusinessReportExport.writePDF(report, theme: model.theme, to: url.deletingPathExtension().appendingPathExtension("pdf"))
             }
-            page = AnyView(AnalyticsWindow(tab: tab, snapshot: true).environmentObject(model).frame(width: max(width, 1000)).frame(minHeight: height, alignment: .top))
+            page = AnyView(AnalyticsWindow(tab: tab, snapshot: true).environmentObject(model).frame(width: max(width, 1000)))
         } else if id == "fixture:questions" {
             page = AnyView(QuestionsPanel().padding(AppSpacing.section).environmentObject(model).frame(width: width, height: height, alignment: .top))
         } else {

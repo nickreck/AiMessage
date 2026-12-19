@@ -48,7 +48,7 @@ struct AnalyticsWindow: View {
             }
         }
         .padding(AppSpacing.section)
-        .frame(minWidth: 980, idealWidth: 1080, minHeight: 640, idealHeight: 820)
+        .modifier(WindowSize(snapshot: snapshot))
         .task(id: "\(period.rawValue)-\(page)") { await load() }
     }
 
@@ -113,6 +113,18 @@ struct AnalyticsWindow: View {
         model.open = nil
         model.workPair = []
         dismiss()
+    }
+}
+
+/// The window's size on screen; a snapshot page takes the height its content needs.
+private struct WindowSize: ViewModifier {
+    let snapshot: Bool
+    func body(content: Content) -> some View {
+        if snapshot {
+            content.fixedSize(horizontal: false, vertical: true)
+        } else {
+            content.frame(minWidth: 980, idealWidth: 1080, minHeight: 640, idealHeight: 820)
+        }
     }
 }
 
