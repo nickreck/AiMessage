@@ -200,9 +200,18 @@ func (c *convo) apply(line []byte) []Event {
 			}
 			return []Event{{Type: EventInfo, Model: c.model, PermissionMode: c.permMode}}
 		case "status":
-			if l.Status == "requesting" {
-				return append(c.delivered(), c.setStatus(StatusWorking, nil)...)
+			// Claude changes its own mode too: approving its plan (ExitPlanMode) takes it out of
+			// plan mode, and opusplan then answers with Sonnet. Status lines carry the new mode.
+			var evs []Event
+			if l.PermissionMode != "" && l.PermissionMode != c.permMode {
+				c.permMode = l.PermissionMode
+				evs = append(evs, Event{Type: EventInfo, Model: c.model, PermissionMode: c.permMode})
 			}
+			if l.Status == "requesting" {
+				evs = append(evs, c.delivered()...)
+				evs = append(evs, c.setStatus(StatusWorking, nil)...)
+			}
+			return evs
 		}
 	case "stream_event":
 		return c.streamEvent(l.Event)

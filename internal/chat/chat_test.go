@@ -696,6 +696,20 @@ func TestLaunchPermissionMode(t *testing.T) {
 	}
 }
 
+// Approving Claude's plan (ExitPlanMode) takes it out of plan mode on its own; the status line
+// that says so must reach the header, or it keeps showing "Plan only" while Sonnet answers.
+func TestPermissionModeFollowsClaudesStatusLines(t *testing.T) {
+	c := newConvo()
+	feed(c, `{"type":"system","subtype":"init","model":"claude-sonnet-5-5","permissionMode":"plan"}`)
+	evs := feed(c, `{"type":"system","subtype":"status","status":null,"permissionMode":"auto"}`)
+	if len(evs) != 1 || evs[0].Type != EventInfo || evs[0].PermissionMode != "auto" || evs[0].Model != "claude-sonnet-5-5" {
+		t.Fatalf("leaving plan mode is not announced: %+v", evs)
+	}
+	if evs = feed(c, `{"type":"system","subtype":"status","status":null,"permissionMode":"auto"}`); len(evs) != 0 {
+		t.Fatalf("an unchanged mode is announced again: %+v", evs)
+	}
+}
+
 func TestRunningModelFollowsTheLatestReply(t *testing.T) {
 	c := newConvo()
 	feed(c, `{"type":"system","subtype":"init","model":"claude-sonnet-5-5","permissionMode":"auto"}`)
