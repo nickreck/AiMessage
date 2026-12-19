@@ -266,7 +266,9 @@ struct SessionControls: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            // The sidebar and side-by-side buttons are the Developer view's; the Factory sidebar is a rail that follows the pointer.
+            // The view switch comes first and never moves: it is what you click to change views, so the Developer view's
+            // sidebar and side-by-side buttons (the Factory sidebar is a rail that follows the pointer) grow out to its right.
+            ViewSwitch()
             if model.developerView {
                 HStack(spacing: AppSpacing.hairline) {
                     control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
@@ -281,9 +283,8 @@ struct SessionControls: View {
                 .modifier(ToolbarBubble())
                 .padding(.horizontal, AppSpacing.sm)
                 .frame(maxHeight: .infinity)
+                .transition(.opacity)
             }
-            // The view switch lives here, not in the toolbar, so it stays put and shows in both views.
-            ViewSwitch()
         }
     }
 
