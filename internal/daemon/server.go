@@ -78,6 +78,8 @@ type Server struct {
 	secrets   skills.Store
 	// skillsMu serializes changes to the skill library.
 	skillsMu sync.Mutex
+	// rubricsMu serializes changes to the rubric library.
+	rubricsMu sync.Mutex
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -241,6 +243,11 @@ func (s *Server) routeTable() []route {
 		{"DELETE /v1/skills/{id}", s.deleteSkill},
 		{"PUT /v1/skills/{id}/secrets/{name}", s.setSecret},
 		{"DELETE /v1/skills/{id}/secrets/{name}", s.deleteSecret},
+		{"GET /v1/rubrics", s.listRubricLibrary},
+		{"POST /v1/rubrics", s.createRubricLibrary},
+		{"GET /v1/rubrics/{id}", s.getRubricLibrary},
+		{"PUT /v1/rubrics/{id}", s.putRubricLibrary},
+		{"DELETE /v1/rubrics/{id}", s.deleteRubricLibrary},
 		{"POST /v1/viewing", s.viewing},
 		{"GET /v1/sessions", s.listSessions},
 		{"POST /v1/sessions", s.createSession},

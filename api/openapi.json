@@ -1048,6 +1048,12 @@
           "repos_dir": {
             "type": "string"
           },
+          "rubric_library": {
+            "items": {
+              "$ref": "#/components/schemas/RubricEntry"
+            },
+            "type": "array"
+          },
           "schemes": {
             "items": {
               "$ref": "#/components/schemas/Scheme"
@@ -1213,6 +1219,7 @@
           "readonly_write_paths",
           "repos",
           "repos_dir",
+          "rubric_library",
           "schemes",
           "session_view",
           "setup_complete",
@@ -4535,6 +4542,144 @@
             "type": "string"
           }
         },
+        "type": "object"
+      },
+      "RubricCheckBody": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "script"
+        ],
+        "type": "object"
+      },
+      "RubricEntry": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "created_at",
+          "description",
+          "id",
+          "name",
+          "projects"
+        ],
+        "type": "object"
+      },
+      "RubricLibraryList": {
+        "properties": {
+          "rubrics": {
+            "items": {
+              "$ref": "#/components/schemas/RubricView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "rubrics"
+        ],
+        "type": "object"
+      },
+      "RubricView": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/RubricCheckBody"
+            },
+            "type": "array"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "checks",
+          "created_at",
+          "description",
+          "id",
+          "markdown",
+          "name",
+          "projects"
+        ],
+        "type": "object"
+      },
+      "RubricWrite": {
+        "properties": {
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/RubricCheckBody"
+            },
+            "type": "array"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "projects": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "checks",
+          "description",
+          "markdown",
+          "name",
+          "projects"
+        ],
         "type": "object"
       },
       "Schema": {
@@ -8233,6 +8378,178 @@
           }
         ],
         "summary": "GET /v1/repos/{name}/prs"
+      }
+    },
+    "/v1/rubrics": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RubricLibraryList"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The rubric library: written rubrics with their markdown and Python checks. Empty by default."
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RubricWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RubricView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Add a rubric: markdown the reviewer judges and Python checks code runs on the branch (exit 0 passes). The id is the slug of the name. 409 when a given id exists."
+      }
+    },
+    "/v1/rubrics/{id}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Remove a rubric and its files. Work in progress keeps its copy."
+      },
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RubricView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "One rubric with its markdown and checks."
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RubricWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RubricView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Replace a rubric (its markdown and all its checks). New work items use the new text; work in progress keeps the rubrics it started with."
       }
     },
     "/v1/schemes": {

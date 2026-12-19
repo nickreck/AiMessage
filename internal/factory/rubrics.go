@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // Rubrics is every rubric a work item is graded, answered and reviewed by. A work item records
@@ -17,6 +18,56 @@ type Rubrics struct {
 	Question QuestionRubric `json:"question"`
 	// Sensitive maps path globs to the fact of the grading rubric a scope entry reaching them sets.
 	Sensitive map[string]string `json:"sensitive_paths"`
+	// Library are the owner's written rubrics (markdown the reviewer judges, scripts code runs) that
+	// applied to the work item's project when it was created. Empty for most work items.
+	Library []RubricDoc `json:"library,omitempty"`
+}
+
+// RubricDoc is one written rubric of the library, as a work item records it.
+type RubricDoc struct {
+	ID       string        `json:"id"`
+	Name     string        `json:"name"`
+	Markdown string        `json:"markdown,omitempty"`
+	Checks   []RubricCheck `json:"checks,omitempty"`
+}
+
+// RubricCheck is a Python script a rubric asks code to run on a branch: exit code 0 passes.
+type RubricCheck struct {
+	Name   string `json:"name"`
+	Script string `json:"script"`
+}
+
+// CheckResult is what running one RubricCheck did. Code produces it; no model does.
+type CheckResult struct {
+	Rubric string `json:"rubric"`
+	Name   string `json:"name"`
+	Passed bool   `json:"passed"`
+	// Output is the end of what the script printed (or why it could not run).
+	Output string `json:"output,omitempty"`
+}
+
+// Checks lists every check of every rubric of the library, in order.
+func (r Rubrics) Checks() []RubricCheck {
+	var out []RubricCheck
+	for _, d := range r.Library {
+		for _, c := range d.Checks {
+			out = append(out, RubricCheck{Name: d.ID + "/" + c.Name, Script: c.Script})
+		}
+	}
+	return out
+}
+
+// LibraryItems are the review items the library adds: one required item for each rubric that has
+// markdown, so the reviewer must judge it and a fail asks for changes.
+func (r Rubrics) LibraryItems() []ReviewItem {
+	var out []ReviewItem
+	for _, d := range r.Library {
+		if strings.TrimSpace(d.Markdown) == "" {
+			continue
+		}
+		out = append(out, ReviewItem{ID: "rubric_" + strings.ReplaceAll(d.ID, "-", "_"), Question: fmt.Sprintf("Meets the rubric %q (its full text is in the request)", d.Name), Required: true})
+	}
+	return out
 }
 
 // DefaultRubrics are the shipped rubrics: what a work item created before rubrics were settings
