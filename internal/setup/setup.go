@@ -79,7 +79,7 @@ func Run(st *store.Store, opt Options) error {
 			if opt.Yes || answer(in, false) {
 				login := exec.Command(acct.path, "login")
 				if acct.tool == agents.Claude {
-					login = exec.Command(acct.path, "auth", "login")
+					login = exec.Command(acct.path, agents.ClaudeLoginArgs("")...)
 				}
 				login.Stdin, login.Stdout, login.Stderr = os.Stdin, os.Stdout, os.Stderr
 				_ = login.Run()

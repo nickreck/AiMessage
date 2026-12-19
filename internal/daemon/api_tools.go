@@ -59,7 +59,7 @@ var toolInstall = map[string]installSpec{
 	agents.Claude: {
 		hint:    "Install Claude Code: curl -fsSL https://claude.ai/install.sh | bash",
 		command: agents.InstallCommand(agents.Claude),
-		login:   "claude auth login",
+		login:   "claude auth login --claudeai",
 	},
 	agents.Grok: {
 		hint:    "Install Grok Build with Homebrew: brew install --cask grok-build",
@@ -118,7 +118,7 @@ func toolList(cfg config.Config) ToolList {
 				item.Found = true
 				item.Path = info.Path
 				item.Version = toolVersion(info.Path)
-				item.Auth, _ = agents.Authenticated(tool, info.Path)
+				item.Auth, _ = agents.AuthenticatedWithin(tool, info.Path, 8*time.Second)
 			}
 			out[i] = item
 		}()

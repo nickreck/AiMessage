@@ -272,3 +272,45 @@ func TestACPReplayIsIgnoredWhenTheThreadIsAlreadyHere(t *testing.T) {
 		t.Errorf("cost carries over: %v", s.CostUSD)
 	}
 }
+
+func TestACPAuthRequiredSaysToSignIn(t *testing.T) {
+	for name, script := range map[string]string{
+		"session/new": `
+while IFS= read -r line; do
+  case "$line" in
+  *'"method":"initialize"'*) echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}';;
+  *'"method":"session/new"'*) echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"auth_required"}}';;
+  esac
+done
+`,
+		"session/prompt": `
+while IFS= read -r line; do
+  id=""; [[ $line =~ \"id\":([0-9]+) ]] && id=${BASH_REMATCH[1]}
+  case "$line" in
+  *'"method":"initialize"'*) echo '{"jsonrpc":"2.0","id":'$id',"result":{"protocolVersion":1}}';;
+  *'"method":"session/new"'*) echo '{"jsonrpc":"2.0","id":'$id',"result":{"sessionId":"s1"}}';;
+  *'"method":"session/prompt"'*) echo '{"jsonrpc":"2.0","id":'$id',"error":{"code":-32000,"message":"auth_required"}}';;
+  esac
+done
+`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			ch, err := Start(fakeAgent(t, script), t.TempDir(), os.Environ(), Options{Protocol: "acp"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = ch.Kill(); <-ch.Done() })
+			if err := ch.Send("hello"); err != nil {
+				t.Fatal(err)
+			}
+			waitFor(t, "the sign-in message", func() bool {
+				for _, m := range ch.Snapshot().Messages {
+					if m.Role == RoleSystem && strings.Contains(m.Parts[0].Text, "grok login") && !strings.Contains(m.Parts[0].Text, "auth_required") {
+						return true
+					}
+				}
+				return false
+			})
+		})
+	}
+}

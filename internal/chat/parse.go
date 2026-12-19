@@ -21,6 +21,12 @@ type convo struct {
 	procUsage       Usage
 	context, window int64
 	permMode        string
+	// autoPlan is set for opusplan: in Auto mode each new task is planned by Opus in plan mode
+	// behind the scenes and carried out by Sonnet once Claude leaves plan mode. hiddenPlan is
+	// set while Claude is in that hidden plan mode; the user still sees Auto.
+	autoPlan, hiddenPlan bool
+	// replies are lines the conversation itself answers Claude with (see claudeWire.apply).
+	replies []any
 	// nextSource is the source stamped on the next user message userSent adds (see SendAs).
 	nextSource string
 	// restored is set when the thread came from saved history, so an agent's replay of the same
@@ -100,6 +106,27 @@ func (c *convo) userSent(text string, atts []Attachment) Event {
 		parts = append(parts, Part{Type: PartText, Text: text})
 	}
 	return c.msg(Message{ID: fmt.Sprintf("u-%d-%d", c.now().UnixNano(), c.n), Role: RoleUser, Parts: parts, Source: c.nextSource, At: c.now()})
+}
+
+// exitPlanTool is the tool Claude calls to leave plan mode with its plan.
+const exitPlanTool = "ExitPlanMode"
+
+// planFirst is what to send before a new message so Opus plans it: the switch into plan mode,
+// when the conversation is opusplan in Auto mode and no turn is running. A message sent while
+// Claude works joins that turn, which must not be pushed back into plan mode.
+func (c *convo) planFirst() []any {
+	if !c.autoPlan || c.permMode != "auto" || c.status != StatusIdle {
+		return nil
+	}
+	c.hiddenPlan = true
+	return claudeWire{}.setPermissionMode("plan")
+}
+
+// takeReplies hands over the lines the conversation decided to answer Claude with.
+func (c *convo) takeReplies() []any {
+	r := c.replies
+	c.replies = nil
+	return r
 }
 
 func (c *convo) setStatus(s string, r *Result) []Event {
@@ -195,14 +222,30 @@ func (c *convo) apply(line []byte) []Event {
 			if l.Model != "" {
 				c.model = l.Model
 			}
-			if l.PermissionMode != "" {
+			if l.PermissionMode != "" && !(c.hiddenPlan && l.PermissionMode == "plan") {
 				c.permMode = l.PermissionMode
 			}
 			return []Event{{Type: EventInfo, Model: c.model, PermissionMode: c.permMode}}
 		case "status":
-			if l.Status == "requesting" {
-				return append(c.delivered(), c.setStatus(StatusWorking, nil)...)
+			// Claude changes its own mode too: approving its plan (ExitPlanMode) takes it out of
+			// plan mode, and opusplan then answers with Sonnet. Status lines carry the new mode.
+			var evs []Event
+			if c.hiddenPlan && l.PermissionMode != "" {
+				if l.PermissionMode == "plan" {
+					l.PermissionMode = "" // our own hidden switch: the user still sees Auto
+				} else {
+					c.hiddenPlan = false // Claude left plan mode: Sonnet carries out the plan
+				}
 			}
+			if l.PermissionMode != "" && l.PermissionMode != c.permMode {
+				c.permMode = l.PermissionMode
+				evs = append(evs, Event{Type: EventInfo, Model: c.model, PermissionMode: c.permMode})
+			}
+			if l.Status == "requesting" {
+				evs = append(evs, c.delivered()...)
+				evs = append(evs, c.setStatus(StatusWorking, nil)...)
+			}
+			return evs
 		}
 	case "stream_event":
 		return c.streamEvent(l.Event)
@@ -228,6 +271,11 @@ func (c *convo) apply(line []byte) []Event {
 			c.procUsage = used
 		}
 		r := &Result{CostUSD: turn, DurationMS: l.DurationMS, IsError: l.IsError}
+		if c.hiddenPlan {
+			// The turn ended still planning (an answer, not a change): back to the user's mode.
+			c.hiddenPlan = false
+			c.replies = append(c.replies, claudeWire{}.setPermissionMode(c.permMode)...)
+		}
 		var out []Event
 		if l.IsError && l.Result != "" {
 			c.n++
@@ -243,6 +291,11 @@ func (c *convo) apply(line []byte) []Event {
 		return append(out, evs...)
 	case "control_request":
 		if l.Request.Subtype != "can_use_tool" {
+			return nil
+		}
+		if c.hiddenPlan && l.Request.ToolName == exitPlanTool {
+			// The plan is done: approve it so Claude leaves plan mode and Sonnet gets to work.
+			c.replies = append(c.replies, allowLine(l.RequestID, l.Request.Input))
 			return nil
 		}
 		p := Permission{ID: l.RequestID, Tool: l.Request.ToolName,

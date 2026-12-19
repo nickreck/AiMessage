@@ -331,6 +331,10 @@ func ChatCommand(tool string, l Launch) ([]string, error) {
 	if l.PermissionPrompts != "none" {
 		args = append(args, "--permission-prompt-tool", "stdio")
 	}
+	if mode == "bypassPermissions" {
+		// Claude Code refuses bypass mode unless it is also allowed at launch.
+		args = append(args, "--allow-dangerously-skip-permissions")
+	}
 	l.Prompt = ""
 	l.PermissionMode = ""
 	return append(args, claudeArgs(l)[1:]...), nil
@@ -371,6 +375,9 @@ func claudeArgs(l Launch) []string {
 	}
 	if l.PermissionMode != "" {
 		args = append(args, "--permission-mode", l.PermissionMode)
+		if l.PermissionMode == "bypassPermissions" {
+			args = append(args, "--allow-dangerously-skip-permissions")
+		}
 	}
 	if l.PermissionPrompts != "" {
 		args = append(args, "--permission-prompts", l.PermissionPrompts)
@@ -607,27 +614,57 @@ func GrokModels(bin string) ([]Model, string, error) {
 
 // Authenticated reports whether the tool has a logged-in account.
 func Authenticated(tool, bin string) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	return AuthenticatedWithin(tool, bin, 30*time.Second)
+}
+
+// ClaudeLoginMethods are the sign-in methods `claude auth login` accepts: a Claude
+// subscription, the Anthropic Console (API billing) and single sign-on.
+var ClaudeLoginMethods = []string{"claudeai", "console", "sso"}
+
+// ClaudeLoginArgs is the argv after the binary for `claude auth login`. Like t3code it
+// always names the method; an empty or unknown one means claudeai.
+func ClaudeLoginArgs(method string) []string {
+	for _, m := range ClaudeLoginMethods {
+		if m == method {
+			return []string{"auth", "login", "--" + m}
+		}
+	}
+	return []string{"auth", "login", "--claudeai"}
+}
+
+// AuthenticatedWithin is Authenticated with its own time limit, for callers (the Tools
+// pane) that must not wait 30 seconds on a CLI that hangs.
+//
+// Claude counts as signed in only when `claude auth status --json` exits 0 and prints
+// JSON with loggedIn true; anything else is not signed in (the same rule t3code uses).
+func AuthenticatedWithin(tool, bin string, limit time.Duration) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	switch tool {
 	case Claude:
 		out, err := probe(ctx, bin, "auth", "status", "--json")
-		if err != nil && len(out) == 0 {
+		if err != nil {
 			return false, err
 		}
 		var body struct {
 			LoggedIn bool `json:"loggedIn"`
 		}
-		if json.Unmarshal(bytes.TrimSpace(out), &body) == nil {
-			return body.LoggedIn, nil
+		if json.Unmarshal(bytes.TrimSpace(out), &body) != nil {
+			return false, nil
 		}
-		return strings.Contains(strings.ToLower(string(out)), `"loggedin": true`) || strings.Contains(strings.ToLower(string(out)), `"loggedin":true`), nil
+		return body.LoggedIn, nil
 	case Grok:
 		_, text, err := GrokModels(bin)
 		if err != nil {
 			return false, err
 		}
-		return !strings.Contains(strings.ToLower(text), "not authenticated"), nil
+		lower := strings.ToLower(text)
+		if strings.Contains(lower, "not authenticated") {
+			return false, nil
+		}
+		// Grok 1.0.100 and later print "You are logged in with ..." when signed in.
+		// Anything else keeps the old behaviour: signed in unless it says otherwise.
+		return true, nil
 	default:
 		return false, fmt.Errorf("unknown tool %q", tool)
 	}
