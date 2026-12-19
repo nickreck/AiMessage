@@ -440,11 +440,6 @@ func (s *Service) submitReview(w store.Work, args map[string]any, idem string) (
 	if problems = append(problems, more...); len(problems) > 0 {
 		return nil, problemsError(problems)
 	}
-	if _, changed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusReviewing}, func(p *store.WorkPiece) bool { p.Status = store.PieceStatusVerifying; return true }); err != nil {
-		return nil, err
-	} else if !changed {
-		return nil, errors.New("the piece is no longer under review")
-	}
 	piece, _ := gx.Graph.Piece(pieceID)
 	data := map[string]any{"piece": pieceID, "round": row.ReviewRound, "verdict": verdict, "items": ra.Items, "findings": nonNilFindings(ra.Findings), "summary": ra.Summary,
 		"reviewer_session": row.ReviewerSession, "model": s.reviewerModel(w.ID, row.ReviewerSession)}
@@ -459,6 +454,14 @@ func (s *Service) submitReview(w store.Work, args map[string]any, idem string) (
 		IdemKey: fmt.Sprintf("review:%s:%s:%d", w.ID, pieceID, row.ReviewRound)})
 	if err != nil {
 		return nil, err
+	}
+	// The verdict is recorded first (idempotent by its key) and the piece moves on second: a failure
+	// between the two leaves the piece under review, so the reviewer's retry finishes the job instead
+	// of finding a piece that waits for a verdict nobody can send any more.
+	if _, changed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusReviewing}, func(p *store.WorkPiece) bool { p.Status = store.PieceStatusVerifying; return true }); err != nil {
+		return nil, err
+	} else if !changed {
+		return nil, errors.New("the piece is no longer under review")
 	}
 	s.changed(w.ID)
 	s.wake(w.ID)
