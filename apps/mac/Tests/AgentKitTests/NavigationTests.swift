@@ -212,8 +212,10 @@ final class NavigationTests: XCTestCase {
     }
 
     func testSortOrders() {
-        let a = item("a", repo: "web", title: "beta", age: 30), b = item("b", repo: "api", title: "Alpha", age: 10), c = item("c", title: "gamma", age: 20)
-        let all = [a, b, c]
+        let a: NavEntry = item("a", repo: "web", title: "beta", age: 30)
+        let b: NavEntry = item("b", repo: "api", title: "Alpha", age: 10)
+        let c: NavEntry = item("c", title: "gamma", age: 20)
+        let all: [NavEntry] = [a, b, c]
         XCTAssertEqual(NavList.sorted(all, by: .newest).map(\.id), ["b", "c", "a"])
         XCTAssertEqual(NavList.sorted(all, by: .oldest).map(\.id), ["a", "c", "b"])
         XCTAssertEqual(NavList.sorted(all, by: .name).map(\.id), ["b", "a", "c"], "case does not matter")
@@ -221,25 +223,42 @@ final class NavigationTests: XCTestCase {
     }
 
     func testAttentionSortPutsDecisionsThenUnopenedResultsFirst() {
-        let all = [item("old", age: 1), item("new", age: 100), item("done", age: 50, unseen: true), item("ask", age: 200, needs: 1)]
+        let old: NavEntry = item("old", age: 1)
+        let new: NavEntry = item("new", age: 100)
+        let done: NavEntry = item("done", age: 50, unseen: true)
+        let ask: NavEntry = item("ask", age: 200, needs: 1)
+        let all: [NavEntry] = [old, new, done, ask]
         XCTAssertEqual(NavList.sorted(all, by: .attention).map(\.id), ["ask", "done", "old", "new"])
     }
 
     func testSortKeepsTheGivenOrderForTies() {
-        let all = [item("x", title: "same"), item("y", title: "same"), item("z", title: "same")]
+        let x: NavEntry = item("x", title: "same")
+        let y: NavEntry = item("y", title: "same")
+        let z: NavEntry = item("z", title: "same")
+        let all: [NavEntry] = [x, y, z]
         for sort in NavSort.allCases { XCTAssertEqual(NavList.sorted(all, by: sort).map(\.id), ["x", "y", "z"], "\(sort)") }
     }
 
     func testBarIsFlatUncappedAndMixesJobsAndTasks() {
-        let all = (0..<40).map { item("e\($0)", kind: $0 % 2 == 0 ? .job : .task, repo: $0 % 3 == 0 ? "api" : "web", age: Double($0)) }
-        let bar = NavList.barEntries(all, sort: .newest, includeFinished: false)
+        var all: [NavEntry] = []
+        for i in 0..<40 {
+            let kind: NavKind = i % 2 == 0 ? .job : .task
+            let repo: String = i % 3 == 0 ? "api" : "web"
+            all.append(item("e\(i)", kind: kind, repo: repo, age: Double(i)))
+        }
+        let bar: [NavEntry] = NavList.barEntries(all, sort: .newest, includeFinished: false)
         XCTAssertEqual(bar.count, 40, "no cap")
         XCTAssertEqual(bar.first?.id, "e0")
-        XCTAssertEqual(Set(bar.map(\.kind)), [.job, .task])
+        let kinds: Set<NavKind> = Set(bar.map { $0.kind })
+        XCTAssertEqual(kinds, [NavKind.job, NavKind.task])
     }
 
     func testBarLeavesSeenFinishedItemsOffUnlessAskedAndKeepsTheOpenOne() {
-        let all = [item("w", state: .working), item("f", state: .finished), item("r", state: .finished, unseen: true), item("o", state: .finished)]
+        let w: NavEntry = item("w", state: NavState.working)
+        let f: NavEntry = item("f", state: NavState.finished)
+        let r: NavEntry = item("r", state: NavState.finished, unseen: true)
+        let o: NavEntry = item("o", state: NavState.finished)
+        let all: [NavEntry] = [w, f, r, o]
         XCTAssertEqual(NavList.barEntries(all, sort: .newest, includeFinished: false).map(\.id), ["w", "r"])
         XCTAssertEqual(NavList.barEntries(all, sort: .newest, includeFinished: false, current: "o").map(\.id), ["w", "r", "o"])
         XCTAssertEqual(NavList.barEntries(all, sort: .newest, includeFinished: true).count, 4)
