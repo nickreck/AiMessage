@@ -3389,6 +3389,47 @@
         ],
         "type": "object"
       },
+      "OpenPR": {
+        "properties": {
+          "base": {
+            "type": "string"
+          },
+          "ci": {
+            "type": "string"
+          },
+          "draft": {
+            "type": "boolean"
+          },
+          "head": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "review": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "base",
+          "ci",
+          "head",
+          "number",
+          "state",
+          "title",
+          "url"
+        ],
+        "type": "object"
+      },
       "Option": {
         "properties": {
           "description": {
@@ -4418,6 +4459,23 @@
         "required": [
           "active",
           "repos"
+        ],
+        "type": "object"
+      },
+      "RepoPRList": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "prs": {
+            "items": {
+              "$ref": "#/components/schemas/OpenPR"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "prs"
         ],
         "type": "object"
       },
@@ -8906,7 +8964,29 @@
             }
           }
         ],
-        "summary": "GET /v1/repos/{name}/prs"
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoPRList"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The repo's open pull requests, newest first, each with ci (failing, pending, passing or none), review (gh's reviewDecision: CHANGES_REQUESTED, APPROVED, REVIEW_REQUIRED or empty) and draft. When GitHub cannot be asked (no remote, gh not signed in) the reply is still 200 with prs empty and error saying why."
       }
     },
     "/v1/rubrics": {

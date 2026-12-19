@@ -200,6 +200,39 @@ func latestChecks(in []Check) []Check {
 	return out
 }
 
+// rawRollupEntry is one statusCheckRollup entry from gh: a check run or a
+// commit status context.
+type rawRollupEntry struct {
+	Type       string    `json:"__typename"`
+	Name       string    `json:"name"`
+	Status     string    `json:"status"`
+	Conclusion string    `json:"conclusion"`
+	DetailsURL string    `json:"detailsUrl"`
+	Context    string    `json:"context"`
+	State      string    `json:"state"`
+	TargetURL  string    `json:"targetUrl"`
+	Workflow   string    `json:"workflowName"`
+	StartedAt  time.Time `json:"startedAt"`
+}
+
+// checksFromRollup maps gh's rollup entries to checks, keeping only the newest
+// run of each. ViewDetailRef and ListOpen share it so they never disagree.
+func checksFromRollup(entries []rawRollupEntry) []Check {
+	var checks []Check
+	for _, c := range entries {
+		ck := Check{Name: c.Name, URL: c.DetailsURL, key: c.Workflow + "\x00" + c.Name, at: c.StartedAt}
+		if c.Type == "StatusContext" || (c.Name == "" && c.Context != "") {
+			ck.Name, ck.URL = c.Context, c.TargetURL
+			ck.key, ck.at = "ctx\x00"+c.Context, time.Time{}
+			ck.State = contextState(c.State)
+		} else {
+			ck.State = checkRunState(c.Status, c.Conclusion)
+		}
+		checks = append(checks, ck)
+	}
+	return latestChecks(checks)
+}
+
 // Comment is a PR comment, a review, or an inline review comment.
 type Comment struct {
 	ID     string
@@ -274,18 +307,7 @@ func ViewDetailRef(dir, ref string) (Detail, error) {
 		Labels         []struct {
 			Name string `json:"name"`
 		} `json:"labels"`
-		Rollup []struct {
-			Type       string    `json:"__typename"`
-			Name       string    `json:"name"`
-			Status     string    `json:"status"`
-			Conclusion string    `json:"conclusion"`
-			DetailsURL string    `json:"detailsUrl"`
-			Context    string    `json:"context"`
-			State      string    `json:"state"`
-			TargetURL  string    `json:"targetUrl"`
-			Workflow   string    `json:"workflowName"`
-			StartedAt  time.Time `json:"startedAt"`
-		} `json:"statusCheckRollup"`
+		Rollup   []rawRollupEntry `json:"statusCheckRollup"`
 		Comments []struct {
 			ID        string    `json:"id"`
 			Author    rawAuthor `json:"author"`
@@ -315,18 +337,7 @@ func ViewDetailRef(dir, ref string) (Detail, error) {
 	for _, l := range raw.Labels {
 		d.Labels = append(d.Labels, l.Name)
 	}
-	for _, c := range raw.Rollup {
-		ck := Check{Name: c.Name, URL: c.DetailsURL, key: c.Workflow + "\x00" + c.Name, at: c.StartedAt}
-		if c.Type == "StatusContext" || (c.Name == "" && c.Context != "") {
-			ck.Name, ck.URL = c.Context, c.TargetURL
-			ck.key, ck.at = "ctx\x00"+c.Context, time.Time{}
-			ck.State = contextState(c.State)
-		} else {
-			ck.State = checkRunState(c.Status, c.Conclusion)
-		}
-		d.Checks = append(d.Checks, ck)
-	}
-	d.Checks = latestChecks(d.Checks)
+	d.Checks = checksFromRollup(raw.Rollup)
 	d.CI = Rollup(d.Checks)
 	for _, c := range raw.Comments {
 		d.Comments = append(d.Comments, Comment{ID: c.ID, Author: c.Author.Login, Kind: "comment", Body: c.Body, URL: c.URL, At: c.CreatedAt})
@@ -456,26 +467,45 @@ func Issues(dir string) ([]Issue, error) {
 	return list, nil
 }
 
+// OpenPR is an open pull request with the state a list needs: the CI rollup
+// (failing, pending, passing or none), gh's review decision (CHANGES_REQUESTED,
+// APPROVED, REVIEW_REQUIRED or empty) and whether it is a draft.
+type OpenPR struct {
+	PR
+	CI     string `json:"ci"`
+	Review string `json:"review,omitempty"`
+	Draft  bool   `json:"draft,omitempty"`
+}
+
 // ListOpen returns the repository's open pull requests, newest first.
-func ListOpen(dir string) ([]PR, error) {
-	out, err := gh(dir, "pr", "list", "--state", "open", "--json", "number,url,state,title,baseRefName,headRefName", "--limit", "100")
+func ListOpen(dir string) ([]OpenPR, error) {
+	out, err := gh(dir, "pr", "list", "--state", "open", "--json",
+		"number,url,state,title,baseRefName,headRefName,statusCheckRollup,reviewDecision,isDraft", "--limit", "100")
 	if err != nil {
 		return nil, err
 	}
 	var list []struct {
-		Number int    `json:"number"`
-		URL    string `json:"url"`
-		State  string `json:"state"`
-		Title  string `json:"title"`
-		Base   string `json:"baseRefName"`
-		Head   string `json:"headRefName"`
+		Number         int              `json:"number"`
+		URL            string           `json:"url"`
+		State          string           `json:"state"`
+		Title          string           `json:"title"`
+		Base           string           `json:"baseRefName"`
+		Head           string           `json:"headRefName"`
+		IsDraft        bool             `json:"isDraft"`
+		ReviewDecision string           `json:"reviewDecision"`
+		Rollup         []rawRollupEntry `json:"statusCheckRollup"`
 	}
 	if err := json.Unmarshal([]byte(out), &list); err != nil {
 		return nil, err
 	}
-	prs := make([]PR, 0, len(list))
+	prs := make([]OpenPR, 0, len(list))
 	for _, item := range list {
-		prs = append(prs, PR{Number: item.Number, URL: item.URL, State: item.State, Title: item.Title, Base: item.Base, Head: item.Head})
+		prs = append(prs, OpenPR{
+			PR:     PR{Number: item.Number, URL: item.URL, State: item.State, Title: item.Title, Base: item.Base, Head: item.Head},
+			CI:     Rollup(checksFromRollup(item.Rollup)),
+			Review: item.ReviewDecision,
+			Draft:  item.IsDraft,
+		})
 	}
 	sort.SliceStable(prs, func(i, j int) bool { return prs[i].Number > prs[j].Number })
 	return prs, nil

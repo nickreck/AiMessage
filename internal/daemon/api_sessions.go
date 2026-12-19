@@ -642,8 +642,10 @@ func (s *Server) branches(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"branches": list, "default": gitx.DefaultBranch(path)})
 }
 
-// repoPRs lists a repo's open pull requests for the new-session wizard. A repo gh
-// cannot read (no remote, not signed in) gives an empty list, not an error.
+// repoPRs lists a repo's open pull requests with their CI and review state, for
+// the new-session wizard and the Mend panel. A repo gh cannot read (no remote,
+// not signed in) still answers 200 with an empty list, plus an error saying
+// why, so the app can tell "no open pull requests" from "could not ask GitHub".
 func (s *Server) repoPRs(w http.ResponseWriter, r *http.Request) {
 	cfg, _ := s.store.LoadConfig()
 	var path string
@@ -659,11 +661,26 @@ func (s *Server) repoPRs(w http.ResponseWriter, r *http.Request) {
 	}
 	// Fetch first so a PR's branch can be checked out locally (best effort).
 	_ = gitx.FetchOrigin(path)
-	prs, err := github.ListOpen(path)
+	writeJSON(w, http.StatusOK, repoPRList(github.ListOpen(path)))
+}
+
+// maxPRListError caps the reason shown to the user; gh's stderr can be long.
+const maxPRListError = 200
+
+// repoPRList builds the reply for ListOpen's result: never a null list, and the
+// failure, shortened, in Error.
+func repoPRList(prs []github.OpenPR, err error) RepoPRList {
 	if err != nil {
-		prs = []github.PR{}
+		reason := strings.TrimSpace(err.Error())
+		if r := []rune(reason); len(r) > maxPRListError {
+			reason = string(r[:maxPRListError]) + "…"
+		}
+		return RepoPRList{PRs: []github.OpenPR{}, Error: reason}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"prs": prs})
+	if prs == nil {
+		prs = []github.OpenPR{}
+	}
+	return RepoPRList{PRs: prs}
 }
 
 // allModels is the models of every installed agent CLI.
