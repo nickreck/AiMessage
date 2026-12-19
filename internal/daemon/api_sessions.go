@@ -23,7 +23,6 @@ import (
 	"github.com/nickreck/aimessage/internal/recap"
 	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/ship"
-	"github.com/nickreck/aimessage/internal/status"
 	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/usage"
 )
@@ -283,11 +282,8 @@ func (s *Server) ship(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if res.PR.Number != 0 {
-		tr, _ := recap.RecordPR(s.store, row.ID, res.PR, status.PREvent{Kind: status.PRCreated})
-		if tr.To == status.PRNone {
-			tr = status.ApplyPR(status.ParsePRState(row.PRState), status.PREvent{Kind: status.PRCreated})
-		}
-		_ = s.sess.SetPR(row.ID, res.PR, tr.To)
+		_ = s.sess.SetPR(row.ID, res.PR)
+		_ = recap.RecordPR(s.store, row.ID, res.PR)
 	}
 	writeJSON(w, http.StatusOK, res)
 }
@@ -318,16 +314,12 @@ func (s *Server) merge(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		pr = github.PR{Number: n}
 	}
-	// gh pr merge succeeded, whatever a lagging view says: the machine gets the
-	// app's own merge event, not the view's state.
-	tr, err := recap.RecordPR(s.store, row.ID, pr, status.PREvent{Kind: status.PRMergedHere})
-	if err != nil || pr.Number == 0 {
-		tr = status.ApplyPR(status.ParsePRState(row.PRState), status.PREvent{Kind: status.PRMergedHere})
-	}
-	_ = s.sess.SetPR(row.ID, pr, tr.To)
+	pr.State = "MERGED" // gh pr merge succeeded, whatever a lagging view says
+	_ = s.sess.SetPR(row.ID, pr)
+	_ = recap.RecordPR(s.store, row.ID, pr)
 	// The merge was seen here, so a later refresh finds the PR already merged
 	// and would not notice the change: close the session now.
-	if a, err := recap.Load(s.store, row.ID); err == nil && tr.Ended {
+	if a, err := recap.Load(s.store, row.ID); err == nil {
 		a.NewlyClosed = []int{n}
 		s.closeIfDone(row.Session, a)
 	}
@@ -349,7 +341,7 @@ func (s *Server) pr(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if body.Detach {
-		_ = s.sess.SetPR(row.ID, github.PR{}, status.PRNone)
+		_ = s.sess.SetPR(row.ID, github.PR{})
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
@@ -358,13 +350,8 @@ func (s *Server) pr(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	ev, _ := recap.PREventFor(pr.State)
-	tr, _ := recap.RecordPR(s.store, row.ID, pr, ev)
-	if tr.From == "" && tr.To == "" {
-		tr.To = status.ParsePRState(pr.State)
-	}
-	_ = s.sess.SetPR(row.ID, pr, tr.To)
-	pr.State = string(tr.To)
+	_ = s.sess.SetPR(row.ID, pr)
+	_ = recap.RecordPR(s.store, row.ID, pr)
 	writeJSON(w, http.StatusOK, pr)
 }
 
@@ -775,26 +762,8 @@ func (s *Server) syncPRs(sess store.Session) (recap.Activity, error) {
 	if err != nil {
 		return a, err
 	}
-	s.syncSessionPR(sess, a)
 	s.closeIfDone(sess, a)
 	return a, nil
-}
-
-// syncSessionPR copies a refreshed state of the session's own pull request onto
-// the session, which otherwise only learns of it when the app merges or attaches.
-func (s *Server) syncSessionPR(sess store.Session, a recap.Activity) {
-	if sess.PRNumber == 0 {
-		return
-	}
-	for _, p := range a.PRs {
-		if p.Number != sess.PRNumber {
-			continue
-		}
-		if state := status.ParsePRState(p.State); state != status.ParsePRState(sess.PRState) {
-			_ = s.sess.SetPRState(sess.ID, state)
-		}
-		return
-	}
 }
 
 // closeIfDone closes the session when its PR was closed or merged and it has no other open PR.
@@ -871,7 +840,7 @@ func (s *Server) worthPolling(sess store.Session) bool {
 	if sess.Policy == sessions.PolicyReadOnly {
 		return false
 	}
-	if recap.HasOpenPR(s.store, sess.ID) || (sess.PRNumber > 0 && status.ParsePRState(sess.PRState) == status.PROpen) {
+	if recap.HasOpenPR(s.store, sess.ID) || (sess.PRNumber > 0 && sess.PRState == "OPEN") {
 		return true
 	}
 	if sess.Branch == "" || sess.Branch == sess.BaseBranch {
@@ -1092,7 +1061,7 @@ type SessionListStats struct {
 // currentPR picks the PR a session is about: the newest open one, else the newest.
 func currentPR(prs []store.SessionPR) (store.SessionPR, bool) {
 	for _, p := range prs {
-		if status.ParsePRState(p.State) == status.PROpen {
+		if strings.EqualFold(p.State, "OPEN") {
 			return p, true
 		}
 	}
@@ -1181,10 +1150,10 @@ func (s *Server) cleanupClosed(sess store.Session) {
 	}
 	merged := false
 	for _, p := range prs {
-		switch status.ParsePRState(p.State) {
-		case status.PRMerged:
+		switch p.State {
+		case "MERGED":
 			merged = true
-		case status.PROpen:
+		case "OPEN":
 			return
 		}
 	}

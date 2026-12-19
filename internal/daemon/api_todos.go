@@ -9,7 +9,6 @@ import (
 	"github.com/nickreck/aimessage/internal/gitx"
 	"github.com/nickreck/aimessage/internal/id"
 	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/status"
 	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/work"
 )
@@ -53,7 +52,7 @@ func (s *Server) todoViews(repo string) ([]TodoView, error) {
 		view := TodoView{Todo: td}
 		if row, ok := bySession[td.SessionID]; ok {
 			view.Link = linkFor(row)
-			if !td.Done && status.ParsePRState(row.PRState) == status.PRMerged {
+			if !td.Done && strings.EqualFold(row.PRState, "merged") {
 				view.Done, view.DoneAt = true, time.Now()
 				_ = s.store.SaveTodo(view.Todo)
 				changed = true

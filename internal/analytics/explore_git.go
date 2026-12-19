@@ -5,7 +5,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/status"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
@@ -106,7 +105,7 @@ func gitRows(st *store.Store, q Query) ([]frow, []string, error) {
 			}
 			step(opened, "pr opened", "prs_opened")
 			step(p.MergedAt, "pr merged", "prs_merged")
-			if status.ParsePRState(p.State) == status.PRClosed {
+			if p.State == "CLOSED" {
 				step(p.ClosedAt, "pr closed", "prs_closed")
 			}
 			for _, c := range p.Comments {

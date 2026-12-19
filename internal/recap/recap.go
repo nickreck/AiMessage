@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"log/slog"
 	"sort"
 	"strconv"
 	"strings"
@@ -17,7 +16,6 @@ import (
 	"github.com/nickreck/aimessage/internal/gitx"
 	"github.com/nickreck/aimessage/internal/headless"
 	"github.com/nickreck/aimessage/internal/ship"
-	"github.com/nickreck/aimessage/internal/status"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
@@ -116,8 +114,7 @@ func Refresh(st *store.Store, sess store.Session, dir string) (Activity, error) 
 	canClose := sess.Branch != "" || sess.PRNumber > 0
 	var newlyClosed []int
 	for n, ref := range want {
-		p, haveIt := have[n]
-		if haveIt && (status.ParsePRState(p.State) == status.PRMerged || status.ParsePRState(p.State) == status.PRClosed) {
+		if p, ok := have[n]; ok && (p.State == "MERGED" || p.State == "CLOSED") {
 			continue
 		}
 		d, err := github.ViewDetailRef(dir, ref)
@@ -125,31 +122,14 @@ func Refresh(st *store.Store, sess store.Session, dir string) (Activity, error) 
 			problems = append(problems, err.Error())
 			continue
 		}
-		// The PR machine decides the state. Only a change seen here ends it: a
-		// closed PR found for the first time is history, not a reason to close the session.
-		prior := status.PRNone
-		if haveIt {
-			prior = status.ParsePRState(p.State)
-		} else if n == sess.PRNumber {
-			prior = status.ParsePRState(sess.PRState)
-		}
-		tr := status.PRTransition{From: prior, To: prior}
-		if ev, known := PREventFor(d.State); known {
-			tr = status.ApplyPR(prior, ev)
-			if tr.Rejected {
-				slog.Info("pull request state report ignored", "pr", n, "from", prior, "reported", d.State, "reason", tr.Reason)
-			}
-			d.State = string(tr.To)
-		} else {
-			slog.Warn("pull request in a state the app does not know", "pr", n, "state", d.State)
-			if prior.Known() {
-				d.State = string(prior)
-			}
-		}
 		if err := st.SavePR(sess.ID, toStore(d), toComments(d.Comments)); err != nil {
 			return Activity{}, err
 		}
-		if canClose && tr.Ended {
+		// Only a change seen here counts: a closed PR found for the first time
+		// is history, not a reason to close the session.
+		p, ok := have[n]
+		wasOpen := (ok && p.State == "OPEN") || (!ok && n == sess.PRNumber && sess.PRState == "OPEN")
+		if canClose && wasOpen && (d.State == "CLOSED" || d.State == "MERGED") {
 			newlyClosed = append(newlyClosed, n)
 		}
 	}
@@ -201,7 +181,7 @@ func ShouldClose(a Activity) bool {
 		return false
 	}
 	for _, p := range a.PRs {
-		if status.ParsePRState(p.State) == status.PROpen {
+		if p.State == "OPEN" {
 			return false
 		}
 	}
@@ -216,7 +196,7 @@ func HasOpenPR(st *store.Store, id string) bool {
 		return false
 	}
 	for _, p := range prs {
-		if status.ParsePRState(p.State) == status.PROpen {
+		if p.State == "OPEN" {
 			return true
 		}
 	}
@@ -224,28 +204,23 @@ func HasOpenPR(st *store.Store, id string) bool {
 }
 
 // RecordPR stores a pull request that was just opened, attached or merged,
-// without waiting for a refresh, and returns what the event did to its state.
-// Checks and comments already stored stay. A pr with no number records nothing.
-func RecordPR(st *store.Store, sessionID string, pr github.PR, ev status.PREvent) (status.PRTransition, error) {
+// without waiting for a refresh. Checks and comments already stored stay.
+func RecordPR(st *store.Store, sessionID string, pr github.PR) error {
 	if pr.Number == 0 {
-		return status.PRTransition{}, nil
+		return nil
 	}
-	cur := store.SessionPR{Number: pr.Number, URL: pr.URL, Title: pr.Title, Base: pr.Base, Head: pr.Head, CI: ""}
+	cur := store.SessionPR{Number: pr.Number, URL: pr.URL, Title: pr.Title, State: pr.State, Base: pr.Base, Head: pr.Head, CI: ""}
 	prs, err := st.ListPRs(sessionID)
 	if err != nil {
-		return status.PRTransition{}, err
+		return err
 	}
-	prior := status.PRNone
 	for _, p := range prs {
 		if p.Number == pr.Number {
-			prior = status.ParsePRState(p.State)
 			cur = p
-			cur.URL, cur.Title, cur.Base, cur.Head = pr.URL, pick(pr.Title, p.Title), pick(pr.Base, p.Base), pick(pr.Head, p.Head)
+			cur.URL, cur.Title, cur.State, cur.Base, cur.Head = pr.URL, pick(pr.Title, p.Title), pr.State, pick(pr.Base, p.Base), pick(pr.Head, p.Head)
 		}
 	}
-	tr := status.ApplyPR(prior, ev)
-	cur.State = string(tr.To)
-	return tr, st.SavePR(sessionID, cur, nil)
+	return st.SavePR(sessionID, cur, nil)
 }
 
 func pick(a, b string) string {
@@ -290,7 +265,7 @@ func Line(prs []store.SessionPR, commits []store.SessionCommit) string {
 		for _, p := range prs {
 			count[strings.ToLower(p.State)]++
 			comments += len(p.Comments)
-			if status.ParsePRState(p.State) == status.PROpen {
+			if strings.EqualFold(p.State, "OPEN") {
 				switch p.CI {
 				case "failing":
 					failing = append(failing, fmt.Sprintf("#%d", p.Number))

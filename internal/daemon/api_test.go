@@ -25,7 +25,6 @@ import (
 	"github.com/nickreck/aimessage/internal/recap"
 	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/skills"
-	"github.com/nickreck/aimessage/internal/status"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
@@ -1107,7 +1106,7 @@ func TestTodoRunLinksSessionAndAutoCompletes(t *testing.T) {
 		t.Fatalf("repo %q, want %q", bare.Repo, row.Repo)
 	}
 	// Merging the session's pull request finishes the todo.
-	if err := h.srv.sess.SetPR(row.ID, github.PR{Number: 7, URL: "https://example/pull/7"}, status.PRMerged); err != nil {
+	if err := h.srv.sess.SetPR(row.ID, github.PR{Number: 7, URL: "https://example/pull/7", State: "MERGED"}); err != nil {
 		t.Fatal(err)
 	}
 	h.want(200, "GET", "/v1/todos", nil, &list)
@@ -1347,23 +1346,6 @@ func TestCleanupMergedRemovesWorktreeAndBranch(t *testing.T) {
 	h.srv.cleanupClosed(dirty)
 	if !exists(dirty.Worktree) || gitx.BranchTip(repo, dirty.Branch) == "" {
 		t.Fatal("uncommitted work must not be deleted")
-	}
-}
-
-// A refresh that sees the session's own PR merged on the code host updates the
-// session's PR state too, so a PR merged outside the app is not stuck at OPEN.
-func TestRefreshSyncsTheSessionsPRState(t *testing.T) {
-	h := newHarness(t)
-	var row sessions.Row
-	h.want(200, "POST", "/v1/sessions", sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Prompt: "p", Name: "n", Mode: "terminal"}, &row)
-	if err := h.srv.sess.SetPR(row.ID, github.PR{Number: 7, URL: "https://example/pull/7"}, status.PROpen); err != nil {
-		t.Fatal(err)
-	}
-	sess, _ := h.srv.store.GetSession(row.ID)
-	h.srv.syncSessionPR(sess, recap.Activity{PRs: []store.SessionPR{{Number: 8, State: "MERGED"}, {Number: 7, State: "MERGED"}}})
-	got, _ := h.srv.store.GetSession(row.ID)
-	if got.PRState != string(status.PRMerged) {
-		t.Fatalf("pr_state %q, want MERGED", got.PRState)
 	}
 }
 
