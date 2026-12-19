@@ -42,6 +42,14 @@ func libraryPlannerText(r factory.Rubrics) string {
 	return "# The owner's rubrics\n\nThe owner wrote these rubrics for this project. Every piece is held to them: builders are told them, a reviewer must judge each written rubric, and the daemon runs each check on the branch when a builder reports done (a failed check always asks for changes). Plan so the pieces can meet them, and add their requirements to a piece's acceptance criteria where they matter.\n\n" + libraryBlock(r.Library) + "\n"
 }
 
+// routingGuideText is the planner's section on the owner's routing guide, or "".
+func routingGuideText(r factory.Rubrics) string {
+	if strings.TrimSpace(r.Routing) == "" {
+		return ""
+	}
+	return "\n# The owner's routing guide\n\nThe owner wrote this guide for choosing the builder model of a piece. Follow it when you set each piece's \"model\" field; it does not change grades, and code still ignores a model that is unavailable, over budget or more than one tier from the grade.\n\n" + strings.TrimSpace(r.Routing) + "\n\n"
+}
+
 // libraryBuilderText is the builder's section on the owner's rubrics, or "".
 func libraryBuilderText(r factory.Rubrics) string {
 	if len(r.Library) == 0 {
