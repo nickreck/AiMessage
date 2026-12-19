@@ -136,11 +136,13 @@ private struct ProjectFilterMenu: View {
 }
 
 /// The search box at the top of the list: a small rounded field like the one in Messages, not the big composer pill.
-private struct ListSearchField: View {
+struct ListSearchField: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
     @Binding var text: String
     var focus: FocusState<Bool>.Binding
+    /// Return: open the first match, or the row the arrow keys are on. The Factory list is the default.
+    var onSubmit: (() -> Void)?
 
     var body: some View {
         HStack(spacing: AppSpacing.sm) {
@@ -152,6 +154,7 @@ private struct ListSearchField: View {
                 .focusEffectDisabled()
                 .onExitCommand { text = ""; focus.wrappedValue = false }
                 .onSubmit {
+                    if let onSubmit { onSubmit(); focus.wrappedValue = false; return }
                     // Return opens the first match, or the row the arrow keys are on.
                     let ids = model.requestLayout.ids
                     if model.selectedID.map({ ids.contains($0) }) != true { model.selectedID = ids.first }

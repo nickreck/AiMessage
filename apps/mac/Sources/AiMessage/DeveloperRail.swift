@@ -7,7 +7,6 @@ import SwiftUI
 struct DeveloperRail: View {
     @EnvironmentObject var model: AppModel
     @FocusState private var searchFocused: Bool
-    @State private var hoveredID: String?
     @AppStorage("rail.pastExpanded") private var pastExpanded = false
     @State private var past: [Session] = []
 
@@ -27,22 +26,13 @@ struct DeveloperRail: View {
         let theme = model.theme
         List(selection: $model.selectedID) {
             ForEach(model.visible) { session in
-                let selected = model.selectedID == session.id
                 SessionRow(session: session, isOpen: model.open?.sessionID == session.id)
                     .tag(session.id)
                     .contentShape(Rectangle())
                     .onTapGesture { model.openSession(session.id) }
-                    .onHover { inside in hoveredID = inside ? session.id : (hoveredID == session.id ? nil : hoveredID) }
                     .contextMenu { SessionMenu(session: session) }
-                    .listRowBackground(
-                        RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous)
-                            .fill(selected ? theme.accent.opacity(0.28) : (hoveredID == session.id ? Color.primary.opacity(0.06) : Color.clear))
-                            .padding(.horizontal, AppSpacing.sm)
-                            .appAnimation(AppMotion.select, value: selected)
-                            .appAnimation(AppMotion.hover, value: hoveredID)
-                    )
             }
-            Section("Past sessions", isExpanded: $pastExpanded) {
+            Section(isExpanded: $pastExpanded) {
                 ForEach(pastVisible.prefix(Self.pastLimit)) { s in
                     PastRow(session: s) { past.removeAll { $0.id == s.id } }
                 }
@@ -51,25 +41,15 @@ struct DeveloperRail: View {
                         .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
                         .disabled(pastVisible.isEmpty)
                 }
+            } header: {
+                Text("Earlier").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
             }
         }
+        .listStyle(.sidebar)
         .task(id: "\(pastExpanded)/\(model.sessions.count)") { if pastExpanded { await loadPast() } }
         .scrollContentBackground(theme.isSystem ? .automatic : .hidden)
         .background(theme.isSystem ? Color.clear : theme.surface)
-        // The hairline and a gap live in the top safe area, so rows (and their
-        // highlight) start below them instead of being drawn under the search field.
-        .safeAreaInset(edge: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                Rectangle().fill(theme.border).frame(height: 1)
-                StartBar()
-            }
-        }
-        .searchable(text: $model.query, placement: .sidebar, prompt: "Search")
-        .searchFocused($searchFocused)
-        .onSubmit(of: .search) {
-            if model.selectedID == nil { model.move(1) }
-            if let id = model.selectedID { model.openSession(id) }
-        }
+        .safeAreaInset(edge: .top, spacing: 0) { header }
         .onChange(of: model.focusSearch) { _, on in
             if on {
                 searchFocused = true
@@ -79,8 +59,28 @@ struct DeveloperRail: View {
         .onChange(of: searchFocused) { _, on in model.searchActive = on }
         .overlay {
             if model.sessions.isEmpty {
-                ContentUnavailableView("No sessions", systemImage: "terminal", description: Text("Press \(model.keys("new")) to start one."))
+                Text("No sessions yet. Press \(model.keys("new")) to start one.")
+                    .font(AppFont.body).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(AppSpacing.xl)
             }
         }
+        .accessibilityLabel("Sessions")
+    }
+
+    /// The same header as the Factory request list: a title and the start buttons, then the search field.
+    private var header: some View {
+        VStack(spacing: AppSpacing.md) {
+            HStack(spacing: AppSpacing.md) {
+                Text("Sessions").font(.system(size: 13, weight: .semibold))
+                Spacer(minLength: 0)
+                StartBar()
+            }
+            ListSearchField(text: $model.query, focus: $searchFocused) {
+                if model.selectedID == nil { model.move(1) }
+                if let id = model.selectedID { model.openSession(id) }
+            }
+        }
+        .padding(.horizontal, AppSpacing.xl)
+        .padding(.top, AppSpacing.md).padding(.bottom, AppSpacing.md)
+        .background(model.theme.isSystem ? Color.clear : model.theme.surface)
     }
 }
