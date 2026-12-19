@@ -378,4 +378,22 @@ var migrations = []string{
 	// work_review_rounds / work_consult_limit setting applies.
 	`ALTER TABLE work ADD COLUMN review_rounds INTEGER NOT NULL DEFAULT 0;
 	 ALTER TABLE work ADD COLUMN consult_limit INTEGER NOT NULL DEFAULT 0`,
+	// Job analytics: one row per work tool call a job's agent makes (MCP), allowed or refused. The
+	// arguments are not kept, only their JSON size; at is unix ms.
+	`CREATE TABLE work_tool_calls (
+		id INTEGER PRIMARY KEY,
+		work_id TEXT NOT NULL,
+		session_id TEXT NOT NULL DEFAULT '',
+		role TEXT NOT NULL DEFAULT '',
+		piece_id TEXT NOT NULL DEFAULT '',
+		name TEXT NOT NULL,
+		at INTEGER NOT NULL,
+		duration_ms INTEGER NOT NULL DEFAULT 0,
+		ok INTEGER NOT NULL,
+		error TEXT NOT NULL DEFAULT '',
+		args_bytes INTEGER NOT NULL DEFAULT 0,
+		idem_key TEXT NOT NULL DEFAULT ''
+	 );
+	 CREATE INDEX work_tool_calls_work ON work_tool_calls(work_id, at);
+	 CREATE INDEX work_tool_calls_at ON work_tool_calls(at)`,
 }

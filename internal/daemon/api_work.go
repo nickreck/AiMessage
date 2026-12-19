@@ -581,15 +581,19 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.workDetail(got))
 }
 
-// startManager creates the read-only planner session recorded on a work item.
+// startManager creates the read-only planner session recorded on a work item, and records in the
+// ledger which model and effort it runs on (once per session, so the orchestrator's repair of a
+// manager that was never created does not write a second).
 func (s *Server) startManager(wk store.Work, model, effort string) error {
-	_, err := s.sess.Create(sessions.CreateRequest{ID: wk.ManagerSession, Name: "Plan: " + wk.Title, Repo: wk.Repo, Base: wk.Base, Tool: agents.Claude, Model: model,
+	row, err := s.sess.Create(sessions.CreateRequest{ID: wk.ManagerSession, Name: "Plan: " + wk.Title, Repo: wk.Repo, Base: wk.Base, Tool: agents.Claude, Model: model,
 		Effort: effort, Role: sessions.RoleManager, WorkID: wk.ID, Policy: sessions.PolicyReadOnly, Mode: sessions.ModeChat,
 		Skills: s.plannerSkills(wk)})
-	if err == nil {
-		s.cancelIdleQuit("new work")
+	if err != nil {
+		return err
 	}
-	return err
+	s.workSvc().SessionStarted(wk.ID, wk.ManagerSession, work.RoleManager, firstNonEmptyStr(row.Model, model), firstNonEmptyStr(row.Effort, effort), firstNonEmptyStr(row.Tool, agents.Claude))
+	s.cancelIdleQuit("new work")
+	return nil
 }
 
 func (s *Server) workEntries(w http.ResponseWriter, r *http.Request) {

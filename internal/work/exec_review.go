@@ -287,7 +287,7 @@ func (o *Orchestrator) startReviewer(w store.Work, st *runState, pr *pieceRun, t
 
 // relaunchReviewer starts a reviewer's session again on a fresh conversation: the open review
 // request is the task and the earlier rounds are the context.
-func (o *Orchestrator) relaunchReviewer(w store.Work, session string, as *agentState) error {
+func (o *Orchestrator) relaunchReviewer(w store.Work, session string, as *agentState, reason string) error {
 	t, ok := o.targetOf(w, session)
 	if !ok {
 		return fmt.Errorf("session %s reviews nothing of work %s", session, w.ID)
@@ -309,7 +309,9 @@ func (o *Orchestrator) relaunchReviewer(w store.Work, session string, as *agentS
 	if o.o.Service != nil {
 		history = o.o.Service.Reviews(w.ID, t.piece)
 	}
-	if err := o.o.Agents.Restart(session, ReviewerBootstrapPrompt(w, request, history)); err != nil {
+	err := o.o.Agents.Restart(session, ReviewerBootstrapPrompt(w, request, history))
+	o.relaunched(w, RoleReviewer, session, RelaunchRestart, reason, err)
+	if err != nil {
 		return err
 	}
 	for _, e := range o.pendingRequests(w, t) {
@@ -358,7 +360,7 @@ func (o *Orchestrator) RestartReviewer(workID, piece, session string) error {
 	}
 	pr := st.piece(key)
 	pr.rv.failures, pr.rv.retried, pr.rv.gaveUp, pr.rv.nextTry = 0, false, false, time.Time{}
-	if err := o.relaunchReviewer(w, session, &pr.rv); err != nil {
+	if err := o.relaunchReviewer(w, session, &pr.rv, RelaunchOwner); err != nil {
 		return err
 	}
 	st.count(&st.restarts)

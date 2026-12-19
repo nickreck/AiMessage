@@ -519,6 +519,7 @@ func (o *Orchestrator) startManager(w store.Work, st *runState) {
 		return
 	}
 	st.mgrStartFails = 0
+	o.o.Service.SessionStarted(w.ID, w.ManagerSession, RoleManager, "", "", "") // once: the daemon may have written it already
 	st.mgr.sent = map[int64]sentMsg{}
 	st.mgr.skipResumed = true // its first message is the kickoff
 	if o.o.Service != nil {
@@ -957,6 +958,7 @@ func (o *Orchestrator) startWorker(w store.Work, st *runState) {
 		return
 	}
 	st.startFails = 0
+	o.o.Service.SessionStarted(w.ID, w.WorkerSession, RoleWorker, "", "", "")
 	if o.closedNow(w.ID) {
 		o.closeSpawned(w, w.WorkerSession)
 		return
@@ -1047,10 +1049,11 @@ func (o *Orchestrator) handleExit(w store.Work, role, session string, as *agentS
 	if !as.retried {
 		as.retried = true
 		err = o.o.Agents.Resume(session)
+		o.relaunched(w, role, session, RelaunchResume, RelaunchExited, err)
 	} else {
 		as.retried = false
 		note = "The " + role + " conversation could not be resumed; it was relaunched fresh from the plan and the ledger."
-		err = o.relaunchFresh(w, role, session, as)
+		err = o.relaunchFresh(w, role, session, as, RelaunchExited)
 	}
 	if err != nil {
 		slog.Warn("work: relaunching a session", "work", w.ID, "role", role, "err", err)
@@ -1074,12 +1077,13 @@ func (o *Orchestrator) handleExit(w store.Work, role, session string, as *agentS
 // relaunchFresh starts the manager or the worker on a new conversation whose first message is the
 // bootstrap. Everything in the ledger so far is in that message, so what was still undelivered
 // counts as delivered.
-func (o *Orchestrator) relaunchFresh(w store.Work, role, session string, as *agentState) error {
+// reason is why (RelaunchExited, RelaunchOwner), for the session_relaunched entry.
+func (o *Orchestrator) relaunchFresh(w store.Work, role, session string, as *agentState, reason string) error {
 	if role == RoleWorker && w.IntegrationBranch != "" {
-		return o.relaunchPiece(w, session, as)
+		return o.relaunchPiece(w, session, as, reason)
 	}
 	if role == RoleReviewer {
-		return o.relaunchReviewer(w, session, as)
+		return o.relaunchReviewer(w, session, as, reason)
 	}
 	var plan *store.WorkPlan
 	if p, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent); ok {
@@ -1100,7 +1104,9 @@ func (o *Orchestrator) relaunchFresh(w store.Work, role, session string, as *age
 	} else {
 		prompt = BootstrapPrompt(w, ParsePolicy(w.PolicyJSON, w.Autonomy), plan, digest)
 	}
-	if err := o.o.Agents.Restart(session, prompt); err != nil {
+	err := o.o.Agents.Restart(session, prompt)
+	o.relaunched(w, role, session, RelaunchRestart, reason, err)
+	if err != nil {
 		return err
 	}
 	for _, e := range pending {
@@ -1136,11 +1142,18 @@ func (o *Orchestrator) RestartRole(workID, role string) error {
 		return conflict("this work item has no %s session", role)
 	}
 	as.failures, as.retried, as.gaveUp, as.nextTry = 0, false, false, time.Time{}
-	if err := o.relaunchFresh(w, role, session, as); err != nil {
+	if err := o.relaunchFresh(w, role, session, as, RelaunchOwner); err != nil {
 		return err
 	}
 	st.count(&st.restarts)
 	return nil
+}
+
+// relaunched records one attempt to relaunch a session (err is how it went) in the ledger.
+func (o *Orchestrator) relaunched(w store.Work, role, session, how, reason string, err error) {
+	if o.o.Service != nil {
+		o.o.Service.SessionRelaunched(w.ID, session, role, how, reason, err)
+	}
 }
 
 func reasonText(reason string) string {
