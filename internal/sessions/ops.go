@@ -183,6 +183,11 @@ func (m *Manager) relaunch(rec store.Session, rules string, resume bool) (Row, e
 	if rec.Worktree != "" && rec.RepoPath != "" && rec.Branch != "" {
 		if _, err := os.Stat(rec.Worktree); err != nil {
 			create := gitx.BranchTip(rec.RepoPath, rec.Branch) == ""
+			if create && rec.Role == RoleWorker && rec.WorkID != "" {
+				// Starting this builder again on a new empty branch would throw its work away
+				// without a word: it is for the owner to see.
+				return Row{}, fmt.Errorf("the branch %s of this builder no longer exists, so its work cannot be brought back", rec.Branch)
+			}
 			from := rec.BaseBranch
 			if create {
 				from = gitx.FreshBase(rec.RepoPath, from)

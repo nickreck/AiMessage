@@ -86,6 +86,23 @@ func (a workAgents) StartBuilder(w store.Work, spec work.BuilderSpec) (string, s
 	return row.Worktree, row.Branch, nil
 }
 
+// IsAncestor reports whether a merge commit is part of the integration branch.
+func (a workAgents) IsAncestor(w store.Work, sha string) (bool, error) {
+	_, dir, err := a.srv.integrationDir(w)
+	if err != nil {
+		return false, err
+	}
+	full, err := gitx.Run(dir, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+	if err != nil || full == "" {
+		return false, nil // the commit is not in the repository at all
+	}
+	base, err := gitx.Run(dir, "merge-base", full, "HEAD")
+	if err != nil {
+		return false, err
+	}
+	return base == full, nil
+}
+
 // SessionPlace is the worktree and branch a builder's session record holds.
 func (a workAgents) SessionPlace(sessionID string) (string, string, bool) {
 	rec, err := a.srv.store.GetSession(sessionID)

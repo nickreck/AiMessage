@@ -534,3 +534,36 @@ func isReviewerConsult(e store.WorkEntry) bool {
 func integrationItems(w store.Work) []factory.ReviewItem {
 	return factory.IntegrationReviewItemsOf(RubricsOf(w).Review)
 }
+
+// ReopenReview puts a piece that waits for the planner's decision on a review that was never
+// recorded back under review, and asks its reviewer to submit it again. It reports whether it did.
+// Nothing makes this state any more (the verdict is written before the piece moves on); it heals
+// pieces an earlier release left in it.
+func (s *Service) ReopenReview(workID, pieceID string) (bool, error) {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return false, err
+	}
+	gx, row, err := s.pieceOf(w, pieceID)
+	if err != nil {
+		return false, err
+	}
+	if row.Status != store.PieceStatusVerifying || row.ReviewRound == 0 || row.Accepted || row.ReviewerSession == "" {
+		return false, nil
+	}
+	if _, ok := s.reviewOfRound(w.ID, pieceID, row.ReviewRound); ok {
+		return false, nil
+	}
+	_, changed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusVerifying}, func(p *store.WorkPiece) bool { p.Status = store.PieceStatusReviewing; return true })
+	if err != nil || !changed {
+		return false, err
+	}
+	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleReviewer, Title: "Your review was not recorded",
+		Body:    fmt.Sprintf("Your review of piece %s, round %d, was not recorded. Submit it again with submit_review.", pieceID, row.ReviewRound),
+		Data:    map[string]any{"piece": pieceID, "round": row.ReviewRound},
+		IdemKey: fmt.Sprintf("reviewreopen:%s:%s:%d", w.ID, pieceID, row.ReviewRound)})
+	s.changed(workID)
+	s.wake(workID)
+	return true, nil
+}

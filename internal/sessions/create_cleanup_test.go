@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nickreck/aimessage/internal/agents"
 	"github.com/nickreck/aimessage/internal/events"
@@ -64,5 +65,53 @@ func TestFailedLaunchRemovesTheBranchItCreated(t *testing.T) {
 	}
 	if wts := gitIn(t, repo, "worktree", "list", "--porcelain"); strings.Count(wts, "worktree ") != 1 {
 		t.Fatalf("the failed launch leaked a worktree:\n%s", wts)
+	}
+}
+
+// A work builder whose branch was deleted outside is not silently started again on a new empty
+// branch: its work would be gone without a word. An ordinary session still gets its branch back.
+func TestRelaunchOfABuilderWhoseBranchWasDeletedFails(t *testing.T) {
+	gitPath, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not installed")
+	}
+	home := t.TempDir()
+	t.Setenv("AIMESSAGE_HOME", home)
+	t.Setenv("HOME", home)
+	bin := t.TempDir()
+	if err := os.Symlink(gitPath, filepath.Join(bin, "git")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin)
+	agents.ForgetCached()
+	t.Cleanup(agents.ForgetCached)
+	repo := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command("git", "init", "-q", "-b", "main", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "init")
+	st, err := store.Open(filepath.Join(t.TempDir(), "a.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	m := New(st, events.New(), "")
+	for _, tc := range []struct {
+		role, work string
+		wantErr    bool
+	}{{RoleWorker, "w1", true}, {RoleQuick, "", false}} {
+		rec := store.Session{ID: "s-" + tc.role, Name: "b", Tool: agents.Claude, Role: tc.role, WorkID: tc.work, RepoPath: repo, Branch: "agent/gone",
+			Worktree: filepath.Join(t.TempDir(), "gone"), BaseBranch: "main", Status: StatusWaiting, StartedAt: time.Now(), StateAt: time.Now()}
+		if err := st.SaveSession(rec); err != nil {
+			t.Fatal(err)
+		}
+		_, err := m.relaunch(rec, "", true)
+		got := err != nil && strings.Contains(err.Error(), "no longer exists")
+		if got != tc.wantErr {
+			t.Fatalf("role %q: error %v", tc.role, err)
+		}
 	}
 }

@@ -169,7 +169,9 @@ type runState struct {
 	// health counts what happened since the daemon started, for GET /v1/work/{id}.
 	hm                          sync.Mutex
 	restarts, sendFails, panics int
-	lastReconcile               time.Time
+	// anomalies counts inconsistencies the invariant check found since the daemon started.
+	anomalies     int
+	lastReconcile time.Time
 	// run serializes reconciles of one work item (its goroutine and a synchronous Reconcile).
 	run sync.Mutex
 	// pieces is what reconciling remembers of each piece's builder (plan graphs).
@@ -203,6 +205,8 @@ type pieceRun struct {
 	mergeFails  int
 	mergeNext   time.Time
 	mergeStall  bool
+	// mergeChecked says the merged commit was confirmed to be in the integration branch.
+	mergeChecked bool
 }
 
 func (st *runState) piece(id string) *pieceRun {

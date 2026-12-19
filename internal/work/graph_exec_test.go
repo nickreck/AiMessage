@@ -35,7 +35,9 @@ type fakeGraph struct {
 	// onStart, when set, is called after a builder, reviewer or worker session was created and before
 	// the start returns: a test blocks in it to cancel the work while the session is being created.
 	onStart func(kind string)
-	placed  map[string][2]string
+	// notAncestor are merge commits the integration branch does not contain.
+	notAncestor map[string]bool
+	placed      map[string][2]string
 	// reviewers: StartReviewer specs, RefreshReviewer calls ("session ref"), and their errors.
 	reviewSpecs   []ReviewerSpec
 	refreshes     []string
@@ -122,6 +124,12 @@ func (f *fakeAgents) StartBuilder(w store.Work, spec BuilderSpec) (string, strin
 		panic("the daemon died after creating the builder")
 	}
 	return "/wt/" + spec.SessionID, branch, nil
+}
+
+func (f *fakeAgents) IsAncestor(w store.Work, sha string) (bool, error) {
+	f.gmu.Lock()
+	defer f.gmu.Unlock()
+	return !f.notAncestor[sha], nil
 }
 
 func (f *fakeAgents) SessionPlace(sessionID string) (string, string, bool) {

@@ -161,6 +161,7 @@ func (o *Orchestrator) reconcileGraph(w store.Work, st *runState) bool {
 	o.schedule(w, gx, st)
 	gx = reload()
 	o.sweepSessions(w, gx, st)
+	o.checkInvariants(w, gx, st)
 	_ = svc.CheckIntegrationReady(w.ID)
 	if nw, err := o.o.Store.GetWork(w.ID); err == nil && nw.Phase == PhaseVerifying {
 		if gx = reload(); gx.AllDone() && needsIntegrationReview(gx) {
