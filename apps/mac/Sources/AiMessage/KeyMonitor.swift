@@ -33,12 +33,20 @@ final class ListKeyMonitor {
         let map = model.keymap
 
         if map["back"]?.contains(key) == true, model.open != nil || model.selectedID != nil {
+            sequence.reset()
             model.toggleOverview()
             return true
         }
-        guard model.open == nil else { return false }
+        let typing = window.firstResponder.map { $0 is NSText || $0 is NSTextField } ?? false
+        // A job's page has no terminal: the key that backs out of a page works there too.
+        if model.open != nil, model.open?.sessionID == nil, !typing, map["sidebar"]?.contains(key) == true {
+            model.showPage()
+            return true
+        }
+        guard model.open == nil else { sequence.reset(); return false }
 
-        if let responder = window.firstResponder, responder is NSText || responder is NSTextField {
+        if typing {
+            sequence.reset()
             // A focused text box (the start box, a job's message box, an inline answer) keeps its keys; Esc leaves it.
             if !model.searchActive, !SidebarID.isSession(model.selectedID) {
                 if key == "esc" {
@@ -61,45 +69,67 @@ final class ListKeyMonitor {
         }
 
         if key == "esc" {
+            sequence.reset()
             guard !model.query.isEmpty else { return false }
             model.query = ""
             return true
         }
-        if let moved = move(key, model: model, map: map) { return moved }
-        guard let action = map.first(where: { Keymap.isListKey(key) && $0.value.contains(key) })?.key else { return false }
-        return perform(action, model: model)
+        let keys = Self.listKeys(map)
+        let fired = sequence.feed(key, in: keys)
+        if sequence.waiting {
+            armTimeout(model: model, keys: keys)
+            return true
+        }
+        timeout?.cancel()
+        var handled = false
+        for action in fired where perform(action, model: model) { handled = true }
+        return handled
     }
 
-    private var pendingKeys = ""
+    /// Multi-key bindings (gg, gt, dd, cw, ga…) under way; a lone g, d or c fires nothing.
+    private var sequence = KeySequencer()
+    private var timeout: DispatchWorkItem?
 
-    /// Row movement from the keymap: down, up, top, bottom and the half pages. nil when the key is none of them.
-    private func move(_ key: String, model: AppModel, map: [String: [String]]) -> Bool? {
-        let typed = pendingKeys
-        pendingKeys = ""
-        for action in ["top", "bottom", "half_down", "half_up", "down", "up"] {
-            let s = Keymap.step(action, key: key, pending: typed, in: map)
-            if s.hit {
-                switch action {
-                case "top": model.selectEdge(first: true)
-                case "bottom": model.selectEdge(first: false)
-                case "half_down": model.move(6)
-                case "half_up": model.move(-6)
-                case "down": model.move(1)
-                default: model.move(-1)
-                }
-                return true
+    /// The bindings the list acts on. The palette (:), :q and the key hints (;) are KeyGate's, which sees
+    /// every key first in every window.
+    static func listKeys(_ map: [String: [String]]) -> [String: [String]] {
+        var keys = map
+        for action in KeyGate.ownActions { keys[action] = nil }
+        if let quit = keys["quit"] { keys["quit"] = quit.filter { !KeyNames.isSequence($0) } }
+        return keys
+    }
+
+    private func armTimeout(model: AppModel, keys: [String: [String]]) {
+        timeout?.cancel()
+        let work = DispatchWorkItem { [weak self, weak model] in
+            MainActor.assumeIsolated {
+                guard let self, let model else { return }
+                if let action = self.sequence.timeout(in: keys) { _ = self.perform(action, model: model) }
             }
-            if !s.pending.isEmpty { pendingKeys = s.pending; return true }
         }
-        return nil
+        timeout = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + KeySequencer.waitSeconds, execute: work)
     }
 
     private func perform(_ action: String, model: AppModel) -> Bool {
         let current = model.selected
         switch action {
+        case "down": model.move(1)
+        case "up": model.move(-1)
+        case "top": model.selectEdge(first: true)
+        case "bottom": model.selectEdge(first: false)
+        case "half_down": model.move(6)
+        case "half_up": model.move(-6)
+        case "next": model.cycleOpen(1)
+        case "prev": model.cycleOpen(-1)
+        case "search_next", "search_prev":
+            guard let id = KeyPresets.searchStep(model.navIDs, from: model.selectedID, forward: action == "search_next",
+                                                 query: model.query) else { return false }
+            model.selectedID = id
         case "open": if let id = model.selectedID { model.openItem(id) }
         case "new": model.newTask()
         case "new_job": model.newRequest()
+        case "insert": model.startTyping()
         case "new_background": model.present(.newSession(background: true, compare: false))
         case "quick": model.openQuick()
         case "compare": model.present(.newSession(background: false, compare: true))
