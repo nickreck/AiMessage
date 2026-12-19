@@ -1,3 +1,4 @@
+import AgentKit
 import AppKit
 import UserNotifications
 
@@ -10,6 +11,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if Bundle.main.bundleIdentifier != nil {
             let center = UNUserNotificationCenter.current()
             center.delegate = self
+            NotifyCategories.shared.restore()
             center.requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
         }
         let nc = NotificationCenter.default
@@ -79,16 +81,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     nonisolated func userNotificationCenter(
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {
-        let info = response.notification.request.content.userInfo
+        let content = response.notification.request.content
+        let info = content.userInfo
         let id = info["session"] as? String ?? ""
         let work = info["work"] as? String ?? ""
-        await MainActor.run {
-            self.showMainWindow()
-            if !work.isEmpty {
-                AppModel.shared.openWork(work)
-            } else if !id.isEmpty {
-                AppModel.shared.openSession(id)
+        let prompt = (info["prompt"] as? [String: Any]).flatMap { NotifyPrompt(userInfo: $0) }
+        let title = content.title
+        let typed = (response as? UNTextInputNotificationResponse)?.userText
+        let action = response.actionIdentifier
+        switch action {
+        case UNNotificationDismissActionIdentifier:
+            return
+        case UNNotificationDefaultActionIdentifier:
+            await MainActor.run {
+                self.showMainWindow()
+                if !work.isEmpty {
+                    AppModel.shared.openWork(work)
+                } else if !id.isEmpty {
+                    AppModel.shared.openSession(id)
+                }
             }
+        default:
+            // One of our buttons: answer in place, and leave the window alone.
+            guard let prompt else { return }
+            await AppModel.shared.answerFromNotification(prompt, action: action, text: typed, title: title)
         }
     }
 }

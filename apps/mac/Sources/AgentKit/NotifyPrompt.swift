@@ -86,6 +86,13 @@ public struct NotifyPrompt: Equatable, Sendable {
         }
     }
 
+    /// One notice of each fixed shape, for registering their categories when the app starts.
+    public static let fixedShapes: [NotifyPrompt] = [
+        NotifyPrompt(kind: .chatApproval, workID: "", sessionID: "", ref: "", version: 0, question: "", options: [], body: ""),
+        NotifyPrompt(kind: .planApproval, workID: "", sessionID: "", ref: "", version: 0, question: "", options: [], body: ""),
+        NotifyPrompt(kind: .workQuestion, workID: "", sessionID: "", ref: "", version: 0, question: "", options: [], body: ""),
+    ]
+
     // MARK: Answers
 
     /// What a chosen button sends, or nil when it needs words and has none, or the button is not one of this notice's.
