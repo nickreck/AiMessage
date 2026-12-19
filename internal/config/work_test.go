@@ -38,7 +38,7 @@ func TestUpgradeConvertsTheOldAutonomyScaleOnce(t *testing.T) {
 		c := Default()
 		c.Version, c.WorkAutonomy = 1, old
 		c.Upgrade()
-		if c.WorkAutonomy != want || c.Version != 2 {
+		if c.WorkAutonomy != want || c.Version != ConfigVersion {
 			t.Errorf("v1 autonomy %d became %d (version %d), want %d", old, c.WorkAutonomy, c.Version, want)
 		}
 		c.Upgrade() // a second pass must not convert again
@@ -53,7 +53,7 @@ func TestUpgradeConvertsTheOldAutonomyScaleOnce(t *testing.T) {
 	c.WorkAutonomy = 4
 	c.Upgrade()
 	if c.WorkAutonomy != 4 {
-		t.Fatal("a version 2 config is untouched")
+		t.Fatal("a current config is untouched")
 	}
 	c.Version, c.WorkAutonomy = 1, 7 // out of the old range: left for Validate to judge
 	c.Upgrade()

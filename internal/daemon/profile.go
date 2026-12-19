@@ -49,7 +49,8 @@ func (s *Server) managerProfile(sess store.Session) agents.Profile {
 	if err != nil {
 		return agents.Profile{Err: fmt.Errorf("manager session %s: work item %q: %w", sess.ID, sess.WorkID, err)}
 	}
-	prof := readonlyProfile(sess, configOf(s.store), s.sess.Exe())
+	cfg := configOf(s.store)
+	prof := readonlyProfile(sess, cfg, s.sess.Exe())
 	if prof.Err != nil {
 		return prof
 	}
@@ -61,7 +62,7 @@ func (s *Server) managerProfile(sess store.Session) agents.Profile {
 	if err != nil {
 		return agents.Profile{Err: fmt.Errorf("manager session %s: mcp config: %w", sess.ID, err)}
 	}
-	prof.AppendSystemPrompt += "\n\n" + work.ManagerPromptWith(w, work.ParsePolicy(w.PolicyJSON, w.Autonomy), s.workSkills(w))
+	prof.AppendSystemPrompt += "\n\n" + work.ManagerPromptFor(w, work.ParsePolicy(w.PolicyJSON, w.Autonomy), s.workSkills(w), cfg.Audience)
 	prof.AllowedTools = append(prof.AllowedTools, workToolsAllow)
 	prof.MCPConfig = mcp
 	prof.Env = append(prof.Env, "AIMESSAGE_WORK_TOKEN="+token, "AIMESSAGE_WORK_ROLE="+work.RoleManager)
@@ -100,7 +101,8 @@ func (s *Server) reviewerProfile(sess store.Session) agents.Profile {
 	} else if w.IntegrationReviewer != sess.ID {
 		return agents.Profile{Err: fmt.Errorf("reviewer session %s reviews nothing of work item %q", sess.ID, w.ID)}
 	}
-	prof := readonlyProfile(sess, configOf(s.store), s.sess.Exe())
+	cfg := configOf(s.store)
+	prof := readonlyProfile(sess, cfg, s.sess.Exe())
 	if prof.Err != nil {
 		return prof
 	}

@@ -977,6 +977,9 @@
           "activity_log": {
             "type": "boolean"
           },
+          "audience": {
+            "type": "string"
+          },
           "auto_fallback": {
             "type": "boolean"
           },
@@ -1014,6 +1017,9 @@
             "type": "string"
           },
           "issue_repo": {
+            "type": "string"
+          },
+          "key_style": {
             "type": "string"
           },
           "keymap": {
@@ -1219,6 +1225,7 @@
           "active_repo",
           "active_scheme",
           "activity_log",
+          "audience",
           "auto_fallback",
           "chrome_default",
           "claude_args",
@@ -1230,6 +1237,7 @@
           "grok_no_builtin_memory",
           "grok_path",
           "issue_repo",
+          "key_style",
           "keymap",
           "memory_enabled",
           "model",
@@ -5293,6 +5301,9 @@
       },
       "SetupFinish": {
         "properties": {
+          "audience": {
+            "type": "string"
+          },
           "chrome": {
             "type": "boolean"
           },
@@ -5379,6 +5390,9 @@
       },
       "SetupStatus": {
         "properties": {
+          "audience": {
+            "type": "string"
+          },
           "brew": {
             "type": "boolean"
           },
@@ -5405,6 +5419,7 @@
           }
         },
         "required": [
+          "audience",
           "brew",
           "chrome",
           "complete",
@@ -9620,7 +9635,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Every setting."
+        "summary": "Every setting. keymap holds only the user's overrides of the key_style preset (vim or classic; the presets are internal/config/keymap_vim.json and keymap_classic.json); audience is engineer or domain_expert, empty meaning engineer."
       },
       "post": {
         "requestBody": {
@@ -9682,7 +9697,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "What the welcome wizard shows: agents (found, signed in), repos folder, memory wiring, whether Homebrew exists."
+        "summary": "What the welcome wizard shows: agents (found, signed in), repos folder, memory wiring, whether Homebrew exists, and the saved audience (empty when never chosen)."
       }
     },
     "/v1/setup/finish": {
@@ -9719,7 +9734,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Save the wizard's choices (agents, repos folder, default model, spend mode, memory), wire memory and mark setup complete."
+        "summary": "Save the wizard's choices (agents, repos folder, default model, spend mode, memory, audience: engineer or domain_expert), wire memory and mark setup complete."
       }
     },
     "/v1/setup/jobs": {

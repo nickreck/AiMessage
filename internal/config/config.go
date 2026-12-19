@@ -62,23 +62,30 @@ type Config struct {
 	WindowBudget      map[string]float64 `json:"window_budget"`
 	WindowTokenBudget map[string]int64   `json:"window_token_budget"`
 	// UsageMode is what the toolbar budget bar measures: "cost" or "tokens".
-	UsageMode        string              `json:"usage_mode"`
-	Notify           bool                `json:"notify"`
-	ActivityLog      bool                `json:"activity_log"`
-	Keymap           map[string][]string `json:"keymap"`
-	Schemes          []Scheme            `json:"schemes"`
-	ActiveScheme     string              `json:"active_scheme"`
-	ClaudePath       string              `json:"claude_path"`
-	GrokPath         string              `json:"grok_path"`
-	ClaudeArgs       []string            `json:"claude_args"`
-	GrokArgs         []string            `json:"grok_args"`
-	ClaudeFallback   string              `json:"claude_fallback"`
-	GrokFallback     string              `json:"grok_fallback"`
-	AutoFallback     bool                `json:"auto_fallback"`
-	WorktreeCopy     []string            `json:"worktree_copy"`
-	PrSummary        bool                `json:"pr_summary"`
-	SwitchSummary    bool                `json:"switch_summary"`
-	TimesheetIdleMin int                 `json:"timesheet_idle_min"`
+	UsageMode   string `json:"usage_mode"`
+	Notify      bool   `json:"notify"`
+	ActivityLog bool   `json:"activity_log"`
+	// Keymap holds only the user's overrides: actions whose bindings differ from the key_style
+	// preset. EffectiveKeymap is the keymap in force. Validate drops entries equal to the preset.
+	Keymap map[string][]string `json:"keymap"`
+	// KeyStyle is the preset keymap: "vim" (the default when empty) or "classic".
+	KeyStyle string `json:"key_style"`
+	// Audience is who the owner is, which shapes what the planner asks them: "engineer" (the
+	// default when empty) or "domain_expert".
+	Audience         string   `json:"audience"`
+	Schemes          []Scheme `json:"schemes"`
+	ActiveScheme     string   `json:"active_scheme"`
+	ClaudePath       string   `json:"claude_path"`
+	GrokPath         string   `json:"grok_path"`
+	ClaudeArgs       []string `json:"claude_args"`
+	GrokArgs         []string `json:"grok_args"`
+	ClaudeFallback   string   `json:"claude_fallback"`
+	GrokFallback     string   `json:"grok_fallback"`
+	AutoFallback     bool     `json:"auto_fallback"`
+	WorktreeCopy     []string `json:"worktree_copy"`
+	PrSummary        bool     `json:"pr_summary"`
+	SwitchSummary    bool     `json:"switch_summary"`
+	TimesheetIdleMin int      `json:"timesheet_idle_min"`
 	// TimesheetCategories maps a repo name to its timesheet category.
 	TimesheetCategories map[string]string `json:"timesheet_categories"`
 	IssueRepo           string            `json:"issue_repo"`
@@ -302,7 +309,7 @@ func (c Config) DefaultTool() string {
 // Default is a new install's settings.
 func Default() Config {
 	return Config{
-		Version:             2,
+		Version:             ConfigVersion,
 		Model:               "opusplan",
 		Tools:               []string{},
 		MonthlyBudget:       map[string]float64{},
@@ -312,7 +319,7 @@ func Default() Config {
 		UsageMode:           "cost",
 		Notify:              true,
 		ActivityLog:         true,
-		Keymap:              DefaultKeymap(),
+		Keymap:              map[string][]string{},
 		Schemes:             BuiltinSchemes(),
 		ActiveScheme:        "system",
 		AutoFallback:        true,
@@ -337,12 +344,16 @@ func Default() Config {
 }
 
 // ConfigVersion is the current Config.Version. Version 2 moved work_autonomy from the old
-// 1 to 5 slider to the nine position one.
-const ConfigVersion = 2
+// 1 to 5 slider to the nine position one. Version 3 made keymap hold overrides only.
+const ConfigVersion = 3
 
-// Upgrade brings a config read from storage up to ConfigVersion, once: a version 1 work_autonomy
-// n in 1 to 5 becomes 2n-1, so the same preset stays selected on the nine position slider (0, unset,
-// stays 0). A config already at ConfigVersion is untouched, so it cannot convert twice.
+// Upgrade brings a config read from storage up to ConfigVersion, once. Each step runs only for a
+// config below its version, so nothing converts twice.
+//   - Version 2: a version 1 work_autonomy n in 1 to 5 becomes 2n-1, so the same preset stays
+//     selected on the nine position slider (0, unset, stays 0).
+//   - Version 3: keymap becomes overrides only. Every stored entry equal to a default the CLI or the
+//     Mac app shipped before is dropped (a config saved once held the whole default keymap); the
+//     entries left are the user's own bindings and are kept.
 func (c *Config) Upgrade() {
 	if c.Version < 2 {
 		if c.WorkAutonomy >= 1 && c.WorkAutonomy <= 5 {
@@ -350,50 +361,25 @@ func (c *Config) Upgrade() {
 		}
 		c.Version = 2
 	}
+	if c.Version < 3 {
+		c.Keymap = dropLegacyKeymapDefaults(c.Keymap)
+		c.Version = 3
+	}
+	c.Keymap = KeymapOverrides(c.KeyStyle, c.Keymap)
 }
 
-// DefaultKeymap binds actions to shortcuts. The Mac app and the CLI share it.
-func DefaultKeymap() map[string][]string {
-	return map[string][]string{
-		"new":         {"n", "cmd+n"},
-		"new_session": {"N", "shift+cmd+n"},
-		"developer":   {"shift+cmd+u"},
-		"compare":     {"v"},
-		"view":        {"shift+cmd+e"},
-		"open":        {"enter", "l"},
-		"ship":        {"p", "shift+cmd+g"},
-		"model":       {"c", "shift+cmd+m"},
-		"rename":      {"e"},
-		"close":       {"x"},
-		"history":     {"h", "shift+cmd+y"},
-		"retry":       {"f"},
-		"budget":      {"b"},
-		"usage":       {"u"},
-		"analytics":   {"t", "shift+cmd+t"},
-		"settings":    {"s", "cmd+,"},
-		"refresh":     {"r"},
-		"help":        {"?", "cmd+/"},
-		"quit":        {"q", "cmd+q"},
-		"feedback":    {"!"},
-		"memory":      {"m"},
-		"todos":       {"d", "shift+cmd+d"},
-		"doctor":      {"shift+cmd+o"},
-		"palette":     {"cmd+k"},
-		"sidebar":     {"\\", "cmd+\\"},
-		"back":        {"ctrl+\\"},
-		"next":        {"cmd+]"},
-		"prev":        {"cmd+["},
-		"search":      {"/", "i"},
-		"down":        {"j", "down"},
-		"up":          {"k", "up"},
-		"top":         {"gg", "home"},
-		"bottom":      {"G", "end"},
-		"half_down":   {"ctrl+d", "pgdown"},
-		"half_up":     {"ctrl+u", "pgup"},
-		"hints":       {";"},
-		"command":     {":"},
-		"text_normal": {"esc", "ctrl+["},
+// Audiences: who the owner is.
+const (
+	AudienceEngineer     = "engineer"
+	AudienceDomainExpert = "domain_expert"
+)
+
+// AudienceOrDefault is audience with its default applied: empty means engineer.
+func (c Config) AudienceOrDefault() string {
+	if c.Audience == "" {
+		return AudienceEngineer
 	}
+	return c.Audience
 }
 
 // BuiltinSchemes are the palettes shipped with the app.
@@ -542,7 +528,8 @@ func expandHome(p string) string {
 	return p
 }
 
-// Validate checks fields that have a closed set of values.
+// Validate checks fields that have a closed set of values. It also tidies two fields in place:
+// repo titles are trimmed and keymap keeps only the entries that differ from the key_style preset.
 func Validate(c *Config) error {
 	for i := range c.Repos {
 		t, err := CleanRepoTitle(c.Repos[i].Title)
@@ -566,6 +553,18 @@ func Validate(c *Config) error {
 			return fmt.Errorf("window_token_budget.%s must be >= 0", name)
 		}
 	}
+	switch c.Audience {
+	case "", AudienceEngineer, AudienceDomainExpert:
+	default:
+		return fmt.Errorf("audience must be engineer or domain_expert")
+	}
+	switch c.KeyStyle {
+	case "", KeyStyleVim, KeyStyleClassic:
+	default:
+		return fmt.Errorf("key_style must be vim or classic")
+	}
+	// keymap holds overrides only: never store a binding the preset already has.
+	c.Keymap = KeymapOverrides(c.KeyStyle, c.Keymap)
 	switch c.SessionView {
 	case "", "chat", "terminal":
 	default:

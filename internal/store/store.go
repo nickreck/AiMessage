@@ -166,15 +166,15 @@ func (s *Store) LoadConfig() (config.Config, error) {
 	if err := json.Unmarshal([]byte(raw), &c); err != nil {
 		return config.Config{}, err
 	}
+	// keymap holds overrides only (version 3): Upgrade drops what a config saved before stored of
+	// the defaults, and a missing keymap stays empty so the preset never lands in the saved document.
 	c.Upgrade()
-	if c.Keymap == nil {
-		c.Keymap = config.DefaultKeymap()
-	}
 	c.Schemes = config.MergeBuiltinSchemes(c.Schemes)
 	return c, nil
 }
 
-// SaveConfig writes the settings document.
+// SaveConfig writes the settings document. Validate leaves only the real overrides in keymap, so
+// the key_style preset is never written into it.
 func (s *Store) SaveConfig(c config.Config) error {
 	if err := config.Validate(&c); err != nil {
 		return err
