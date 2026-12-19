@@ -32,4 +32,18 @@ final class ToolDetailTests: XCTestCase {
         XCTAssertEqual(ToolDetail.result(#"{"b":1,"a":2}"#), "{\n  \"a\" : 2,\n  \"b\" : 1\n}")
         XCTAssertEqual(ToolDetail.result("{not json"), "{not json")
     }
+
+    func testHeadlinePrefersDescriptionOverCommand() {
+        let h = ToolDetail.headline(input: #"{"command":"git status","description":"Show\n changes"}"#, summary: "git status")
+        XCTAssertEqual(h.text, "Show changes")
+        XCTAssertFalse(h.mono)
+    }
+
+    func testHeadlineFallsBackToSummary() {
+        for input in [#"{"command":"ls","description":"  "}"#, #"{"file_path":"a.go"}"#, "{not json", ""] {
+            let h = ToolDetail.headline(input: input, summary: "S")
+            XCTAssertEqual(h.text, "S")
+            XCTAssertTrue(h.mono)
+        }
+    }
 }

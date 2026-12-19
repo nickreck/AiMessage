@@ -751,8 +751,11 @@ private struct ToolRow: View {
                     }
                     .animation(ChatMotion.play(ChatMotion.pop, reduceMotion), value: part.done)
                     Text(part.tool).fontWeight(.semibold).foregroundStyle(part.done && part.isError ? theme.bad : theme.text)
-                    if !part.summary.isEmpty {
-                        Text(part.summary).font(AppFont.codeMeta).foregroundStyle(theme.muted).lineLimit(1)
+                    let head = ToolDetail.headline(input: part.input, summary: part.summary)
+                    if !head.text.isEmpty {
+                        Text(head.text).font(head.mono ? AppFont.codeMeta : AppFont.meta)
+                            .foregroundStyle(theme.muted).lineLimit(1)
+                            .help(head.mono ? "" : part.summary)
                     }
                     Image(systemName: open ? "chevron.up" : "chevron.down").font(AppFont.note).foregroundStyle(.tertiary)
                 }
