@@ -131,16 +131,14 @@ struct MainToolbar: ToolbarContent {
     @ObservedObject var model: AppModel
 
     var body: some ToolbarContent {
-        // Both views have Analytics, Settings and the palette; To-dos and the More menu are the Developer view's (the menu bar
-        // has every one of their items). Few bubbles keeps the bar narrow enough for the centred title to clear it, and
+        // Both views have Analytics, To-dos, Settings and the palette; the More menu is the Developer view's (the menu bar
+        // has every one of its items). Few bubbles keeps the bar narrow enough for the centred title to clear it, and
         // narrow enough that AppKit never folds the right-hand items into a ">>" menu at the smallest window width.
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.analytics) } label: { Label("Analytics", systemImage: "chart.xyaxis.line") }
                 .help(model.tip("Analytics", "analytics"))
-            if model.developerView {
-                Button { model.present(.todos) } label: { Label("To-dos", systemImage: "checklist") }
-                    .help(model.tip("To-dos", "todos"))
-            }
+            Button { model.present(.todos) } label: { Label("To-dos", systemImage: "checklist") }
+                .help(model.tip("To-dos", "todos"))
             Button { model.present(.palette) } label: { Label("Command palette", systemImage: "magnifyingglass") }
                 .help(model.tip("Command palette", "palette"))
         }
@@ -242,32 +240,19 @@ enum PinnedTitleBar {
 
 // MARK: Pinned session controls
 
-/// Sidebar toggle and side-by-side. Hosted as a titlebar accessory next to the
+/// The view switch and the sidebar toggle. Hosted as a titlebar accessory next to the
 /// traffic lights, because toolbar items in a split view slide with the sidebar divider.
 struct SessionControls: View {
     @EnvironmentObject var model: AppModel
-
-    private var canSplit: Bool {
-        model.canSplit
-    }
 
     var body: some View {
         HStack(spacing: 0) {
             // The view switch comes first and never moves: it is what you click to change views.
             ViewSwitch()
-            // Then the buttons that belong to the layout: the sidebar button in the Sidebar style, side by side in Developer.
-            if model.navStyle.hasSidebar || model.developerView {
+            // Then the sidebar button, in the Sidebar style only (both views). Side by side is in the session's menu.
+            if model.navStyle.hasSidebar {
                 HStack(spacing: AppSpacing.hairline) {
-                    if model.navStyle.hasSidebar {
-                        control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
-                    }
-                    if model.developerView {
-                        control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
-                                model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
-                            model.splitCompare.toggle()
-                        }
-                        .disabled(!canSplit)
-                    }
+                    control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
                 }
                 .padding(.horizontal, 3)
                 .padding(.vertical, 3)

@@ -223,6 +223,15 @@ struct TodoSheet: View {
         return !t.bool("done") && (link.isEmpty || model.session(link.str("session_id")) == nil)
     }
 
+    /// Whether the start button applies: Developer runs an agent on it, Factory turns it into a job.
+    private func canStart(_ t: JSON) -> Bool { model.developerView ? canRun(t) : canPlan(t) }
+
+    /// The start button, which is the only thing that differs between the views. Developer sends the description to a
+    /// background agent and stays in the list; Factory puts it in the new job wizard.
+    private func start(_ t: JSON) {
+        if model.developerView { Task { await run(t, confirm: false) } } else { planning = t }
+    }
+
     private func canPlan(_ t: JSON) -> Bool { TodoStyle.canPlanAsWork(done: t.bool("done"), workID: t.str("work_id")) }
 
     /// Links the new request to the to-do it was made from, then leaves the list for the request page.
@@ -239,7 +248,7 @@ struct TodoSheet: View {
         }
         guard let t = todos.first(where: { $0.todoID == id }) else { return }
         let session = t.obj("link").str("session_id")
-        if canRun(t) { Task { await run(t, confirm: false) } }
+        if canStart(t) { start(t) }
         else if model.session(session) != nil { model.openSession(session); dismiss() }
         else { editing = t }
     }
@@ -260,9 +269,9 @@ struct TodoSheet: View {
             switch key {
             case " ", "x": Task { await change(t, ["done": !t.bool("done")]) }
             case "e": editing = t
-            case "w": guard canPlan(t) else { return false }; planning = t
+            case "w": guard model.developerView, canPlan(t) else { return false }; planning = t
             case "d": Task { await remove(t) }
-            case "r": guard canRun(t) else { return false }; Task { await run(t, confirm: false) }
+            case "r": guard canStart(t) else { return false }; start(t)
             case "p": Task { await change(t, ["priority": (Int(t.int("priority") ?? 0) + 1) % TodoStyle.priorities.count]) }
             default: return false
             }
@@ -272,7 +281,9 @@ struct TodoSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            SheetHeader(title: "To-dos", subtitle: "Run one to have an agent work on it. Merging its deliverable finishes it. To-dos stay local until you pull GitHub issues.")
+            SheetHeader(title: "To-dos", subtitle: model.developerView
+                ? "Run one to have an agent work on it. Merging its deliverable finishes it. To-dos stay local until you pull GitHub issues."
+                : "Start one to turn it into a job. Delivering the job finishes it. To-dos stay local until you pull GitHub issues.")
             HStack {
                 Picker("Repository", selection: $scope) {
                     Text("All").tag("")
@@ -312,7 +323,9 @@ struct TodoSheet: View {
             }
             .frame(minHeight: 240)
             HStack(spacing: AppSpacing.sm) {
-                Text("j k move · / search · ⏎ run or open · space done · w make it a request · e edit · d delete · n new · t tag · o repo · p priority")
+                Text(model.developerView
+                     ? "j k move · / search · ⏎ run or open · space done · w make it a request · e edit · d delete · n new · t tag · o repo · p priority"
+                     : "j k move · / search · ⏎ start a job · space done · e edit · d delete · n new · t tag · o repo · p priority")
                     .font(AppFont.meta).foregroundStyle(.tertiary).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -420,11 +433,12 @@ struct TodoSheet: View {
                 if !workLink.isEmpty { workLinkLine(workLink) }
             }
             Spacer()
-            if !done && (link.isEmpty || model.session(link.str("session_id")) == nil) {
-                Button { Task { await run(t, confirm: false) } } label: { Image(systemName: "play.fill") }
-                    .buttonStyle(.plain).help("Run: have an agent work on this to-do")
+            if !done && canStart(t) {
+                Button { start(t) } label: { Image(systemName: "play.fill") }
+                    .buttonStyle(.plain)
+                    .help(model.developerView ? "Run: have an agent work on this to-do" : "Start a job from this to-do")
             }
-            if canPlan(t) {
+            if model.developerView && canPlan(t) {
                 Button { planning = t } label: { Image(systemName: "list.bullet.clipboard") }
                     .buttonStyle(.plain).help("Make this a request: a planner plans it first (w)")
             }
@@ -432,7 +446,7 @@ struct TodoSheet: View {
             Button { Task { await remove(t) } } label: { Image(systemName: "trash") }.buttonStyle(.plain).help("Delete")
         }
         .contextMenu {
-            if canPlan(t) { Button("Make a Request…") { planning = t } }
+            if canPlan(t) { Button(model.developerView ? "Make a Request…" : "Start a Job…") { planning = t } }
             Divider()
             ForEach(TodoStyle.priorities.indices, id: \.self) { p in
                 Button("Priority: \(TodoStyle.priorities[p])") { Task { await change(t, ["priority": p]) } }
