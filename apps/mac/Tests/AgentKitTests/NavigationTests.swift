@@ -10,8 +10,8 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(NavStyle.resolve(stored: "tabs"), .tabs)
         XCTAssertEqual(NavStyle.resolve(stored: "nonsense"), NavStyle.defaultStyle)
         XCTAssertEqual(NavStyle.resolve(stored: nil), NavStyle.defaultStyle)
-        XCTAssertTrue(NavStyle.sidebar.hasSidebar)
-        XCTAssertFalse(NavStyle.switcher.hasSidebar)
+        XCTAssertEqual(NavStyle.resolve(stored: "sidebar"), NavStyle.defaultStyle, "the removed sidebar style reads as the default")
+        XCTAssertEqual(NavStyle.resolve(stored: "overview"), .overview)
     }
 
     private func e(_ id: String, repo: String = "", needs: Int = 0, finished: Bool = false, unseen: Bool = false) -> NavEntry {
@@ -43,7 +43,7 @@ final class NavigationTests: XCTestCase {
     }
 
     func testGroupingOffKeepsNeedsMeOnTop() {
-        let layout = NavList.layout(active: [e("a", repo: "api"), e("b", repo: "web", needs: 1)], byRepo: false)
+        let layout = NavList.layout(active: [e("a", repo: "api"), e("b", repo: "web", needs: 1)], grouping: .none)
         XCTAssertEqual(layout.groups.map(\.kind), [.needsMe, .all])
         XCTAssertEqual(layout.ids, ["b", "a"])
     }
@@ -101,19 +101,57 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(entry("a", needs: 1, finished: true).state, .finished)
     }
 
-    func testStateFilterMatches() {
-        XCTAssertTrue(NavStateFilter.all.matches(.finished))
-        XCTAssertTrue(NavStateFilter.needsYou.matches(.needsYou))
-        XCTAssertFalse(NavStateFilter.needsYou.matches(.working))
-        XCTAssertTrue(NavStateFilter.working.matches(.working))
-        XCTAssertFalse(NavStateFilter.working.matches(.finished))
-        XCTAssertTrue(NavStateFilter.finished.matches(.finished))
+
+    func testStateFilterMatchesEntries() {
+        let decision = e("d", needs: 1), result = e("r", finished: true, unseen: true), working = e("w"), done = e("x", finished: true)
+        XCTAssertTrue(NavStateFilter.all.matches(done))
+        XCTAssertTrue(NavStateFilter.needsYou.matches(decision))
+        XCTAssertTrue(NavStateFilter.needsYou.matches(result), "a result not yet opened is Needs me")
+        XCTAssertFalse(NavStateFilter.needsYou.matches(done))
+        XCTAssertTrue(NavStateFilter.working.matches(working))
+        XCTAssertFalse(NavStateFilter.working.matches(done))
+        XCTAssertTrue(NavStateFilter.finished.matches(done))
+        XCTAssertTrue(NavStateFilter.finished.matches(result), "Done and Needs me overlap on a result not yet opened")
+        XCTAssertEqual(NavStateFilter.finished.title, "Done")
     }
 
-    func testFilterTitle() {
-        XCTAssertEqual(NavStateFilter.title(state: .all, project: "", unfiltered: "All projects"), "All projects")
-        XCTAssertEqual(NavStateFilter.title(state: .needsYou, project: "", unfiltered: "All projects"), "Needs you")
-        XCTAssertEqual(NavStateFilter.title(state: .all, project: "Storefront", unfiltered: "All projects"), "Storefront")
-        XCTAssertEqual(NavStateFilter.title(state: .working, project: "Storefront", unfiltered: "All projects"), "Working · Storefront")
+    func testCountsSayWhatEachChoiceWouldShow() {
+        let counts = NavList.counts([e("d", needs: 1), e("r", finished: true, unseen: true), e("w"), e("w2"), e("x", finished: true)])
+        XCTAssertEqual(counts[.all], 5)
+        XCTAssertEqual(counts[.needsYou], 2)
+        XCTAssertEqual(counts[.working], 2)
+        XCTAssertEqual(counts[.finished], 2)
+    }
+
+    func testProjectCountsKeepFirstSeenOrder() {
+        let list = NavList.projects([e("a", repo: "web"), e("b", repo: "api"), e("c", repo: "web"), e("d")])
+        XCTAssertEqual(list.map(\.repo), ["web", "api"])
+        XCTAssertEqual(list.map(\.count), [2, 1])
+    }
+
+    func testStatusGrouping() {
+        let layout = NavList.layout(active: [e("w", repo: "a"), e("n", repo: "a", needs: 1), e("x", repo: "a", finished: true)],
+                                    earlier: [e("old", repo: "b", finished: true)], hiddenEarlier: 2, grouping: .status)
+        XCTAssertEqual(layout.groups.map(\.title), ["Needs me", "Working", "Done"])
+        XCTAssertEqual(layout.ids, ["n", "w", "x", "old"])
+        XCTAssertTrue(layout.groups.last?.kind == .earlier, "Show more belongs to the last group")
+    }
+
+    func testNoGroupingKeepsOneList() {
+        let layout = NavList.layout(active: [e("a", repo: "x"), e("b", repo: "y")], grouping: .none)
+        XCTAssertEqual(layout.groups.map(\.title), [""])
+        let withNeeds = NavList.layout(active: [e("a"), e("n", needs: 1)], grouping: .none)
+        XCTAssertEqual(withNeeds.groups.map(\.title), ["Needs me", "Everything else"])
+    }
+
+    func testGroupingMigratesTheOldSetting() {
+        XCTAssertEqual(NavGrouping.resolve(stored: nil, legacyByRepo: nil), .project)
+        XCTAssertEqual(NavGrouping.resolve(stored: nil, legacyByRepo: true), .project)
+        XCTAssertEqual(NavGrouping.resolve(stored: nil, legacyByRepo: false), .none)
+        XCTAssertEqual(NavGrouping.resolve(stored: "status", legacyByRepo: false), .status)
+        XCTAssertEqual(NavGrouping.resolve(stored: "junk", legacyByRepo: nil), .project)
+        XCTAssertEqual(NavGrouping.project.title(developer: true), "Repo")
+        XCTAssertEqual(NavPageLayout.resolve(stored: "list"), .list)
+        XCTAssertEqual(NavPageLayout.resolve(stored: nil), .cards)
     }
 }

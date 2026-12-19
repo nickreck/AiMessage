@@ -1,54 +1,76 @@
 import Foundation
 
-/// How the window lets you move between requests (Factory) or sessions (Developer). One setting, the same in both views;
-/// only the rows differ. Four ways are being compared, so the owner can pick one.
+/// How the window lets you move between open items. The Jobs page (Factory) or Sessions page (Developer) is the home in every
+/// style; the style is only the bar that shows while something is open. The same in both views.
 public enum NavStyle: String, CaseIterable, Sendable {
-    /// A list down the left side, shown and hidden with the toolbar's sidebar button.
-    case sidebar
-    /// No list: a bar under the toolbar names what is open; clicking it opens a searchable list.
+    /// A bar names what is open; clicking it opens a searchable list.
     case switcher
-    /// No list: a strip of tabs, one per item that is going.
+    /// A strip of tabs, one per item that is going.
     case tabs
-    /// No list: with nothing open, the page is a grid of cards.
+    /// No bar but a way back to the page. (Stored as "overview".)
     case overview
 
     public static let storageKey = "ui.navStyle"
     public static let defaultStyle = NavStyle.switcher
 
-    /// The stored choice; anything missing or unknown is the default.
+    /// The stored choice; anything missing or unknown (the removed sidebar style too) is the default.
     public static func resolve(stored: String?) -> NavStyle {
         stored.flatMap(NavStyle.init(rawValue:)) ?? defaultStyle
     }
 
     public var title: String {
         switch self {
-        case .sidebar: return "Sidebar"
         case .switcher: return "Switcher"
         case .tabs: return "Tabs"
-        case .overview: return "Overview"
+        case .overview: return "Page only"
         }
     }
 
     public var detail: String {
         switch self {
-        case .sidebar: return "A list down the left side."
         case .switcher: return "A bar names what is open; click it to search and switch."
         case .tabs: return "A tab for everything that is going."
-        case .overview: return "A grid of cards when nothing is open."
+        case .overview: return "No bar; go back to the page to pick something else."
         }
     }
 
     public var symbol: String {
         switch self {
-        case .sidebar: return "sidebar.left"
         case .switcher: return "chevron.up.chevron.down"
         case .tabs: return "rectangle.topthird.inset.filled"
         case .overview: return "square.grid.2x2"
         }
     }
+}
 
-    /// Only the sidebar style has a column on the left.
-    public var hasSidebar: Bool { self == .sidebar }
+/// How the page and the lists are grouped. Needs me is always the first group; this is what follows.
+public enum NavGrouping: String, CaseIterable, Sendable {
+    case project, status, none
+
+    public static let storageKey = "ui.grouping"
+    /// The earlier on/off setting (group by repo). Read once, when no grouping has been stored.
+    public static let legacyKey = "ui.groupByRepo"
+
+    public static func resolve(stored: String?, legacyByRepo: Bool?) -> NavGrouping {
+        if let stored, let g = NavGrouping(rawValue: stored) { return g }
+        return legacyByRepo == false ? .none : .project
+    }
+
+    /// The menu's words; Developer calls a project a repo.
+    public func title(developer: Bool) -> String {
+        switch self {
+        case .project: return developer ? "Repo" : "Project"
+        case .status: return "Status"
+        case .none: return "None"
+        }
+    }
+}
+
+/// Cards or rows on the page.
+public enum NavPageLayout: String, CaseIterable, Sendable {
+    case cards, list
+    public static let storageKey = "ui.pageLayout"
+    public static func resolve(stored: String?) -> NavPageLayout { stored.flatMap(NavPageLayout.init(rawValue:)) ?? .cards }
 }
 
 /// Where an item stands, for the "Show" filter. The same three states in both views.
@@ -63,32 +85,27 @@ public enum NavState: Sendable {
     }
 }
 
-/// The "Show" filter of the list.
+/// The "Show" filter of the page and the lists.
 public enum NavStateFilter: String, CaseIterable, Sendable {
     case all, needsYou, working, finished
 
     public var title: String {
         switch self {
         case .all: return "All"
-        case .needsYou: return "Needs you"
+        case .needsYou: return "Needs me"
         case .working: return "Working"
-        case .finished: return "Finished"
+        case .finished: return "Done"
         }
     }
 
-    public func matches(_ state: NavState) -> Bool {
+    /// Needs me is a decision or a result not yet opened (the Needs me group); Working and Done go by where the item stands.
+    public func matches(_ entry: NavEntry) -> Bool {
         switch self {
         case .all: return true
-        case .needsYou: return state == .needsYou
-        case .working: return state == .working
-        case .finished: return state == .finished
+        case .needsYou: return entry.needsMe
+        case .working: return entry.state == .working
+        case .finished: return entry.state == .finished
         }
-    }
-
-    /// The list's title when a filter is set: "Needs you · Storefront", or just one of them; the unfiltered title otherwise.
-    public static func title(state: NavStateFilter, project: String, unfiltered: String) -> String {
-        let parts = [state == .all ? "" : state.title, project].filter { !$0.isEmpty }
-        return parts.isEmpty ? unfiltered : parts.joined(separator: " · ")
     }
 }
 
@@ -185,9 +202,9 @@ public struct NavLayout: Equatable, Sendable {
 
 public enum NavList {
     /// Builds the groups. `active` and `earlier` keep the order given (Factory has already put what needs you first). Entries
-    /// that need a decision, or are a result not yet opened, go to "Needs me" (decisions first), wherever they came from.
-    /// The rest of `active` goes under its repo, in the order repos first appear, or in one group when `byRepo` is off.
-    public static func layout(active: [NavEntry], earlier: [NavEntry] = [], hiddenEarlier: Int = 0, byRepo: Bool = true,
+    /// that need a decision, or are a result not yet opened, go to "Needs me" (decisions first), wherever they came from. The
+    /// rest follows `grouping`: one group per project in the order they first appear, or Working and Done, or one list.
+    public static func layout(active: [NavEntry], earlier: [NavEntry] = [], hiddenEarlier: Int = 0, grouping: NavGrouping = .project,
                               repoTitle: (String) -> String = { $0 }) -> NavLayout {
         let all = active + earlier
         let mine = all.filter(\.needsAttention) + all.filter { $0.unseenResult && !$0.needsAttention }
@@ -195,19 +212,44 @@ public enum NavList {
         var groups: [NavGroup] = []
         if !mine.isEmpty { groups.append(NavGroup(id: "needs-me", title: "Needs me", kind: .needsMe, entries: mine)) }
         let rest = active.filter { !taken.contains($0.id) }
-        if byRepo {
+        let later = earlier.filter { !taken.contains($0.id) }
+        switch grouping {
+        case .project:
             var order: [String] = []
             for e in rest where !order.contains(e.repo) { order.append(e.repo) }
             for repo in order {
                 let title = repo.isEmpty ? "Other" : repoTitle(repo)
                 groups.append(NavGroup(id: "repo-" + repo, title: title, kind: .repo, entries: rest.filter { $0.repo == repo }))
             }
-        } else if !rest.isEmpty {
-            groups.append(NavGroup(id: "all", title: "", kind: .all, entries: rest))
+            if !later.isEmpty { groups.append(NavGroup(id: "earlier", title: "Earlier", kind: .earlier, entries: later)) }
+        case .status:
+            let working = rest.filter { $0.state != .finished }
+            let done = rest.filter { $0.state == .finished } + later
+            if !working.isEmpty { groups.append(NavGroup(id: "status-working", title: "Working", kind: .all, entries: working)) }
+            if !done.isEmpty { groups.append(NavGroup(id: "earlier", title: "Done", kind: .earlier, entries: done)) }
+        case .none:
+            if !rest.isEmpty { groups.append(NavGroup(id: "all", title: mine.isEmpty ? "" : "Everything else", kind: .all, entries: rest)) }
+            if !later.isEmpty { groups.append(NavGroup(id: "earlier", title: "Earlier", kind: .earlier, entries: later)) }
         }
-        let later = earlier.filter { !taken.contains($0.id) }
-        if !later.isEmpty { groups.append(NavGroup(id: "earlier", title: "Earlier", kind: .earlier, entries: later)) }
         return NavLayout(groups: groups, hiddenEarlier: hiddenEarlier)
+    }
+
+    /// How many entries each "Show" choice would list.
+    public static func counts(_ entries: [NavEntry]) -> [NavStateFilter: Int] {
+        var out: [NavStateFilter: Int] = [:]
+        for f in NavStateFilter.allCases { out[f] = entries.filter(f.matches).count }
+        return out
+    }
+
+    /// How many entries each project (repo) has, in the order they first appear.
+    public static func projects(_ entries: [NavEntry]) -> [(repo: String, count: Int)] {
+        var order: [String] = []
+        var counts: [String: Int] = [:]
+        for e in entries where !e.repo.isEmpty {
+            if counts[e.repo] == nil { order.append(e.repo) }
+            counts[e.repo, default: 0] += 1
+        }
+        return order.map { ($0, counts[$0] ?? 0) }
     }
 
     /// A tab's title: long names are cut with an ellipsis so tabs stay a similar width.

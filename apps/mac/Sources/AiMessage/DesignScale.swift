@@ -54,11 +54,6 @@ enum AppSpacing {
 enum AppLayout {
     /// The window's smallest size. Below this the header's identity row and runtime row would collide.
     static let windowMin: CGFloat = 820
-    /// The session list. Narrow enough to leave the chat its room, wide enough for a name and a
-    /// tertiary line of PR, cost and tokens without truncating the cost first.
-    static let sidebarMin: CGFloat = 240
-    static let sidebarIdeal: CGFloat = 300
-    static let sidebarMax: CGFloat = 400
 }
 
 /// Motion, in one place. Hover and press answer at once; selection, expand and collapse, and

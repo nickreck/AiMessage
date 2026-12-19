@@ -57,7 +57,8 @@ enum Snapshot {
                     SnapshotFixture.useFixtures = true
                     SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
                     await model.reloadProjects()
-                    model.setNavStyle(.sidebar)
+                    model.setNavStyle(.switcher)
+                    model.showPage()
                     switch id {
                     case "list:closed": model.openItem(SidebarID.work(SnapshotFixture.workID))
                     case "list:selected", "list:hover": model.openItem(SidebarID.work(SnapshotFixture.workID))
@@ -82,13 +83,20 @@ enum Snapshot {
                     SnapshotFixture.useFixtures = true
                     SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
                     await model.reloadProjects()
-                    model.setNavStyle(NavStyle(rawValue: parts.count > 1 ? parts[1] : "") ?? .sidebar)
+                    model.setNavStyle(NavStyle(rawValue: parts.count > 1 ? parts[1] : "") ?? .switcher)
+                    model.stateFilter = .all
+                    model.grouping = .project
+                    model.pageLayout = .cards
                     if parts.count > 2, parts[2] == "open" {
                         model.openItem(SidebarID.work(SnapshotFixture.workID))
                     } else {
                         model.selectedID = nil
-                        model.open = nil
+                        model.showPage()
                     }
+                    // "nav:<style>:listview", ":status" and ":filtered" show the page in rows, grouped by status, and narrowed.
+                    if parts.count > 2, parts[2] == "listview" { model.pageLayout = .list }
+                    if parts.count > 2, parts[2] == "status" { model.grouping = .status }
+                    if parts.count > 2, parts[2] == "filtered" { model.stateFilter = .needsYou; model.projectFilter = model.projectNames.first ?? "" }
                     if parts.count > 2, parts[2] == "list" { model.navListOpen = true }
                     if parts.count > 2, parts[2] == "alerts" {
                         model.postAlert(AppAlert(id: "a1", title: "Add a login page with lockout", body: "Needs your decision", kind: .needsMe,

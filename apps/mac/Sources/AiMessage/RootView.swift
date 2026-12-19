@@ -23,7 +23,6 @@ struct RootView: View {
                 TitlebarZoom.shared.install(on: window)
                 SidebarAccessory.install(in: window)
                 PinnedTitleBar.install(in: window)
-                SidebarAccessory.hideSystemToggle(in: window)
             }
         })
         .onChange(of: model.themeReady) { _, ready in window?.alphaValue = ready ? 1 : 0 }
@@ -39,47 +38,22 @@ struct RootView: View {
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
             // A result counts as looked at once its page has been on screen for a moment, not while j and k pass over it.
-            .task(id: model.navCurrentID) {
-                guard let id = model.navCurrentID else { return }
+            .task(id: model.showingPage ? nil : model.navCurrentID) {
+                guard !model.showingPage, let id = model.navCurrentID else { return }
                 try? await Task.sleep(for: .seconds(1.2))
                 if !Task.isCancelled { model.markSeen(id) }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(theme.isSystem ? Color(nsColor: .windowBackgroundColor) : theme.background)
-            // Hairlines under the toolbar and beside the sidebar, so the panes read as separate.
+            // A hairline under the toolbar, so the page reads as separate.
             .overlay(alignment: .top) { Rectangle().fill(theme.border).frame(height: 1) }
-            .overlay(alignment: .leading) { Rectangle().fill(theme.border).frame(width: 1) }
-    }
-
-    /// Only the Sidebar style has a column; the other styles hide it (they navigate from the bar under the toolbar).
-    private var columnVisibility: Binding<NavigationSplitViewVisibility> {
-        Binding(get: { model.navStyle.hasSidebar ? model.columns : .detailOnly },
-                set: { if model.navStyle.hasSidebar { model.columns = $0 } })
-    }
-
-    /// The sidebar column: the same list in both views, requests in Factory and sessions in Developer.
-    @ViewBuilder
-    private var sidebar: some View {
-        Group {
-            // Other styles hide the column, so it builds nothing at all.
-            if !model.navStyle.hasSidebar { Color.clear } else if model.developerView { DeveloperRail() } else { RequestSidebar() }
-        }
-        .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
     }
 
     private var main: some View {
         let theme = model.theme
         return VStack(spacing: 0) {
             if let info = model.update { UpdateBanner(info: info) }
-            // One split view for both views: the sidebar column is the session list (Developer) or the request list (Factory),
-            // and the toolbar's sidebar button hides and shows it. The other navigation styles have no column.
-            NavigationSplitView(columnVisibility: columnVisibility) {
-                sidebar
-                    .background(SidebarWidthSetter(ideal: AppLayout.sidebarIdeal))
-            } detail: {
-                page(theme)
-            }
-            .toolbar(removing: .sidebarToggle)
+            page(theme)
             // The key hints are for the Developer view; the Factory view is for people who point and click.
             if model.developerView { HintBar() }
         }
@@ -104,8 +78,8 @@ struct RootView: View {
 
     @ViewBuilder
     private var content: some View {
-        if model.navStyle == .overview, model.open == nil, !(model.loaded && model.status != "Ready") {
-            NavOverview()
+        if model.showingPage, !(model.loaded && model.status != "Ready") {
+            JobsPage()
         } else if let target = model.open {
             if let workID = target.workID, !model.developerView {
                 WorkView(controller: model.workController(for: workID))

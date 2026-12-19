@@ -72,8 +72,8 @@ struct AppCommands: Commands {
                 Button("New Job…") { model.newRequest() }.shortcut("new", in: km)
             }
         }
-        CommandGroup(after: .sidebar) {
-            Button("Show or Hide Sidebar") { model.toggleSidebar() }.shortcut("sidebar", in: km).disabled(!model.navStyle.hasSidebar)
+        CommandGroup(before: .toolbar) {
+            Button(model.developerView ? "Sessions Page" : "Jobs Page") { model.showPage() }.shortcut("sidebar", in: km)
             Menu("Navigation") {
                 ForEach(NavStyle.allCases, id: \.self) { style in
                     Button { model.setNavStyle(style) } label: {
@@ -91,7 +91,7 @@ struct AppCommands: Commands {
         }
         if !model.developerView {
             CommandGroup(after: .textEditing) {
-                Button("Search Jobs") { model.columns = .all; model.focusSearch = true }.keyboardShortcut("f", modifiers: .command)
+                Button("Search Jobs") { model.focusSearch = true }.keyboardShortcut("f", modifiers: .command)
             }
             CommandMenu("Go") {
                 ForEach(1...9, id: \.self) { n in

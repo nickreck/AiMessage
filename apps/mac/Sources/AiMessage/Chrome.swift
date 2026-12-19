@@ -238,87 +238,18 @@ enum PinnedTitleBar {
     }
 }
 
-// MARK: Pinned session controls
+// MARK: Pinned view switch
 
-/// The view switch and the sidebar toggle. Hosted as a titlebar accessory next to the
-/// traffic lights, because toolbar items in a split view slide with the sidebar divider.
+/// The view switch. Hosted as a titlebar accessory next to the traffic lights, which keeps the width it was given, so it
+/// has a fixed one.
 struct SessionControls: View {
-    @EnvironmentObject var model: AppModel
-
     var body: some View {
-        HStack(spacing: 0) {
-            // The view switch comes first and never moves: it is what you click to change views.
-            ViewSwitch()
-            // Then the sidebar button, in the Sidebar style only (both views). Side by side is in the session's menu.
-            if model.navStyle.hasSidebar {
-                HStack(spacing: AppSpacing.hairline) {
-                    control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
-                }
-                .padding(.horizontal, 3)
-                .padding(.vertical, 3)
-                .modifier(ToolbarBubble())
-                .padding(.horizontal, AppSpacing.sm)
-                .frame(maxHeight: .infinity)
-            }
-        }
-        // A fixed width, so what comes and goes inside never resizes the titlebar accessory (which keeps the width it was given).
-        .frame(width: Self.width, alignment: .leading)
-    }
-
-    private static let width: CGFloat = 200
-
-    private func control(_ symbol: String, _ tip: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-        }
-        .buttonStyle(TitlebarIconStyle())
-        .help(tip)
-    }
-}
-
-/// The rounded "bubble" the system draws around grouped toolbar items.
-private struct ToolbarBubble: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.glassEffect(.regular, in: Capsule())
-        } else {
-            content
-                .background(.regularMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12)))
-        }
-    }
-}
-
-/// Icon-only button that matches the system toolbar buttons beside it.
-private struct TitlebarIconStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Inner(configuration: configuration)
-    }
-
-    private struct Inner: View {
-        let configuration: ButtonStyle.Configuration
-        @State private var hover = false
-        @Environment(\.isEnabled) private var enabled
-
-        var body: some View {
-            configuration.label
-                .font(.system(size: 15, weight: .regular))
-                .foregroundStyle(enabled ? .primary : .tertiary)
-                .frame(width: 34, height: 32)
-                .background(
-                    Capsule()
-                        .fill(Color.primary.opacity(configuration.isPressed ? 0.18 : hover ? 0.09 : 0))
-                )
-                .contentShape(Rectangle())
-                .onHover { hover = $0 }
-                .appAnimation(AppMotion.hover, value: hover)
-                .appAnimation(AppMotion.press, value: configuration.isPressed)
-        }
+        ViewSwitch().frame(width: 120, alignment: .leading)
     }
 }
 
 @MainActor
-enum SidebarAccessory {
+enum SidebarAccessory {  // the accessory beside the traffic lights, now the view switch alone
     static let identifier = NSUserInterfaceItemIdentifier("aimessage.sessionControls")
 
     static func install(in window: NSWindow) {
@@ -331,34 +262,6 @@ enum SidebarAccessory {
         vc.layoutAttribute = .leading
         vc.view = host
         window.addTitlebarAccessoryViewController(vc)
-    }
-
-    /// Hides the system's own sidebar toggle items so only ours shows, and keeps them hidden. AppKit puts the item
-    /// back to visible whenever the toolbar re-syncs (for instance when a text field takes focus), and a visible
-    /// zero-width item counts as clipped, so the toolbar grows a ">>" overflow chevron next to search.
-    static func hideSystemToggle(in window: NSWindow) {
-        hideNow(in: window)
-        guard objc_getAssociatedObject(window, &watchKey) == nil else { return }
-        let token = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: window, queue: .main) { note in
-            guard let window = note.object as? NSWindow else { return }
-            MainActor.assumeIsolated { hideNow(in: window) }
-        }
-        objc_setAssociatedObject(window, &watchKey, WatchToken(token), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-    }
-
-    private static func hideNow(in window: NSWindow) {
-        for item in window.toolbar?.items ?? [] where item.itemIdentifier.rawValue.contains("toggleSidebar") && !item.isHidden {
-            item.isHidden = true
-        }
-    }
-
-    private static var watchKey: UInt8 = 0
-
-    /// Removes the observer when the window goes away.
-    private final class WatchToken {
-        let token: NSObjectProtocol
-        init(_ token: NSObjectProtocol) { self.token = token }
-        deinit { NotificationCenter.default.removeObserver(token) }
     }
 }
 

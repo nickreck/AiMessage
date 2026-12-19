@@ -23,7 +23,10 @@ final class AppModel: ObservableObject {
     /// What the sidebar highlights: a request ("w:<id>") or a session id. Nothing selected (the Factory view's start box) at first.
     @Published var selectedID: String?
     @Published var open: OpenTarget? {
-        didSet { if open != oldValue { Task { await reportViewing() } } }
+        didSet {
+            if open != nil { showingPage = false }
+            if open != oldValue { Task { await reportViewing() } }
+        }
     }
     /// The two sessions of the last compare run, and whether they show side by side.
     @Published var comparePair: [String] = []
@@ -65,6 +68,7 @@ final class AppModel: ObservableObject {
         viewMode = mode
         workPair = []
         open = nil
+        showingPage = true
         selectedID = mode.selection(after: selectedID, sessions: visible.map(\.id))
         query = ""
         updateBadge()
@@ -88,7 +92,6 @@ final class AppModel: ObservableObject {
         layer.add(fade, forKey: "viewModeDissolve")
     }
 
-    @Published var columns: NavigationSplitViewVisibility = .all
     /// How the window moves between items: a sidebar, a switcher bar, tabs or an overview grid. The same in both views.
     @Published private(set) var navStyle = NavStyle.resolve(stored: UserDefaults.standard.string(forKey: NavStyle.storageKey))
     /// Whether the switcher's list is open.
@@ -116,10 +119,17 @@ final class AppModel: ObservableObject {
     /// after a relaunch.
     @Published var stateFilter = NavStateFilter.all
     /// Group the lists by repo (project), under the Needs me group. Remembered.
-    @Published var groupByRepo = UserDefaults.standard.object(forKey: AppModel.groupByRepoKey) as? Bool ?? true {
-        didSet { if groupByRepo != oldValue { UserDefaults.standard.set(groupByRepo, forKey: Self.groupByRepoKey) } }
+    @Published var grouping = NavGrouping.resolve(
+        stored: UserDefaults.standard.string(forKey: NavGrouping.storageKey),
+        legacyByRepo: UserDefaults.standard.object(forKey: NavGrouping.legacyKey) as? Bool) {
+        didSet { if grouping != oldValue { UserDefaults.standard.set(grouping.rawValue, forKey: NavGrouping.storageKey) } }
     }
-    static let groupByRepoKey = "ui.groupByRepo"
+    /// Cards or rows on the page. Remembered.
+    @Published var pageLayout = NavPageLayout.resolve(stored: UserDefaults.standard.string(forKey: NavPageLayout.storageKey)) {
+        didSet { if pageLayout != oldValue { UserDefaults.standard.set(pageLayout.rawValue, forKey: NavPageLayout.storageKey) } }
+    }
+    /// The Jobs page (Factory) or Sessions page (Developer) is on screen: the home, until something is opened.
+    @Published var showingPage = true
     /// Repo groups folded away in the sidebar (by group id). Remembered.
     @Published var collapsedGroups = Set(UserDefaults.standard.stringArray(forKey: AppModel.collapsedGroupsKey) ?? []) {
         didSet { if collapsedGroups != oldValue { UserDefaults.standard.set(Array(collapsedGroups), forKey: Self.collapsedGroupsKey) } }
@@ -230,7 +240,8 @@ final class AppModel: ObservableObject {
 
     /// The Factory view's request list: filtered by project, narrowed by the search, in order.
     var requestLayout: RequestListLayout {
-        let items = stateFilter == .all ? requestItems : requestItems.filter { stateFilter.matches(NavEntry(request: $0, projectTitle: "").state) }
+        let seen = seenResults
+        let items = stateFilter == .all ? requestItems : requestItems.filter { stateFilter.matches(NavEntry(request: $0, projectTitle: "", seen: seen)) }
         return RequestList.layout(items, project: projectFilter, query: query, earlierShown: earlierShown, titles: projectTitles)
     }
 
@@ -239,7 +250,7 @@ final class AppModel: ObservableObject {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         return sessions.filter { s in
             (projectFilter.isEmpty || s.repo == projectFilter)
-                && stateFilter.matches(NavState.session(status: s.status, exited: s.exited))
+                && stateFilter.matches(NavEntry(session: s, seen: seenResults))
                 && (q.isEmpty || s.searchText.contains(q))
         }
     }
@@ -250,12 +261,37 @@ final class AppModel: ObservableObject {
     }
 
     /// The ids ⌘-number, j/k and next/previous walk, in display order: the groups top to bottom, leaving out the rows of a
-    /// repo the sidebar has folded away (only the Sidebar style folds).
+    /// project folded away on the page.
     var navIDs: [String] {
         let layout = navLayout
-        guard navStyle.hasSidebar else { return layout.ids }
+        guard showingPage else { return layout.ids }
         return layout.groups.filter { $0.kind != .repo || !collapsedGroups.contains($0.id) }.flatMap { $0.entries.map(\.id) }
     }
+
+    /// Entries narrowed by the search and, as asked, the project and the "Show" choice. The counts use this to say what each
+    /// choice would list.
+    private func navEntries(project: Bool, state: Bool, search: Bool = true) -> [NavEntry] {
+        let seen = seenResults
+        let searched = search ? query : ""
+        let q = searched.trimmingCharacters(in: .whitespaces).lowercased()
+        if developerView {
+            return sessions.filter { s in
+                (!project || projectFilter.isEmpty || s.repo == projectFilter) && (q.isEmpty || s.searchText.contains(q))
+            }.map { NavEntry(session: $0, seen: seen) }.filter { !state || stateFilter.matches($0) }
+        }
+        return requestItems.filter {
+            RequestList.matches($0, project: project ? projectFilter : "", query: searched, projectTitle: projectTitles[$0.project] ?? "")
+        }.map { NavEntry(request: $0, projectTitle: "", seen: seen) }.filter { !state || stateFilter.matches($0) }
+    }
+
+    /// How many there are with no filter or search at all.
+    var unfilteredCount: Int { navEntries(project: false, state: false, search: false).count }
+    /// The same counts with nothing filtered or searched, for the page's summary line.
+    var overallCounts: [NavStateFilter: Int] { NavList.counts(navEntries(project: false, state: false, search: false)) }
+    /// How many each "Show" choice lists, with the project and search as they are.
+    var stateCounts: [NavStateFilter: Int] { NavList.counts(navEntries(project: true, state: false)) }
+    /// How many each project has, with the "Show" choice and search as they are.
+    var projectCounts: [(repo: String, count: Int)] { NavList.projects(navEntries(project: false, state: true)) }
 
     /// Decisions waiting on you across all requests: open questions and approvals, plus fast lane runs waiting for approval.
     var needsYouCount: Int {
@@ -538,9 +574,9 @@ final class AppModel: ObservableObject {
         if let work = SidebarID.workID(id) { openWork(work) } else { openSession(id) }
     }
 
-    /// Opens the Quick panel in the Developer view's start bar, showing the sidebar first if it is hidden.
+    /// Opens the Quick panel in the Developer view's start bar, on the sessions page.
     func openQuick() {
-        if columns == .detailOnly { columns = .all }
+        showPage()
         quickRequest += 1
     }
 
@@ -550,23 +586,25 @@ final class AppModel: ObservableObject {
         workPair = []
         selectedID = nil
         open = nil
-        // The Overview page is a grid with no start box, so the request is described in the sheet.
+        // Page only has no bar to come back from the start box with, so the job is described in the sheet.
         if navStyle == .overview {
             present(.newRequest)
+            showingPage = true
             return
         }
+        showingPage = false
         composeFocusPending = true
-        if columns == .detailOnly { columns = .all }
+    }
+
+    /// Goes to the Jobs page (Factory) or Sessions page (Developer).
+    func showPage() {
+        workPair = []
+        open = nil
+        showingPage = true
     }
 
     /// Opens an agent of a request (or any session) in the developer view's chat or terminal. Works with the toggle off.
     func openInDeveloperView(_ sessionID: String) { openSession(sessionID) }
-
-    /// The sidebar toggle: hides and shows the list on the left (Sidebar style, either view).
-    func toggleSidebar() {
-        guard navStyle.hasSidebar else { return }
-        withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { columns = columns == .detailOnly ? .all : .detailOnly }
-    }
 
     // MARK: Viewing, badge, notifications
 
@@ -797,6 +835,7 @@ final class AppModel: ObservableObject {
         open = .session(id)
     }
 
+    /// Back from an open session's chat or terminal to its overview.
     func back() {
         open = nil
     }
