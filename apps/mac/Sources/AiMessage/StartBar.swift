@@ -1,17 +1,21 @@
 import AgentKit
 import SwiftUI
 
-/// The one New menu, on the page and in the bar: New job, New task, New task in background, Quick task and Compare. Quick task
-/// opens a prompt panel under the button (with the project and model it will use, remembered between launches).
+/// The three ways to start, on the page and in the bar: New commission, Quick errand and Mend a PR. The page shows them as
+/// three buttons; the bar, short of room, as one icon menu with the same three items. Quick errand opens a prompt panel
+/// and Mend a PR a pull request picker, both under the button, with the project and model they will use remembered
+/// between launches.
 struct StartBar: View {
     @EnvironmentObject var model: AppModel
-    /// The big button of the page; the bar has just the icon.
+    @ObservedObject private var mendRequest = MendRequest.shared
+    /// The page's three buttons; the bar has just the icon menu.
     var prominent = false
     @AppStorage(QuickStartMemory.repoKey) private var repo = ""
     @AppStorage(QuickStartMemory.modelKey) private var modelID = ""
     @State private var repos: [String] = []
     @State private var models: [JSON] = []
     @State private var open = false
+    @State private var mendOpen = false
     @State private var prompt = ""
     @State private var attachments: [DraftAttachment] = []
     @State private var dropTargeted = false
@@ -21,88 +25,72 @@ struct StartBar: View {
     @State private var error = ""
     @FocusState private var focused: Bool
 
-    private var chosenModel: JSON? { models.first { $0.str("id") == modelID } }
-    private var modelTitle: String { chosenModel.map { ModelChoice.label($0) } ?? (modelID.isEmpty ? "Default" : modelID) }
     private var canStart: Bool {
         !busy && !extracting && !repo.isEmpty && !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     var body: some View {
-        styled(Menu {
-            Button { model.newRequest() } label: { Label("New job…", systemImage: "list.bullet.clipboard") }
-            Button { model.newTask() } label: { Label("New task…", systemImage: "square.and.pencil") }
-            Button { model.present(.newSession(background: true, compare: false)) } label: {
-                Label("New task in background…", systemImage: "square.and.arrow.down")
-            }
-            Button { open = true } label: { Label("Quick task…", systemImage: "bolt") }
-            Button { model.present(.newSession(background: false, compare: true)) } label: {
-                Label("Compare Claude and Grok…", systemImage: "square.split.2x1")
-            }
-        } label: {
+        Group {
             if prominent {
-                Label("New", systemImage: "square.and.pencil")
+                HStack(spacing: AppSpacing.md) {
+                    Button { model.newRequest() } label: { Label("New commission", systemImage: "list.bullet.clipboard") }
+                        .buttonStyle(.borderedProminent)
+                        .help(model.tip("Plan, build and check a piece of work", "new_job"))
+                    Button { open = true } label: { Label("Quick errand", systemImage: "bolt") }
+                        .buttonStyle(.bordered)
+                        .help(model.tip("One agent on a project, with the model you pick", "quick"))
+                        .popover(isPresented: $open, arrowEdge: .bottom) { promptPanel }
+                    Button { mendOpen = true } label: { Label("Mend a PR", systemImage: "bandage") }
+                        .buttonStyle(.bordered)
+                        .help("Fix failing checks or review comments on an open pull request")
+                        .popover(isPresented: $mendOpen, arrowEdge: .bottom) { mendPanel }
+                }
+                .controlSize(.large)
+                .fixedSize()
             } else {
-                Image(systemName: "square.and.pencil").font(AppFont.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
+                Menu {
+                    Button { model.newRequest() } label: { Label("New commission…", systemImage: "list.bullet.clipboard") }
+                    Button { open = true } label: { Label("Quick errand…", systemImage: "bolt") }
+                    Button { mendOpen = true } label: { Label("Mend a PR…", systemImage: "bandage") }
+                } label: {
+                    Image(systemName: "square.and.pencil").font(AppFont.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Start a commission, an errand or mend a PR")
+                .accessibilityLabel("Start")
+                .popover(isPresented: $open, arrowEdge: .bottom) { promptPanel }
+                .background(Color.clear.popover(isPresented: $mendOpen, arrowEdge: .bottom) { mendPanel })
             }
-        })
-        .help(model.tip("New job or task", "new"))
-        .accessibilityLabel("New job or task")
-        .popover(isPresented: $open, arrowEdge: .bottom) { promptPanel }
+        }
         .task { await load() }
-        .onAppear { takeQuickRequest() }
+        .onAppear { takeQuickRequest(); takeMendRequest() }
         .onChange(of: model.quickRequest) { _, _ in takeQuickRequest() }
+        .onChange(of: mendRequest.pending) { _, _ in takeMendRequest() }
         .onChange(of: open) { _, on in
-            KeyGate.textPopoverOpen = on
+            KeyGate.textPopoverOpen = on || mendOpen
             if on { error = ""; Task { await load() } }
         }
+        .onChange(of: mendOpen) { _, on in KeyGate.textPopoverOpen = on || open }
         .onDisappear { KeyGate.textPopoverOpen = false }
     }
 
-    /// A bordered menu draws its own accent button; a borderless one drops any background the label brings.
-    @ViewBuilder
-    private func styled(_ menu: some View) -> some View {
-        if prominent {
-            menu.menuStyle(.button).buttonStyle(.borderedProminent).controlSize(.large).fixedSize()
-        } else {
-            menu.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        }
+    private var mendPanel: some View {
+        MendPanel { mendOpen = false }.environmentObject(model)
     }
 
-    /// Quick task asked for from a key, a menu or the palette: open the panel.
+    /// Quick errand asked for from a key, a menu or the palette: open the panel.
     private func takeQuickRequest() {
         if model.quickRequest.take() { open = true }
     }
 
-    private var choices: some View {
-        HStack(spacing: AppSpacing.md) {
-            Menu {
-                Picker("Project", selection: $repo) {
-                    if !repo.isEmpty && !repos.contains(repo) { Text(repo).tag(repo) }
-                    ForEach(repos, id: \.self) { Text($0).tag($0) }
-                }
-                .pickerStyle(.inline)
-            } label: { Text(repo.isEmpty ? "Project" : repo).lineLimit(1).truncationMode(.middle) }
-                .menuStyle(.button).controlSize(.small)
-                .help("Project for the quick task")
-            Menu {
-                Picker("Model", selection: $modelID) {
-                    Text("Default").tag("")
-                    if !modelID.isEmpty && chosenModel == nil { Text(modelID).tag(modelID) }
-                    ForEach(Array(ModelChoice.ordered(models).enumerated()), id: \.offset) { _, m in
-                        Text("\(ModelChoice.toolName(m.str("tool"))) · \(ModelChoice.label(m))").tag(m.str("id"))
-                    }
-                }
-                .pickerStyle(.inline)
-            } label: { Text(modelTitle).lineLimit(1).truncationMode(.tail) }
-                .menuStyle(.button).controlSize(.small)
-                .help("Model for the quick task")
-            Spacer(minLength: 0)
-        }
+    /// Mend a PR asked for from the menu or the palette: open its panel.
+    private func takeMendRequest() {
+        if mendRequest.pending.take() { mendOpen = true }
     }
 
     private var promptPanel: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text("Quick task").font(AppFont.section)
+            Text("Quick errand").font(AppFont.section)
             if !attachments.isEmpty {
                 AttachmentStrip(items: attachments) { a in attachments.removeAll { $0.id == a.id } }
             }
@@ -120,7 +108,7 @@ struct StartBar: View {
                     .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
                 if extracting { ProgressView().controlSize(.small) }
             }
-            choices
+            ProjectModelPickers(repo: $repo, modelID: $modelID, repos: repos, models: models, purpose: "the quick errand")
             Text("Runs in the background")
                 .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
             ErrorLine(text: error)
@@ -154,7 +142,7 @@ struct StartBar: View {
         })
     }
 
-    /// Adds files to the task. A screen recording also brings still frames of itself.
+    /// Adds files to the errand. A screen recording also brings still frames of itself.
     private func add(_ more: [DraftAttachment]) {
         guard !more.isEmpty else { return }
         extracting = true
@@ -179,7 +167,7 @@ struct StartBar: View {
         busy = true
         error = ""
         defer { busy = false }
-        let tool = chosenModel?.str("tool") ?? Compare.modelTool(modelID)
+        let tool = models.first { $0.str("id") == modelID }?.str("tool") ?? Compare.modelTool(modelID)
         let outcome = await model.create(
             repo: repo, model: modelID, tool: tool.isEmpty ? "auto" : tool, name: "", prompt: prompt,
             background: true, compare: false, role: "quick", attachments: attachments)
@@ -191,6 +179,46 @@ struct StartBar: View {
         case .conflicts(let list): error = list.joined(separator: "\n")
         case .budgetWarning(let text): error = text
         case .failed(let text): error = text
+        }
+    }
+}
+
+/// The project and model menus Quick errand and Mend a PR share.
+struct ProjectModelPickers: View {
+    @Binding var repo: String
+    @Binding var modelID: String
+    let repos: [String]
+    let models: [JSON]
+    /// Finishes the tooltips: "Project for <purpose>", "Model for <purpose>".
+    let purpose: String
+
+    private var chosenModel: JSON? { models.first { $0.str("id") == modelID } }
+    private var modelTitle: String { chosenModel.map { ModelChoice.label($0) } ?? (modelID.isEmpty ? "Default" : modelID) }
+
+    var body: some View {
+        HStack(spacing: AppSpacing.md) {
+            Menu {
+                Picker("Project", selection: $repo) {
+                    if !repo.isEmpty && !repos.contains(repo) { Text(repo).tag(repo) }
+                    ForEach(repos, id: \.self) { Text($0).tag($0) }
+                }
+                .pickerStyle(.inline)
+            } label: { Text(repo.isEmpty ? "Project" : repo).lineLimit(1).truncationMode(.middle) }
+                .menuStyle(.button).controlSize(.small)
+                .help("Project for \(purpose)")
+            Menu {
+                Picker("Model", selection: $modelID) {
+                    Text("Default").tag("")
+                    if !modelID.isEmpty && chosenModel == nil { Text(modelID).tag(modelID) }
+                    ForEach(Array(ModelChoice.ordered(models).enumerated()), id: \.offset) { _, m in
+                        Text("\(ModelChoice.toolName(m.str("tool"))) · \(ModelChoice.label(m))").tag(m.str("id"))
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: { Text(modelTitle).lineLimit(1).truncationMode(.tail) }
+                .menuStyle(.button).controlSize(.small)
+                .help("Model for \(purpose)")
+            Spacer(minLength: 0)
         }
     }
 }

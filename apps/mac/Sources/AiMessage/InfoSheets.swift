@@ -868,6 +868,8 @@ struct PaletteSheet: View {
                  hint: m.keys("new")) { m.newTask() },
             Item(id: "bg", group: "Start", icon: "plus.square.on.square", title: "New task in background", hint: m.keys("new_background")) { m.present(.newSession(background: true, compare: false)) },
             Item(id: "quick", group: "Start", icon: "bolt.fill", title: "Quick task", hint: m.keys("quick")) { m.sheet = nil; m.openQuick() },
+            Item(id: "mend", group: "Start", icon: "bandage", title: "Mend a PR",
+                 subtitle: "Fix failing checks or review comments on an open pull request", hint: "") { m.sheet = nil; m.openMend() },
             Item(id: "compare", group: "Start", icon: "square.split.2x1", title: "Compare Claude and Grok", hint: m.keys("compare")) { m.present(.newSession(background: false, compare: true)) },
             Item(id: "history", group: "Start", icon: "clock.arrow.circlepath", title: "History", hint: m.keys("history")) { m.present(.history) },
             Item(id: "todos", group: "Start", icon: "checklist", title: "To-dos", hint: m.keys("todos")) { m.present(.todos) },

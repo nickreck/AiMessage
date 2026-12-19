@@ -22,7 +22,7 @@ Single keys work when no text box has focus. The rows of the work page and the b
 
 ## Starting work
 
-The New menu (on the work page, and in the bar while something is open) and File, New have all five.
+The work page has three start buttons: **New commission** (a job), **Quick errand** (a quick task with the project and model you pick) and **Mend a PR**. The bar shows the same three in one menu while something is open. File, New and the palette have those plus the three below that left the buttons. Mend a PR has no key.
 
 | Key | Does |
 | --- | --- |
