@@ -37,13 +37,9 @@ final class ListKeyMonitor {
             model.toggleOverview()
             return true
         }
-        let typing = window.firstResponder.map { $0 is NSText || $0 is NSTextField } ?? false
-        // A job's page has no terminal: the key that backs out of a page works there too.
-        if model.open != nil, model.open?.sessionID == nil, !typing, map["sidebar"]?.contains(key) == true {
-            model.showPage()
-            return true
-        }
+        // An open job page keeps its keys (its involvement slider takes h and l); ⌘\\ backs out of it from the menu.
         guard model.open == nil else { sequence.reset(); return false }
+        let typing = window.firstResponder.map { $0 is NSText || $0 is NSTextField } ?? false
 
         if typing {
             sequence.reset()

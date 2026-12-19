@@ -38,7 +38,7 @@ The New menu (on the work page, and in the bar while something is open) and File
 | Key | Does |
 | --- | --- |
 | `Enter` or `l` | Open the highlighted row |
-| `h` | Back out of a page to the work page |
+| `h` | Back out of a task's page to the work page (on a job's page, `cmd+\`) |
 | `gt` / `gT` | Next / previous job or task |
 | `cmd+1` to `cmd+9` | Jump to that row of the list |
 | `cw` | Rename the highlighted task |
