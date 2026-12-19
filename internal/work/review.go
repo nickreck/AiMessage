@@ -218,21 +218,22 @@ func (s *Service) ClaimIntegrationReviewer(workID, sessionID string) (store.Work
 
 // ReviewerStarted records that a reviewer session exists: the ledger entry its cost is attributed
 // through. pieceID is empty for the reviewer of the whole change.
-func (s *Service) ReviewerStarted(workID, pieceID, sessionID, worktree, model, effort string) {
+func (s *Service) ReviewerStarted(workID, pieceID, sessionID, worktree, model, effort string) error {
 	defer s.lock(workID)()
 	w, err := s.open(workID)
 	if err != nil {
-		return
+		return err
 	}
 	what := "piece " + pieceID
 	if pieceID == "" {
 		what = "the whole change"
 	}
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindReviewStarted, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Reviewer started: " + what,
+	_, _, err = s.appendEntry(w, store.WorkEntry{Kind: KindReviewStarted, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Reviewer started: " + what,
 		Body:    fmt.Sprintf("A reviewer (%s) started on %s.", model, what),
 		Data:    map[string]any{"piece": pieceID, "session": sessionID, "worktree": worktree, "model": model, "effort": effort},
 		IdemKey: "reviewstarted:" + sessionID})
 	s.changed(workID)
+	return err
 }
 
 // requestPieceReview is the review_requested entry of a round, written by report_done.

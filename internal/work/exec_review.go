@@ -1,6 +1,7 @@
 package work
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -141,7 +142,7 @@ func (o *Orchestrator) driveReviewSession(w store.Work, st *runState, t reviewTa
 	if _, started, _ := o.o.Store.EntryByIdem("reviewstarted:" + sid); !started {
 		// Created, then the daemon stopped before it was recorded.
 		model, effort := o.reviewerRoute()
-		o.o.Service.ReviewerStarted(w.ID, t.piece, sid, "", model, effort)
+		_ = o.o.Service.ReviewerStarted(w.ID, t.piece, sid, "", model, effort)
 	}
 	if info.Exited {
 		o.handleExit(w, RoleReviewer, sid, &pr.rv)
@@ -236,7 +237,7 @@ func (o *Orchestrator) salvageForReview(w store.Work, t reviewTarget, req store.
 // is its first message. It is retried each reconcile and, after maxFailures in a row, reported to
 // the owner.
 func (o *Orchestrator) startReviewer(w store.Work, st *runState, pr *pieceRun, t reviewTarget) {
-	if pr.rvStartGaveUp || o.o.Now().Before(pr.rvStartNext) {
+	if pr.rvStartGaveUp || o.o.Now().Before(pr.rvStartNext) || !o.runnableNow(w.ID) {
 		return
 	}
 	reqs := o.pendingRequests(w, t)
@@ -270,7 +271,10 @@ func (o *Orchestrator) startReviewer(w store.Work, st *runState, pr *pieceRun, t
 	pr.rvStartFails = 0
 	pr.rv.skipResumed = true // its first message is the request
 	pr.rv.sent = map[int64]sentMsg{}
-	o.o.Service.ReviewerStarted(w.ID, t.piece, t.session, worktree, model, effort)
+	if err := o.o.Service.ReviewerStarted(w.ID, t.piece, t.session, worktree, model, effort); errors.Is(err, ErrClosed) {
+		o.closeSpawned(w, t.session)
+		return
+	}
 	_, _ = o.o.Store.ClaimDelivery(req.ID, o.o.Now())
 	if o.o.Service != nil {
 		o.o.Service.changed(w.ID)

@@ -1,6 +1,7 @@
 package work
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -346,7 +347,7 @@ func (o *Orchestrator) idlePiece(w store.Work, row store.WorkPiece, wi SessionIn
 // maxFailures in a row, reported to the owner.
 func (o *Orchestrator) startBuilder(w store.Work, gx *ExecGraph, row store.WorkPiece, st *runState) {
 	pr := st.piece(row.ID)
-	if pr.startGaveUp || o.o.Now().Before(pr.startNext) {
+	if pr.startGaveUp || o.o.Now().Before(pr.startNext) || !o.runnableNow(w.ID) {
 		return
 	}
 	plan, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent)
@@ -384,7 +385,9 @@ func (o *Orchestrator) startBuilder(w store.Work, gx *ExecGraph, row store.WorkP
 	pr.startFails = 0
 	pr.as.skipResumed = true // its first message is the kickoff
 	pr.as.sent = map[int64]sentMsg{}
-	if err := o.o.Service.PieceStarted(w.ID, row.ID, row.SessionID, worktree, branch); err != nil {
+	if err := o.o.Service.PieceStarted(w.ID, row.ID, row.SessionID, worktree, branch); errors.Is(err, ErrClosed) {
+		o.closeSpawned(w, row.SessionID)
+	} else if err != nil {
 		slog.Warn("work: recording a builder", "work", w.ID, "piece", row.ID, "err", err)
 	}
 }
@@ -514,7 +517,7 @@ func (o *Orchestrator) sweepSessions(w store.Work, gx *ExecGraph, st *runState) 
 // is handed to the builder (then the owner); a merge commit that is already there counts as done.
 func (o *Orchestrator) mergePiece(w store.Work, row store.WorkPiece, st *runState) {
 	pr := st.piece(row.ID)
-	if o.o.Now().Before(pr.mergeNext) {
+	if o.o.Now().Before(pr.mergeNext) || o.closedNow(w.ID) {
 		return
 	}
 	svc := o.o.Service
@@ -656,6 +659,9 @@ func (o *Orchestrator) shipGate(w store.Work) bool {
 		return true
 	}
 	if _, open := svc.openPRDecision(w.ID); open {
+		return false
+	}
+	if o.closedNow(w.ID) {
 		return false
 	}
 	gx, _ := svc.ExecGraph(w)

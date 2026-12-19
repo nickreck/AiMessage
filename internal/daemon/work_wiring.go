@@ -150,6 +150,7 @@ func (s *Server) wakeWork(id string) {
 // startWork starts the orchestrator. tick is its periodic trigger; nil makes a 5 second ticker.
 // It runs until the daemon quits. Call it after sessions are restored.
 func (s *Server) startWork(tick <-chan time.Time) {
+	s.sweepClosedWorkSessions()
 	if tick == nil {
 		t := time.NewTicker(workEvery)
 		go func() { <-s.quit; t.Stop() }()

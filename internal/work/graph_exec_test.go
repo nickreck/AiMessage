@@ -32,7 +32,10 @@ type fakeGraph struct {
 	// crashAfterStart makes StartBuilder create the session and then panic, as a daemon dying before
 	// it could record the builder does; placed is where each session was put.
 	crashAfterStart bool
-	placed          map[string][2]string
+	// onStart, when set, is called after a builder, reviewer or worker session was created and before
+	// the start returns: a test blocks in it to cancel the work while the session is being created.
+	onStart func(kind string)
+	placed  map[string][2]string
 	// reviewers: StartReviewer specs, RefreshReviewer calls ("session ref"), and their errors.
 	reviewSpecs   []ReviewerSpec
 	refreshes     []string
@@ -50,8 +53,12 @@ func (f *fakeAgents) StartReviewer(w store.Work, spec ReviewerSpec) (string, err
 		return "", err
 	}
 	f.reviewSpecs = append(f.reviewSpecs, spec)
+	hook := f.onStart
 	f.gmu.Unlock()
 	f.set(spec.SessionID, SessionInfo{Exists: true, ChatID: "rchat-" + spec.SessionID})
+	if hook != nil {
+		hook("reviewer")
+	}
 	return "/scratch/" + spec.SessionID, nil
 }
 
@@ -105,9 +112,12 @@ func (f *fakeAgents) StartBuilder(w store.Work, spec BuilderSpec) (string, strin
 		f.placed = map[string][2]string{}
 	}
 	f.placed[spec.SessionID] = [2]string{"/wt/" + spec.SessionID, branch}
-	crash := f.crashAfterStart
+	crash, hook := f.crashAfterStart, f.onStart
 	f.gmu.Unlock()
 	f.set(spec.SessionID, SessionInfo{Exists: true, ChatID: "bchat-" + spec.SessionID})
+	if hook != nil {
+		hook("builder")
+	}
 	if crash {
 		panic("the daemon died after creating the builder")
 	}

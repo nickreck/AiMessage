@@ -127,6 +127,12 @@ func (f *fakeAgents) StartWorker(w store.Work, plan store.WorkPlan, id, kickoff 
 	f.started = append(f.started, id)
 	f.mu.Unlock()
 	f.set(id, SessionInfo{Exists: true, ChatID: "wchat-" + id})
+	f.gmu.Lock()
+	hook := f.onStart
+	f.gmu.Unlock()
+	if hook != nil {
+		hook("worker")
+	}
 	return "/wt/" + id, "agent/branch-" + id, nil
 }
 func (f *fakeAgents) Summary(id string) string { return "3 commits, 2 files changed" }

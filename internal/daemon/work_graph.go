@@ -283,7 +283,13 @@ func (s *Server) workerWorktrees(w store.Work) []string {
 // worktrees and the integration worktree. Branches are never deleted when they hold commits: the
 // work stays reachable.
 func (s *Server) teardownWork(w store.Work, cancel bool) {
+	// The ledger lists the sessions the daemon recorded, but a session created while the work was
+	// being cancelled never gets its record. Sessions carry their work item's id, so find them by it.
+	strays := s.workRoleSessions(w.ID)
 	if w.IntegrationBranch == "" {
+		for _, sid := range strays {
+			_ = workAgents{m: s.sess, srv: s}.Close(sid)
+		}
 		return
 	}
 	repo, _ := s.workRepoPath(w)
@@ -296,9 +302,15 @@ func (s *Server) teardownWork(w store.Work, cancel bool) {
 	if w.IntegrationReviewer != "" {
 		byPiece[""] = append(byPiece[""], w.IntegrationReviewer)
 	}
+	byPiece[""] = append(byPiece[""], strays...)
 	var branches []string
+	seen := map[string]bool{}
 	for _, sids := range byPiece {
 		for _, sid := range sids {
+			if seen[sid] {
+				continue
+			}
+			seen[sid] = true
 			rec, err := s.store.GetSession(sid)
 			if err != nil {
 				continue
@@ -328,6 +340,39 @@ func (s *Server) teardownWork(w store.Work, cancel bool) {
 			if err := gitx.DeleteBranch(repo, b); err != nil {
 				slog.Debug("work: deleting an empty branch of a cancelled work item", "branch", b, "err", err)
 			}
+		}
+	}
+}
+
+// workRoleSessions are the manager, builder and reviewer sessions that carry a work item's id, found
+// from the session records and not from the ledger. The owner's own hand-off sessions are not among them.
+func (s *Server) workRoleSessions(workID string) []string {
+	var out []string
+	for _, row := range s.workSessions(workID) {
+		switch row.Role {
+		case sessions.RoleManager, sessions.RoleWorker, sessions.RoleReviewer:
+			out = append(out, row.ID)
+		}
+	}
+	return out
+}
+
+// sweepClosedWorkSessions closes the sessions of work items that were closed, cancelled or deleted
+// while their sessions kept running (the daemon stopped half way through closing them, or a session
+// was created as the work closed). Restore brought them back on this boot; nothing would close them.
+func (s *Server) sweepClosedWorkSessions() {
+	recs, err := s.store.ListSessions(false)
+	if err != nil {
+		return
+	}
+	for _, rec := range recs {
+		if rec.WorkID == "" || (rec.Role != sessions.RoleManager && rec.Role != sessions.RoleWorker && rec.Role != sessions.RoleReviewer) {
+			continue
+		}
+		wk, err := s.store.GetWork(rec.WorkID)
+		if errors.Is(err, store.ErrNoWork) || (err == nil && (wk.Closed || wk.Phase == work.PhaseCancelled)) {
+			slog.Info("work: closing a session of a work item that is closed", "work", rec.WorkID, "session", rec.ID)
+			_ = workAgents{m: s.sess, srv: s}.Close(rec.ID)
 		}
 	}
 }

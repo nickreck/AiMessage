@@ -383,6 +383,30 @@ func (st *runState) count(counter *int) {
 	st.hm.Unlock()
 }
 
+// closedNow reads the work item afresh and reports whether it was closed or cancelled since the
+// reconcile began. A reconcile works on a snapshot taken at its start, so before it creates a session
+// or touches git it asks again: the owner may have cancelled in between.
+func (o *Orchestrator) closedNow(workID string) bool {
+	w, err := o.o.Store.GetWork(workID)
+	return err != nil || w.Closed || w.Phase == PhaseCancelled
+}
+
+// runnableNow is closedNow that also holds back new sessions while the work is paused.
+func (o *Orchestrator) runnableNow(workID string) bool {
+	w, err := o.o.Store.GetWork(workID)
+	return err == nil && !w.Closed && w.Phase != PhaseCancelled && !w.Paused
+}
+
+// closeSpawned closes a session that was created for a work item that closed while it was being
+// created. Nothing else would ever find it: the cancel's teardown ran before it existed, and a closed
+// item is no longer reconciled.
+func (o *Orchestrator) closeSpawned(w store.Work, session string) {
+	slog.Info("work: closing a session created while its work item was being closed", "work", w.ID, "session", session)
+	if err := o.o.Agents.Close(session); err != nil {
+		slog.Warn("work: closing a session created while its work item was being closed", "work", w.ID, "session", session, "err", err)
+	}
+}
+
 // KickoffKey is the idempotency key of a work item's kickoff entry.
 func KickoffKey(workID string) string { return "kickoff:" + workID }
 
@@ -853,7 +877,7 @@ func (o *Orchestrator) reconcileWorker(w store.Work, st *runState) {
 // startWorker creates the worker session the work item claimed. It is retried each reconcile and,
 // after maxFailures in a row, reported to the owner.
 func (o *Orchestrator) startWorker(w store.Work, st *runState) {
-	if st.startGaveUp || o.o.Now().Before(st.startNext) {
+	if st.startGaveUp || o.o.Now().Before(st.startNext) || !o.runnableNow(w.ID) {
 		return
 	}
 	plan, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent)
@@ -873,6 +897,10 @@ func (o *Orchestrator) startWorker(w store.Work, st *runState) {
 		return
 	}
 	st.startFails = 0
+	if o.closedNow(w.ID) {
+		o.closeSpawned(w, w.WorkerSession)
+		return
+	}
 	o.o.Service.LoopBaseline(w.ID, o.o.Agents.Fingerprint(w.WorkerSession))
 	st.wrk.skipResumed = true // its first message is the kickoff
 	st.wrk.sent = map[int64]sentMsg{}
