@@ -170,6 +170,8 @@ public struct RequestDraft: Equatable, Sendable {
     /// Per-job limits; 0 means the Settings value applies (`ReviewStrictness`).
     public var reviewRounds = 0
     public var consultLimit = 0
+    /// The fine-tuned dials (`WorkDials`); nil follows the preset of `level`. Only custom dials are sent.
+    public var dials: WorkDials?
 
     public init() {}
 
@@ -209,7 +211,7 @@ public struct RequestDraft: Equatable, Sendable {
                             title: title.trimmingCharacters(in: .whitespaces), shape: shape, autonomy: level,
                             managerModel: plannerModel, managerEffort: plannerEffort,
                             attachments: attachments, costCapUSD: budgetUSD, confirmBudget: confirmBudget,
-                            reviewRounds: reviewRounds, consultLimit: consultLimit)
+                            reviewRounds: reviewRounds, consultLimit: consultLimit, dials: dials)
     }
 }
 
@@ -219,7 +221,7 @@ public enum WorkCreateBody {
     public static func make(repo: String, objective: String, title: String = "", base: String = "", branch: String = "",
                             shape: String = "", autonomy: Int, managerModel: String = "", managerEffort: String = "",
                             attachments: [[String: String]] = [], costCapUSD: Double? = nil, confirmBudget: Bool = false,
-                            reviewRounds: Int = 0, consultLimit: Int = 0) -> JSON {
+                            reviewRounds: Int = 0, consultLimit: Int = 0, dials: WorkDials? = nil) -> JSON {
         var body: JSON = [
             "repo": repo, "objective": objective, "title": title, "base": base, "branch": branch, "shape": shape,
             "autonomy": autonomy, "manager_model": managerModel, "manager_effort": managerEffort,
@@ -228,6 +230,7 @@ public enum WorkCreateBody {
         if let cap = costCapUSD, cap > 0 { body["cost_cap_usd"] = cap }
         if reviewRounds > 0 { body["review_rounds"] = reviewRounds }
         if consultLimit > 0 { body["consult_limit"] = consultLimit }
+        if let dials { body["dials"] = dials.json }
         if !attachments.isEmpty { body["attachments"] = attachments }
         return body
     }
