@@ -15,6 +15,7 @@ import (
 	"github.com/nickreck/aimessage/internal/recap"
 	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/ship"
+	"github.com/nickreck/aimessage/internal/skills"
 	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/usage"
 	"github.com/nickreck/aimessage/internal/work"
@@ -72,6 +73,9 @@ func shapes() map[string]shape {
 		"GET /v1/skills/{id}":                         {summary: "One skill, with secrets: [{name, ref, set}].", res: SkillView{}},
 		"PATCH /v1/skills/{id}":                       {summary: "Change the fields of a skill that are sent (id and plugin cannot change).", req: SkillPatch{}, res: SkillView{}},
 		"DELETE /v1/skills/{id}":                      {summary: "Remove a skill, its files and its keychain items. 409 while an open session uses it."},
+		"GET /v1/skills/{id}/docs":                    {summary: "The skills (SKILL.md files) in the skill's plugin, with their markdown.", res: SkillDocList{}},
+		"PUT /v1/skills/{id}/docs/{name}":             {summary: "Write or replace plugin/skills/NAME/SKILL.md (name: lowercase letters, digits, dashes). Markdown without front matter gets a name and a description. Creates the plugin when the skill has none. Other files of that skill are kept.", req: SkillDocWrite{}, res: skills.Doc{}},
+		"DELETE /v1/skills/{id}/docs/{name}":          {summary: "Remove one skill's folder from the plugin. 404 when it is not there."},
 		"PUT /v1/skills/{id}/secrets/{name}":          {summary: "Set a keychain secret the skill refers to (keychain:NAME). Write-only: the value is stored in the macOS login Keychain and never returned. 404 when the skill has no such reference.", req: SecretRequest{}, res: SecretStatus{}},
 		"DELETE /v1/skills/{id}/secrets/{name}":       {summary: "Remove a keychain secret of the skill.", res: SecretStatus{}},
 		"POST /v1/repos/active":                       {summary: "Set the active repo (must exist); empty name clears it.", req: ActiveRepoRequest{}},

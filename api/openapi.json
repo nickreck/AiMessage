@@ -1874,6 +1874,21 @@
         ],
         "type": "object"
       },
+      "Doc": {
+        "properties": {
+          "markdown": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "markdown",
+          "name"
+        ],
+        "type": "object"
+      },
       "Enrichment": {
         "properties": {
           "at": {
@@ -5521,6 +5536,34 @@
           "projects",
           "read_only",
           "risk"
+        ],
+        "type": "object"
+      },
+      "SkillDocList": {
+        "properties": {
+          "docs": {
+            "items": {
+              "$ref": "#/components/schemas/Doc"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "docs"
+        ],
+        "type": "object"
+      },
+      "SkillDocWrite": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "markdown": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "markdown"
         ],
         "type": "object"
       },
@@ -9932,6 +9975,134 @@
           }
         },
         "summary": "Change the fields of a skill that are sent (id and plugin cannot change)."
+      }
+    },
+    "/v1/skills/{id}/docs": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SkillDocList"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The skills (SKILL.md files) in the skill's plugin, with their markdown."
+      }
+    },
+    "/v1/skills/{id}/docs/{name}": {
+      "delete": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Remove one skill's folder from the plugin. 404 when it is not there."
+      },
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SkillDocWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Doc"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Write or replace plugin/skills/NAME/SKILL.md (name: lowercase letters, digits, dashes). Markdown without front matter gets a name and a description. Creates the plugin when the skill has none. Other files of that skill are kept."
       }
     },
     "/v1/skills/{id}/secrets/{name}": {
