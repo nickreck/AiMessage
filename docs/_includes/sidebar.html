@@ -1,0 +1,16 @@
+<nav class="sidebar-nav" aria-label="Documentation">
+  {% for section in site.data.nav %}
+  <section>
+    <h2>{{ section.title }}</h2>
+    <ul>
+      {% for item in section.pages %}
+      {% if item.url %}
+      <li><a class="external" href="{{ item.url }}">{{ item.title }}</a></li>
+      {% else %}
+      <li><a href="{{ item.page | replace: '.md', '.html' | prepend: '/' | relative_url }}"{% if item.page == page.path %} class="active" aria-current="page"{% endif %}>{{ item.title }}</a></li>
+      {% endif %}
+      {% endfor %}
+    </ul>
+  </section>
+  {% endfor %}
+</nav>
