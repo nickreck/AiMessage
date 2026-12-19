@@ -1,5 +1,6 @@
 import AgentKit
 import AppKit
+import Combine
 import SwiftUI
 import UserNotifications
 
@@ -39,7 +40,9 @@ final class AppModel: ObservableObject {
     @Published var status = "Connecting"
     @Published var toast: String?
     @Published var update: JSON?
-    @Published var query = ""
+    @Published var query = "" {
+        didSet { if query != oldValue { resetPaging() } }
+    }
     @Published var searchActive = false
     @Published var focusSearch = false
     /// Set by New request: the start box takes it and puts the cursor in its box.
@@ -111,18 +114,24 @@ final class AppModel: ObservableObject {
         didSet {
             guard projectFilter != oldValue else { return }
             UserDefaults.standard.set(projectFilter, forKey: Self.projectFilterKey)
-            earlierShown = RequestList.earlierPage
+            resetPaging()
         }
     }
     static let projectFilterKey = "factory.projectFilter"
     /// The "Show" filter (needs you, working, finished), in both views. Not remembered: a filter should never hide things
     /// after a relaunch.
-    @Published var stateFilter = NavStateFilter.all
+    @Published var stateFilter = NavStateFilter.all {
+        didSet { if stateFilter != oldValue { resetPaging() } }
+    }
     /// Group the lists by repo (project), under the Needs me group. Remembered.
     @Published var grouping = NavGrouping.resolve(
         stored: UserDefaults.standard.string(forKey: NavGrouping.storageKey),
         legacyByRepo: UserDefaults.standard.object(forKey: NavGrouping.legacyKey) as? Bool) {
-        didSet { if grouping != oldValue { UserDefaults.standard.set(grouping.rawValue, forKey: NavGrouping.storageKey) } }
+        didSet {
+            guard grouping != oldValue else { return }
+            UserDefaults.standard.set(grouping.rawValue, forKey: NavGrouping.storageKey)
+            resetPaging()
+        }
     }
     /// Cards or rows on the page. Remembered.
     @Published var pageLayout = NavPageLayout.resolve(stored: UserDefaults.standard.string(forKey: NavPageLayout.storageKey)) {
@@ -156,8 +165,14 @@ final class AppModel: ObservableObject {
         stateFilter = .all
         projectFilter = ""
     }
-    /// How many finished requests the list shows under "Earlier"; "Show more" raises it.
-    @Published var earlierShown = RequestList.earlierPage
+    /// Rows asked for beyond the first page, by group id ("Show more"). Transient: a search, a filter or another grouping starts
+    /// again from the first page, so a long list never stays open behind a filter.
+    @Published var groupLimits: [String: Int] = [:]
+    func resetPaging() { if !groupLimits.isEmpty { groupLimits = [:] } }
+    func showMore(_ group: NavGroup, all: Bool = false) { groupLimits[group.id, default: 0] += all ? group.hidden : NavList.pageSize }
+    /// The list, its counts and its first pages, built once per change (the cache is dropped whenever the model publishes).
+    var navCache: NavSnapshot?
+    private var navCacheWatch: AnyCancellable?
     /// The skill library, for naming the skills a task uses. Empty until a request page asks for it.
     @Published private(set) var skillLibrary: [SkillItem] = []
     /// The projects, by name, in the order the daemon lists them.
@@ -177,7 +192,11 @@ final class AppModel: ObservableObject {
     private var booted = false
     private var reloadTask: Task<Void, Never>?
 
-    private init() {}
+    private init() {
+        navCacheWatch = objectWillChange.sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.navCache = nil }
+        }
+    }
 
     // MARK: Chat sessions
 
@@ -238,13 +257,6 @@ final class AppModel: ObservableObject {
     /// Every request, planned or quick, as the list shows it (before the project filter and the search).
     var requestItems: [RequestItem] { RequestList.items(works: works, fast: fastLane) }
 
-    /// The Factory view's request list: filtered by project, narrowed by the search, in order.
-    var requestLayout: RequestListLayout {
-        let seen = seenResults
-        let items = stateFilter == .all ? requestItems : requestItems.filter { stateFilter.matches(NavEntry(request: $0, projectTitle: "", seen: seen)) }
-        return RequestList.layout(items, project: projectFilter, query: query, earlierShown: earlierShown, titles: projectTitles)
-    }
-
     /// The sessions the Developer view lists, narrowed by the search and the filters.
     var visible: [Session] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
@@ -267,31 +279,6 @@ final class AppModel: ObservableObject {
         guard showingPage else { return layout.ids }
         return layout.groups.filter { $0.kind != .repo || !collapsedGroups.contains($0.id) }.flatMap { $0.entries.map(\.id) }
     }
-
-    /// Entries narrowed by the search and, as asked, the project and the "Show" choice. The counts use this to say what each
-    /// choice would list.
-    private func navEntries(project: Bool, state: Bool, search: Bool = true) -> [NavEntry] {
-        let seen = seenResults
-        let searched = search ? query : ""
-        let q = searched.trimmingCharacters(in: .whitespaces).lowercased()
-        if developerView {
-            return sessions.filter { s in
-                (!project || projectFilter.isEmpty || s.repo == projectFilter) && (q.isEmpty || s.searchText.contains(q))
-            }.map { NavEntry(session: $0, seen: seen) }.filter { !state || stateFilter.matches($0) }
-        }
-        return requestItems.filter {
-            RequestList.matches($0, project: project ? projectFilter : "", query: searched, projectTitle: projectTitles[$0.project] ?? "")
-        }.map { NavEntry(request: $0, projectTitle: "", seen: seen) }.filter { !state || stateFilter.matches($0) }
-    }
-
-    /// How many there are with no filter or search at all.
-    var unfilteredCount: Int { navEntries(project: false, state: false, search: false).count }
-    /// The same counts with nothing filtered or searched, for the page's summary line.
-    var overallCounts: [NavStateFilter: Int] { NavList.counts(navEntries(project: false, state: false, search: false)) }
-    /// How many each "Show" choice lists, with the project and search as they are.
-    var stateCounts: [NavStateFilter: Int] { NavList.counts(navEntries(project: true, state: false)) }
-    /// How many each project has, with the "Show" choice and search as they are.
-    var projectCounts: [(repo: String, count: Int)] { NavList.projects(navEntries(project: false, state: true)) }
 
     /// Decisions waiting on you across all requests: open questions and approvals, plus fast lane runs waiting for approval.
     var needsYouCount: Int {

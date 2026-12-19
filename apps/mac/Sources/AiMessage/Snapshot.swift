@@ -53,7 +53,6 @@ enum Snapshot {
                     let model = AppModel.shared
                     model.projectFilter = ""
                     model.query = ""
-                    model.earlierShown = RequestList.earlierPage
                     SnapshotFixture.useFixtures = true
                     SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
                     await model.reloadProjects()
@@ -65,7 +64,6 @@ enum Snapshot {
                     case "list:compose": model.newRequest()
                     case "list:filtered": model.projectFilter = "api"; model.selectedID = nil; model.open = nil
                     case "list:search": model.selectedID = nil; model.open = nil; model.query = "login"; model.focusSearch = true
-                    case "list:more": model.selectedID = nil; model.open = nil; model.earlierShown = 99
                     default: model.selectedID = nil; model.open = nil
                     }
                     try? await Task.sleep(for: .seconds(2))
@@ -79,7 +77,6 @@ enum Snapshot {
                     let model = AppModel.shared
                     model.projectFilter = ""
                     model.query = ""
-                    model.earlierShown = RequestList.earlierPage
                     SnapshotFixture.useFixtures = true
                     SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
                     await model.reloadProjects()
@@ -92,6 +89,16 @@ enum Snapshot {
                     } else {
                         model.selectedID = nil
                         model.showPage()
+                    }
+                    // "nav:<style>:big" adds 2,000 jobs, to see the first page and "Show more" of a long list.
+                    if parts.count > 2, parts[2] == "big" {
+                        let base = SnapshotFixture.shellWorks ?? model.works
+                        let extra = (0..<2000).compactMap { i -> WorkItem? in
+                            WorkItem(["id": "big\(i)", "title": "Generated job \(i)", "repo": "repo\(i % 6)", "phase": i % 5 == 0 ? "done" : "implementing",
+                                      "needs_you": i % 40 == 0 ? 1 : 0, "created_at": "2026-12-10T08:00:00Z", "updated_at": "2026-12-1\(i % 9)T10:00:00Z"])
+                        }
+                        SnapshotFixture.shellWorks = base + extra
+                        model.works = base + extra
                     }
                     // "nav:<style>:listview", ":status" and ":filtered" show the page in rows, grouped by status, and narrowed.
                     if parts.count > 2, parts[2] == "listview" { model.pageLayout = .list }

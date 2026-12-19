@@ -202,7 +202,7 @@ private struct ActiveFilters: View {
 
     private var shown: Int {
         let layout = model.navLayout
-        return layout.ids.count + layout.hiddenEarlier
+        return layout.ids.count + layout.hidden
     }
 
     var body: some View {

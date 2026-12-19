@@ -32,8 +32,8 @@ struct JobsPage: View {
                     if layout.isEmpty {
                         empty
                     } else {
-                        VStack(alignment: .leading, spacing: AppSpacing.section) {
-                            ForEach(layout.groups) { group in section(group, hiddenEarlier: layout.hiddenEarlier) }
+                        LazyVStack(alignment: .leading, spacing: AppSpacing.section) {
+                            ForEach(layout.groups) { group in section(group) }
                         }
                     }
                     if model.developerView {
@@ -83,7 +83,7 @@ struct JobsPage: View {
 
     // MARK: Groups
 
-    private func section(_ group: NavGroup, hiddenEarlier: Int) -> some View {
+    private func section(_ group: NavGroup) -> some View {
         let folded = group.kind == .repo && model.collapsedGroups.contains(group.id)
         return VStack(alignment: .leading, spacing: AppSpacing.lg) {
             if !group.title.isEmpty {
@@ -101,14 +101,11 @@ struct JobsPage: View {
                         ForEach(group.entries) { e in JobCard(entry: e, selected: model.selectedID == e.id).id(e.id) }
                     }
                 } else {
-                    VStack(spacing: 2) {
+                    LazyVStack(spacing: 2) {
                         ForEach(group.entries) { e in JobRow(entry: e, selected: model.selectedID == e.id).id(e.id) }
                     }
                 }
-                if group.kind == .earlier, hiddenEarlier > 0 {
-                    Button("Show more (\(hiddenEarlier))") { model.earlierShown += RequestList.earlierPage }
-                        .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
-                }
+                NavShowMore(group: group)
             }
         }
     }
@@ -121,7 +118,7 @@ struct JobsPage: View {
             }
             NavGroupTitle(group: group)
             if group.kind != .needsMe {
-                Text("\(group.entries.count)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.tertiary)
+                Text("\(group.entries.count + group.hidden)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.tertiary)
             }
         }
         .contentShape(Rectangle())

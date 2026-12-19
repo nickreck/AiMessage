@@ -52,9 +52,8 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(NavList.layout(active: [e("a")]).groups.map(\.title), ["Other"])
     }
 
-    func testEmptyLayoutAndHiddenCount() {
+    func testEmptyLayout() {
         XCTAssertTrue(NavList.layout(active: []).isEmpty)
-        XCTAssertEqual(NavList.layout(active: [], earlier: [e("x", finished: true)], hiddenEarlier: 4).hiddenEarlier, 4)
     }
 
     func testStatusLineForAResultToLookAt() {
@@ -131,10 +130,10 @@ final class NavigationTests: XCTestCase {
 
     func testStatusGrouping() {
         let layout = NavList.layout(active: [e("w", repo: "a"), e("n", repo: "a", needs: 1), e("x", repo: "a", finished: true)],
-                                    earlier: [e("old", repo: "b", finished: true)], hiddenEarlier: 2, grouping: .status)
+                                    earlier: [e("old", repo: "b", finished: true)], grouping: .status)
         XCTAssertEqual(layout.groups.map(\.title), ["Needs me", "Working", "Done"])
         XCTAssertEqual(layout.ids, ["n", "w", "x", "old"])
-        XCTAssertTrue(layout.groups.last?.kind == .earlier, "Show more belongs to the last group")
+        XCTAssertTrue(layout.groups.last?.kind == .earlier)
     }
 
     func testNoGroupingKeepsOneList() {
@@ -153,5 +152,59 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(NavGrouping.project.title(developer: true), "Repo")
         XCTAssertEqual(NavPageLayout.resolve(stored: "list"), .list)
         XCTAssertEqual(NavPageLayout.resolve(stored: nil), .cards)
+    }
+
+    private func many(_ n: Int, prefix: String = "e", repo: String = "r", needs: Int = 0) -> [NavEntry] {
+        (0..<n).map { e("\(prefix)\($0)", repo: repo, needs: needs) }
+    }
+
+    func testPageCutsEveryGroupAndCountsTheRest() {
+        let layout = NavList.layout(active: many(5, prefix: "n", needs: 1) + many(70, prefix: "a", repo: "api") + many(3, prefix: "w", repo: "web"))
+        let paged = NavList.page(layout, limit: 30)
+        XCTAssertEqual(paged.groups.map { $0.entries.count }, [5, 30, 3])
+        XCTAssertEqual(paged.groups.map(\.hidden), [0, 40, 0])
+        XCTAssertEqual(paged.hidden, 40)
+        XCTAssertEqual(paged.ids.count, 38, "j and k walk only what is shown")
+    }
+
+    func testPageAddsWhatWasAskedForPerGroup() {
+        let layout = NavList.layout(active: many(70, repo: "api"))
+        let paged = NavList.page(layout, limit: 30, extra: ["repo-api": 30])
+        XCTAssertEqual(paged.groups[0].entries.count, 60)
+        XCTAssertEqual(paged.groups[0].hidden, 10)
+        XCTAssertEqual(NavList.page(layout, limit: 30, extra: ["repo-api": 500]).hidden, 0)
+    }
+
+    func testNeedsMeIsPagedToo() {
+        let layout = NavList.layout(active: many(100, needs: 1))
+        let paged = NavList.page(layout, limit: 30)
+        XCTAssertEqual(paged.groups[0].kind, .needsMe)
+        XCTAssertEqual(paged.groups[0].entries.count, 30)
+        XCTAssertEqual(paged.groups[0].hidden, 70)
+    }
+
+    func testShortGroupsAreLeftAlone() {
+        let layout = NavList.layout(active: many(4))
+        XCTAssertEqual(NavList.page(layout, limit: 30), layout)
+    }
+
+    func testTabsAreCappedAndKeepTheOpenItem() {
+        let layout = NavList.layout(active: many(3, prefix: "n", needs: 1) + many(40, prefix: "a", repo: "api"))
+        let tabs = NavList.tabIDs(layout, current: "a39", limit: 12)
+        XCTAssertEqual(tabs.ids.count, 12)
+        XCTAssertEqual(tabs.more, 31)
+        XCTAssertEqual(Array(tabs.ids.prefix(3)), ["n0", "n1", "n2"], "Needs me tabs come first")
+        XCTAssertEqual(tabs.ids.last, "a39", "the open item is always a tab")
+        XCTAssertEqual(NavList.tabIDs(layout, current: nil, limit: 100).more, 0)
+    }
+
+    func testBuildingAPageOfAFiveThousandIsQuick() {
+        let entries = (0..<5000).map { e("x\($0)", repo: "r\($0 % 40)", needs: $0 % 50 == 0 ? 1 : 0, finished: $0 % 3 == 0) }
+        let start = Date()
+        let layout = NavList.page(NavList.layout(active: entries.filter { !$0.isFinished }, earlier: entries.filter(\.isFinished)))
+        _ = NavList.counts(entries)
+        _ = NavList.projects(entries)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2.0)
+        XCTAssertLessThanOrEqual(layout.ids.count, 30 * layout.groups.count)
     }
 }

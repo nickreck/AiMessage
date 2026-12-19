@@ -16,19 +16,72 @@ extension NavEntry {
     }
 }
 
+/// What every list shows, worked out once per change: the groups after paging, and the numbers on the filter controls.
+struct NavSnapshot {
+    var layout: NavLayout
+    /// How many each "Show" choice lists, with the project and search as they are.
+    var stateCounts: [NavStateFilter: Int]
+    /// How many each project has, with the "Show" choice and search as they are.
+    var projectCounts: [(repo: String, count: Int)]
+    /// The counts with nothing filtered or searched, for the page's summary line.
+    var overallCounts: [NavStateFilter: Int]
+    /// How many there are with no filter or search at all.
+    var unfilteredCount: Int
+}
+
 extension AppModel {
-    /// What every style lists, narrowed by the search and filters, in groups: Needs me, then repos (or one group), then Earlier.
-    var navLayout: NavLayout {
+    var navSnapshot: NavSnapshot {
+        if let cached = navCache { return cached }
+        let fresh = buildNavSnapshot()
+        navCache = fresh
+        return fresh
+    }
+
+    /// What every style lists, narrowed by the search and filters, in groups (Needs me, then repos, status or one list), cut to
+    /// the first page of each.
+    var navLayout: NavLayout { navSnapshot.layout }
+    var stateCounts: [NavStateFilter: Int] { navSnapshot.stateCounts }
+    var projectCounts: [(repo: String, count: Int)] { navSnapshot.projectCounts }
+    var overallCounts: [NavStateFilter: Int] { navSnapshot.overallCounts }
+    var unfilteredCount: Int { navSnapshot.unfilteredCount }
+
+    private func buildNavSnapshot() -> NavSnapshot {
         let seen = seenResults
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let state = stateFilter, project = projectFilter
+        func inProject(_ e: NavEntry) -> Bool { project.isEmpty || e.repo == project }
+
+        let all: [NavEntry]
+        let searched: [NavEntry]
+        var items: [String: RequestItem] = [:]
         if developerView {
-            return NavList.layout(active: visible.map { NavEntry(session: $0, seen: seen) }, grouping: grouping, repoTitle: projectTitle)
+            all = sessions.map { NavEntry(session: $0, seen: seen) }
+            searched = q.isEmpty ? all : zip(sessions, all).filter { $0.0.searchText.contains(q) }.map(\.1)
+        } else {
+            let requests = requestItems
+            all = requests.map { NavEntry(request: $0, projectTitle: $0.project.isEmpty ? "" : projectTitle($0.project), seen: seen) }
+            for r in requests { items[r.id] = r }
+            searched = q.isEmpty ? all : zip(requests, all).filter {
+                RequestList.matches($0.0, project: "", query: query, projectTitle: projectTitles[$0.0.project] ?? "")
+            }.map(\.1)
         }
-        let layout = requestLayout
-        func entry(_ item: RequestItem) -> NavEntry {
-            NavEntry(request: item, projectTitle: item.project.isEmpty ? "" : projectTitle(item.project), seen: seen)
+        let shown = searched.filter { inProject($0) && state.matches($0) }
+
+        let raw: NavLayout
+        if developerView {
+            raw = NavList.layout(active: shown, grouping: grouping, repoTitle: projectTitle)
+        } else {
+            // Needs you first and the newest first, as Factory has always ordered them; every finished job is in Earlier, and the
+            // paging below cuts it like any other group.
+            let byID = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let ordered = RequestList.layout(shown.compactMap { items[$0.id] }, project: "", query: "", earlierShown: Int.max, titles: projectTitles)
+            raw = NavList.layout(active: ordered.active.compactMap { byID[$0.id] }, earlier: ordered.earlier.compactMap { byID[$0.id] },
+                                 grouping: grouping, repoTitle: projectTitle)
         }
-        return NavList.layout(active: layout.active.map(entry), earlier: layout.earlier.map(entry), hiddenEarlier: layout.hiddenEarlier,
-                              grouping: grouping, repoTitle: projectTitle)
+        return NavSnapshot(layout: NavList.page(raw, extra: groupLimits),
+                           stateCounts: NavList.counts(searched.filter(inProject)),
+                           projectCounts: NavList.projects(searched.filter(state.matches)),
+                           overallCounts: NavList.counts(all), unfilteredCount: all.count)
     }
 
     /// The id of the open (or selected) item.
@@ -59,7 +112,7 @@ struct NavGroupTitle: View {
             Text(group.title).font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(group.kind == .needsMe ? theme.accent : Color.secondary)
             if group.kind == .needsMe {
-                Text("\(group.entries.count)").font(.system(size: 10, weight: .semibold).monospacedDigit())
+                Text("\(group.entries.count + group.hidden)").font(.system(size: 10, weight: .semibold).monospacedDigit())
                     .foregroundStyle(theme.onAccent).padding(.horizontal, 5).padding(.vertical, 1)
                     .background(Capsule().fill(theme.accent))
             }
@@ -93,6 +146,27 @@ struct NavNoMatch: View {
             }
         }
         .padding(AppSpacing.xl)
+    }
+}
+
+/// Under a group that has more rows than shown: the next page, or all of it when what is left is not huge.
+struct NavShowMore: View {
+    @EnvironmentObject var model: AppModel
+    let group: NavGroup
+    /// "Show all" is offered up to this many.
+    private static let allLimit = 200
+
+    var body: some View {
+        if group.hidden > 0 {
+            HStack(spacing: AppSpacing.xl) {
+                Button("Show \(min(NavList.pageSize, group.hidden)) more (\(group.hidden) left)") { model.showMore(group) }
+                if group.hidden <= Self.allLimit && group.hidden > NavList.pageSize {
+                    Button("Show all") { model.showMore(group, all: true) }
+                }
+            }
+            .buttonStyle(.link).font(AppFont.meta)
+            .padding(.horizontal, AppSpacing.md).padding(.vertical, AppSpacing.xs)
+        }
     }
 }
 
@@ -206,9 +280,7 @@ struct NavListPanel: View {
                                 NavGroupTitle(group: group).padding(.horizontal, AppSpacing.md).padding(.top, AppSpacing.md)
                             }
                             ForEach(group.entries) { e in NavRow(entry: e, selected: model.selectedID == e.id) { open(e.id) }.id(e.id) }
-                        }
-                        if layout.hiddenEarlier > 0 {
-                            footer("Show more (\(layout.hiddenEarlier))") { model.earlierShown += RequestList.earlierPage }
+                            NavShowMore(group: group)
                         }
                         if model.developerView { footer("Past sessions…") { model.navListOpen = false; model.present(.history) } }
                         if layout.isEmpty { NavNoMatch() }
@@ -220,7 +292,7 @@ struct NavListPanel: View {
         .padding(AppSpacing.lg)
         .frame(width: 400, height: 480)
         .onAppear { searchFocused = true }
-        .onDisappear { model.query = ""; model.earlierShown = RequestList.earlierPage }
+        .onDisappear { model.query = "" }
         .accessibilityLabel(model.navNoun)
     }
 
@@ -314,14 +386,20 @@ struct NavBar: View {
         .popover(isPresented: $model.navListOpen, arrowEdge: .bottom) { NavListPanel() }
     }
 
-    /// Tabs: one per item that is going, and the full list behind "…".
+    /// Tabs: the first few of what is going (the open one always), and the full searchable list behind "…".
     private var tabs: some View {
-        HStack(spacing: AppSpacing.md) {
+        let layout = model.navLayout
+        let tabs = NavList.tabIDs(layout, current: model.navCurrentID)
+        let shown = Set(tabs.ids)
+        let groups = layout.groups.filter { $0.kind != .earlier }.map { g in
+            NavGroup(id: g.id, title: g.title, kind: g.kind, entries: g.entries.filter { shown.contains($0.id) })
+        }.filter { !$0.entries.isEmpty }
+        return HStack(spacing: AppSpacing.md) {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
-                    HStack(spacing: AppSpacing.sm) {
-                        ForEach(model.navLayout.groups.filter { $0.kind != .earlier }) { group in
-                            if group.kind != .needsMe, group.id != model.navLayout.groups.first?.id {
+                    LazyHStack(spacing: AppSpacing.sm) {
+                        ForEach(groups) { group in
+                            if group.kind != .needsMe, group.id != groups.first?.id {
                                 Rectangle().fill(theme.border).frame(width: 1, height: 18).padding(.horizontal, AppSpacing.xs)
                             }
                             ForEach(group.entries) { e in NavTab(entry: e, selected: model.selectedID == e.id).id(e.id) }
@@ -336,7 +414,11 @@ struct NavBar: View {
                 .onChange(of: model.selectedID) { _, id in if let id { withAnimation { proxy.scrollTo(id) } } }
             }
             Button { model.navListOpen.toggle() } label: {
-                Image(systemName: "ellipsis").font(.system(size: 14)).frame(width: 28, height: 26).contentShape(Rectangle())
+                HStack(spacing: AppSpacing.xs) {
+                    Image(systemName: "ellipsis").font(.system(size: 14))
+                    if tabs.more > 0 { Text("+\(tabs.more)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary) }
+                }
+                .frame(minWidth: 28, minHeight: 26).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("Search and see all \(model.navNoun.lowercased())")
@@ -438,6 +520,7 @@ struct SwitcherSheet: View {
                                 LazyVGrid(columns: grid, alignment: .leading, spacing: AppSpacing.xl) {
                                     ForEach(group.entries) { e in SwitcherTile(entry: e, selected: sel == e.id) { open(e.id) }.id(e.id) }
                                 }
+                                NavShowMore(group: group)
                             }
                         }
                         if layout.isEmpty { NavNoMatch().frame(maxWidth: .infinity) }
@@ -457,7 +540,7 @@ struct SwitcherSheet: View {
             sel = model.navCurrentID.flatMap { ids.contains($0) ? $0 : nil } ?? ids.first
         }
         .onChange(of: model.query) { _, _ in sel = model.navLayout.ids.first }
-        .onDisappear { model.query = ""; model.earlierShown = RequestList.earlierPage }
+        .onDisappear { model.query = "" }
         .onExitCommand { dismiss() }
         .accessibilityLabel("Quick switcher")
     }

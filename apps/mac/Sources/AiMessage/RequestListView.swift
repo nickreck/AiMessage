@@ -23,7 +23,7 @@ struct ListSearchField: View {
                 .onSubmit {
                     if let onSubmit { onSubmit(); focus.wrappedValue = false; return }
                     // Return opens the first match, or the row the arrow keys are on.
-                    let ids = model.requestLayout.ids
+                    let ids = model.navLayout.ids
                     if model.selectedID.map({ ids.contains($0) }) != true { model.selectedID = ids.first }
                     if let id = model.selectedID { model.openItem(id) }
                     focus.wrappedValue = false

@@ -171,12 +171,15 @@ public struct NavGroup: Identifiable, Equatable, Sendable {
     public let title: String
     public let kind: Kind
     public let entries: [NavEntry]
+    /// How many more there are than `entries` shows (the rest of a long group, one page at a time).
+    public let hidden: Int
 
-    public init(id: String, title: String, kind: Kind, entries: [NavEntry]) {
+    public init(id: String, title: String, kind: Kind, entries: [NavEntry], hidden: Int = 0) {
         self.id = id
         self.title = title
         self.kind = kind
         self.entries = entries
+        self.hidden = hidden
     }
 }
 
@@ -184,13 +187,8 @@ public struct NavGroup: Identifiable, Equatable, Sendable {
 /// Earlier. An entry is in exactly one group, and `ids` walks them top to bottom, so j and k agree with the screen.
 public struct NavLayout: Equatable, Sendable {
     public let groups: [NavGroup]
-    /// Finished entries not shown yet ("Show more").
-    public let hiddenEarlier: Int
 
-    public init(groups: [NavGroup], hiddenEarlier: Int = 0) {
-        self.groups = groups
-        self.hiddenEarlier = hiddenEarlier
-    }
+    public init(groups: [NavGroup]) { self.groups = groups }
 
     /// Everything but Earlier.
     public var active: [NavEntry] { groups.filter { $0.kind != .earlier }.flatMap(\.entries) }
@@ -198,13 +196,15 @@ public struct NavLayout: Equatable, Sendable {
     /// Every row top to bottom: what j and k walk.
     public var ids: [String] { groups.flatMap { $0.entries.map(\.id) } }
     public var isEmpty: Bool { groups.allSatisfy { $0.entries.isEmpty } }
+    /// How many are not shown yet, over all groups.
+    public var hidden: Int { groups.reduce(0) { $0 + $1.hidden } }
 }
 
 public enum NavList {
     /// Builds the groups. `active` and `earlier` keep the order given (Factory has already put what needs you first). Entries
     /// that need a decision, or are a result not yet opened, go to "Needs me" (decisions first), wherever they came from. The
     /// rest follows `grouping`: one group per project in the order they first appear, or Working and Done, or one list.
-    public static func layout(active: [NavEntry], earlier: [NavEntry] = [], hiddenEarlier: Int = 0, grouping: NavGrouping = .project,
+    public static func layout(active: [NavEntry], earlier: [NavEntry] = [], grouping: NavGrouping = .project,
                               repoTitle: (String) -> String = { $0 }) -> NavLayout {
         let all = active + earlier
         let mine = all.filter(\.needsAttention) + all.filter { $0.unseenResult && !$0.needsAttention }
@@ -231,7 +231,31 @@ public enum NavList {
             if !rest.isEmpty { groups.append(NavGroup(id: "all", title: mine.isEmpty ? "" : "Everything else", kind: .all, entries: rest)) }
             if !later.isEmpty { groups.append(NavGroup(id: "earlier", title: "Earlier", kind: .earlier, entries: later)) }
         }
-        return NavLayout(groups: groups, hiddenEarlier: hiddenEarlier)
+        return NavLayout(groups: groups)
+    }
+
+    /// How many rows a group shows before "Show more", and how many each press adds.
+    public static let pageSize = 30
+    /// How many tabs the strip shows; the rest are behind its "…".
+    public static let tabLimit = 12
+
+    /// Cuts every group to its first page plus the `extra` rows asked for (by group id); the rest is counted in `hidden`. What j, k
+    /// and the arrow keys walk, and what is on screen, is the same.
+    public static func page(_ layout: NavLayout, limit: Int = pageSize, extra: [String: Int] = [:]) -> NavLayout {
+        NavLayout(groups: layout.groups.map { g in
+            let shown = max(0, limit + (extra[g.id] ?? 0))
+            guard g.entries.count > shown else { return g }
+            return NavGroup(id: g.id, title: g.title, kind: g.kind, entries: Array(g.entries.prefix(shown)), hidden: g.entries.count - shown)
+        })
+    }
+
+    /// The tabs to draw: the first `limit` of what is going (Needs me first), always including the open item; and how many are left out.
+    public static func tabIDs(_ layout: NavLayout, current: String?, limit: Int = tabLimit) -> (ids: [String], more: Int) {
+        let all = layout.active.map(\.id)
+        guard all.count > limit, limit > 0 else { return (all, 0) }
+        var shown = Array(all.prefix(limit))
+        if let current, all.contains(current), !shown.contains(current) { shown[limit - 1] = current }
+        return (shown, all.count - limit)
     }
 
     /// How many entries each "Show" choice would list.
