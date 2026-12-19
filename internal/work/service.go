@@ -51,6 +51,13 @@ const (
 	KindConsultAnswer   = "consult_answer"
 	KindConsultHeld     = "consult_held" // a consult answer held back until the owner has answered
 	KindWorkerIdle      = "worker_idle"
+	// KindSessionStarted records that the planner or the single worker started, with the model,
+	// effort and tool it runs on; once per session (builders and reviewers have piece_started and
+	// review_started). From the system to the owner, like routing: no agent is sent one.
+	KindSessionStarted = "session_started"
+	// KindSessionRelaunched records one attempt to relaunch a session: on its own conversation
+	// (how "resume") or a fresh one (how "restart"), and why. From the system to the owner.
+	KindSessionRelaunched = "session_relaunched"
 )
 
 // ErrClosed is returned for a change to a work item that was cancelled or closed.
@@ -255,7 +262,31 @@ func (s *Service) Call(workID, role, name string, args map[string]any, idem stri
 // CallSession is Call for a known session. A builder's session is mapped to the piece it serves
 // (work_pieces.session_id), so its tools act on that piece; a worker session that serves no piece
 // of a work item that runs a plan graph (a builder that was replaced) has no tools.
+//
+// Every call is recorded in work_tool_calls (allowed or refused, with its duration and error); a
+// failure to record it is logged and changes nothing about the call.
 func (s *Service) CallSession(workID, role, session, name string, args map[string]any, idem string) (any, error) {
+	at, start := s.now(), time.Now()
+	argsBytes := 0
+	if b, err := json.Marshal(args); err == nil && len(args) > 0 {
+		argsBytes = len(b)
+	}
+	var piece string
+	out, err := s.callSession(workID, role, session, name, args, idem, &piece)
+	c := store.WorkToolCall{WorkID: workID, SessionID: session, Role: role, PieceID: piece, Name: name, At: at,
+		DurationMS: time.Since(start).Milliseconds(), OK: err == nil, ArgsBytes: argsBytes, IdemKey: idem}
+	if err != nil {
+		c.Error = err.Error()
+	}
+	if _, rerr := s.Store.AddToolCall(c); rerr != nil {
+		slog.Warn("work: a tool call could not be recorded", "work", workID, "tool", name, "err", rerr)
+	}
+	return out, err
+}
+
+// callSession is CallSession without the record; it sets *piece to the piece the call acts on once
+// that is known (empty for the manager and the integration reviewer).
+func (s *Service) callSession(workID, role, session, name string, args map[string]any, idem string, piece *string) (any, error) {
 	clean := make(map[string]any, len(args)+1)
 	for k, v := range args {
 		if k != pieceArg && k != integrationArg && k != roleArg && k != sessionArg {
@@ -264,6 +295,7 @@ func (s *Service) CallSession(workID, role, session, name string, args map[strin
 	}
 	args = clean
 	if !ToolAllowed(role, name) {
+		*piece = s.servedPiece(workID, role, session)
 		return nil, fmt.Errorf("tool %q is not available to this session", name)
 	}
 	if role == RoleWorker && session != "" {
@@ -290,6 +322,7 @@ func (s *Service) CallSession(workID, role, session, name string, args map[strin
 		}
 		args[roleArg], args[sessionArg] = RoleReviewer, session
 	}
+	*piece = str(args, pieceArg)
 	if name == "consult_manager" {
 		return s.consultManager(workID, args, idem) // waits: it must not hold the work item's lock
 	}
@@ -340,6 +373,26 @@ func (s *Service) CallSession(workID, role, session, name string, args map[strin
 		return s.submitPlanGraph(workID, args, idem)
 	}
 	return nil, fmt.Errorf("unknown tool %q", name)
+}
+
+// servedPiece is the piece a builder or reviewer session serves, for the record of a refused call; ""
+// when it serves none or is the manager.
+func (s *Service) servedPiece(workID, role, session string) string {
+	if session == "" {
+		return ""
+	}
+	var p store.WorkPiece
+	var ok bool
+	switch role {
+	case RoleWorker:
+		p, ok, _ = s.Store.PieceBySession(workID, session)
+	case RoleReviewer:
+		p, ok, _ = s.Store.PieceByReviewer(workID, session)
+	}
+	if !ok {
+		return ""
+	}
+	return p.ID
 }
 
 func str(args map[string]any, k string) string {
