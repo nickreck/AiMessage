@@ -63,14 +63,15 @@ func (s *Service) AnswerQuestion(workID string, entryID int64, a Answer) (store.
 	if cid, ok := q.Data["consult"]; ok {
 		data["consult"] = cid // the question was a worker's consult: the manager answers it with answer_worker now
 	}
-	if ok, err := s.Store.ResolveEntry(entryID, s.now()); err != nil {
-		return store.WorkEntry{}, err
-	} else if !ok {
-		return store.WorkEntry{}, conflict("question #%d is already answered", entryID)
-	}
+	// The answer is recorded first and the question resolved second. The answer's idempotency key
+	// makes a retry after a failure between the two steps record nothing twice, whereas resolving
+	// first would leave a question that looks answered with no answer anywhere.
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindOwnerAnswer, FromRole: RoleOwner, ToRole: RoleManager, Title: q.Title, Body: body,
 		ReplyTo: entryID, Class: q.Class, Data: data, IdemKey: fmt.Sprintf("answer:%d", entryID)})
 	if err != nil {
+		return e, err
+	}
+	if _, err := s.Store.ResolveEntry(entryID, s.now()); err != nil {
 		return e, err
 	}
 	s.changed(workID)
