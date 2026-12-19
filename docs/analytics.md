@@ -1,6 +1,6 @@
 # Analytics
 
-Analytics answers "where did my time go, what did it cost, and what did it produce?" from four sources: activity AiMessage recorded live, history it imports from before AiMessage (including the tokens, tools and edits in Claude Code transcripts), the commits, pull requests and to-dos AiMessage tracks, and meetings you import. Anything it collects can be sliced by anything else with [Explore](#explore).
+Analytics answers "where did my time go, what did it cost, and what did it produce?" from four sources: activity Guild recorded live, history it imports from before Guild (including the tokens, tools and edits in Claude Code transcripts), the commits, pull requests and to-dos Guild tracks, and meetings you import. Anything it collects can be sliced by anything else with [Explore](#explore).
 
 ```bash
 aimessage analytics [--day|--week|--month|--quarter|--year] [-p|--previous N] [--from DATE --to DATE]
@@ -78,19 +78,19 @@ aimessage analytics explore prs --by labels --measure prs,avg_time_to_merge_sec,
 
 Notes on the numbers:
 
-- Tokens, tool calls, prompts, thinking and edits come from Claude Code transcripts, so they cover every conversation in your known repos, not only ones AiMessage started, and need history on. A message is counted once, although Claude Code writes one transcript line per content block.
-- Spend is priced per message. A rate in `~/.aimessage/pricing.json` wins; for any model without one, AiMessage works out the rates (input, output, cache read, five-minute and one-hour cache writes) from the totals and costs Claude Code records in its own transcripts, which fit a price exactly. Spend worked out that way is listed in a note, and agrees with Claude Code's own figures to within a fraction of a percent. A model with neither is counted in tokens and listed in a note instead of costing nothing. Budgets still use only `pricing.json`.
+- Tokens, tool calls, prompts, thinking and edits come from Claude Code transcripts, so they cover every conversation in your known repos, not only ones Guild started, and need history on. A message is counted once, although Claude Code writes one transcript line per content block.
+- Spend is priced per message. A rate in `~/.aimessage/pricing.json` wins; for any model without one, Guild works out the rates (input, output, cache read, five-minute and one-hour cache writes) from the totals and costs Claude Code records in its own transcripts, which fit a price exactly. Spend worked out that way is listed in a note, and agrees with Claude Code's own figures to within a fraction of a percent. A model with neither is counted in tokens and listed in a note instead of costing nothing. Budgets still use only `pricing.json`.
 - Sub-agents (the Agent tool) keep their own transcripts, which are read too; group by `subagent` to see how much of your tokens and spend they take.
 - Lines written and replaced are estimated from the Edit, MultiEdit and Write tool calls (the new text's lines and the old text's lines). They are not a diff.
 - Time per model is the model that produced the most output in that minute; minutes with no transcript show `(none)`.
-- `work` and `role` split activity and sessions by [structured work](work.md). `work` is the work item's title and a short id, so a work item's manager and worker add up under it, and the Tokens and Workflow tabs in the Mac app list spend and time per work item. `role` is `manager`, `worker`, `quick` or `ordinary` for every other session. Both read `(none)` for a transcript AiMessage never started.
-- Session time spent working, waiting and waiting for approval comes from the status changes AiMessage logs from now on, so older sessions show zero for it. Commit size and a pull request's time to merge, size and labels fill in the next time a session's activity refreshes.
+- `work` and `role` split activity and sessions by [structured work](work.md). `work` is the work item's title and a short id, so a work item's manager and worker add up under it, and the Tokens and Workflow tabs in the Mac app list spend and time per work item. `role` is `manager`, `worker`, `quick` or `ordinary` for every other session. Both read `(none)` for a transcript Guild never started.
+- Session time spent working, waiting and waiting for approval comes from the status changes Guild logs from now on, so older sessions show zero for it. Commit size and a pull request's time to merge, size and labels fill in the next time a session's activity refreshes.
 
 ## Business report
 
 For a business reader rather than a developer: units are requests, dollars and hours, and there are no tokens, sessions, models or branches in it. The Mac app shows it as the Report; `aimessage analytics report [--day|--week|--month|--quarter|--year] [-p N]` prints a short summary (`--json` the whole report, `--csv` the request list).
 
-`GET /v1/analytics/business?period=day|week|month|quarter|year&page=N[&format=csv]` (default `month`; page 0 is the current window, 1 the one before; quarters and years are calendar ones, in local time). Every number comes with `previous`, the same figure for the window before. `format=csv` returns the `requests` list as `text/csv` with the same columns as the JSON rows. The response is described in [`api/openapi.json`](../api/openapi.json); the parts are:
+`GET /v1/analytics/business?period=day|week|month|quarter|year&page=N[&format=csv]` (default `month`; page 0 is the current window, 1 the one before; quarters and years are calendar ones, in local time). Every number comes with `previous`, the same figure for the window before. `format=csv` returns the `requests` list as `text/csv` with the same columns as the JSON rows. The response is described in [`api/openapi.json`](https://github.com/nickreck/AiMessage/blob/master/api/openapi.json); the parts are:
 
 - `headline`: requests `delivered`, `cancelled` and `in_progress` (open at the end of the window), `spend_usd`, `cost_per_delivered_usd` (what the requests delivered in the window cost over their whole life, divided by how many), `avg_lead_time_sec`, `owner_sec` (your time), `agent_sec`, `agent_hours_per_owner_hour` and `waiting_on_you_sec` (open questions plus approvals waiting for you).
 - `budget`: this calendar month's spend on requests, projected linearly to month end, and the month budget (the total of the `monthly_budget` setting, `null` when none is set).
@@ -193,18 +193,18 @@ Everything is stored on your machine in the daemon's database.
 | Tokens and spend | Transcripts, Grok snapshots | Per minute, model and effort: input, output, cache read and write, thinking, service tier, web searches |
 | Tool use | Transcripts | Per tool name: calls, errors, refusals, lines written and replaced |
 | Conversation shape | Transcripts | Prompts and their length, replies, turns and their duration, thinking time, compactions, API errors, entry point, permission mode, sub-agent work |
-| Session lifecycle | AiMessage | Created, every status change, prompts sent, close, reopen, exit, model fallback |
+| Session lifecycle | Guild | Created, every status change, prompts sent, close, reopen, exit, model fallback |
 | Commits | git | Author, time, lines and files changed |
 | Pull requests | GitHub | State, draft, review decision, CI and failing checks, comments, size, author, labels, created, merged and closed times |
-| To-dos | AiMessage | Created, finished, priority, tags, linked session |
+| To-dos | Guild | Created, finished, priority, tags, linked session |
 | Meetings | Your import | Time, repo, category, out of office |
-| Memory use | AiMessage | Every recall a hook injected and every memory tool call: kind, session, repo, the prompt or query (first 200 characters), how many items came back and which ids |
+| Memory use | Guild | Every recall a hook injected and every memory tool call: kind, session, repo, the prompt or query (first 200 characters), how many items came back and which ids |
 
 Message text, code and file paths are never stored: transcripts are read for counts, names and lengths only.
 
 ## History import
 
-Before AiMessage existed you still used the agents. The daemon reads that history at start and every 30 minutes, and `analytics import` or `--refresh` does it on demand. It is incremental and idempotent: a file is read only from where the last run stopped, and a minute is never counted twice.
+Before Guild existed you still used the agents. The daemon reads that history at start and every 30 minutes, and `analytics import` or `--refresh` does it on demand. It is incremental and idempotent: a file is read only from where the last run stopped, and a minute is never counted twice.
 
 | Source | Where | Counted as |
 | --- | --- | --- |
@@ -215,11 +215,11 @@ Before AiMessage existed you still used the agents. The daemon reads that histor
 Rules:
 
 - Each line is read for its time, folder, branch, session id, model, token usage, tool names, error flags and the length of what you typed or an edit wrote. What a message or file says is never stored.
-- Only repos in your saved list count (added with `repo add` or `repo clone`), including their linked worktrees and AiMessage's own worktrees. Folders found through `repos_dir` alone are not imported until added.
+- Only repos in your saved list count (added with `repo add` or `repo clone`), including their linked worktrees and Guild's own worktrees. Folders found through `repos_dir` alone are not imported until added.
 - A prompt counts as one minute typing, the next 10 minutes as reading, and agent lines as agent minutes with gaps of up to 3 minutes bridged. Each counted minute is a flat 60 seconds because the sources have no finer clock.
 - A minute the live log already saw in a repo is never replaced by history; the history still contributes its prompt and tool-call counts.
 - A commit is dropped when an agent was active in the repo within 10 minutes, because the agent probably made it.
-- A conversation that AiMessage ran is attached to its AiMessage session. Others appear as history-only sessions.
+- A conversation that Guild ran is attached to its Guild session. Others appear as history-only sessions.
 - `--no-history` leaves all of this out. When history contributed, the report says how much.
 
 Cursor history and memory history are not imported.
@@ -257,4 +257,4 @@ A repo with no entry is its own category. A meeting uses its own `category`, els
 
 ## Known gaps
 
-Cursor and memory history are not imported: AiMessage runs only Claude Code and Grok, so history comes from Claude Code transcripts, Grok prompt logs and git, and only for repos you added with `repo add` or `repo clone`.
+Cursor and memory history are not imported: Guild runs only Claude Code and Grok, so history comes from Claude Code transcripts, Grok prompt logs and git, and only for repos you added with `repo add` or `repo clone`.

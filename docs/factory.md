@@ -1,6 +1,8 @@
 # The factory: grading, slicing and routing
 
-AiMessage v2 treats a request as a small software factory. A **planner** (a read-only Claude agent, the manager of [structured work](work.md)) investigates and writes the plan, then **grades** it and **slices** it into pieces. Plain code, with no model and no network, then **routes** each piece to the cheapest builder that fits it. You see an estimated cost range before you approve.
+Guild works the way a craft guild does: the work is planned before it is started, split into pieces small enough to do well, made by one builder each, and inspected before it is accepted. This page is the technical side of that.
+
+Guild treats a job as a small software factory. A **planner** (a read-only Claude agent, the manager of [structured work](work.md)) investigates and writes the plan, then **grades** it and **slices** it into pieces. Plain code, with no model and no network, then **routes** each piece to the cheapest builder that fits it. You see an estimated cost range before you approve.
 
 This page is the reference for that part: the pipeline, the fact rubric, the grading formula, the tier derivation, the routing rule, the independent review of every piece, escalation, the configuration, the API and the ledger entries. It covers the graph, grading, routing, estimates and a selectable planner, and the [execution engine](#execution-parallel-builders): parallel builders, one per piece, merged into one integration branch and delivered as one pull request.
 
@@ -395,7 +397,7 @@ See [Settings](settings.md). The routing settings are validated when saved: an u
 
 ## API
 
-All routes are in [`api/openapi.json`](../api/openapi.json).
+All routes are in [`api/openapi.json`](https://github.com/nickreck/AiMessage/blob/master/api/openapi.json).
 
 | Route | Does |
 |---|---|

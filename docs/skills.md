@@ -66,7 +66,7 @@ A session created with `skills: ["prod-db"]` (`sessions.CreateRequest.skills`) s
 
 ## Read-only rule
 
-The planner, the reviewer and any session with the read-only policy may only be given skills with `read_only: true`. A write skill is refused with an error, never silently dropped. For such a session the skills' MCP tools are added to its allow list and the skills' `allow_commands` to its guard; the guard, the deny rules and the sandbox are otherwise unchanged. Marking a skill read-only is your promise that its tools cannot change anything: AiMessage cannot check that for you, so give a read-only skill a read-only credential.
+The planner, the reviewer and any session with the read-only policy may only be given skills with `read_only: true`. A write skill is refused with an error, never silently dropped. For such a session the skills' MCP tools are added to its allow list and the skills' `allow_commands` to its guard; the guard, the deny rules and the sandbox are otherwise unchanged. Marking a skill read-only is your promise that its tools cannot change anything: Guild cannot check that for you, so give a read-only skill a read-only credential.
 
 A read-only session's Bash runs in a sandbox, so a skill script that needs the network or writes outside the scratch checkout may fail there; the skill's MCP servers are not sandboxed that way.
 

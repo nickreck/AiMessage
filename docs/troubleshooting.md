@@ -13,7 +13,7 @@ Doctor marks each check with a tick or a cross: `git`, `gh`, `claude`, `grok` (p
 
 ## An agent is "not found"
 
-AiMessage looks at the `claude_path` or `grok_path` setting, then `AIMESSAGE_CLAUDE_BIN` or `AIMESSAGE_GROK_BIN`, then the names `claude`, `claude-code`, `grok`, `grok-build` on the daemon's path. A binary that does not identify as that product, and any binary named `agent`, is skipped; the error lists what was tried. Fix with `aimessage config set claude_path /full/path/claude`. Sign in with `claude auth login` or `grok login`.
+Guild looks at the `claude_path` or `grok_path` setting, then `AIMESSAGE_CLAUDE_BIN` or `AIMESSAGE_GROK_BIN`, then the names `claude`, `claude-code`, `grok`, `grok-build` on the daemon's path. A binary that does not identify as that product, and any binary named `agent`, is skipped; the error lists what was tried. Fix with `aimessage config set claude_path /full/path/claude`. Sign in with `claude auth login` or `grok login`.
 
 ## The daemon does not start
 
@@ -33,11 +33,11 @@ Unix socket paths are limited to 103 bytes on macOS. The socket is `<home>/daemo
 export AIMESSAGE_HOME=/tmp/aimessage
 ```
 
-Set it everywhere you run AiMessage, including for the Mac app, or the app and the command line will talk to different daemons.
+Set it everywhere you run Guild, including for the Mac app, or the app and the command line will talk to different daemons.
 
 ## Sessions show the wrong status
 
-A status with source `fallback` (see `aimessage ls --json`) means the agent's hooks did not report. AiMessage guesses from output: recent output is `working`, silence is `waiting`. Hooks come from a per-session settings file passed to Claude with `--settings`. Check that:
+A status with source `fallback` (see `aimessage ls --json`) means the agent's hooks did not report. Guild guesses from output: recent output is `working`, silence is `waiting`. Hooks come from a per-session settings file passed to Claude with `--settings`. Check that:
 
 - the agent is a recent Claude Code that supports hook settings, and your own settings do not disable hooks;
 - the `aimessage` binary path in the hook command still exists (reinstalling or moving the app changes it; start a new session);
@@ -47,7 +47,7 @@ Hooks always fail open: a missing daemon never blocks the agent.
 
 ## The daemon is still running after I closed the app
 
-You probably chose Quit When Finished: AiMessage stops once every session is done or waiting for you, and a session waiting for approval keeps it running until you answer. Run `aimessage quit --cancel` to keep it running, or `aimessage quit` to stop it now.
+You probably chose Quit When Finished: Guild stops once every session is done or waiting for you, and a session waiting for approval keeps it running until you answer. Run `aimessage quit --cancel` to keep it running, or `aimessage quit` to stop it now.
 
 ## Notifications do not appear
 
@@ -64,7 +64,7 @@ Check `notify` is true, that the app is allowed to notify in System Settings, an
 ## Budgets and spend
 
 - Spend shows `unavailable`, or a total ends in `+`: a model has no price in the built-in list (`aimessage cost` names it). This is deliberate; it is never $0, and the tokens are still counted. For Grok, add a rate to `~/.aimessage/pricing.json`, see [Models and budget](models-and-budget.md). Token budgets work without prices.
-- A budget never triggers: a value of 0 means no limit; keys must be `claude`, `grok` or `all`; only sessions started by AiMessage are counted.
+- A budget never triggers: a value of 0 means no limit; keys must be `claude`, `grok` or `all`; only sessions started by Guild are counted.
 - Starting a session says over budget: confirm to continue, or raise the limit with `aimessage config set monthly_budget.claude 100`.
 
 ## Shipping
@@ -90,7 +90,7 @@ To start completely fresh, `aimessage quit`, then move `~/.aimessage` aside. Wor
 
 ## Known limits
 
-- **History import is Claude Code and Grok only.** AiMessage runs only those two agents, so history comes from Claude Code transcripts, Grok prompt logs and git, and only for repos you added with `repo add` or `repo clone`. Cursor history is not imported.
+- **History import is Claude Code and Grok only.** Guild runs only those two agents, so history comes from Claude Code transcripts, Grok prompt logs and git, and only for repos you added with `repo add` or `repo clone`. Cursor history is not imported.
 - **Issue images need a release upload.** They go to the `feedback-attachments` prerelease with `gh release upload`. If that fails the issue is still filed, but lists the images' local paths, which other people cannot open.
 - **Search starts out simpler.** Memory uses the 8-bit quantized nomic-embed-text v1.5 at 512 dimensions. Until the runtime and the roughly 137 MB model are present, search uses hash embeddings plus full-text.
 - **The automatic fallback model needs the agent to exit.** A session that prints a usage-limit message and stays open is not switched. Use Retry, or `aimessage switch`.
