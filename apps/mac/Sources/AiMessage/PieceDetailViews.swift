@@ -356,7 +356,7 @@ private struct QuestionRowView: View {
                     if !question.ownerAnswer.isEmpty { labelled("Your answer", question.ownerAnswer) }
                     if !question.hasAnswer { Text("No answer yet.").font(AppFont.meta).foregroundStyle(.secondary) }
                     if showRequest && !question.workID.isEmpty {
-                        Button("Open the job") {
+                        Button("Open the commission") {
                             dismiss()
                             model.openWork(question.workID)
                         }

@@ -76,7 +76,7 @@ struct HomeComposer: View {
     }
 
     private var modeChip: some View {
-        PickerChip(text: mode.title, symbol: mode.symbol, help: "A job, or a quick task") {
+        PickerChip(text: mode.title, symbol: mode.symbol, help: "A commission, or a quick errand") {
             ForEach(StartMode.allCases, id: \.self) { m in
                 Button { mode = m } label: {
                     Label("\(m.title): \(m.detail)", systemImage: m == mode ? "checkmark" : m.symbol)

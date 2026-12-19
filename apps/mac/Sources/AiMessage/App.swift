@@ -68,11 +68,11 @@ struct AppCommands: Commands {
         let km = model.keymap
         let current = model.selected
         CommandGroup(replacing: .newItem) {
-            Button("New Job…") { model.newRequest() }.shortcut("new_job", in: km)
-            Button("New Task…") { model.newTask() }.shortcut("new", in: km)
-            Button("New Task in Background…") { model.present(.newSession(background: true, compare: false)) }
+            Button("New Commission…") { model.newRequest() }.shortcut("new_job", in: km)
+            Button("New Errand…") { model.newTask() }.shortcut("new", in: km)
+            Button("New Errand in Background…") { model.present(.newSession(background: true, compare: false)) }
                 .shortcut("new_background", in: km)
-            Button("Quick Task…") { model.openQuick() }.shortcut("quick", in: km)
+            Button("Quick Errand…") { model.openQuick() }.shortcut("quick", in: km)
             // No shortcut: the keymap is shared with the CLI, which has no Mend.
             Button("Mend a PR…") { model.openMend() }
             Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
@@ -112,7 +112,7 @@ struct AppCommands: Commands {
             Button("Next Item") { model.cycleOpen(1) }.shortcut("next", in: km)
         }
         // The highlighted task. Moving between items is in the Go menu, so no two items share a shortcut.
-        CommandMenu("Task") {
+        CommandMenu("Errand") {
             Button("Open") { if let id = current?.id { model.openSession(id) } }.disabled(current == nil)
             Button("Ship…") { if let id = current?.id { model.present(.ship(id)) } }
                 .shortcut("ship", in: km).disabled(current == nil)
@@ -121,12 +121,12 @@ struct AppCommands: Commands {
             Button("Rename…") { if let id = current?.id { model.present(.rename(id)) } }.disabled(current == nil)
             Button("Show Changes") { if let id = current?.id { model.present(.diff(id)) } }.disabled(current == nil)
             Button("Retry") { if let id = current?.id { model.retry(id) } }.disabled(current == nil)
-            Button(model.splitCompare ? "Show Tasks One at a Time" : "Show Tasks Side by Side") {
+            Button(model.splitCompare ? "Show Errands One at a Time" : "Show Errands Side by Side") {
                 model.splitCompare.toggle()
             }
             .disabled(!model.canSplit)
             Divider()
-            Button("Task Overview") { model.toggleOverview() }.shortcut("back", in: km).disabled(model.open == nil && model.selectedID == nil)
+            Button("Errand Overview") { model.toggleOverview() }.shortcut("back", in: km).disabled(model.open == nil && model.selectedID == nil)
             Divider()
             Button("Open Editor") { if let s = current { model.openHelper(kind: "editor", title: "Editor · \(s.name)", session: s) } }
                 .disabled(current == nil)

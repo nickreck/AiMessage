@@ -83,7 +83,7 @@ struct WorkView: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Behind the scenes").font(AppFont.section)
-                Text("The plan, the tasks and what the planner and builders are doing.").font(AppFont.meta).foregroundStyle(.secondary)
+                Text("The plan, the pieces and what the planner and builders are doing.").font(AppFont.meta).foregroundStyle(.secondary)
             }
         }
     }
@@ -324,7 +324,7 @@ struct WorkView: View {
                 OverviewCard {
                     VStack(alignment: .leading, spacing: 0) {
                         if detail.sessions.isEmpty {
-                            Text("No agent is working on this job.").font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
+                            Text("No agent is working on this commission.").font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
                         }
                         ForEach(Array(detail.sessions.enumerated()), id: \.offset) { i, row in
                             if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
@@ -393,8 +393,8 @@ private struct ReadOnlyBanner: View {
     let work: WorkItem
 
     var body: some View {
-        Label(work.isCancelled ? "This job was cancelled. You can read it, but not change it."
-                               : "This job is closed. You can read it, but not change it.",
+        Label(work.isCancelled ? "This commission was cancelled. You can read it, but not change it."
+                               : "This commission is closed. You can read it, but not change it.",
               systemImage: "lock")
             .font(AppFont.body).foregroundStyle(.secondary)
             .padding(AppSpacing.xl)
@@ -510,7 +510,7 @@ private struct SpendCard: View {
                         .tint((detail.capPercent ?? 0) >= 100 ? theme.bad : ((detail.capPercent ?? 0) >= 80 ? theme.wait : theme.accent))
                         .controlSize(.small)
                 } else {
-                    Text("No budget is set for this job.").font(AppFont.meta).foregroundStyle(.secondary)
+                    Text("No budget is set for this commission.").font(AppFont.meta).foregroundStyle(.secondary)
                 }
                 if let board = detail.board {
                     let line = WorkBudgetText.line(spentMicros: detail.costMicros, capMicros: detail.capMicros,
@@ -561,7 +561,7 @@ private struct DeliverableCard: View {
                 }
                 if listed.isEmpty && links.isEmpty {
                     if !prFailed {
-                        Text(detail.work.phase == WorkPhase.done.rawValue ? "No link was recorded for this job."
+                        Text(detail.work.phase == WorkPhase.done.rawValue ? "No link was recorded for this commission."
                              : "Nothing is ready to review yet. The link appears here when the builders have something to show.")
                             .font(AppFont.body).foregroundStyle(.secondary)
                     }
@@ -804,10 +804,10 @@ struct BudgetCard: View {
                     if case .invalid(let why) = raiseResult { Text(why).font(AppFont.meta).foregroundStyle(theme.bad) }
                     Spacer()
                 }
-                Text("Approving raises the budget and resumes the job; empty raises it by half. Saying no keeps the job paused: resume it, change the budget from the Spend card, or cancel.")
+                Text("Approving raises the budget and resumes the commission; empty raises it by half. Saying no keeps the commission paused: resume it, change the budget from the Spend card, or cancel.")
                     .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Approving starts the building. Saying no pauses the job.").font(AppFont.meta).foregroundStyle(.secondary)
+                Text("Approving starts the building. Saying no pauses the commission.").font(AppFont.meta).foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
@@ -987,7 +987,7 @@ private struct FeedCard: View {
                 if !controller.loaded {
                     ProgressView().frame(maxWidth: .infinity).padding(AppSpacing.xl)
                 } else if controller.feed.entries.isEmpty {
-                    Text("Nothing yet. Findings, questions and plan versions appear here as the planner looks into your job.")
+                    Text("Nothing yet. Findings, questions and plan versions appear here as the planner looks into your commission.")
                         .font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
                 } else if rows.isEmpty {
                     Text("Nothing matches the filters.").font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)

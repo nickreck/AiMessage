@@ -90,7 +90,7 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(NavState.session(status: "waiting", exited: false), .needsYou)
         XCTAssertEqual(NavState.session(status: "approval", exited: false), .needsYou)
         XCTAssertEqual(NavState.session(status: "working", exited: false), .working)
-        XCTAssertEqual(NavState.session(status: "finished", exited: false), .needsYou, "an open task that finished waits for review")
+        XCTAssertEqual(NavState.session(status: "finished", exited: false), .needsYou, "an open errand that finished waits for review")
         XCTAssertEqual(NavState.session(status: "stopped", exited: false), .needsYou)
         XCTAssertEqual(NavState.session(status: "working", exited: true), .needsYou)
     }
@@ -149,9 +149,9 @@ final class NavigationTests: XCTestCase {
         let layout = NavList.layout(active: entries.filter { $0.state != .finished }, earlier: entries.filter { $0.state == .finished })
         let needsMe = layout.groups.first { $0.kind == .needsMe }?.entries.map(\.id) ?? []
         XCTAssertEqual(Set(needsMe), ["q", "r", "s"])
-        XCTAssertEqual(needsMe.count, 3, "each task once")
-        XCTAssertEqual(layout.ids.count, Set(layout.ids).count, "no task listed twice")
-        XCTAssertEqual(layout.earlier.map(\.id), ["m", "c"], "closed tasks are Done")
+        XCTAssertEqual(needsMe.count, 3, "each errand once")
+        XCTAssertEqual(layout.ids.count, Set(layout.ids).count, "no errand listed twice")
+        XCTAssertEqual(layout.earlier.map(\.id), ["m", "c"], "closed errands are Done")
     }
 
     func testRequestEntryStates() {

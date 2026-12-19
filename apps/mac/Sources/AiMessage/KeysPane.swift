@@ -78,8 +78,8 @@ struct KeysPane: View {
                 Spacer()
             }
             Text(model.keyStyle == KeyPresets.classicStyle
-                 ? "Classic: one letter per command, like n for a new task, t for analytics and q to quit."
-                 : "Vim: j and k move, gg and G jump, o starts a task, O a job, dd closes, cw renames, ga opens analytics, : the palette and :q quits.")
+                 ? "Classic: one letter per command, like n for a new errand, t for analytics and q to quit."
+                 : "Vim: j and k move, gg and G jump, o starts an errand, O a commission, dd closes, cw renames, ga opens analytics, : the palette and :q quits.")
                 .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !customized.isEmpty {
                 Text("Keys you changed stay as you set them in either style.")

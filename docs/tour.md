@@ -1,12 +1,12 @@
 # Tour of the Mac app
 
-Everything the app does, in the order you will meet it. One window holds all your work. A **job** is something you ask for: a planner makes a plan, you approve it, builders do the work, and you review one deliverable. A **task** goes straight to one agent, in a chat or its terminal, with the developer tools (Ship, Change Model, Compare, the side-by-side lanes) to hand. You start them from the same three buttons.
+Everything the app does, in the order you will meet it. One window holds all your work. A **commission** is something you ask for: a planner makes a plan, you approve it, builders do the work, and you review one deliverable. An **errand** goes straight to one agent, in a chat or its terminal, with the developer tools (Ship, Change Model, Compare, the side-by-side lanes) to hand. You start them from the same three buttons.
 
 ## The work page
 
-The work page lists every job and task, grouped by project, with **Needs me** first: a decision to make, or a task that finished and is ready for you to review. Each card has a progress ring (a job) or a status dot (a task), the title, the project and a one-line status ("Building · 2 of 4 tasks", "Waiting for you", "Ready for review", "Merged"). Filters narrow it by project, by state (Needs me, Working, Done) and by kind (jobs or tasks). The Dock icon counts what Needs me lists. A task is **Done** once its pull request is merged (or it is closed); done jobs and tasks stay listed, greyed, under **Earlier** (**Show more** loads older ones), and **Past tasks…** opens the history. While a job or task is open, the bar under the toolbar shows one pill per item and a menu with the same three ways to start.
+The work page lists every commission and errand, grouped by project, with **Needs me** first: a decision to make, or an errand that finished and is ready for you to review. Each card has a progress ring (a commission) or a status dot (an errand), the title, the project and a one-line status ("Building · 2 of 4 pieces", "Waiting for you", "Ready for review", "Merged"). Filters narrow it by project, by state (Needs me, Working, Done) and by kind (commissions or errands). The Dock icon counts what Needs me lists. An errand is **Done** once its pull request is merged (or it is closed); done commissions and errands stay listed, greyed, under **Earlier** (**Show more** loads older ones), and **Past errands…** opens the history. While a commission or errand is open, the bar under the toolbar shows one pill per item and a menu with the same three ways to start.
 
-Three buttons start work. **New commission** starts a job. **Quick errand** opens a small panel: describe the problem, pick the project and the model, and one agent works on it in the background. **Mend a PR** opens a list of the project's open pull requests with their state ("CI failing · Changes requested", "Checks running", "All green", "Draft"). Pick one, choose what to fix (CI and comments, Failing CI or Review comments), add a note if it helps, pick a model and start. An agent works on the pull request's own branch in the background: it fixes what you chose, runs the tests, pushes, replies on each review thread it fixed and resolves it, and reports what it did and didn't fix. It never force-pushes, merges or opens a new pull request. New task…, New task in background… and Compare Claude and Grok… are in File, New and the palette. With nothing open, the start box on the right starts a job or a task.
+Three buttons start work. **New commission** starts a commission. **Quick errand** opens a small panel: describe the problem, pick the project and the model, and one agent works on it in the background. **Mend a PR** opens a list of the project's open pull requests with their state ("CI failing · Changes requested", "Checks running", "All green", "Draft"). Pick one, choose what to fix (CI and comments, Failing CI or Review comments), add a note if it helps, pick a model and start. An agent works on the pull request's own branch in the background: it fixes what you chose, runs the tests, pushes, replies on each review thread it fixed and resolves it, and reports what it did and didn't fix. It never force-pushes, merges or opens a new pull request. New errand…, New errand in background… and Compare Claude and Grok… are in File, New and the palette. With nothing open, the start box on the right starts a commission or an errand.
 
 Guide: [Structured work](work.md), [Quick mode](sessions.md#quick-mode)
 
@@ -17,7 +17,7 @@ Click a request in the list on the left. Top to bottom:
 - **Decisions** that need you, answered in place. A question card has a **You decide** button that hands the choice back to the planner; a plan approval shows a summary and what changed, and can be approved or sent back with a reason.
 - **Progress**: Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered. Paused and cancelled requests look different.
 - **Plan**: one row, folded away: the version, how old it is and how long it takes to read. Click it to read the whole plan, with the earlier versions and a line-by-line comparison.
-- **Tasks**: the plan cut into tasks, with who builds each, where it stands and what it cost.
+- **Pieces**: the plan cut into pieces, with who builds each, where it stands and what it cost.
 - **Deliverable**: the link to what was built, once there is one.
 - **Spend**: "$1.20 of $5.00" with a bar, and the split between planner and builder. **Change budget** is there too.
 - **How involved do you want to be?** The slider, live.
@@ -39,19 +39,19 @@ This month against your budget, per tool, then what each request cost. **Open fu
 
 ## Talk to an agent
 
-A task opens as a conversation drawn like a text thread: your messages on the right, the agent's replies on the left, tool calls as small rows you can expand. When a tool call needs approval you get an Allow or Deny card. The strip at the top shows the model, permission mode, cost, tokens, context left, branch and pull request.
+An errand opens as a conversation drawn like a text thread: your messages on the right, the agent's replies on the left, tool calls as small rows you can expand. When a tool call needs approval you get an Allow or Deny card. The strip at the top shows the model, permission mode, cost, tokens, context left, branch and pull request.
 
 Guide: [Chat view](sessions.md#chat-view)
 
-## Start a task by hand
+## Start an errand by hand
 
-Press `n` (or New, New task…). Five quick questions: repo, branch, model and effort, how it runs, a name. Every session gets its own branch and git worktree, so agents never step on each other.
+Press `n` (or New, New errand…). Five quick questions: repo, branch, model and effort, how it runs, a name. Every session gets its own branch and git worktree, so agents never step on each other.
 
 Guide: [The new-session wizard](sessions.md#the-new-session-wizard-mac-app)
 
 ## Run many at once
 
-`cmd+]` and `cmd+[` walk your jobs and tasks. `cmd+1` to `cmd+9` jump to a row. `cmd+k` finds any request or action by name.
+`cmd+]` and `cmd+[` walk your commissions and errands. `cmd+1` to `cmd+9` jump to a row. `cmd+k` finds any request or action by name.
 
 Guide: [Sessions](sessions.md)
 
@@ -63,13 +63,13 @@ Guide: [Chat view](sessions.md#chat-view)
 
 ## See and ship the changes
 
-Run **Show changes** from `cmd+k` (or the Task menu) to read the diff. `p` opens the Ship sheet: a commit message, a pull request title and body (or **Draft with AI**), and toggles for commit, push and open PR. Tasks track their PR, CI and reviews. When the PR merges the task closes and is listed as Done ("Merged"); it opens read-only, with **Reopen**.
+Run **Show changes** from `cmd+k` (or the Errand menu) to read the diff. `p` opens the Ship sheet: a commit message, a pull request title and body (or **Draft with AI**), and toggles for commit, push and open PR. Errands track their PR, CI and reviews. When the PR merges the errand closes and is listed as Done ("Merged"); it opens read-only, with **Reopen**.
 
 Guide: [Shipping](shipping.md)
 
 ## Keep a to-do list that starts agents
 
-`d` opens your to-dos. Filter by project or tag and add one with a three-step wizard. Every open to-do offers **Run as task** (`Enter`: an agent works on it in the background) and **Plan as job…** (`w`: a planner plans it first).
+`d` opens your to-dos. Filter by project or tag and add one with a three-step wizard. Every open to-do offers **Run as errand** (`Enter`: an agent works on it in the background) and **Plan as commission…** (`w`: a planner plans it first).
 
 Guide: [To-dos](todos.md)
 

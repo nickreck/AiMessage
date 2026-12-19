@@ -94,7 +94,7 @@ enum Snapshot {
                     if parts.count > 2, parts[2] == "big" {
                         let base = SnapshotFixture.shellWorks ?? model.works
                         let extra = (0..<2000).compactMap { i -> WorkItem? in
-                            WorkItem(["id": "big\(i)", "title": "Generated job \(i)", "repo": "repo\(i % 6)", "phase": i % 5 == 0 ? "done" : "implementing",
+                            WorkItem(["id": "big\(i)", "title": "Generated commission \(i)", "repo": "repo\(i % 6)", "phase": i % 5 == 0 ? "done" : "implementing",
                                       "needs_you": i % 40 == 0 ? 1 : 0, "created_at": "2026-12-10T08:00:00Z", "updated_at": "2026-12-1\(i % 9)T10:00:00Z"])
                         }
                         SnapshotFixture.shellWorks = base + extra

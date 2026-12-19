@@ -432,8 +432,8 @@ final class WorkTests: XCTestCase {
     }
 
     func testMenuTextAndRestartRoles() {
-        XCTAssertEqual(WorkMenuText.pauseTitle(paused: false), "Pause Job")
-        XCTAssertEqual(WorkMenuText.pauseTitle(paused: true), "Resume Job")
+        XCTAssertEqual(WorkMenuText.pauseTitle(paused: false), "Pause Commission")
+        XCTAssertEqual(WorkMenuText.pauseTitle(paused: true), "Resume Commission")
         XCTAssertTrue(WorkMenuText.resumeHelp.contains("closed by hand"))
         XCTAssertEqual(WorkMenuText.restartRoles(workerSession: ""), ["manager"])
         XCTAssertEqual(WorkMenuText.restartRoles(workerSession: "s2"), ["manager", "worker"])

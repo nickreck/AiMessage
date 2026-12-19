@@ -110,13 +110,13 @@ public enum HintBarItems {
         let list: [Item?]
         switch place {
         case .session:
-            list = [one("back", "overview"), one("palette", "go to…"), one("new", "new task"), cycle()]
+            list = [one("back", "overview"), one("palette", "go to…"), one("new", "new errand"), cycle()]
         case .job:
-            list = [one("palette", "go to…"), one("new", "new task"), one("new_job", "new job"), cycle()]
+            list = [one("palette", "go to…"), one("new", "new errand"), one("new_job", "new commission"), cycle()]
         case .other:
             list = [one("back", "overview"), one("palette", "go to…")]
         case .list:
-            list = [pair("down", "up", "move"), one("open", "open"), one("new", "new task"), one("new_job", "new job"),
+            list = [pair("down", "up", "move"), one("open", "open"), one("new", "new errand"), one("new_job", "new commission"),
                     one("search", "search"), one("command", "everything")]
         }
         return list.compactMap { $0 } + [one("hints", "click anything"), one("help", "help")].compactMap { $0 }

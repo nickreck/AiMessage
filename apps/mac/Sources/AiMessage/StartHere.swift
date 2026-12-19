@@ -28,6 +28,6 @@ struct StartHere: View {
     private var subtitle: String {
         needsProject
             ? "First, add the project you want built or changed."
-            : "Say it in your own words. Start a job, or pick Task for something quick."
+            : "Say it in your own words. Start a commission, or pick Errand for something quick."
     }
 }

@@ -120,7 +120,7 @@ final class SkillsAndRubricsTests: XCTestCase {
 
     func testPathsAndFailures() {
         XCTAssertEqual(SkillText.path("a b", secret: "X/Y"), "/v1/skills/a%20b/secrets/X/Y".replacingOccurrences(of: "X/Y", with: "X/Y"))
-        XCTAssertTrue(SkillText.removeFailure("skill is in use by an open session").hasPrefix("An open task"))
+        XCTAssertTrue(SkillText.removeFailure("skill is in use by an open session").hasPrefix("An open errand"))
         XCTAssertEqual(SkillText.removeFailure("boom"), "boom")
         let lib = [SkillItem(["id": "a", "name": "Alpha"])!]
         XCTAssertEqual(SkillText.names(["a", "gone"], in: lib), ["Alpha", "gone"])

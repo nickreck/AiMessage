@@ -40,7 +40,7 @@ struct ProjectsPane: View {
                     .menuStyle(.button).fixedSize()
                 }
             } footer: {
-                Text("Removing a project only takes it out of this list. Its folder and its jobs stay where they are.")
+                Text("Removing a project only takes it out of this list. Its folder and its commissions stay where they are.")
             }
         }
         .formStyle(.grouped)
@@ -107,7 +107,7 @@ struct ProjectsPane: View {
     }
 
     private func remove(_ p: ProjectSummary) {
-        guard confirmAction("Remove \(p.title)?", "It leaves the project list. Its folder and its jobs stay where they are.", "Remove") else { return }
+        guard confirmAction("Remove \(p.title)?", "It leaves the project list. Its folder and its commissions stay where they are.", "Remove") else { return }
         Task {
             error = ""
             do {

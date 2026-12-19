@@ -236,11 +236,11 @@ public enum Projects {
 public enum StartMode: String, CaseIterable, Sendable {
     case plan, quick
 
-    public var title: String { self == .plan ? "Job" : "Task" }
+    public var title: String { self == .plan ? "Commission" : "Errand" }
     public var symbol: String { self == .plan ? "list.bullet.clipboard" : "bolt" }
     public var detail: String {
         self == .plan ? "It is planned, then built, reviewed and tested for you." : "Starts right away, for quick things."
     }
-    public var placeholder: String { self == .plan ? "Describe what you want built" : "Describe the quick task" }
-    public var sendHelp: String { self == .plan ? "Start the job" : "Start the task" }
+    public var placeholder: String { self == .plan ? "Describe what you want built" : "Describe the quick errand" }
+    public var sendHelp: String { self == .plan ? "Start the commission" : "Start the errand" }
 }

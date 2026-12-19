@@ -150,7 +150,7 @@ struct SkillsPane: View {
             Section {
                 if editor.loaded && editor.skills.isEmpty {
                     EmptyState(symbol: "puzzlepiece.extension", title: "No skills yet",
-                               message: "A skill gives a task something to use besides the code, such as how your team deploys or a way to look at your database. Write one, add one from a folder or a .zip file, or add a tool server.") {
+                               message: "A skill gives an errand something to use besides the code, such as how your team deploys or a way to look at your database. Write one, add one from a folder or a .zip file, or add a tool server.") {
                         Button("Write a skill") { sheet = .write }.buttonStyle(.borderedProminent)
                     }
                 }
@@ -170,7 +170,7 @@ struct SkillsPane: View {
                 }
             } footer: {
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                    Text("Read-only skills can also be used by the planner and reviewer. Mark a skill read-only only when it cannot change anything outside the task, and give it a read-only credential.")
+                    Text("Read-only skills can also be used by the planner and reviewer. Mark a skill read-only only when it cannot change anything outside the errand, and give it a read-only credential.")
                     Text("Credentials are kept in your Mac's Keychain. AiMessage never shows them again.")
                 }
             }
@@ -198,7 +198,7 @@ struct SkillsPane: View {
                 Text([skill.projectsText(titles: model.projectTitles), skill.bringsText].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
                 if skill.needsCredential {
-                    Text("Tasks that use it will not start until " + PieceText.list(skill.missing.map(\.name)) + (skill.missing.count == 1 ? " is set." : " are set."))
+                    Text("Errands that use it will not start until " + PieceText.list(skill.missing.map(\.name)) + (skill.missing.count == 1 ? " is set." : " are set."))
                         .font(AppFont.meta).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -301,7 +301,7 @@ struct SkillFormSheet: View {
                 Section {
                     Toggle("Read-only", isOn: $draft.readOnly)
                 } footer: {
-                    Text("Read-only skills can also be used by the planner and reviewer. Turn it on only if nothing it does can change anything outside the task.")
+                    Text("Read-only skills can also be used by the planner and reviewer. Turn it on only if nothing it does can change anything outside the errand.")
                 }
                 riskSection
                 serversSection
@@ -377,7 +377,7 @@ struct SkillFormSheet: View {
             }
             Button("Add instructions") { docs.append(SkillDocDraft(uid: takeDocUID())) }
         } header: { Text("Instructions") } footer: {
-            Text("What the agent should know or do, in plain text or markdown. A session that is given this skill can use it when it fits the task.")
+            Text("What the agent should know or do, in plain text or markdown. A session that is given this skill can use it when it fits the errand.")
         }
     }
 
@@ -397,7 +397,7 @@ struct SkillFormSheet: View {
                 }
             }
         } header: { Text("Projects") } footer: {
-            Text("A task in another project is not given the skill.")
+            Text("An errand in another project is not given the skill.")
         }
     }
 
@@ -416,7 +416,7 @@ struct SkillFormSheet: View {
                 .padding(.top, AppSpacing.sm)
             }
         } footer: {
-            Text("Tick the facts that are true when a task uses this skill. The planner takes them into account when it picks skills for a task.")
+            Text("Tick the facts that are true when a piece uses this skill. The planner takes them into account when it picks skills for a piece.")
         }
     }
 
@@ -435,7 +435,7 @@ struct SkillFormSheet: View {
             }
             .menuStyle(.borderlessButton).fixedSize()
         } header: { Text("Tool servers") } footer: {
-            Text("A tool server gives a task new tools. Where a value is a secret, write keychain:NAME and set it under Credentials.")
+            Text("A tool server gives an errand new tools. Where a value is a secret, write keychain:NAME and set it under Credentials.")
         }
     }
 
@@ -557,7 +557,7 @@ private struct SkillCredentials: View {
                     }
                 }
             } else {
-                Text("Read from the environment variable \(secret.name) when a task starts. Start AiMessage with it set.")
+                Text("Read from the environment variable \(secret.name) when an errand starts. Start AiMessage with it set.")
                     .font(AppFont.meta).foregroundStyle(.secondary)
             }
         }
@@ -572,7 +572,7 @@ private struct SkillCredentials: View {
                 SecureField("Value", text: $newValue).textFieldStyle(.roundedBorder)
                 Button("Add") { add(skill) }.disabled(newName.isEmpty || editor.busy)
             }
-            Text("The task gets the value in an environment variable with this name.").font(AppFont.meta).foregroundStyle(.secondary)
+            Text("The errand gets the value in an environment variable with this name.").font(AppFont.meta).foregroundStyle(.secondary)
         }
         .padding(.top, AppSpacing.sm)
     }
@@ -584,7 +584,7 @@ private struct SkillCredentials: View {
     }
 
     private func remove(_ skill: SkillItem, _ secret: SkillSecret) {
-        guard confirmAction("Remove the value of \(secret.name)?", "Tasks that use \(skill.name) will not start until it is set again.", "Remove") else { return }
+        guard confirmAction("Remove the value of \(secret.name)?", "Errands that use \(skill.name) will not start until it is set again.", "Remove") else { return }
         Task { problem = await editor.removeSecret(model, skill: skill, name: secret.name) }
     }
 

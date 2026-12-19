@@ -2,11 +2,11 @@
 
 The Mac app is built to be driven from the keyboard. Its keys follow Vim. These are the defaults. Every one can be changed in Settings, Keys, and the full table is in [Settings](settings.md#keymap).
 
-Single keys work when no text box has focus. The rows of the work page and the bar are one list of jobs and tasks: the arrow keys, `j` and `k`, `gt` and `gT`, and `cmd+1` to `cmd+9` walk them, and `Esc` clears the search. The page follows the highlighted row; `Enter` or `l` opens it. A focused text box (the start box, search, a job's message box, an agent's composer) keeps its keys; `Esc` leaves it. On the involvement slider (New job, a job's page, Settings) the left and right arrows, or `h` and `l`, change the level while the slider has focus. Combinations with `cmd`, `ctrl` or `shift+cmd` work everywhere, and they are the same in both key styles.
+Single keys work when no text box has focus. The rows of the work page and the bar are one list of commissions and errands: the arrow keys, `j` and `k`, `gt` and `gT`, and `cmd+1` to `cmd+9` walk them, and `Esc` clears the search. The page follows the highlighted row; `Enter` or `l` opens it. A focused text box (the start box, search, a commission's message box, an agent's composer) keeps its keys; `Esc` leaves it. On the involvement slider (New commission, a commission's page, Settings) the left and right arrows, or `h` and `l`, change the level while the slider has focus. Combinations with `cmd`, `ctrl` or `shift+cmd` work everywhere, and they are the same in both key styles.
 
 **Two keys in a row** make one command, as in Vim: `gg`, `gt`, `dd`, `cw`, `ga`. The first key (`g`, `d`, `c`) does nothing on its own; it waits a moment for the second. `:` opens the palette, unless you type `q` straight after it: `:q` quits.
 
-**Classic keys.** If you prefer one letter per command (`n` new task, `t` analytics, `x` close, `q` quit), pick Classic at the top of Settings, Keys. The keys you changed yourself stay as you set them in either style. The command-line tool reads the same two presets, so its keys match the app's.
+**Classic keys.** If you prefer one letter per command (`n` new errand, `t` analytics, `x` close, `q` quit), pick Classic at the top of Settings, Keys. The keys you changed yourself stay as you set them in either style. The command-line tool reads the same two presets, so its keys match the app's.
 
 **Domain experts** (Settings, General, How you work) see no key hints: the hint bar, tooltips, the palette and the Keys tab hide them. Every key below still works for them.
 
@@ -14,54 +14,54 @@ Single keys work when no text box has focus. The rows of the work page and the b
 
 | Key | Does |
 | --- | --- |
-| `o` or `cmd+n` | New task |
-| `O` or `shift+cmd+j` | New job |
+| `o` or `cmd+n` | New errand |
+| `O` or `shift+cmd+j` | New commission |
 | `:` or `cmd+k` | Go to or do anything (the palette) |
-| `gt` and `gT` (`cmd+]` and `cmd+[`) | Next and previous job or task |
+| `gt` and `gT` (`cmd+]` and `cmd+[`) | Next and previous commission or errand |
 | `?` | Show every key |
 
 ## Starting work
 
-The work page has three start buttons: **New commission** (a job), **Quick errand** (a quick task with the project and model you pick) and **Mend a PR**. The bar shows the same three in one menu while something is open. File, New and the palette have those plus the three below that left the buttons. Mend a PR has no key.
+The work page has three start buttons: **New commission** (a commission), **Quick errand** (a quick errand with the project and model you pick) and **Mend a PR**. The bar shows the same three in one menu while something is open. File, New and the palette have those plus the three below that left the buttons. Mend a PR has no key.
 
 | Key | Does |
 | --- | --- |
-| `O` or `shift+cmd+j` | [New job](work.md): describe what you want; a planner plans it, then it is built, reviewed and tested |
-| `o` or `cmd+n` | New task: one agent works on it straight away |
-| `shift+cmd+n` | New task in the background |
-| `shift+cmd+k` | Quick task |
+| `O` or `shift+cmd+j` | [New commission](work.md): describe what you want; a planner plans it, then it is built, reviewed and tested |
+| `o` or `cmd+n` | New errand: one agent works on it straight away |
+| `shift+cmd+n` | New errand in the background |
+| `shift+cmd+k` | Quick errand |
 | `alt+cmd+n` | Compare Claude and Grok on one prompt |
 | `i` | Start typing in the start box |
 
-## Jobs and tasks
+## Commissions and errands
 
 | Key | Does |
 | --- | --- |
 | `Enter` or `l` | Open the highlighted row |
-| `h` | Back out of a task's page to the work page (on a job's page, `cmd+\`) |
-| `gt` / `gT` | Next / previous job or task |
+| `h` | Back out of an errand's page to the work page (on a commission's page, `cmd+\`) |
+| `gt` / `gT` | Next / previous commission or errand |
 | `cmd+1` to `cmd+9` | Jump to that row of the list |
-| `cw` | Rename the highlighted task |
-| `shift+cmd+m` | Change model (not offered for a job's planner or builder) |
-| `.` | Retry a stopped task |
-| `dd` | Close the highlighted task |
+| `cw` | Rename the highlighted errand |
+| `shift+cmd+m` | Change model (not offered for a commission's planner or builder) |
+| `.` | Retry a stopped errand |
+| `dd` | Close the highlighted errand |
 | `p` or `shift+cmd+g` | Ship: commit, push, open a pull request |
 | `ctrl+\` | Leave a chat or terminal and go back to its overview |
-| (job menu) | Pause or resume, Budget, Restart an agent, Open session, Cancel, Close. They have no keys |
-| (job menu, Open session) | Planner and builder side by side: a job's two chats next to each other. It has no key; the toolbar split button (or Task, Show Tasks Side by Side) flips a pair between side by side and one at a time |
+| (commission menu) | Pause or resume, Budget, Restart an agent, Open session, Cancel, Close. They have no keys |
+| (commission menu, Open session) | Planner and builder side by side: a commission's two chats next to each other. It has no key; the toolbar split button (or Errand, Show Errands Side by Side) flips a pair between side by side and one at a time |
 
 ## Panels
 
 | Key | Opens |
 | --- | --- |
 | `ga` or `shift+cmd+t` | [Analytics](analytics.md) |
-| `gd` or `shift+cmd+d` | [To-dos](todos.md). Inside the sheet: `Enter` (or `r`) runs the highlighted to-do as a task, `w` plans it as a job, `n` new, `e` edit, `p` priority, `t` tag, `o` project, `space` done |
+| `gd` or `shift+cmd+d` | [To-dos](todos.md). Inside the sheet: `Enter` (or `r`) runs the highlighted to-do as an errand, `w` plans it as a commission, `n` new, `e` edit, `p` priority, `t` tag, `o` project, `space` done |
 | `gm` | Memory search |
-| `gh` or `shift+cmd+y` | History of closed tasks |
+| `gh` or `shift+cmd+y` | History of closed errands |
 | `gs` or `cmd+,` | Settings |
 | `gb` / `gu` | Budget / usage |
 | `shift+cmd+o` | Doctor |
-| `\` or `cmd+\` | Go to the work page, with every job and task |
+| `\` or `cmd+\` | Go to the work page, with every commission and errand |
 | `r` | Refresh from the daemon |
 | `!` | Report an issue |
 
@@ -98,8 +98,8 @@ Every text box opens in insert mode, so typing just works. `Esc` (or `ctrl+[`) g
 
 | Key | Does |
 | --- | --- |
-| `n` / `N` | New task / new task in the background |
-| `a` | Quick task |
+| `n` / `N` | New errand / new errand in the background |
+| `a` | Quick errand |
 | `v` | Compare |
 | `e` / `c` / `f` / `x` | Rename / change model / retry / close |
 | `t` / `d` / `m` / `h` / `s` | Analytics / to-dos / memory / history / settings |
