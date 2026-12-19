@@ -27,21 +27,9 @@ struct RequestSidebar: View {
     }
 
     var body: some View {
-        let layout = model.requestLayout
+        let layout = model.navLayout
         List(selection: selection) {
-            ForEach(layout.active) { item in row(item) }
-            if !layout.earlier.isEmpty {
-                Section {
-                    ForEach(layout.earlier) { item in row(item) }
-                    if layout.hiddenEarlier > 0 {
-                        Button("Show more (\(layout.hiddenEarlier))") { model.earlierShown += RequestList.earlierPage }
-                            .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
-                            .padding(.vertical, AppSpacing.xs)
-                    }
-                } header: {
-                    Text("Earlier").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                }
-            }
+            ForEach(layout.groups) { group in groupSection(group, hiddenEarlier: layout.hiddenEarlier) }
         }
         .listStyle(.sidebar)
         .scrollContentBackground(theme.isSystem ? .automatic : .hidden)
@@ -60,10 +48,32 @@ struct RequestSidebar: View {
         .accessibilityLabel("Jobs")
     }
 
-    private func row(_ item: RequestItem) -> some View {
-        RequestListRow(item: item)
-            .tag(item.id)
-            .contextMenu { RequestMenu(id: item.id) }
+    /// One group: Needs me and Earlier are plain sections, a repo can be folded away, and an ungrouped list has no heading.
+    @ViewBuilder
+    private func groupSection(_ group: NavGroup, hiddenEarlier: Int) -> some View {
+        if group.kind == .repo {
+            Section(isExpanded: model.groupExpanded(group)) { rows(group, hiddenEarlier: hiddenEarlier) } header: { NavGroupTitle(group: group) }
+        } else if group.title.isEmpty {
+            Section { rows(group, hiddenEarlier: hiddenEarlier) }
+        } else {
+            Section { rows(group, hiddenEarlier: hiddenEarlier) } header: { NavGroupTitle(group: group) }
+        }
+    }
+
+    @ViewBuilder
+    private func rows(_ group: NavGroup, hiddenEarlier: Int) -> some View {
+        ForEach(group.entries) { entry in
+            if let item = entry.request {
+                RequestListRow(item: item, statusLine: entry.statusLine)
+                    .tag(entry.id)
+                    .contextMenu { RequestMenu(id: entry.id) }
+            }
+        }
+        if group.kind == .earlier, hiddenEarlier > 0 {
+            Button("Show more (\(hiddenEarlier))") { model.earlierShown += RequestList.earlierPage }
+                .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
+                .padding(.vertical, AppSpacing.xs)
+        }
     }
 
     // MARK: Top of the list
@@ -148,6 +158,8 @@ struct RequestListRow: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
     let item: RequestItem
+    /// The status line when it is not the item's own (a result to look at says so).
+    var statusLine: String?
 
     var body: some View {
         HStack(alignment: .top, spacing: AppSpacing.xl) {
@@ -161,7 +173,7 @@ struct RequestListRow: View {
                     Text(RequestList.relativeTime(item.updatedAt)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
                 }
                 HStack(spacing: AppSpacing.md) {
-                    Text(item.status).font(.system(size: 12)).foregroundStyle(item.showsDot ? Color.primary : Color.secondary).lineLimit(1)
+                    Text(statusLine ?? item.status).font(.system(size: 12)).foregroundStyle(item.showsDot || statusLine != nil && statusLine != item.status ? Color.primary : Color.secondary).lineLimit(1)
                     Spacer(minLength: AppSpacing.sm)
                     if item.showsDot { NeedsYouMark(count: item.needsYou) }
                 }

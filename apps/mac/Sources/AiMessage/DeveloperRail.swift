@@ -24,14 +24,9 @@ struct DeveloperRail: View {
 
     var body: some View {
         let theme = model.theme
+        let layout = model.navLayout
         List(selection: $model.selectedID) {
-            ForEach(model.visible) { session in
-                SessionRow(session: session, isOpen: model.open?.sessionID == session.id)
-                    .tag(session.id)
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.openSession(session.id) }
-                    .contextMenu { SessionMenu(session: session) }
-            }
+            ForEach(layout.groups) { group in groupSection(group) }
             Section(isExpanded: $pastExpanded) {
                 ForEach(pastVisible.prefix(Self.pastLimit)) { s in
                     PastRow(session: s) { past.removeAll { $0.id == s.id } }
@@ -42,7 +37,7 @@ struct DeveloperRail: View {
                         .disabled(pastVisible.isEmpty)
                 }
             } header: {
-                Text("Earlier").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
+                Text("Past sessions").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
             }
         }
         .listStyle(.sidebar)
@@ -66,6 +61,31 @@ struct DeveloperRail: View {
             }
         }
         .accessibilityLabel("Sessions")
+    }
+
+    /// One group: Needs me is a plain section, a repo can be folded away, and an ungrouped list has no heading.
+    @ViewBuilder
+    private func groupSection(_ group: NavGroup) -> some View {
+        if group.kind == .repo {
+            Section(isExpanded: model.groupExpanded(group)) { rows(group) } header: { NavGroupTitle(group: group) }
+        } else if group.title.isEmpty {
+            Section { rows(group) }
+        } else {
+            Section { rows(group) } header: { NavGroupTitle(group: group) }
+        }
+    }
+
+    @ViewBuilder
+    private func rows(_ group: NavGroup) -> some View {
+        ForEach(group.entries) { entry in
+            if let session = model.session(entry.id) {
+                SessionRow(session: session, isOpen: model.open?.sessionID == session.id)
+                    .tag(session.id)
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.openSession(session.id) }
+                    .contextMenu { SessionMenu(session: session) }
+            }
+        }
     }
 
     /// The same header as the Factory request list: the filter menu and the start buttons, then the search field.

@@ -22,6 +22,8 @@ public struct RequestItem: Identifiable, Equatable, Sendable {
     /// Delivered or closed: it stays in the list, under "Earlier".
     public let isFinished: Bool
     public let updatedAt: Date?
+    /// Delivered (not cancelled or closed): a result the owner can look at.
+    public var isDelivered = false
 
     /// The red dot: something waits on the owner.
     public var showsDot: Bool { needsYou > 0 }
@@ -56,14 +58,16 @@ public enum RequestList {
         let needs = finished ? 0 : w.needsYou
         return RequestItem(id: SidebarID.work(w.id), title: w.title, project: w.repo, status: status(work: w, kind: kind, needs: needs),
                            monogram: monogram(w.title), progress: fraction(phase: w.phase, pieces: w.pieces), needsYou: needs,
-                           isFast: false, isFinished: finished, updatedAt: SessionOrder.date(w.updatedAt))
+                           isFast: false, isFinished: finished, updatedAt: SessionOrder.date(w.updatedAt),
+                           isDelivered: kind == .delivered)
     }
 
     public static func item(fast f: FastLaneItem) -> RequestItem {
         let needs = f.status == "approval" && !f.exited ? 1 : 0
         return RequestItem(id: f.id, title: f.name, project: f.project, status: needs > 0 ? "Waiting for you" : f.stage,
                            monogram: monogram(f.name), progress: nil, needsYou: needs, isFast: true,
-                           isFinished: f.group == .delivered, updatedAt: SessionOrder.date(f.updatedAt))
+                           isFinished: f.group == .delivered, updatedAt: SessionOrder.date(f.updatedAt),
+                           isDelivered: f.group == .delivered)
     }
 
     /// The one-line status. What waits on the owner says so plainly; otherwise the phase and, when there is a plan, the tasks done.

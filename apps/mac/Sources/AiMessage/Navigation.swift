@@ -6,36 +6,76 @@ import SwiftUI
 // the rows differ: a request (with its progress ring) in Factory, a session (with its status dot) in Developer.
 
 extension NavEntry {
-    init(session s: Session) {
+    init(session s: Session, seen: Set<String> = []) {
+        // A manager or builder waits between turns by design and the job reports for it, so it never needs the owner.
+        let mine = !s.isWorkAgent
         self.init(id: s.id, title: s.name, subtitle: [s.repo, s.model].filter { !$0.isEmpty }.joined(separator: " · "),
-                  status: StatusGlyph.words(s.status), needsYou: s.needsAttention ? 1 : 0, isFinished: false, sessionStatus: s.status,
-                  state: NavState.session(status: s.status, exited: s.exited))
+                  status: StatusGlyph.words(s.status), needsYou: s.needsAttention && mine ? 1 : 0, isFinished: false, sessionStatus: s.status,
+                  state: NavState.session(status: s.status, exited: s.exited), repo: s.repo,
+                  unseenResult: mine && s.status == "finished" && !seen.contains(s.id))
     }
 }
 
 extension AppModel {
-    /// What every style lists, narrowed by the search: requests in Factory, sessions in Developer.
+    /// What every style lists, narrowed by the search and filters, in groups: Needs me, then repos (or one group), then Earlier.
     var navLayout: NavLayout {
-        if developerView { return NavLayout(active: visible.map { NavEntry(session: $0) }, earlier: []) }
+        let seen = seenResults
+        if developerView {
+            return NavList.layout(active: visible.map { NavEntry(session: $0, seen: seen) }, byRepo: groupByRepo, repoTitle: projectTitle)
+        }
         let layout = requestLayout
         func entry(_ item: RequestItem) -> NavEntry {
-            NavEntry(request: item, projectTitle: item.project.isEmpty ? "" : projectTitle(item.project))
+            NavEntry(request: item, projectTitle: item.project.isEmpty ? "" : projectTitle(item.project), seen: seen)
         }
-        return NavLayout(active: layout.active.map(entry), earlier: layout.earlier.map(entry), hiddenEarlier: layout.hiddenEarlier)
+        return NavList.layout(active: layout.active.map(entry), earlier: layout.earlier.map(entry), hiddenEarlier: layout.hiddenEarlier,
+                              byRepo: groupByRepo, repoTitle: projectTitle)
     }
+
+    /// The id of the open (or selected) item.
+    var navCurrentID: String? { open?.workID.map { SidebarID.work($0) } ?? open?.sessionID ?? selectedID }
 
     /// The open (or selected) item, whatever the search says.
     var navCurrent: NavEntry? {
-        let id = open?.workID.map { SidebarID.work($0) } ?? open?.sessionID ?? selectedID
-        guard let id else { return nil }
-        if developerView { return session(id).map { NavEntry(session: $0) } }
-        return requestItems.first { $0.id == id }.map { NavEntry(request: $0, projectTitle: $0.project.isEmpty ? "" : projectTitle($0.project)) }
+        guard let id = navCurrentID else { return nil }
+        if developerView { return session(id).map { NavEntry(session: $0, seen: seenResults) } }
+        return requestItems.first { $0.id == id }.map { NavEntry(request: $0, projectTitle: $0.project.isEmpty ? "" : projectTitle($0.project), seen: seenResults) }
     }
 
     /// "Requests" or "Sessions".
     var navNoun: String { developerView ? "Sessions" : "Jobs" }
 
     func startNew() { if developerView { present(.newSession(background: false, compare: false)) } else { newRequest() } }
+}
+
+// MARK: Groups
+
+/// A group's heading: "Needs me" in the accent colour with its count, a repo or "Earlier" quiet.
+struct NavGroupTitle: View {
+    @Environment(\.appTheme) private var theme
+    let group: NavGroup
+
+    var body: some View {
+        HStack(spacing: AppSpacing.sm) {
+            Text(group.title).font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(group.kind == .needsMe ? theme.accent : Color.secondary)
+            if group.kind == .needsMe {
+                Text("\(group.entries.count)").font(.system(size: 10, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(theme.onAccent).padding(.horizontal, 5).padding(.vertical, 1)
+                    .background(Capsule().fill(theme.accent))
+            }
+        }
+        .textCase(nil)
+    }
+}
+
+extension AppModel {
+    /// Whether a repo group is open in the sidebar (the others cannot be folded).
+    func groupExpanded(_ group: NavGroup) -> Binding<Bool> {
+        Binding(get: { group.kind != .repo || !self.collapsedGroups.contains(group.id) },
+                set: { open in
+                    if open { self.collapsedGroups.remove(group.id) } else { self.collapsedGroups.insert(group.id) }
+                })
+    }
 }
 
 // MARK: Filter
@@ -61,6 +101,9 @@ struct NavFilterMenu: View {
                 ForEach(NavStateFilter.allCases, id: \.self) { f in
                     check(f.title, on: model.stateFilter == f) { model.stateFilter = f }
                 }
+            }
+            Section("List") {
+                check(model.developerView ? "Group by repo" : "Group by project", on: model.groupByRepo) { model.groupByRepo.toggle() }
             }
             if model.filtersActive {
                 Divider()
@@ -131,7 +174,7 @@ struct NavMenu: View {
     }
 }
 
-private func line(_ entry: NavEntry) -> String { [entry.subtitle, entry.status].filter { !$0.isEmpty }.joined(separator: " · ") }
+private func line(_ entry: NavEntry) -> String { [entry.subtitle, entry.statusLine].filter { !$0.isEmpty }.joined(separator: " · ") }
 
 /// One row of the switcher's list.
 private struct NavRow: View {
@@ -206,11 +249,11 @@ struct NavListPanel: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(layout.active) { e in NavRow(entry: e, selected: model.selectedID == e.id) { open(e.id) }.id(e.id) }
-                        if !layout.earlier.isEmpty {
-                            Text("Earlier").font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
-                                .padding(.horizontal, AppSpacing.md).padding(.top, AppSpacing.md)
-                            ForEach(layout.earlier) { e in NavRow(entry: e, selected: model.selectedID == e.id) { open(e.id) }.id(e.id) }
+                        ForEach(layout.groups) { group in
+                            if !group.title.isEmpty {
+                                NavGroupTitle(group: group).padding(.horizontal, AppSpacing.md).padding(.top, AppSpacing.md)
+                            }
+                            ForEach(group.entries) { e in NavRow(entry: e, selected: model.selectedID == e.id) { open(e.id) }.id(e.id) }
                         }
                         if layout.hiddenEarlier > 0 {
                             footer("Show more (\(layout.hiddenEarlier))") { model.earlierShown += RequestList.earlierPage }
@@ -297,7 +340,15 @@ struct NavBar: View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
                     HStack(spacing: AppSpacing.sm) {
-                        ForEach(model.navLayout.active) { e in NavTab(entry: e, selected: model.selectedID == e.id).id(e.id) }
+                        ForEach(model.navLayout.groups.filter { $0.kind != .earlier }) { group in
+                            if group.kind != .needsMe, group.id != model.navLayout.groups.first?.id {
+                                Rectangle().fill(theme.border).frame(width: 1, height: 18).padding(.horizontal, AppSpacing.xs)
+                            }
+                            ForEach(group.entries) { e in NavTab(entry: e, selected: model.selectedID == e.id).id(e.id) }
+                            if group.kind == .needsMe {
+                                Rectangle().fill(theme.border).frame(width: 1, height: 18).padding(.horizontal, AppSpacing.xs)
+                            }
+                        }
                     }
                     .padding(.vertical, 2)
                 }
@@ -414,10 +465,9 @@ struct NavOverview: View {
                     NavFilterMenu()
                 }
                 if layout.isEmpty { NavNoMatch() }
-                grid(layout.active)
-                if !layout.earlier.isEmpty {
-                    Text("Earlier").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)
-                    grid(layout.earlier)
+                ForEach(layout.groups) { group in
+                    if !group.title.isEmpty { NavGroupTitle(group: group) }
+                    grid(group.entries)
                 }
                 if layout.hiddenEarlier > 0 {
                     Button("Show more (\(layout.hiddenEarlier))") { model.earlierShown += RequestList.earlierPage }

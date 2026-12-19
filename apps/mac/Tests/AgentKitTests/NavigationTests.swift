@@ -14,12 +14,54 @@ final class NavigationTests: XCTestCase {
         XCTAssertFalse(NavStyle.switcher.hasSidebar)
     }
 
-    func testLayoutIdsWalkActiveThenEarlier() {
-        let layout = NavLayout(active: [entry("a"), entry("b", needs: 1)], earlier: [entry("c", finished: true)], hiddenEarlier: 3)
-        XCTAssertEqual(layout.ids, ["a", "b", "c"])
-        XCTAssertFalse(layout.isEmpty)
-        XCTAssertEqual(layout.hiddenEarlier, 3)
-        XCTAssertTrue(NavLayout(active: [], earlier: []).isEmpty)
+    private func e(_ id: String, repo: String = "", needs: Int = 0, finished: Bool = false, unseen: Bool = false) -> NavEntry {
+        NavEntry(id: id, title: "T\(id)", subtitle: "", status: "Building", needsYou: needs, isFinished: finished, repo: repo, unseenResult: unseen)
+    }
+
+    func testNeedsMeFirstThenRepos() {
+        let layout = NavList.layout(active: [e("a", repo: "api"), e("b", repo: "web", needs: 1), e("c", repo: "web"), e("d", repo: "api")],
+                                    repoTitle: { $0.uppercased() })
+        XCTAssertEqual(layout.groups.map(\.title), ["Needs me", "API", "WEB"])
+        XCTAssertEqual(layout.groups.map(\.kind), [.needsMe, .repo, .repo])
+        XCTAssertEqual(layout.ids, ["b", "a", "d", "c"])
+    }
+
+    func testResultNotYetOpenedGoesToNeedsMeAfterDecisions() {
+        let layout = NavList.layout(active: [e("a", repo: "api")],
+                                    earlier: [e("r", repo: "api", finished: true, unseen: true), e("old", repo: "api", finished: true)])
+        XCTAssertEqual(layout.groups.map(\.title), ["Needs me", "api", "Earlier"])
+        XCTAssertEqual(layout.groups[0].entries.map(\.id), ["r"])
+        XCTAssertEqual(layout.earlier.map(\.id), ["old"])
+        let withDecision = NavList.layout(active: [e("d", needs: 1)], earlier: [e("r", finished: true, unseen: true)])
+        XCTAssertEqual(withDecision.groups[0].entries.map(\.id), ["d", "r"])
+    }
+
+    func testEntryIsInOneGroupOnly() {
+        let layout = NavList.layout(active: [e("a", repo: "api", needs: 1), e("b", repo: "api")])
+        XCTAssertEqual(layout.ids, ["a", "b"])
+        XCTAssertEqual(layout.groups.map(\.title), ["Needs me", "api"])
+    }
+
+    func testGroupingOffKeepsNeedsMeOnTop() {
+        let layout = NavList.layout(active: [e("a", repo: "api"), e("b", repo: "web", needs: 1)], byRepo: false)
+        XCTAssertEqual(layout.groups.map(\.kind), [.needsMe, .all])
+        XCTAssertEqual(layout.ids, ["b", "a"])
+    }
+
+    func testNoRepoGoesUnderOther() {
+        XCTAssertEqual(NavList.layout(active: [e("a")]).groups.map(\.title), ["Other"])
+    }
+
+    func testEmptyLayoutAndHiddenCount() {
+        XCTAssertTrue(NavList.layout(active: []).isEmpty)
+        XCTAssertEqual(NavList.layout(active: [], earlier: [e("x", finished: true)], hiddenEarlier: 4).hiddenEarlier, 4)
+    }
+
+    func testStatusLineForAResultToLookAt() {
+        XCTAssertEqual(e("a", finished: true, unseen: true).statusLine, "Building · take a look".replacingOccurrences(of: "Building", with: "Finished"))
+        XCTAssertEqual(e("a", needs: 1, unseen: true).statusLine, "Building")
+        XCTAssertTrue(e("a", finished: true, unseen: true).needsMe)
+        XCTAssertFalse(e("a").needsMe)
     }
 
     func testRequestEntryCarriesTheRequest() {
@@ -29,6 +71,12 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual([e.id, e.title, e.subtitle, e.status], ["w:1", "Add login", "API", "Building"])
         XCTAssertTrue(e.needsAttention)
         XCTAssertEqual(e.request, item)
+        XCTAssertEqual(e.repo, "api")
+        XCTAssertFalse(e.unseenResult)
+        var delivered = item
+        delivered.isDelivered = true
+        XCTAssertTrue(NavEntry(request: delivered, projectTitle: "API").unseenResult)
+        XCTAssertFalse(NavEntry(request: delivered, projectTitle: "API", seen: ["w:1"]).unseenResult)
     }
 
     func testTabTitleIsCutWithAnEllipsis() {

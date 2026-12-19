@@ -107,9 +107,16 @@ public struct NavEntry: Identifiable, Equatable, Sendable {
     /// The session status ("working", "waiting"...) for its dot; empty for a request.
     public let sessionStatus: String
     public let state: NavState
+    /// The project or repo it belongs to (its name, not its display title).
+    public let repo: String
+    /// A result (delivered job, finished session) the owner has not opened yet.
+    public let unseenResult: Bool
 
     public init(id: String, title: String, subtitle: String, status: String, needsYou: Int, isFinished: Bool,
-                request: RequestItem? = nil, sessionStatus: String = "", state: NavState? = nil) {
+                request: RequestItem? = nil, sessionStatus: String = "", state: NavState? = nil,
+                repo: String = "", unseenResult: Bool = false) {
+        self.repo = repo
+        self.unseenResult = unseenResult
         self.state = state ?? (needsYou > 0 && !isFinished ? .needsYou : (isFinished ? .finished : .working))
         self.id = id
         self.title = title
@@ -121,34 +128,88 @@ public struct NavEntry: Identifiable, Equatable, Sendable {
         self.sessionStatus = sessionStatus
     }
 
-    public init(request item: RequestItem, projectTitle: String) {
+    public init(request item: RequestItem, projectTitle: String, seen: Set<String> = []) {
         self.init(id: item.id, title: item.title, subtitle: projectTitle, status: item.status, needsYou: item.needsYou,
-                  isFinished: item.isFinished, request: item)
+                  isFinished: item.isFinished, request: item, repo: item.project,
+                  unseenResult: item.isDelivered && !seen.contains(item.id))
     }
 
     /// Something waits on the owner.
     public var needsAttention: Bool { needsYou > 0 }
+
+    /// It belongs in the "Needs me" area: a decision to make, or a result to look at.
+    public var needsMe: Bool { needsAttention || unseenResult }
+
+    /// The status line: for a result not yet opened, what to do about it.
+    public var statusLine: String {
+        guard unseenResult, !needsAttention else { return status }
+        return (request != nil ? "Delivered" : "Finished") + " · take a look"
+    }
 }
 
-/// What every style lists: what is going, then what is finished, and how many finished ones are not shown yet. Factory takes
-/// its order from the request list (needs you first); Developer keeps the session list's order, so j and k agree with it.
+/// A run of entries under one heading.
+public struct NavGroup: Identifiable, Equatable, Sendable {
+    public enum Kind: Sendable { case needsMe, repo, all, earlier }
+    public let id: String
+    public let title: String
+    public let kind: Kind
+    public let entries: [NavEntry]
+
+    public init(id: String, title: String, kind: Kind, entries: [NavEntry]) {
+        self.id = id
+        self.title = title
+        self.kind = kind
+        self.entries = entries
+    }
+}
+
+/// What every style lists, as groups in the order they show: Needs me, then one group per repo (or one for all), then
+/// Earlier. An entry is in exactly one group, and `ids` walks them top to bottom, so j and k agree with the screen.
 public struct NavLayout: Equatable, Sendable {
-    public let active: [NavEntry]
-    public let earlier: [NavEntry]
+    public let groups: [NavGroup]
+    /// Finished entries not shown yet ("Show more").
     public let hiddenEarlier: Int
 
-    public init(active: [NavEntry], earlier: [NavEntry], hiddenEarlier: Int = 0) {
-        self.active = active
-        self.earlier = earlier
+    public init(groups: [NavGroup], hiddenEarlier: Int = 0) {
+        self.groups = groups
         self.hiddenEarlier = hiddenEarlier
     }
 
+    /// Everything but Earlier.
+    public var active: [NavEntry] { groups.filter { $0.kind != .earlier }.flatMap(\.entries) }
+    public var earlier: [NavEntry] { groups.filter { $0.kind == .earlier }.flatMap(\.entries) }
     /// Every row top to bottom: what j and k walk.
-    public var ids: [String] { (active + earlier).map(\.id) }
-    public var isEmpty: Bool { active.isEmpty && earlier.isEmpty }
+    public var ids: [String] { groups.flatMap { $0.entries.map(\.id) } }
+    public var isEmpty: Bool { groups.allSatisfy { $0.entries.isEmpty } }
 }
 
 public enum NavList {
+    /// Builds the groups. `active` and `earlier` keep the order given (Factory has already put what needs you first). Entries
+    /// that need a decision, or are a result not yet opened, go to "Needs me" (decisions first), wherever they came from.
+    /// The rest of `active` goes under its repo, in the order repos first appear, or in one group when `byRepo` is off.
+    public static func layout(active: [NavEntry], earlier: [NavEntry] = [], hiddenEarlier: Int = 0, byRepo: Bool = true,
+                              repoTitle: (String) -> String = { $0 }) -> NavLayout {
+        let all = active + earlier
+        let mine = all.filter(\.needsAttention) + all.filter { $0.unseenResult && !$0.needsAttention }
+        let taken = Set(mine.map(\.id))
+        var groups: [NavGroup] = []
+        if !mine.isEmpty { groups.append(NavGroup(id: "needs-me", title: "Needs me", kind: .needsMe, entries: mine)) }
+        let rest = active.filter { !taken.contains($0.id) }
+        if byRepo {
+            var order: [String] = []
+            for e in rest where !order.contains(e.repo) { order.append(e.repo) }
+            for repo in order {
+                let title = repo.isEmpty ? "Other" : repoTitle(repo)
+                groups.append(NavGroup(id: "repo-" + repo, title: title, kind: .repo, entries: rest.filter { $0.repo == repo }))
+            }
+        } else if !rest.isEmpty {
+            groups.append(NavGroup(id: "all", title: "", kind: .all, entries: rest))
+        }
+        let later = earlier.filter { !taken.contains($0.id) }
+        if !later.isEmpty { groups.append(NavGroup(id: "earlier", title: "Earlier", kind: .earlier, entries: later)) }
+        return NavLayout(groups: groups, hiddenEarlier: hiddenEarlier)
+    }
+
     /// A tab's title: long names are cut with an ellipsis so tabs stay a similar width.
     public static func tabTitle(_ title: String, limit: Int = 22) -> String {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)

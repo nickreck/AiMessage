@@ -115,6 +115,31 @@ final class AppModel: ObservableObject {
     /// The "Show" filter (needs you, working, finished), in both views. Not remembered: a filter should never hide things
     /// after a relaunch.
     @Published var stateFilter = NavStateFilter.all
+    /// Group the lists by repo (project), under the Needs me group. Remembered.
+    @Published var groupByRepo = UserDefaults.standard.object(forKey: AppModel.groupByRepoKey) as? Bool ?? true {
+        didSet { if groupByRepo != oldValue { UserDefaults.standard.set(groupByRepo, forKey: Self.groupByRepoKey) } }
+    }
+    static let groupByRepoKey = "ui.groupByRepo"
+    /// Repo groups folded away in the sidebar (by group id). Remembered.
+    @Published var collapsedGroups = Set(UserDefaults.standard.stringArray(forKey: AppModel.collapsedGroupsKey) ?? []) {
+        didSet { if collapsedGroups != oldValue { UserDefaults.standard.set(Array(collapsedGroups), forKey: Self.collapsedGroupsKey) } }
+    }
+    static let collapsedGroupsKey = "ui.collapsedGroups"
+    /// Results (delivered jobs, finished sessions) the owner has looked at. A result not in here is under Needs me. Remembered,
+    /// newest last, capped.
+    @Published private(set) var seenResults: Set<String> = Set(UserDefaults.standard.stringArray(forKey: AppModel.seenResultsKey) ?? [])
+    private var seenOrder = UserDefaults.standard.stringArray(forKey: AppModel.seenResultsKey) ?? []
+    static let seenResultsKey = "ui.seenResults"
+
+    func markSeen(_ id: String) {
+        guard !seenResults.contains(id) else { return }
+        seenResults.insert(id)
+        seenOrder.append(id)
+        if seenOrder.count > 500 { seenOrder.removeFirst(seenOrder.count - 500); seenResults = Set(seenOrder) }
+        UserDefaults.standard.set(seenOrder, forKey: Self.seenResultsKey)
+        updateBadge()
+    }
+
     /// Any filter set: the project (repo) or the "Show" choice.
     var filtersActive: Bool { stateFilter != .all || !projectFilter.isEmpty }
     func clearFilters() {
@@ -224,9 +249,12 @@ final class AppModel: ObservableObject {
         SidebarEntry.build(sessions: sessions, works: [], query: query)
     }
 
-    /// The ids ⌘-number, j/k and next/previous walk, in display order.
+    /// The ids ⌘-number, j/k and next/previous walk, in display order: the groups top to bottom, leaving out the rows of a
+    /// repo the sidebar has folded away (only the Sidebar style folds).
     var navIDs: [String] {
-        viewMode.navOrder(requests: requestLayout.ids, sessions: visible.map(\.id))
+        let layout = navLayout
+        guard navStyle.hasSidebar else { return layout.ids }
+        return layout.groups.filter { $0.kind != .repo || !collapsedGroups.contains($0.id) }.flatMap { $0.entries.map(\.id) }
     }
 
     /// Decisions waiting on you across all requests: open questions and approvals, plus fast lane runs waiting for approval.
@@ -640,7 +668,8 @@ final class AppModel: ObservableObject {
     func updateBadge() {
         if !developerView {
             // The Dock icon counts the requests waiting on you, in or out of the app, and clears at zero.
-            NSApp.dockTile.badgeLabel = RequestList.dockBadge(waiting: RequestList.waitingCount(requestItems))
+            let results = requestItems.filter { $0.isDelivered && !seenResults.contains($0.id) }.count
+            NSApp.dockTile.badgeLabel = RequestList.dockBadge(waiting: RequestList.waitingCount(requestItems) + results)
             return
         }
         // A manager or worker is driven by its work item: it waits between turns by design, so only

@@ -38,6 +38,12 @@ struct RootView: View {
             NavBar()
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+            // A result counts as looked at once its page has been on screen for a moment, not while j and k pass over it.
+            .task(id: model.navCurrentID) {
+                guard let id = model.navCurrentID else { return }
+                try? await Task.sleep(for: .seconds(1.2))
+                if !Task.isCancelled { model.markSeen(id) }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(theme.isSystem ? Color(nsColor: .windowBackgroundColor) : theme.background)
             // Hairlines under the toolbar and beside the sidebar, so the panes read as separate.
