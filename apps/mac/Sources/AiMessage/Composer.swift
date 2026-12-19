@@ -155,7 +155,7 @@ struct NewRequestSheet: View {
             title: draft.title.trimmingCharacters(in: .whitespaces),
             shape: draft.shape, autonomy: draft.level, managerModel: draft.plannerModel, managerEffort: draft.plannerEffort,
             attachments: attachments, costCapUSD: draft.budgetUSD, confirmBudget: confirm,
-            reviewRounds: draft.reviewRounds, consultLimit: draft.consultLimit)
+            reviewRounds: draft.reviewRounds, consultLimit: draft.consultLimit, dials: draft.dials)
         switch outcome {
         case .created(let id):
             await onCreated?(id)

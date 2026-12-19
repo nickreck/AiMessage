@@ -284,6 +284,8 @@ public struct WorkDetail: Sendable {
     public let work: WorkItem
     public let level: Int
     public let policyName: String
+    /// The job's eight dials, as stored; nil from a daemon that does not send them.
+    public let dials: WorkDials?
     public let plan: WorkPlan?
     public let proposed: WorkPlan?
     public let openItems: [WorkEntry]
@@ -325,6 +327,7 @@ public struct WorkDetail: Sendable {
         let policy = j.obj("policy")
         level = Int(policy.int("level") ?? Int64(item.autonomy))
         policyName = policy.str("name")
+        dials = policy["dials"] is JSON ? WorkDials(policy.obj("dials")) : nil
         plan = j["plan"] is JSON ? WorkPlan(j.obj("plan")) : nil
         proposed = j["proposed_plan"] is JSON ? WorkPlan(j.obj("proposed_plan")) : nil
         openItems = j.list("open_items").compactMap(WorkEntry.init)
@@ -484,6 +487,8 @@ public struct WorkPreset: Equatable, Sendable {
     public let supervision: String
     /// What the policy lets it do for each decision class, as the daemon resolved it.
     public let gates: [String: WorkGate]
+    /// The eight dials the preset sets; nil from a daemon without dials.
+    public let dials: WorkDials?
 
     init?(_ j: JSON) {
         let level = Int(j.int("level") ?? 0)
@@ -499,6 +504,7 @@ public struct WorkPreset: Equatable, Sendable {
         questions = p.str("questions")
         planDetail = p.str("plan_detail")
         supervision = p.str("supervision")
+        dials = WorkDials(p.obj("dials"))
         let raw = p.obj("gates")
         gates = Dictionary(uniqueKeysWithValues: raw.keys.compactMap { key in
             WorkGate(raw.obj(key)).map { (key, $0) }
@@ -518,15 +524,19 @@ public struct WorkPolicySet: Equatable, Sendable {
 
     public let presets: [WorkPreset]
     public let defaultLevel: Int
+    /// The eight fine-tuning dials in display order (GET /v1/work/policy `dials`).
+    public let dialDefinitions: [WorkDial]
 
     public init(_ j: JSON) {
         presets = j.list("presets").compactMap(WorkPreset.init).sorted { $0.level < $1.level }
         defaultLevel = Self.clamp(Int(j.int("default") ?? 5))
+        dialDefinitions = j.list("dials").compactMap(WorkDial.init)
     }
 
-    public init(presets: [WorkPreset] = [], defaultLevel: Int = 5) {
+    public init(presets: [WorkPreset] = [], defaultLevel: Int = 5, dialDefinitions: [WorkDial] = []) {
         self.presets = presets
         self.defaultLevel = Self.clamp(defaultLevel)
+        self.dialDefinitions = dialDefinitions
     }
 
     public static func clamp(_ level: Int) -> Int { min(max(level, minLevel), maxLevel) }

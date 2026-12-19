@@ -15,6 +15,8 @@ struct AutonomySlider: View {
     var showKeyHint = true
     /// A short sentence and example lines for the current position, from the daemon's gates.
     var showExamples = false
+    /// Set when the job's dials were fine-tuned: the title reads "Custom (from <this name>)" instead of the level.
+    var customName: String?
     var onCommit: ((Int) -> Void)?
 
     @Environment(\.appTheme) private var theme
@@ -29,7 +31,7 @@ struct AutonomySlider: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Loose").font(AppFont.meta).foregroundStyle(.secondary)
                 Spacer()
-                Text("\(level) · \(policy.name(level))").font(AppFont.label)
+                Text(title).font(AppFont.label)
                 Spacer()
                 Text("Strict").font(AppFont.meta).foregroundStyle(.secondary)
             }
@@ -51,7 +53,7 @@ struct AutonomySlider: View {
                 }
                 .accessibilityElement()
                 .accessibilityLabel("Autonomy")
-                .accessibilityValue("\(level) of \(WorkPolicySet.maxLevel), \(policy.name(level))")
+                .accessibilityValue(customName.map { "Custom, from \($0)" } ?? "\(level) of \(WorkPolicySet.maxLevel), \(policy.name(level))")
                 .accessibilityAdjustableAction { direction in
                     guard enabled else { return }
                     nudge(direction == .increment ? 1 : -1)
@@ -63,6 +65,10 @@ struct AutonomySlider: View {
             if showExamples { examples }
         }
         .opacity(enabled ? 1 : 0.5)
+    }
+
+    private var title: String {
+        customName.map { "Custom (from \($0))" } ?? "\(level) · \(policy.name(level))"
     }
 
     // MARK: Track
