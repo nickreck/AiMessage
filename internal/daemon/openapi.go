@@ -15,6 +15,7 @@ import (
 	"github.com/nickreck/aimessage/internal/recap"
 	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/ship"
+	"github.com/nickreck/aimessage/internal/skills"
 	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/usage"
 	"github.com/nickreck/aimessage/internal/work"
@@ -61,12 +62,20 @@ func shapes() map[string]shape {
 		"GET /v1/repos":                               {summary: "Known repos and the active one.", res: RepoList{}},
 		"POST /v1/repos":                              {summary: "Add a repo by path, or clone one by url.", req: RepoAddRequest{}, res: RepoAddReply{}},
 		"PATCH /v1/repos/{name}":                      {summary: "Set a repo's display name (title, 1 to 60 characters); an empty title clears it. The name stays the identifier.", req: RepoPatchRequest{}, res: config.Repo{}},
+		"GET /v1/rubrics":                             {summary: "The rubric library: written rubrics with their markdown and Python checks. Empty by default.", res: RubricLibraryList{}},
+		"POST /v1/rubrics":                            {summary: "Add a rubric: markdown the reviewer judges and Python checks code runs on the branch (exit 0 passes). The id is the slug of the name. 409 when a given id exists.", req: RubricWrite{}, res: RubricView{}},
+		"GET /v1/rubrics/{id}":                        {summary: "One rubric with its markdown and checks.", res: RubricView{}},
+		"PUT /v1/rubrics/{id}":                        {summary: "Replace a rubric (its markdown and all its checks). New work items use the new text; work in progress keeps the rubrics it started with.", req: RubricWrite{}, res: RubricView{}},
+		"DELETE /v1/rubrics/{id}":                     {summary: "Remove a rubric and its files. Work in progress keeps its copy."},
 		"GET /v1/skills":                              {summary: "The skill library: each skill with whether its secrets are set (never their values).", res: SkillList{}},
 		"POST /v1/skills":                             {summary: "Add a skill (instructions are added by import). Settings hold secret references (keychain:NAME, env:NAME), never values; a literal credential is refused. 409 when the id exists.", req: config.Skill{}, res: SkillView{}},
 		"POST /v1/skills/import":                      {summary: "Add a skill from a folder or .zip on this Mac: a Claude Code skill folder (with SKILL.md), a folder of skills, or a plugin folder. The files are copied into $AIMESSAGE_HOME/skills/ID/plugin. 400 for path traversal in a zip, a source over the size limit, or nothing to import; 409 when the id exists.", req: SkillImportRequest{}, res: SkillImportReply{}},
 		"GET /v1/skills/{id}":                         {summary: "One skill, with secrets: [{name, ref, set}].", res: SkillView{}},
 		"PATCH /v1/skills/{id}":                       {summary: "Change the fields of a skill that are sent (id and plugin cannot change).", req: SkillPatch{}, res: SkillView{}},
 		"DELETE /v1/skills/{id}":                      {summary: "Remove a skill, its files and its keychain items. 409 while an open session uses it."},
+		"GET /v1/skills/{id}/docs":                    {summary: "The skills (SKILL.md files) in the skill's plugin, with their markdown.", res: SkillDocList{}},
+		"PUT /v1/skills/{id}/docs/{name}":             {summary: "Write or replace plugin/skills/NAME/SKILL.md (name: lowercase letters, digits, dashes). Markdown without front matter gets a name and a description. Creates the plugin when the skill has none. Other files of that skill are kept.", req: SkillDocWrite{}, res: skills.Doc{}},
+		"DELETE /v1/skills/{id}/docs/{name}":          {summary: "Remove one skill's folder from the plugin. 404 when it is not there."},
 		"PUT /v1/skills/{id}/secrets/{name}":          {summary: "Set a keychain secret the skill refers to (keychain:NAME). Write-only: the value is stored in the macOS login Keychain and never returned. 404 when the skill has no such reference.", req: SecretRequest{}, res: SecretStatus{}},
 		"DELETE /v1/skills/{id}/secrets/{name}":       {summary: "Remove a keychain secret of the skill.", res: SecretStatus{}},
 		"POST /v1/repos/active":                       {summary: "Set the active repo (must exist); empty name clears it.", req: ActiveRepoRequest{}},

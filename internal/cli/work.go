@@ -12,7 +12,7 @@ import (
 	"github.com/nickreck/aimessage/internal/store"
 )
 
-const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--shape S] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|chat WORK [--json]|autonomy WORK 1-9|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker [PIECE]|graph WORK|pieces WORK|questions [WORK] [--limit N]|piece retry|skip WORK PIECE|pr retry WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
+const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--shape S] [--review-rounds 1-10] [--consult-limit 1-100] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|chat WORK [--json]|autonomy WORK 1-9|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker [PIECE]|graph WORK|pieces WORK|questions [WORK] [--limit N]|piece retry|skip WORK PIECE|pr retry WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
 
 // workRef finds a work item by id, id prefix, exact title or unique title fragment, among all items.
 func workRef(ref string) (store.Work, error) {
@@ -132,11 +132,18 @@ func workList(args []string) error {
 	return nil
 }
 
-func workNew(args []string) error {
-	req := daemon.WorkCreateRequest{}
-	var attach []string
+// parseWorkNew reads the arguments of `work new`: the request (without attachments), the files to
+// attach and whether to print JSON.
+func parseWorkNew(args []string) (req daemon.WorkCreateRequest, attach []string, asJSON bool, err error) {
 	var words []string
-	asJSON := false
+	intArg := func(v string, dst *int) error {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return usageErr(workUsage)
+		}
+		*dst = n
+		return nil
+	}
 	for i := 0; i < len(args); i++ {
 		next := func() (string, error) {
 			i++
@@ -174,9 +181,17 @@ func workNew(args []string) error {
 		case "--autonomy":
 			var v string
 			if v, err = next(); err == nil {
-				if req.Autonomy, err = strconv.Atoi(v); err != nil {
-					err = usageErr(workUsage)
-				}
+				err = intArg(v, &req.Autonomy)
+			}
+		case "--review-rounds":
+			var v string
+			if v, err = next(); err == nil {
+				err = intArg(v, &req.ReviewRounds)
+			}
+		case "--consult-limit":
+			var v string
+			if v, err = next(); err == nil {
+				err = intArg(v, &req.ConsultLimit)
 			}
 		case "--json":
 			asJSON = true
@@ -184,14 +199,21 @@ func workNew(args []string) error {
 			words = append(words, a)
 		}
 		if err != nil {
-			return err
+			return req, nil, false, err
 		}
 	}
 	req.Objective = strings.TrimSpace(strings.Join(words, " "))
 	if req.Objective == "" {
-		return usageErr(workUsage)
+		return req, nil, false, usageErr(workUsage)
 	}
-	var err error
+	return req, attach, asJSON, nil
+}
+
+func workNew(args []string) error {
+	req, attach, asJSON, err := parseWorkNew(args)
+	if err != nil {
+		return err
+	}
 	if req.Attachments, err = quickAttachments(attach); err != nil {
 		return err
 	}
@@ -391,6 +413,9 @@ func printWork(d daemon.WorkDetail) {
 		cost += fmt.Sprintf(" of %s cap (%d%%)", d.Cost.Cap, d.Cost.Percent)
 	}
 	fmt.Printf("  plan: version %d, approved %d  cost %s\n", w.PlanVersion, w.ApprovedVersion, cost)
+	if w.ReviewRounds > 0 || w.ConsultLimit > 0 {
+		fmt.Printf("  stronger builder after: %s send-backs, %s consults (- is the setting)\n", orDash(positive(w.ReviewRounds)), orDash(positive(w.ConsultLimit)))
+	}
 	h := d.Health
 	last := "never"
 	if h.LastReconcileAt != nil {
@@ -430,4 +455,12 @@ func workerState(d daemon.WorkDetail) string {
 		}
 	}
 	return "not started"
+}
+
+// positive is n as text, or "" when it is 0 or less.
+func positive(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	return strconv.Itoa(n)
 }

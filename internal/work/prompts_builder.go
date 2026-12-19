@@ -94,7 +94,7 @@ Objective (from the owner):
 
 ` + plan.Body + `
 
-# YOUR PIECE
+` + libraryBuilderText(RubricsOf(w)) + `# YOUR PIECE
 
 ` + p.block())
 	return b.String()

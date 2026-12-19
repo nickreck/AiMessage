@@ -737,24 +737,33 @@ final class AppModel: ObservableObject {
         let id = data.str("id")
         let isWork = data.str("kind") == "work"
         let name = data.str("name").isEmpty ? (developerView ? "Task" : "Job") : data.str("name")
-        let text: (kind: NotifyKind, body: String)
-        if isWork {
-            // The id of a work notification is the WORK id, not a session id; the text comes from the entry kind. The entry behind
-            // it says more than its kind (a budget approval is not a plan approval, the closing report is a delivery).
-            let known = workControllers[id]?.feed.entries.first { String($0.id) == data.str("entry_id") }
-            text = NotifyText.job(entry: known, entryKind: data.str("entry"))
-        } else {
-            text = NotifyText.session(status: data.str("status"), developer: developerView)
-        }
+        let status = data.str("status")
         let viewing = isWork ? viewingWorkIDs.contains(id) || (windowIsShowing && open?.workID == id) : viewingIDs.contains(id)
-        switch NotifyRoute.route(enabled: notifyEnabled, windowShowing: windowIsShowing, viewingTarget: viewing) {
-        case .none: return
-        case .inApp:
-            postAlert(AppAlert(id: (isWork ? "work-" : "session-") + id, title: name, body: text.body, kind: text.kind,
-                               workID: isWork ? id : "", sessionID: isWork ? "" : id))
-        case .system:
-            guard Bundle.main.bundleIdentifier != nil else { return }
-            postSystemNotification(data, id: id, isWork: isWork, title: name, body: text.body)
+        let route = NotifyRoute.route(enabled: notifyEnabled, windowShowing: windowIsShowing, viewingTarget: viewing)
+        guard route != .none else { return }
+        if route == .system { guard Bundle.main.bundleIdentifier != nil else { return } }
+        Task {
+            // The notice only names the item. When it is waiting on the owner, fetch what it asks so the notice can show it and
+            // take the answer; if that fails, it is the plain notice as before.
+            let fetched = await noticeDetails(id: id, isWork: isWork, status: status, entryKind: data.str("entry"), entryID: data.str("entry_id"))
+            let text: (kind: NotifyKind, body: String)
+            if isWork {
+                // The id of a work notification is the WORK id, not a session id; the text comes from the entry kind. The entry behind
+                // it says more than its kind (a budget approval is not a plan approval, the closing report is a delivery).
+                let known = fetched.entry ?? workControllers[id]?.feed.entries.first { String($0.id) == data.str("entry_id") }
+                text = NotifyText.job(entry: known, entryKind: data.str("entry"))
+            } else {
+                text = NotifyText.session(status: status, developer: developerView)
+            }
+            let body = fetched.prompt?.body ?? fetched.plainBody ?? text.body
+            switch route {
+            case .none: return
+            case .inApp:
+                postAlert(AppAlert(id: (isWork ? "work-" : "session-") + id, title: name, body: body, kind: text.kind,
+                                   workID: isWork ? id : "", sessionID: isWork ? "" : id, prompt: fetched.prompt))
+            case .system:
+                postSystemNotification(data, id: id, isWork: isWork, title: name, body: body, prompt: fetched.prompt)
+            }
         }
     }
 
@@ -772,6 +781,8 @@ final class AppModel: ObservableObject {
             alerts.append(alert)
             if alerts.count > 3 { alertTimers[alerts[0].id]?.cancel(); alerts.removeFirst(alerts.count - 3) }
         }
+        // An alert that can be answered stays until it is answered, dismissed or opened.
+        guard alert.prompt == nil else { return }
         let seconds: Double = alert.kind == .needsMe ? 12 : 8
         alertTimers[alert.id] = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
@@ -794,19 +805,19 @@ final class AppModel: ObservableObject {
         if !alert.workID.isEmpty { openWork(alert.workID) } else if !alert.sessionID.isEmpty { openSession(alert.sessionID) }
     }
 
-    private func postSystemNotification(_ data: JSON, id: String, isWork: Bool, title: String, body: String) {
+    private func postSystemNotification(_ data: JSON, id: String, isWork: Bool, title: String, body: String, prompt: NotifyPrompt?) {
         let content = UNMutableNotificationContent()
         content.sound = .default
         content.title = title
         content.body = body
-        let request: UNNotificationRequest
-        if isWork {
-            content.userInfo = ["work": id]
-            request = UNNotificationRequest(identifier: "aimessage-work-\(id)-\(data.str("entry_id"))", content: content, trigger: nil)
-        } else {
-            content.userInfo = ["session": id]
-            request = UNNotificationRequest(identifier: "aimessage-\(id)", content: content, trigger: nil)
+        let identifier = isWork ? "aimessage-work-\(id)-\(data.str("entry_id"))" : "aimessage-\(id)"
+        content.userInfo = isWork ? ["work": id] : ["session": id]
+        if let prompt {
+            // The buttons are registered before the notification is added, and everything needed to answer rides along with it.
+            content.userInfo["prompt"] = prompt.userInfo
+            content.categoryIdentifier = NotifyCategories.shared.register(prompt, request: identifier)
         }
+        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
         let center = UNUserNotificationCenter.current()
         Task {
             // While the app is connected the daemon stays quiet, so a notification the system

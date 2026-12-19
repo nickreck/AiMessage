@@ -100,6 +100,8 @@ type Config struct {
 	ReadonlyAllowCommands []string `json:"readonly_allow_commands"`
 	// Skills is the skill library: plugin folders, MCP servers and secret references a session can be given.
 	Skills []Skill `json:"skills"`
+	// RubricLibrary lists the owner's written rubrics (markdown and Python checks under $AIMESSAGE_HOME/rubrics/<id>). Empty means none.
+	RubricLibrary []RubricEntry `json:"rubric_library"`
 	// WorkAutonomy is the autonomy slider a new work item starts at, 1 (free rein) to 9 (strict); 5 is balanced. Configs before version 2 used
 	// 1 to 5 and are converted once (see Upgrade).
 	WorkAutonomy int `json:"work_autonomy"`
@@ -633,6 +635,9 @@ func Validate(c *Config) error {
 		}
 	}
 	if err := ValidateSkills(c.Skills); err != nil {
+		return err
+	}
+	if err := ValidateRubricLibrary(c.RubricLibrary); err != nil {
 		return err
 	}
 	if c.TimesheetIdleMin < 0 {

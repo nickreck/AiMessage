@@ -58,7 +58,11 @@ type ReviewRequest struct {
 	Piece  BuilderPiece
 	Branch string
 	// Items are every item to answer, planner requirements included.
-	Items    []factory.ReviewItem
+	Items []factory.ReviewItem
+	// Library are the owner's written rubrics: their markdown follows the items.
+	Library []factory.RubricDoc
+	// Checks are the results of the owner's rubric checks, run by code first.
+	Checks   []factory.CheckResult
 	Previous *ReviewView
 	// DoneSummary and DoneVerification are what the builder reported.
 	DoneSummary, DoneVerification string
@@ -93,6 +97,10 @@ func ReviewRequestText(r ReviewRequest) string {
 	}
 	fmt.Fprintf(&b, "\nYour checkout is the tip of that branch (detached, clean); the daemon saved whatever the builder had not committed. The base is %s: `git diff %s...HEAD` is the change.\n", orDefault(r.Piece.Base, "the integration branch"), orDefault(r.Piece.Base, "the integration branch"))
 	b.WriteString("\nAnswer EVERY item below with pass, fail or na and evidence (submit_review):\n" + itemLines(r.Items))
+	b.WriteString(libraryReviewerText(r.Library))
+	if len(r.Checks) > 0 {
+		b.WriteString("\nChecks the daemon already ran on this branch (their results are final and come from code, not from you; a failed check already asks for changes):\n" + checkLines(r.Checks, true))
+	}
 	if strings.TrimSpace(r.DoneSummary) != "" {
 		b.WriteString("\nThe builder reports:\n" + strings.TrimSpace(r.DoneSummary) + "\n")
 		if strings.TrimSpace(r.DoneVerification) != "" {
@@ -178,6 +186,9 @@ func ReviewResultText(pieceID, title string, v ReviewView, left int) string {
 	if f := failedItemLines(v.Items); f != "" {
 		b.WriteString("\nItems that failed:\n" + f)
 	}
+	if f := failedChecks(v.Checks); len(f) > 0 {
+		b.WriteString("\nChecks that failed (run by the daemon, so the verdict is changes requested whatever the reviewer found):\n" + checkLines(f, true))
+	}
 	b.WriteString(unverifiedLines(v))
 	b.WriteString("\nFindings:\n" + findingLines(v.Findings))
 	fmt.Fprintf(&b, "\nYou decide; the review is evidence, not an order. Check what you doubt (the reviewer's checkout is read-only and yours is refresh_workspace(piece=%q)). Then either:\n", pieceID)
@@ -201,6 +212,9 @@ func IntegrationResultText(v ReviewView) string {
 	}
 	if f := failedItemLines(v.Items); f != "" {
 		b.WriteString("\nItems that failed:\n" + f)
+	}
+	if f := failedChecks(v.Checks); len(f) > 0 {
+		b.WriteString("\nChecks that failed (run by the daemon, so the verdict is changes requested whatever the reviewer found):\n" + checkLines(f, true))
 	}
 	b.WriteString("\nFindings:\n" + findingLines(v.Findings))
 	b.WriteString(unverifiedLines(v))

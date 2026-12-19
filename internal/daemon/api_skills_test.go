@@ -280,3 +280,41 @@ func TestSkillsReadOnlySessions(t *testing.T) {
 		t.Error("the fake agent logs the wrong variable")
 	}
 }
+
+func TestSkillDocsAreWrittenReadAndRemoved(t *testing.T) {
+	h := newHarness(t)
+	h.want(404, "GET", "/v1/skills/nope/docs", nil, nil)
+	h.want(404, "PUT", "/v1/skills/nope/docs/x", SkillDocWrite{Markdown: "x"}, nil)
+	sk := h.addSkill(config.Skill{ID: "tips", Name: "Tips", Description: "Team tips"})
+	if sk.Plugin {
+		t.Fatal("a skill added without files has no plugin")
+	}
+	var list SkillDocList
+	h.want(200, "GET", "/v1/skills/tips/docs", nil, &list)
+	if list.Docs == nil || len(list.Docs) != 0 {
+		t.Fatalf("an empty list, not null: %s", h.lastBody)
+	}
+	var d skills.Doc
+	h.want(200, "PUT", "/v1/skills/tips/docs/deploys", SkillDocWrite{Markdown: "Deploy on Tuesdays."}, &d)
+	if d.Name != "deploys" || !strings.HasPrefix(d.Markdown, "---\nname: \"deploys\"\ndescription: \"Team tips\"\n---") || !strings.Contains(d.Markdown, "Deploy on Tuesdays.") {
+		t.Fatalf("%+v", d)
+	}
+	var got SkillView
+	h.want(200, "GET", "/v1/skills/tips", nil, &got)
+	if !got.Plugin || !skills.HasPlugin("tips") {
+		t.Fatalf("writing a skill makes the plugin a session is given: %+v", got.Skill)
+	}
+	h.want(400, "PUT", "/v1/skills/tips/docs/Bad Name", SkillDocWrite{Markdown: "x"}, nil)
+	h.want(400, "PUT", "/v1/skills/tips/docs/empty", SkillDocWrite{Markdown: " "}, nil)
+	h.want(200, "PUT", "/v1/skills/tips/docs/deploys", SkillDocWrite{Markdown: "Deploy on Wednesdays."}, &d)
+	h.want(200, "GET", "/v1/skills/tips/docs", nil, &list)
+	if len(list.Docs) != 1 || !strings.Contains(list.Docs[0].Markdown, "Wednesdays") {
+		t.Fatalf("%+v", list)
+	}
+	h.want(200, "DELETE", "/v1/skills/tips/docs/deploys", nil, nil)
+	h.want(404, "DELETE", "/v1/skills/tips/docs/deploys", nil, nil)
+	h.want(200, "GET", "/v1/skills/tips", nil, &got)
+	if !got.Plugin || !skills.HasPlugin("tips") {
+		t.Fatal("removing the last instructions keeps the skill and its plugin usable")
+	}
+}

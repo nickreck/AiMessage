@@ -153,8 +153,9 @@ struct NewRequestSheet: View {
         let outcome = await model.createWork(
             repo: draft.project, objective: draft.objective.trimmingCharacters(in: .whitespacesAndNewlines),
             title: draft.title.trimmingCharacters(in: .whitespaces),
-            autonomy: draft.level, managerModel: draft.plannerModel, managerEffort: draft.plannerEffort,
-            attachments: attachments, costCapUSD: draft.budgetUSD, confirmBudget: confirm)
+            shape: draft.shape, autonomy: draft.level, managerModel: draft.plannerModel, managerEffort: draft.plannerEffort,
+            attachments: attachments, costCapUSD: draft.budgetUSD, confirmBudget: confirm,
+            reviewRounds: draft.reviewRounds, consultLimit: draft.consultLimit)
         switch outcome {
         case .created(let id):
             await onCreated?(id)

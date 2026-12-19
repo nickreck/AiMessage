@@ -580,7 +580,9 @@ func (s *Service) reportDonePiece(w store.Work, pieceID string, args map[string]
 	}
 	if !resolved {
 		row.ReviewRound = round
-		s.requestPieceReview(w, gx, row, round, summary, verification)
+		if len(RubricsOf(w).Checks()) == 0 {
+			s.requestPieceReview(w, gx, row, round, summary, verification, nil)
+		} // else the orchestrator's EnsureReviewRequest runs the checks, then writes the request
 	}
 	s.changed(w.ID)
 	s.wake(w.ID)

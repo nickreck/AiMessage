@@ -45,8 +45,18 @@ const (
 // moves to a stronger builder (work_review_rounds).
 const defaultReviewRounds = 3
 
-// reviewRounds is work_review_rounds, with its default.
-func (s *Service) reviewRounds() int {
+// MaxReviewRounds and MaxConsultLimit are the largest per-job review_rounds and consult_limit (the
+// same bounds as the work_review_rounds and work_consult_limit settings).
+const (
+	MaxReviewRounds = 10
+	MaxConsultLimit = 100
+)
+
+// reviewRounds is the work item's own review_rounds, or else work_review_rounds with its default.
+func (s *Service) reviewRounds(w store.Work) int {
+	if w.ReviewRounds > 0 {
+		return w.ReviewRounds
+	}
 	if s.ReviewRounds != nil {
 		if n := s.ReviewRounds(); n > 0 {
 			return n
@@ -60,7 +70,8 @@ func (s *Service) reviewRounds() int {
 func (s *Service) pieceReviewItems(w store.Work, gx *ExecGraph, row store.WorkPiece) []factory.ReviewItem {
 	var gr factory.Grade
 	_ = json.Unmarshal([]byte(row.GradeJSON), &gr)
-	items := factory.ReviewItemsFor(RubricsOf(w).Review, gr)
+	rub := RubricsOf(w)
+	items := append(factory.ReviewItemsFor(rub.Review, gr), rub.LibraryItems()...)
 	if p, ok := gx.Graph.Piece(row.ID); ok {
 		items = append(items, factory.RequirementItems(p.Review)...)
 	}
@@ -81,9 +92,11 @@ type ReviewView struct {
 	Model       string               `json:"model,omitempty"`
 	Tip         string               `json:"tip,omitempty"`
 	// Unverified lists the items the reviewer could not check; UnverifiedRequired those of them that are required.
-	Unverified         []string  `json:"unverified,omitempty"`
-	UnverifiedRequired []string  `json:"unverified_required,omitempty"`
-	At                 time.Time `json:"at"`
+	Unverified []string `json:"unverified,omitempty"`
+	// Checks are the results of the owner's rubric checks, run by code before this review.
+	Checks             []factory.CheckResult `json:"checks,omitempty"`
+	UnverifiedRequired []string              `json:"unverified_required,omitempty"`
+	At                 time.Time             `json:"at"`
 }
 
 // stringList reads a list of strings from ledger data (a []string, or a decoded JSON list).
@@ -117,6 +130,7 @@ func reviewViewOf(e store.WorkEntry) ReviewView {
 	v.Reviewer, _ = e.Data["reviewer_session"].(string)
 	v.Model, _ = e.Data["model"].(string)
 	v.Tip, _ = e.Data["tip"].(string)
+	v.Checks = checkResultsOf(e.Data["checks"])
 	v.Unverified = stringList(e.Data["unverified"])
 	v.UnverifiedRequired = stringList(e.Data["unverified_required"])
 	if raw, err := json.Marshal(e.Data["items"]); err == nil {
@@ -237,13 +251,13 @@ func (s *Service) ReviewerStarted(workID, pieceID, sessionID, worktree, model, e
 }
 
 // requestPieceReview is the review_requested entry of a round, written by report_done.
-func (s *Service) requestPieceReview(w store.Work, gx *ExecGraph, row store.WorkPiece, round int, summary, verification string) {
+func (s *Service) requestPieceReview(w store.Work, gx *ExecGraph, row store.WorkPiece, round int, summary, verification string, checks []factory.CheckResult) {
 	piece, _ := gx.Graph.Piece(row.ID)
 	var prev *ReviewView
 	if rs := s.Reviews(w.ID, row.ID); len(rs) > 0 {
 		prev = &rs[len(rs)-1]
 	}
-	body := ReviewRequestText(ReviewRequest{Round: round, Piece: s.BuilderPieceFor(w, gx, row), Branch: row.Branch, Items: s.pieceReviewItems(w, gx, row), Previous: prev,
+	body := ReviewRequestText(ReviewRequest{Round: round, Piece: s.BuilderPieceFor(w, gx, row), Branch: row.Branch, Items: s.pieceReviewItems(w, gx, row), Library: RubricsOf(w).Library, Checks: checks, Previous: prev,
 		DoneSummary: summary, DoneVerification: verification})
 	s.note(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review %s, round %d", piece.Title, round), Body: body,
 		Data:    map[string]any{"piece": row.ID, "round": round, "branch": row.Branch},
@@ -251,13 +265,19 @@ func (s *Service) requestPieceReview(w store.Work, gx *ExecGraph, row store.Work
 }
 
 // EnsureReviewRequest writes the request of the piece's current round when it is missing (the
-// daemon stopped between moving the piece to review and writing the request).
-func (s *Service) EnsureReviewRequest(w store.Work, gx *ExecGraph, row store.WorkPiece) {
+// daemon stopped between moving the piece to review and writing the request, or the owner's rubric
+// checks had to run first). It reports whether the request exists now: false while the checks run.
+func (s *Service) EnsureReviewRequest(w store.Work, gx *ExecGraph, row store.WorkPiece) bool {
 	if row.ReviewRound == 0 {
-		return
+		return true
 	}
 	if _, ok, _ := s.Store.EntryByIdem(fmt.Sprintf("reviewreq:%s:%s:%d", w.ID, row.ID, row.ReviewRound)); ok {
-		return
+		return true
+	}
+	checks, ready := s.checksFor(w, s.pieceChecksKey(w.ID, row.ID, row.ReviewRound), ChecksTarget{Ref: row.Branch, Builder: row.SessionID},
+		map[string]any{"piece": row.ID, "round": row.ReviewRound})
+	if !ready {
+		return false
 	}
 	var summary, verification string
 	done, _ := s.Store.EntriesOfKind(w.ID, KindPieceDone)
@@ -268,8 +288,9 @@ func (s *Service) EnsureReviewRequest(w store.Work, gx *ExecGraph, row store.Wor
 		}
 	}
 	defer s.lock(w.ID)()
-	s.requestPieceReview(w, gx, row, row.ReviewRound, summary, verification)
+	s.requestPieceReview(w, gx, row, row.ReviewRound, summary, verification, checks)
 	s.wake(w.ID)
+	return true
 }
 
 // --- the whole-change review ---
@@ -304,8 +325,15 @@ func (s *Service) integrationReviewOf(workID, tip string) (ReviewView, bool) {
 // RequestIntegrationReview writes the request for the review of the integration branch at tip
 // (once per tip) and returns it.
 func (s *Service) RequestIntegrationReview(w store.Work, gx *ExecGraph, tip string) (store.WorkEntry, error) {
-	defer s.lock(w.ID)()
 	key := fmt.Sprintf("intreview:%s:%s", w.ID, tip)
+	if e, ok, _ := s.Store.EntryByIdem(key); ok {
+		return e, nil
+	}
+	checks, ready := s.checksFor(w, s.integrationChecksKey(w.ID, tip), ChecksTarget{Ref: tip}, map[string]any{"integration": true, "tip": tip})
+	if !ready {
+		return store.WorkEntry{}, errChecksRunning
+	}
+	defer s.lock(w.ID)()
 	if e, ok, _ := s.Store.EntryByIdem(key); ok {
 		return e, nil
 	}
@@ -327,7 +355,7 @@ func (s *Service) RequestIntegrationReview(w store.Work, gx *ExecGraph, tip stri
 		}
 	}
 	body := ReviewRequestText(ReviewRequest{Round: round, Integration: true, Piece: BuilderPiece{Title: w.Title, Acceptance: accept, Base: w.IntegrationBranch}, Branch: w.IntegrationBranch,
-		Items: integrationItems(w), Previous: prev, Tip: tip})
+		Items: integrationItems(w), Library: RubricsOf(w).Library, Checks: checks, Previous: prev, Tip: tip})
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review the whole change, round %d", round), Body: body,
 		Data: map[string]any{"piece": "", "integration": true, "round": round, "tip": tip, "branch": w.IntegrationBranch}, IdemKey: key})
 	return e, err
@@ -441,17 +469,24 @@ func (s *Service) submitReview(w store.Work, args map[string]any, idem string) (
 	if problems = append(problems, more...); len(problems) > 0 {
 		return nil, problemsError(problems)
 	}
+	checks, _ := s.recordedChecks(s.pieceChecksKey(w.ID, pieceID, row.ReviewRound))
+	if len(failedChecks(checks)) > 0 {
+		verdict = factory.VerdictChangesRequested // code decided: a failed check is final
+	}
 	piece, _ := gx.Graph.Piece(pieceID)
 	data := map[string]any{"piece": pieceID, "round": row.ReviewRound, "verdict": verdict, "items": ra.Items, "findings": nonNilFindings(ra.Findings), "summary": ra.Summary,
 		"reviewer_session": row.ReviewerSession, "model": s.reviewerModel(w.ID, row.ReviewerSession)}
-	v := ReviewView{Piece: pieceID, Round: row.ReviewRound, Verdict: verdict, Items: ra.Items, Findings: ra.Findings, Summary: ra.Summary}
+	v := ReviewView{Piece: pieceID, Round: row.ReviewRound, Verdict: verdict, Items: ra.Items, Findings: ra.Findings, Summary: ra.Summary, Checks: checks}
+	if len(checks) > 0 {
+		data["checks"] = checks
+	}
 	v.Unverified, v.UnverifiedRequired = factory.Unverified(items, ra.Items)
 	if len(v.Unverified) > 0 {
 		data["unverified"], data["unverified_required"] = v.Unverified, v.UnverifiedRequired
 	}
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindReview, FromRole: RoleReviewer, ToRole: RoleManager,
 		Title: fmt.Sprintf("Review of %s, round %d: %s", pieceID, row.ReviewRound, verdict),
-		Body:  ReviewResultText(pieceID, piece.Title, v, s.reviewRoundsLeft(row)), Data: data,
+		Body:  ReviewResultText(pieceID, piece.Title, v, s.reviewRoundsLeft(w, row)), Data: data,
 		IdemKey: fmt.Sprintf("review:%s:%s:%d", w.ID, pieceID, row.ReviewRound)})
 	if err != nil {
 		return nil, err
@@ -478,8 +513,8 @@ func nonNilFindings(f []factory.Finding) []factory.Finding {
 
 // reviewRoundsLeft is how many more send-backs the piece's builder gets before it moves to a
 // stronger one.
-func (s *Service) reviewRoundsLeft(row store.WorkPiece) int {
-	return max(s.reviewRounds()-row.Rejections, 0)
+func (s *Service) reviewRoundsLeft(w store.Work, row store.WorkPiece) int {
+	return max(s.reviewRounds(w)-row.Rejections, 0)
 }
 
 func (s *Service) submitIntegrationReview(w store.Work, session string, ra reviewArgs, problems []string) (any, error) {
@@ -501,16 +536,23 @@ func (s *Service) submitIntegrationReview(w store.Work, session string, ra revie
 	if problems = append(problems, more...); len(problems) > 0 {
 		return nil, problemsError(problems)
 	}
+	checks, _ := s.recordedChecks(s.integrationChecksKey(w.ID, tip))
+	if len(failedChecks(checks)) > 0 {
+		verdict = factory.VerdictChangesRequested
+	}
 	round := 1
 	if n, ok := req.Data["round"].(float64); ok {
 		round = int(n)
 	}
-	v := ReviewView{Integration: true, Round: round, Verdict: verdict, Items: ra.Items, Findings: ra.Findings, Summary: ra.Summary, Tip: tip}
+	v := ReviewView{Integration: true, Round: round, Verdict: verdict, Items: ra.Items, Findings: ra.Findings, Summary: ra.Summary, Tip: tip, Checks: checks}
 	v.Unverified, v.UnverifiedRequired = factory.Unverified(integrationItems(w), ra.Items)
 	data := map[string]any{"piece": "", "integration": true, "round": round, "tip": tip, "verdict": verdict, "items": ra.Items, "findings": nonNilFindings(ra.Findings), "summary": ra.Summary,
 		"reviewer_session": session, "model": s.reviewerModel(w.ID, session)}
 	if len(v.Unverified) > 0 {
 		data["unverified"], data["unverified_required"] = v.Unverified, v.UnverifiedRequired
+	}
+	if len(checks) > 0 {
+		data["checks"] = checks
 	}
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindReview, FromRole: RoleReviewer, ToRole: RoleManager,
 		Title: fmt.Sprintf("Review of the whole change, round %d: %s", round, verdict),
@@ -532,7 +574,8 @@ func isReviewerConsult(e store.WorkEntry) bool {
 
 // integrationItems are the items of the whole-change review under the rubrics of the work item.
 func integrationItems(w store.Work) []factory.ReviewItem {
-	return factory.IntegrationReviewItemsOf(RubricsOf(w).Review)
+	rub := RubricsOf(w)
+	return append(factory.IntegrationReviewItemsOf(rub.Review), rub.LibraryItems()...)
 }
 
 // ReopenReview puts a piece that waits for the planner's decision on a review that was never

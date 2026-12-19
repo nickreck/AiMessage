@@ -524,4 +524,58 @@ final class ShellTests: XCTestCase {
         XCTAssertNil(plain["cost_cap_usd"], "no budget field means the Settings default applies")
         XCTAssertNil(plain["attachments"])
     }
+
+    func testJobKindAndStrictnessGoOnTheBodyOnlyWhenChosen() {
+        var d = RequestDraft()
+        d.objective = "Do it"
+        d.project = "app"
+        d.shape = "solution"
+        d.reviewRounds = 2
+        d.consultLimit = 5
+        let set = d.workBody()
+        XCTAssertEqual(set.str("shape"), "solution")
+        XCTAssertEqual(set.int("review_rounds"), 2)
+        XCTAssertEqual(set.int("consult_limit"), 5)
+
+        var alone = RequestDraft()
+        alone.objective = "Do it"
+        alone.project = "app"
+        let body = alone.workBody()
+        XCTAssertEqual(body.str("shape"), "", "left alone the planner judges the kind")
+        XCTAssertNil(body["review_rounds"], "0 leaves the Settings value to apply")
+        XCTAssertNil(body["consult_limit"], "0 leaves the Settings value to apply")
+    }
+
+    func testWorkCreateBodySendsShapeAndLimits() {
+        let body = WorkCreateBody.make(repo: "app", objective: "x", shape: "outcome", autonomy: 3,
+                                       reviewRounds: 1, consultLimit: 100)
+        XCTAssertEqual(body.str("shape"), "outcome")
+        XCTAssertEqual(body.int("review_rounds"), 1)
+        XCTAssertEqual(body.int("consult_limit"), 100)
+        let zero = WorkCreateBody.make(repo: "app", objective: "x", autonomy: 3, reviewRounds: 0, consultLimit: 0)
+        XCTAssertNil(zero["review_rounds"])
+        XCTAssertNil(zero["consult_limit"])
+    }
+
+    func testStrictnessDefaultsFallBackToSettingsThenThreeAndFour() {
+        XCTAssertEqual(ReviewStrictness.effectiveRounds(["work_review_rounds": 6]), 6, "the Settings value")
+        XCTAssertEqual(ReviewStrictness.effectiveConsultLimit(["work_consult_limit": 9]), 9)
+        XCTAssertEqual(ReviewStrictness.effectiveRounds(["work_review_rounds": 0]), 3, "0 falls back to the default")
+        XCTAssertEqual(ReviewStrictness.effectiveConsultLimit(["work_consult_limit": 0]), 4)
+        XCTAssertEqual(ReviewStrictness.effectiveRounds([:]), 3, "a missing value falls back to the default")
+        XCTAssertEqual(ReviewStrictness.effectiveConsultLimit([:]), 4)
+    }
+
+    func testJobKindChoicesAreUniqueAndPlain() {
+        let ids = JobKind.choices.map(\.id)
+        XCTAssertEqual(ids, ["", "solution", "outcome", "experiment", "exploratory"])
+        XCTAssertEqual(JobKind.choice("").label, "Let the planner decide")
+        XCTAssertEqual(JobKind.choice("nonsense").id, "", "an unknown kind shows the planner's choice")
+        for c in JobKind.choices {
+            assertPlain(c.label, "kind label")
+            assertPlain(c.help, "kind help")
+        }
+        assertPlain("Send-backs", "stepper name")
+        assertPlain("Questions", "stepper name")
+    }
 }
