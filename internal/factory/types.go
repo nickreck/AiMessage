@@ -94,6 +94,10 @@ type Piece struct {
 	Skills []string `json:"skills,omitempty"`
 	// Rationale is a note for the owner; it never changes a grade.
 	Rationale string `json:"rationale,omitempty"`
+	// Model is the builder model the planner prefers (one of PlannerModels). It is a request, not
+	// an order: code honours it only when that model is installed, priced, within budget and in a
+	// tier at most one step from the one the grade derives; otherwise the piece is routed as usual.
+	Model string `json:"model,omitempty"`
 	// Risk and EstContext are derived from the graded facts and filled in by the daemon when the
 	// graph is stored; a planner does not give them. Old graphs carry what their planner gave.
 	Risk       Risk    `json:"risk,omitempty"`
@@ -112,6 +116,19 @@ type Graph struct {
 	// recorded rubrics); empty on a graph from before rubrics were settings.
 	RubricHash string  `json:"rubric_hash,omitempty"`
 	Pieces     []Piece `json:"pieces"`
+}
+
+// PlannerModels are the model names a planner may prefer for a piece.
+var PlannerModels = []string{"haiku", "sonnet", "opus", "fable"}
+
+// ValidPlannerModel reports whether m may be given as a piece's preferred model.
+func ValidPlannerModel(m string) bool {
+	for _, x := range PlannerModels {
+		if x == m {
+			return true
+		}
+	}
+	return false
 }
 
 // MaxPieces is the most pieces a graph may have.

@@ -303,7 +303,7 @@ func (s *Service) routePieces(w store.Work, g *factory.Graph, env RoutingEnv) ([
 			out[i] = factory.Override(req, o.Model, o.Effort, env.Config, env.Avail, env.Prices)
 			continue
 		}
-		out[i] = factory.Route(req, env.Config, env.Avail, env.Prices, env.Budget)
+		out[i] = factory.RoutePreferred(req, p.Model, env.Config, env.Avail, env.Prices, env.Budget)
 	}
 	return grades, plan, out, nil
 }
