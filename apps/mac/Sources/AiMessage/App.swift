@@ -77,6 +77,7 @@ struct AppCommands: Commands {
                     .shortcut("compare", in: km)
             } else {
                 Button("New Job…") { model.newRequest() }.shortcut("new", in: km)
+                Button("New Task…") { model.newTask() }
             }
         }
         CommandGroup(before: .toolbar) {

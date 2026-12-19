@@ -862,10 +862,13 @@ struct PaletteSheet: View {
                 })
             }
         }
+        if !m.developerView {
+            out.append(Item(id: "new_task", group: "Start", icon: "bolt", title: "New task", subtitle: "A quick thing for one agent to do right away", hint: "") { m.newTask() })
+        }
         out += [
             m.developerView
                 ? Item(id: "new", group: "Start", icon: "plus", title: "New session", hint: m.keys("new")) { m.present(.newSession(background: false, compare: false)) }
-                : Item(id: "new", group: "Start", icon: "plus", title: "New job", subtitle: "Describe what you want; a planner takes it from there", hint: m.keys("new")) { m.newRequest() },
+                : Item(id: "new", group: "Start", icon: "plus", title: "New job", subtitle: "Describe what you want; a manager plans, builds, reviews and tests it", hint: m.keys("new")) { m.newRequest() },
             Item(id: "history", group: "Start", icon: "clock.arrow.circlepath", title: "History", hint: m.keys("history")) { m.present(.history) },
             Item(id: "todos", group: "Start", icon: "checklist", title: "To-dos", hint: m.keys("todos")) { m.present(.todos) },
             Item(id: "switcher", group: "Start", icon: "square.grid.2x2", title: "Quick switcher",

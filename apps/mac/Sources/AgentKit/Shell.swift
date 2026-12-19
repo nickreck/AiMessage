@@ -231,15 +231,16 @@ public enum Projects {
 
 // MARK: Start modes
 
-/// How the Home composer starts work: a planner writes a plan you approve, or one builder starts right away.
+/// How the Home composer starts work: a job (a planner writes a plan you approve, then a manager runs it) or a task (one agent
+/// starts right away). The raw values are kept from before the rename.
 public enum StartMode: String, CaseIterable, Sendable {
     case plan, quick
 
-    public var title: String { self == .plan ? "Plan first" : "Quick fix" }
+    public var title: String { self == .plan ? "Job" : "Task" }
     public var symbol: String { self == .plan ? "list.bullet.clipboard" : "bolt" }
     public var detail: String {
-        self == .plan ? "A planner writes a plan you approve first." : "One builder starts right away, for small changes."
+        self == .plan ? "It is planned, then built, reviewed and tested for you." : "Starts right away, for quick things."
     }
-    public var placeholder: String { self == .plan ? "Describe what you want built" : "Describe the small fix" }
-    public var sendHelp: String { self == .plan ? "Start the job" : "Start the quick fix" }
+    public var placeholder: String { self == .plan ? "Describe what you want built" : "Describe the quick task" }
+    public var sendHelp: String { self == .plan ? "Start the job" : "Start the task" }
 }

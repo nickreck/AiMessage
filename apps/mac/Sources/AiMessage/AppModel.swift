@@ -47,7 +47,9 @@ final class AppModel: ObservableObject {
     @Published var focusSearch = false
     /// Set by New request: the start box takes it and puts the cursor in its box.
     @Published var composeFocusPending = false
-    /// Bumped to open the Developer view's Quick panel; the start bar watches it.
+    /// Set with New job or New task: which mode the start box opens in (the box takes it with the cursor).
+    @Published var composeMode: StartMode?
+    /// Bumped to open the Workshop's Quick panel; the start bar watches it.
     @Published var quickRequest = 0
     /// Which complete experience the window shows. Remembered between launches; the old "Show developer view"
     /// toggle migrates to Developer on first read.
@@ -56,9 +58,9 @@ final class AppModel: ObservableObject {
         legacyDeveloper: UserDefaults.standard.object(forKey: ViewMode.legacyKey) as? Bool)
     var developerView: Bool { viewMode == .developer }
 
-    /// Switches between Factory and Developer. A selection that does not exist in the other mode
-    /// falls back (Factory: nothing selected, the start box; Developer: the first session or the empty state), and a sheet that belongs
-    /// to the mode being left is closed.
+    /// Switches between Factory and the Workshop. Both list the same jobs and tasks, so the selection stays when it is still listed;
+    /// otherwise it falls back (Factory: nothing selected, the start box; Workshop: the first item or the empty state). A sheet that
+    /// belongs to the mode being left is closed.
     func setViewMode(_ mode: ViewMode) {
         guard mode != viewMode else { return }
         dissolveWindow()
@@ -72,7 +74,7 @@ final class AppModel: ObservableObject {
         workPair = []
         open = nil
         showingPage = true
-        selectedID = mode.selection(after: selectedID, sessions: visible.map(\.id))
+        selectedID = mode.selection(after: selectedID, ids: navLayout.ids)
         query = ""
         updateBadge()
     }
@@ -95,9 +97,9 @@ final class AppModel: ObservableObject {
         layer.add(fade, forKey: "viewModeDissolve")
     }
 
-    /// How the window moves between items: a sidebar, a switcher bar, tabs or an overview grid. The same in both views.
+    /// How the window moves between items: a row of pills with a filter, or the page only. The same in both views.
     @Published private(set) var navStyle = NavStyle.resolve(stored: UserDefaults.standard.string(forKey: NavStyle.storageKey))
-    /// Whether the switcher's list is open.
+    /// Whether the work bar's filter panel is open.
     @Published var navListOpen = false
 
     /// How big text, icons and the columns that hold text are drawn: 1 is 100%. Remembered across launches; the same in both views.
@@ -136,6 +138,14 @@ final class AppModel: ObservableObject {
     @Published var stateFilter = NavStateFilter.all {
         didSet { if stateFilter != oldValue { resetPaging() } }
     }
+    /// The "Kind" filter (jobs, tasks), in both views. Not remembered, like the Show filter.
+    @Published var kindFilter = NavKindFilter.all {
+        didSet { if kindFilter != oldValue { resetPaging() } }
+    }
+    /// How the work bar orders its pills. Remembered.
+    @Published var barSort = NavSort.resolve(stored: UserDefaults.standard.string(forKey: NavSort.storageKey)) {
+        didSet { if barSort != oldValue { UserDefaults.standard.set(barSort.rawValue, forKey: NavSort.storageKey) } }
+    }
     /// Group the lists by repo (project), under the Needs me group. Remembered.
     @Published var grouping = NavGrouping.resolve(
         stored: UserDefaults.standard.string(forKey: NavGrouping.storageKey),
@@ -150,7 +160,7 @@ final class AppModel: ObservableObject {
     @Published var pageLayout = NavPageLayout.resolve(stored: UserDefaults.standard.string(forKey: NavPageLayout.storageKey)) {
         didSet { if pageLayout != oldValue { UserDefaults.standard.set(pageLayout.rawValue, forKey: NavPageLayout.storageKey) } }
     }
-    /// The Jobs page (Factory) or Sessions page (Developer) is on screen: the home, until something is opened.
+    /// The Work page is on screen: the home, until something is opened.
     @Published var showingPage = true
     /// Repo groups folded away in the sidebar (by group id). Remembered.
     @Published var collapsedGroups = Set(UserDefaults.standard.stringArray(forKey: AppModel.collapsedGroupsKey) ?? []) {
@@ -172,10 +182,13 @@ final class AppModel: ObservableObject {
         updateBadge()
     }
 
-    /// Any filter set: the project (repo) or the "Show" choice.
-    var filtersActive: Bool { stateFilter != .all || !projectFilter.isEmpty }
+    /// Any filter set: the project (repo), the "Show" choice or the kind.
+    var filtersActive: Bool { stateFilter != .all || kindFilter != .all || !projectFilter.isEmpty }
+    /// How many filters are set, for the badge on the bar's filter button.
+    var activeFilterCount: Int { [stateFilter != .all, kindFilter != .all, !projectFilter.isEmpty].filter { $0 }.count }
     func clearFilters() {
         stateFilter = .all
+        kindFilter = .all
         projectFilter = ""
     }
     /// Rows asked for beyond the first page, by group id ("Show more"). Transient: a search, a filter or another grouping starts
@@ -258,7 +271,10 @@ final class AppModel: ObservableObject {
 
     // MARK: Derived state
 
-    /// Fast lane requests: quick sessions that belong to no planned request. They are requests in the business shell.
+    /// The tasks: sessions sent straight to an agent, that belong to no job (a job's manager, builder and reviewer are part of it).
+    var taskSessions: [Session] { sessions.filter { $0.workID.isEmpty && !$0.isWorkAgent } }
+
+    /// Fast lane requests: quick sessions that belong to no job, as the request list (and the Dock badge) counts them.
     var fastLane: [FastLaneItem] {
         if let fixed = SnapshotFixture.shellFast { return fixed }
         return sessions.filter { $0.isQuick && $0.workID.isEmpty }.map {
@@ -269,16 +285,6 @@ final class AppModel: ObservableObject {
 
     /// Every request, planned or quick, as the list shows it (before the project filter and the search).
     var requestItems: [RequestItem] { RequestList.items(works: works, fast: fastLane) }
-
-    /// The sessions the Developer view lists, narrowed by the search and the filters.
-    var visible: [Session] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return sessions.filter { s in
-            (projectFilter.isEmpty || s.repo == projectFilter)
-                && stateFilter.matches(NavEntry(session: s, seen: seenResults))
-                && (q.isEmpty || s.searchText.contains(q))
-        }
-    }
 
     /// The sessions of the developer view, in display order (every session, each work agent too). The search narrows it.
     var sidebarEntries: [SidebarEntry] {
@@ -446,9 +452,9 @@ final class AppModel: ObservableObject {
             status = "\(error)"
         }
         loaded = true
-        // A selection that is gone falls back: Factory to the start box; Developer (which lists only sessions) to the first one.
-        if let id = selectedID, session(id) == nil, developerView || SidebarID.isSession(id) {
-            selectedID = viewMode.selection(after: nil, sessions: visible.map(\.id))
+        // A selection that is gone falls back: Factory to the start box; the Workshop to the first item.
+        if let id = selectedID, session(id) == nil, SidebarID.isSession(id) {
+            selectedID = viewMode.selection(after: nil, ids: navLayout.ids)
         }
         if let id = open?.sessionID, session(id) == nil { open = nil }
         if !comparePair.isEmpty {
@@ -569,20 +575,29 @@ final class AppModel: ObservableObject {
         return session(id)?.name
     }
 
-    /// Opens a sidebar row by its id: a request's page, or a session.
+    /// Opens a job (its page) or a task (its chat or terminal) by its id.
     func openItem(_ id: String) {
         if let work = SidebarID.workID(id) { openWork(work) } else { openSession(id) }
     }
 
-    /// Opens the Quick panel in the Developer view's start bar, on the sessions page.
+    /// Opens the Quick panel in the Workshop's start bar, on the work page.
     func openQuick() {
         showPage()
         quickRequest += 1
     }
 
-    /// New request: shows the start box on the right and puts the cursor in it, the one way to start work.
-    func newRequest() {
+    /// New job: shows the start box on the right and puts the cursor in it.
+    func newRequest() { startComposing(.plan) }
+
+    /// New task from Factory: the same start box, in Task mode. The Workshop starts tasks with the New task sheet instead.
+    func newTask() {
+        if developerView { present(.newSession(background: false, compare: false)) } else { startComposing(.quick) }
+    }
+
+    /// Jobs are started in Factory only.
+    private func startComposing(_ mode: StartMode) {
         if developerView { setViewMode(.factory) }
+        composeMode = mode
         workPair = []
         selectedID = nil
         open = nil
@@ -596,7 +611,7 @@ final class AppModel: ObservableObject {
         composeFocusPending = true
     }
 
-    /// Goes to the Jobs page (Factory) or Sessions page (Developer).
+    /// Goes to the Work page.
     func showPage() {
         workPair = []
         open = nil
@@ -669,7 +684,7 @@ final class AppModel: ObservableObject {
 
     /// Request pages on screen right now (the Factory view's WorkView), while the app is frontmost.
     var viewingWorkIDs: [String] {
-        guard windowIsShowing, !developerView, let id = open?.workID ?? SidebarID.workID(selectedID) else { return [] }
+        guard windowIsShowing, let id = open?.workID ?? SidebarID.workID(selectedID) else { return [] }
         return [id]
     }
 

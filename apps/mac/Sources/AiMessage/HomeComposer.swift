@@ -76,7 +76,7 @@ struct HomeComposer: View {
     }
 
     private var modeChip: some View {
-        PickerChip(text: mode.title, symbol: mode.symbol, help: "Plan first, or start a quick fix") {
+        PickerChip(text: mode.title, symbol: mode.symbol, help: "A job, or a quick task") {
             ForEach(StartMode.allCases, id: \.self) { m in
                 Button { mode = m } label: {
                     Label("\(m.title): \(m.detail)", systemImage: m == mode ? "checkmark" : m.symbol)
@@ -178,10 +178,14 @@ struct HomeComposer: View {
         applyDefaultPlanner()
     }
 
-    /// "New request" in the sidebar puts the cursor here.
+    /// New job and New task put the cursor here, in the mode they asked for.
     private func takeFocus() {
         guard model.composeFocusPending, loaded else { return }
         model.composeFocusPending = false
+        if let asked = model.composeMode {
+            mode = asked
+            model.composeMode = nil
+        }
         focusTrigger += 1
     }
 

@@ -19,30 +19,24 @@ final class ViewModeTests: XCTestCase {
         XCTAssertEqual(ViewMode.factory.other, .developer)
         XCTAssertEqual(ViewMode.developer.other, .factory)
         XCTAssertEqual(ViewMode.factory.title, "Factory")
-        XCTAssertEqual(ViewMode.developer.title, "Developer")
+        XCTAssertEqual(ViewMode.developer.title, "Workshop")
+        XCTAssertEqual(ViewMode.developer.rawValue, "developer", "the stored value is unchanged by the rename")
         XCTAssertNotEqual(ViewMode.factory.symbol, ViewMode.developer.symbol)
     }
 
-    func testSelectionFallbackToFactory() {
-        let sessions = ["s1", "s2"]
-        XCTAssertEqual(ViewMode.factory.selection(after: "s1", sessions: sessions), nil, "a session does not exist in Factory")
-        XCTAssertNil(ViewMode.factory.selection(after: nil, sessions: sessions))
-        XCTAssertEqual(ViewMode.factory.selection(after: "w:a", sessions: sessions), "w:a")
+    func testSelectionStaysWhileItIsStillListedInEitherView() {
+        let ids = ["s1", "w:a", "s2"]
+        for mode in ViewMode.allCases {
+            XCTAssertEqual(mode.selection(after: "s1", ids: ids), "s1", "\(mode): a task stays selected")
+            XCTAssertEqual(mode.selection(after: "w:a", ids: ids), "w:a", "\(mode): a job stays selected")
+        }
     }
 
-    func testSelectionFallbackToDeveloper() {
-        XCTAssertEqual(ViewMode.developer.selection(after: "s2", sessions: ["s1", "s2"]), "s2")
-        XCTAssertEqual(ViewMode.developer.selection(after: nil, sessions: ["s1", "s2"]), "s1")
-        XCTAssertEqual(ViewMode.developer.selection(after: "w:a", sessions: ["s1", "s2"]), "s1")
-        XCTAssertEqual(ViewMode.developer.selection(after: "gone", sessions: ["s1"]), "s1")
-        XCTAssertNil(ViewMode.developer.selection(after: nil, sessions: []), "no sessions: the empty state")
-    }
-
-    func testNavOrderPerMode() {
-        let requests = ["w:b", "w:a"]
-        XCTAssertEqual(ViewMode.factory.navOrder(requests: requests, sessions: ["s1", "s2"]), requests, "Factory never walks sessions")
-        XCTAssertEqual(ViewMode.developer.navOrder(requests: requests, sessions: ["s1", "s2"]), ["s1", "s2"],
-                       "Developer walks only the sessions")
-        XCTAssertEqual(ViewMode.developer.navOrder(requests: requests, sessions: []), [])
+    func testSelectionFallsBackByView() {
+        XCTAssertNil(ViewMode.factory.selection(after: "gone", ids: ["s1"]), "Factory: the start box")
+        XCTAssertNil(ViewMode.factory.selection(after: nil, ids: ["s1"]))
+        XCTAssertEqual(ViewMode.developer.selection(after: "gone", ids: ["s1", "s2"]), "s1", "Workshop: the first item")
+        XCTAssertEqual(ViewMode.developer.selection(after: nil, ids: ["w:a"]), "w:a")
+        XCTAssertNil(ViewMode.developer.selection(after: nil, ids: []), "nothing listed: the empty state")
     }
 }

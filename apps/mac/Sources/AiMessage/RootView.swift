@@ -85,7 +85,7 @@ struct RootView: View {
         if model.showingPage, !(model.loaded && model.status != "Ready") {
             JobsPage()
         } else if let target = model.open {
-            if let workID = target.workID, !model.developerView {
+            if let workID = target.workID {
                 WorkView(controller: model.workController(for: workID))
                     .id(target.key)
             } else if model.splitPartner != nil {
@@ -104,14 +104,13 @@ struct RootView: View {
                 TerminalScreen(target: target)
                     .id(target.key)
             }
-        } else if model.developerView {
-            // The Developer view has no pages or requests: a session's overview, or the empty state.
-            if let session = model.selected { DetailView(session: session) } else { DeveloperEmptyHome() }
         } else if let id = SidebarID.workID(model.selectedID) {
             // j and k move the selection and the page follows it; Return (or a click) opens it for typing.
             WorkView(controller: model.workController(for: id)).id(SidebarID.work(id))
         } else if let session = model.selected {
             DetailView(session: session)
+        } else if model.developerView {
+            DeveloperEmptyHome()
         } else if model.loaded && model.status != "Ready" {
             EmptyHome()
         } else {
