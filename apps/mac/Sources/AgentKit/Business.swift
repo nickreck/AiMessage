@@ -458,7 +458,7 @@ public struct PieceProgress: Equatable, Sendable {
         return nil
     }
 
-    public var text: String { "\(done) of \(total) errand\(total == 1 ? "" : "s")" }
+    public var text: String { "\(done) of \(total) piece\(total == 1 ? "" : "s")" }
 }
 
 public struct Deliverable: Identifiable, Equatable, Sendable {

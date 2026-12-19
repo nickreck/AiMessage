@@ -203,7 +203,7 @@ struct DeliveryReportBody: View {
                                detail: Self.versus(report.approvalResponse, prev, lowerIsBetter: true))
                     ReportStat(label: "You answer questions in", value: report.answerResponse.value > 0 ? BusinessFormat.duration(report.answerResponse.value) : "None yet",
                                detail: Self.versus(report.answerResponse, prev, lowerIsBetter: true))
-                    ReportStat(label: "Time errands sat blocked", value: BusinessFormat.duration(report.blockedTaskSec), detail: "Errands that could not go on until you decided.")
+                    ReportStat(label: "Time pieces sat blocked", value: BusinessFormat.duration(report.blockedTaskSec), detail: "Pieces that could not go on until you decided.")
                 }
             }
         }
@@ -222,11 +222,11 @@ struct DeliveryReportBody: View {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), alignment: .topLeading)], alignment: .leading, spacing: AppSpacing.xxl) {
                 ReportStat(label: "Plan changes after approval", value: BusinessFormat.count(report.planChanges.value),
                            detail: "Commissions whose plan changed once you had approved it. \(s.planRevisions) revision\(s.planRevisions == 1 ? "" : "s") in all.")
-                ReportStat(label: "Errands added after approval", value: "\(s.tasksAddedAfterApproval)", detail: "On average \(BusinessFormat.trim(s.avgTasksPerRequest)) errands per commission.")
-                ReportStat(label: "Review rounds per errand", value: BusinessFormat.trim(s.avgReviewRoundsPerTask), detail: "How often an errand was checked before it was accepted.")
-                ReportStat(label: "Right first time", value: BusinessFormat.percent(report.firstTryPct.value), detail: "Errands accepted with no redo.")
-                ReportStat(label: "Merge conflicts", value: "\(s.mergeConflicts)", detail: "Errands that clashed with other work.")
-                ReportStat(label: "Failed errands", value: "\(s.failedTasks)", detail: "\(s.escalatedTasks) more needed a stronger worker.")
+                ReportStat(label: "Pieces added after approval", value: "\(s.tasksAddedAfterApproval)", detail: "On average \(BusinessFormat.trim(s.avgTasksPerRequest)) pieces per commission.")
+                ReportStat(label: "Review rounds per piece", value: BusinessFormat.trim(s.avgReviewRoundsPerTask), detail: "How often a piece was checked before it was accepted.")
+                ReportStat(label: "Right first time", value: BusinessFormat.percent(report.firstTryPct.value), detail: "Pieces accepted with no redo.")
+                ReportStat(label: "Merge conflicts", value: "\(s.mergeConflicts)", detail: "Pieces that clashed with other work.")
+                ReportStat(label: "Failed pieces", value: "\(s.failedTasks)", detail: "\(s.escalatedTasks) more needed a stronger worker.")
                 ReportStat(label: "Delivered but not merged", value: BusinessFormat.count(report.notMerged.value), detail: "Finished work not yet taken into the product.")
             }
         }

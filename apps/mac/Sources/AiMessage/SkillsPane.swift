@@ -416,7 +416,7 @@ struct SkillFormSheet: View {
                 .padding(.top, AppSpacing.sm)
             }
         } footer: {
-            Text("Tick the facts that are true when an errand uses this skill. The planner takes them into account when it picks skills for an errand.")
+            Text("Tick the facts that are true when a piece uses this skill. The planner takes them into account when it picks skills for a piece.")
         }
     }
 

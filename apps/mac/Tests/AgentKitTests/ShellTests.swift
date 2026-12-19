@@ -303,7 +303,7 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(s.spendFraction ?? 0, 0.24, accuracy: 0.001)
         XCTAssertEqual(s.planner, "Opus 5.5")
         XCTAssertEqual(s.pieces, PieceProgress(done: 2, total: 3))
-        XCTAssertEqual(s.pieces?.text, "2 of 3 errands")
+        XCTAssertEqual(s.pieces?.text, "2 of 3 pieces")
         XCTAssertEqual(s.deliverables.map(\.label), ["Deliverable #12"])
         XCTAssertEqual(s.duration, "2h 5m")
         XCTAssertEqual(s.lastActivity, "You answered")
@@ -313,7 +313,7 @@ final class ShellTests: XCTestCase {
     func testRequestSummaryWithoutDetailIsTolerant() {
         let s = RequestSummaries.make(work: work("a", phase: "planning", needs: 2), fallbackSpend: 0.5)
         XCTAssertEqual(s.spendLine, "$0.50")
-        XCTAssertNil(s.pieces, "no errands line without a plan graph")
+        XCTAssertNil(s.pieces, "no pieces line without a plan graph")
         XCTAssertNil(s.spendFraction)
         XCTAssertEqual(s.planner, "the default model")
         XCTAssertEqual(s.needsYou, 2)
@@ -339,9 +339,9 @@ final class ShellTests: XCTestCase {
         XCTAssertNil(PieceProgress([:]))
         XCTAssertNil(PieceProgress(["graph": ["pieces": []]] as JSON))
         XCTAssertNil(PieceProgress(["graph": "weird"] as JSON))
-        XCTAssertEqual(PieceProgress(done: 0, total: 1).text, "0 of 1 errand")
+        XCTAssertEqual(PieceProgress(done: 0, total: 1).text, "0 of 1 piece")
         XCTAssertNil(work("a").pieces)
-        XCTAssertEqual(work("a", extra: ["pieces_total": 4, "pieces_done": 1]).pieces?.text, "1 of 4 errands")
+        XCTAssertEqual(work("a", extra: ["pieces_total": 4, "pieces_done": 1]).pieces?.text, "1 of 4 pieces")
     }
 
     func testDeliverablesFromSessionsAndEntries() {

@@ -83,7 +83,7 @@ struct WorkView: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Behind the scenes").font(AppFont.section)
-                Text("The plan, the errands and what the planner and builders are doing.").font(AppFont.meta).foregroundStyle(.secondary)
+                Text("The plan, the pieces and what the planner and builders are doing.").font(AppFont.meta).foregroundStyle(.secondary)
             }
         }
     }
