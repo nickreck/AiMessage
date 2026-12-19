@@ -27,7 +27,7 @@ In the Mac app the same list is **Settings > Projects**, where **Add a project**
 
 ## 2. Ask for the job
 
-Open the app with `aimessage`. Choose **New**, then **New job…** (or press `shift+cmd+j`). The sheet asks:
+Open the app with `aimessage`. Choose **New**, then **New job…** (or press `shift+cmd+j`; every key is in the [keyboard cheat sheet](../keyboard.md)). The sheet asks:
 
 - **What do you want?** Describe the outcome, not the steps. Say what done looks like: "the command prints the version and exits 0; a test covers it".
 - **Which project.** Pick your repository.

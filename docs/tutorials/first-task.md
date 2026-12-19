@@ -15,7 +15,7 @@ aimessage new "add rate limiting to the upload route"
 
 Guild creates a branch named `agent/<words-from-the-prompt>` and a worktree for it under `~/.aimessage/worktrees`, starts the agent there and attaches your terminal. Your own checkout is not touched, so you can keep working while the agent does.
 
-In the Mac app, choose **New**, then **New task…** (or press `n`). A short wizard asks one question at a time: the repository, the branch to start from, the model and its effort, whether to open it now or run it in the background, and a name. See [The new-session wizard](../sessions.md#the-new-session-wizard-mac-app).
+In the Mac app, choose **New**, then **New task…** (or press `cmd+n`). A short wizard asks one question at a time: the repository, the branch to start from, the model and its effort, whether to open it now or run it in the background, and a name. See [The new-session wizard](../sessions.md#the-new-session-wizard-mac-app).
 
 ## 2. Talk to the agent
 
@@ -48,7 +48,7 @@ aimessage ship rate
 
 The agent drafts a pull request title and description from the diff. You see them and confirm, then Guild commits everything in the worktree, pushes the branch and opens the pull request against the branch the task started from. The pull request's address is printed and saved on the task.
 
-In the app press `p` to open the Ship sheet: switches for Commit, Push and Open PR, a title, a body and a **Draft with AI** button. Once the pull request exists, a Merge button appears too.
+In the app press `shift+cmd+g` to open the Ship sheet: switches for Commit, Push and Open PR, a title, a body and a **Draft with AI** button. Once the pull request exists, a Merge button appears too. Every key is listed in the [keyboard cheat sheet](../keyboard.md).
 
 Useful variations, all described in [Shipping](../shipping.md):
 

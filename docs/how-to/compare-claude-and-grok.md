@@ -20,7 +20,7 @@ From the command line, inside your repository:
 aimessage new --compare "make the search results page load in under a second"
 ```
 
-In the Mac app, choose **New**, then **Compare Claude and Grok…** (or press `v`). The wizard asks for the repository and branch, then the model and effort twice, first for **Claude** and then for **Grok**, each from its own list, then the prompt and a name.
+In the Mac app, choose **New**, then **Compare Claude and Grok…** (or press `alt+cmd+n`). The wizard asks for the repository and branch, then the model and effort twice, first for **Claude** and then for **Grok**, each from its own list, then the prompt and a name.
 
 Guild starts two sessions with the same prompt. Their names end in ` (claude)` and ` (grok)`, and each has its own branch and worktree, so they never touch each other's files. If you name a model that belongs to the other agent, that side uses its agent's default model instead.
 
