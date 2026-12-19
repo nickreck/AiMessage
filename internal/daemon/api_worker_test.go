@@ -452,6 +452,9 @@ func TestClosingAWorkSessionByHandPausesTheWorkAndRestartRecovers(t *testing.T) 
 	w := newWorkHarness(t)
 	id, mgr := w.handOff(1)
 	row := w.waitWorker(id)
+	// The session row exists before its launch is logged; closing first can kill it before the
+	// launch is ever recorded, so wait for the launch.
+	w.waitWorkerLaunches(1)
 	w.want(200, "POST", "/v1/sessions/"+row.ID+"/close", nil, nil)
 	w.pump("paused with an owner item", func() bool {
 		d := w.detail(id)
