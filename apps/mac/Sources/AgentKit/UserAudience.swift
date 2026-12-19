@@ -54,6 +54,16 @@ public enum KeyHints {
         audience.showsKeys ? text : ""
     }
 
+    /// Menu items a domain expert does not see, because they only show keys. Their ⌘ shortcuts must still work.
+    public static let hiddenMenuActions = ["help"]
+
+    /// The action a ⌘ (or ⌃, ⌥) key press runs when its menu item is hidden from `audience`; nil when the menu
+    /// shows the item (it handles the key) or the key is not one of them. Plain keys are the key monitors'.
+    public static func hiddenMenuAction(_ binding: String, keymap: [String: [String]], audience: UserAudience) -> String? {
+        guard !audience.showsKeys, !KeyNames.isPlain(binding) else { return nil }
+        return hiddenMenuActions.first { keymap[$0]?.contains(binding) == true }
+    }
+
     /// Tooltip text: the control's name, then its keys in brackets when they are shown.
     public static func tip(_ name: String, keys bindings: [String], for audience: UserAudience) -> String {
         let k = keys(bindings, for: audience)

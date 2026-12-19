@@ -33,6 +33,13 @@ enum KeyGate {
     }
 
     static func route(_ event: NSEvent) -> Bool {
+        // A domain expert's menus leave out the items that only show keys (Keyboard Shortcuts), and their
+        // ⌘ shortcuts with them; the keys still work, so they are run here.
+        if !suspended, event.window != nil, let binding = Keymap.binding(from: event),
+           let action = KeyHints.hiddenMenuAction(binding, keymap: AppModel.shared.keymap, audience: AppModel.shared.audience) {
+            if action == "help", AppModel.shared.sheet != .help { AppModel.shared.present(.help) }
+            return true
+        }
         guard !suspended, !textPopoverOpen, let window = event.window, window.isKeyWindow, let key = ListKeys.name(event) else { return false }
         let model = AppModel.shared
         let map = model.keymap

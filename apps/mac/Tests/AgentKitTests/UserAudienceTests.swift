@@ -65,4 +65,18 @@ struct UserAudienceTests {
         // Nothing about dispatch reads the audience, while what is shown does.
         #expect(KeyHints.keys(map["analytics"] ?? [], for: audience).isEmpty == !audience.showsKeys)
     }
+
+    /// The keyboard help is hidden from a domain expert's menus, but ⌘/ and ? still open it.
+    @Test func helpDispatchesForADomainExpert() {
+        let map = KeyPresets.vim
+        #expect(KeyHints.hiddenMenuAction("cmd+/", keymap: map, audience: .domainExpert) == "help")
+        #expect(KeyHints.hiddenMenuAction("cmd+/", keymap: map, audience: .engineer) == nil, "the menu item handles it")
+        #expect(KeyHints.hiddenMenuAction("cmd+k", keymap: map, audience: .domainExpert) == nil, "a menu item they see")
+        #expect(KeyHints.hiddenMenuAction("?", keymap: map, audience: .domainExpert) == nil, "plain keys are the monitors'")
+        #expect(KeyHints.hiddenMenuAction("cmd+/", keymap: KeyPresets.classic, audience: .domainExpert) == "help")
+        // A rebound help key follows the keymap.
+        #expect(KeyHints.hiddenMenuAction("shift+cmd+h", keymap: ["help": ["?", "shift+cmd+h"]], audience: .domainExpert) == "help")
+        var seq = KeySequencer()
+        #expect(seq.feed("?", in: map) == ["help"])
+    }
 }
