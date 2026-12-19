@@ -59,6 +59,15 @@ extension SnapshotFixture {
                 ],
                 "note": "Spend is estimated from token use at list prices.",
             ],
+            "hours": (0..<24).map { h -> JSON in
+                let work = (9...18).contains(h) ? 1 : 0
+                return ["hour": h, "typed_sec": work * (2_400 + h * 60), "viewed_sec": work * 3_000 + 300, "agent_sec": work * 7_200 + (h % 6) * 600]
+            },
+            "weekdays": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"].enumerated().map { i, name -> JSON in
+                let weekend = i >= 5
+                return ["weekday": (i + 1) % 7, "name": name, "typed_sec": weekend ? 1_200 : 14_000 + i * 900,
+                        "viewed_sec": weekend ? 900 : 16_000 + i * 400, "agent_sec": weekend ? 3_600 : 40_000 + i * 2_000]
+            },
             "hours_csv": csv,
             "history": false,
             "idle_min": 5,

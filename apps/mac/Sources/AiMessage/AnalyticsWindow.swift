@@ -140,6 +140,7 @@ struct OverviewPanel: View {
     @State private var copied = false
     @State private var showDays = SnapshotFixture.openAll
     @State private var showProjects = SnapshotFixture.openAll
+    @State private var showTrends = SnapshotFixture.openAll
 
     private static let totals = ExploreQuery(dataset: "activity", measures: ["cost", "active_sec"])
     private static let daily = ExploreQuery(dataset: "activity", by: ["day", "model"], measures: ["cost"])
@@ -163,7 +164,10 @@ struct OverviewPanel: View {
                 AnswerChart(answer: a[1], measure: "cost", height: 170)
             }
             yourTime(active: a[0].total("active_sec"))
-            ReportSection("When you work", note: "Active time by hour and day of the week.") { Heatmap(answer: a[2]) }
+            ReportSection("When you work", note: "Active time by hour and day of the week.") {
+                Heatmap(answer: a[2])
+                DisclosureGroup("By hour and weekday", isExpanded: $showTrends) { trends }
+            }
             noteLines(a)
         }
     }
@@ -253,6 +257,44 @@ struct OverviewPanel: View {
             .chartYAxisLabel("hours")
             .frame(height: 170)
         }
+    }
+
+    /// Typed, viewed and agent hours by hour of the day and by day of the week, from the report's `hours` and `weekdays`.
+    @ViewBuilder private var trends: some View {
+        let hours = kindPoints(report.list("hours")) { String(format: "%02d", Int($0.int("hour") ?? 0)) }
+        let days = kindPoints(report.list("weekdays")) { String($0.str("name").prefix(3)) }
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            if hours.allSatisfy({ $0.y == 0 }) && days.allSatisfy({ $0.y == 0 }) {
+                Text("Nothing recorded in this period.").font(AppFont.body).foregroundStyle(.secondary)
+            } else {
+                ReportChartBlock(title: "By hour of day") { kindChart(hours) }
+                ReportChartBlock(title: "By day of week") { kindChart(days) }
+                HStack(spacing: AppSpacing.page) {
+                    ReportLegend(color: ReportColor.blue, text: "Typed")
+                    ReportLegend(color: ReportColor.orange, text: "Viewed")
+                    ReportLegend(color: ReportColor.aqua, text: "Agents")
+                }
+            }
+        }
+        .padding(.top, AppSpacing.md)
+    }
+
+    private func kindPoints(_ rows: [JSON], label: (JSON) -> String) -> [Pt] {
+        rows.flatMap { r in
+            [("Typed", "typed_sec"), ("Viewed", "viewed_sec"), ("Agents", "agent_sec")].map { name, key in
+                Pt(x: label(r), series: name, y: Double(r.int(key) ?? 0) / 3600)
+            }
+        }
+    }
+
+    private func kindChart(_ data: [Pt]) -> some View {
+        Chart(data) { p in
+            BarMark(x: .value("When", p.x), y: .value("Hours", p.y)).foregroundStyle(by: .value("Kind", p.series)).cornerRadius(2)
+        }
+        .chartXScale(domain: data.reduce(into: [String]()) { if !$0.contains($1.x) { $0.append($1.x) } })
+        .chartForegroundStyleScale(domain: ["Typed", "Viewed", "Agents"], range: [ReportColor.blue, ReportColor.orange, ReportColor.aqua])
+        .chartLegend(.hidden)
+        .chartYAxisLabel("hours")
     }
 
     private func project(_ r: JSON) -> String { r.str("repo").isEmpty ? "(none)" : r.str("repo") }
