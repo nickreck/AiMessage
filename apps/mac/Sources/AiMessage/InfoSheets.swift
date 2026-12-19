@@ -868,6 +868,12 @@ struct PaletteSheet: View {
                 : Item(id: "new", group: "Start", icon: "plus", title: "New request", subtitle: "Describe what you want; a planner takes it from there", hint: m.keys("new")) { m.newRequest() },
             Item(id: "history", group: "Start", icon: "clock.arrow.circlepath", title: "History", hint: m.keys("history")) { m.present(.history) },
             Item(id: "todos", group: "Start", icon: "checklist", title: "To-dos", hint: m.keys("todos")) { m.present(.todos) },
+            Item(id: "filter", group: "View", icon: "line.3.horizontal.decrease.circle",
+                 title: "Show: \(NavStateFilter.allCases[(NavStateFilter.allCases.firstIndex(of: m.stateFilter)! + 1) % NavStateFilter.allCases.count].title)",
+                 subtitle: "Filter the list (now: \(m.stateFilter.title)); repeat to go on", hint: "") {
+                m.sheet = nil
+                m.stateFilter = NavStateFilter.allCases[(NavStateFilter.allCases.firstIndex(of: m.stateFilter)! + 1) % NavStateFilter.allCases.count]
+            },
             Item(id: "nav", group: "View", icon: m.navStyle.symbol, title: "Navigation: \(m.navStyle.title) → \(NavStyle.allCases[(NavStyle.allCases.firstIndex(of: m.navStyle)! + 1) % NavStyle.allCases.count].title)",
                  subtitle: "Try the next way to move between items", hint: "") {
                 m.sheet = nil

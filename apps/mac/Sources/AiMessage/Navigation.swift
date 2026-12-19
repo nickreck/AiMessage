@@ -8,7 +8,8 @@ import SwiftUI
 extension NavEntry {
     init(session s: Session) {
         self.init(id: s.id, title: s.name, subtitle: [s.repo, s.model].filter { !$0.isEmpty }.joined(separator: " · "),
-                  status: StatusGlyph.words(s.status), needsYou: s.needsAttention ? 1 : 0, isFinished: false, sessionStatus: s.status)
+                  status: StatusGlyph.words(s.status), needsYou: s.needsAttention ? 1 : 0, isFinished: false, sessionStatus: s.status,
+                  state: NavState.session(status: s.status, exited: s.exited))
     }
 }
 
@@ -35,6 +36,68 @@ extension AppModel {
     var navNoun: String { developerView ? "Sessions" : "Requests" }
 
     func startNew() { if developerView { present(.newSession(background: false, compare: false)) } else { newRequest() } }
+}
+
+// MARK: Filter
+
+/// The list's title and filter in one menu: a project (repo) and what to show. Both views, every navigation style.
+struct NavFilterMenu: View {
+    @EnvironmentObject var model: AppModel
+
+    private var title: String {
+        NavStateFilter.title(state: model.stateFilter, project: model.projectFilter.isEmpty ? "" : model.projectTitle(model.projectFilter),
+                             unfiltered: model.developerView ? "All repos" : "All projects")
+    }
+
+    var body: some View {
+        Menu {
+            Section(model.developerView ? "Repo" : "Project") {
+                check("All", on: model.projectFilter.isEmpty) { model.projectFilter = "" }
+                ForEach(model.projectNames, id: \.self) { name in
+                    check(model.projectTitle(name), on: model.projectFilter == name) { model.projectFilter = name }
+                }
+            }
+            Section("Show") {
+                ForEach(NavStateFilter.allCases, id: \.self) { f in
+                    check(f.title, on: model.stateFilter == f) { model.stateFilter = f }
+                }
+            }
+            if model.filtersActive {
+                Divider()
+                Button("Clear Filters") { model.clearFilters() }
+            }
+        } label: {
+            HStack(spacing: AppSpacing.xs) {
+                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                if model.filtersActive { Image(systemName: "line.3.horizontal.decrease.circle.fill").font(.system(size: 11)).foregroundStyle(.secondary) }
+            }
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Show only some of the list")
+        .accessibilityLabel("Filter")
+        .accessibilityValue(title)
+    }
+
+    private func check(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) { if on { Label(title, systemImage: "checkmark") } else { Text(title) } }
+    }
+}
+
+/// What a list says when the filters leave nothing.
+struct NavNoMatch: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        VStack(spacing: AppSpacing.md) {
+            Text(model.filtersActive ? "Nothing matches these filters." : (model.query.isEmpty ? "Nothing here yet." : "Nothing matches."))
+                .font(AppFont.body).foregroundStyle(.secondary)
+            if model.filtersActive {
+                Button("Clear Filters") { model.clearFilters() }.buttonStyle(.link)
+            }
+        }
+        .padding(AppSpacing.xl)
+    }
 }
 
 // MARK: Pieces
@@ -125,12 +188,8 @@ struct NavListPanel: View {
         let layout = model.navLayout
         VStack(spacing: AppSpacing.md) {
             HStack(spacing: AppSpacing.md) {
-                ListSearchField(text: $model.query, focus: $searchFocused) {
-                    if model.selectedID.map({ layout.ids.contains($0) }) != true { model.selectedID = layout.ids.first }
-                    if let id = model.selectedID { open(id) }
-                }
-                .onKeyPress(.downArrow) { step(1); return .handled }
-                .onKeyPress(.upArrow) { step(-1); return .handled }
+                NavFilterMenu()
+                Spacer(minLength: 0)
                 Button { model.navListOpen = false; model.startNew() } label: {
                     Image(systemName: "square.and.pencil").font(.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
                 }
@@ -138,6 +197,12 @@ struct NavListPanel: View {
                 .help(model.tip(model.developerView ? "New session…" : "New request", "new"))
                 .accessibilityLabel(model.developerView ? "New session" : "New request")
             }
+            ListSearchField(text: $model.query, focus: $searchFocused) {
+                if model.selectedID.map({ layout.ids.contains($0) }) != true { model.selectedID = layout.ids.first }
+                if let id = model.selectedID { open(id) }
+            }
+            .onKeyPress(.downArrow) { step(1); return .handled }
+            .onKeyPress(.upArrow) { step(-1); return .handled }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
@@ -151,10 +216,7 @@ struct NavListPanel: View {
                             footer("Show more (\(layout.hiddenEarlier))") { model.earlierShown += RequestList.earlierPage }
                         }
                         if model.developerView { footer("Past sessions…") { model.navListOpen = false; model.present(.history) } }
-                        if layout.isEmpty {
-                            Text(model.query.isEmpty ? "Nothing here yet." : "Nothing matches.")
-                                .font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
-                        }
+                        if layout.isEmpty { NavNoMatch() }
                     }
                 }
                 .onChange(of: model.selectedID) { _, id in if let id { proxy.scrollTo(id) } }
@@ -344,13 +406,14 @@ struct NavOverview: View {
                         .help(model.tip("New request", "new"))
                     }
                 }
-                ListSearchField(text: $model.query, focus: $searchFocused) {
-                    if let id = model.selectedID ?? layout.ids.first { model.openItem(id) }
+                HStack(spacing: AppSpacing.xl) {
+                    ListSearchField(text: $model.query, focus: $searchFocused) {
+                        if let id = model.selectedID ?? layout.ids.first { model.openItem(id) }
+                    }
+                    .frame(maxWidth: 420)
+                    NavFilterMenu()
                 }
-                .frame(maxWidth: 420)
-                if layout.isEmpty {
-                    Text(model.query.isEmpty ? "Nothing here yet." : "Nothing matches.").font(AppFont.body).foregroundStyle(.secondary)
-                }
+                if layout.isEmpty { NavNoMatch() }
                 grid(layout.active)
                 if !layout.earlier.isEmpty {
                     Text("Earlier").font(.system(size: 12, weight: .semibold)).foregroundStyle(.secondary)

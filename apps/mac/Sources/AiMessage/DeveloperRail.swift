@@ -58,7 +58,9 @@ struct DeveloperRail: View {
         }
         .onChange(of: searchFocused) { _, on in model.searchActive = on }
         .overlay {
-            if model.sessions.isEmpty {
+            if !model.sessions.isEmpty && model.visible.isEmpty {
+                NavNoMatch()
+            } else if model.sessions.isEmpty {
                 Text("No sessions yet. Press \(model.keys("new")) to start one.")
                     .font(AppFont.body).foregroundStyle(.secondary).multilineTextAlignment(.center).padding(AppSpacing.xl)
             }
@@ -66,11 +68,11 @@ struct DeveloperRail: View {
         .accessibilityLabel("Sessions")
     }
 
-    /// The same header as the Factory request list: a title and the start buttons, then the search field.
+    /// The same header as the Factory request list: the filter menu and the start buttons, then the search field.
     private var header: some View {
         VStack(spacing: AppSpacing.md) {
             HStack(spacing: AppSpacing.md) {
-                Text("Sessions").font(.system(size: 13, weight: .semibold))
+                NavFilterMenu()
                 Spacer(minLength: 0)
                 StartBar()
             }

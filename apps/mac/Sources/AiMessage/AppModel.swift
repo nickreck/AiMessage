@@ -112,6 +112,15 @@ final class AppModel: ObservableObject {
         }
     }
     static let projectFilterKey = "factory.projectFilter"
+    /// The "Show" filter (needs you, working, finished), in both views. Not remembered: a filter should never hide things
+    /// after a relaunch.
+    @Published var stateFilter = NavStateFilter.all
+    /// Any filter set: the project (repo) or the "Show" choice.
+    var filtersActive: Bool { stateFilter != .all || !projectFilter.isEmpty }
+    func clearFilters() {
+        stateFilter = .all
+        projectFilter = ""
+    }
     /// How many finished requests the list shows under "Earlier"; "Show more" raises it.
     @Published var earlierShown = RequestList.earlierPage
     /// The skill library, for naming the skills a task uses. Empty until a request page asks for it.
@@ -196,13 +205,18 @@ final class AppModel: ObservableObject {
 
     /// The Factory view's request list: filtered by project, narrowed by the search, in order.
     var requestLayout: RequestListLayout {
-        RequestList.layout(requestItems, project: projectFilter, query: query, earlierShown: earlierShown, titles: projectTitles)
+        let items = stateFilter == .all ? requestItems : requestItems.filter { stateFilter.matches(NavEntry(request: $0, projectTitle: "").state) }
+        return RequestList.layout(items, project: projectFilter, query: query, earlierShown: earlierShown, titles: projectTitles)
     }
 
-    /// The sessions the Developer view lists, narrowed by the sidebar search.
+    /// The sessions the Developer view lists, narrowed by the search and the filters.
     var visible: [Session] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? sessions : sessions.filter { $0.searchText.contains(q) }
+        return sessions.filter { s in
+            (projectFilter.isEmpty || s.repo == projectFilter)
+                && stateFilter.matches(NavState.session(status: s.status, exited: s.exited))
+                && (q.isEmpty || s.searchText.contains(q))
+        }
     }
 
     /// The sessions of the developer view, in display order (every session, each work agent too). The search narrows it.

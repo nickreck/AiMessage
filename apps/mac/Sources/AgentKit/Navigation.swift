@@ -51,6 +51,47 @@ public enum NavStyle: String, CaseIterable, Sendable {
     public var hasSidebar: Bool { self == .sidebar }
 }
 
+/// Where an item stands, for the "Show" filter. The same three states in both views.
+public enum NavState: Sendable {
+    case needsYou, working, finished
+
+    /// A session: waiting or approval needs you; finished, stopped or exited is finished; anything else is working.
+    public static func session(status: String, exited: Bool) -> NavState {
+        if status == "finished" || status == "stopped" || exited { return .finished }
+        if status == "waiting" || status == "approval" { return .needsYou }
+        return .working
+    }
+}
+
+/// The "Show" filter of the list.
+public enum NavStateFilter: String, CaseIterable, Sendable {
+    case all, needsYou, working, finished
+
+    public var title: String {
+        switch self {
+        case .all: return "All"
+        case .needsYou: return "Needs you"
+        case .working: return "Working"
+        case .finished: return "Finished"
+        }
+    }
+
+    public func matches(_ state: NavState) -> Bool {
+        switch self {
+        case .all: return true
+        case .needsYou: return state == .needsYou
+        case .working: return state == .working
+        case .finished: return state == .finished
+        }
+    }
+
+    /// The list's title when a filter is set: "Needs you · Storefront", or just one of them; the unfiltered title otherwise.
+    public static func title(state: NavStateFilter, project: String, unfiltered: String) -> String {
+        let parts = [state == .all ? "" : state.title, project].filter { !$0.isEmpty }
+        return parts.isEmpty ? unfiltered : parts.joined(separator: " · ")
+    }
+}
+
 /// One thing you can open, the same shape in both views: a request in Factory, a session in Developer.
 public struct NavEntry: Identifiable, Equatable, Sendable {
     public let id: String
@@ -65,9 +106,11 @@ public struct NavEntry: Identifiable, Equatable, Sendable {
     public let request: RequestItem?
     /// The session status ("working", "waiting"...) for its dot; empty for a request.
     public let sessionStatus: String
+    public let state: NavState
 
     public init(id: String, title: String, subtitle: String, status: String, needsYou: Int, isFinished: Bool,
-                request: RequestItem? = nil, sessionStatus: String = "") {
+                request: RequestItem? = nil, sessionStatus: String = "", state: NavState? = nil) {
+        self.state = state ?? (needsYou > 0 && !isFinished ? .needsYou : (isFinished ? .finished : .working))
         self.id = id
         self.title = title
         self.subtitle = subtitle

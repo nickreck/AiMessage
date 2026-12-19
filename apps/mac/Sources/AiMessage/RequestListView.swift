@@ -71,7 +71,7 @@ struct RequestSidebar: View {
     private var header: some View {
         VStack(spacing: AppSpacing.md) {
             HStack(spacing: AppSpacing.md) {
-                ProjectFilterMenu()
+                NavFilterMenu()
                 Spacer(minLength: 0)
                 Button { model.newRequest() } label: {
                     Image(systemName: "square.and.pencil")
@@ -93,41 +93,11 @@ struct RequestSidebar: View {
     @ViewBuilder
     private var emptyList: some View {
         let searching = !model.query.trimmingCharacters(in: .whitespaces).isEmpty
-        if searching {
-            Text("No requests match.").font(AppFont.body).foregroundStyle(.secondary)
-        } else if !model.projectFilter.isEmpty {
-            Text("No requests in this project yet.").font(AppFont.body).foregroundStyle(.secondary)
+        if searching || model.filtersActive {
+            NavNoMatch()
         } else {
             Text("No requests yet.").font(AppFont.body).foregroundStyle(.secondary)
         }
-    }
-}
-
-/// "All projects" with a chevron: a menu of the projects. The choice is remembered.
-private struct ProjectFilterMenu: View {
-    @EnvironmentObject var model: AppModel
-
-    private var title: String { model.projectFilter.isEmpty ? "All projects" : model.projectTitle(model.projectFilter) }
-
-    var body: some View {
-        Menu {
-            Button { model.projectFilter = "" } label: {
-                if model.projectFilter.isEmpty { Label("All projects", systemImage: "checkmark") } else { Text("All projects") }
-            }
-            if !model.projectNames.isEmpty { Divider() }
-            ForEach(model.projectNames, id: \.self) { name in
-                Button { model.projectFilter = name } label: {
-                    if model.projectFilter == name { Label(model.projectTitle(name), systemImage: "checkmark") } else { Text(model.projectTitle(name)) }
-                }
-            }
-        } label: {
-            Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-        }
-        .menuStyle(.borderlessButton)
-        .fixedSize()
-        .help("Show the requests of one project")
-        .accessibilityLabel("Project filter")
-        .accessibilityValue(title)
     }
 }
 
