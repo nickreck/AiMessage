@@ -80,6 +80,8 @@ type Server struct {
 	skillsMu sync.Mutex
 	// rubricsMu serializes changes to the rubric library.
 	rubricsMu sync.Mutex
+	// checkTimeout overrides how long a rubric check may run; tests set it.
+	checkTimeout time.Duration
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.

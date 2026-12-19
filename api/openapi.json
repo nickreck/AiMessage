@@ -875,6 +875,28 @@
         ],
         "type": "object"
       },
+      "CheckResult": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "output": {
+            "type": "string"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "rubric": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "passed",
+          "rubric"
+        ],
+        "type": "object"
+      },
       "ChromeRequest": {
         "properties": {
           "on": {
@@ -4072,6 +4094,12 @@
           "at": {
             "format": "date-time",
             "type": "string"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/CheckResult"
+            },
+            "type": "array"
           },
           "entry": {
             "type": "integer"

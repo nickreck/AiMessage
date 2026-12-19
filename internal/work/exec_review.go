@@ -84,7 +84,9 @@ func (o *Orchestrator) reviewerRoute() (model, effort string) {
 // driveReviewer looks after the reviewer of a piece that is under review.
 func (o *Orchestrator) driveReviewer(w store.Work, gx *ExecGraph, row store.WorkPiece, st *runState) {
 	svc := o.o.Service
-	svc.EnsureReviewRequest(w, gx, row)
+	if !svc.EnsureReviewRequest(w, gx, row) {
+		return // the owner's rubric checks are running; the request follows
+	}
 	if row.ReviewerSession == "" {
 		got, won, err := svc.ClaimReviewer(w.ID, row.ID, id.New())
 		if err != nil || !won {
@@ -114,7 +116,9 @@ func (o *Orchestrator) driveIntegrationReviewer(w store.Work, gx *ExecGraph, st 
 		}
 		w = nw
 	}
-	if _, err := svc.RequestIntegrationReview(w, gx, tip); err != nil {
+	if _, err := svc.RequestIntegrationReview(w, gx, tip); errors.Is(err, errChecksRunning) {
+		return
+	} else if err != nil {
 		slog.Warn("work: requesting the review of the whole change", "work", w.ID, "err", err)
 		return
 	}

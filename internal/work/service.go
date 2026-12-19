@@ -98,10 +98,15 @@ type Service struct {
 	// ReviewRounds is work_review_rounds; nil or 0 means 3. (The review rubric is the work item's own
 	// recorded one, see RubricsOf.)
 	ReviewRounds func() int
+	// RunChecks runs the owner's rubric checks (Python scripts) on a branch or commit and says
+	// which passed. Nil makes every check fail with a note, so nothing passes unchecked.
+	RunChecks func(w store.Work, t ChecksTarget, checks []factory.RubricCheck) []factory.CheckResult
 
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
 	waiters map[int64][]chan struct{}
+	// checking holds the keys of check runs in progress.
+	checking map[string]bool
 	// noGraphOK lets submit_plan hand off without a graph, like work from before graphs were
 	// required. Tests of the worker flow use it (SetNoGraphOK); nothing else does.
 	noGraphOK bool
