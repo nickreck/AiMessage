@@ -56,19 +56,42 @@ final class SkillsEditorModel: ObservableObject {
         }
     }
 
-    func create(_ model: AppModel, draft: SkillDraft) async -> String {
+    func create(_ model: AppModel, draft: SkillDraft, docs: [SkillDocDraft] = []) async -> String {
         let id = SkillText.slug(draft.name, taken: Set(skills.map(\.id)))
         return await run(model) {
             let body = draft.createBody(id: id)
             _ = try await model.postJSON("/v1/skills", body)
+            try await self.saveDocs(model, id: id, description: draft.description, docs: docs, original: [])
         }
     }
 
-    func save(_ model: AppModel, draft: SkillDraft, saved: SkillItem) async -> String {
-        guard draft.patch(against: saved) != nil else { return "" }
-        return await run(model) {
-            guard let body = draft.patch(against: saved) else { return }
-            _ = try await model.client.json("PATCH", SkillText.path(saved.id), body)
+    func save(_ model: AppModel, draft: SkillDraft, saved: SkillItem, docs: [SkillDocDraft] = [], original: [SkillDoc] = []) async -> String {
+        await run(model) {
+            if let body = draft.patch(against: saved) { _ = try await model.client.json("PATCH", SkillText.path(saved.id), body) }
+            try await self.saveDocs(model, id: saved.id, description: draft.description, docs: docs, original: original)
+        }
+    }
+
+    /// The instructions a skill has now (SKILL.md files). Empty when it has none or they cannot be read.
+    func loadDocs(_ model: AppModel, id: String) async -> [SkillDoc] {
+        if SnapshotFixture.useFixtures { return [] }
+        guard let reply = try? await model.getJSON(SkillText.docPath(id)) else { return [] }
+        return SkillDoc.list(reply)
+    }
+
+    /// Writes the pieces that are new or changed and removes the ones that are gone from `docs`.
+    private func saveDocs(_ model: AppModel, id: String, description: String, docs: [SkillDocDraft], original: [SkillDoc]) async throws {
+        var taken = Set(original.map(\.name))
+        let before = Dictionary(uniqueKeysWithValues: original.map { ($0.name, $0) })
+        for d in docs {
+            if let name = d.savedName, before[name]?.body == d.markdown { continue }
+            let name = d.savedName ?? SkillText.docName(d.title, taken: taken)
+            taken.insert(name)
+            _ = try await model.client.json("PUT", SkillText.docPath(id, name: name), d.body(description: description))
+        }
+        let kept = Set(docs.compactMap(\.savedName))
+        for gone in original where !kept.contains(gone.name) {
+            _ = try await model.client.json("DELETE", SkillText.docPath(id, name: gone.name))
         }
     }
 
@@ -103,12 +126,14 @@ final class SkillsEditorModel: ObservableObject {
 enum SkillSheetMode: Identifiable {
     case importFrom(String)
     case toolServer
+    case write
     case edit(String)
 
     var id: String {
         switch self {
         case .importFrom(let p): return "import:" + p
         case .toolServer: return "server"
+        case .write: return "write"
         case .edit(let id): return "edit:" + id
         }
     }
@@ -125,7 +150,9 @@ struct SkillsPane: View {
             Section {
                 if editor.loaded && editor.skills.isEmpty {
                     EmptyState(symbol: "puzzlepiece.extension", title: "No skills yet",
-                               message: "A skill gives a session something to use besides the code, such as a way to look at your database. Add one from a folder or a .zip file, or add a tool server.")
+                               message: "A skill gives a session something to use besides the code, such as how your team deploys or a way to look at your database. Write one, add one from a folder or a .zip file, or add a tool server.") {
+                        Button("Write a skill") { sheet = .write }.buttonStyle(.borderedProminent)
+                    }
                 }
                 ForEach(editor.skills) { skill in row(skill) }
                 ErrorLine(text: editor.error)
@@ -135,6 +162,7 @@ struct SkillsPane: View {
                     Spacer()
                     if editor.busy { ProgressView().controlSize(.small) }
                     Menu("Add a skill") {
+                        Button("Write a skill…") { sheet = .write }
                         Button("Import from a folder or .zip…") { chooseImport() }
                         Button("Add a tool server…") { sheet = .toolServer }
                     }
@@ -214,6 +242,9 @@ struct SkillFormSheet: View {
     @State private var started = false
     @State private var working = false
     @State private var showFacts = SnapshotFixture.openAll
+    @State private var docs: [SkillDocDraft] = []
+    @State private var originalDocs: [SkillDoc] = []
+    @State private var nextDoc = 1
 
     init(mode: SkillSheetMode, editor: SkillsEditorModel, close: @escaping () -> Void) {
         self.mode = mode
@@ -230,6 +261,7 @@ struct SkillFormSheet: View {
         switch mode {
         case .importFrom: return "Add a skill from files"
         case .toolServer: return "Add a tool server"
+        case .write: return "Write a skill"
         case .edit: return "Edit " + (saved?.name ?? "skill")
         }
     }
@@ -239,7 +271,19 @@ struct SkillFormSheet: View {
         return "Add"
     }
 
-    private var problems: [String] { draft.problems(requireServer: { if case .toolServer = mode { return true } else { return false } }()) }
+    private var writes: Bool {
+        switch mode {
+        case .write, .edit: return true
+        default: return false
+        }
+    }
+
+    private var problems: [String] {
+        var out = draft.problems(requireServer: { if case .toolServer = mode { return true } else { return false } }())
+        if case .write = mode, docs.isEmpty { out.append("Write the instructions: what the skill tells the agent.") }
+        out += docs.compactMap(\.problem)
+        return out
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -252,6 +296,7 @@ struct SkillFormSheet: View {
                     TextField("Name", text: $draft.name, prompt: Text("Production database"))
                     TextField("What it is for", text: $draft.description, prompt: Text("Query the read replica"), axis: .vertical).lineLimit(1...3)
                 }
+                if writes { instructionsSection }
                 projectsSection
                 Section {
                     Toggle("Read-only", isOn: $draft.readOnly)
@@ -289,8 +334,50 @@ struct SkillFormSheet: View {
             switch mode {
             case .importFrom(let path): draft.name = SkillText.suggestedName(fromPath: path)
             case .toolServer: draft.addServer()
-            case .edit: if let s = saved { draft = SkillDraft(s) }
+            case .write: docs = [SkillDocDraft(uid: takeDocUID())]
+            case .edit:
+                if let s = saved { draft = SkillDraft(s) }
+                Task { await loadDocs() }
             }
+        }
+    }
+
+    private func takeDocUID() -> Int {
+        defer { nextDoc += 1 }
+        return nextDoc
+    }
+
+    private func loadDocs() async {
+        guard let s = saved else { return }
+        let found = await editor.loadDocs(model, id: s.id)
+        originalDocs = found
+        docs = found.map { SkillDocDraft(uid: takeDocUID(), $0) }
+    }
+
+    private var instructionsSection: some View {
+        Section {
+            if docs.isEmpty { Text("None yet. Add some to tell the agent how to do something.").foregroundStyle(.secondary) }
+            ForEach($docs) { $doc in
+                VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                    HStack {
+                        if doc.savedName == nil {
+                            TextField("Title", text: $doc.title, prompt: Text("How we deploy")).textFieldStyle(.roundedBorder)
+                        } else {
+                            Text(doc.title).font(AppFont.label)
+                            Spacer()
+                        }
+                        Button { docs.removeAll { $0.uid == doc.uid } } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.borderless).help("Remove these instructions").accessibilityLabel("Remove instructions \(doc.title)")
+                    }
+                    TextEditor(text: $doc.markdown)
+                        .font(AppFont.body).frame(minHeight: 130)
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
+                }
+                .padding(.vertical, AppSpacing.xs)
+            }
+            Button("Add instructions") { docs.append(SkillDocDraft(uid: takeDocUID())) }
+        } header: { Text("Instructions") } footer: {
+            Text("What the agent should know or do, in plain text or markdown. A session that is given this skill can use it when it fits the task.")
         }
     }
 
@@ -360,9 +447,10 @@ struct SkillFormSheet: View {
         switch mode {
         case .importFrom(let path): failure = await editor.importSkill(model, path: path, draft: draft)
         case .toolServer: failure = await editor.create(model, draft: draft)
+        case .write: failure = await editor.create(model, draft: draft, docs: docs)
         case .edit:
             guard let saved else { close(); return }
-            failure = await editor.save(model, draft: draft, saved: saved)
+            failure = await editor.save(model, draft: draft, saved: saved, docs: docs, original: originalDocs)
         }
         if failure.isEmpty { close() } else { problem = failure }
     }
