@@ -94,7 +94,8 @@ Objective (from the owner):
 
 ` + plan.Body + `
 
-` + libraryBuilderText(RubricsOf(w)) + `# YOUR PIECE
+` + libraryBuilderText(RubricsOf(w)) + policyOf(w).QualityBarText() + `
+# YOUR PIECE
 
 ` + p.block())
 	return b.String()
@@ -115,6 +116,7 @@ func BuilderBootstrapPrompt(w store.Work, plan store.WorkPlan, p BuilderPiece, g
 	fmt.Fprintf(&b, "You are taking over piece %q of the work item %q. %s The worktree and branch you are in hold what was done so far; nothing is lost.\n\n", p.ID, w.Title, firstNonEmpty(reason, "The previous builder's conversation was lost."))
 	fmt.Fprintf(&b, "Objective (from the owner):\n%s\n\nPlan (version %d), for context:\n%s\n\n", strings.TrimSpace(w.Objective), plan.Version, plan.Body)
 	b.WriteString("YOUR PIECE\n" + p.block() + "\n")
+	b.WriteString(policyOf(w).QualityBarText() + "\n")
 	if strings.TrimSpace(gitSummary) != "" {
 		b.WriteString("What your branch holds now:\n" + strings.TrimSpace(gitSummary) + "\n\n")
 	}

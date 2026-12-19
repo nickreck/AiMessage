@@ -540,6 +540,59 @@ func TestWorkPolicyEndpoint(t *testing.T) {
 	}
 }
 
+func TestWorkPolicyEndpointListsTheDials(t *testing.T) {
+	w := newWorkHarness(t)
+	var p WorkPolicyReply
+	w.want(200, "GET", "/v1/work/policy", nil, &p)
+	if len(p.Dials) != 8 || p.Dials[0].ID != "discovery" || p.Dials[7].ID != "test_level" || len(p.Dials[0].Levels) != 5 || p.Dials[0].Levels[0].Label == "" {
+		t.Fatalf("%+v", p.Dials)
+	}
+	if p.Presets[4].Policy.Dials != work.PresetDials(5) || p.Presets[0].Policy.Dials.Discovery != 1 {
+		t.Fatalf("each preset carries its dials: %+v", p.Presets[4].Policy.Dials)
+	}
+}
+
+// The create and autonomy endpoints take dials, store them, return them, and refuse a dial out of
+// 1 to 5 with 400.
+func TestWorkDialsOnCreateAndAutonomy(t *testing.T) {
+	w := newWorkHarness(t)
+	d := w.createWork(func(r *WorkCreateRequest) { r.Dials = &work.Dials{TestLevel: 5, CodeReview: 4} })
+	if !d.Policy.Custom || d.Policy.Level != 5 || d.Policy.Dials.TestLevel != 5 || d.Policy.Dials.CodeReview != 4 || d.Policy.Dials.Discovery != 3 {
+		t.Fatalf("%+v", d.Policy)
+	}
+	if got := w.detail(d.Work.ID).Policy; got.Dials != d.Policy.Dials || !got.Custom {
+		t.Fatalf("stored: %+v", got)
+	}
+	same := w.createWork(func(r *WorkCreateRequest) { r.Autonomy = 9; r.Dials = ptrDials(work.PresetDials(9)) })
+	if same.Policy.Custom || same.Policy.Name != "Strict" {
+		t.Fatalf("a preset's own dials are not custom: %+v", same.Policy)
+	}
+	for _, bad := range []work.Dials{{TestLevel: 6}, {Discovery: -1}} {
+		req := WorkCreateRequest{Repo: w.repo, Objective: "x", Autonomy: 5, ManagerModel: "opus", Dials: ptrDials(bad)}
+		w.want(400, "POST", "/v1/work", req, nil)
+	}
+
+	id := d.Work.ID
+	var got WorkDetail
+	w.want(200, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{Level: 7, Dials: &work.Dials{ConsultRights: 1}}, &got)
+	if got.Work.Autonomy != 7 || !got.Policy.Custom || got.Policy.Dials.ConsultRights != 1 || got.Policy.Dials.TestLevel != 3 || got.Policy.ConsultGates["approach"].Disposition != "decide" {
+		t.Fatalf("%+v", got.Policy)
+	}
+	w.want(200, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{Dials: &work.Dials{TestLevel: 2}}, &got)
+	if got.Work.Autonomy != 7 || got.Policy.Dials.TestLevel != 2 {
+		t.Fatalf("level 0 keeps the level: %+v", got.Policy)
+	}
+	w.want(400, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{Level: 7, Dials: &work.Dials{CodeReview: 9}}, nil)
+	w.want(400, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{}, nil)
+	var reset WorkDetail
+	w.want(200, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{Level: 7}, &reset)
+	if reset.Policy.Custom || reset.Policy.Dials != work.PresetDials(7) {
+		t.Fatalf("a level alone resets to the preset: %+v", reset.Policy)
+	}
+}
+
+func ptrDials(d work.Dials) *work.Dials { return &d }
+
 func TestWorkListAndSummary(t *testing.T) {
 	w := newWorkHarness(t)
 	d := w.createWork()

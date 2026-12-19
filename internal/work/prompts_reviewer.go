@@ -68,6 +68,9 @@ type ReviewRequest struct {
 	DoneSummary, DoneVerification string
 	// Tip is the integration commit under review (whole change).
 	Tip string
+	// QualityBar is the job's code review and testing standard (Policy.QualityBarText), read from
+	// the policy in force when the round is requested.
+	QualityBar string
 }
 
 func itemLines(items []factory.ReviewItem) string {
@@ -98,6 +101,9 @@ func ReviewRequestText(r ReviewRequest) string {
 	fmt.Fprintf(&b, "\nYour checkout is the tip of that branch (detached, clean); the daemon saved whatever the builder had not committed. The base is %s: `git diff %s...HEAD` is the change.\n", orDefault(r.Piece.Base, "the integration branch"), orDefault(r.Piece.Base, "the integration branch"))
 	b.WriteString("\nAnswer EVERY item below with pass, fail or na and evidence (submit_review):\n" + itemLines(r.Items))
 	b.WriteString(libraryReviewerText(r.Library))
+	if bar := qualityBarLines(r.QualityBar); bar != "" {
+		b.WriteString("\nQuality bar for this job (judge the items and findings by it):\n" + bar + "\n")
+	}
 	if len(r.Checks) > 0 {
 		b.WriteString("\nChecks the daemon already ran on this branch (their results are final and come from code, not from you; a failed check already asks for changes):\n" + checkLines(r.Checks, true))
 	}

@@ -16,22 +16,44 @@ Shapes (what kind of objective this is), set at creation or corrected later, or 
 
 ## Autonomy
 
-The slider has five positions. Each resolves to a **policy**: for each decision class, what the manager may do.
+The **How involved** slider has nine positions (presets): 1 Free rein, 2 Hands off, 3 Light touch, 4 Plan check, 5 Balanced (the default), 6 Careful, 7 Close, 8 Very close, 9 Strict. Each preset sets eight **dials**, each 1 (loosest) to 5 (strictest), and the policy is resolved from the dials. You can fine-tune any dial (in the Mac app under **Fine-tune**, below the slider); the policy is then **custom**, shown as "Custom (from <preset>)", and the work item keeps the level it was tuned from.
 
-| Decision class | 1 Free rein | 2 Light touch | 3 Balanced (default) | 4 Close | 5 Strict |
-|---|---|---|---|---|---|
-| `approach` (ways to the same outcome) | decide | decide | inform | ask | ask |
-| `assumption` (about what you want) | decide | inform | inform, **ask if important** | ask | ask |
-| `handoff` (approving the plan) | inform | inform | ask | ask | ask |
-| `plan_revision` (same outcome and scope, after handoff) | decide | inform | inform | ask | ask |
-| `scope` (scope or direction change, challenging the objective) | inform | ask | ask | ask | ask |
-| `risky` (irreversible, destructive, external, costly) | ask | ask | ask | ask | ask |
+| Dial (`id`) | What it sets |
+|---|---|
+| Discovery (`discovery`) | How much the planner investigates before it plans (text in its prompt). |
+| Requirements gathering (`requirements`) | How much it asks you about what you want: the `assumption` gate and its question posture. At 5 the acceptance criteria are signed off by you. |
+| Planner freedom (`planner_freedom`) | What it decides alone: the `approach`, `handoff`, `plan_revision` and `scope` gates. |
+| Plan detail (`plan_detail`) | How much detail the plan gives the builders (text). |
+| Supervision (`supervision`) | How closely it follows the builders' work (text). |
+| Answering builders' questions (`consult_rights`) | What it may answer alone when a builder or reviewer consults it (see [Gated answers](#gated-answers)). |
+| Code review (`code_review`) | How strict the independent review is: which review items apply and how. |
+| Testing (`test_level`) | How much automated testing the builders must add. |
 
-`decide` acts and only logs; `inform` acts and posts a checkpoint; `ask` waits for you. Each level also sets four dials, rendered as text into the manager's prompt: discovery depth, question posture, plan detail and supervision cadence. `GET /v1/work/policy` returns all of it (including the three display groups "decides alone", "decides and tells you", "asks first" for each level), so a client does not need to duplicate the matrix.
+The presets, in that order: 1 `1,1,1,1,1,3,3,3`; 2 `1,1,2,1,2,3,3,3`; 3 `2,2,2,2,2,3,3,3`; 4 `2,2,3,3,3,3,3,3`; 5 `3,3,4,3,3,3,3,3`; 6 `4,4,4,4,4,3,3,3`; 7 `5,4,5,5,4,3,3,3`; 8 `5,5,5,5,4,3,3,3`; 9 `5,5,5,5,5,3,3,3`. Every preset leaves the last three dials at 3, which is how jobs behaved before those dials existed.
+
+The gates the presets resolve to, for each decision class:
+
+| Decision class | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 |
+|---|---|---|---|---|---|---|---|---|---|
+| `approach` (ways to the same outcome) | decide | decide | decide | decide | inform | inform | ask | ask | ask |
+| `assumption` (about what you want) | decide | decide | inform | inform | inform, **ask if important** | ask | ask | ask | ask |
+| `handoff` (approving the plan) | inform | inform | inform | ask | ask | ask | ask | ask | ask |
+| `plan_revision` (same outcome and scope, after handoff) | decide | inform | inform | inform | inform | inform | ask | ask | ask |
+| `scope` (scope or direction change, challenging the objective) | inform | ask | ask | ask | ask | ask | ask | ask | ask |
+| `risky` (irreversible, destructive, external, costly) | ask | ask | ask | ask | ask | ask | ask | ask | ask |
+
+Planner freedom 1 to 5 sets approach / handoff / plan_revision / scope to decide/inform/decide/inform, decide/inform/inform/ask, decide/ask/inform/ask, inform/ask/inform/ask and ask/ask/ask/ask. Requirements 1 to 5 sets the assumption gate to decide, inform, inform (ask if important), ask, and ask (every non-trivial assumption). `risky` always asks, whatever the dials.
+
+`decide` acts and only logs; `inform` acts and posts a checkpoint; `ask` waits for you. Discovery, requirements, plan detail and supervision are also rendered as text into the planner's prompt, and the prompt lists all eight dials with their levels, so the planner writes acceptance criteria that match the testing level. `GET /v1/work/policy` returns the presets (each with its resolved policy, dials and the three display groups "decides alone", "decides and tells you", "asks first") and every dial with the label and description of its five levels, so a client draws everything from the daemon and duplicates nothing.
+
+**Quality bar.** Code review and testing set the review items of every piece and of the whole-change review, on top of the rubric (only the shipped item ids are touched; a custom rubric's own items are never removed), and a "Quality bar for this job" section in the builders', the worker's and the reviewers' instructions:
+
+- Code review 1 drops `no_unrelated_changes` and `error_handling`, and the review reports only what breaks correctness, safety or the acceptance criteria; 2 keeps them optional and skips style nits; 3 is the rubric as it is; 4 makes both required; 5 also adds the required item `code_quality` and reports minor findings.
+- Testing 1 drops `tests_cover_change` (the build and the existing tests must still pass); 2 makes it optional; 3 is the rubric as it is; 4 adds the required item `tests_edge_cases`; 5 also adds `tests_regression`.
 
 Enforced by the daemon, not by the prompt: a `decision` checkpoint answers `proceed` or `ask` by the policy (on `ask` it becomes a question for you); `submit_plan` waits for your approval exactly when `handoff` is `ask`; after handoff a plan revision whose class is `ask` is stored as `proposed` and is not current until you approve it. `change_class` is self-reported by the manager, so show the diff.
 
-The slider is live. `POST /v1/work/{id}/autonomy` re-resolves and stores the policy, writes an `autonomy_changed` entry and delivers the new policy to the manager as a message (the manager's system prompt is frozen when its conversation resumes, so a policy change is never a relaunch flag). Questions already open stay open. Every question can be answered with **you decide**, which hands that one decision back to the manager.
+The slider and every dial are live. `POST /v1/work/{id}/autonomy` re-resolves and stores the policy, writes an `autonomy_changed` entry and delivers the new policy to the manager as a message (the manager's system prompt is frozen when its conversation resumes, so a policy change is never a relaunch flag). When code review or testing changed, every builder at work on a piece (or the single worker) gets a "Quality bar changed" message with the new standard; reviewers need none, because each review round is built from the policy in force. Questions already open stay open. Every question can be answered with **you decide**, which hands that one decision back to the manager.
 
 ## The ledger
 
@@ -50,7 +72,7 @@ An entry has `id`, `at`, `kind`, `from_role` and `to_role` (`owner`, `manager`, 
 | `approval_request` | manager or system to owner | **Open until `resolved_at`.** `data.kind` is `handoff` (approve the plan so it can be handed off), `plan_revision` (approve a proposed revision) or `budget` (the monthly budget warning is active, so the worker was not started; `data.warning` says why, `data.version` is the approved plan version, from `system`). Approving a `budget` request lets the worker start; rejecting it pauses the work. Answer all of them with `approve` or `reject` and `data.version`. |
 | `approval` | owner or system | `data.approved` (bool), `data.kind`, `data.version`, `data.reason` (for a rejection), `data.auto` (true when the policy needed no approval). Owner decisions are addressed to the manager, except a budget decision (addressed to `system`). |
 | `phase` | system or owner | A phase change (`data.from`, `data.to`, `title` is the new phase), a pause or resume (`data.paused`), or the item closing (`data.closed`). |
-| `autonomy_changed` | owner to manager | `data.from`, `data.to`, `data.name`; `body` is the policy message the manager receives. |
+| `autonomy_changed` | owner to manager | `data.from`, `data.to`, `data.name`, `data.custom`, `data.dials`, `data.changed` (the dial ids that changed); `body` is the policy message the manager receives. |
 | `progress` | system, owner or worker | "Manager restarted" and "Worker restarted" notices; "Worker started" (system to owner: `data.session`, `data.plan_version`, `data.branch`, `data.worktree`); "Started a session from the plan" (`data.session`, `data.plan_version`, `data.handoff_session`); a worker's `report_progress` (worker to manager: `data.milestone`, `data.summary`); the worker's `report_done` (worker to manager: `data.done` true, `data.summary`, `data.verification`); the end of the worker's pull request (system to manager: `data.pr_ended` true, `data.prs`). |
 | `consult` | worker to manager | A question from the worker. `body` and `data.question`, `data.kind` (`ambiguity`, `wrong_assumption`, `plan_gap`, `improvement`, `blocker`, `approach_change`), `data.context`. Not an owner item. **Open** (see `open_consults` in the detail) until a `consult_answer` replies to it. `resolved_at` means the worker's wait ended, in-band or by timeout. |
 | `consult_answer` | manager to worker | `reply_to` is the consult. `body` is the answer. Delivered in-band as the worker's tool result or as a message, never both: `delivered_at` is set either way. |
@@ -138,6 +160,8 @@ The facts **force** the class as the rubric says. Shipped: `irreversible_or_exte
 - **inform**: the answer is delivered, and you get a checkpoint saying what was decided.
 - **ask**: the answer is **held** as the planner's recommendation and an `owner_question` is raised for you automatically (the question, the builder's context and the recommended answer, linked by `data.consult`). The builder keeps waiting. When you answer, the daemon tells the planner, who calls `answer_worker` again; that call is delivered because your answer is on record.
 
+The disposition comes from the policy's **consult gates**, set by the `consult_rights` dial: 1 decides everything but `risky`; 2 informs, and asks about `scope` and `risky`; 3 (every preset) uses the planner's own gates, as above; 4 informs about `approach` and `plan_revision` and asks about the rest; 5 asks about every class. A policy stored before the dials existed uses the planner's own gates.
+
 `class: none` with no true fact always delivers. The `consult_answer` entry stores `{class, effective_class, facts, important, disposition, held, owner_question}`, and a held consult writes a `consult_held` entry. `ask_owner(consult_id)` stays as a manual path. A consult held for you is not nagged about. Reviewers' questions use the same path.
 
 ### Questions
@@ -211,11 +235,11 @@ All routes are in [`api/openapi.json`](../api/openapi.json). Errors are `{"error
 |---|---|
 | `GET /v1/work?all=1` | `{work: [WorkSummary]}`: the open items (all with `all=1`), newest first. Each is the work row plus `needs_you` and `manager_status`. |
 | `POST /v1/work` | Create. Body below. Answers a `WorkDetail`. `409` with `budget_warning` when over budget; send again with `confirm_budget: true`. |
-| `GET /v1/work/policy` | `{default, classes, dispositions, presets: [{level, name, policy, groups}]}`. |
+| `GET /v1/work/policy` | `{default, classes, dispositions, presets: [{level, name, policy, groups}], dials: [{id, label, description, levels: [{level, label, description}]}]}`. |
 | `GET /v1/work/{id}` | `WorkDetail`, below. |
 | `GET /v1/work/{id}/entries?after=&limit=` | `{entries, last}`. |
 | `GET /v1/work/{id}/plans`, `.../plans/{version}` | `{plans}`; one plan. |
-| `POST /v1/work/{id}/autonomy` | `{level}` 1 to 5. |
+| `POST /v1/work/{id}/autonomy` | `{level, dials?}`: `level` 1 to 9 alone resets to that preset; with `dials` (each 1 to 5; a dial that is 0 or absent takes the preset's value) the preset is fine-tuned, and `level` 0 keeps the current level. A dial out of range is a `400`. |
 | `POST /v1/work/{id}/answer` | `{entry, answers? | text? | you_decide?}`. Answering twice is `400`. |
 | `POST /v1/work/{id}/message` | `{text}` to the manager; it answers in the chat. |
 | `GET /v1/work/{id}/chat` | The conversation with the planner: `{messages, unread, last_read}`. |
@@ -233,9 +257,9 @@ All routes are in [`api/openapi.json`](../api/openapi.json). Errors are `{"error
 
 Every route except `call` and the reads answers (or, for actions, returns) a `WorkDetail`.
 
-`POST /v1/work` body: `{title?, cost_cap_usd?, repo, base?, branch?, objective, shape?, autonomy?, planner_model?, planner_effort?, manager_model?, manager_effort?, attachments?, confirm_budget?, client_key?, review_rounds?, consult_limit?}`. `repo` and `objective` are required. `planner_model` and `planner_effort` choose the planner (the manager); they default from `work_planner_model` and `work_planner_effort`, which fall back to the older `work_manager_*` settings, and `manager_model` and `manager_effort` remain accepted as aliases. A model that is not a Claude model is a `400`. `autonomy` 0 or absent uses the `work_autonomy` setting. `base` (or `branch`, an alias) is where the manager's scratch checkout starts. Attachments are `{name, media_type, data (base64)}`, saved under `state/attachments/<work id>`; their paths are in the kickoff and the folder is readable by the manager. `review_rounds` (1 to 10) and `consult_limit` (1 to 100) override the `work_review_rounds` and `work_consult_limit` settings for this job only: how many send-backs after a review, and how many consults from one piece's builder, before that piece moves to a stronger builder. `0` or absent uses the setting; anything else is a `400`. Both are set once, at creation (like the rubrics), and come back on the work item (`GET /v1/work/{id}`, `GET /v1/work`), where `0` means the setting applies. The CLI has `aimessage work new --review-rounds N --consult-limit N`.
+`POST /v1/work` body: `{title?, cost_cap_usd?, repo, base?, branch?, objective, shape?, autonomy?, dials?, planner_model?, planner_effort?, manager_model?, manager_effort?, attachments?, confirm_budget?, client_key?, review_rounds?, consult_limit?}`. `repo` and `objective` are required. `planner_model` and `planner_effort` choose the planner (the manager); they default from `work_planner_model` and `work_planner_effort`, which fall back to the older `work_manager_*` settings, and `manager_model` and `manager_effort` remain accepted as aliases. A model that is not a Claude model is a `400`. `autonomy` 0 or absent uses the `work_autonomy` setting. `dials` (optional, each 1 to 5, 0 or absent takes the preset's value) fine-tune that preset; the policy is `custom` when they differ from it, and a dial out of range is a `400`. The CLI has `aimessage work new --dial NAME=N` (repeatable). `base` (or `branch`, an alias) is where the manager's scratch checkout starts. Attachments are `{name, media_type, data (base64)}`, saved under `state/attachments/<work id>`; their paths are in the kickoff and the folder is readable by the manager. `review_rounds` (1 to 10) and `consult_limit` (1 to 100) override the `work_review_rounds` and `work_consult_limit` settings for this job only: how many send-backs after a review, and how many consults from one piece's builder, before that piece moves to a stronger builder. `0` or absent uses the setting; anything else is a `400`. Both are set once, at creation (like the rubrics), and come back on the work item (`GET /v1/work/{id}`, `GET /v1/work`), where `0` means the setting applies. The CLI has `aimessage work new --review-rounds N --consult-limit N`.
 
-`WorkDetail`: `{work, policy, groups, plan?, proposed_plan?, open_items, needs_you, chat_unread, open_consults, sessions, cost, health, planner_model?, planner_effort?, graph?, plan_grade?}`. `graph` and `plan_grade` appear once the planner has submitted a plan graph (see [The factory](factory.md)). `open_consults` are the worker consults without an answer (ledger entries; they are not owner items). `work` is `{id, title, repo, base, objective, shape, autonomy, phase, paused, manager_session, worker_session, plan_version, approved_version, created_at, updated_at, closed}`. `policy` is `{level, name, gates: {class: {disposition, if_important?, note?}}, discovery, questions, plan_detail, supervision}`. `sessions` are session rows with the work item's id (the manager, the worker and any session started from the plan). `cost` is `{cost_micros?, cost, lower_bound?}` summed over those sessions at list price; `cost` reads `unavailable` when nothing was priced.
+`WorkDetail`: `{work, policy, groups, plan?, proposed_plan?, open_items, needs_you, chat_unread, open_consults, sessions, cost, health, planner_model?, planner_effort?, graph?, plan_grade?}`. `graph` and `plan_grade` appear once the planner has submitted a plan graph (see [The factory](factory.md)). `open_consults` are the worker consults without an answer (ledger entries; they are not owner items). `work` is `{id, title, repo, base, objective, shape, autonomy, phase, paused, manager_session, worker_session, plan_version, approved_version, created_at, updated_at, closed}`. `policy` is `{level, name, gates: {class: {disposition, if_important?, note?}}, discovery, questions, plan_detail, supervision, dials: {discovery, requirements, planner_freedom, plan_detail, supervision, consult_rights, code_review, test_level}, custom?, consult_gates?}`. `sessions` are session rows with the work item's id (the manager, the worker and any session started from the plan). `cost` is `{cost_micros?, cost, lower_bound?}` summed over those sessions at list price; `cost` reads `unavailable` when nothing was priced.
 
 ## Events
 

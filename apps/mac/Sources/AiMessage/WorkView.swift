@@ -12,6 +12,8 @@ struct WorkView: View {
     @Environment(\.colorScheme) private var scheme
 
     @State private var level = 5
+    /// The fine-tuned dials of the job; nil when it follows its preset.
+    @State private var dials: WorkDials?
     @State private var chatOpen = SnapshotFixture.openChat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("request.agentsExpanded") private var storedAgentsOpen = false
@@ -55,7 +57,11 @@ struct WorkView: View {
         }
         .overlay(alignment: .trailing) { drawer }
         .onChange(of: controller.detail?.level) { _, new in if let new { level = new } }
-        .onAppear { if let l = controller.detail?.level { level = l } }
+        .onChange(of: controller.detail?.dials) { _, new in dials = new }
+        .onAppear {
+            if let l = controller.detail?.level { level = l }
+            dials = controller.detail?.dials
+        }
     }
 
     // MARK: Behind the scenes
@@ -293,10 +299,13 @@ struct WorkView: View {
     private func involvement(_ detail: WorkDetail) -> some View {
         WorkSection(title: "How involved do you want to be?") {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
-                AutonomySlider(level: $level, policy: model.policySet, enabled: !readOnly) { new in
+                JobDialsControl(level: $level, dials: $dials, enabled: !readOnly, showSummary: true, showKeyHint: true) { new, fineTuned in
                     Task {
-                        // The change is sent as soon as it is made; if it fails, the slider goes back to what is stored.
-                        if await !model.setAutonomy(controller.workID, level: new) { level = controller.detail?.level ?? level }
+                        // The change is sent as soon as it is made; if it fails, the sliders go back to what is stored.
+                        if await !model.setAutonomy(controller.workID, level: new, dials: fineTuned) {
+                            level = controller.detail?.level ?? level
+                            dials = controller.detail?.dials
+                        }
                     }
                 }
                 if !readOnly {

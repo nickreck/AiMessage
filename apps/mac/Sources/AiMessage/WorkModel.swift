@@ -218,12 +218,12 @@ extension AppModel {
     func createWork(repo: String, objective: String, title: String = "", base: String = "", branch: String = "", shape: String = "",
                     autonomy: Int, managerModel: String = "", managerEffort: String = "",
                     attachments: [DraftAttachment] = [], costCapUSD: Double? = nil, confirmBudget: Bool = false,
-                    reviewRounds: Int = 0, consultLimit: Int = 0) async -> WorkCreateOutcome {
+                    reviewRounds: Int = 0, consultLimit: Int = 0, dials: WorkDials? = nil) async -> WorkCreateOutcome {
         let body = WorkCreateBody.make(
             repo: repo, objective: objective, title: title, base: base, branch: branch, shape: shape, autonomy: autonomy,
             managerModel: managerModel, managerEffort: managerEffort,
             attachments: Self.createAttachments(attachments), costCapUSD: costCapUSD, confirmBudget: confirmBudget,
-            reviewRounds: reviewRounds, consultLimit: consultLimit)
+            reviewRounds: reviewRounds, consultLimit: consultLimit, dials: dials)
         do {
             let obj = try await postJSON("/v1/work", body)
             guard let detail = WorkDetail(obj) else { throw DaemonError.connect("the daemon did not return the work item") }
@@ -275,8 +275,11 @@ extension AppModel {
     }
 
     @discardableResult
-    func setAutonomy(_ id: String, level: Int) async -> Bool {
-        await workAction(id) { try await self.postJSON("/v1/work/\(id)/autonomy", ["level": level]) }
+    func setAutonomy(_ id: String, level: Int, dials: WorkDials? = nil) async -> Bool {
+        // Without dials the job goes back to the preset; with them, the fine-tuned values apply.
+        var body: JSON = ["level": level]
+        if let dials { body["dials"] = dials.json }
+        return await workAction(id) { try await self.postJSON("/v1/work/\(id)/autonomy", body) }
     }
 
     @discardableResult
