@@ -21,7 +21,13 @@ type Rubrics struct {
 	// Library are the owner's written rubrics (markdown the reviewer judges, scripts code runs) that
 	// applied to the work item's project when it was created. Empty for most work items.
 	Library []RubricDoc `json:"library,omitempty"`
+	// Routing is the owner's routing guide: markdown the planner reads when it names a builder
+	// model for each piece. Empty for most work items. It never overrides availability or budget.
+	Routing string `json:"routing_guide,omitempty"`
 }
+
+// MaxRoutingGuideBytes is the largest routing guide.
+const MaxRoutingGuideBytes = 64 << 10
 
 // RubricDoc is one written rubric of the library, as a work item records it.
 type RubricDoc struct {
@@ -85,6 +91,9 @@ func (r Rubrics) Validate() []string {
 	errs = append(errs, ValidateReviewItems(r.Review, r.Grading.CategoryIDs())...)
 	errs = append(errs, r.Question.Validate()...)
 	errs = append(errs, ValidateSensitivePaths(r.Sensitive, r.Grading)...)
+	if len(r.Routing) > MaxRoutingGuideBytes {
+		errs = append(errs, fmt.Sprintf("the routing guide is larger than %d KB", MaxRoutingGuideBytes>>10))
+	}
 	return errs
 }
 

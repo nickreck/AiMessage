@@ -1,5 +1,6 @@
 import AgentKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// What "Your rubrics" holds: the written rubrics as the daemon has them, and every call to /v1/rubrics.
 @MainActor
@@ -68,6 +69,10 @@ struct RubricLibraryView: View {
     @EnvironmentObject var model: AppModel
     @StateObject private var library = RubricLibraryModel()
     @State private var sheet: RubricSheetMode?
+    @State private var guideError = ""
+
+    /// The routing guide as saved: plain text the planner reads when it picks a builder for each piece.
+    private var guide: String { (model.settings["work_routing_guide"] as? String) ?? "" }
 
     var body: some View {
         Form {
@@ -90,12 +95,62 @@ struct RubricLibraryView: View {
             } footer: {
                 Text("A reviewer judges the written rules. A check passes when its script exits with 0, and a failed check always asks for changes. Changes apply to new jobs; jobs already running keep the rubrics they started with.")
             }
+            routingGuideSection
         }
         .formStyle(.grouped)
         .task { await library.load(model) }
         .sheet(item: $sheet) { mode in
             RubricFormSheet(library: library, mode: mode) { sheet = nil }
                 .environmentObject(model)
+        }
+    }
+
+    private var routingGuideSection: some View {
+        Section {
+            if guide.isEmpty {
+                Text("No guide. The planner picks builders from the grade alone.").foregroundStyle(.secondary)
+            } else {
+                Text(guide).font(AppFont.body).lineLimit(6).textSelection(.enabled)
+                Text("\(guide.count) characters").font(AppFont.meta).foregroundStyle(.secondary)
+            }
+            ErrorLine(text: guideError)
+        } header: {
+            HStack {
+                Text("How the planner picks builders")
+                Spacer()
+                Button(guide.isEmpty ? "Upload a guide…" : "Replace…") { chooseGuide() }
+                if !guide.isEmpty { Button("Remove") { saveGuide("") } }
+            }
+        } footer: {
+            Text("Upload a plain text or Markdown file, for example “docs and renames go to the smallest model; anything touching billing goes to the strongest”. The planner follows it when it chooses a model for each piece. It never lets a model that is unavailable or over budget through. Changes apply to new jobs.")
+        }
+    }
+
+    private func chooseGuide() {
+        let panel = NSOpenPanel()
+        panel.title = "Choose a routing guide"
+        panel.message = "A plain text or Markdown file, up to 64 KB."
+        panel.prompt = "Upload"
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [.plainText, .text, UTType(filenameExtension: "md") ?? .plainText]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard let text = try? String(contentsOf: url, encoding: .utf8) else {
+            guideError = "That file could not be read as text."
+            return
+        }
+        guard text.utf8.count <= 64 << 10 else {
+            guideError = "That file is larger than 64 KB."
+            return
+        }
+        saveGuide(text)
+    }
+
+    private func saveGuide(_ text: String) {
+        guideError = ""
+        Task {
+            guideError = await saveSettings(model, [("work_routing_guide", text)])
         }
     }
 

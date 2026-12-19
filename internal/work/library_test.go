@@ -71,3 +71,26 @@ func TestLibraryReachesPromptsAndReviewItems(t *testing.T) {
 		t.Fatalf("review request lacks the rubric:\n%s", req)
 	}
 }
+
+// The routing guide reaches the planner's prompt only, and a work item without one is unchanged.
+func TestRoutingGuideReachesThePlannerOnly(t *testing.T) {
+	f := newSvc(t, 5)
+	w, _ := f.st.GetWork("w1")
+	plain := ManagerPromptFor(w, Resolve(5), nil, "")
+	if routingGuideText(RubricsOf(w)) != "" || strings.Contains(plain, "routing guide") {
+		t.Fatal("no guide must add no text")
+	}
+	r := factory.DefaultRubrics()
+	r.Routing = "  Docs go to haiku; billing goes to opus.  "
+	f.addWork(t, "w2", &r)
+	w2, _ := f.st.GetWork("w2")
+	if got := ManagerPromptFor(w2, Resolve(5), nil, ""); !strings.Contains(got, "Docs go to haiku; billing goes to opus.") || !strings.Contains(got, "routing guide") {
+		t.Fatalf("prompt lacks the guide")
+	}
+	if RubricsOf(w2).Hash() == RubricsOf(w).Hash() {
+		t.Fatal("the guide must be part of the recorded rubrics")
+	}
+	if factory.DefaultRubrics().Hash() != RubricsOf(w).Hash() {
+		t.Fatal("an empty guide must not change the hash of old rubrics")
+	}
+}

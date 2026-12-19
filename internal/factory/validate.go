@@ -58,6 +58,9 @@ func Validate(g Graph, r GradingRubric) []string {
 		if p.Risk != "" || p.EstContext != "" || p.LegacyScores != (LegacyScores{}) || p.Grade != 0 {
 			add("%s: risk, est_context, breadth, ambiguity, risk_score, novelty, verifiability and grade are gone: answer the rubric facts instead (code derives the grade, risk and context)", label)
 		}
+		if p.Model != "" && !ValidPlannerModel(p.Model) {
+			add("%s: model %q is not one of %s (or leave it out and code picks the cheapest fit)", label, p.Model, strings.Join(PlannerModels, ", "))
+		}
 		errs = append(errs, validateFacts(label, p, r)...)
 		if blank(p.Acceptance) {
 			add("%s: acceptance is empty: list at least one criterion a builder can verify", label)

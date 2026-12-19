@@ -1,6 +1,9 @@
 package config
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestReviewSettings(t *testing.T) {
 	c := Default()
@@ -32,5 +35,22 @@ func TestReviewSettings(t *testing.T) {
 	c = Default()
 	if err := SetKey(&c, "work_review_rubric", "null"); err != nil || c.WorkReviewRubric != nil {
 		t.Fatalf("null restores the shipped rubric: %v %v", err, c.WorkReviewRubric)
+	}
+}
+
+func TestRoutingGuideSetting(t *testing.T) {
+	c := Default()
+	if c.Rubrics().Routing != "" {
+		t.Fatal("no guide by default")
+	}
+	if err := SetKey(&c, "work_routing_guide", `"  Docs go to haiku.  "`); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Rubrics().Routing; got != "Docs go to haiku." {
+		t.Fatalf("guide %q", got)
+	}
+	big := Default()
+	if err := SetKey(&big, "work_routing_guide", `"`+strings.Repeat("x", 70<<10)+`"`); err == nil {
+		t.Fatal("a guide over 64 KB must be refused")
 	}
 }
