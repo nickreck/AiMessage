@@ -28,7 +28,7 @@ Sessions
   aimessage history [query]
 
 Work (a read-only manager plans, you steer with an autonomy slider)
-  aimessage work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-5]
+  aimessage work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--dial NAME=1-5]...
                      [--shape solution|outcome|experiment|exploratory] [-m|--planner MODEL] [--effort|--planner-effort E]
                      [--attach FILE]... [--cap USD] [--json]
   aimessage work ls [--all] [--json]
@@ -37,7 +37,8 @@ Work (a read-only manager plans, you steer with an autonomy slider)
   aimessage work answer WORK ENTRY TEXT|--you-decide
   aimessage work message WORK TEXT
   aimessage work chat WORK [--json]   the conversation with the planner: your messages, its replies, questions and updates
-  aimessage work autonomy WORK 1-5
+  aimessage work autonomy WORK [1-9] [--dial NAME=1-5]...   a level alone resets to that preset; --dial fine-tunes it
+                     (dials: discovery, requirements, planner_freedom, plan_detail, supervision, consult_rights, code_review, test_level)
   aimessage work approve|reject WORK [VERSION] [--reason TEXT] [--raise-to USD]
   aimessage work pause|resume WORK
   aimessage work cancel|close WORK
