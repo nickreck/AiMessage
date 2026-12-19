@@ -886,11 +886,19 @@ func (m *Manager) SetPinned(id string, pinned bool) error {
 func (m *Manager) NotePrompt(id string) error {
 	m.mu.Lock()
 	lv := m.live[id]
-	isChat := lv != nil && lv.chat != nil
-	m.mu.Unlock()
-	if isChat {
-		// A new prompt starts a new turn; nothing from the last one is running.
-		_ = m.Report(id, status.Event{Kind: status.TurnStarted, Source: chatSource})
+	if lv != nil && lv.chat != nil {
+		// A new prompt starts a new turn; nothing from the last one is running. The agent may
+		// already have answered with a permission request (the message was sent before this
+		// runs), so read the chat's own state right after, in the same step: a bare turn start
+		// would hide an approval that the pump has already reported.
+		now := m.now()
+		tr := m.applyLocked(lv, now, append([]status.Event{{Kind: status.TurnStarted, Source: chatSource}}, chatEvents(lv.chat)...)...)
+		rec := lv.rec
+		viewed := m.isViewed(id, now)
+		m.mu.Unlock()
+		m.commit(rec, tr, viewed)
+	} else {
+		m.mu.Unlock()
 	}
 	return m.notePrompt(id, true)
 }

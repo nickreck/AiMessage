@@ -491,6 +491,35 @@ func TestChatSessionIgnoresHooksAndShowsApprovalAtOnce(t *testing.T) {
 	})
 }
 
+// The send handler notes the prompt after the message went out, so the agent's permission request
+// can already be on record. The late turn start must not hide it until the next tick.
+func TestLateTurnStartKeepsAChatsApproval(t *testing.T) {
+	h := newHarness(t)
+	useChatAgent(t, h)
+	row := h.newChat("hello")
+	waitFor(t, "first answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: hello" })
+
+	ch, err := h.srv.sess.Chat(row.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ch.SendAttached("ASK", nil); err != nil {
+		t.Fatal(err)
+	}
+	var got sessions.Row
+	waitFor(t, "approval status", func() bool {
+		h.want(200, "GET", "/v1/sessions/"+row.ID, nil, &got)
+		return got.Status == sessions.StatusApproval
+	})
+	if err := h.srv.sess.NotePrompt(row.ID); err != nil {
+		t.Fatal(err)
+	}
+	h.want(200, "GET", "/v1/sessions/"+row.ID, nil, &got)
+	if got.Status != sessions.StatusApproval {
+		t.Fatalf("a late turn start hid the approval: status %q", got.Status)
+	}
+}
+
 func TestChatWindowAndPages(t *testing.T) {
 	h := newHarness(t)
 	useChatAgent(t, h)
