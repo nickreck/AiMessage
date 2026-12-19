@@ -49,6 +49,13 @@ public struct ChatActivity: Identifiable, Equatable, Sendable {
         }
     }
 
+    /// What to pin in the bar. A quick foreground command comes and goes in a second, and pinning it
+    /// makes the bar flash over the thread, so it only counts once its id is in `settled` (it has
+    /// been running a while). Subagents and background commands are pinned at once.
+    public static func pinned(_ items: [ChatActivity], settled: Set<String>) -> [ChatActivity] {
+        items.filter { $0.kind == .subagent || $0.background || settled.contains($0.id) }
+    }
+
     private static func make(_ p: ChatPart, _ m: ChatMessage, _ kind: Kind, _ title: String, background: Bool) -> ChatActivity {
         ChatActivity(id: p.toolID, messageID: m.id, kind: kind, title: title, background: background,
                      input: p.input, result: p.result, shellID: shell(p.result))
