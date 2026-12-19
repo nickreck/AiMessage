@@ -39,7 +39,9 @@ Objective (from the owner):
 
 # Plan (version ` + fmt.Sprint(plan.Version) + `)
 
-` + plan.Body)
+` + plan.Body + `
+
+` + strings.TrimRight(policyOf(w).QualityBarText(), "\n"))
 	return b.String()
 }
 
@@ -77,6 +79,7 @@ func WorkerBootstrapPrompt(w store.Work, plan store.WorkPlan, digest []DigestEnt
 	var b strings.Builder
 	fmt.Fprintf(&b, "You are taking over as the implementer of an existing work item, because the previous worker's conversation was lost. The worktree and branch you are in hold what was done so far; nothing is lost.\n\nTitle: %s\nObjective (from the owner):\n%s\n\n", w.Title, strings.TrimSpace(w.Objective))
 	fmt.Fprintf(&b, "Plan (version %d):\n%s\n\n", plan.Version, plan.Body)
+	b.WriteString(policyOf(w).QualityBarText() + "\n")
 	if strings.TrimSpace(gitSummary) != "" {
 		b.WriteString("What the branch holds now:\n" + strings.TrimSpace(gitSummary) + "\n\n")
 	}

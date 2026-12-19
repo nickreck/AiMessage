@@ -61,8 +61,9 @@ func parseAnswerFacts(q factory.QuestionRubric, v any) (map[string]bool, error) 
 }
 
 // decideConsult is the gate: the facts of the work item's question rubric force the class, a true
-// important fact makes the decision important, and the policy of the work item says what may be
-// done with it. Nothing here is the manager's judgement beyond the facts it states.
+// important fact makes the decision important, and the policy of the work item (its consult gates,
+// set by the consult_rights dial; the planner's own gates for a policy stored before them) says what
+// may be done with it. Nothing here is the manager's judgement beyond the facts it states.
 func decideConsult(w store.Work, q factory.QuestionRubric, class string, facts map[string]bool) consultGate {
 	g := consultGate{Class: class, Facts: facts}
 	g.EffectiveClass, g.Important = q.Decide(class, facts)
@@ -70,7 +71,7 @@ func decideConsult(w store.Work, q factory.QuestionRubric, class string, facts m
 		g.Disposition = string(Decide)
 		return g
 	}
-	g.Disposition = string(ParsePolicy(w.PolicyJSON, w.Autonomy).DispositionFor(Class(g.EffectiveClass), g.Important))
+	g.Disposition = string(ParsePolicy(w.PolicyJSON, w.Autonomy).ConsultDispositionFor(Class(g.EffectiveClass), g.Important))
 	return g
 }
 

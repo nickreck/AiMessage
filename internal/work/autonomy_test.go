@@ -9,12 +9,13 @@ import (
 
 // matrix is the plan's decision-class by level table, one cell each, for the nine positions: the
 // base disposition and, for the cells that depend on importance, what an important decision becomes.
-// Levels 1, 3, 5, 7 and 9 are the original five presets; 2, 4, 6 and 8 sit between them.
+// Levels 1, 3, 5, 7 and 9 are the original five presets; 2, 4, 6 and 8 sit between them. Level 2's
+// plan revision became inform when the presets became dial vectors (planner freedom 2).
 var matrix = map[Class][9]struct{ base, important Disposition }{
 	ClassApproach:     {{Decide, Decide}, {Decide, Decide}, {Decide, Decide}, {Decide, Decide}, {Inform, Inform}, {Inform, Inform}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
 	ClassAssumption:   {{Decide, Decide}, {Decide, Decide}, {Inform, Inform}, {Inform, Inform}, {Inform, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
 	ClassHandoff:      {{Inform, Inform}, {Inform, Inform}, {Inform, Inform}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
-	ClassPlanRevision: {{Decide, Decide}, {Decide, Decide}, {Inform, Inform}, {Inform, Inform}, {Inform, Inform}, {Inform, Inform}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
+	ClassPlanRevision: {{Decide, Decide}, {Inform, Inform}, {Inform, Inform}, {Inform, Inform}, {Inform, Inform}, {Inform, Inform}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
 	ClassScope:        {{Inform, Inform}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
 	ClassRisky:        {{Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}, {Ask, Ask}},
 }
