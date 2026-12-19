@@ -607,21 +607,30 @@ func GrokModels(bin string) ([]Model, string, error) {
 
 // Authenticated reports whether the tool has a logged-in account.
 func Authenticated(tool, bin string) (bool, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+	return AuthenticatedWithin(tool, bin, 30*time.Second)
+}
+
+// AuthenticatedWithin is Authenticated with its own time limit, for callers (the Tools
+// pane) that must not wait 30 seconds on a CLI that hangs.
+//
+// Claude counts as signed in only when `claude auth status --json` exits 0 and prints
+// JSON with loggedIn true; anything else is not signed in (the same rule t3code uses).
+func AuthenticatedWithin(tool, bin string, limit time.Duration) (bool, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	switch tool {
 	case Claude:
 		out, err := probe(ctx, bin, "auth", "status", "--json")
-		if err != nil && len(out) == 0 {
+		if err != nil {
 			return false, err
 		}
 		var body struct {
 			LoggedIn bool `json:"loggedIn"`
 		}
-		if json.Unmarshal(bytes.TrimSpace(out), &body) == nil {
-			return body.LoggedIn, nil
+		if json.Unmarshal(bytes.TrimSpace(out), &body) != nil {
+			return false, nil
 		}
-		return strings.Contains(strings.ToLower(string(out)), `"loggedin": true`) || strings.Contains(strings.ToLower(string(out)), `"loggedin":true`), nil
+		return body.LoggedIn, nil
 	case Grok:
 		_, text, err := GrokModels(bin)
 		if err != nil {

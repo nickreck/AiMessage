@@ -118,7 +118,7 @@ func toolList(cfg config.Config) ToolList {
 				item.Found = true
 				item.Path = info.Path
 				item.Version = toolVersion(info.Path)
-				item.Auth, _ = agents.Authenticated(tool, info.Path)
+				item.Auth, _ = agents.AuthenticatedWithin(tool, info.Path, 8*time.Second)
 			}
 			out[i] = item
 		}()
