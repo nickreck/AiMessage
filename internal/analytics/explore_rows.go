@@ -151,6 +151,8 @@ func buildRows(st *store.Store, cfg config.Config, prices usage.Table, dataset s
 		return memoryRows(st, q)
 	case "requests":
 		return requestRows(st, cfg, q)
+	case "job_steps":
+		return jobStepRows(st, prices, q)
 	}
 	return nil, nil, fmt.Errorf("unknown dataset %q", dataset)
 }
