@@ -217,9 +217,15 @@ type acpLine struct {
 	Params json.RawMessage `json:"params"`
 	Result json.RawMessage `json:"result"`
 	Error  *struct {
+		Code    int    `json:"code"`
 		Message string `json:"message"`
 	} `json:"error"`
 }
+
+// acpAuthRequired is the ACP error code for "sign in first" (auth_required).
+const acpAuthRequired = -32000
+
+const grokSignedOut = "Grok isn't signed in. Run `grok login`, or use Sign in in Tools."
 
 func (w *acpWire) apply(c *convo, line []byte) ([]Event, []any) {
 	var l acpLine
@@ -253,6 +259,7 @@ func (w *acpWire) response(c *convo, l acpLine) ([]Event, []any) {
 	if l.Error != nil {
 		failed = l.Error.Message
 	}
+	authNeeded := l.Error != nil && l.Error.Code == acpAuthRequired
 	switch {
 	case id == w.initID:
 		if failed != "" {
@@ -268,6 +275,9 @@ func (w *acpWire) response(c *convo, l acpLine) ([]Event, []any) {
 		replayed := w.finishReplay(c)
 		if failed != "" && w.loading {
 			return replayed, w.newSession() // the old conversation is gone: start a new one
+		}
+		if authNeeded {
+			return append(replayed, w.fail(c, grokSignedOut)...), nil
 		}
 		if failed != "" {
 			return append(replayed, w.fail(c, "The agent could not open a conversation: "+failed)...), nil
@@ -293,6 +303,9 @@ func (w *acpWire) response(c *convo, l acpLine) ([]Event, []any) {
 		return replayed, send
 	case w.prompts[id]:
 		delete(w.prompts, id)
+		if authNeeded {
+			failed = grokSignedOut
+		}
 		return w.endTurn(c, l, failed), nil
 	}
 	return nil, nil
