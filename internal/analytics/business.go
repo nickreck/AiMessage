@@ -136,26 +136,17 @@ type BusinessReport struct {
 	Notes        []string          `json:"notes"`
 }
 
-// BusinessRange is the window of a period (month, quarter or year, in the local time of now); page
-// 0 is the current one, 1 the one before. to is exclusive.
+// BusinessRange is the window of a period (day, week, month, quarter or year, in the local time
+// of now; empty is month); page 0 is the current one, 1 the one before. to is exclusive.
 func BusinessRange(period string, page int, now time.Time) (time.Time, time.Time, error) {
-	if page < 0 {
-		page = 0
+	if period == "" {
+		period = "month"
 	}
-	loc := now.Location()
-	switch period {
-	case "", "month":
-		start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, loc).AddDate(0, -page, 0)
-		return start, start.AddDate(0, 1, 0), nil
-	case "quarter":
-		q := time.Month((int(now.Month())-1)/3*3 + 1)
-		start := time.Date(now.Year(), q, 1, 0, 0, 0, 0, loc).AddDate(0, -3*page, 0)
-		return start, start.AddDate(0, 3, 0), nil
-	case "year":
-		start := time.Date(now.Year()-page, 1, 1, 0, 0, 0, 0, loc)
-		return start, start.AddDate(1, 0, 0), nil
+	from, to, ok := window(period, page, now)
+	if !ok {
+		return time.Time{}, time.Time{}, fmt.Errorf("period must be day, week, month, quarter or year, not %q", period)
 	}
-	return time.Time{}, time.Time{}, fmt.Errorf("period must be month, quarter or year, not %q", period)
+	return from, to, nil
 }
 
 // winVals are the numbers of one window.

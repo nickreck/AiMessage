@@ -7576,7 +7576,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Time and spend report. csv=1 returns the Hours table as text/csv instead. no_history=1 leaves out time imported from Claude Code transcripts, grok logs and git; idle is the idle threshold in minutes; refresh=1 imports history first."
+        "summary": "Time and spend report for a window: period day, week, month, quarter or year (default month; page 0 is the current one, 1 the one before), or from/to dates. csv=1 returns the Hours table as text/csv instead. no_history=1 leaves out time imported from Claude Code transcripts, grok logs and git; idle is the idle threshold in minutes; refresh=1 imports history first."
       }
     },
     "/v1/analytics/business": {
@@ -7629,7 +7629,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The business report for a month, quarter or year (period, default month; page 0 is the current one, 1 the one before): requests delivered, spend, lead time, your time against the agents' time, spend by project, type and stage with rework, time by stage, weekly trend, estimate accuracy and the request list, each number with the previous window's value. format=csv returns the request list as text/csv."
+        "summary": "The business report for a day, week, month, quarter or year (period, default month; page 0 is the current one, 1 the one before): requests delivered, spend, lead time, your time against the agents' time, spend by project, type and stage with rework, time by stage, weekly trend, estimate accuracy and the request list, each number with the previous window's value. format=csv returns the request list as text/csv."
       }
     },
     "/v1/analytics/delivery": {
@@ -7682,7 +7682,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The delivery report for a project manager (period month, quarter or year, default month; page 0 is the current one): what is in flight and whether it is on track (stage, tasks done, expected finish, health), what waits on the owner, the projects, and for the window requests started and finished, time to finish, work in progress by stage, where requests wait, how often plans changed and how reliable delivery was, each number with the previous window's value. format=csv returns the in-flight list as text/csv."
+        "summary": "The delivery report for a project manager (period day, week, month, quarter or year, default month; page 0 is the current one): what is in flight and whether it is on track (stage, tasks done, expected finish, health), what waits on the owner, the projects, and for the window requests started and finished, time to finish, work in progress by stage, where requests wait, how often plans changed and how reliable delivery was, each number with the previous window's value. format=csv returns the in-flight list as text/csv."
       }
     },
     "/v1/analytics/explore": {
@@ -8681,6 +8681,24 @@
     },
     "/v1/sessions": {
       "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "closed",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -8703,7 +8721,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "List open sessions."
+        "summary": "List open sessions. closed=1 lists closed tasks instead: sessions with no work item that are not a manager, worker or reviewer, newest first, at most limit (default 200, at most 1000); pr_state on each says MERGED or CLOSED when its pull request ended."
       },
       "post": {
         "requestBody": {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,7 +17,10 @@ import (
 	"github.com/nickreck/aimessage/internal/client"
 )
 
-const analyticsUsage = "[--day|--week|--month] [-p|--previous N] [--from DATE --to DATE] [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES] [--no-history] [--refresh] [--detail] [--csv|--json]\n       analytics import   read Claude Code, grok and git history now\n       analytics explore  slice any dataset by any dimensions (see analytics schema)\n       analytics report   business report: requests, dollars and hours (" + reportUsage + ")\n       analytics delivery project manager report: what is in flight, stuck and on whom, when it lands (" + deliveryUsage + ")"
+const analyticsUsage = "[--day|--week|--month|--quarter|--year] [--period PERIOD] [-p|--previous N] [--from DATE --to DATE] [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES] [--no-history] [--refresh] [--detail] [--csv|--json]\n       analytics import   read Claude Code, grok and git history now\n       analytics explore  slice any dataset by any dimensions (see analytics schema)\n       analytics report   business report: requests, dollars and hours (" + reportUsage + ")\n       analytics delivery project manager report: what is in flight, stuck and on whom, when it lands (" + deliveryUsage + ")"
+
+// validPeriod reports whether v is a period every analytics report accepts.
+func validPeriod(v string) bool { return slices.Contains(analytics.Periods, v) }
 
 // analyticsCmd prints the analytics report. timesheet is the old name and
 // defaults to the Hours view of the current week.
@@ -52,12 +56,15 @@ func analyticsCmd(cmd string, args []string) error {
 			return args[i], nil
 		}
 		switch a {
-		case "--day", "--week", "--month":
+		case "--day", "--week", "--month", "--quarter", "--year":
 			q.Set("period", strings.TrimPrefix(a, "--"))
 		case "--period":
 			v, err := next()
 			if err != nil {
 				return err
+			}
+			if !validPeriod(v) {
+				return usageErr(cmd + " --period " + strings.Join(analytics.Periods, "|"))
 			}
 			q.Set("period", v)
 		case "--csv":

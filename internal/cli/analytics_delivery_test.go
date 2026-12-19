@@ -8,7 +8,7 @@ import (
 )
 
 func TestDeliveryFlagsValidate(t *testing.T) {
-	for _, args := range [][]string{{"--week"}, {"-p"}, {"-p", "x"}, {"--csv", "--json"}} {
+	for _, args := range [][]string{{"--fortnight"}, {"-p"}, {"-p", "x"}, {"--csv", "--json"}} {
 		if err := deliveryCmd(args); err == nil {
 			t.Errorf("%v should be a usage error", args)
 		}
