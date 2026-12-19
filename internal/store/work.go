@@ -63,6 +63,12 @@ type Work struct {
 	// ClientKey is the idempotency key the client created the item with ("" for none). It is set
 	// once, when the item is created.
 	ClientKey string `json:"-"`
+	// ReviewRounds is how many times the planner may send one of this item's pieces back after a
+	// review before it moves to a stronger builder, and ConsultLimit how many consults one piece's
+	// builder may send before it does. Both are set once, when the item is created; 0 means the
+	// work_review_rounds / work_consult_limit setting applies.
+	ReviewRounds int `json:"review_rounds,omitempty"`
+	ConsultLimit int `json:"consult_limit,omitempty"`
 }
 
 // Plan states.
@@ -112,7 +118,7 @@ var ErrNoWork = errors.New("no such work item")
 const workCols = `id, title, repo, base, objective, shape, autonomy, policy_json, phase, paused, manager_session,
 	worker_session, plan_version, approved_version, created_at, updated_at, closed, cost_cap_micros, loop_state,
 	integration_branch, integration_worktree, integration_reviewer, rubrics_json, rubrics_hash,
-	type, type_source, type_reason, client_key`
+	type, type_source, type_reason, client_key, review_rounds, consult_limit`
 
 func scanWork(sc rowScanner) (Work, error) {
 	var w Work
@@ -121,7 +127,7 @@ func scanWork(sc rowScanner) (Work, error) {
 	if err := sc.Scan(&w.ID, &w.Title, &w.Repo, &w.Base, &w.Objective, &w.Shape, &w.Autonomy, &w.PolicyJSON, &w.Phase,
 		&paused, &w.ManagerSession, &w.WorkerSession, &w.PlanVersion, &w.ApprovedVersion, &created, &updated, &closed, &w.CostCapMicros, &w.LoopState,
 		&w.IntegrationBranch, &w.IntegrationWorktree, &w.IntegrationReviewer, &w.RubricsJSON, &w.RubricsHash,
-		&w.Type, &w.TypeSource, &w.TypeReason, &w.ClientKey); err != nil {
+		&w.Type, &w.TypeSource, &w.TypeReason, &w.ClientKey, &w.ReviewRounds, &w.ConsultLimit); err != nil {
 		return Work{}, err
 	}
 	w.Paused, w.Closed = paused != 0, closed != 0
@@ -138,7 +144,7 @@ func (s *Store) SaveWork(w Work) error {
 	if w.CreatedAt.IsZero() {
 		w.CreatedAt = w.UpdatedAt
 	}
-	_, err := s.DB.Exec(`INSERT INTO work(`+workCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	_, err := s.DB.Exec(`INSERT INTO work(`+workCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		 integration_branch=excluded.integration_branch, integration_worktree=excluded.integration_worktree, integration_reviewer=excluded.integration_reviewer,
 		 type=excluded.type, type_source=excluded.type_source, type_reason=excluded.type_reason,
@@ -150,7 +156,7 @@ func (s *Store) SaveWork(w Work) error {
 		w.ID, w.Title, w.Repo, w.Base, w.Objective, w.Shape, w.Autonomy, w.PolicyJSON, w.Phase, b2i(w.Paused),
 		w.ManagerSession, w.WorkerSession, w.PlanVersion, w.ApprovedVersion, w.CreatedAt.UnixMilli(), w.UpdatedAt.UnixMilli(), b2i(w.Closed), w.CostCapMicros, w.LoopState,
 		w.IntegrationBranch, w.IntegrationWorktree, w.IntegrationReviewer, w.RubricsJSON, w.RubricsHash,
-		w.Type, w.TypeSource, w.TypeReason, w.ClientKey)
+		w.Type, w.TypeSource, w.TypeReason, w.ClientKey, w.ReviewRounds, w.ConsultLimit)
 	return err
 }
 

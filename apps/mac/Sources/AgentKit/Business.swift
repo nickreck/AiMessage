@@ -117,6 +117,44 @@ public enum FastStart {
 
 // MARK: The New request form
 
+/// The kinds of job the wizard offers, in the order shown. The id is the `shape` the daemon takes; "" lets the planner judge.
+public enum JobKind {
+    public struct Choice: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let label: String
+        public let help: String
+    }
+
+    public static let choices: [Choice] = [
+        Choice(id: "", label: "Let the planner decide", help: "The planner judges from your request."),
+        Choice(id: "solution", label: "I know the fix", help: "Plan the fix you describe; don't swap it for another."),
+        Choice(id: "outcome", label: "I know the result I want", help: "You know the result; the planner picks the way there."),
+        Choice(id: "experiment", label: "Try something out", help: "A test to learn from. The changes may be thrown away."),
+        Choice(id: "exploratory", label: "Explore options first", help: "The planner lists options and waits for your pick."),
+    ]
+
+    public static func choice(_ id: String) -> Choice { choices.first { $0.id == id } ?? choices[0] }
+}
+
+/// The two per-job limits on review and questions, and the Settings values they fall back to. 0 in a draft means "use Settings".
+public enum ReviewStrictness {
+    public static let roundsRange = 1...10
+    public static let consultRange = 1...100
+    public static let defaultConsultLimit = 4
+
+    /// work_review_rounds from GET /v1/settings, or the default when unset or 0.
+    public static func effectiveRounds(_ settings: JSON) -> Int {
+        let n = settings.int("work_review_rounds") ?? 0
+        return n > 0 ? Int(n) : ReviewSettings.defaultRounds
+    }
+
+    /// work_consult_limit from GET /v1/settings, or the default when unset or 0.
+    public static func effectiveConsultLimit(_ settings: JSON) -> Int {
+        let n = settings.int("work_consult_limit") ?? 0
+        return n > 0 ? Int(n) : defaultConsultLimit
+    }
+}
+
 /// What the composer holds, and whether it may start. Fast lane skips planning: no autonomy, planner or budget.
 public struct RequestDraft: Equatable, Sendable {
     public var objective = ""
@@ -127,6 +165,11 @@ public struct RequestDraft: Equatable, Sendable {
     public var plannerEffort = ""
     public var budgetText = ""
     public var title = ""
+    /// The kind of job (`JobKind`); "" lets the planner judge.
+    public var shape = ""
+    /// Per-job limits; 0 means the Settings value applies (`ReviewStrictness`).
+    public var reviewRounds = 0
+    public var consultLimit = 0
 
     public init() {}
 
@@ -163,23 +206,28 @@ public struct RequestDraft: Equatable, Sendable {
     /// The body of POST /v1/work for a planned request (not the fast lane).
     public func workBody(attachments: [[String: String]] = [], confirmBudget: Bool = false) -> JSON {
         WorkCreateBody.make(repo: project, objective: objective.trimmingCharacters(in: .whitespacesAndNewlines),
-                            title: title.trimmingCharacters(in: .whitespaces), autonomy: level,
+                            title: title.trimmingCharacters(in: .whitespaces), shape: shape, autonomy: level,
                             managerModel: plannerModel, managerEffort: plannerEffort,
-                            attachments: attachments, costCapUSD: budgetUSD, confirmBudget: confirmBudget)
+                            attachments: attachments, costCapUSD: budgetUSD, confirmBudget: confirmBudget,
+                            reviewRounds: reviewRounds, consultLimit: consultLimit)
     }
 }
 
 public enum WorkCreateBody {
     /// The body of POST /v1/work. Empty optional fields are sent empty, as the daemon takes them.
+    /// The two review limits are sent only when set (above 0); otherwise the Settings values apply.
     public static func make(repo: String, objective: String, title: String = "", base: String = "", branch: String = "",
                             shape: String = "", autonomy: Int, managerModel: String = "", managerEffort: String = "",
-                            attachments: [[String: String]] = [], costCapUSD: Double? = nil, confirmBudget: Bool = false) -> JSON {
+                            attachments: [[String: String]] = [], costCapUSD: Double? = nil, confirmBudget: Bool = false,
+                            reviewRounds: Int = 0, consultLimit: Int = 0) -> JSON {
         var body: JSON = [
             "repo": repo, "objective": objective, "title": title, "base": base, "branch": branch, "shape": shape,
             "autonomy": autonomy, "manager_model": managerModel, "manager_effort": managerEffort,
             "confirm_budget": confirmBudget,
         ]
         if let cap = costCapUSD, cap > 0 { body["cost_cap_usd"] = cap }
+        if reviewRounds > 0 { body["review_rounds"] = reviewRounds }
+        if consultLimit > 0 { body["consult_limit"] = consultLimit }
         if !attachments.isEmpty { body["attachments"] = attachments }
         return body
     }

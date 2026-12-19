@@ -218,11 +218,13 @@ extension AppModel {
     /// Creates a work item and opens its page. A budget warning comes back so the sheet can confirm it.
     func createWork(repo: String, objective: String, title: String = "", base: String = "", branch: String = "", shape: String = "",
                     autonomy: Int, managerModel: String = "", managerEffort: String = "",
-                    attachments: [DraftAttachment] = [], costCapUSD: Double? = nil, confirmBudget: Bool = false) async -> WorkCreateOutcome {
+                    attachments: [DraftAttachment] = [], costCapUSD: Double? = nil, confirmBudget: Bool = false,
+                    reviewRounds: Int = 0, consultLimit: Int = 0) async -> WorkCreateOutcome {
         let body = WorkCreateBody.make(
             repo: repo, objective: objective, title: title, base: base, branch: branch, shape: shape, autonomy: autonomy,
             managerModel: managerModel, managerEffort: managerEffort,
-            attachments: Self.createAttachments(attachments), costCapUSD: costCapUSD, confirmBudget: confirmBudget)
+            attachments: Self.createAttachments(attachments), costCapUSD: costCapUSD, confirmBudget: confirmBudget,
+            reviewRounds: reviewRounds, consultLimit: consultLimit)
         do {
             let obj = try await postJSON("/v1/work", body)
             guard let detail = WorkDetail(obj) else { throw DaemonError.connect("the daemon did not return the work item") }

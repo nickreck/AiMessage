@@ -23,6 +23,10 @@ struct RequestOptionsCard: View {
             }
             .padding(AppSpacing.xl)
             Divider()
+            JobKindRow(shape: $draft.shape)
+            Divider()
+            ReviewStrictnessRow(reviewRounds: $draft.reviewRounds, consultLimit: $draft.consultLimit, settings: model.settings)
+            Divider()
             HStack(alignment: .center, spacing: AppSpacing.xl) {
                 VStack(alignment: .leading, spacing: AppSpacing.hairline) {
                     optionLabel("Planner", "Reads your project and writes the plan.",
@@ -94,6 +98,10 @@ struct PlanOptionsCard: View {
             }
             .padding(AppSpacing.xl)
             Divider()
+            JobKindRow(shape: $draft.shape)
+            Divider()
+            ReviewStrictnessRow(reviewRounds: $draft.reviewRounds, consultLimit: $draft.consultLimit, settings: model.settings)
+            Divider()
             HStack(alignment: .center, spacing: AppSpacing.xl) {
                 RequestOptionLabel(title: "Budget", hint: "Asks before spending more.",
                                    help: "The job pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
@@ -107,6 +115,62 @@ struct PlanOptionsCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .overviewCardBackground()
+    }
+}
+
+/// "Kind of job": how the planner should approach the job. Its one-line explanation sits under the label.
+struct JobKindRow: View {
+    @Binding var shape: String
+
+    var body: some View {
+        HStack(alignment: .center, spacing: AppSpacing.xl) {
+            VStack(alignment: .leading, spacing: AppSpacing.hairline) {
+                RequestOptionLabel(title: "Kind of job", hint: "Tells the planner how to approach it.",
+                                   help: "Tells the planner how to approach the job. Leave it on Let the planner decide when unsure.")
+                Text(JobKind.choice(shape).help).font(AppFont.meta).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: AppSpacing.lg)
+            Picker("Kind of job", selection: $shape) {
+                ForEach(JobKind.choices) { c in Text(c.label).tag(c.id) }
+            }
+            .labelsHidden().fixedSize()
+        }
+        .padding(AppSpacing.xl)
+    }
+}
+
+/// "Review strictness": the two per-job limits, each a stepper. A value left alone shows the Settings default.
+struct ReviewStrictnessRow: View {
+    @Binding var reviewRounds: Int
+    @Binding var consultLimit: Int
+    /// GET /v1/settings, for the value shown while a stepper is left alone.
+    let settings: JSON
+
+    var body: some View {
+        HStack(alignment: .center, spacing: AppSpacing.xl) {
+            RequestOptionLabel(title: "Review strictness", hint: "When a stronger builder takes over.",
+                               help: "A part that is sent back this many times after review, or whose builder asks this many questions, moves to a stronger builder.")
+            Spacer(minLength: AppSpacing.lg)
+            VStack(alignment: .trailing, spacing: AppSpacing.md) {
+                stepper("Send-backs", value: $reviewRounds, range: ReviewStrictness.roundsRange,
+                        fallback: ReviewStrictness.effectiveRounds(settings))
+                stepper("Questions", value: $consultLimit, range: ReviewStrictness.consultRange,
+                        fallback: ReviewStrictness.effectiveConsultLimit(settings))
+            }
+        }
+        .padding(AppSpacing.xl)
+    }
+
+    /// One limit: its name, its value (marked as the default while the draft is 0), and a stepper that sets the draft.
+    private func stepper(_ name: String, value: Binding<Int>, range: ClosedRange<Int>, fallback: Int) -> some View {
+        let isDefault = value.wrappedValue == 0
+        let shown = isDefault ? fallback : value.wrappedValue
+        return HStack(spacing: AppSpacing.md) {
+            Text(name).font(AppFont.meta).foregroundStyle(.secondary)
+            Text(isDefault ? "\(shown) (default)" : "\(shown)").font(AppFont.label).monospacedDigit()
+            Stepper(name, value: Binding(get: { shown }, set: { value.wrappedValue = $0 }), in: range)
+                .labelsHidden()
+        }
     }
 }
 

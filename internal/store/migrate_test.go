@@ -135,7 +135,7 @@ func TestSessionRoleColumnsMigrate(t *testing.T) {
 // A database from before the work-entry kind index and the client key opens, gains both, and keeps
 // its rows.
 func TestWorkClientKeyAndKindIndexMigrate(t *testing.T) {
-	path := seedDB(t, migrations[:len(migrations)-2])
+	path := seedDB(t, migrations[:len(migrations)-3])
 	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -151,6 +151,22 @@ func TestWorkClientKeyAndKindIndexMigrate(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got, err := s.WorkByClientKey("k"); err != nil || got.ID != "w" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+// A database from before per-job review limits opens, gains both columns at 0, and keeps its rows.
+func TestWorkReviewLimitsMigrate(t *testing.T) {
+	path := seedDB(t, migrations[:len(migrations)-1])
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if err := s.SaveWork(Work{ID: "w", Title: "t", Phase: "planning", ReviewRounds: 5, ConsultLimit: 7}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.GetWork("w"); err != nil || got.ReviewRounds != 5 || got.ConsultLimit != 7 {
 		t.Fatalf("%+v %v", got, err)
 	}
 }

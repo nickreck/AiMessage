@@ -320,6 +320,35 @@ func TestWorkRecordsItsRubricsOnce(t *testing.T) {
 	}
 }
 
+// A work item's review strictness round-trips, is 0 when not set, and never changes after creation.
+func TestWorkRecordsItsReviewLimitsOnce(t *testing.T) {
+	s := workStore(t)
+	if w, _ := s.GetWork("w1"); w.ReviewRounds != 0 || w.ConsultLimit != 0 {
+		t.Fatalf("an item saved without limits has 0 (the settings apply): %+v", w)
+	}
+	if err := s.SaveWork(Work{ID: "w2", Title: "t", Repo: "r", Objective: "o", Autonomy: 3, Phase: "planning", ManagerSession: "m2", ReviewRounds: 1, ConsultLimit: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if w, _ := s.GetWork("w2"); w.ReviewRounds != 1 || w.ConsultLimit != 2 {
+		t.Fatalf("%+v", w)
+	}
+	if _, err := s.UpdateWork("w2", func(w *Work) error {
+		w.Phase, w.ReviewRounds, w.ConsultLimit = "ready", 9, 99
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if ws, _ := s.ListWork(false); len(ws) == 0 {
+		t.Fatal("no work listed")
+	} else {
+		for _, w := range ws {
+			if w.ID == "w2" && (w.ReviewRounds != 1 || w.ConsultLimit != 2 || w.Phase != "ready") {
+				t.Fatalf("the limits are set once: %+v", w)
+			}
+		}
+	}
+}
+
 func TestWorkClientKeyIsUniqueAndFindable(t *testing.T) {
 	s := openTest(t)
 	a := Work{ID: "a", Title: "A", Phase: "planning", ClientKey: "key-1"}
