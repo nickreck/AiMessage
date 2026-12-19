@@ -23,6 +23,13 @@ var requestMeasures = []Measure{
 	{"agent_sec", "Agent time", "sec", false},
 	{"estimated", "Delivered with an estimate", "count", false},
 	{"within_estimate", "Delivered within estimate", "count", false},
+	{"review_rounds", "Review rounds", "count", false},
+	{"consults", "Consults", "count", false},
+	{"plan_versions", "Plan versions", "count", false},
+	{"owner_questions", "Questions to you", "count", false},
+	{"relaunches", "Session relaunches", "count", false},
+	{"tool_calls", "Tool calls", "count", false},
+	{"escalations", "Builder escalations", "count", false},
 	{"avg_lead_time_sec", "Average lead time", "sec", true},
 	{"cost_per_request", "Spend per request", "usd", true},
 	{"rework_share", "Share of spend redoing work", "pct", true},
@@ -35,6 +42,16 @@ func requestRows(st *store.Store, cfg config.Config, q Query) ([]frow, []string,
 	facts, err := loadFacts(st, cfg, time.Now())
 	if err != nil {
 		return nil, nil, err
+	}
+	calls, err := st.ListToolCalls("", time.Time{})
+	if err != nil {
+		return nil, nil, err
+	}
+	toolCalls := map[string]int{}
+	for _, c := range calls {
+		if inSpan(c.At, q.From, q.To) {
+			toolCalls[c.WorkID]++
+		}
 	}
 	var rows []frow
 	for _, f := range facts {
@@ -52,12 +69,26 @@ func requestRows(st *store.Store, cfg config.Config, q Query) ([]frow, []string,
 		o, a := f.owner(q.From, q.To)
 		r.add("owner_sec", float64(o))
 		r.add("agent_sec", float64(a))
-		st := f.stages(q.From, q.To)
-		r.add("planning_sec", st.Planning.Seconds())
-		r.add("awaiting_approval_sec", st.AwaitingApproval.Seconds())
-		r.add("building_sec", st.Building.Seconds())
-		r.add("checking_sec", st.Checking.Seconds())
-		r.add("waiting_on_you_sec", st.WaitingOnYou.Seconds())
+		counts := countEntries(f.entries, q.From, q.To)
+		r.add("review_rounds", float64(counts.ReviewRounds))
+		r.add("consults", float64(counts.Consults))
+		r.add("owner_questions", float64(counts.OwnerQuestions))
+		r.add("relaunches", float64(counts.Relaunches))
+		r.add("escalations", float64(counts.Escalations))
+		r.add("tool_calls", float64(toolCalls[f.w.ID]))
+		if plans, err := st.ListPlans(f.w.ID); err == nil {
+			for _, p := range plans {
+				if inSpan(p.CreatedAt, q.From, q.To) {
+					r.add("plan_versions", 1)
+				}
+			}
+		}
+		sg := f.stages(q.From, q.To)
+		r.add("planning_sec", sg.Planning.Seconds())
+		r.add("awaiting_approval_sec", sg.AwaitingApproval.Seconds())
+		r.add("building_sec", sg.Building.Seconds())
+		r.add("checking_sec", sg.Checking.Seconds())
+		r.add("waiting_on_you_sec", sg.WaitingOnYou.Seconds())
 		switch f.state {
 		case StateDelivered:
 			if !f.deliveredAt.Before(q.From) && f.deliveredAt.Before(q.To) {

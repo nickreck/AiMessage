@@ -579,7 +579,7 @@ func (o *Orchestrator) mergePiece(w store.Work, row store.WorkPiece, st *runStat
 
 // relaunchPiece starts a builder's session again on a fresh conversation built from its piece, the
 // plan, what its branch holds and what the planner said so far.
-func (o *Orchestrator) relaunchPiece(w store.Work, session string, as *agentState) error {
+func (o *Orchestrator) relaunchPiece(w store.Work, session string, as *agentState, reason string) error {
 	svc := o.o.Service
 	row, ok, _ := o.o.Store.PieceBySession(w.ID, session)
 	if !ok {
@@ -594,7 +594,9 @@ func (o *Orchestrator) relaunchPiece(w store.Work, session string, as *agentStat
 		return fmt.Errorf("work %s has no current plan to bootstrap a builder from", w.ID)
 	}
 	prompt := BuilderBootstrapPrompt(w, plan, svc.BuilderPieceFor(w, gx, row), o.o.Agents.Summary(session), svc.PieceNotes(w.ID, row.ID), "")
-	if err := o.o.Agents.Restart(session, prompt); err != nil {
+	err = o.o.Agents.Restart(session, prompt)
+	o.relaunched(w, RoleWorker, session, RelaunchRestart, reason, err)
+	if err != nil {
 		return err
 	}
 	pending, _ := o.o.Store.PendingDelivery(w.ID, RoleWorker)
@@ -632,7 +634,7 @@ func (o *Orchestrator) RestartPiece(workID, pieceID string) error {
 	}
 	pr := st.piece(pieceID)
 	pr.as.failures, pr.as.retried, pr.as.gaveUp, pr.as.nextTry = 0, false, false, time.Time{}
-	if err := o.relaunchPiece(w, row.SessionID, &pr.as); err != nil {
+	if err := o.relaunchPiece(w, row.SessionID, &pr.as, RelaunchOwner); err != nil {
 		return err
 	}
 	st.count(&st.restarts)

@@ -103,28 +103,20 @@ func loadFacts(st *store.Store, cfg config.Config, now time.Time) ([]*reqFact, e
 	}
 	out := make([]*reqFact, 0, len(works))
 	for _, w := range works {
-		f := &reqFact{w: w, created: w.CreatedAt, acts: map[int64]*minuteAct{}}
+		entries, err := st.ListEntries(w.ID, 0, 0)
+		if err != nil {
+			return nil, err
+		}
+		var sess []store.Session
+		sess = append(sess, byWork[w.ID]...)
+		f, err := newReqFact(st, w, entries, sess, usageBy, now, storedCost)
+		if err != nil {
+			return nil, err
+		}
 		f.project = w.Repo
 		if t, ok := titles[w.Repo]; ok {
 			f.project = t
 		}
-		if f.entries, err = st.ListEntries(w.ID, 0, 0); err != nil {
-			return nil, err
-		}
-		if g, ok, err := st.LatestGraph(w.ID, 0); err == nil && ok {
-			f.pieces, _ = st.Pieces(w.ID, g.Version)
-		}
-		f.readLedger(now)
-		if v := f.firstApprovedVersion(); v > 0 {
-			if g, ok, err := st.LatestGraph(w.ID, v); err == nil && ok {
-				f.approvedPieces, _ = st.Pieces(w.ID, g.Version)
-			}
-		}
-		f.readEstimate()
-		var sess []store.Session
-		sess = append(sess, byWork[w.ID]...)
-		f.classifyAndPrice(st, sess, usageBy)
-		f.readPR(st, sess)
 		// Activity of the request's sessions, plus time its request page was on screen.
 		ids := []string{"work:" + w.ID}
 		for _, s := range sess {
@@ -142,10 +134,40 @@ func loadFacts(st *store.Store, cfg config.Config, now time.Time) ([]*reqFact, e
 				m.agent += a.AgentSec
 			}
 		}
-		f.resolveType()
 		out = append(out, f)
 	}
 	return out, nil
+}
+
+// storedCost is a usage row's cost as the store recorded it; rows without one are not spend.
+func storedCost(u store.Usage) (int64, bool) {
+	if u.CostMicros == nil {
+		return 0, false
+	}
+	return *u.CostMicros, true
+}
+
+// newReqFact reads what the business report and the job summaries know about one request from its
+// ledger, its pieces and its sessions' usage. sess are the request's sessions and usageBy their usage
+// rows by session id; price says what a usage row cost (false when it is not known). The project and
+// activity are the caller's to fill in.
+func newReqFact(st *store.Store, w store.Work, entries []store.WorkEntry, sess []store.Session, usageBy map[string][]store.Usage, now time.Time, price func(store.Usage) (int64, bool)) (*reqFact, error) {
+	f := &reqFact{w: w, created: w.CreatedAt, acts: map[int64]*minuteAct{}, entries: entries}
+	f.project = w.Repo
+	if g, ok, err := st.LatestGraph(w.ID, 0); err == nil && ok {
+		f.pieces, _ = st.Pieces(w.ID, g.Version)
+	}
+	f.readLedger(now)
+	if v := f.firstApprovedVersion(); v > 0 {
+		if g, ok, err := st.LatestGraph(w.ID, v); err == nil && ok {
+			f.approvedPieces, _ = st.Pieces(w.ID, g.Version)
+		}
+	}
+	f.readEstimate()
+	f.classifyAndPrice(st, sess, usageBy, price)
+	f.readPR(st, sess)
+	f.resolveType()
+	return f, nil
 }
 
 // readLedger finds when the request was delivered or cancelled and whether phases were logged.
@@ -270,7 +292,7 @@ func (f *reqFact) resolveType() {
 // own session is planning, builders are building, reviewers are checking. Rework is what the
 // builders and reviewers spent after a piece's first attempt (a retry or an escalation) and what
 // they spent on fix rounds after a review asked for changes.
-func (f *reqFact) classifyAndPrice(st *store.Store, sess []store.Session, usageBy map[string][]store.Usage) {
+func (f *reqFact) classifyAndPrice(st *store.Store, sess []store.Session, usageBy map[string][]store.Usage, price func(store.Usage) (int64, bool)) {
 	pieceOf := map[string]string{} // builder session -> piece
 	firstBuilder := map[string]bool{}
 	if m, err := st.PieceSessionMap(f.w.ID); err == nil {
@@ -327,13 +349,14 @@ func (f *reqFact) classifyAndPrice(st *store.Store, sess []store.Session, usageB
 			first = true
 		}
 		for _, u := range usageBy[s.ID] {
-			if u.CostMicros == nil {
+			micros, ok := price(u)
+			if !ok {
 				if u.InputTokens != nil || u.OutputTokens != nil {
 					f.unpriced = true
 				}
 				continue
 			}
-			ev := spendEvent{at: u.At, usd: float64(*u.CostMicros) / 1e6, stage: stage}
+			ev := spendEvent{at: u.At, usd: float64(micros) / 1e6, stage: stage}
 			if stage != stagePlanning {
 				if !first {
 					ev.stage = stageRework

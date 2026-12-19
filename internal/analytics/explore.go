@@ -239,6 +239,21 @@ var meetingMeasures = []Measure{
 	{"avg_meeting_sec", "Average length", "sec", true},
 }
 
+var jobStepMeasures = []Measure{
+	{"steps", "Steps", "count", false},
+	{"timed_steps", "Steps with a time", "count", false},
+	{"duration_sec", "Time taken", "sec", false},
+	{"avg_duration_sec", "Average time per step", "sec", true},
+	{"cost", "Estimated spend", "usd", false},
+	{"input_tokens", "Input tokens", "tokens", false},
+	{"output_tokens", "Output tokens", "tokens", false},
+	{"tool_calls", "Tool calls", "count", false},
+	{"tool_errors", "Tool calls that failed", "count", false},
+	{"review_rounds", "Review rounds", "count", false},
+	{"consults", "Consults", "count", false},
+	{"relaunches", "Relaunches", "count", false},
+}
+
 var memoryMeasures = []Measure{
 	{"events", "Memory lookups", "count", false},
 	{"recalls", "Recalled by hook", "count", false},
@@ -286,6 +301,11 @@ func DatasetSchema() Schema {
 			Dims: dims(Dim{"project", "Project", false}, Dim{"type", "Request type", false}, Dim{"type_source", "Type chosen by", false}, Dim{"state", "State", false},
 				Dim{"shape", "Shape", false}, Dim{"request", "Request", false}),
 			Measures: requestMeasures},
+		{Key: "job_steps", Label: "Job steps", About: "Every step of every job: who did it, with which model, how long it took and what it cost.",
+			Dims: dims(Dim{"job", "Job", false}, Dim{"project", "Project", false}, Dim{"kind", "Step", false}, Dim{"role", "Role", false},
+				Dim{"model", "Model", false}, Dim{"effort", "Effort", false}, Dim{"piece", "Piece", false}, Dim{"source", "Where it was recorded", false},
+				Dim{"ok", "Succeeded", false}),
+			Measures: jobStepMeasures},
 		{Key: "memory", Label: "Memory", About: "Every time memory was consulted: the recall a hook injected, and the searches and saves an agent made itself.",
 			Dims: dims(Dim{"repo", "Repo", false}, Dim{"session", "Session", false}, Dim{"kind", "Kind", false}, Dim{"source", "Hook or agent", false},
 				Dim{"event", "Hook event or tool", false}, Dim{"result", "Found something", false}, Dim{"query", "Query", false}),
@@ -352,6 +372,8 @@ func derive(dataset string, m map[string]float64) {
 		m["estimate_accuracy"] = 100 * ratio(m["within_estimate"], m["estimated"])
 	case "meetings":
 		m["avg_meeting_sec"] = ratio(m["meeting_sec"], m["meetings"])
+	case "job_steps":
+		m["avg_duration_sec"] = ratio(m["duration_sec"], m["timed_steps"])
 	case "memory":
 		looked := m["recalls"] + m["searches"]
 		m["hit_rate"] = 100 * ratio(looked-m["empty"], looked)
