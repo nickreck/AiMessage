@@ -11,7 +11,7 @@ import SwiftUI
 /// "list:search" (a search typed) and "list:more" (every finished request shown). "settings:projects" draws Settings > Projects.
 /// AIMESSAGE_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and AIMESSAGE_SNAPSHOT_APPEARANCE=dark
 /// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request without a daemon and "fixture:request:open"
-/// the same with every collapsible section open, "fixture:chat" the same with the planner chat panel open; "fixture:delivery" (the delivery report), "fixture:report" (the Factory view's business report; its PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
+/// the same with every collapsible section open, "fixture:chat" the same with the planner chat panel open; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
 /// (the Routing pane) are drawn from fixed data too. These pages are drawn in an offscreen window of that size, so a long page
 /// is not cut off by the screen.
 /// AIMESSAGE_SNAPSHOT_WINDOW=WxH sets the live window's content size (820 is the narrowest it goes), and <dir>/toolbar.txt then says
@@ -169,7 +169,7 @@ enum Snapshot {
 
     private static func writeFixture(_ id: String, want: CGSize?, to url: URL) async {
         SnapshotFixture.useFixtures = true
-        SnapshotFixture.openAll = id.hasSuffix(":open") || id == "fixture:questions" || id == "settings:routing" || id == "settings:rubrics-open" || id == "settings:skill-sheet-edit"
+        SnapshotFixture.openAll = id.hasSuffix(":open") || id.hasPrefix("fixture:analytics") || id == "fixture:questions" || id == "settings:routing" || id == "settings:rubrics-open" || id == "settings:skill-sheet-edit"
         SnapshotFixture.openChat = id.hasPrefix("fixture:chat")
         defer {
             SnapshotFixture.useFixtures = false
@@ -196,12 +196,12 @@ enum Snapshot {
             page = AnyView(RubricsPane().environmentObject(model).frame(width: 680, height: height, alignment: .top))
         } else if id == "settings:routing" {
             page = AnyView(RoutingPane().environmentObject(model).frame(width: 680, height: height, alignment: .top))
-        } else if id == "fixture:report" {
-            let report = BusinessReport(SnapshotFixture.businessReport)
-            _ = BusinessReportExport.writePDF(report, theme: model.theme, to: url.deletingPathExtension().appendingPathExtension("pdf"))
-            page = AnyView(BusinessReportView().padding(.bottom, AppSpacing.wide).environmentObject(model).frame(width: width, height: height, alignment: .top))
-        } else if id == "fixture:delivery" {
-            page = AnyView(DeliveryReportView(onOpen: { _ in }).padding(.bottom, AppSpacing.wide).environmentObject(model).frame(width: width, height: height, alignment: .top))
+        } else if let tab = analyticsTab(id) {
+            if tab == .costs {
+                let report = BusinessReport(SnapshotFixture.businessReport)
+                _ = BusinessReportExport.writePDF(report, theme: model.theme, to: url.deletingPathExtension().appendingPathExtension("pdf"))
+            }
+            page = AnyView(AnalyticsWindow(tab: tab, snapshot: true).environmentObject(model).frame(width: max(width, 1000)))
         } else if id == "fixture:questions" {
             page = AnyView(QuestionsPanel().padding(AppSpacing.section).environmentObject(model).frame(width: width, height: height, alignment: .top))
         } else {
@@ -211,6 +211,19 @@ enum Snapshot {
             page = AnyView(work.frame(width: width, height: height, alignment: .top))
         }
         await writeOffscreen(AnyView(page.background(Color(nsColor: .windowBackgroundColor)).themed(model.theme)), to: url)
+    }
+
+    /// The Analytics window tab a fixture page draws: "fixture:analytics" (Overview, or "fixture:analytics:<tab>" for any tab),
+    /// "fixture:report" (Costs) and "fixture:delivery" (Delivery).
+    static func analyticsTab(_ id: String) -> AnalyticsTab? {
+        switch id {
+        case "fixture:analytics": return .overview
+        case "fixture:report": return .costs
+        case "fixture:delivery": return .delivery
+        default:
+            let prefix = "fixture:analytics:"
+            return id.hasPrefix(prefix) ? AnalyticsTab(rawValue: String(id.dropFirst(prefix.count))) : nil
+        }
     }
 
     /// Draws a view in a window nobody sees and saves it.

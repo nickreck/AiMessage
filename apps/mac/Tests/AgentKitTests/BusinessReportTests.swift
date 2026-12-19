@@ -51,6 +51,8 @@ struct BusinessReportTests {
         #expect(BusinessFormat.fileStem(period: "year", from: "2026-01-01") == "2026")
         #expect(BusinessFormat.previousName("quarter") == "last quarter")
         #expect(BusinessFormat.previousName("month") == "last month")
+        #expect(BusinessFormat.previousName("week") == "last week")
+        #expect(BusinessFormat.fileStem(period: "day", from: "2026-12-19") == "2026-12-19")
     }
 
     @Test func decodesTheContractExample() {

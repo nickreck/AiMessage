@@ -21,133 +21,7 @@ enum ReportColor {
     static let magenta = pair(0xee7fac, 0xe24d8b)
 }
 
-// MARK: Sheet and screen
-
-/// The Factory view's Analytics: the business report in a sheet.
-struct BusinessReportSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @EnvironmentObject var model: AppModel
-    /// Delivery (for a project manager) opens first; Costs is the original report, unchanged.
-    @State private var view = ReportKind.delivery
-
-    enum ReportKind: String { case delivery = "Delivery", costs = "Costs" }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Picker("Report", selection: $view) {
-                Text("Delivery").tag(ReportKind.delivery)
-                Text("Costs").tag(ReportKind.costs)
-            }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
-            .padding(.top, AppSpacing.xl)
-            .accessibilityLabel("Report view")
-            switch view {
-            case .delivery:
-                DeliveryReportView(onOpen: { id in
-                    model.selectedID = SidebarID.work(id)
-                    model.open = nil
-                    model.workPair = []
-                    dismiss()
-                })
-            case .costs:
-                BusinessReportView()
-            }
-            Divider()
-            HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
-                .padding(.horizontal, AppSpacing.section).padding(.vertical, AppSpacing.xl)
-        }
-        .frame(minWidth: 960, idealWidth: 1040, minHeight: 640, idealHeight: 780)
-    }
-}
-
-/// Where the time and money went, in plain words: loads the report for a month, quarter or year and draws it.
-struct BusinessReportView: View {
-    @EnvironmentObject var model: AppModel
-    @Environment(\.appTheme) private var theme
-    @State private var period = "quarter"
-    @State private var page = 0
-    @State private var report: BusinessReport?
-    @State private var loading = false
-    @State private var error = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.page) {
-            header
-            ErrorLine(text: error)
-            ScrollView {
-                if let report {
-                    if report.isEmpty { empty(report) } else { BusinessReportBody(report: report).padding(.bottom, AppSpacing.wide) }
-                } else if loading {
-                    ProgressView().controlSize(.large).frame(maxWidth: .infinity, minHeight: 240)
-                }
-            }
-        }
-        .padding(.horizontal, AppSpacing.section).padding(.top, AppSpacing.section)
-        .task(id: "\(period)-\(page)") { await load() }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Report").font(AppFont.title)
-                Spacer()
-                if loading { ProgressView().controlSize(.small) }
-                Button("Export CSV") { Task { await exportCSV() } }.disabled(report == nil)
-                Button("Export PDF") { exportPDF() }.disabled(report == nil || report?.isEmpty == true)
-            }
-            HStack(spacing: AppSpacing.lg) {
-                Picker("Period", selection: $period) {
-                    Text("Month").tag("month")
-                    Text("Quarter").tag("quarter")
-                    Text("Year").tag("year")
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .onChange(of: period) { _, _ in page = 0 }
-                Button { page += 1 } label: { Image(systemName: "chevron.left") }.help("Earlier")
-                Button { page = max(0, page - 1) } label: { Image(systemName: "chevron.right") }.disabled(page == 0).help("Later")
-                Text(report?.rangeText ?? "").font(AppFont.body).foregroundStyle(.secondary)
-                Spacer()
-            }
-        }
-    }
-
-    private func empty(_ r: BusinessReport) -> some View {
-        VStack(spacing: AppSpacing.md) {
-            Image(systemName: "tray").font(AppFont.system(size: 34)).foregroundStyle(.tertiary)
-            Text("No jobs in this period").font(AppFont.section)
-            Text("Nothing was started, delivered or spent between \(r.rangeText). Use the arrows to look at another period.")
-                .font(AppFont.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, minHeight: 280)
-    }
-
-    private func load() async {
-        if SnapshotFixture.useFixtures { report = BusinessReport(SnapshotFixture.businessReport); return }
-        loading = true; error = ""
-        defer { loading = false }
-        do { report = BusinessReport(try await model.getJSON("/v1/analytics/business?period=\(period)&page=\(page)")) }
-        catch { self.error = errorText(error) }
-    }
-
-    private func exportCSV() async {
-        do {
-            let data = try await model.client.get("/v1/analytics/business?period=\(period)&page=\(page)&format=csv")
-            let panel = NSSavePanel()
-            panel.nameFieldStringValue = "Report \(BusinessFormat.fileStem(period: period, from: report?.from ?? "")).csv"
-            panel.allowedContentTypes = [.commaSeparatedText]
-            if panel.runModal() == .OK, let url = panel.url { try data.write(to: url) }
-        } catch { self.error = errorText(error) }
-    }
-
-    private func exportPDF() {
-        guard let report else { return }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Report \(BusinessFormat.fileStem(period: period, from: report.from)).pdf"
-        panel.allowedContentTypes = [.pdf]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        if !BusinessReportExport.writePDF(report, theme: theme, to: url) { error = "The PDF could not be saved." }
-    }
-}
+// MARK: Export
 
 enum BusinessReportExport {
     /// The report as one tall PDF page, drawn light so it prints the same everywhere.
@@ -176,11 +50,14 @@ enum BusinessReportExport {
 
 // MARK: Body
 
-/// The report itself, without controls: the screen draws it in a scroll view and the PDF export renders it as is.
+/// The report itself, without controls. The PDF export renders all of it (`.full`); the Analytics window's Costs tab draws
+/// `.costs`, which leaves out what Overview and Delivery already show (the headline, this month's budget, delivered per week,
+/// right first time and merged), so each figure is in one place on screen.
 struct BusinessReportBody: View {
+    enum Layout { case full, costs }
     let report: BusinessReport
     var title = false
-    @Environment(\.appTheme) private var theme
+    var layout = Layout.full
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
@@ -190,8 +67,10 @@ struct BusinessReportBody: View {
                     Text(report.rangeText).font(AppFont.body).foregroundStyle(.secondary)
                 }
             }
-            tiles
-            budget
+            if layout == .full {
+                BusinessHeadline(report: report)
+                BusinessBudgetBar(report: report)
+            }
             money
             time
             delivery
@@ -200,23 +79,44 @@ struct BusinessReportBody: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
 
-    // Headline
+/// The headline figures of the business report, each against the period before.
+struct BusinessHeadline: View {
+    let report: BusinessReport
+    /// Overview adds figures of its own after these.
+    var extra: [ReportTileItem] = []
 
-    private var tiles: some View {
+    var body: some View {
         let prev = BusinessFormat.previousName(report.period)
-        return LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: AppSpacing.xl)], alignment: .leading, spacing: AppSpacing.xl) {
+        ReportGrid(minimum: 200) {
             ReportTile(label: "Jobs delivered", value: BusinessFormat.count(report.delivered.value), metric: report.delivered, better: .higher, since: prev)
-            ReportTile(label: "Spend", value: BusinessFormat.money(report.spend.value), metric: report.spend, better: .neither, since: prev)
+            ReportTile(label: "Spent on jobs", value: BusinessFormat.money(report.spend.value), metric: report.spend, better: .neither, since: prev)
             ReportTile(label: "Cost per job", value: BusinessFormat.money(report.costPerDelivered.value), metric: report.costPerDelivered, better: .lower, since: prev)
             ReportTile(label: "Time to deliver", value: BusinessFormat.duration(report.leadTime.value), metric: report.leadTime, better: .lower, since: prev)
-            ReportTile(label: "Your time", value: BusinessFormat.duration(report.ownerTime.value), metric: report.ownerTime, better: .neither, since: prev)
+            ReportTile(label: "Your time on jobs", value: BusinessFormat.duration(report.ownerTime.value), metric: report.ownerTime, better: .neither, since: prev)
             ReportTile(label: "Agent hours per hour of yours", value: BusinessFormat.trim(report.agentPerOwnerHour.value), metric: report.agentPerOwnerHour, better: .higher, since: prev)
-            ReportTile(label: "Waiting on you", value: BusinessFormat.duration(report.waitingOnYou.value), metric: report.waitingOnYou, better: .lower, since: prev)
+            ReportTile(label: "Jobs waited on you", value: BusinessFormat.duration(report.waitingOnYou.value), metric: report.waitingOnYou, better: .lower, since: prev)
+            ForEach(extra) { e in ReportTile(label: e.label, value: e.value, metric: e.metric, better: e.better, since: prev) }
         }
     }
+}
 
-    private var budget: some View {
+/// A headline figure handed to BusinessHeadline.
+struct ReportTileItem: Identifiable {
+    var id: String { label }
+    let label: String
+    let value: String
+    let metric: BusinessReport.Metric
+    let better: BusinessFormat.Better
+}
+
+/// This month's spend, where it is heading by month end, and the budget.
+struct BusinessBudgetBar: View {
+    let report: BusinessReport
+    @Environment(\.appTheme) private var theme
+
+    var body: some View {
         let over = report.monthBudget.map { report.monthProjection > $0 } ?? false
         let scale = max(report.monthBudget ?? 0, report.monthProjection, report.monthSpend, 1)
         return ReportCard {
@@ -249,7 +149,9 @@ struct BusinessReportBody: View {
             }
         }
     }
+}
 
+extension BusinessReportBody {
     // Money
 
     private var money: some View {
@@ -316,9 +218,13 @@ struct BusinessReportBody: View {
 
     private var delivery: some View {
         let p = report.predictability
-        return ReportSection("Delivery", note: "How much was delivered, how long it took, and how reliable it was.") {
+        let full = layout == .full
+        return ReportSection(full ? "Delivery" : "Estimates and speed",
+                             note: full ? "How much was delivered, how long it took, and how reliable it was."
+                                        : "How long jobs took to deliver, week by week, and whether they kept to their estimate.") {
             VStack(alignment: .leading, spacing: AppSpacing.wide) {
                 HStack(alignment: .top, spacing: AppSpacing.wide) {
+                    if full {
                     ReportChartBlock(title: "Delivered per week") {
                         Chart(report.weekly, id: \.start) { w in
                             BarMark(x: .value("Week", BusinessFormat.parse(w.start) ?? .now, unit: .weekOfYear), y: .value("Delivered", w.delivered), width: .ratio(0.6))
@@ -327,6 +233,7 @@ struct BusinessReportBody: View {
                         }
                         .chartXAxis { AxisMarks(values: .stride(by: .month)) { _ in AxisValueLabel(format: .dateTime.month(.abbreviated)) } }
                         .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in AxisGridLine().foregroundStyle(Color.primary.opacity(0.08)); AxisValueLabel() } }
+                    }
                     }
                     ReportChartBlock(title: "Time to deliver, in days") {
                         let points = report.weekly.filter { $0.averageLeadSec > 0 }
@@ -343,8 +250,10 @@ struct BusinessReportBody: View {
                 HStack(alignment: .top, spacing: AppSpacing.xl) {
                     ReportStat(label: "On budget", value: p.estimated > 0 ? "\(p.within) of \(p.estimated)" : "No estimates",
                          detail: p.estimated > 0 ? "Finished within the estimate. \(p.over) over, \(p.under) under." : "Jobs without an estimate are left out.")
-                    ReportStat(label: "Right first time", value: BusinessFormat.percent(p.firstTryPct), detail: "Work accepted with no redo.")
-                    ReportStat(label: "Merged", value: BusinessFormat.percent(p.mergedPct), detail: "Delivered work that has been taken into the product.")
+                    if full {
+                        ReportStat(label: "Right first time", value: BusinessFormat.percent(p.firstTryPct), detail: "Work accepted with no redo.")
+                        ReportStat(label: "Merged", value: BusinessFormat.percent(p.mergedPct), detail: "Delivered work that has been taken into the product.")
+                    }
                 }
             }
         }
@@ -414,20 +323,51 @@ struct ReportCard<Content: View>: View {
     var body: some View { OverviewCard { content.padding(AppSpacing.xxl) } }
 }
 
+/// A titled block: the title and a plain line about it above, the content on a card below.
 struct ReportSection<Content: View>: View {
     let title: String
     let note: String
     @ViewBuilder var content: Content
-    init(_ title: String, note: String, @ViewBuilder content: () -> Content) { self.title = title; self.note = note; self.content = content() }
+    init(_ title: String, note: String = "", @ViewBuilder content: () -> Content) { self.title = title; self.note = note; self.content = content() }
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(AppFont.section)
-                Text(note).font(AppFont.meta).foregroundStyle(.secondary)
+                if !note.isEmpty { Text(note).font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             }
-            ReportCard { content }
+            ReportCard { content.frame(maxWidth: .infinity, alignment: .leading) }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Headline tiles in rows that wrap with the window.
+struct ReportGrid<Content: View>: View {
+    var minimum: CGFloat = 150
+    @ViewBuilder var content: Content
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum), spacing: AppSpacing.xl)], alignment: .leading, spacing: AppSpacing.xl) { content }
+    }
+}
+
+/// One figure with no earlier one to compare against: a label, the number and a short plain note.
+struct ReportFigure: View {
+    let label: String
+    let value: String
+    var note = ""
+
+    var body: some View {
+        OverviewCard {
+            VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                Text(label).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
+                Text(value).font(AppFont.system(size: 22, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                Text(note.isEmpty ? " " : note).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1).help(note)
+            }
+            .padding(AppSpacing.xl)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
 

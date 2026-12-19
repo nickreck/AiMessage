@@ -1,6 +1,7 @@
 import Foundation
 
-/// The Factory view's business report (GET /v1/analytics/business): requests, dollars and hours for a month, quarter or year,
+/// The business report behind the Analytics window's Overview and Costs (GET /v1/analytics/business): jobs, dollars and hours for
+/// a day, week, month, quarter or year,
 /// each number next to the previous period's. Decoded tolerantly: a missing key reads as zero or an empty list.
 public struct BusinessReport: Sendable {
     public struct Metric: Equatable, Sendable {
@@ -240,18 +241,23 @@ public enum BusinessFormat {
     /// The day of an ISO date or timestamp (UTC midnight), nil when it does not parse.
     public static func parse(_ s: String) -> Date? { date(s) }
 
-    /// "2026-12", "2026-Q4" or "2026": the report's period, for a file name.
+    /// "2026-12-19", "Week of 2026-12-14", "2026-12", "2026-Q4" or "2026": the report's period, for a file name.
     public static func fileStem(period: String, from: String) -> String {
         let y = String(from.prefix(4)), m = Int(from.dropFirst(5).prefix(2)) ?? 1
         switch period {
+        case "day": return String(from.prefix(10))
+        case "week": return "Week of \(from.prefix(10))"
         case "year": return y
         case "quarter": return "\(y)-Q\((m - 1) / 3 + 1)"
         default: return "\(y)-\(String(format: "%02d", m))"
         }
     }
 
-    /// The phrase for the period before the current one: "last month", "last quarter", "last year".
-    public static func previousName(_ period: String) -> String { "last " + (["quarter", "year"].contains(period) ? period : "month") }
+    /// The phrase for the period before the one shown: "the day before", "last week", "last month", "last quarter", "last year".
+    public static func previousName(_ period: String) -> String {
+        if period == "day" { return "the day before" }
+        return "last " + (["week", "quarter", "year"].contains(period) ? period : "month")
+    }
 
     /// "Oct 1 to Dec 31, 2026"; the year shows once when both ends share it, and on both when they do not.
     public static func range(from: String, to: String) -> String {
