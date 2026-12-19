@@ -289,23 +289,38 @@ final class AppModel: ObservableObject {
     /// A closed task, as listed under Done.
     func closedTask(_ id: String) -> Session? { closedTasks.first { $0.id == id } }
 
+    /// The keymap in force: the preset of the key style (Vim unless set to Classic) with the user's overrides over it.
     var keymap: [String: [String]] {
-        mergeKeymap(Keymap.defaults, parseKeymap(settings["keymap"]))
+        KeyPresets.effective(style: keyStyle, overrides: parseKeymap(settings["keymap"]))
     }
 
-    /// The first key label for an action, or "" when it has none.
+    /// "vim" or "classic", from the `key_style` setting; empty means Vim.
+    var keyStyle: String { KeyPresets.style(settings.str("key_style")) }
+
+    /// Who the user is, from the `audience` setting; missing means engineer.
+    var audience: UserAudience { UserAudience(setting: settings.str("audience")) }
+
+    /// Engineers see the key hints; domain experts don't (every key still works for them).
+    var isEngineer: Bool { audience.showsKeys }
+
+    /// The first key label for an action, or "" when it has none or keys are hidden.
     func firstKey(_ action: String) -> String {
-        keymap[action]?.first.map(Keymap.label) ?? ""
+        KeyHints.firstKey(keymap[action] ?? [], for: audience)
     }
 
+    /// Every key label of an action, or "" when it has none or keys are hidden.
     func keys(_ action: String) -> String {
-        (keymap[action] ?? []).map(Keymap.label).joined(separator: " ")
+        KeyHints.keys(keymap[action] ?? [], for: audience)
     }
 
-    /// Tooltip text: the control's name, then its hotkeys when it has any.
+    /// A key written out by hand ("⌘P"), or "" when keys are hidden.
+    func keyHint(_ text: String) -> String {
+        KeyHints.literal(text, for: audience)
+    }
+
+    /// Tooltip text: the control's name, then its hotkeys when it has any and keys are shown.
     func tip(_ name: String, _ action: String? = nil) -> String {
-        let k = action.map { keys($0) } ?? ""
-        return k.isEmpty ? name : "\(name) (\(k))"
+        KeyHints.tip(name, keys: action.flatMap { keymap[$0] } ?? [], for: audience)
     }
 
     var notifyEnabled: Bool { settings["notify"] == nil ? true : settings.bool("notify") }
@@ -589,12 +604,16 @@ final class AppModel: ObservableObject {
     /// New job: shows the start box on the right and puts the cursor in it.
     func newRequest() { startComposing(.plan) }
 
+    /// Vim's i: the cursor in the start box, in the mode it has, bringing the box up if another page shows.
+    func startTyping() { startComposing(nil) }
+
     /// New task: the New task sheet, with the agent, model, project and options to pick.
     func newTask() { present(.newSession(background: false, compare: false)) }
 
     /// The start box on the right, in Job or Task mode, with the cursor in it.
-    func startComposing(_ mode: StartMode) {
-        composeMode = mode
+    /// nil keeps the mode the box has (Vim's i: start typing).
+    func startComposing(_ mode: StartMode?) {
+        if let mode { composeMode = mode }
         workPair = []
         selectedID = nil
         open = nil

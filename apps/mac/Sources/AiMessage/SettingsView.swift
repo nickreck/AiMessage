@@ -16,7 +16,10 @@ struct SettingsView: View {
             ToolsPane().tabItem { Label("Tools", systemImage: "wrench.and.screwdriver") }
             MemoryPane().tabItem { Label("Memory", systemImage: "brain") }
             AppearancePane().tabItem { Label("Appearance", systemImage: "paintpalette") }
-            KeysPane().tabItem { Label("Keys", systemImage: "keyboard") }
+            // A domain expert sees no key hints, so no Keys tab either; every key still works.
+            if model.isEngineer {
+                KeysPane().tabItem { Label("Keys", systemImage: "keyboard") }
+            }
         }
         .zoomedFrame(width: 680, height: 580)
         .themed(model.theme)
@@ -154,6 +157,20 @@ private struct GeneralPane: View {
     var body: some View {
         VStack(spacing: 0) {
             Form {
+                Section {
+                    Picker("I am", selection: Binding(
+                        get: { model.audience },
+                        set: { new in Task { error = await saveSettings(model, [("audience", new.setting)]) } }
+                    )) {
+                        ForEach(UserAudience.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                } header: { Text("How you work") } footer: {
+                    Text(model.audience.detail + (model.isEngineer
+                        ? " The planner raises technical decisions with you, and key hints show everywhere."
+                        : " The planner asks you only about the business, and key hints are hidden; every key still works."))
+                }
+
                 Section {
                     PathField(label: "Repositories folder", text: $values.reposDir, kind: .folder,
                               panelMessage: "Choose the folder AiMessage keeps repositories in")
