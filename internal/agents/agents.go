@@ -331,6 +331,10 @@ func ChatCommand(tool string, l Launch) ([]string, error) {
 	if l.PermissionPrompts != "none" {
 		args = append(args, "--permission-prompt-tool", "stdio")
 	}
+	if mode == "bypassPermissions" {
+		// Claude Code refuses bypass mode unless it is also allowed at launch.
+		args = append(args, "--allow-dangerously-skip-permissions")
+	}
 	l.Prompt = ""
 	l.PermissionMode = ""
 	return append(args, claudeArgs(l)[1:]...), nil
@@ -371,6 +375,9 @@ func claudeArgs(l Launch) []string {
 	}
 	if l.PermissionMode != "" {
 		args = append(args, "--permission-mode", l.PermissionMode)
+		if l.PermissionMode == "bypassPermissions" {
+			args = append(args, "--allow-dangerously-skip-permissions")
+		}
 	}
 	if l.PermissionPrompts != "" {
 		args = append(args, "--permission-prompts", l.PermissionPrompts)

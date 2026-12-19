@@ -47,3 +47,28 @@ func TestClaudeLoginArgs(t *testing.T) {
 		}
 	}
 }
+
+func TestBypassModeAllowsSkipPermissions(t *testing.T) {
+	has := func(args []string) bool {
+		for _, a := range args {
+			if a == "--allow-dangerously-skip-permissions" {
+				return true
+			}
+		}
+		return false
+	}
+	chat, err := ChatCommand(Claude, Launch{Bin: "claude", PermissionMode: "bypassPermissions"})
+	if err != nil || !has(chat) {
+		t.Errorf("bypass chat argv lacks the flag: %v %v", chat, err)
+	}
+	other, _ := ChatCommand(Claude, Launch{Bin: "claude", PermissionMode: "plan"})
+	if has(other) {
+		t.Errorf("plan chat argv has the flag: %v", other)
+	}
+	if !has(claudeArgs(Launch{Bin: "claude", PermissionMode: "bypassPermissions"})) {
+		t.Error("terminal bypass argv lacks the flag")
+	}
+	if has(claudeArgs(Launch{Bin: "claude", PermissionMode: "plan"})) {
+		t.Error("terminal plan argv has the flag")
+	}
+}
