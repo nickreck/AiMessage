@@ -30,10 +30,13 @@ type fakeAgents struct {
 	restarts  []string // prompts
 	resumeErr error
 	started   []string
-	closed    []string
-	startErr  error
-	budget    string
-	n         int
+	// mgrStarted are the managers StartManager created; mgrStartErr makes it fail.
+	mgrStarted  []string
+	mgrStartErr error
+	closed      []string
+	startErr    error
+	budget      string
+	n           int
 	// prints are the worktree fingerprints sessions report; interrupted logs Interrupt calls.
 	prints map[string]string
 	// sendErr makes every Send fail (and counts the attempts); panicOn makes Info panic for a session.
@@ -134,6 +137,19 @@ func (f *fakeAgents) StartWorker(w store.Work, plan store.WorkPlan, id, kickoff 
 		hook("worker")
 	}
 	return "/wt/" + id, "agent/branch-" + id, nil
+}
+func (f *fakeAgents) StartManager(w store.Work) error {
+	f.mu.Lock()
+	err := f.mgrStartErr
+	if err == nil {
+		f.mgrStarted = append(f.mgrStarted, w.ManagerSession)
+	}
+	f.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	f.set(w.ManagerSession, SessionInfo{Exists: true, ChatID: "mchat-" + w.ManagerSession})
+	return nil
 }
 func (f *fakeAgents) Summary(id string) string { return "3 commits, 2 files changed" }
 func (f *fakeAgents) Close(id string) error {

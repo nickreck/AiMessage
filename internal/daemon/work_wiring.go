@@ -182,6 +182,14 @@ type workAgents struct {
 	srv *Server
 }
 
+// StartManager creates the manager of a work item that was saved without one (the daemon stopped
+// before it could). The model and effort of the original request were not kept, so the settings of
+// now choose them.
+func (a workAgents) StartManager(w store.Work) error {
+	cfg := configOf(a.srv.store)
+	return a.srv.startManager(w, cfg.PlannerModel(), cfg.PlannerEffort())
+}
+
 // StartWorker creates the worker session of a work item: an ordinary chat session with the worker
 // role, in its own worktree and a generated branch from the work's start point.
 func (a workAgents) StartWorker(w store.Work, plan store.WorkPlan, sessionID, kickoff string) (string, string, error) {

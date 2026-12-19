@@ -780,3 +780,44 @@ func TestWorkToolsAreRefusedForSessionsWithoutAWorkItem(t *testing.T) {
 		t.Fatalf("%d", code)
 	}
 }
+
+// Creating twice with the same key (a retried request) gives the one item and one manager.
+func TestCreateWorkTwiceWithOneKeyMakesOneItem(t *testing.T) {
+	w := newWorkHarness(t)
+	first := w.createWork(func(r *WorkCreateRequest) { r.ClientKey = "k-1" })
+	second := w.createWork(func(r *WorkCreateRequest) { r.ClientKey = "k-1" })
+	if first.Work.ID != second.Work.ID {
+		t.Fatalf("two items for one key: %s %s", first.Work.ID, second.Work.ID)
+	}
+	other := w.createWork(func(r *WorkCreateRequest) { r.ClientKey = "k-2" })
+	if other.Work.ID == first.Work.ID {
+		t.Fatal("a different key is a different item")
+	}
+	var list WorkList
+	w.want(200, "GET", "/v1/work", nil, &list)
+	if len(list.Work) != 2 {
+		t.Fatalf("%d items", len(list.Work))
+	}
+}
+
+// A work item saved without its manager (the daemon stopped before creating it) gets the manager
+// from the orchestrator, and the kickoff is delivered to it.
+func TestAWorkItemSavedWithoutItsManagerGetsOne(t *testing.T) {
+	w := newWorkHarness(t)
+	mgr := "lost-manager-session"
+	wk := store.Work{ID: "w-lost", Title: "Lost", Repo: w.repo, Objective: "do the thing", Autonomy: 5, PolicyJSON: work.Resolve(5).Marshal(), Phase: work.PhasePlanning, ManagerSession: mgr}
+	if err := w.srv.store.SaveWork(wk); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := w.srv.store.AppendEntry(store.WorkEntry{WorkID: wk.ID, Kind: work.KindDirective, FromRole: work.RoleSystem, ToRole: work.RoleManager,
+		Title: "Kickoff", Body: work.KickoffMessage(wk, work.Resolve(5), nil, ""), IdemKey: work.KickoffKey(wk.ID)}); err != nil {
+		t.Fatal(err)
+	}
+	w.pump("the manager is created and the kickoff reaches it", func() bool {
+		if _, err := w.srv.sess.Get(mgr); err != nil {
+			return false
+		}
+		e, ok, _ := w.srv.store.EntryByIdem(work.KickoffKey(wk.ID))
+		return ok && e.DeliveredAt != nil
+	})
+}

@@ -319,3 +319,39 @@ func TestWorkRecordsItsRubricsOnce(t *testing.T) {
 		t.Fatalf("the recorded rubrics must never change: %+v", w)
 	}
 }
+
+func TestWorkClientKeyIsUniqueAndFindable(t *testing.T) {
+	s := openTest(t)
+	a := Work{ID: "a", Title: "A", Phase: "planning", ClientKey: "key-1"}
+	if err := s.SaveWork(a); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SaveWork(Work{ID: "b", Title: "B", Phase: "planning", ClientKey: "key-1"}); err == nil {
+		t.Fatal("a second item with the same key")
+	}
+	// Items without a key never collide.
+	for _, id := range []string{"c", "d"} {
+		if err := s.SaveWork(Work{ID: id, Title: id, Phase: "planning"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.WorkByClientKey("key-1")
+	if err != nil || got.ID != "a" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if _, err := s.WorkByClientKey("nope"); err != ErrNoWork {
+		t.Fatalf("%v", err)
+	}
+	if _, err := s.WorkByClientKey(""); err != ErrNoWork {
+		t.Fatalf("an empty key finds nothing: %v", err)
+	}
+	// The key is set when the item is created and not changed by later saves.
+	a.Title = "A2"
+	a.ClientKey = "other"
+	if err := s.SaveWork(a); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.GetWork("a"); got.ClientKey != "key-1" || got.Title != "A2" {
+		t.Fatalf("%+v", got)
+	}
+}

@@ -43,6 +43,9 @@ type Agents interface {
 	// StartWorker creates the worker session sessionID for the work item, in its own worktree and
 	// branch, with kickoff as its first message. It returns the worktree and the branch.
 	StartWorker(w store.Work, plan store.WorkPlan, sessionID, kickoff string) (worktree, branch string, err error)
+	// StartManager creates the manager session recorded on the work item, which has none yet (the
+	// daemon stopped between saving the work item and creating it).
+	StartManager(w store.Work) error
 	// Summary describes what a session's branch holds (git log and diff stat), for a bootstrap.
 	Summary(sessionID string) string
 	// Close closes a session by the normal close path (worktree removed unless it holds work;
@@ -151,6 +154,11 @@ type runState struct {
 	startFails  int
 	startGaveUp bool
 	startNext   time.Time
+	// mgrStartFails, mgrStartNext and mgrStartGaveUp are the retries of creating the manager when
+	// it was never created.
+	mgrStartFails  int
+	mgrStartNext   time.Time
+	mgrStartGaveUp bool
 	// resumeSeeded and resumeID track the owner's resumes after a pause: the newest one seen. A newer
 	// one means both agents get a "resumed" message (once). kickMgr and kickWrk say one is owed.
 	resumeSeeded     bool
@@ -430,6 +438,7 @@ func (o *Orchestrator) reconcile(workID string, st *runState) {
 	o.noteResume(w, st)
 	mgr := o.o.Agents.Info(w.ManagerSession)
 	if !mgr.Exists {
+		o.startManager(w, st)
 		return
 	}
 	if mgr.Closed {
@@ -471,6 +480,37 @@ func (o *Orchestrator) reconcile(workID string, st *runState) {
 	o.consultNudge(w, mgr)
 	if !o.reconcileGraph(w, st) {
 		o.reconcileWorker(w, st)
+	}
+}
+
+// startManager deals with a work item whose manager session does not exist. If the kickoff never
+// reached it, it never ran (the daemon stopped between saving the work item and creating the
+// session): create it, with the same retry and report as a worker. If the kickoff did reach it, it
+// ran and was removed, which is not ours to undo: the work pauses and the owner decides.
+func (o *Orchestrator) startManager(w store.Work, st *runState) {
+	if o.kickoffDelivered(w.ID) {
+		o.sessionClosed(w, RoleManager, w.ManagerSession)
+		return
+	}
+	if o.o.Service == nil || st.mgrStartGaveUp || o.o.Now().Before(st.mgrStartNext) || !o.runnableNow(w.ID) {
+		return
+	}
+	if err := o.o.Agents.StartManager(w); err != nil {
+		slog.Warn("work: starting the manager", "work", w.ID, "err", err)
+		st.mgrStartFails++
+		st.mgrStartNext = o.o.Now().Add(o.backoff(st.mgrStartFails))
+		if st.mgrStartFails >= maxFailures && !st.mgrStartGaveUp {
+			st.mgrStartGaveUp = true
+			_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The manager could not be started",
+				Body: "Starting the manager failed " + fmt.Sprint(st.mgrStartFails) + " times: " + err.Error(), IdemKey: "stalled:startmanager:" + w.ID})
+		}
+		return
+	}
+	st.mgrStartFails = 0
+	st.mgr.sent = map[int64]sentMsg{}
+	st.mgr.skipResumed = true // its first message is the kickoff
+	if o.o.Service != nil {
+		o.o.Service.changed(w.ID)
 	}
 }
 

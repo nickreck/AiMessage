@@ -6541,6 +6541,9 @@
           "branch": {
             "type": "string"
           },
+          "client_key": {
+            "type": "string"
+          },
           "confirm_budget": {
             "type": "boolean"
           },

@@ -43,6 +43,9 @@ type WorkCreateRequest struct {
 	ConfirmBudget bool                        `json:"confirm_budget,omitempty"`
 	// CostCapUSD is this item's own cost cap in dollars; 0 uses the work_cost_cap_usd setting.
 	CostCapUSD float64 `json:"cost_cap_usd,omitempty"`
+	// ClientKey makes the request safe to repeat: a request with a key that already created a work
+	// item gets that item back instead of a second one. The Idempotency-Key header does the same.
+	ClientKey string `json:"client_key,omitempty"`
 }
 
 // WorkSummary is one item of GET /v1/work.
@@ -464,6 +467,15 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	key := strings.TrimSpace(firstNonEmptyStr(r.Header.Get("Idempotency-Key"), req.ClientKey))
+	if len(key) > 200 {
+		writeErr(w, http.StatusBadRequest, "the idempotency key is longer than 200 characters")
+		return
+	}
+	if existing, err := s.store.WorkByClientKey(key); err == nil {
+		writeJSON(w, http.StatusOK, s.workDetail(existing)) // a repeated request: the item it created
+		return
+	}
 	if warning := s.budgetWarning(); warning != "" && !req.ConfirmBudget {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "budget warning: " + warning, "budget_warning": warning})
 		return
@@ -519,10 +531,14 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wk := store.Work{ID: workID, Title: title, Repo: req.Repo, Base: base, Objective: objective, Shape: req.Shape, Autonomy: level,
-		PolicyJSON: pol.Marshal(), Phase: work.PhasePlanning, ManagerSession: mgrID, CostCapMicros: work.MicrosOfUSD(req.CostCapUSD)}
+		PolicyJSON: pol.Marshal(), Phase: work.PhasePlanning, ManagerSession: mgrID, CostCapMicros: work.MicrosOfUSD(req.CostCapUSD), ClientKey: key}
 	work.RecordRubrics(&wk, cfg.Rubrics()) // the request keeps these whatever the settings become
 	if err := s.store.SaveWork(wk); err != nil {
 		removeAttachments(workID)
+		if winner, werr := s.store.WorkByClientKey(key); werr == nil { // a twin of this request saved first
+			writeJSON(w, http.StatusOK, s.workDetail(winner))
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -531,7 +547,7 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 		attPaths = append(attPaths, f.Path)
 	}
 	// The kickoff is queued before the session starts, so a crash between the two leaves a work
-	// item whose first reconcile finds the manager and delivers it.
+	// item whose first reconcile creates the manager (the kickoff never reached it) and delivers it.
 	if _, _, err := s.store.AppendEntry(store.WorkEntry{WorkID: workID, Kind: work.KindDirective, FromRole: work.RoleSystem, ToRole: work.RoleManager,
 		Title: "Kickoff", Body: work.KickoffMessage(wk, pol, attPaths, base), IdemKey: work.KickoffKey(workID)}); err != nil {
 		_ = s.store.DeleteWork(workID)
@@ -539,20 +555,28 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if _, err := s.sess.Create(sessions.CreateRequest{ID: mgrID, Name: "Plan: " + title, Repo: req.Repo, Base: base, Tool: agents.Claude, Model: model,
-		Effort: effort, Role: sessions.RoleManager, WorkID: workID, Policy: sessions.PolicyReadOnly, Mode: sessions.ModeChat,
-		Skills: s.plannerSkills(wk)}); err != nil {
+	if err := s.startManager(wk, model, effort); err != nil {
 		_ = s.store.DeleteWork(workID)
 		removeAttachments(workID)
 		s.workTokens.forget(mgrID)
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	s.cancelIdleQuit("new work")
 	s.workChanged(workID)
 	s.wakeWork(workID)
 	got, _ := s.store.GetWork(workID)
 	writeJSON(w, http.StatusOK, s.workDetail(got))
+}
+
+// startManager creates the read-only planner session recorded on a work item.
+func (s *Server) startManager(wk store.Work, model, effort string) error {
+	_, err := s.sess.Create(sessions.CreateRequest{ID: wk.ManagerSession, Name: "Plan: " + wk.Title, Repo: wk.Repo, Base: wk.Base, Tool: agents.Claude, Model: model,
+		Effort: effort, Role: sessions.RoleManager, WorkID: wk.ID, Policy: sessions.PolicyReadOnly, Mode: sessions.ModeChat,
+		Skills: s.plannerSkills(wk)})
+	if err == nil {
+		s.cancelIdleQuit("new work")
+	}
+	return err
 }
 
 func (s *Server) workEntries(w http.ResponseWriter, r *http.Request) {
