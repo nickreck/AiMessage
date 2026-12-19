@@ -123,6 +123,66 @@ The same Report sheet has a second view for a project manager: "Delivery" (the d
 - `cycle_by_type`: delivered count, p50 and p85 time to finish per type. `bottlenecks`: for requests delivered in the window, each stage's average time and share of the time to finish (planning, waiting for your approval, building, checking, waiting on your answers); `blocked_task_sec` is the time tasks sat blocked on an open `piece_blocked` question.
 - `scope_quality`: average tasks per request, tasks added after approval (tasks in the latest plan that were not in the plan version first approved), review rounds per task, and the window's merge conflicts, failed tasks, escalated tasks and plan revisions (version 2 onwards).
 
+## Job events
+
+Every job (see [Work](work.md)) leaves one time-ordered stream of events: what the planner, the builders and the reviewers did, what you were asked and how you answered, and every work tool call an agent made. It is meant to be exported and fed to predictive analytics or an eval engine, so it is generous and its format is stable. Nothing is written twice: the stream is read from the ledger, the session history, the tool-call log and the usage rows, and a deleted session keeps its model and role because the ledger records them.
+
+Read it with `GET /v1/work/events` (every job, paged), `GET /v1/work/{id}/events` (one job, whole) and `GET /v1/work/summaries` (one row per job), or `aimessage work events` and `aimessage work summaries` ([Command line](command-line.md)). `since` is RFC3339 or a duration such as `30d`. `limit` is 1 to 5000 (default 1000); `next_cursor` is opaque, empty on the last page, and goes back as `cursor`. Message text is left out unless you ask for it (`text=1`, `--text`).
+
+### JobEvent
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | `1` |
+| `id` | Stable: `ledger:<id>`, `session:<session>:<n>`, `tool:<id>` or `usage:<key>` |
+| `work_id`, `at` | The job and when it happened (UTC, millisecond) |
+| `kind`, `source` | What happened (below); `ledger`, `session`, `tool_call` or `usage` |
+| `actor_role` | `manager` (the planner), `worker`, `reviewer`, `owner` or `system` |
+| `session_id`, `piece_id`, `plan_version`, `round` | Where it belongs, when known |
+| `model`, `effort` | Of the session; from the ledger first, then the session row |
+| `duration_ms` | On the closing event of a pair (below); 0 when it does not apply |
+| `cost_micros`, `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens` | On `usage` events |
+| `ok` | `true` or `false` on tool calls, `null` otherwise |
+| `title`, `body`, `attrs` | A short line; the text (only with `text=1`); everything else the entry carried |
+
+### Kinds
+
+- **Ledger** (`source: ledger`): the ledger kinds of [Work](work.md#the-ledger) as they are, among them `phase`, `session_started`, `session_relaunched`, `owner_question`, `owner_answer`, `approval_request`, `approval`, `consult`, `consult_answer`, `consult_held`, `directive`, `piece_started`, `piece_done`, `piece_merged`, `piece_failed`, `piece_escalated`, `review_requested`, `review_started`, `review` and `deliverable`.
+- **Session** (`source: session`): `session.prompt`, `session.status` and the other session history kinds, with `attrs.from`, `attrs.to` and `attrs.detail`.
+- **`tool_call`**: one per work tool call an agent made, allowed or refused: `attrs.name`, `attrs.args_bytes` (the size of the arguments, never their contents) and `attrs.error`. An agent's own Read, Bash and Edit calls are not events; they are counted per session in the summary.
+- **`usage`**: one per priced usage row of a job's sessions, with `attrs.tool`, `attrs.scope` and `attrs.cost_source`.
+
+### How durations are paired
+
+A duration is written on the event that closes the pair:
+
+| Opens | Closes (carries `duration_ms`) |
+| --- | --- |
+| `owner_question` | `owner_answer` |
+| `approval_request` | `approval` |
+| `consult` | `consult_answer` |
+| `review_requested` | `review`, matched by piece and round |
+| `piece_started` | `piece_done` or `piece_failed` |
+| `phase` | the next `phase` |
+| `session.prompt` | the next `session.status` that is not `working` |
+| `tool_call` | itself: its own duration (for `consult_manager`, the wait for the answer) |
+
+### Pricing
+
+Spend in the stream and in the summaries is the stored cost of a usage row when it has one, then the price table, then the built-in catalog. The business report is unchanged.
+
+### JobSummary
+
+One row per job, oldest first: `work_id`, `title`, `repo`, `shape`, `type`, `autonomy`, `review_rounds_setting`, `created_at`, `ended_at`, `final_phase`; the times `lead_time_sec` and its stages `planning_sec`, `awaiting_approval_sec`, `building_sec`, `checking_sec`, `waiting_on_you_sec` (they add up to the lead time); `plan_versions`, `plan_grade`, `pieces`, `est_low_usd`, `est_high_usd`, `spend_usd`, `rework_spend_usd`; the counts `review_rounds_total`, `review_rounds_max_per_piece`, `reviews_changes_requested`, `consults`, `consults_held`, `directives_to_builders`, `owner_questions`, `owner_answers`, `median_owner_wait_sec`, `approvals`, `rejections`, `escalations`, `merge_conflicts`, `relaunches`, `tool_calls`, `tool_call_errors`, `agent_turns` (prompts sent to a session); and `models_by_role`, `input_tokens` and `output_tokens`.
+
+### Stability
+
+Within `schema_version` 1 fields are only ever added. Removing or renaming a field, or changing what it means, is `schema_version` 2. Event kinds and `attrs` keys can be added too, so read what you know and ignore the rest.
+
+### Job steps in Explore
+
+The Explore dataset **Job steps** has one row per event. Group by `job`, `project`, `kind`, `role`, `model`, `effort`, `piece`, `source` or `ok`; measures include `steps`, `duration_sec`, `cost`, `input_tokens`, `output_tokens`, `tool_calls`, `tool_errors`, `review_rounds`, `consults` and `relaunches`.
+
 ## What is collected
 
 Everything is stored on your machine in the daemon's database.

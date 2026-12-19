@@ -44,6 +44,8 @@ Work (a read-only manager plans, you steer with an autonomy slider)
   aimessage work cap WORK USD        this item's cost cap in dollars (0 removes it; --cap USD at "work new")
   aimessage work restart WORK manager|worker [PIECE]   relaunch a session fresh from the plan and ledger (PIECE: that builder)
   aimessage work questions [WORK] [--limit N] [--json]   what builders and reviewers asked the planner and what became of each (all requests without WORK)
+  aimessage work events [--work ID] [--since 30d|RFC3339] [--text] [--format jsonl|csv]   the job event stream, one event per line (jsonl, the default) or csv with attrs as one JSON column; every job without --work (it follows the daemon's pages to the end), --text adds message text
+  aimessage work summaries [--since 30d|RFC3339] [--format csv|jsonl]   one row per job: lead time, stages, spend, models, review rounds (csv by default)
   aimessage work pieces WORK [--json]   every piece: status, builder model, cost, branch
   aimessage work piece retry WORK PIECE   run a failed or blocked piece again
   aimessage work piece skip WORK PIECE --confirm   drop a piece; its dependents go ahead without it
