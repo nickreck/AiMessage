@@ -331,6 +331,16 @@ public enum SkillText {
         return message
     }
 
+    /// The path of an api call for one skill's instructions (SKILL.md files), safe in a URL.
+    public static func docPath(_ id: String, name: String? = nil) -> String {
+        path(id) + "/docs" + (name.map { "/" + ($0.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? $0) } ?? "")
+    }
+
+    /// The folder name a written skill gets: lowercase letters, digits and dashes.
+    public static func docName(_ title: String, taken: Set<String>) -> String {
+        slug(title, taken: taken)
+    }
+
     /// The path of an api call for one skill, safe in a URL.
     public static func path(_ id: String, secret: String? = nil) -> String {
         func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? s }
@@ -340,5 +350,72 @@ public enum SkillText {
     /// The names of the skills a piece or approval uses, from ids; an id the library no longer has reads as itself.
     public static func names(_ ids: [String], in library: [SkillItem]) -> [String] {
         ids.map { id in library.first { $0.id == id }?.name ?? id }
+    }
+}
+
+/// One piece of written instructions of a skill (a SKILL.md), as /v1/skills/{id}/docs lists it.
+public struct SkillDoc: Identifiable, Equatable, Sendable {
+    public let name: String
+    public let markdown: String
+    public var id: String { name }
+
+    public init(name: String, markdown: String) {
+        self.name = name
+        self.markdown = markdown
+    }
+
+    public static func list(_ j: JSON) -> [SkillDoc] {
+        j.list("docs").map { SkillDoc(name: $0.str("name"), markdown: $0.str("markdown")) }.filter { !$0.name.isEmpty }
+    }
+
+    /// What the editor shows: the text after the front matter the daemon added, so people write only the instructions.
+    public var body: String {
+        guard markdown.hasPrefix("---\n"), let end = markdown.range(of: "\n---\n", range: markdown.index(markdown.startIndex, offsetBy: 4)..<markdown.endIndex) else { return markdown }
+        return String(markdown[end.upperBound...]).trimmingCharacters(in: .newlines)
+    }
+
+    /// The `description:` of the front matter, or "".
+    public var description: String {
+        for line in markdown.split(separator: "\n", omittingEmptySubsequences: false).prefix(12) where line.hasPrefix("description:") {
+            let v = line.dropFirst("description:".count).trimmingCharacters(in: .whitespaces)
+            if let data = v.data(using: .utf8), let s = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) as? String { return s }
+            return v
+        }
+        return ""
+    }
+}
+
+/// Instructions being written for a skill: one markdown text per named piece.
+public struct SkillDocDraft: Identifiable, Equatable, Sendable {
+    public let uid: Int
+    /// The saved folder name, or nil for a piece not saved yet.
+    public var savedName: String?
+    public var title: String
+    public var markdown: String
+    public var id: Int { uid }
+
+    public init(uid: Int, savedName: String? = nil, title: String = "", markdown: String = "") {
+        self.uid = uid
+        self.savedName = savedName
+        self.title = title
+        self.markdown = markdown
+    }
+
+    public init(uid: Int, _ doc: SkillDoc) {
+        self.init(uid: uid, savedName: doc.name, title: doc.name, markdown: doc.body)
+    }
+
+    /// Why this piece cannot be saved yet, or nil.
+    public var problem: String? {
+        if markdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write what the skill tells the agent." }
+        if savedName == nil && title.trimmingCharacters(in: .whitespaces).isEmpty { return "Give the instructions a title." }
+        return nil
+    }
+
+    /// The body of PUT /v1/skills/{id}/docs/{name}.
+    public func body(description: String) -> JSON {
+        var b: JSON = ["markdown": markdown]
+        if !description.isEmpty { b["description"] = description }
+        return b
     }
 }

@@ -71,6 +71,8 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/work/{id}/pieces/{piece}/reviews"), ("GET", "/v1/work/{id}/questions"), ("GET", "/v1/work/questions"),
         ("GET", "/v1/skills"), ("POST", "/v1/skills"), ("POST", "/v1/skills/import"), ("PATCH", "/v1/skills/{id}"), ("DELETE", "/v1/skills/{id}"),
         ("PUT", "/v1/skills/{id}/secrets/{name}"), ("DELETE", "/v1/skills/{id}/secrets/{name}"),
+        ("GET", "/v1/skills/{id}/docs"), ("PUT", "/v1/skills/{id}/docs/{name}"), ("DELETE", "/v1/skills/{id}/docs/{name}"),
+        ("GET", "/v1/rubrics"), ("POST", "/v1/rubrics"), ("PUT", "/v1/rubrics/{id}"), ("DELETE", "/v1/rubrics/{id}"),
         ("GET", "/v1/analytics/business"),
         ("GET", "/v1/analytics/delivery"),
     ]
@@ -121,6 +123,9 @@ final class ContractDriftTests: XCTestCase {
     /// 200 response has a schema are checked; the rest are untyped maps in the spec.
     static let responseKeys: [(String, String, [String])] = [
         ("GET", "/v1/health", ["version", "quit_pending"]),
+        ("GET", "/v1/rubrics", ["rubrics[].id", "rubrics[].name", "rubrics[].description", "rubrics[].projects", "rubrics[].markdown",
+                                "rubrics[].checks[].name", "rubrics[].checks[].script"]),
+        ("GET", "/v1/skills/{id}/docs", ["docs[].name", "docs[].markdown"]),
         ("GET", "/v1/sessions", ["sessions[].id", "sessions[].name", "sessions[].repo", "sessions[].repo_path",
                                  "sessions[].branch", "sessions[].base_branch", "sessions[].tool", "sessions[].model",
                                  "sessions[].status", "sessions[].activity", "sessions[].worktree", "sessions[].prompt",
@@ -269,6 +274,9 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/quit", ["when"]),
         ("POST", "/v1/settings", ["key", "value"]),
         ("POST", "/v1/issues", ["kind", "title", "body", "images"]),
+        ("POST", "/v1/rubrics", ["name", "description", "projects", "markdown", "checks"]),
+        ("PUT", "/v1/rubrics/{id}", ["name", "description", "projects", "markdown", "checks"]),
+        ("PUT", "/v1/skills/{id}/docs/{name}", ["markdown", "description"]),
         ("POST", "/v1/memory/search", ["query"]),
         ("POST", "/v1/tools/{tool}/set", ["field", "value"]),
         ("POST", "/v1/work", ["repo", "objective", "title", "base", "branch", "shape", "autonomy", "manager_model", "manager_effort",
