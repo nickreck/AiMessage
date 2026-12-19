@@ -338,7 +338,7 @@ struct ClosedTaskView: View {
                         }
                     }
                 }
-                Text("A closed task is read-only. Reopen it to send it more work.").font(AppFont.meta).foregroundStyle(.tertiary)
+                Text("A closed errand is read-only. Reopen it to send it more work.").font(AppFont.meta).foregroundStyle(.tertiary)
             }
             .padding(AppSpacing.wide)
             .readableColumn(760, fraction: 0.55, growth: 1.7)

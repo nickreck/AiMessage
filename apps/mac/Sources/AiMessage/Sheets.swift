@@ -219,7 +219,7 @@ struct RenameSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
-            Text("Rename task").font(AppFont.title)
+            Text("Rename errand").font(AppFont.title)
             TextField("Name", text: $name)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit { Task { await save() } }

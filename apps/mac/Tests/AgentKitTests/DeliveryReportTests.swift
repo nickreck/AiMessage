@@ -65,9 +65,9 @@ struct DeliveryReportTests {
     }
 
     @Test func taskProgressAndWaits() {
-        #expect(DeliveryFormat.tasks(done: 3, total: 5) == "3 of 5 tasks")
-        #expect(DeliveryFormat.tasks(done: 0, total: 1) == "0 of 1 task")
-        #expect(DeliveryFormat.tasks(done: 0, total: 0) == "No tasks yet")
+        #expect(DeliveryFormat.tasks(done: 3, total: 5) == "3 of 5 errands")
+        #expect(DeliveryFormat.tasks(done: 0, total: 1) == "0 of 1 errand")
+        #expect(DeliveryFormat.tasks(done: 0, total: 0) == "No errands yet")
         #expect(DeliveryFormat.waited(30 * 3600) == "waiting 30 hrs")
         #expect(DeliveryFormat.waited(3 * 86_400) == "waiting 3 days")
         #expect(DeliveryFormat.reasonsText([]) == "Nothing is holding this up.")

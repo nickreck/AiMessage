@@ -162,7 +162,7 @@ struct RubricsPane: View {
             Button("Reset to defaults", role: .destructive) { Task { await editor.reset(model, section) } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This replaces everything you changed here. Jobs already running keep the rules they started with.")
+            Text("This replaces everything you changed here. Commissions already running keep the rules they started with.")
         }
     }
 
@@ -170,7 +170,7 @@ struct RubricsPane: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text("Changes apply to new jobs. Jobs already running keep the rules they started with.")
+            Text("Changes apply to new commissions. Commissions already running keep the rules they started with.")
                 .font(AppFont.meta).foregroundStyle(.secondary)
             HStack {
                 Button("Reset to defaults…") { confirmReset = true }
@@ -238,7 +238,7 @@ struct RubricsPane: View {
     @ViewBuilder
     private func gradingForm(_ config: RubricConfig) -> some View {
         Section {
-            Text("Each task is graded from 1 to 5. The planner answers yes or no to every fact below. A category scores as high as its highest fact that is yes, and 1 when none is. The grade is the weighted average of the categories.")
+            Text("Each errand is graded from 1 to 5. The planner answers yes or no to every fact below. A category scores as high as its highest fact that is yes, and 1 when none is. The grade is the weighted average of the categories.")
                 .font(AppFont.body).foregroundStyle(.secondary)
         }
         Section {
@@ -289,7 +289,7 @@ struct RubricsPane: View {
             ForEach(c.facts) { $f in
                 HStack(alignment: .firstTextBaseline) {
                     numberPicker("Level", $f.level, 2...5).help("Level: the score this fact gives when it is yes")
-                    wordsField("A yes or no question about the task", $f.question)
+                    wordsField("A yes or no question about the errand", $f.question)
                     arrows({ editor.grading.moveFact(uid: f.uid, by: -1) }, { editor.grading.moveFact(uid: f.uid, by: 1) },
                            { editor.grading.removeFact(uid: f.uid) }, noun: "this fact")
                 }
@@ -316,7 +316,7 @@ struct RubricsPane: View {
             }
             Button("Add a minimum grade") { editor.grading.addFloor() }.buttonStyle(.borderless)
         } header: { Text("Minimum grades") } footer: {
-            Text("A high score in one category can lift the grade even when the average is low. The task gets the highest minimum that applies.")
+            Text("A high score in one category can lift the grade even when the average is low. The errand gets the highest minimum that applies.")
         }
     }
 
@@ -345,18 +345,18 @@ struct RubricsPane: View {
             rules("High risk when any of these is true", \.riskHigh)
             rules("Some risk when any of these is true", \.riskMedium)
         } header: { Text("Risk") } footer: {
-            Text("Otherwise the task is low risk. Risk helps pick a builder and is shown on each task.")
+            Text("Otherwise the errand is low risk. Risk helps pick a builder and is shown on each errand.")
         }
     }
 
     private var contextSection: some View {
         Section {
             rules("A lot to read when any of these is true", \.contextLarge)
-            scopeRow("or the task names more than", $editor.grading.largeScopeOver)
+            scopeRow("or the errand names more than", $editor.grading.largeScopeOver)
             rules("A fair amount to read when any of these is true", \.contextMedium)
-            scopeRow("or the task names more than", $editor.grading.mediumScopeOver)
+            scopeRow("or the errand names more than", $editor.grading.mediumScopeOver)
         } header: { Text("How much there is to read") } footer: {
-            Text("Otherwise there is little to read. This sets how much a task is expected to cost.")
+            Text("Otherwise there is little to read. This sets how much an errand is expected to cost.")
         }
     }
 
@@ -371,12 +371,12 @@ struct RubricsPane: View {
 
     private var codeFactsSection: some View {
         Section {
-            codeFactRow("The task changes more than one file", $editor.grading.codeFacts.severalFiles, tail: nil)
-            codeFactRow("Other tasks depend on it", $editor.grading.codeFacts.sharedCode, tail: ("at least", $editor.grading.codeFacts.sharedDependents, "other tasks"))
+            codeFactRow("The errand changes more than one file", $editor.grading.codeFacts.severalFiles, tail: nil)
+            codeFactRow("Other errands depend on it", $editor.grading.codeFacts.sharedCode, tail: ("at least", $editor.grading.codeFacts.sharedDependents, "other errands"))
             codeFactRow("It covers several areas of the code", $editor.grading.codeFacts.spansLayers, tail: ("at least", $editor.grading.codeFacts.layerAreas, "areas"))
             codeFactRow("It is cross-cutting", $editor.grading.codeFacts.crossCutting, tail: ("the whole repository, or at least", $editor.grading.codeFacts.crossCuttingAreas, "areas"))
         } header: { Text("Facts the app answers itself") } footer: {
-            Text("The app looks at the task's files and answers these without asking the planner. Each one can only raise a score. Pick the fact it counts as, or Off.")
+            Text("The app looks at the errand's files and answers these without asking the planner. Each one can only raise a score. Pick the fact it counts as, or Off.")
         }
     }
 
@@ -412,7 +412,7 @@ struct RubricsPane: View {
     @ViewBuilder
     private func reviewForm(_ config: RubricConfig) -> some View {
         Section {
-            Text("When a builder says a task is done, a separate reviewer checks it against this list and the planner's own requirements. A check marked Must pass blocks the task until it does.")
+            Text("When a builder says an errand is done, a separate reviewer checks it against this list and the planner's own requirements. A check marked Must pass blocks the errand until it does.")
                 .font(AppFont.body).foregroundStyle(.secondary)
         }
         Section {
@@ -427,7 +427,7 @@ struct RubricsPane: View {
                         Toggle("Must pass", isOn: $item.required)
                         Spacer()
                         Picker("Applies", selection: $item.whenCategory) {
-                            Text("To every task").tag("")
+                            Text("To every errand").tag("")
                             if !item.whenCategory.isEmpty && !config.grading.categoryKeys.contains(item.whenCategory) {
                                 Text(RubricText.category(item.whenCategory) + " (gone)").tag(item.whenCategory)
                             }
@@ -445,7 +445,7 @@ struct RubricsPane: View {
             }
             Button("Add a check") { editor.review.add() }.buttonStyle(.borderless)
         } header: { Text("What the reviewer checks") } footer: {
-            Text("A check can apply only to risky tasks: choose a category and the score from which it applies. The reviewer's model and how many times a task is sent back are in the Routing tab.")
+            Text("A check can apply only to risky errands: choose a category and the score from which it applies. The reviewer's model and how many times an errand is sent back are in the Routing tab.")
         }
     }
 

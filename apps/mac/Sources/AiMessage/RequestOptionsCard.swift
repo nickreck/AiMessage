@@ -57,7 +57,7 @@ struct RequestOptionsCard: View {
             Divider()
             HStack(alignment: .center, spacing: AppSpacing.xl) {
                 optionLabel("Budget", "Asks before spending more.",
-                            help: "The job pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
+                            help: "The commission pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
                 Spacer(minLength: AppSpacing.lg)
                 Text("$").foregroundStyle(.secondary)
                 TextField("", text: $draft.budgetText, prompt: Text(defaultBudgetPrompt))
@@ -104,7 +104,7 @@ struct PlanOptionsCard: View {
             Divider()
             HStack(alignment: .center, spacing: AppSpacing.xl) {
                 RequestOptionLabel(title: "Budget", hint: "Asks before spending more.",
-                                   help: "The job pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
+                                   help: "The commission pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
                 Spacer(minLength: AppSpacing.lg)
                 Text("$").foregroundStyle(.secondary)
                 TextField("", text: $draft.budgetText, prompt: Text(RequestBudget.prompt(model.settings)))
@@ -125,12 +125,12 @@ struct JobKindRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: AppSpacing.xl) {
             VStack(alignment: .leading, spacing: AppSpacing.hairline) {
-                RequestOptionLabel(title: "Kind of job", hint: "Tells the planner how to approach it.",
-                                   help: "Tells the planner how to approach the job. Leave it on Let the planner decide when unsure.")
+                RequestOptionLabel(title: "Kind of commission", hint: "Tells the planner how to approach it.",
+                                   help: "Tells the planner how to approach the commission. Leave it on Let the planner decide when unsure.")
                 Text(JobKind.choice(shape).help).font(AppFont.meta).foregroundStyle(.secondary)
             }
             Spacer(minLength: AppSpacing.lg)
-            Picker("Kind of job", selection: $shape) {
+            Picker("Kind of commission", selection: $shape) {
                 ForEach(JobKind.choices) { c in Text(c.label).tag(c.id) }
             }
             .labelsHidden().fixedSize()

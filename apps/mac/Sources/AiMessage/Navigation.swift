@@ -225,7 +225,7 @@ struct NavMenu: View {
 }
 
 extension NavKind {
-    var word: String { self == .job ? "Job" : "Task" }
+    var word: String { self == .job ? "Commission" : "Errand" }
 }
 
 func navLine(_ entry: NavEntry) -> String { [entry.kind.word, entry.subtitle, entry.statusLine].filter { !$0.isEmpty }.joined(separator: " · ") }
@@ -296,7 +296,7 @@ struct NavFilterPanel: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         ForEach(matches) { e in NavRow(entry: e, selected: model.selectedID == e.id) { open(e.id) }.id(e.id) }
-                        footer("Past tasks…") { model.navListOpen = false; model.present(.history) }
+                        footer("Past errands…") { model.navListOpen = false; model.present(.history) }
                         if matches.isEmpty { NavNoMatch() }
                     }
                 }
@@ -378,7 +378,7 @@ struct NavBar: View {
         if let current = model.navCurrent {
             Text(current.title).font(AppFont.system(size: 13, weight: .semibold)).lineLimit(1)
         } else {
-            Text("New job or task").font(AppFont.system(size: 13, weight: .semibold))
+            Text("New commission or errand").font(AppFont.system(size: 13, weight: .semibold))
         }
     }
 
@@ -485,7 +485,7 @@ struct SwitcherSheet: View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             HStack(spacing: AppSpacing.lg) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Jump to a job or task", text: $model.query)
+                TextField("Jump to a commission or errand", text: $model.query)
                     .textFieldStyle(.plain).font(AppFont.system(size: 17))
                     .focused($focused)
                     .onSubmit { if let id = sel ?? ids.first { open(id) } }

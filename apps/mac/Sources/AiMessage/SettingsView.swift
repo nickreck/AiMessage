@@ -183,7 +183,7 @@ private struct GeneralPane: View {
                             Text("\(ModelChoice.toolName(m.str("tool"))) · \(ModelChoice.label(m))").tag(m.str("id"))
                         }
                     }
-                    Text("Tasks you start by hand start on this model. The list comes from the installed agents, so it always shows what you can use.")
+                    Text("Errands you start by hand start on this model. The list comes from the installed agents, so it always shows what you can use.")
                         .font(AppFont.meta).foregroundStyle(.secondary)
                     Picker("Editor", selection: $editor) {
                         Text("Automatic").tag("auto")
@@ -207,12 +207,12 @@ private struct GeneralPane: View {
                         TextField("", text: $values.loopRounds).frame(width: 80).multilineTextAlignment(.trailing)
                     }
                     if let loopRoundsError { Text(loopRoundsError).font(AppFont.meta).foregroundStyle(.red) }
-                    LabeledContent("Budget per job (dollars)") {
+                    LabeledContent("Budget per commission (dollars)") {
                         TextField("", text: $values.costCap, prompt: Text("None")).frame(width: 80).multilineTextAlignment(.trailing)
                     }
                     if let costCapError { Text(costCapError).font(AppFont.meta).foregroundStyle(.red) }
-                } header: { Text("Jobs") } footer: {
-                    Text("A new job starts with this level of involvement and these planner and builder defaults; the New job sheet can change them each time. Both run on Claude. The builder's choice applies when the plan is approved. When the planner and the builder go back and forth for the rounds above without any new work, the job pauses and asks you (0 turns this off). The budget pauses a job and asks you at 100%, with a warning at 80%; a budget given when the job is created or from its page wins. 0 or empty means no budget.")
+                } header: { Text("Commissions") } footer: {
+                    Text("A new commission starts with this level of involvement and these planner and builder defaults; the New commission sheet can change them each time. Both run on Claude. The builder's choice applies when the plan is approved. When the planner and the builder go back and forth for the rounds above without any new work, the commission pauses and asks you (0 turns this off). The budget pauses a commission and asks you at 100%, with a warning at 80%; a budget given when the commission is created or from its page wins. 0 or empty means no budget.")
                 }
 
                 // The routing editor (which builder does which kind of piece) is added here as its own section.
@@ -222,7 +222,7 @@ private struct GeneralPane: View {
                         ForEach(NavStyle.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                 } header: { Text("Navigation") } footer: {
-                    Text("How you move between your jobs and tasks. \(model.navStyle.detail)")
+                    Text("How you move between your commissions and errands. \(model.navStyle.detail)")
                 }
 
                 Section {
@@ -415,7 +415,7 @@ private struct BudgetPane: View {
                     saved = false
                 }
             } header: { Text("Monthly budget (optional)") } footer: {
-                Text("No agent reports a dollar limit, so set one only if you want a warning at 80 percent and a confirmation before starting a task. Models with no price are left out of spend and never counted as $0.00.")
+                Text("No agent reports a dollar limit, so set one only if you want a warning at 80 percent and a confirmation before starting an errand. Models with no price are left out of spend and never counted as $0.00.")
             }
         }
     }
@@ -557,7 +557,7 @@ private struct MemoryPane: View {
     var body: some View {
         Form {
             Section("Context") {
-                Toggle("Give tasks memory context", isOn: flag("memory_enabled", default: true))
+                Toggle("Give errands memory context", isOn: flag("memory_enabled", default: true))
                 Toggle("Turn off Grok's built-in memory", isOn: flag("grok_no_builtin_memory", default: false))
             }
             Section {

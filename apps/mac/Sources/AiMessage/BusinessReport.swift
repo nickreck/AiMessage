@@ -90,13 +90,13 @@ struct BusinessHeadline: View {
     var body: some View {
         let prev = BusinessFormat.previousName(report.period)
         ReportGrid(minimum: 200) {
-            ReportTile(label: "Jobs delivered", value: BusinessFormat.count(report.delivered.value), metric: report.delivered, better: .higher, since: prev)
-            ReportTile(label: "Spent on jobs", value: BusinessFormat.money(report.spend.value), metric: report.spend, better: .neither, since: prev)
-            ReportTile(label: "Cost per job", value: BusinessFormat.money(report.costPerDelivered.value), metric: report.costPerDelivered, better: .lower, since: prev)
+            ReportTile(label: "Commissions delivered", value: BusinessFormat.count(report.delivered.value), metric: report.delivered, better: .higher, since: prev)
+            ReportTile(label: "Spent on commissions", value: BusinessFormat.money(report.spend.value), metric: report.spend, better: .neither, since: prev)
+            ReportTile(label: "Cost per commission", value: BusinessFormat.money(report.costPerDelivered.value), metric: report.costPerDelivered, better: .lower, since: prev)
             ReportTile(label: "Time to deliver", value: BusinessFormat.duration(report.leadTime.value), metric: report.leadTime, better: .lower, since: prev)
-            ReportTile(label: "Your time on jobs", value: BusinessFormat.duration(report.ownerTime.value), metric: report.ownerTime, better: .neither, since: prev)
+            ReportTile(label: "Your time on commissions", value: BusinessFormat.duration(report.ownerTime.value), metric: report.ownerTime, better: .neither, since: prev)
             ReportTile(label: "Agent hours per hour of yours", value: BusinessFormat.trim(report.agentPerOwnerHour.value), metric: report.agentPerOwnerHour, better: .higher, since: prev)
-            ReportTile(label: "Jobs waited on you", value: BusinessFormat.duration(report.waitingOnYou.value), metric: report.waitingOnYou, better: .lower, since: prev)
+            ReportTile(label: "Commissions waited on you", value: BusinessFormat.duration(report.waitingOnYou.value), metric: report.waitingOnYou, better: .lower, since: prev)
             ForEach(extra) { e in ReportTile(label: e.label, value: e.value, metric: e.metric, better: e.better, since: prev) }
         }
     }
@@ -187,19 +187,19 @@ extension BusinessReportBody {
 
     private var time: some View {
         let widest = max(report.timeByType.map(\.total).max() ?? 1, 1)
-        return ReportSection("Where the time went", note: "From the job coming in to it being delivered, by type of work.") {
+        return ReportSection("Where the time went", note: "From the commission coming in to it being delivered, by type of work.") {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 ReportFlowRow {
                     ForEach(Self.stageNames, id: \.0) { ReportLegend(color: $0.1, text: $0.0) }
                 }
                 if report.timeByType.isEmpty {
-                    Text("No finished jobs to show yet.").font(AppFont.body).foregroundStyle(.secondary)
+                    Text("No finished commissions to show yet.").font(AppFont.body).foregroundStyle(.secondary)
                 }
                 ForEach(report.timeByType, id: \.key) { t in
                     VStack(alignment: .leading, spacing: AppSpacing.xs) {
                         HStack(alignment: .firstTextBaseline) {
                             Text(t.label).font(AppFont.label)
-                            Text("\(t.requests) job\(t.requests == 1 ? "" : "s")").font(AppFont.meta).foregroundStyle(.secondary)
+                            Text("\(t.requests) commission\(t.requests == 1 ? "" : "s")").font(AppFont.meta).foregroundStyle(.secondary)
                             Spacer()
                             Text("Average \(BusinessFormat.duration(t.averageLeadSec)) to deliver").font(AppFont.meta).foregroundStyle(.secondary).monospacedDigit()
                         }
@@ -208,7 +208,7 @@ extension BusinessReportBody {
                             .font(AppFont.note).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel(Text("\(t.label), \(t.requests) jobs, average \(BusinessFormat.duration(t.averageLeadSec)) to deliver"))
+                    .accessibilityLabel(Text("\(t.label), \(t.requests) commissions, average \(BusinessFormat.duration(t.averageLeadSec)) to deliver"))
                 }
             }
         }
@@ -221,7 +221,7 @@ extension BusinessReportBody {
         let full = layout == .full
         return ReportSection(full ? "Delivery" : "Estimates and speed",
                              note: full ? "How much was delivered, how long it took, and how reliable it was."
-                                        : "How long jobs took to deliver, week by week, and whether they kept to their estimate.") {
+                                        : "How long commissions took to deliver, week by week, and whether they kept to their estimate.") {
             VStack(alignment: .leading, spacing: AppSpacing.wide) {
                 HStack(alignment: .top, spacing: AppSpacing.wide) {
                     if full {
@@ -249,7 +249,7 @@ extension BusinessReportBody {
                 }
                 HStack(alignment: .top, spacing: AppSpacing.xl) {
                     ReportStat(label: "On budget", value: p.estimated > 0 ? "\(p.within) of \(p.estimated)" : "No estimates",
-                         detail: p.estimated > 0 ? "Finished within the estimate. \(p.over) over, \(p.under) under." : "Jobs without an estimate are left out.")
+                         detail: p.estimated > 0 ? "Finished within the estimate. \(p.over) over, \(p.under) under." : "Commissions without an estimate are left out.")
                     if full {
                         ReportStat(label: "Right first time", value: BusinessFormat.percent(p.firstTryPct), detail: "Work accepted with no redo.")
                         ReportStat(label: "Merged", value: BusinessFormat.percent(p.mergedPct), detail: "Delivered work that has been taken into the product.")
@@ -262,13 +262,13 @@ extension BusinessReportBody {
     // Requests
 
     private var requests: some View {
-        ReportSection("Jobs", note: "\(report.requests.count) in this period.") {
+        ReportSection("Commissions", note: "\(report.requests.count) in this period.") {
             if report.requests.isEmpty {
-                Text("No jobs.").font(AppFont.body).foregroundStyle(.secondary)
+                Text("No commissions.").font(AppFont.body).foregroundStyle(.secondary)
             } else {
                 Grid(alignment: .leading, horizontalSpacing: AppSpacing.page, verticalSpacing: AppSpacing.md) {
                     GridRow {
-                        ForEach(["Job", "Project", "Type", "Started", "Delivered", "Time to deliver", "Your time", "Cost", "Estimate", "PR"], id: \.self) {
+                        ForEach(["Commission", "Project", "Type", "Started", "Delivered", "Time to deliver", "Your time", "Cost", "Estimate", "PR"], id: \.self) {
                             Text($0).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }

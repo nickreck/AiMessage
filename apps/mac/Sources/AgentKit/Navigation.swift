@@ -25,7 +25,7 @@ public enum NavStyle: String, CaseIterable, Sendable {
 
     public var detail: String {
         switch self {
-        case .tabs: return "A pill for every job and task you have open, and a filter to sort through them."
+        case .tabs: return "A pill for every commission and errand you have open, and a filter to sort through them."
         case .overview: return "No bar; go back to the page to pick something else."
         }
     }
@@ -80,8 +80,8 @@ public enum NavKindFilter: String, CaseIterable, Sendable {
     public var title: String {
         switch self {
         case .all: return "All"
-        case .jobs: return "Jobs"
-        case .tasks: return "Tasks"
+        case .jobs: return "Commissions"
+        case .tasks: return "Errands"
         }
     }
 

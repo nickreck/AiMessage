@@ -158,7 +158,7 @@ struct OverviewPanel: View {
                     ReportTile(label: allSpend.label, value: allSpend.value, metric: all, better: .neither, since: BusinessFormat.previousName(period))
                 }
             }
-            Text("\"All spend\" is every task and job, estimated from the agents' token use; the other money figures count jobs only.")
+            Text("\"All spend\" is every errand and commission, estimated from the agents' token use; the other money figures count commissions only.")
                 .font(AppFont.meta).foregroundStyle(.secondary)
             ReportSection("Spend per day", note: "Everything the agents spent, split by model.") {
                 AnswerChart(answer: a[1], measure: "cost", height: 170)

@@ -133,7 +133,7 @@ final class ReviewsAndQuestionsTests: XCTestCase {
         XCTAssertNil(ReviewWaiver.of(piece: "a", in: entries))
         XCTAssertEqual(ReviewWaiver.of(piece: "b", in: entries)?.reason, "the finding is about a file we do not touch")
         XCTAssertEqual(ReviewWaiver.of(piece: "b", in: entries)?.round, 3)
-        XCTAssertEqual(PieceReview.wholeChange(entries)?.verdict, "changes_requested", "a task review is not the whole-change review")
+        XCTAssertEqual(PieceReview.wholeChange(entries)?.verdict, "changes_requested", "an errand review is not the whole-change review")
         XCTAssertEqual(PieceReview.wholeChange(entries)?.id, 3)
         XCTAssertEqual(ReviewWaiver.wholeChange(in: entries), "known gap")
         XCTAssertNil(PieceReview.wholeChange([entries[3]]))

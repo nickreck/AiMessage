@@ -180,7 +180,7 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(ActivityText.row(ent(5, "phase", title: "Awaiting approval")).headline, "Now: Waiting for your approval")
         XCTAssertEqual(ActivityText.row(ent(6, "owner_question", data: ["questions": [["question": "Which way?"]]])).headline, "Asked you: Which way?")
         XCTAssertEqual(ActivityText.row(ent(7, "directive", from: "owner")).headline, "You messaged the planner")
-        XCTAssertEqual(ActivityText.row(ent(8, "directive", title: "Kickoff", from: "system")).headline, "Job sent to the planner")
+        XCTAssertEqual(ActivityText.row(ent(8, "directive", title: "Kickoff", from: "system")).headline, "Commission sent to the planner")
         XCTAssertEqual(ActivityText.row(ent(9, "progress", title: "Worker restarted")).headline, "The builder was restarted")
         XCTAssertEqual(ActivityText.row(ent(10, "progress", title: "Manager restarted")).headline, "The planner was restarted")
         XCTAssertEqual(ActivityText.row(ent(11, "mystery_kind")).headline, "Update", "an unknown kind never shows its raw name")
@@ -272,8 +272,8 @@ final class ShellTests: XCTestCase {
 
     func testStartModesUsePlainWords() {
         XCTAssertEqual(StartMode.allCases, [.plan, .quick])
-        XCTAssertEqual(StartMode.plan.title, "Job")
-        XCTAssertEqual(StartMode.quick.title, "Task")
+        XCTAssertEqual(StartMode.plan.title, "Commission")
+        XCTAssertEqual(StartMode.quick.title, "Errand")
         for mode in StartMode.allCases {
             for text in [mode.title, mode.detail, mode.placeholder, mode.sendHelp] {
                 XCTAssertFalse(text.isEmpty)
@@ -303,7 +303,7 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(s.spendFraction ?? 0, 0.24, accuracy: 0.001)
         XCTAssertEqual(s.planner, "Opus 5.5")
         XCTAssertEqual(s.pieces, PieceProgress(done: 2, total: 3))
-        XCTAssertEqual(s.pieces?.text, "2 of 3 tasks")
+        XCTAssertEqual(s.pieces?.text, "2 of 3 errands")
         XCTAssertEqual(s.deliverables.map(\.label), ["Deliverable #12"])
         XCTAssertEqual(s.duration, "2h 5m")
         XCTAssertEqual(s.lastActivity, "You answered")
@@ -313,7 +313,7 @@ final class ShellTests: XCTestCase {
     func testRequestSummaryWithoutDetailIsTolerant() {
         let s = RequestSummaries.make(work: work("a", phase: "planning", needs: 2), fallbackSpend: 0.5)
         XCTAssertEqual(s.spendLine, "$0.50")
-        XCTAssertNil(s.pieces, "no tasks line without a plan graph")
+        XCTAssertNil(s.pieces, "no errands line without a plan graph")
         XCTAssertNil(s.spendFraction)
         XCTAssertEqual(s.planner, "the default model")
         XCTAssertEqual(s.needsYou, 2)
@@ -339,9 +339,9 @@ final class ShellTests: XCTestCase {
         XCTAssertNil(PieceProgress([:]))
         XCTAssertNil(PieceProgress(["graph": ["pieces": []]] as JSON))
         XCTAssertNil(PieceProgress(["graph": "weird"] as JSON))
-        XCTAssertEqual(PieceProgress(done: 0, total: 1).text, "0 of 1 task")
+        XCTAssertEqual(PieceProgress(done: 0, total: 1).text, "0 of 1 errand")
         XCTAssertNil(work("a").pieces)
-        XCTAssertEqual(work("a", extra: ["pieces_total": 4, "pieces_done": 1]).pieces?.text, "1 of 4 tasks")
+        XCTAssertEqual(work("a", extra: ["pieces_total": 4, "pieces_done": 1]).pieces?.text, "1 of 4 errands")
     }
 
     func testDeliverablesFromSessionsAndEntries() {
@@ -456,7 +456,7 @@ final class ShellTests: XCTestCase {
         for f in WorkFeedFilter.allCases { assertPlain(f.label, "filter") }
         XCTAssertEqual(WorkMenuText.restartTitle("manager"), "Restart Planner")
         XCTAssertEqual(WorkMenuText.restartTitle("worker"), "Restart Builder")
-        XCTAssertEqual(WorkMenuText.pauseTitle(paused: true), "Resume Job")
+        XCTAssertEqual(WorkMenuText.pauseTitle(paused: true), "Resume Commission")
         assertPlain(WorkMenuText.resumeHelp, "help")
     }
 

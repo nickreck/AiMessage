@@ -14,14 +14,14 @@ struct PiecesCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             HStack(alignment: .firstTextBaseline) {
-                Text("Tasks").font(AppFont.section)
+                Text("Errands").font(AppFont.section)
                 Spacer()
                 Text(board.summary).font(AppFont.meta).foregroundStyle(.secondary)
             }
             OverviewCard {
                 VStack(alignment: .leading, spacing: 0) {
                     if board.stale {
-                        Label("The plan changed after these tasks were made. They update when the planner sends them again.",
+                        Label("The plan changed after these errands were made. They update when the planner sends them again.",
                               systemImage: "exclamationmark.triangle").font(AppFont.meta).foregroundStyle(theme.wait)
                             .padding(AppSpacing.xl)
                         Divider()
@@ -34,7 +34,7 @@ struct PiecesCard: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .confirmationDialog(skipping.map { "Skip \u{201C}\($0.title)\u{201D}?" } ?? "Skip this task?", isPresented: Binding(
+        .confirmationDialog(skipping.map { "Skip \u{201C}\($0.title)\u{201D}?" } ?? "Skip this errand?", isPresented: Binding(
             get: { skipping != nil }, set: { if !$0 { skipping = nil } }), titleVisibility: .visible, presenting: skipping) { piece in
             Button("Skip it", role: .destructive) {
                 Task { await model.skipPiece(controller.workID, piece: piece.id) }
@@ -137,7 +137,7 @@ private struct PieceRowView: View {
             }
         }
         .menuStyle(.borderlessButton).fixedSize()
-        .help("Pick which builder takes this task. Your choice is kept, even if the planner changes the plan.")
+        .help("Pick which builder takes this errand. Your choice is kept, even if the planner changes the plan.")
     }
 
     private func run(_ work: @escaping () async -> Bool) {
@@ -186,14 +186,14 @@ struct PieceDecisionCard: View {
                 if !isPR && !pieceID.isEmpty {
                     Button("Skip it…") { confirmSkip = true }
                 }
-                Button(isPR ? "Try again" : "Try the task again") { act() }
+                Button(isPR ? "Try again" : "Try the errand again") { act() }
                     .buttonStyle(.borderedProminent)
             }
             .disabled(busy)
         }
         .padding(AppSpacing.xl)
         .background(theme.wait.opacity(0.12), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
-        .confirmationDialog("Skip this task?", isPresented: $confirmSkip, titleVisibility: .visible) {
+        .confirmationDialog("Skip this errand?", isPresented: $confirmSkip, titleVisibility: .visible) {
             Button("Skip it", role: .destructive) { skip() }
             Button("Keep it", role: .cancel) {}
         } message: {
@@ -205,10 +205,10 @@ struct PieceDecisionCard: View {
 
     private var helpText: String {
         switch entry.data.str("kind") {
-        case "piece_blocked": return "Raise the budget or pick another builder under Tasks, then try again."
-        case "merge_conflict": return "Trying again has a builder sort out the clash. You can also skip the task."
+        case "piece_blocked": return "Raise the budget or pick another builder under Errands, then try again."
+        case "merge_conflict": return "Trying again has a builder sort out the clash. You can also skip the errand."
         case "pr_failed": return "Nothing was lost. Fix the cause (for example, sign in to GitHub again) and try again."
-        default: return "Trying again starts the task over on a fresh builder. Skipping lets the tasks that need it go ahead without it."
+        default: return "Trying again starts the errand over on a fresh builder. Skipping lets the errands that need it go ahead without it."
         }
     }
 

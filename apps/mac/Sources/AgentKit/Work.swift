@@ -270,7 +270,7 @@ public enum WorkReport {
 
 /// Words on the work menu. Resume also reopens a session closed by hand.
 public enum WorkMenuText {
-    public static func pauseTitle(paused: Bool) -> String { paused ? "Resume Job" : "Pause Job" }
+    public static func pauseTitle(paused: Bool) -> String { paused ? "Resume Commission" : "Pause Commission" }
     public static let resumeHelp = "Resume also reopens a planner or builder that was closed by hand."
     /// The roles that can be restarted: the manager always, the worker once one has been started.
     public static func restartRoles(workerSession: String) -> [String] { workerSession.isEmpty ? ["manager"] : ["manager", "worker"] }
@@ -434,7 +434,7 @@ public enum WorkNeeds {
         case "owner_question": return "Needs your decision"
         case "approval_request": return "Plan ready for your approval"
         case "stalled", "violation": return "Needs your attention"
-        case "checkpoint": return "Update on your job"
+        case "checkpoint": return "Update on your commission"
         default: return "Needs you"
         }
     }

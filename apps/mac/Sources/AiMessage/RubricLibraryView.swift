@@ -93,7 +93,7 @@ struct RubricLibraryView: View {
                     Button("New rubric") { sheet = .new }
                 }
             } footer: {
-                Text("A reviewer judges the written rules. A check passes when its script exits with 0, and a failed check always asks for changes. Changes apply to new jobs; jobs already running keep the rubrics they started with.")
+                Text("A reviewer judges the written rules. A check passes when its script exits with 0, and a failed check always asks for changes. Changes apply to new commissions; commissions already running keep the rubrics they started with.")
             }
             routingGuideSection
         }
@@ -122,7 +122,7 @@ struct RubricLibraryView: View {
                 if !guide.isEmpty { Button("Remove") { saveGuide("") } }
             }
         } footer: {
-            Text("Upload a plain text or Markdown file, for example “docs and renames go to the smallest model; anything touching billing goes to the strongest”. The planner follows it when it chooses a model for each piece. It never lets a model that is unavailable or over budget through. Changes apply to new jobs.")
+            Text("Upload a plain text or Markdown file, for example “docs and renames go to the smallest model; anything touching billing goes to the strongest”. The planner follows it when it chooses a model for each piece. It never lets a model that is unavailable or over budget through. Changes apply to new commissions.")
         }
     }
 
@@ -174,7 +174,7 @@ struct RubricLibraryView: View {
     }
 
     private func remove(_ item: RubricDocItem) {
-        guard confirmAction("Remove \(item.name)?", "Its rules and checks are deleted. Jobs already running keep their copy. This cannot be undone.", "Remove") else { return }
+        guard confirmAction("Remove \(item.name)?", "Its rules and checks are deleted. Commissions already running keep their copy. This cannot be undone.", "Remove") else { return }
         Task { await library.remove(model, item) }
     }
 }
