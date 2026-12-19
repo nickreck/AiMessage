@@ -157,6 +157,7 @@ final class PiecesTests: XCTestCase {
         XCTAssertEqual(DecisionText.headline(entry("pr_failed", piece: "")), "The pull request could not be opened. Try again?")
         XCTAssertEqual(DecisionText.kindLabel(entry("piece_blocked")), "Piece")
         XCTAssertEqual(DecisionText.kindLabel(entry("pr_failed", piece: "")), "Delivery")
+        XCTAssertEqual(ActivityText.row(entry("piece_failed")).headline, "\u{201C}api\u{201D} did not work out. Try again or skip it?")
     }
 
     func testFactoryLedgerEntriesHavePlainSentences() throws {
