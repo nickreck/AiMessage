@@ -31,3 +31,11 @@ Every test must be isolated: no shared state, no dependence on order, no race co
 - Go: `go build ./...` and `go test` on the changed packages (for example `go test ./internal/analytics/`); keep `gofmt -l .` clean.
 - Mac app: `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` first, then `swift build && swift test` in `apps/mac`.
 - After changing API types, regenerate `api/openapi.json` with `go run ./cmd/aimessage api-schema`.
+
+## Factory and Developer views
+
+The Mac app has two views of the same window: Factory (for business owners) and Developer (for engineers, keyboard and vim first). When you change one, check whether the change applies to the other too.
+
+- Look for the matching piece in the other view (for example `RequestSidebar` and `DeveloperRail`, or the Factory rail and the Developer sidebar) and either make the same change, adapted to that view's audience, or say in the PR why it does not apply.
+- Shared pieces (titlebar, toolbar, sheets, `AppModel`, `Surfaces.swift` components) affect both: check both views in the preview build, and the switch between them.
+- Say in the PR body which views you checked.
