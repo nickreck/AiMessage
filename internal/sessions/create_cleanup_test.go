@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/chat"
 	"github.com/nickreck/aimessage/internal/events"
+	"github.com/nickreck/aimessage/internal/status"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
@@ -113,5 +115,27 @@ func TestRelaunchOfABuilderWhoseBranchWasDeletedFails(t *testing.T) {
 		if got != tc.wantErr {
 			t.Fatalf("role %q: error %v", tc.role, err)
 		}
+	}
+}
+
+// Every conversation a manager launches has an id of its own, so the work orchestrator can tell a
+// relaunched one from the one before even when the old chat's memory is reused.
+func TestEveryChatHasItsOwnID(t *testing.T) {
+	m, _ := newTestManager(t)
+	var ids []string
+	for i := 0; i < 3; i++ {
+		ch, err := chat.Start([]string{"sleep", "30"}, t.TempDir(), nil, chat.Options{})
+		if err != nil {
+			t.Skipf("cannot start a process: %v", err)
+		}
+		t.Cleanup(func() { _ = ch.Kill() })
+		rec := store.Session{ID: "s", Status: StatusWaiting}
+		m.mu.Lock()
+		m.live["s"] = m.liveFor(rec, ch, status.New(time.Now(), "launch"))
+		m.mu.Unlock()
+		ids = append(ids, m.Liveness("s").ChatID)
+	}
+	if ids[0] == "" || ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2] {
+		t.Fatalf("chat ids: %v", ids)
 	}
 }

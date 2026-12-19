@@ -371,5 +371,6 @@ var migrations = []string{
 	 ALTER TABLE work ADD COLUMN type_reason TEXT NOT NULL DEFAULT ''`, // A key the client chooses for creating a work item: creating twice with the same key (a retried
 	// request) gives the one item. Empty means the client sent none; only non-empty keys are unique.
 	`ALTER TABLE work ADD COLUMN client_key TEXT NOT NULL DEFAULT '';
-	 CREATE UNIQUE INDEX work_client_key ON work(client_key) WHERE client_key != ''`,
+	 CREATE UNIQUE INDEX work_client_key ON work(client_key) WHERE client_key != ''`, // Every reconcile reads a work item's entries of one kind (phases, piece starts, reviews, consults).
+	`CREATE INDEX work_entries_kind ON work_entries(work_id, kind, id)`,
 }

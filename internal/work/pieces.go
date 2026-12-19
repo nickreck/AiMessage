@@ -452,7 +452,12 @@ func (s *Service) BuilderPieceFor(w store.Work, gx *ExecGraph, row store.WorkPie
 // PieceNotes is what the planner said to a piece's builders and what they consulted about, oldest
 // first: the manager notes of a bootstrap.
 func (s *Service) PieceNotes(workID, pieceID string) string {
-	es, _ := s.Store.ListEntries(workID, 0, 0)
+	var es []store.WorkEntry
+	for _, kind := range []string{KindDirective, KindConsult, KindMergeConflict} {
+		list, _ := s.Store.EntriesOfKind(workID, kind)
+		es = append(es, list...)
+	}
+	sort.Slice(es, func(i, j int) bool { return es[i].ID < es[j].ID })
 	var lines []string
 	for _, e := range es {
 		if p, _ := e.Data["piece"].(string); p != pieceID {
@@ -472,8 +477,9 @@ func (s *Service) PieceNotes(workID, pieceID string) string {
 			lines = append(lines, "- merge conflict with the integration branch in: "+strings.Join(stringsOf(e.Data["files"]), ", "))
 		}
 	}
-	for _, e := range es {
-		if e.Kind != KindConsultAnswer || e.ReplyTo == 0 {
+	answers, _ := s.Store.EntriesOfKind(workID, KindConsultAnswer)
+	for _, e := range answers {
+		if e.ReplyTo == 0 {
 			continue
 		}
 		if c, err := s.Store.GetEntry(e.ReplyTo); err == nil && !isReviewerConsult(c) {

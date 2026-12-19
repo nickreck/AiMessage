@@ -141,6 +141,10 @@ type agentState struct {
 	lastErr string
 	// nextTry is the earliest time of the next relaunch attempt (backoff).
 	nextTry time.Time
+	// stallGen numbers the notices to the owner about this session in this run of the daemon, so a
+	// restart (generation 0 again) finds the notice it already wrote and does not repeat it, while a
+	// later incident in the same run gets a notice of its own.
+	stallGen int
 	// sendFails counts sends that failed in a row; nextSend is when to try again; sendStalled
 	// says the owner was told.
 	sendFails   int
@@ -385,7 +389,7 @@ func (o *Orchestrator) Health(workID string) Health {
 	}
 	st.hm.Lock()
 	defer st.hm.Unlock()
-	h := Health{Restarts: st.restarts, SendFailures: st.sendFails, Panics: st.panics}
+	h := Health{Restarts: st.restarts, SendFailures: st.sendFails, Panics: st.panics, Anomalies: st.anomalies}
 	if !st.lastReconcile.IsZero() {
 		t := st.lastReconcile
 		h.LastReconcileAt = &t
@@ -709,7 +713,7 @@ func (o *Orchestrator) deliverTo(w store.Work, role, session string, info Sessio
 		}
 		msgID, err := o.o.Agents.Send(session, EntryText(e), SourceOf(e))
 		if err != nil {
-			o.sendFailed(w, role, err, as) // the session went away; try again after a delay
+			o.sendFailed(w, role, session, err, as) // the session went away; try again after a delay
 			return
 		}
 		as.sendFails = 0
@@ -722,7 +726,7 @@ func (o *Orchestrator) deliverTo(w store.Work, role, session string, info Sessio
 
 // sendFailed records a failed send: the next try waits with growing, jittered delays, and after
 // maxSendFailures in a row the owner is told once (the retries go on at the longest delay).
-func (o *Orchestrator) sendFailed(w store.Work, role string, err error, as *agentState) {
+func (o *Orchestrator) sendFailed(w store.Work, role, session string, err error, as *agentState) {
 	as.sendFails++
 	if as.rs != nil {
 		as.rs.count(&as.rs.sendFails)
@@ -734,7 +738,8 @@ func (o *Orchestrator) sendFailed(w store.Work, role string, err error, as *agen
 		_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Messages to the " + role + " cannot be delivered",
 			Body:    fmt.Sprintf("Sending to the %s session failed %d times in a row (last error: %s). The daemon keeps trying about once a minute.", role, as.sendFails, store.Excerpt(err.Error(), 200)),
 			Data:    map[string]any{"cause": "send", "role": role},
-			IdemKey: fmt.Sprintf("stalled:send:%s:%s:%d", w.ID, role, o.o.Now().UnixNano())})
+			IdemKey: fmt.Sprintf("stalled:send:%s:%s:%d", w.ID, session, as.stallGen)})
+		as.stallGen++
 	}
 }
 
@@ -1030,7 +1035,8 @@ func (o *Orchestrator) handleExit(w store.Work, role, session string, as *agentS
 		if o.o.Service != nil {
 			_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The " + role + " keeps stopping",
 				Body:    "The " + role + " session ended " + fmt.Sprint(as.failures) + " times in a row and could not be restarted." + reasonText(as.lastErr) + " Check the session and the daemon log, then resume the work.",
-				IdemKey: fmt.Sprintf("stalled:exit:%s:%s:%d", w.ID, role, time.Now().UnixNano())})
+				IdemKey: fmt.Sprintf("stalled:exit:%s:%s:%d", w.ID, session, as.stallGen)})
+			as.stallGen++
 		}
 		return
 	}

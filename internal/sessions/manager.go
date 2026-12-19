@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/nickreck/aimessage/internal/agents"
@@ -112,6 +113,7 @@ type Manager struct {
 	mu      sync.Mutex
 	live    map[string]*live
 	retired map[*chat.Chat]bool // chats a relaunch ended on purpose
+	chatSeq atomic.Uint64       // numbers the chats launched, for live.chatID
 	// relaunching holds the sessions a relaunch is replacing right now. Between the old process
 	// ending and the new one registering a session has no live entry, and without this the work
 	// orchestrator reads it as dead and starts a second, fresh copy on top.
@@ -202,11 +204,14 @@ type runner interface {
 }
 
 type live struct {
-	rec   store.Session
-	proc  runner
-	chat  *chat.Chat // set when proc is a conversation
-	git   gitx.Summary
-	gitAt time.Time
+	rec  store.Session
+	proc runner
+	chat *chat.Chat // set when proc is a conversation
+	// chatID names that conversation for the work orchestrator: it differs for every chat this
+	// manager launches, which a pointer's address does not promise once the old chat is freed.
+	chatID string
+	git    gitx.Summary
+	gitAt  time.Time
 	// sm is the session's status machine. It is the only source of rec's status
 	// fields; transition.go copies it onto rec after every event.
 	sm status.Session
@@ -549,6 +554,9 @@ func resolveMode(cfg config.Config, want, tool string) (string, error) {
 func (m *Manager) liveFor(rec store.Session, proc runner, sm status.Session) *live {
 	lv := &live{rec: rec, proc: proc, sm: sm}
 	lv.chat, _ = proc.(*chat.Chat)
+	if lv.chat != nil {
+		lv.chatID = fmt.Sprintf("chat-%d", m.chatSeq.Add(1))
+	}
 	return lv
 }
 

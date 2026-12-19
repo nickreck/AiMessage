@@ -273,6 +273,9 @@ type Health struct {
 	SendFailures int `json:"send_failures"`
 	// Panics counts reconciles that panicked since the daemon started.
 	Panics int `json:"panics"`
+	// Anomalies counts inconsistencies the invariant check found since the daemon started (a review
+	// that was not recorded, a merged piece missing from the integration branch).
+	Anomalies int `json:"anomalies"`
 	// LastReconcileAt is when the work item was last reconciled (absent before the first time).
 	LastReconcileAt *time.Time `json:"last_reconcile_at,omitempty"`
 }

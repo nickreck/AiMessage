@@ -131,3 +131,26 @@ func TestSessionRoleColumnsMigrate(t *testing.T) {
 		t.Fatalf("%+v %v", all, err)
 	}
 }
+
+// A database from before the work-entry kind index and the client key opens, gains both, and keeps
+// its rows.
+func TestWorkClientKeyAndKindIndexMigrate(t *testing.T) {
+	path := seedDB(t, migrations[:len(migrations)-2])
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	for _, name := range []string{"work_client_key", "work_entries_kind"} {
+		var n int
+		if err := s.DB.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = ?`, name).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("index %s: %d %v", name, n, err)
+		}
+	}
+	if err := s.SaveWork(Work{ID: "w", Title: "t", Phase: "planning", ClientKey: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.WorkByClientKey("k"); err != nil || got.ID != "w" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

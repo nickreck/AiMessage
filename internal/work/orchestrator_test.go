@@ -613,3 +613,36 @@ func TestAnEntryTheAgentAlreadyHasIsNotSentAgainAfterARestart(t *testing.T) {
 		t.Fatal("the kickoff should be marked delivered")
 	}
 }
+
+// A restart forgets that the owner was told a manager keeps dying; telling them again for the same
+// incident would stack a second notice on the first.
+func TestARestartDoesNotRepeatAStalledNotice(t *testing.T) {
+	f := newOrch(t)
+	f.kickoff(t)
+	f.agents.onResume = func(f *fakeAgents, id string) {}
+	stalledCount := func() int {
+		n := 0
+		es, _ := f.st.ListEntries("w1", 0, 0)
+		for _, e := range es {
+			if e.Kind == KindStalled {
+				n++
+			}
+		}
+		return n
+	}
+	drive := func() {
+		for i := 0; i < 12; i++ {
+			f.agents.set("m1", SessionInfo{Exists: true, Exited: true, ChatID: "x"})
+			f.orch.Reconcile("w1")
+		}
+	}
+	drive()
+	if stalledCount() != 1 {
+		t.Fatalf("setup: %d", stalledCount())
+	}
+	f.newOrchestrator() // the daemon restarts: the memory of having told the owner is gone
+	drive()
+	if n := stalledCount(); n != 1 {
+		t.Fatalf("the owner was told %d times about one incident", n)
+	}
+}
