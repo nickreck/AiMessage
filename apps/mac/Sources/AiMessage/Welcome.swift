@@ -2,11 +2,11 @@ import AgentKit
 import AppKit
 import SwiftUI
 
-/// The first-boot wizard: which agents to use (installing and signing in from here, no terminal),
+/// The first-boot wizard: how you work (engineer or domain expert), which agents to use (installing and signing in from here, no terminal),
 /// the folder that holds your repositories, and memory. Installs and sign-ins run in the daemon as
 /// background jobs this view polls; Finish saves the choices and wires memory.
 struct OnboardingSheet: View {
-    enum Step: Int, CaseIterable { case agents, folder, model, spend, chrome, memory, rubrics, skills, done }
+    enum Step: Int, CaseIterable { case audience, agents, folder, model, spend, chrome, memory, rubrics, skills, done }
 
     /// True when opened again from a running app: it starts at what is not set up yet and can turn pieces off.
     var rerun = false
@@ -15,7 +15,9 @@ struct OnboardingSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    @State private var step: Step = .agents
+    @State private var step: Step = .audience
+    /// Engineer or domain expert; saved as `audience` by Finish.
+    @State private var audience: UserAudience = .engineer
     @State private var status: JSON = [:]
     @State private var loading = true
     @State private var enabled: Set<String> = []
@@ -39,6 +41,7 @@ struct OnboardingSheet: View {
     }
     /// Where a repeat run starts: the first piece that is not set up yet, or the first step.
     private var firstUnfinished: Step {
+        if status.str("audience").isEmpty { return .audience }
         if !anyUsable { return .agents }
         if reposDir.isEmpty { return .folder }
         if enabled.contains("claude") && !chromeStatus.bool("host_ready") && !chrome { return .chrome }
@@ -76,6 +79,7 @@ struct OnboardingSheet: View {
 
     private func name(_ s: Step) -> String {
         switch s {
+        case .audience: return "You"
         case .agents: return "Agents"
         case .folder: return "Repositories"
         case .model: return "Model"
@@ -92,15 +96,15 @@ struct OnboardingSheet: View {
         HStack {
             // Esc goes back, and on the first step skips the wizard.
             let leave = rerun ? "Cancel" : "Skip for now"
-            if step == .agents {
+            if step == .audience {
                 Button(leave) { markSeen(); dismiss() }.disabled(saving).keyboardShortcut(.cancelAction)
             } else {
                 Button(leave) { markSeen(); dismiss() }.disabled(saving)
             }
-            Text(step == .agents ? (rerun ? "esc cancels" : "esc skips") : "esc goes back").font(AppFont.meta).foregroundStyle(.tertiary)
+            Text(model.keyHint(step == .audience ? (rerun ? "esc cancels" : "esc skips") : "esc goes back")).font(AppFont.meta).foregroundStyle(.tertiary)
             Spacer()
             if saving || busy { ProgressView().controlSize(.small) }
-            if step != .agents {
+            if step != .audience {
                 Button("Back") { go(-1) }.disabled(saving).keyboardShortcut(.cancelAction)
             }
             if step == .done {
@@ -132,6 +136,7 @@ struct OnboardingSheet: View {
 
     @ViewBuilder private var content: some View {
         switch step {
+        case .audience: audiencePane
         case .agents: agentsPane
         case .folder: folderPane
         case .model: modelPane
@@ -142,6 +147,41 @@ struct OnboardingSheet: View {
         case .skills: skillsPane
         case .done: donePane
         }
+    }
+
+    // MARK: audience
+
+    private var audiencePane: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            Text("How do you work?").font(AppFont.title)
+            Text("This sets how much technical detail you see and what the planner asks you. You can change it any time in Settings under General.")
+                .font(AppFont.body).foregroundStyle(.secondary)
+            ForEach(UserAudience.allCases, id: \.self) { choice in audienceCard(choice) }
+        }
+    }
+
+    private func audienceCard(_ choice: UserAudience) -> some View {
+        let on = audience == choice
+        return Button { audience = choice } label: {
+            HStack(alignment: .top, spacing: AppSpacing.lg) {
+                Image(systemName: on ? "largecircle.fill.circle" : "circle")
+                    .foregroundStyle(on ? Color.accentColor : .secondary)
+                VStack(alignment: .leading, spacing: AppSpacing.hairline) {
+                    Text(choice.title).font(AppFont.section)
+                    Text(choice.detail).font(AppFont.body).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(AppSpacing.xl)
+            .background(on ? Color.accentColor.opacity(0.12) : Color.primary.opacity(0.04),
+                        in: RoundedRectangle(cornerRadius: AppRadius.field))
+            .overlay(RoundedRectangle(cornerRadius: AppRadius.field)
+                .strokeBorder(on ? Color.accentColor.opacity(0.6) : Color.secondary.opacity(0.2)))
+            .contentShape(RoundedRectangle(cornerRadius: AppRadius.field))
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     // MARK: agents
@@ -364,6 +404,7 @@ struct OnboardingSheet: View {
     private var donePane: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             Text("Ready to go").font(AppFont.title)
+            summary("You", audience.title)
             summary("Agents", enabled.isEmpty ? "none selected" : enabled.sorted().map { $0.capitalized }.joined(separator: ", "))
             summary("Repositories", reposDir.isEmpty ? "not set" : reposDir)
             summary("Model", defaultModel.isEmpty ? "agent's own default" : defaultModel)
@@ -399,6 +440,8 @@ struct OnboardingSheet: View {
                 if enabled.isEmpty { enabled = Set(names) }
                 defaultModel = model.settings.str("model")
                 usageMode = model.settings.str("usage_mode") == "tokens" ? "tokens" : "cost"
+                let saved = status.str("audience")
+                audience = UserAudience(setting: saved.isEmpty ? model.settings.str("audience") : saved)
                 reposDir = status.str("repos_dir")
                 memory = status["memory_enabled"] == nil ? true : status.bool("memory_enabled")
                 // Always on is the starting point; a repeat run shows what is set now.
@@ -438,7 +481,7 @@ struct OnboardingSheet: View {
         do {
             _ = try await model.postJSON("/v1/setup/finish", [
                 "tools": enabled.sorted(), "repos_dir": reposDir, "memory": memory, "model": defaultModel,
-                "usage_mode": usageMode, "chrome": chrome && claudeOn, "clear_repos_dir": clearRepos && reposDir.isEmpty,
+                "usage_mode": usageMode, "audience": audience.setting, "chrome": chrome && claudeOn, "clear_repos_dir": clearRepos && reposDir.isEmpty,
             ] as [String: Any])
             markSeen()
             await model.reload()

@@ -145,7 +145,10 @@ struct AppCommands: Commands {
             Button("Refresh") { Task { await model.reload() } }
         }
         CommandGroup(replacing: .help) {
-            Button("Keyboard Shortcuts") { model.present(.help) }.shortcut("help", in: km)
+            // A domain expert sees no key hints, so no keyboard help either; ? still opens it.
+            if model.isEngineer {
+                Button("Keyboard Shortcuts") { model.present(.help) }.shortcut("help", in: km)
+            }
             Button("Set Up Again…") { model.present(.setup) }
             Button("Report an Issue…") { model.present(.issue) }
             Button("Check for Updates…") { Task { await model.checkUpdate(userInitiated: true) } }

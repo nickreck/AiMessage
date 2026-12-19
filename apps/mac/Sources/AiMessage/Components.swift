@@ -109,19 +109,24 @@ func errorText(_ error: Error) -> String {
 }
 
 /// A small key cap, like the one in a hint bar.
+/// Hidden for a domain expert, who sees no key hints (the keys still work).
 struct KeyChip: View {
     let text: String
+    @ObservedObject private var model = AppModel.shared
     var body: some View {
-        Text(text)
-            .font(AppFont.codeMeta)
-            .padding(.horizontal, 5)
-            .padding(.vertical, 1)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: AppRadius.small))
-            .foregroundStyle(.secondary)
+        if model.isEngineer, !text.isEmpty {
+            Text(text)
+                .font(AppFont.codeMeta)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .background(.quaternary, in: RoundedRectangle(cornerRadius: AppRadius.small))
+                .foregroundStyle(.secondary)
+        }
     }
 }
 
-/// A button with its key shown as a chip. Empty key shows just the label.
+/// A button with its key shown as a chip. Empty key shows just the label, and so does a domain expert's
+/// button: they see no key hints.
 struct KeyButtonStyle: ButtonStyle {
     let key: String
     var prominent = false
@@ -141,11 +146,12 @@ struct KeyButtonStyle: ButtonStyle {
         let enabled: Bool
         @State private var hover = false
         @Environment(\.appTheme) private var theme
+        @ObservedObject private var model = AppModel.shared
 
         var body: some View {
             HStack(spacing: AppSpacing.md) {
                 configuration.label
-                if !key.isEmpty {
+                if !key.isEmpty, model.isEngineer {
                     if prominent {
                         Text(key)
                             .font(AppFont.codeMeta)

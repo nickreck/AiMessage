@@ -26,7 +26,10 @@ final class DaemonIntegrationTests: XCTestCase {
     func testHealthAndSettingsGet() async throws {
         _ = try await d.client.get("/v1/health")
         let s = try await d.json("GET", "/v1/settings")
-        XCTAssertFalse(s.obj("keymap").isEmpty)
+        // keymap holds only the user's overrides: empty on a fresh install. key_style picks the preset under it.
+        XCTAssertNotNil(s["keymap"])
+        XCTAssertTrue(["", "vim"].contains(s.str("key_style")), s.str("key_style"))
+        XCTAssertEqual(KeyPresets.effective(style: s.str("key_style"), overrides: parseKeymap(s["keymap"])), KeyPresets.vim)
         XCTAssertFalse(s.list("schemes").isEmpty)
         XCTAssertFalse(s.str("active_scheme").isEmpty)
         // notify is a plain bool the app reads as "default on when absent".
@@ -90,15 +93,48 @@ final class DaemonIntegrationTests: XCTestCase {
     }
 
     func testKeymapRoundTrip() async throws {
+        let daemon: DaemonFixture = d
+        addTeardownBlock { _ = try? await daemon.json("POST", "/v1/settings", ["key": "keymap", "value": settingText([String: [String]]())]) }
         let custom: [String: [String]] = ["new": ["x", "cmd+n"], "ship": ["P"]]
         let s = try await d.json("POST", "/v1/settings", ["key": "keymap", "value": settingText(custom)])
         let parsed = parseKeymap(s["keymap"])
         XCTAssertEqual(parsed["new"], ["x", "cmd+n"])
         XCTAssertEqual(parsed["ship"], ["P"])
-        // Reading back through GET gives the same bindings, and unrelated defaults survive the merge.
-        let again = parseKeymap(try await d.json("GET", "/v1/settings")["keymap"])
-        XCTAssertEqual(again["new"], ["x", "cmd+n"])
-        XCTAssertEqual(again["open"], ["enter", "l"], "daemon keeps default bindings for actions the user did not change")
+        XCTAssertNil(parsed["open"], "the daemon stores overrides only, never the preset")
+        // Reading back through GET gives the same overrides.
+        let again = try await d.json("GET", "/v1/settings")
+        XCTAssertEqual(parseKeymap(again["keymap"]), custom)
+        // The app's keymap in force is the preset with the overrides over it.
+        let effective = KeyPresets.effective(style: again.str("key_style"), overrides: parseKeymap(again["keymap"]))
+        XCTAssertEqual(effective["new"], ["x", "cmd+n"])
+        XCTAssertEqual(effective["open"], ["enter", "l"], "actions the user did not change keep the preset's keys")
+
+        // Setting an action back to the preset's keys drops the override, as the Keys pane's Reset does.
+        let reset = try await d.json("POST", "/v1/settings", ["key": "keymap.ship", "value": settingText(KeyPresets.vim["ship"] ?? [])])
+        XCTAssertNil(parseKeymap(reset["keymap"])["ship"])
+        XCTAssertEqual(parseKeymap(reset["keymap"])["new"], ["x", "cmd+n"])
+        // Removing an override (an empty value) does the same.
+        let removed = try await d.json("POST", "/v1/settings", ["key": "keymap.new", "value": ""])
+        XCTAssertTrue(parseKeymap(removed["keymap"]).isEmpty)
+        // Reset all clears every override.
+        _ = try await d.json("POST", "/v1/settings", ["key": "keymap", "value": settingText(custom)])
+        let cleared = try await d.json("POST", "/v1/settings", ["key": "keymap", "value": settingText([String: [String]]())])
+        XCTAssertTrue(parseKeymap(cleared["keymap"]).isEmpty)
+    }
+
+    func testAudienceAndKeyStyleSettings() async throws {
+        let daemon: DaemonFixture = d
+        addTeardownBlock {
+            _ = try? await daemon.json("POST", "/v1/settings", ["key": "key_style", "value": ""])
+            _ = try? await daemon.json("POST", "/v1/settings", ["key": "audience", "value": ""])
+        }
+        var s = try await d.json("POST", "/v1/settings", ["key": "audience", "value": "domain_expert"])
+        XCTAssertEqual(UserAudience(setting: s.str("audience")), .domainExpert)
+        s = try await d.json("POST", "/v1/settings", ["key": "key_style", "value": "classic"])
+        XCTAssertEqual(KeyPresets.style(s.str("key_style")), "classic")
+        XCTAssertEqual(KeyPresets.effective(style: s.str("key_style"), overrides: parseKeymap(s["keymap"])), KeyPresets.classic)
+        s = try await d.json("POST", "/v1/settings", ["key": "audience", "value": "engineer"])
+        XCTAssertEqual(UserAudience(setting: s.str("audience")), .engineer)
     }
 
     // MARK: Models, repos

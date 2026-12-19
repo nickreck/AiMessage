@@ -327,7 +327,7 @@ struct TodoSheet: View {
             }
             .frame(minHeight: 240)
             HStack(spacing: AppSpacing.sm) {
-                Text("j k move · / search · ⏎ run as task · w plan as job · space done · e edit · d delete · n new · t tag · o project · p priority")
+                Text(model.keyHint("j k move · / search · ⏎ run as task · w plan as job · space done · e edit · d delete · n new · t tag · o project · p priority"))
                     .font(AppFont.meta).foregroundStyle(.tertiary).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -872,7 +872,7 @@ struct PaletteSheet: View {
             Item(id: "history", group: "Start", icon: "clock.arrow.circlepath", title: "History", hint: m.keys("history")) { m.present(.history) },
             Item(id: "todos", group: "Start", icon: "checklist", title: "To-dos", hint: m.keys("todos")) { m.present(.todos) },
             Item(id: "switcher", group: "Start", icon: "square.grid.2x2", title: "Quick switcher",
-                 subtitle: "Every job and task as a tile, grouped by project", hint: "⌘P") { m.present(.switcher) },
+                 subtitle: "Every job and task as a tile, grouped by project", hint: m.keyHint("⌘P")) { m.present(.switcher) },
             Item(id: "filter", group: "View", icon: "line.3.horizontal.decrease.circle",
                  title: "Show: \(NavStateFilter.allCases[(NavStateFilter.allCases.firstIndex(of: m.stateFilter)! + 1) % NavStateFilter.allCases.count].title)",
                  subtitle: "Filter the list (now: \(m.stateFilter.title)); repeat to go on", hint: "") {
@@ -915,7 +915,6 @@ struct PaletteSheet: View {
             Item(id: "setup", group: "Reports", icon: "checklist", title: "Set up again…", hint: "") { m.present(.setup) },
             Item(id: "issue", group: "Reports", icon: "ladybug", title: "Report an issue", hint: m.keys("feedback")) { m.present(.issue) },
             Item(id: "refresh", group: "Reports", icon: "arrow.clockwise", title: "Refresh", hint: m.keys("refresh")) { m.sheet = nil; Task { await m.reload() } },
-            Item(id: "help", group: "Help", icon: "questionmark.circle", title: "Keyboard help", hint: m.keys("help")) { m.present(.help) },
             Item(id: "settings", group: "Help", icon: "gearshape", title: "Settings", hint: m.keys("settings")) {
                 m.sheet = nil
                 m.openSettings?()
@@ -923,10 +922,20 @@ struct PaletteSheet: View {
             Item(id: "update", group: "Help", icon: "arrow.down.circle", title: "Check for updates", hint: "") { m.sheet = nil; Task { await m.checkUpdate(userInitiated: true) } },
             Item(id: "quit", group: "Help", icon: "power", title: "Quit AiMessage", hint: m.keys("quit")) { NSApp.terminate(nil) },
         ]
+        // A domain expert sees no key hints, so the keyboard help is not offered (? still opens it).
+        if m.isEngineer {
+            out.append(Item(id: "help", group: "Help", icon: "questionmark.circle", title: "Keyboard help", hint: m.keys("help")) { m.present(.help) })
+        }
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? out : out.filter {
+        // The palette is Vim's command line too: ":q" is Quit, and so is "q" once : has opened it.
+        if q == ":q" { return out.filter { $0.id == "quit" } }
+        let found = q.isEmpty ? out : out.filter {
             $0.title.lowercased().contains(q) || $0.subtitle.lowercased().contains(q) || $0.group.lowercased().contains(q)
         }
+        if q == "q", m.keyStyle == KeyPresets.vimStyle {
+            return found.filter { $0.id == "quit" } + found.filter { $0.id != "quit" }
+        }
+        return found
     }
 
     var body: some View {
@@ -958,7 +967,7 @@ struct PaletteSheet: View {
                     if list.indices.contains(n) { proxy.scrollTo(list[n].id) }
                 }
             }
-            Text("Type to search · ↑ ↓ move · ⏎ or click does it · esc closes")
+            Text(model.isEngineer ? "Type to search · ↑ ↓ move · ⏎ or click does it · esc closes" : "Type to search, then click what you want")
                 .font(AppFont.meta).foregroundStyle(.tertiary)
         }
         .padding(AppSpacing.page)
@@ -1018,7 +1027,7 @@ struct HistorySheet: View {
                 if let s = session(id) { historyRow(s) }
             }
             HStack(spacing: AppSpacing.sm) {
-                Text("j k move · / search · ⏎ reopen · f show in Finder · x forget")
+                Text(model.keyHint("j k move · / search · ⏎ reopen · f show in Finder · x forget"))
                     .font(AppFont.meta).foregroundStyle(.tertiary).lineLimit(1)
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -1104,8 +1113,9 @@ struct HelpSheet: View {
     }
 
     private func rows(_ actions: [String]) -> [Row] {
+        // Not model.keys: the help opens only from its key for a domain expert, who asked to see them.
         actions.compactMap { a in
-            let k = model.keys(a)
+            let k = (model.keymap[a] ?? []).map(Keymap.label).joined(separator: " ")
             return k.isEmpty ? nil : Row(key: k, text: Keymap.titles[a] ?? a)
         }
     }
@@ -1117,21 +1127,24 @@ struct HelpSheet: View {
     }
 
     var body: some View {
-        let list = rows(["open", "new", "new_job", "search", "history", "todos", "memory", "analytics"])
+        let list = rows(["open", "new", "new_job", "insert", "search", "search_next", "search_prev", "next", "prev",
+                         "history", "todos", "memory", "analytics", "budget", "usage"])
         let inside = rows(["back", "prev", "next", "palette"])
-        let anywhere = rows(["palette", "help", "settings", "refresh", "sidebar", "doctor", "feedback", "quit"])
+        let anywhere = rows(["command", "palette", "help", "settings", "refresh", "sidebar", "doctor", "feedback", "quit"])
             + [Row(key: "⌘1–⌘9", text: "Jump to row 1 to 9 of the sidebar: Home, Needs you, your jobs, Projects, Spend")]
         let cmp = rows(["new_background", "quick", "compare", "ship", "model", "rename", "close", "retry"]) + [
             Row(key: "Side by side", text: "Toolbar or View menu toggles both lanes at once"),
             Row(key: "Lanes", text: "Click a lane's strip to focus that agent"),
         ]
-        let move = rows(["down", "up", "top", "bottom", "half_down", "half_up", "hints", "command"])
+        let move = rows(["down", "up", "top", "bottom", "half_down", "half_up", "hints"])
             + [Row(key: "Text boxes", text: "Vim: Esc for normal mode, then h j k l w b e 0 $ gg G x dd cw yy p u v and more; i or a to type again")]
         let sections: [(String, [Row])] = model.open != nil
             ? [("Inside an agent", inside), ("In the sidebar", list), ("Move and click", move), ("Anywhere", anywhere), ("Tasks", cmp)]
             : [("In the sidebar", list), ("Move and click", move), ("Inside an agent", inside), ("Anywhere", anywhere), ("Tasks", cmp)]
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            SheetHeader(title: "Keyboard help", subtitle: "Change any of them in Settings, Keys.")
+            SheetHeader(title: "Keyboard help", subtitle: model.keyStyle == KeyPresets.classicStyle
+                ? "Classic keys. Switch to Vim keys or change any of them in Settings, Keys."
+                : "Vim keys: two keys in a row, like gg or dd, make one command. Switch to Classic or change any of them in Settings, Keys.")
             Text(whereLine).foregroundStyle(.secondary)
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.page) {

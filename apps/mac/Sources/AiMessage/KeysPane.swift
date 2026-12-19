@@ -12,9 +12,15 @@ struct KeysPane: View {
     @AppStorage(VimText.remapKey) private var remap = ""
 
     private var keymap: [String: [String]] { model.keymap }
+    /// The preset of the chosen key style, which the overrides are laid over.
+    private var preset: [String: [String]] { KeyPresets.preset(model.keyStyle) }
+    /// The user's own bindings: the actions whose keys differ from the preset.
+    private var overrides: [String: [String]] { parseKeymap(model.settings["keymap"]) }
 
     var body: some View {
         VStack(spacing: 0) {
+            styleBar
+            Divider()
             HStack(spacing: AppSpacing.md) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Filter keys", text: $filter).textFieldStyle(.plain)
@@ -53,8 +59,34 @@ struct KeysPane: View {
         return hay.contains { $0.lowercased().contains(q) }
     }
 
-    private var customized: [String] {
-        Keymap.defaults.keys.filter { (keymap[$0] ?? []) != Keymap.defaults[$0] }
+    private var customized: [String] { overrides.keys.sorted() }
+
+    // MARK: Key style
+
+    private var styleBar: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            HStack(spacing: AppSpacing.md) {
+                Text("Key style")
+                Picker("Key style", selection: Binding(
+                    get: { model.keyStyle },
+                    set: { new in Task { error = await saveSettings(model, [("key_style", new)]) } }
+                )) {
+                    Text("Vim").tag(KeyPresets.vimStyle)
+                    Text("Classic").tag(KeyPresets.classicStyle)
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                Spacer()
+            }
+            Text(model.keyStyle == KeyPresets.classicStyle
+                 ? "Classic: one letter per command, like n for a new task, t for analytics and q to quit."
+                 : "Vim: j and k move, gg and G jump, o starts a task, O a job, dd closes, cw renames, ga opens analytics, : the palette and :q quits.")
+                .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if !customized.isEmpty {
+                Text("Keys you changed stay as you set them in either style.")
+                    .font(AppFont.meta).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, AppSpacing.xl).padding(.vertical, AppSpacing.md)
     }
 
     // MARK: Sections
@@ -75,7 +107,7 @@ struct KeysPane: View {
 
     private func row(_ action: String) -> some View {
         let bindings = keymap[action] ?? []
-        let isDefault = bindings == Keymap.defaults[action]
+        let isDefault = overrides[action] == nil
         return HStack(alignment: .center, spacing: AppSpacing.lg) {
             VStack(alignment: .leading, spacing: AppSpacing.hairline) {
                 Text(Keymap.titles[action] ?? action)
@@ -98,10 +130,10 @@ struct KeysPane: View {
                     Button { startRecording(action) } label: { Image(systemName: "plus") }
                         .buttonStyle(.borderless).help("Add a key for \(Keymap.titles[action] ?? action)")
                 }
-                Button { Task { await set(action, Keymap.defaults[action] ?? []) } } label: {
+                Button { Task { await reset(action) } } label: {
                     Image(systemName: "arrow.uturn.backward")
                 }
-                .buttonStyle(.borderless).help("Back to the default")
+                .buttonStyle(.borderless).help("Back to the \(model.keyStyle == KeyPresets.classicStyle ? "Classic" : "Vim") key")
                 .opacity(isDefault ? 0 : 1).disabled(isDefault)
             }
         }
@@ -158,18 +190,26 @@ struct KeysPane: View {
     }
 
     private var footnote: some View {
-        Text("Return, Tab, Esc to cancel and the usual ⌘C ⌘V ⌘X ⌘Z ⌘A stay as macOS has them. Single keys work where no text box has the keyboard; shortcuts with ⌘ or ⌃ work everywhere. Two plain keys in a row, like gg, make a sequence.")
+        Text("Return, Tab, Esc to cancel and the usual ⌘C ⌘V ⌘X ⌘Z ⌘A stay as macOS has them. Single keys work where no text box has the keyboard; shortcuts with ⌘ or ⌃ work everywhere. Two plain keys in a row, like gg, make a sequence: its first key waits a moment for the second and does nothing on its own.")
             .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: Saving
 
+    /// Saves an override. Keys equal to the preset are not stored (the daemon drops them), so they read as not changed.
     private func set(_ action: String, _ list: [String]) async {
+        if list == preset[action] { await reset(action); return }
         error = await saveSettings(model, [("keymap.\(action)", list)])
     }
 
+    /// Removes an action's override: it takes the preset's keys again.
+    private func reset(_ action: String) async {
+        error = await saveSettings(model, [("keymap.\(action)", nil)])
+    }
+
+    /// Removes every override.
     private func resetAll() async {
-        error = await saveSettings(model, customized.map { ("keymap.\($0)", Keymap.defaults[$0]) })
+        error = await saveSettings(model, [("keymap", [String: [String]]())])
     }
 
     // MARK: Recording

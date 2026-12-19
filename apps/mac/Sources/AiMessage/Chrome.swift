@@ -153,13 +153,15 @@ struct MainToolbar: ToolbarContent {
                     Label("Check for Updates", systemImage: "arrow.down.circle")
                 }
                 Divider()
-                Button { model.present(.help) } label: { Label("Keyboard Shortcuts", systemImage: "questionmark.circle") }
-                Divider()
+                if model.isEngineer {
+                    Button { model.present(.help) } label: { Label("Keyboard Shortcuts", systemImage: "questionmark.circle") }
+                    Divider()
+                }
                 Button { NSApp.terminate(nil) } label: { Label("Quit", systemImage: "power") }
             } label: {
                 Label("More", systemImage: "ellipsis")
             }
-            .help("More: Doctor, Memory, Refresh, Updates, Help, Quit")
+            .help(model.isEngineer ? "More: Doctor, Memory, Refresh, Updates, Help, Quit" : "More: Doctor, Memory, Refresh, Updates, Quit")
         }
     }
 }
@@ -241,51 +243,30 @@ struct HintBar: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var vim = VimText.shared
 
+    /// What is on screen, for the hints that fit it.
+    private var place: HintBarItems.Place {
+        if model.open?.sessionID != nil { return .session }
+        if model.open?.workID != nil { return .job }
+        return model.open != nil ? .other : .list
+    }
+
     var body: some View {
+        // A domain expert sees no key hints: the bar keeps only the status and the version.
+        let items = HintBarItems.items(place, keymap: model.keymap, audience: model.audience)
         VStack(spacing: 0) {
             Divider()
             HStack(spacing: AppSpacing.xxl) {
-                if let id = model.open?.sessionID {
-                    hint("back", "overview")
-                    hint("palette", "go to…")
-                    hint("new", "new task")
+                ForEach(items.indices, id: \.self) { i in
                     HStack(spacing: AppSpacing.xs) {
-                        KeyChip(text: "⌘[")
-                        KeyChip(text: "⌘]")
-                        Text("previous · next")
+                        ForEach(items[i].keys.indices, id: \.self) { k in KeyChip(text: items[i].keys[k]) }
+                        Text(items[i].word)
                     }
-                    if model.isCompare(id), model.comparePartner(of: id) != nil {
-                        Text(model.splitCompare ? "side by side" : "one at a time")
-                    }
-                } else if model.open?.workID != nil {
-                    hint("palette", "go to…")
-                    hint("new", "new task")
-                    HStack(spacing: AppSpacing.xs) {
-                        KeyChip(text: "⌘[")
-                        KeyChip(text: "⌘]")
-                        Text("previous · next")
-                    }
-                } else if model.open != nil {
-                    hint("back", "overview")
-                    hint("palette", "go to…")
-                } else {
-                    HStack(spacing: AppSpacing.xs) {
-                        KeyChip(text: model.firstKey("down"))
-                        KeyChip(text: model.firstKey("up"))
-                        Text("move")
-                    }
-                    hint("open", "open")
-                    hint("new", "new task")
-                    hint("quick", "quick task")
-                    hint("compare", "compare")
-                    hint("ship", "ship")
-                    hint("search", "search")
-                    hint("palette", "everything")
                 }
-                hint("hints", "click anything")
-                hint("help", "help")
+                if let id = model.open?.sessionID, model.isCompare(id), model.comparePartner(of: id) != nil {
+                    Text(model.splitCompare ? "side by side" : "one at a time")
+                }
                 Spacer()
-                if !vim.label.isEmpty {
+                if model.isEngineer, !vim.label.isEmpty {
                     Text(vim.label).font(AppFont.style(.caption).monospaced().weight(.bold)).foregroundStyle(model.theme.accent)
                 }
                 if model.status != "Ready" {
@@ -305,18 +286,7 @@ struct HintBar: View {
         }
         .background(model.theme.isSystem ? AnyShapeStyle(.bar) : AnyShapeStyle(model.theme.surface))
         .contentShape(Rectangle())
-        .onTapGesture { model.present(.help) }
-    }
-
-    @ViewBuilder
-    private func hint(_ action: String, _ word: String) -> some View {
-        let key = model.firstKey(action)
-        if !key.isEmpty {
-            HStack(spacing: AppSpacing.xs) {
-                KeyChip(text: key)
-                Text(word)
-            }
-        }
+        .onTapGesture { if model.isEngineer { model.present(.help) } }
     }
 }
 
