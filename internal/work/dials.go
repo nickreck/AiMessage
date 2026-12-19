@@ -420,7 +420,9 @@ func QualityBarChangedText(from, to Policy) string {
 }
 
 // qualityBarLines strips the heading of the quality-bar section for use inside a message.
-func qualityBarLines(s string) string { return strings.TrimSpace(strings.TrimPrefix(s, "# Quality bar for this job\n\n")) }
+func qualityBarLines(s string) string {
+	return strings.TrimSpace(strings.TrimPrefix(s, "# Quality bar for this job\n\n"))
+}
 
 // renderDials is the dial section of the planner's policy text.
 func (p Policy) renderDials() string {
