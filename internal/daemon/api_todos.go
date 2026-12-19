@@ -85,6 +85,9 @@ func (s *Server) setTodosDone(sessionID string, done bool) {
 		}
 		td.Done = done
 		td.DoneAt = time.Time{}
+		if done {
+			td.DoneAt = time.Now()
+		}
 		_ = s.store.SaveTodo(td)
 	}
 }

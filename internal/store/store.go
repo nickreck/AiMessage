@@ -285,6 +285,28 @@ func (s *Store) ListSessions(closed bool) ([]Session, error) {
 	return out, rows.Err()
 }
 
+// ListClosedTasks returns up to limit closed task sessions, newest first. A task
+// is a session that belongs to no work item and is not a work agent (manager,
+// worker or reviewer).
+func (s *Store) ListClosedTasks(limit int) ([]Session, error) {
+	rows, err := s.DB.Query(`SELECT `+sessionCols+` FROM sessions
+		WHERE closed = 1 AND work_id = '' AND role NOT IN ('manager', 'worker', 'reviewer')
+		ORDER BY started_at DESC, id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Session{}
+	for rows.Next() {
+		sess, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sess)
+	}
+	return out, rows.Err()
+}
+
 // DeleteSession removes a session row.
 func (s *Store) DeleteSession(id string) error {
 	if _, err := s.DB.Exec(`DELETE FROM sessions WHERE id = ?`, id); err != nil {
