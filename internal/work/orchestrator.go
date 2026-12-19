@@ -30,6 +30,10 @@ type Agents interface {
 	Info(sessionID string) SessionInfo
 	// Send adds a message to the session's conversation and returns its id.
 	Send(sessionID, text, source string) (msgID string, err error)
+	// SeenEntry reports whether the session's conversation already holds the ledger entry, in a
+	// message the agent has started answering. It is how an entry the daemon sent before a restart
+	// is told from one that was never sent.
+	SeenEntry(sessionID string, entryID int64) bool
 	// Delivered reports whether the agent has started answering that message.
 	Delivered(sessionID, msgID string) bool
 	// CutOff reports whether the last turn of the conversation did not finish (a restart killed it).
@@ -694,6 +698,13 @@ func (o *Orchestrator) deliverTo(w store.Work, role, session string, info Sessio
 			continue
 		}
 		if o.o.Service != nil && !o.o.Service.Deliverable(e) {
+			continue
+		}
+		if o.o.Agents.SeenEntry(session, e.ID) {
+			// Sent before a restart that lost the memory of it, and the agent has it: delivered.
+			if won, _ := o.o.Store.ClaimDelivery(e.ID, o.o.Now()); won {
+				changed = true
+			}
 			continue
 		}
 		msgID, err := o.o.Agents.Send(session, EntryText(e), SourceOf(e))

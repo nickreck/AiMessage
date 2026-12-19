@@ -305,6 +305,28 @@ func (a workAgents) snapshot(id string) (chat.Snapshot, bool) {
 	return ch.Snapshot(), true
 }
 
+// SeenEntry reports whether the session's conversation holds the ledger entry in a user message the
+// agent has started answering. Every message the orchestrator sends for an entry carries
+// "(ledger #<id>)", which is what is looked for.
+func (a workAgents) SeenEntry(id string, entry int64) bool {
+	snap, ok := a.snapshot(id)
+	if !ok {
+		return false
+	}
+	tag := fmt.Sprintf("(ledger #%d)", entry)
+	for _, m := range snap.Messages {
+		if m.Role != chat.RoleUser || !m.Delivered {
+			continue
+		}
+		for _, p := range m.Parts {
+			if p.Type == chat.PartText && strings.Contains(p.Text, tag) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (a workAgents) Delivered(id, msgID string) bool {
 	snap, ok := a.snapshot(id)
 	if !ok {

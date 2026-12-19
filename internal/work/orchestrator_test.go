@@ -31,7 +31,9 @@ type fakeAgents struct {
 	resumeErr error
 	started   []string
 	// mgrStarted are the managers StartManager created; mgrStartErr makes it fail.
-	mgrStarted  []string
+	mgrStarted []string
+	// seenEntries are the ledger entries ("session/id") a session's conversation already holds.
+	seenEntries map[string]bool
 	mgrStartErr error
 	closed      []string
 	startErr    error
@@ -138,6 +140,12 @@ func (f *fakeAgents) StartWorker(w store.Work, plan store.WorkPlan, id, kickoff 
 	}
 	return "/wt/" + id, "agent/branch-" + id, nil
 }
+func (f *fakeAgents) SeenEntry(session string, entry int64) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.seenEntries[fmt.Sprintf("%s/%d", session, entry)]
+}
+
 func (f *fakeAgents) StartManager(w store.Work) error {
 	f.mu.Lock()
 	err := f.mgrStartErr
@@ -579,5 +587,29 @@ func TestConcurrentReconcilesNeverDoubleSend(t *testing.T) {
 	wg.Wait()
 	if n := len(f.agents.sendsTo("m1")); n != 1 {
 		t.Fatalf("%d sends", n)
+	}
+}
+
+// After a restart the orchestrator no longer remembers what it sent. An entry the agent's
+// conversation already holds (and has started answering) is marked delivered, not sent again.
+func TestAnEntryTheAgentAlreadyHasIsNotSentAgainAfterARestart(t *testing.T) {
+	f := newOrch(t)
+	k := f.kickoff(t)
+	f.orch.Reconcile("w1")
+	sends := f.agents.sendsTo("m1")
+	if len(sends) != 1 {
+		t.Fatalf("setup: %+v", sends)
+	}
+	f.agents.ack(sends[0].id)
+	f.agents.mu.Lock()
+	f.agents.seenEntries = map[string]bool{fmt.Sprintf("m1/%d", k.ID): true}
+	f.agents.mu.Unlock()
+	f.newOrchestrator() // the memory of what was sent is gone; the delivered mark was never written
+	f.orch.Reconcile("w1")
+	if n := len(f.agents.sendsTo("m1")); n != 1 {
+		t.Fatalf("the kickoff was sent again: %d sends", n)
+	}
+	if f.entry(t, k.ID).DeliveredAt == nil {
+		t.Fatal("the kickoff should be marked delivered")
 	}
 }
