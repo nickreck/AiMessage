@@ -1,15 +1,11 @@
 import AgentKit
 import SwiftUI
 
-/// The window header's switch between the Factory and Developer views: a two-segment capsule with a
-/// sliding thumb. It sits beside the sidebar toggle, so it is there in both views and in every theme.
+/// The window header's switch between the Factory and Developer views: a two-segment capsule; the window
+/// dissolves between the views (AppModel.dissolveWindow). It sits beside the sidebar toggle, so it is there in both views and in every theme.
 struct ViewSwitch: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Namespace private var thumb
     @State private var hovered: ViewMode?
-
-    private static let spring = Animation.spring(response: 0.32, dampingFraction: 0.82)
 
     var body: some View {
         let theme = model.theme
@@ -25,7 +21,6 @@ struct ViewSwitch: View {
             }
         }
         .overlay(Capsule().strokeBorder(theme.border, lineWidth: 1))
-        .animation(reduceMotion ? nil : Self.spring, value: model.viewMode)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("View")
         .padding(.horizontal, AppSpacing.sm)
@@ -41,7 +36,7 @@ struct ViewSwitch: View {
                 .frame(width: 30, height: 24)
             .background {
                 if selected {
-                    Capsule().fill(theme.accent).matchedGeometryEffect(id: "thumb", in: thumb)
+                    Capsule().fill(theme.accent)
                 } else if hovered == mode {
                     Capsule().fill(Color.primary.opacity(0.08))
                 }

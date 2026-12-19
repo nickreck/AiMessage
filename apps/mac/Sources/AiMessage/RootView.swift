@@ -16,6 +16,7 @@ struct RootView: View {
         .background(WindowAccessor { window in
             keys.install(window: window, model: model)
             self.window = window
+            model.window = window
             window?.alphaValue = model.themeReady ? 1 : 0
             if let window {
                 CloseGuard.install(on: window)

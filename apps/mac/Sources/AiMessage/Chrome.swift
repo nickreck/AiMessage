@@ -188,19 +188,6 @@ extension NSView {
 
 private final class TitlebarHostingView<Content: View>: NSHostingView<Content> {
     override func mouseDown(with event: NSEvent) { titlebarMouseDown(event, super.mouseDown) }
-
-    /// A titlebar accessory keeps the width it was given. The controls change width (the Developer view adds the sidebar
-    /// and side-by-side buttons), so follow the content, or the bubbles are cut off at the old edge.
-    override func invalidateIntrinsicContentSize() {
-        super.invalidateIntrinsicContentSize()
-        let width = fittingSize.width
-        if width > 0, abs(frame.width - width) > 0.5 {
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.setFrameSize(NSSize(width: width, height: self.frame.height))
-            }
-        }
-    }
 }
 
 /// Hosts the title; ignores clicks outside the content and hides itself when the
@@ -269,7 +256,8 @@ struct SessionControls: View {
             // The view switch comes first and never moves: it is what you click to change views, so the Developer view's
             // sidebar and side-by-side buttons (the Factory sidebar is a rail that follows the pointer) grow out to its right.
             ViewSwitch()
-            if model.developerView {
+            // Laid out in both views so the accessory never changes width; the Factory view just hides it.
+            do {
                 HStack(spacing: AppSpacing.hairline) {
                     control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
                     control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
@@ -283,7 +271,9 @@ struct SessionControls: View {
                 .modifier(ToolbarBubble())
                 .padding(.horizontal, AppSpacing.sm)
                 .frame(maxHeight: .infinity)
-                .transition(.opacity)
+                .opacity(model.developerView ? 1 : 0)
+                .allowsHitTesting(model.developerView)
+                .accessibilityHidden(!model.developerView)
             }
         }
     }

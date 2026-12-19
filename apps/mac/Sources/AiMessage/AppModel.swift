@@ -55,6 +55,7 @@ final class AppModel: ObservableObject {
     /// to the mode being left is closed.
     func setViewMode(_ mode: ViewMode) {
         guard mode != viewMode else { return }
+        dissolveWindow()
         UserDefaults.standard.set(mode.rawValue, forKey: ViewMode.storageKey)
         UserDefaults.standard.removeObject(forKey: ViewMode.legacyKey)
         switch sheet {
@@ -70,6 +71,22 @@ final class AppModel: ObservableObject {
     }
 
     func toggleViewMode() { setViewMode(viewMode.other) }
+
+    /// The main window, for the dissolve between views.
+    weak var window: NSWindow?
+
+    /// Fades the whole window from what it shows now to what the next layout change makes it show. The sidebar width,
+    /// the page, the hint bar and the toolbar items all change at once; the dissolve makes that one calm change
+    /// instead of several things snapping. Skipped when Reduce Motion is on.
+    private func dissolveWindow() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let layer = window?.contentView?.superview?.layer ?? window?.contentView?.layer else { return }
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = 0.25
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(fade, forKey: "viewModeDissolve")
+    }
 
     @Published var columns: NavigationSplitViewVisibility = .all
     /// The Factory view's sidebar is the slim rail; this is whether it is expanded over the page into the request list.
