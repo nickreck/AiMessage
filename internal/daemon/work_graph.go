@@ -10,6 +10,7 @@ import (
 
 	"github.com/nickreck/aimessage/internal/agents"
 	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/github"
 	"github.com/nickreck/aimessage/internal/gitx"
 	"github.com/nickreck/aimessage/internal/integrate"
 	"github.com/nickreck/aimessage/internal/paths"
@@ -185,6 +186,11 @@ func (a workAgents) OpenPR(w store.Work, title, body string) (work.PR, error) {
 	if err != nil {
 		return work.PR{}, err
 	}
+	// A pull request opened by an earlier attempt that died before it was recorded is adopted:
+	// creating a second one would fail ("already exists") and the work would never finish.
+	if pr, ok := findOpenPR(dir, w.IntegrationBranch); ok {
+		return pr, nil
+	}
 	res, err := ship.Run(dir, w.IntegrationBranch, ship.Request{Push: true, OpenPR: true, Title: title, Body: body, Base: ship.ResolveBase(dir, "", w.Base), Draft: true})
 	if err != nil {
 		return work.PR{}, err
@@ -194,6 +200,19 @@ func (a workAgents) OpenPR(w store.Work, title, body string) (work.PR, error) {
 		state = "OPEN"
 	}
 	return work.PR{URL: res.PR.URL, Number: res.PR.Number, Title: res.PR.Title, State: state}, nil
+}
+
+// findOpenPR is the open pull request of a branch, if GitHub has one.
+func findOpenPR(dir, branch string) (work.PR, bool) {
+	pr, ok, err := github.Find(dir, branch)
+	if err != nil || !ok {
+		return work.PR{}, false
+	}
+	state := pr.State
+	if state == "" {
+		state = "OPEN"
+	}
+	return work.PR{URL: pr.URL, Number: pr.Number, Title: pr.Title, State: state}, true
 }
 
 func (a workAgents) RemoveIntegration(w store.Work) error {
