@@ -357,3 +357,32 @@ public enum TodoStyle {
     public static let subtitle = "Run one as a task and an agent works on it; merging its pull request finishes it. Or plan it as a job: "
         + "a planner plans it and delivering the job finishes it. To-dos stay local until you pull GitHub issues."
 }
+
+/// A one-shot request to a view that may not be on screen yet (the Quick task panel under the New menu): the view takes it
+/// when it appears or sees it change, and a request nobody took expires, so it never fires later by surprise.
+public struct PendingRequest: Equatable, Sendable {
+    public private(set) var token = 0
+    public private(set) var isPending = false
+
+    public init() {}
+
+    /// Asks; returns the token to expire it with.
+    @discardableResult
+    public mutating func request() -> Int {
+        token += 1
+        isPending = true
+        return token
+    }
+
+    /// Takes the request if there is one: true once per request.
+    public mutating func take() -> Bool {
+        guard isPending else { return false }
+        isPending = false
+        return true
+    }
+
+    /// Drops the request `token` names if it is still waiting; a newer request is left alone.
+    public mutating func expire(_ token: Int) {
+        if token == self.token { isPending = false }
+    }
+}

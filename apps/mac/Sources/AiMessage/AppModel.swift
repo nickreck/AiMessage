@@ -49,8 +49,8 @@ final class AppModel: ObservableObject {
     @Published var composeFocusPending = false
     /// Set with New job or New task: which mode the start box opens in (the box takes it with the cursor).
     @Published var composeMode: StartMode?
-    /// Set to open the Quick task panel; the New menu on screen takes it.
-    @Published var quickPending = false
+    /// A request to open the Quick task panel; the New menu on the work page takes it, and it expires if none does.
+    @Published var quickRequest = PendingRequest()
     /// The main window.
     weak var window: NSWindow?
 
@@ -384,6 +384,8 @@ final class AppModel: ObservableObject {
 
     func reload() async {
         await reloadSessions()
+        // Refresh fixes a stale Done list too: reloadSessions fetches the closed tasks only when the open ones change.
+        await reloadClosedTasks()
         await reloadWorks()
         await reloadStats()
         await reloadBudget()
@@ -574,8 +576,15 @@ final class AppModel: ObservableObject {
         if let work = SidebarID.workID(id) { openWork(work) } else { openSession(id) }
     }
 
-    /// Opens the Quick task panel under the New menu (on the page, or in the bar while something is open).
-    func openQuick() { quickPending = true }
+    /// Opens the Quick task panel under the New menu, on the work page (so a New menu is on screen to take it).
+    func openQuick() {
+        showPage()
+        let token = quickRequest.request()
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.quickRequest.expire(token)
+        }
+    }
 
     /// New job: shows the start box on the right and puts the cursor in it.
     func newRequest() { startComposing(.plan) }

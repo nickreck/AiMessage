@@ -50,7 +50,7 @@ struct StartBar: View {
         .popover(isPresented: $open, arrowEdge: .bottom) { promptPanel }
         .task { await load() }
         .onAppear { takeQuickRequest() }
-        .onChange(of: model.quickPending) { _, _ in takeQuickRequest() }
+        .onChange(of: model.quickRequest) { _, _ in takeQuickRequest() }
         .onChange(of: open) { _, on in
             KeyGate.textPopoverOpen = on
             if on { error = ""; Task { await load() } }
@@ -70,9 +70,7 @@ struct StartBar: View {
 
     /// Quick task asked for from a key, a menu or the palette: open the panel.
     private func takeQuickRequest() {
-        guard model.quickPending else { return }
-        model.quickPending = false
-        open = true
+        if model.quickRequest.take() { open = true }
     }
 
     private var choices: some View {
