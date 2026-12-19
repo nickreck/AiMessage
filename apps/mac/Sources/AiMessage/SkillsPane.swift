@@ -171,7 +171,7 @@ struct SkillsPane: View {
             } footer: {
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
                     Text("Read-only skills can also be used by the planner and reviewer. Mark a skill read-only only when it cannot change anything outside the task, and give it a read-only credential.")
-                    Text("Credentials are kept in your Mac's Keychain. AiMessage never shows them again.")
+                    Text("Credentials are kept in your Mac's Keychain. Guild never shows them again.")
                 }
             }
         }
@@ -290,7 +290,7 @@ struct SkillFormSheet: View {
             Form {
                 if case .importFrom(let path) = mode {
                     Section { Text(path).font(AppFont.code).foregroundStyle(.secondary).lineLimit(2).truncationMode(.middle) }
-                        header: { Text("From") } footer: { Text("The files are copied into AiMessage, so the original can go.") }
+                        header: { Text("From") } footer: { Text("The files are copied into Guild, so the original can go.") }
                 }
                 Section {
                     TextField("Name", text: $draft.name, prompt: Text("Production database"))
@@ -307,7 +307,7 @@ struct SkillFormSheet: View {
                 serversSection
                 if let skill = saved { SkillCredentials(editor: editor, skillID: skill.id) }
                 else {
-                    Section { Text("Credentials are kept in your Mac's Keychain. AiMessage never shows them again. Add them after the skill exists.")
+                    Section { Text("Credentials are kept in your Mac's Keychain. Guild never shows them again. Add them after the skill exists.")
                         .font(AppFont.meta).foregroundStyle(.secondary) }
                 }
             }
@@ -535,7 +535,7 @@ private struct SkillCredentials: View {
             }
             ErrorLine(text: problem)
         } header: { Text("Credentials") } footer: {
-            Text("Credentials are kept in your Mac's Keychain. AiMessage never shows them again, so to change one, enter a new value.")
+            Text("Credentials are kept in your Mac's Keychain. Guild never shows them again, so to change one, enter a new value.")
         }
     }
 
@@ -557,7 +557,7 @@ private struct SkillCredentials: View {
                     }
                 }
             } else {
-                Text("Read from the environment variable \(secret.name) when a task starts. Start AiMessage with it set.")
+                Text("Read from the environment variable \(secret.name) when a task starts. Start Guild with it set.")
                     .font(AppFont.meta).foregroundStyle(.secondary)
             }
         }

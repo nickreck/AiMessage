@@ -1,4 +1,6 @@
-# AiMessage
+# Guild
+
+The app is called Guild. The code, the command and the data folder are still named `aimessage`.
 
 ## Commits and pull requests
 

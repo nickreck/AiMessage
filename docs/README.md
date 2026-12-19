@@ -1,34 +1,40 @@
-# AiMessage docs
+# Guild docs
 
-Pick what you are trying to do.
+Guild is a guild of AI craftsmen for your codebase. A planner plans the work, builders make it in their own worktrees, reviewers inspect every piece, and you stay the master who approves. These pages explain how to use it and how it works.
+
+The app is called Guild; its command is still `aimessage`.
+
+Jobs come first here, because a job is the careful way to work. A task, one agent started straight away, is the quick way.
 
 ## I just want to use it
 
 | Read | When |
 | --- | --- |
-| [Getting started](getting-started.md) | Install, run setup, start your first session |
+| [Getting started](getting-started.md) | Install, run setup, start your first job and your first task |
 | [Tour of the Mac app](tour.md) | See every feature in a short recording |
 | [Keyboard cheat sheet](keyboard.md) | Drive the app without the mouse |
 | [To-dos](todos.md) | Keep a list that starts agents |
 | [Shipping](shipping.md) | Commit, push, pull request, merge |
 | [Troubleshooting](troubleshooting.md) | Something is not working |
 
-## I want to understand a feature
+## I want to understand how the guild works
 
 | Read | When |
 | --- | --- |
-| [Structured work](work.md) | A read-only manager plans, an autonomy slider decides what it asks you |
+| [Structured work](work.md) | Jobs: a read-only planner plans, an autonomy slider decides what it asks you, builders and reviewers do the rest |
 | [The factory](factory.md) | The planner grades and slices a plan into pieces; code routes each piece to the cheapest fitting model and estimates the cost |
+| [Memory](memory.md) | What is remembered and how agents use it |
 | [Skills](skills.md) | Give sessions database or cloud access: instructions, tools and credentials kept in the Keychain |
-| [Sessions](sessions.md) | Worktrees, statuses, compare, retry, model changes, history |
+| [Sessions](sessions.md) | Tasks: worktrees, statuses, compare, retry, model changes, history |
 | [Models and budget](models-and-budget.md) | Choosing models, monthly spend and token limits |
 | [Analytics](analytics.md) | Hours, tokens, spend, tools, pull requests |
-| [Memory](memory.md) | What is remembered and how agents use it |
 | [Settings](settings.md) | Every setting, color schemes, the keymap |
 | [Command line](command-line.md) | Every command and flag |
-| [Upgrading from agentctl](upgrading.md) | You used the old name |
+| [Upgrading](upgrading.md) | You used the old names (AiMessage, agentctl) |
 
 ## I want to build on it or work on it
+
+New to the project? Read [CONTRIBUTING.md](https://github.com/nickreck/AiMessage/blob/master/CONTRIBUTING.md) first.
 
 | Read | When |
 | --- | --- |

@@ -351,7 +351,7 @@ func activityRows(st *store.Store, cfg config.Config, prices usage.Table, q Quer
 		notes = append(notes, "No price for "+strings.Join(sortedKeys(unpriced), ", ")+"; its tokens are counted but not its spend, so spend is a lower bound.")
 	}
 	if q.NoHistory {
-		notes = append(notes, "History is off: only time AiMessage recorded live is shown, and no transcript detail.")
+		notes = append(notes, "History is off: only time Guild recorded live is shown, and no transcript detail.")
 	}
 	return rows, notes, nil
 }

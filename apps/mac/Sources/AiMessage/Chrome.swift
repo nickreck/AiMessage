@@ -25,12 +25,12 @@ struct TitleBudgetBar: View {
         }
         .buttonStyle(.plain)
         .help(model.tip((lines.isEmpty ? "Analytics" : "Spend this month: open analytics")
-            + (model.version.isEmpty ? "" : " · AiMessage \(model.version)"), "analytics"))
+            + (model.version.isEmpty ? "" : " · Guild \(model.version)"), "analytics"))
     }
 
     /// Shown only when there is no spend to show; the open session's name lives in the sidebar.
     private var title: some View {
-        Text("AiMessage")
+        Text("Guild")
             .font(AppFont.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.tail)
             .frame(maxWidth: 220)
     }
@@ -311,7 +311,7 @@ private struct GitHubLink: View {
         }
         .buttonStyle(.plain)
         .foregroundStyle(.secondary)
-        .help("AiMessage on GitHub")
+        .help("Guild on GitHub")
     }
 }
 
@@ -328,11 +328,11 @@ struct UpdateBanner: View {
                 let latest = info.str("latest")
                 switch info.str("state") {
                 case "installing":
-                    Text("Updating AiMessage in the background…")
+                    Text("Updating Guild in the background…")
                     Spacer()
                     ProgressView().controlSize(.small)
                 case "ready":
-                    Text("AiMessage \(latest.isEmpty ? "update" : latest) is installed. Restart to use it.")
+                    Text("Guild \(latest.isEmpty ? "update" : latest) is installed. Restart to use it.")
                     Spacer()
                     Button("Restart") { model.restartForUpdate() }
                     Button("Later") { model.dismissUpdateBanner() }
@@ -342,7 +342,7 @@ struct UpdateBanner: View {
                     Button("Try again") { model.installUpdate() }
                     Button("Dismiss") { model.dismissUpdateBanner() }
                 default:
-                    Text("AiMessage \(latest.isEmpty ? "update" : latest) is out.")
+                    Text("Guild \(latest.isEmpty ? "update" : latest) is out.")
                     Spacer()
                     Button("Update") { model.installUpdate() }
                     Button("Dismiss") { model.dismissUpdateBanner() }
@@ -372,7 +372,7 @@ struct EmptyHome: View {
 
     var body: some View {
         ContentUnavailableView {
-            Label("Can't reach the AiMessage daemon", systemImage: "exclamationmark.triangle")
+            Label("Can't reach the Guild daemon", systemImage: "exclamationmark.triangle")
         } description: {
             Text(model.status)
         } actions: {

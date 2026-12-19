@@ -1,6 +1,6 @@
 # Releasing
 
-Releases are automated. The authoritative steps are in [`.cursor/skills/release-master/SKILL.md`](../.cursor/skills/release-master/SKILL.md) and [Development](development.md); follow those if this page ever differs.
+Releases are automated. The authoritative steps are in [`.cursor/skills/release-master/SKILL.md`](https://github.com/nickreck/AiMessage/blob/master/.cursor/skills/release-master/SKILL.md) and [Development](development.md); follow those if this page ever differs.
 
 ## What ships
 

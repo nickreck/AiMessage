@@ -151,7 +151,7 @@ A first word that is not a command runs the prompt once in this terminal, in the
 | `/new`, `/resume`, `/open` | Fresh conversation, reopen the latest, or open the tool with no prompt |
 | `/session [prompt]` | Start a daemon session (same as `new`) |
 | `/status`, `/doctor`, `/exit` | Show repo and model, check the install, leave |
-| `/ls`, `/attach`, `/usage`, `/analytics`, `/memory`, `/todos`, `/prompts` | The AiMessage commands of the same name |
+| `/ls`, `/attach`, `/usage`, `/analytics`, `/memory`, `/todos`, `/prompts` | The Guild commands of the same name |
 
 ## Repos, tools, settings
 
@@ -159,7 +159,7 @@ A first word that is not a command runs the prompt once in this terminal, in the
 
 ## Insight
 
-`usage` and its alias `budget` print the month. `analytics` and `timesheet` are in [Analytics](analytics.md). Every analytics command (`analytics`, `explore`, `report`, `delivery`) takes the window `--day`, `--week`, `--month` (the default), `--quarter` or `--year`, and `-p N` goes N windows back; `--csv` prints the raw Hours CSV. `memory` is in [Memory](memory.md); `memory unwire` removes only AiMessage's hooks. `prompts` keeps saved prompts (`add NAME TEXT`), and `todos` (alias `todo`) keeps to-dos for the current repo (`--repo NAME` picks another, `--all` lists every repo's, and linking a session to a to-do with no repo adopts the session's): open ones sort by priority (`pri ID 0-3`), finished ones sink to the bottom. `todos run ID` starts a session on the to-do's prompt (or its title and notes) and links it; `ls` then shows that session's status, last commit and pull request, and the to-do finishes itself when the pull request merges. `link` attaches an existing session. Tags categorize to-dos like PR labels: `add --tag NAME TEXT`, `tag ID NAME` (or `-NAME` to remove), `tags` lists the ones in use, and `--tag NAME ls` filters. `ls` lists pinned sessions first (`pin`/`unpin`), then sessions needing you (approval, waiting, working), each newest prompt first.
+`usage` and its alias `budget` print the month. `analytics` and `timesheet` are in [Analytics](analytics.md). Every analytics command (`analytics`, `explore`, `report`, `delivery`) takes the window `--day`, `--week`, `--month` (the default), `--quarter` or `--year`, and `-p N` goes N windows back; `--csv` prints the raw Hours CSV. `memory` is in [Memory](memory.md); `memory unwire` removes only Guild's hooks. `prompts` keeps saved prompts (`add NAME TEXT`), and `todos` (alias `todo`) keeps to-dos for the current repo (`--repo NAME` picks another, `--all` lists every repo's, and linking a session to a to-do with no repo adopts the session's): open ones sort by priority (`pri ID 0-3`), finished ones sink to the bottom. `todos run ID` starts a session on the to-do's prompt (or its title and notes) and links it; `ls` then shows that session's status, last commit and pull request, and the to-do finishes itself when the pull request merges. `link` attaches an existing session. Tags categorize to-dos like PR labels: `add --tag NAME TEXT`, `tag ID NAME` (or `-NAME` to remove), `tags` lists the ones in use, and `--tag NAME ls` filters. `ls` lists pinned sessions first (`pin`/`unpin`), then sessions needing you (approval, waiting, working), each newest prompt first.
 
 `skill` keeps the [skill library](skills.md): `list`, `add ID NAME`, `import PATH` (a skill folder, a folder of skills, a plugin folder or a .zip), `rm ID`, `secret set ID NAME` (the value is read from standard input, never from an argument) and `secret rm ID NAME`.
 

@@ -1,0 +1,56 @@
+# The Guild website, built by GitHub Pages (.github/workflows/pages.yml) with
+# Jekyll from this folder. The markdown pages here are the site's doc pages:
+# they carry no front matter, so jekyll-optional-front-matter publishes them,
+# jekyll-titles-from-headings takes each title from its first heading and
+# jekyll-relative-links turns links between them into site links.
+#
+# Rules for the markdown (checked by go test ./internal/docsite):
+# - no Liquid markers (two braces, or a brace and a percent sign);
+# - links stay inside docs/; link to the rest of the repository with a
+#   https://github.com/nickreck/AiMessage/blob/master/... URL;
+# - every page is listed in _data/nav.yml.
+
+title: Guild
+description: >-
+  A guild of AI craftsmen for your codebase. A planner plans, builders build
+  in their own worktrees, reviewers inspect every piece, and you stay the
+  master who approves.
+tagline: Careful work, in small pieces, checked before it counts.
+url: https://nickreck.github.io
+baseurl: /AiMessage
+repository: nickreck/AiMessage
+lang: en
+
+markdown: kramdown
+kramdown:
+  input: GFM
+  hard_wrap: false
+
+plugins:
+  - jekyll-relative-links
+  - jekyll-optional-front-matter
+  - jekyll-titles-from-headings
+  - jekyll-seo-tag
+  - jekyll-sitemap
+
+relative_links:
+  enabled: true
+  collections: false
+
+titles_from_headings:
+  enabled: true
+  strip_title: false
+
+defaults:
+  - scope:
+      path: ""
+    values:
+      layout: doc
+
+# docs/README.md is the index for readers on GitHub. On the site the landing
+# page and the sidebar do that job, so it is not published.
+exclude:
+  - README.md
+  - Gemfile
+  - Gemfile.lock
+  - vendor

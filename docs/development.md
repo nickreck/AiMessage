@@ -17,7 +17,7 @@
 | `internal/analytics`, `internal/usage` | Reports and history import; spend and budgets |
 | `internal/ship`, `internal/github`, `internal/gitx`, `internal/issues` | Git, `gh`, pull requests, issue reports |
 | `internal/ipc`, `internal/frames`, `internal/client`, `internal/events` | Socket, attach frames, daemon client, event bus |
-| `apps/mac` | SwiftUI app: `AiMessage` (UI) and `AgentKit` (client, JSON, logic), with tests |
+| `apps/mac` | SwiftUI app: `AiMessage` (UI; the Swift target keeps its old name) and `AgentKit` (client, JSON, logic), with tests |
 | `api/openapi.json` | Checked-in API contract |
 | `scripts` | `build-mac-app.sh`, `smoke-test.sh`, `install-preview.sh`, `check-versions.sh`, `bump-version.sh`, `release-decide.sh`, `fetch-onnxruntime.sh` |
 | `Casks/aimessage.rb` | The Homebrew cask |

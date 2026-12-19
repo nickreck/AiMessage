@@ -173,7 +173,7 @@ private struct GeneralPane: View {
 
                 Section {
                     PathField(label: "Repositories folder", text: $values.reposDir, kind: .folder,
-                              panelMessage: "Choose the folder AiMessage keeps repositories in")
+                              panelMessage: "Choose the folder Guild keeps repositories in")
                     Picker("Default model", selection: $values.model) {
                         Text("Agent's own default").tag("")
                         if !values.model.isEmpty && !models.contains(where: { $0.str("id") == values.model }) {

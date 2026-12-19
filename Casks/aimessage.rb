@@ -3,8 +3,8 @@ cask "aimessage" do
   sha256 "f65a8ecbe68d589df26f377b49f76960fb2202b867e43644455d08e76cbe668b"
 
   url "https://github.com/nickreck/AiMessage/releases/download/v#{version}/AiMessage-#{version}.zip"
-  name "AiMessage"
-  desc "Sessions for Claude Code and Grok"
+  name "Guild"
+  desc "A guild of AI craftsmen: plan, build and review work in Claude and Grok"
   homepage "https://github.com/nickreck/AiMessage"
 
   livecheck do
@@ -35,7 +35,7 @@ cask "aimessage" do
   ]
 
   caveats <<~EOS
-    AiMessage is ad-hoc signed and not notarized yet. The quarantine attribute
-    is cleared for AiMessage.app on install so Gatekeeper lets it open.
+    Guild is ad-hoc signed and not notarized yet. The quarantine attribute
+    is cleared for AiMessage.app (the Guild app) on install so Gatekeeper lets it open.
   EOS
 end
