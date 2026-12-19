@@ -189,12 +189,12 @@ private struct GeneralPane: View {
                         TextField("", text: $values.loopRounds).frame(width: 80).multilineTextAlignment(.trailing)
                     }
                     if let loopRoundsError { Text(loopRoundsError).font(AppFont.meta).foregroundStyle(.red) }
-                    LabeledContent("Budget per request (dollars)") {
+                    LabeledContent("Budget per job (dollars)") {
                         TextField("", text: $values.costCap, prompt: Text("None")).frame(width: 80).multilineTextAlignment(.trailing)
                     }
                     if let costCapError { Text(costCapError).font(AppFont.meta).foregroundStyle(.red) }
-                } header: { Text("Requests") } footer: {
-                    Text("A new request starts with this level of involvement and these planner and builder defaults; the New request sheet can change them each time. Both run on Claude. The builder's choice applies when the plan is approved. When the planner and the builder go back and forth for the rounds above without any new work, the request pauses and asks you (0 turns this off). The budget pauses a request and asks you at 100%, with a warning at 80%; a budget given when the request is created or from its page wins. 0 or empty means no budget.")
+                } header: { Text("Jobs") } footer: {
+                    Text("A new job starts with this level of involvement and these planner and builder defaults; the New job sheet can change them each time. Both run on Claude. The builder's choice applies when the plan is approved. When the planner and the builder go back and forth for the rounds above without any new work, the job pauses and asks you (0 turns this off). The budget pauses a job and asks you at 100%, with a warning at 80%; a budget given when the job is created or from its page wins. 0 or empty means no budget.")
                 }
 
                 // The routing editor (which builder does which kind of piece) is added here as its own section.
@@ -205,11 +205,19 @@ private struct GeneralPane: View {
                     }
                     .pickerStyle(.segmented)
                 } header: { Text("View") } footer: {
-                    Text("Factory is for requests: you describe what you want and a planner and builders do it. Developer is the session list with New session, quick task and compare. The switch in the window header does the same. Every request can still open its planner or builder chat from its page in the Factory view.")
+                    Text("Factory is for jobs: you describe what you want and a planner and builders do it. Developer is the session list with New session, quick task and compare. The switch in the window header does the same. Every job can still open its planner or builder chat from its page in the Factory view.")
                 }
 
                 Section {
-                    Toggle("Notify me when something needs me", isOn: flag("notify", default: true))
+                    Picker("Navigation", selection: Binding(get: { model.navStyle }, set: { model.setNavStyle($0) })) {
+                        ForEach(NavStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                } header: { Text("Navigation") } footer: {
+                    Text("How you move between jobs (Factory) or sessions (Developer). The same in both views. \(model.navStyle.detail)")
+                }
+
+                Section {
+                    Toggle("Notify me when something needs me or finishes", isOn: flag("notify", default: true))
                 } header: { Text("Window & notifications") }
 
                 Section {

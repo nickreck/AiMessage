@@ -241,5 +241,5 @@ public enum StartMode: String, CaseIterable, Sendable {
         self == .plan ? "A planner writes a plan you approve first." : "One builder starts right away, for small changes."
     }
     public var placeholder: String { self == .plan ? "Describe what you want built" : "Describe the small fix" }
-    public var sendHelp: String { self == .plan ? "Start the request" : "Start the quick fix" }
+    public var sendHelp: String { self == .plan ? "Start the job" : "Start the quick fix" }
 }

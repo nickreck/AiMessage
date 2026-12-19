@@ -109,7 +109,7 @@ struct RoutingPane: View {
             if let config = editor.config {
                 Form {
                     Section {
-                        Text("Each task of a request is graded from 1 to 5 on yes or no facts about it (see the Rubrics tab), and the grade picks a level. The cheapest builder listed for that level that can run right now takes the task.")
+                        Text("Each task of a job is graded from 1 to 5 on yes or no facts about it (see the Rubrics tab), and the grade picks a level. The cheapest builder listed for that level that can run right now takes the task.")
                             .font(AppFont.body).foregroundStyle(.secondary)
                     }
                     ForEach(RoutingDraft.tiers, id: \.self) { tier in tierSection(tier, config) }
@@ -135,7 +135,7 @@ struct RoutingPane: View {
             Button("Reset to defaults", role: .destructive) { Task { await editor.reset(model) } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This replaces your builders, weights and cost numbers. Requests already planned keep the builders they were given.")
+            Text("This replaces your builders, weights and cost numbers. Jobs already planned keep the builders they were given.")
         }
     }
 

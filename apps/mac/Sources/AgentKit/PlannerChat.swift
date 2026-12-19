@@ -174,7 +174,7 @@ public enum LiveAction {
 
     /// The planner's own tools.
     private static let tools: [String: String] = [
-        "get_work_state": "Checking where the request stands",
+        "get_work_state": "Checking where the job stands",
         "get_plan": "Reading the plan",
         "submit_plan": "Writing the plan",
         "submit_plan_graph": "Splitting the plan into tasks",
@@ -185,7 +185,7 @@ public enum LiveAction {
         "ask_owner": "Asking you a question",
         "reply_owner": "Replying to you",
         "post_checkpoint": "Posting an update",
-        "complete_work": "Finishing the request",
+        "complete_work": "Finishing the job",
         "refresh_workspace": "Looking at the builder's latest work",
         "consult_manager": "Asking the planner",
         "report_done": "Reporting the work is finished",

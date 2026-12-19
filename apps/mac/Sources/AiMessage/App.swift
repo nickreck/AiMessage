@@ -1,3 +1,4 @@
+import AgentKit
 import AppKit
 import SwiftUI
 import UserNotifications
@@ -68,19 +69,29 @@ struct AppCommands: Commands {
                 Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
                     .shortcut("compare", in: km)
             } else {
-                Button("New Request…") { model.newRequest() }.shortcut("new", in: km)
+                Button("New Job…") { model.newRequest() }.shortcut("new", in: km)
             }
         }
-        CommandGroup(after: .sidebar) {
-            Button("Show or Hide Sidebar") { model.toggleSidebar() }.shortcut("sidebar", in: km).disabled(!model.developerView)
+        CommandGroup(before: .toolbar) {
+            Button(model.developerView ? "Sessions Page" : "Jobs Page") { model.showPage() }.shortcut("sidebar", in: km)
+            Menu("Navigation") {
+                ForEach(NavStyle.allCases, id: \.self) { style in
+                    Button { model.setNavStyle(style) } label: {
+                        if model.navStyle == style { Label(style.title, systemImage: "checkmark") } else { Text(style.title) }
+                    }
+                }
+            }
             Button("Command Palette") { model.present(.palette) }.shortcut("palette", in: km)
+            // A menu command, not a keymap entry: the keymap is shared with the CLI. Pressing it again closes the switcher.
+            Button("Quick Switcher") { if case .switcher = model.sheet { model.sheet = nil } else { model.present(.switcher) } }
+                .keyboardShortcut("p", modifiers: .command)
             Button(model.viewMode.other == .developer ? "Switch to Developer View" : "Switch to Factory View") { model.toggleViewMode() }
                 .shortcut("developer", in: km)
             Divider()
         }
         if !model.developerView {
             CommandGroup(after: .textEditing) {
-                Button("Search Requests") { model.columns = .all; model.focusSearch = true }.keyboardShortcut("f", modifiers: .command)
+                Button("Search Jobs") { model.focusSearch = true }.keyboardShortcut("f", modifiers: .command)
             }
             CommandMenu("Go") {
                 ForEach(1...9, id: \.self) { n in

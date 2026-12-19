@@ -157,7 +157,7 @@ struct RubricsPane: View {
             Button("Reset to defaults", role: .destructive) { Task { await editor.reset(model, section) } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This replaces everything you changed here. Requests already running keep the rules they started with.")
+            Text("This replaces everything you changed here. Jobs already running keep the rules they started with.")
         }
     }
 
@@ -165,7 +165,7 @@ struct RubricsPane: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text("Changes apply to new requests. Requests already running keep the rules they started with.")
+            Text("Changes apply to new jobs. Jobs already running keep the rules they started with.")
                 .font(AppFont.meta).foregroundStyle(.secondary)
             HStack {
                 Button("Reset to defaults…") { confirmReset = true }

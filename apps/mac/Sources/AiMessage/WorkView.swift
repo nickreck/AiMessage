@@ -15,6 +15,7 @@ struct WorkView: View {
     @State private var chatOpen = SnapshotFixture.openChat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("request.agentsExpanded") private var storedAgentsOpen = false
+    @AppStorage("job.behindTheScenes") private var behindOpen = false
     @State private var detailsOpen = SnapshotFixture.openAll
     private var agentsOpen: Binding<Bool> { Binding(get: { storedAgentsOpen || SnapshotFixture.openAll }, set: { storedAgentsOpen = $0 }) }
 
@@ -30,18 +31,12 @@ struct WorkView: View {
                     notices
                     finalReport(detail)
                     decisions(detail)
+                    DeliverableCard(controller: controller, detail: detail)
                     waitingOnPlanner(detail)
                     stepper(detail)
-                    LiveBox(controller: controller, detail: detail, openPlannerChat: { setChat(true) })
-                    PlanCard(controller: controller, detail: detail, readOnly: readOnly)
-                    if let board = detail.board { PiecesCard(controller: controller, board: board, readOnly: readOnly) }
-                    WholeChangeReviewCard(controller: controller)
-                    QuestionsSection(controller: controller)
-                    DeliverableCard(controller: controller, detail: detail)
+                    behindTheScenes(detail)
                     SpendCard(controller: controller, detail: detail)
                     involvement(detail)
-                    FeedCard(controller: controller)
-                    agents(detail)
                     details(detail)
                 } else if let error = controller.loadError {
                     ErrorCard(text: error) { Task { await controller.refresh() } }
@@ -61,6 +56,30 @@ struct WorkView: View {
         .overlay(alignment: .trailing) { drawer }
         .onChange(of: controller.detail?.level) { _, new in if let new { level = new } }
         .onAppear { if let l = controller.detail?.level { level = l } }
+    }
+
+    // MARK: Behind the scenes
+
+    /// What the owner acts on and what comes out (decisions, the deliverable, progress) comes first. How the planner and the
+    /// builders got there is one fold below, closed until asked for.
+    private func behindTheScenes(_ detail: WorkDetail) -> some View {
+        DisclosureGroup(isExpanded: Binding(get: { behindOpen || SnapshotFixture.openAll }, set: { behindOpen = $0 })) {
+            VStack(alignment: .leading, spacing: 28) {
+                LiveBox(controller: controller, detail: detail, openPlannerChat: { setChat(true) })
+                PlanCard(controller: controller, detail: detail, readOnly: readOnly)
+                if let board = detail.board { PiecesCard(controller: controller, board: board, readOnly: readOnly) }
+                WholeChangeReviewCard(controller: controller)
+                QuestionsSection(controller: controller)
+                FeedCard(controller: controller)
+                agents(detail)
+            }
+            .padding(.top, AppSpacing.xl)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Behind the scenes").font(AppFont.section)
+                Text("The plan, the tasks and what the planner and builders are doing.").font(AppFont.meta).foregroundStyle(.secondary)
+            }
+        }
     }
 
     // MARK: Chat panel
@@ -296,7 +315,7 @@ struct WorkView: View {
                 OverviewCard {
                     VStack(alignment: .leading, spacing: 0) {
                         if detail.sessions.isEmpty {
-                            Text("No agent is working on this request.").font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
+                            Text("No agent is working on this job.").font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
                         }
                         ForEach(Array(detail.sessions.enumerated()), id: \.offset) { i, row in
                             if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
@@ -365,8 +384,8 @@ private struct ReadOnlyBanner: View {
     let work: WorkItem
 
     var body: some View {
-        Label(work.isCancelled ? "This request was cancelled. You can read it, but not change it."
-                               : "This request is closed. You can read it, but not change it.",
+        Label(work.isCancelled ? "This job was cancelled. You can read it, but not change it."
+                               : "This job is closed. You can read it, but not change it.",
               systemImage: "lock")
             .font(AppFont.body).foregroundStyle(.secondary)
             .padding(AppSpacing.xl)
@@ -482,7 +501,7 @@ private struct SpendCard: View {
                         .tint((detail.capPercent ?? 0) >= 100 ? theme.bad : ((detail.capPercent ?? 0) >= 80 ? theme.wait : theme.accent))
                         .controlSize(.small)
                 } else {
-                    Text("No budget is set for this request.").font(AppFont.meta).foregroundStyle(.secondary)
+                    Text("No budget is set for this job.").font(AppFont.meta).foregroundStyle(.secondary)
                 }
                 if let board = detail.board {
                     let line = WorkBudgetText.line(spentMicros: detail.costMicros, capMicros: detail.capMicros,
@@ -533,7 +552,7 @@ private struct DeliverableCard: View {
                 }
                 if listed.isEmpty && links.isEmpty {
                     if !prFailed {
-                        Text(detail.work.phase == WorkPhase.done.rawValue ? "No link was recorded for this request."
+                        Text(detail.work.phase == WorkPhase.done.rawValue ? "No link was recorded for this job."
                              : "Nothing is ready to review yet. The link appears here when the builders have something to show.")
                             .font(AppFont.body).foregroundStyle(.secondary)
                     }
@@ -776,10 +795,10 @@ struct BudgetCard: View {
                     if case .invalid(let why) = raiseResult { Text(why).font(AppFont.meta).foregroundStyle(theme.bad) }
                     Spacer()
                 }
-                Text("Approving raises the budget and resumes the request; empty raises it by half. Saying no keeps the request paused: resume it, change the budget from the Spend card, or cancel.")
+                Text("Approving raises the budget and resumes the job; empty raises it by half. Saying no keeps the job paused: resume it, change the budget from the Spend card, or cancel.")
                     .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } else {
-                Text("Approving starts the building. Saying no pauses the request.").font(AppFont.meta).foregroundStyle(.secondary)
+                Text("Approving starts the building. Saying no pauses the job.").font(AppFont.meta).foregroundStyle(.secondary)
             }
             HStack {
                 Spacer()
@@ -959,7 +978,7 @@ private struct FeedCard: View {
                 if !controller.loaded {
                     ProgressView().frame(maxWidth: .infinity).padding(AppSpacing.xl)
                 } else if controller.feed.entries.isEmpty {
-                    Text("Nothing yet. Findings, questions and plan versions appear here as the planner looks into your request.")
+                    Text("Nothing yet. Findings, questions and plan versions appear here as the planner looks into your job.")
                         .font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
                 } else if rows.isEmpty {
                     Text("Nothing matches the filters.").font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)

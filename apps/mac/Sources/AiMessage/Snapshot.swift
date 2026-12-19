@@ -53,20 +53,17 @@ enum Snapshot {
                     let model = AppModel.shared
                     model.projectFilter = ""
                     model.query = ""
-                    model.earlierShown = RequestList.earlierPage
                     SnapshotFixture.useFixtures = true
                     SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
                     await model.reloadProjects()
-                    // "list:closed" shows the mini rail with a request selected; every other list page the rail expanded, as on
-                    // hover ("list:hover" is that with a request selected).
-                    model.railExpanded = id != "list:closed"
+                    model.setNavStyle(.switcher)
+                    model.showPage()
                     switch id {
                     case "list:closed": model.openItem(SidebarID.work(SnapshotFixture.workID))
                     case "list:selected", "list:hover": model.openItem(SidebarID.work(SnapshotFixture.workID))
                     case "list:compose": model.newRequest()
                     case "list:filtered": model.projectFilter = "api"; model.selectedID = nil; model.open = nil
                     case "list:search": model.selectedID = nil; model.open = nil; model.query = "login"; model.focusSearch = true
-                    case "list:more": model.selectedID = nil; model.open = nil; model.earlierShown = 99
                     default: model.selectedID = nil; model.open = nil
                     }
                     try? await Task.sleep(for: .seconds(2))
@@ -74,6 +71,59 @@ enum Snapshot {
                     logToolbar(id, dir: dir)
                     model.projectFilter = ""
                     model.query = ""
+                } else if id.hasPrefix("nav:") {
+                    // "nav:<style>" (sidebar, switcher, tabs, overview) lists the fixture requests; "nav:<style>:open" also opens one.
+                    let parts = id.split(separator: ":").map(String.init)
+                    let model = AppModel.shared
+                    model.projectFilter = ""
+                    model.query = ""
+                    SnapshotFixture.useFixtures = true
+                    SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
+                    await model.reloadProjects()
+                    model.setNavStyle(NavStyle(rawValue: parts.count > 1 ? parts[1] : "") ?? .switcher)
+                    model.stateFilter = .all
+                    model.grouping = .project
+                    model.pageLayout = .cards
+                    if parts.count > 2, parts[2] == "open" {
+                        model.openItem(SidebarID.work(SnapshotFixture.workID))
+                    } else {
+                        model.selectedID = nil
+                        model.showPage()
+                    }
+                    // "nav:<style>:big" adds 2,000 jobs, to see the first page and "Show more" of a long list.
+                    if parts.count > 2, parts[2] == "big" {
+                        let base = SnapshotFixture.shellWorks ?? model.works
+                        let extra = (0..<2000).compactMap { i -> WorkItem? in
+                            WorkItem(["id": "big\(i)", "title": "Generated job \(i)", "repo": "repo\(i % 6)", "phase": i % 5 == 0 ? "done" : "implementing",
+                                      "needs_you": i % 40 == 0 ? 1 : 0, "created_at": "2026-12-10T08:00:00Z", "updated_at": "2026-12-1\(i % 9)T10:00:00Z"])
+                        }
+                        SnapshotFixture.shellWorks = base + extra
+                        model.works = base + extra
+                    }
+                    // "nav:<style>:listview", ":status" and ":filtered" show the page in rows, grouped by status, and narrowed.
+                    if parts.count > 2, parts[2] == "listview" { model.pageLayout = .list }
+                    if parts.count > 2, parts[2] == "status" { model.grouping = .status }
+                    if parts.count > 2, parts[2] == "filtered" { model.stateFilter = .needsYou; model.projectFilter = model.projectNames.first ?? "" }
+                    if parts.count > 2, parts[2] == "list" { model.navListOpen = true }
+                    if parts.count > 2, parts[2] == "alerts" {
+                        model.postAlert(AppAlert(id: "a1", title: "Add a login page with lockout", body: "Needs your decision", kind: .needsMe,
+                                                 workID: SnapshotFixture.workID, sessionID: ""))
+                        model.postAlert(AppAlert(id: "a2", title: "Fix the broken footer link", body: "Delivered", kind: .finished,
+                                                 workID: "", sessionID: "x"))
+                    }
+                    if parts.count > 2, parts[2] == "switcher" {
+                        model.present(.switcher)
+                        try? await Task.sleep(for: .seconds(2.5))
+                        write(to: url, sheet: true)
+                        model.sheet = nil
+                        try? await Task.sleep(for: .seconds(1))
+                        continue
+                    }
+                    try? await Task.sleep(for: .seconds(2))
+                    write(to: url)
+                    logToolbar(id, dir: dir)
+                    model.navListOpen = false
+                    for a in model.alerts { model.dismissAlert(a.id) }
                 } else if id.hasPrefix("ui:") {
                     // "ui:request" and "ui:chat" open the fixture request.
                     let model = AppModel.shared

@@ -16,66 +16,44 @@ struct RootView: View {
         .background(WindowAccessor { window in
             keys.install(window: window, model: model)
             self.window = window
+            model.window = window
             window?.alphaValue = model.themeReady ? 1 : 0
             if let window {
                 CloseGuard.install(on: window)
                 TitlebarZoom.shared.install(on: window)
                 SidebarAccessory.install(in: window)
                 PinnedTitleBar.install(in: window)
-                SidebarAccessory.hideSystemToggle(in: window)
             }
         })
         .onChange(of: model.themeReady) { _, ready in window?.alphaValue = ready ? 1 : 0 }
         .onAppear {
             model.openWindow = { openWindow(id: "main") }
             model.openSettings = { openSettings() }
-            model.watchRailMenus()
         }
     }
 
     private func page(_ theme: AppTheme) -> some View {
-        content
+        VStack(spacing: 0) {
+            NavBar()
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+            // A result counts as looked at once its page has been on screen for a moment, not while j and k pass over it.
+            .task(id: model.showingPage ? nil : model.navCurrentID) {
+                guard !model.showingPage, let id = model.navCurrentID else { return }
+                try? await Task.sleep(for: .seconds(1.2))
+                if !Task.isCancelled { model.markSeen(id) }
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(theme.isSystem ? Color(nsColor: .windowBackgroundColor) : theme.background)
-            // Hairlines under the toolbar and beside the sidebar, so the panes read as separate.
+            // A hairline under the toolbar, so the page reads as separate.
             .overlay(alignment: .top) { Rectangle().fill(theme.border).frame(height: 1) }
-            .overlay(alignment: .leading) { Rectangle().fill(theme.border).frame(width: 1) }
-    }
-
-    /// The Factory view's column is never hidden (closed, it is the mini rail); only the Developer view hides it.
-    private var columnVisibility: Binding<NavigationSplitViewVisibility> {
-        Binding(get: { model.developerView ? model.columns : .all },
-                set: { if model.developerView { model.columns = $0 } })
-    }
-
-    /// The sidebar column. Factory: a fixed 56pt blank (a fixed width has no drag range). The rail itself is drawn over it by
-    /// an overlay on the split view (HoverRail): a column clips what it draws, and the one view that grows from the rail
-    /// into the list has to live outside the column to cover the page.
-    @ViewBuilder
-    private var sidebar: some View {
-        if model.developerView {
-            DeveloperRail()
-                .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
-        } else {
-            (model.theme.isSystem ? Color.clear : model.theme.surface)
-                .navigationSplitViewColumnWidth(MiniRail.closedWidth)
-        }
     }
 
     private var main: some View {
         let theme = model.theme
         return VStack(spacing: 0) {
             if let info = model.update { UpdateBanner(info: info) }
-            // One split view for both views: the sidebar column is the session list (Developer) or the request list (Factory),
-            // and the toolbar's sidebar button hides and shows it.
-            NavigationSplitView(columnVisibility: columnVisibility) {
-                sidebar
-                    .background(SidebarWidthSetter(ideal: AppLayout.sidebarIdeal))
-            } detail: {
-                page(theme)
-            }
-            .toolbar(removing: .sidebarToggle)
-            .overlay(alignment: .leading) { if !model.developerView { HoverRail() } }
+            page(theme)
             // The key hints are for the Developer view; the Factory view is for people who point and click.
             if model.developerView { HintBar() }
         }
@@ -94,12 +72,15 @@ struct RootView: View {
         .sheet(item: $model.sheet) { kind in
             sheet(for: kind).environmentObject(model).themedSheet(theme)
         }
+        .overlay { AlertStack() }
         .overlay(alignment: .bottom) { toastView }
     }
 
     @ViewBuilder
     private var content: some View {
-        if let target = model.open {
+        if model.showingPage, !(model.loaded && model.status != "Ready") {
+            JobsPage()
+        } else if let target = model.open {
             if let workID = target.workID, !model.developerView {
                 WorkView(controller: model.workController(for: workID))
                     .id(target.key)
@@ -173,6 +154,7 @@ struct RootView: View {
         case .memory: MemorySheet()
         case .todos: TodoSheet()
         case .palette: PaletteSheet()
+        case .switcher: SwitcherSheet()
         case .history: HistorySheet()
         case .doctor: DoctorSheet()
         case .help: HelpSheet()

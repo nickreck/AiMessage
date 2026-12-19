@@ -131,16 +131,14 @@ struct MainToolbar: ToolbarContent {
     @ObservedObject var model: AppModel
 
     var body: some ToolbarContent {
-        // Both views have Analytics, Settings and the palette; To-dos and the More menu are the Developer view's (the menu bar
-        // has every one of their items). Few bubbles keeps the bar narrow enough for the centred title to clear it, and
+        // Both views have Analytics, To-dos, Settings and the palette; the More menu is the Developer view's (the menu bar
+        // has every one of its items). Few bubbles keeps the bar narrow enough for the centred title to clear it, and
         // narrow enough that AppKit never folds the right-hand items into a ">>" menu at the smallest window width.
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.analytics) } label: { Label("Analytics", systemImage: "chart.xyaxis.line") }
                 .help(model.tip("Analytics", "analytics"))
-            if model.developerView {
-                Button { model.present(.todos) } label: { Label("To-dos", systemImage: "checklist") }
-                    .help(model.tip("To-dos", "todos"))
-            }
+            Button { model.present(.todos) } label: { Label("To-dos", systemImage: "checklist") }
+                .help(model.tip("To-dos", "todos"))
             Button { model.present(.palette) } label: { Label("Command palette", systemImage: "magnifyingglass") }
                 .help(model.tip("Command palette", "palette"))
         }
@@ -240,92 +238,18 @@ enum PinnedTitleBar {
     }
 }
 
-// MARK: Pinned session controls
+// MARK: Pinned view switch
 
-/// Sidebar toggle and side-by-side. Hosted as a titlebar accessory next to the
-/// traffic lights, because toolbar items in a split view slide with the sidebar divider.
+/// The view switch. Hosted as a titlebar accessory next to the traffic lights, which keeps the width it was given, so it
+/// has a fixed one.
 struct SessionControls: View {
-    @EnvironmentObject var model: AppModel
-
-    private var canSplit: Bool {
-        model.canSplit
-    }
-
     var body: some View {
-        HStack(spacing: 0) {
-            // The sidebar and side-by-side buttons are the Developer view's; the Factory sidebar is a rail that follows the pointer.
-            if model.developerView {
-                HStack(spacing: AppSpacing.hairline) {
-                    control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
-                    control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
-                            model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
-                        model.splitCompare.toggle()
-                    }
-                    .disabled(!canSplit)
-                }
-                .padding(.horizontal, 3)
-                .padding(.vertical, 3)
-                .modifier(ToolbarBubble())
-                .padding(.horizontal, AppSpacing.sm)
-                .frame(maxHeight: .infinity)
-            }
-            // The view switch lives here, not in the toolbar, so it stays put and shows in both views.
-            ViewSwitch()
-        }
-    }
-
-    private func control(_ symbol: String, _ tip: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-        }
-        .buttonStyle(TitlebarIconStyle())
-        .help(tip)
-    }
-}
-
-/// The rounded "bubble" the system draws around grouped toolbar items.
-private struct ToolbarBubble: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 26.0, *) {
-            content.glassEffect(.regular, in: Capsule())
-        } else {
-            content
-                .background(.regularMaterial, in: Capsule())
-                .overlay(Capsule().strokeBorder(Color.primary.opacity(0.12)))
-        }
-    }
-}
-
-/// Icon-only button that matches the system toolbar buttons beside it.
-private struct TitlebarIconStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        Inner(configuration: configuration)
-    }
-
-    private struct Inner: View {
-        let configuration: ButtonStyle.Configuration
-        @State private var hover = false
-        @Environment(\.isEnabled) private var enabled
-
-        var body: some View {
-            configuration.label
-                .font(.system(size: 15, weight: .regular))
-                .foregroundStyle(enabled ? .primary : .tertiary)
-                .frame(width: 34, height: 32)
-                .background(
-                    Capsule()
-                        .fill(Color.primary.opacity(configuration.isPressed ? 0.18 : hover ? 0.09 : 0))
-                )
-                .contentShape(Rectangle())
-                .onHover { hover = $0 }
-                .appAnimation(AppMotion.hover, value: hover)
-                .appAnimation(AppMotion.press, value: configuration.isPressed)
-        }
+        ViewSwitch().frame(width: 120, alignment: .leading)
     }
 }
 
 @MainActor
-enum SidebarAccessory {
+enum SidebarAccessory {  // the accessory beside the traffic lights, now the view switch alone
     static let identifier = NSUserInterfaceItemIdentifier("aimessage.sessionControls")
 
     static func install(in window: NSWindow) {
@@ -338,34 +262,6 @@ enum SidebarAccessory {
         vc.layoutAttribute = .leading
         vc.view = host
         window.addTitlebarAccessoryViewController(vc)
-    }
-
-    /// Hides the system's own sidebar toggle items so only ours shows, and keeps them hidden. AppKit puts the item
-    /// back to visible whenever the toolbar re-syncs (for instance when a text field takes focus), and a visible
-    /// zero-width item counts as clipped, so the toolbar grows a ">>" overflow chevron next to search.
-    static func hideSystemToggle(in window: NSWindow) {
-        hideNow(in: window)
-        guard objc_getAssociatedObject(window, &watchKey) == nil else { return }
-        let token = NotificationCenter.default.addObserver(forName: NSWindow.didUpdateNotification, object: window, queue: .main) { note in
-            guard let window = note.object as? NSWindow else { return }
-            MainActor.assumeIsolated { hideNow(in: window) }
-        }
-        objc_setAssociatedObject(window, &watchKey, WatchToken(token), .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
-    }
-
-    private static func hideNow(in window: NSWindow) {
-        for item in window.toolbar?.items ?? [] where item.itemIdentifier.rawValue.contains("toggleSidebar") && !item.isHidden {
-            item.isHidden = true
-        }
-    }
-
-    private static var watchKey: UInt8 = 0
-
-    /// Removes the observer when the window goes away.
-    private final class WatchToken {
-        let token: NSObjectProtocol
-        init(_ token: NSObjectProtocol) { self.token = token }
-        deinit { NotificationCenter.default.removeObserver(token) }
     }
 }
 
@@ -382,7 +278,7 @@ struct HintBar: View {
                 if let id = model.open?.sessionID {
                     hint("back", "overview")
                     hint("palette", "go to…")
-                    hint("new", model.developerView ? "new" : "new request")
+                    hint("new", model.developerView ? "new" : "new job")
                     HStack(spacing: AppSpacing.xs) {
                         KeyChip(text: "⌘[")
                         KeyChip(text: "⌘]")
@@ -393,7 +289,7 @@ struct HintBar: View {
                     }
                 } else if model.open?.workID != nil {
                     hint("palette", "go to…")
-                    hint("new", "new request")
+                    hint("new", "new job")
                     HStack(spacing: AppSpacing.xs) {
                         KeyChip(text: "⌘[")
                         KeyChip(text: "⌘]")
@@ -415,7 +311,7 @@ struct HintBar: View {
                         hint("compare", "compare")
                         hint("ship", "ship")
                     } else {
-                        hint("new", "new request")
+                        hint("new", "new job")
                     }
                     hint("search", "search")
                     hint("palette", "everything")

@@ -14,7 +14,7 @@ extension AppModel {
             prompt: text, background: true, compare: false, confirmBudget: confirmBudget, role: "quick", attachments: attachments)
         if case .started = outcome {
             FastStartMemory.remember(project: repo)
-            toast = "Quick fix started. It is in the request list."
+            toast = "Quick fix started. It is in the job list."
         }
         return outcome
     }

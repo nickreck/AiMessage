@@ -163,7 +163,7 @@ struct PlannerDrawer: View {
                     .padding(.bottom, (Self.fieldHeight - 26) / 2)
             }
             if readOnly {
-                Text("This request is read-only, so the planner takes no new messages.")
+                Text("This job is read-only, so the planner takes no new messages.")
                     .font(AppFont.meta).foregroundStyle(theme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

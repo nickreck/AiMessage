@@ -1,5 +1,6 @@
 import AgentKit
 import AppKit
+import Combine
 import SwiftUI
 import UserNotifications
 
@@ -23,7 +24,10 @@ final class AppModel: ObservableObject {
     /// What the sidebar highlights: a request ("w:<id>") or a session id. Nothing selected (the Factory view's start box) at first.
     @Published var selectedID: String?
     @Published var open: OpenTarget? {
-        didSet { if open != oldValue { Task { await reportViewing() } } }
+        didSet {
+            if open != nil { showingPage = false }
+            if open != oldValue { Task { await reportViewing() } }
+        }
     }
     /// The two sessions of the last compare run, and whether they show side by side.
     @Published var comparePair: [String] = []
@@ -36,7 +40,9 @@ final class AppModel: ObservableObject {
     @Published var status = "Connecting"
     @Published var toast: String?
     @Published var update: JSON?
-    @Published var query = ""
+    @Published var query = "" {
+        didSet { if query != oldValue { resetPaging() } }
+    }
     @Published var searchActive = false
     @Published var focusSearch = false
     /// Set by New request: the start box takes it and puts the cursor in its box.
@@ -55,6 +61,7 @@ final class AppModel: ObservableObject {
     /// to the mode being left is closed.
     func setViewMode(_ mode: ViewMode) {
         guard mode != viewMode else { return }
+        dissolveWindow()
         UserDefaults.standard.set(mode.rawValue, forKey: ViewMode.storageKey)
         UserDefaults.standard.removeObject(forKey: ViewMode.legacyKey)
         switch sheet {
@@ -64,6 +71,7 @@ final class AppModel: ObservableObject {
         viewMode = mode
         workPair = []
         open = nil
+        showingPage = true
         selectedID = mode.selection(after: selectedID, sessions: visible.map(\.id))
         query = ""
         updateBadge()
@@ -71,24 +79,100 @@ final class AppModel: ObservableObject {
 
     func toggleViewMode() { setViewMode(viewMode.other) }
 
-    @Published var columns: NavigationSplitViewVisibility = .all
-    /// The Factory view's sidebar is the slim rail; this is whether it is expanded over the page into the request list.
-    /// It follows the pointer (railPointer); there is no button and nothing is remembered.
-    @Published var railExpanded = false
-    private var railHover = RailHover()
-    private var railTimer: Task<Void, Never>?
-    private var railMenuObservers: [NSObjectProtocol] = []
+    /// The main window, for the dissolve between views.
+    weak var window: NSWindow?
+
+    /// Fades the whole window from what it shows now to what the next layout change makes it show. The sidebar width,
+    /// the page, the hint bar and the toolbar items all change at once; the dissolve makes that one calm change
+    /// instead of several things snapping. Skipped when Reduce Motion is on.
+    func dissolveWindow() {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
+              let layer = window?.contentView?.superview?.layer ?? window?.contentView?.layer else { return }
+        let fade = CATransition()
+        fade.type = .fade
+        fade.duration = 0.25
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(fade, forKey: "viewModeDissolve")
+    }
+
+    /// How the window moves between items: a sidebar, a switcher bar, tabs or an overview grid. The same in both views.
+    @Published private(set) var navStyle = NavStyle.resolve(stored: UserDefaults.standard.string(forKey: NavStyle.storageKey))
+    /// Whether the switcher's list is open.
+    @Published var navListOpen = false
+
+    /// Changes the navigation style, dissolving between the two layouts.
+    func setNavStyle(_ style: NavStyle) {
+        guard style != navStyle else { return }
+        dissolveWindow()
+        UserDefaults.standard.set(style.rawValue, forKey: NavStyle.storageKey)
+        navListOpen = false
+        navStyle = style
+    }
+
     /// The Factory view's project filter: a project name, or "" for every project. Remembered across launches.
     @Published var projectFilter = UserDefaults.standard.string(forKey: AppModel.projectFilterKey) ?? "" {
         didSet {
             guard projectFilter != oldValue else { return }
             UserDefaults.standard.set(projectFilter, forKey: Self.projectFilterKey)
-            earlierShown = RequestList.earlierPage
+            resetPaging()
         }
     }
     static let projectFilterKey = "factory.projectFilter"
-    /// How many finished requests the list shows under "Earlier"; "Show more" raises it.
-    @Published var earlierShown = RequestList.earlierPage
+    /// The "Show" filter (needs you, working, finished), in both views. Not remembered: a filter should never hide things
+    /// after a relaunch.
+    @Published var stateFilter = NavStateFilter.all {
+        didSet { if stateFilter != oldValue { resetPaging() } }
+    }
+    /// Group the lists by repo (project), under the Needs me group. Remembered.
+    @Published var grouping = NavGrouping.resolve(
+        stored: UserDefaults.standard.string(forKey: NavGrouping.storageKey),
+        legacyByRepo: UserDefaults.standard.object(forKey: NavGrouping.legacyKey) as? Bool) {
+        didSet {
+            guard grouping != oldValue else { return }
+            UserDefaults.standard.set(grouping.rawValue, forKey: NavGrouping.storageKey)
+            resetPaging()
+        }
+    }
+    /// Cards or rows on the page. Remembered.
+    @Published var pageLayout = NavPageLayout.resolve(stored: UserDefaults.standard.string(forKey: NavPageLayout.storageKey)) {
+        didSet { if pageLayout != oldValue { UserDefaults.standard.set(pageLayout.rawValue, forKey: NavPageLayout.storageKey) } }
+    }
+    /// The Jobs page (Factory) or Sessions page (Developer) is on screen: the home, until something is opened.
+    @Published var showingPage = true
+    /// Repo groups folded away in the sidebar (by group id). Remembered.
+    @Published var collapsedGroups = Set(UserDefaults.standard.stringArray(forKey: AppModel.collapsedGroupsKey) ?? []) {
+        didSet { if collapsedGroups != oldValue { UserDefaults.standard.set(Array(collapsedGroups), forKey: Self.collapsedGroupsKey) } }
+    }
+    static let collapsedGroupsKey = "ui.collapsedGroups"
+    /// Results (delivered jobs, finished sessions) the owner has looked at. A result not in here is under Needs me. Remembered,
+    /// newest last, capped.
+    @Published private(set) var seenResults: Set<String> = Set(UserDefaults.standard.stringArray(forKey: AppModel.seenResultsKey) ?? [])
+    private var seenOrder = UserDefaults.standard.stringArray(forKey: AppModel.seenResultsKey) ?? []
+    static let seenResultsKey = "ui.seenResults"
+
+    func markSeen(_ id: String) {
+        guard !seenResults.contains(id) else { return }
+        seenResults.insert(id)
+        seenOrder.append(id)
+        if seenOrder.count > 500 { seenOrder.removeFirst(seenOrder.count - 500); seenResults = Set(seenOrder) }
+        UserDefaults.standard.set(seenOrder, forKey: Self.seenResultsKey)
+        updateBadge()
+    }
+
+    /// Any filter set: the project (repo) or the "Show" choice.
+    var filtersActive: Bool { stateFilter != .all || !projectFilter.isEmpty }
+    func clearFilters() {
+        stateFilter = .all
+        projectFilter = ""
+    }
+    /// Rows asked for beyond the first page, by group id ("Show more"). Transient: a search, a filter or another grouping starts
+    /// again from the first page, so a long list never stays open behind a filter.
+    @Published var groupLimits: [String: Int] = [:]
+    func resetPaging() { if !groupLimits.isEmpty { groupLimits = [:] } }
+    func showMore(_ group: NavGroup, all: Bool = false) { groupLimits[group.id, default: 0] += all ? group.hidden : NavList.pageSize }
+    /// The list, its counts and its first pages, built once per change (the cache is dropped whenever the model publishes).
+    var navCache: NavSnapshot?
+    private var navCacheWatch: AnyCancellable?
     /// The skill library, for naming the skills a task uses. Empty until a request page asks for it.
     @Published private(set) var skillLibrary: [SkillItem] = []
     /// The projects, by name, in the order the daemon lists them.
@@ -108,7 +192,11 @@ final class AppModel: ObservableObject {
     private var booted = false
     private var reloadTask: Task<Void, Never>?
 
-    private init() {}
+    private init() {
+        navCacheWatch = objectWillChange.sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.navCache = nil }
+        }
+    }
 
     // MARK: Chat sessions
 
@@ -169,15 +257,14 @@ final class AppModel: ObservableObject {
     /// Every request, planned or quick, as the list shows it (before the project filter and the search).
     var requestItems: [RequestItem] { RequestList.items(works: works, fast: fastLane) }
 
-    /// The Factory view's request list: filtered by project, narrowed by the search, in order.
-    var requestLayout: RequestListLayout {
-        RequestList.layout(requestItems, project: projectFilter, query: query, earlierShown: earlierShown, titles: projectTitles)
-    }
-
-    /// The sessions the Developer view lists, narrowed by the sidebar search.
+    /// The sessions the Developer view lists, narrowed by the search and the filters.
     var visible: [Session] {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty ? sessions : sessions.filter { $0.searchText.contains(q) }
+        return sessions.filter { s in
+            (projectFilter.isEmpty || s.repo == projectFilter)
+                && stateFilter.matches(NavEntry(session: s, seen: seenResults))
+                && (q.isEmpty || s.searchText.contains(q))
+        }
     }
 
     /// The sessions of the developer view, in display order (every session, each work agent too). The search narrows it.
@@ -185,9 +272,12 @@ final class AppModel: ObservableObject {
         SidebarEntry.build(sessions: sessions, works: [], query: query)
     }
 
-    /// The ids ⌘-number, j/k and next/previous walk, in display order.
+    /// The ids ⌘-number, j/k and next/previous walk, in display order: the groups top to bottom, leaving out the rows of a
+    /// project folded away on the page.
     var navIDs: [String] {
-        viewMode.navOrder(requests: requestLayout.ids, sessions: visible.map(\.id))
+        let layout = navLayout
+        guard showingPage else { return layout.ids }
+        return layout.groups.filter { $0.kind != .repo || !collapsedGroups.contains($0.id) }.flatMap { $0.entries.map(\.id) }
     }
 
     /// Decisions waiting on you across all requests: open questions and approvals, plus fast lane runs waiting for approval.
@@ -471,9 +561,9 @@ final class AppModel: ObservableObject {
         if let work = SidebarID.workID(id) { openWork(work) } else { openSession(id) }
     }
 
-    /// Opens the Quick panel in the Developer view's start bar, showing the sidebar first if it is hidden.
+    /// Opens the Quick panel in the Developer view's start bar, on the sessions page.
     func openQuick() {
-        if columns == .detailOnly { columns = .all }
+        showPage()
         quickRequest += 1
     }
 
@@ -483,81 +573,25 @@ final class AppModel: ObservableObject {
         workPair = []
         selectedID = nil
         open = nil
+        // Page only has no bar to come back from the start box with, so the job is described in the sheet.
+        if navStyle == .overview {
+            present(.newRequest)
+            showingPage = true
+            return
+        }
+        showingPage = false
         composeFocusPending = true
-        if columns == .detailOnly { columns = .all }
+    }
+
+    /// Goes to the Jobs page (Factory) or Sessions page (Developer).
+    func showPage() {
+        workPair = []
+        open = nil
+        showingPage = true
     }
 
     /// Opens an agent of a request (or any session) in the developer view's chat or terminal. Works with the toggle off.
     func openInDeveloperView(_ sessionID: String) { openSession(sessionID) }
-
-    /// The sidebar toggle: hides and shows the Developer view's session list. The Factory view has none: its rail follows the pointer.
-    func toggleSidebar() {
-        guard developerView else { return }
-        withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { columns = columns == .detailOnly ? .all : .detailOnly }
-    }
-
-    // MARK: Factory rail hover
-
-    private static var railNow: Double { ProcessInfo.processInfo.systemUptime }
-
-    /// The pointer entered or left the rail panel (its one hover region).
-    func railPointer(_ inside: Bool) {
-        railHover.pointer(inside: inside, at: Self.railNow)
-        railSync()
-    }
-
-    /// Keyboard focus in the panel's search field keeps it open.
-    func railFocus(_ on: Bool) {
-        railHover.focus(on, at: Self.railNow)
-        railSync()
-    }
-
-    /// A request was chosen: collapse at once.
-    func collapseRail() {
-        railHover.collapse(at: Self.railNow)
-        railSync()
-    }
-
-    /// Menus (the project filter, a row's context menu) are windows of their own, so the pointer leaves the panel while one is
-    /// open. Any menu tracking holds the panel open until it closes.
-    func watchRailMenus() {
-        guard railMenuObservers.isEmpty else { return }
-        let center = NotificationCenter.default
-        railMenuObservers = [
-            center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.railHover.hold(true, at: Self.railNow)
-                    self.railSync()
-                }
-            },
-            center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.railHover.hold(false, at: Self.railNow)
-                    self.railSync()
-                }
-            },
-        ]
-    }
-
-    /// Publishes the state and wakes at the next deadline.
-    private func railSync() {
-        railTimer?.cancel()
-        railTimer = nil
-        railHover.tick(at: Self.railNow)
-        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if railHover.expanded != railExpanded {
-            withAnimation(AppMotion.play(AppMotion.expand, reduce: reduce)) { railExpanded = railHover.expanded }
-        }
-        guard let deadline = railHover.deadline else { return }
-        let wait = max(0, deadline - Self.railNow)
-        railTimer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(wait + 0.001))
-            guard !Task.isCancelled else { return }
-            self?.railSync()
-        }
-    }
 
     // MARK: Viewing, badge, notifications
 
@@ -659,7 +693,8 @@ final class AppModel: ObservableObject {
     func updateBadge() {
         if !developerView {
             // The Dock icon counts the requests waiting on you, in or out of the app, and clears at zero.
-            NSApp.dockTile.badgeLabel = RequestList.dockBadge(waiting: RequestList.waitingCount(requestItems))
+            let results = requestItems.filter { $0.isDelivered && !seenResults.contains($0.id) }.count
+            NSApp.dockTile.badgeLabel = RequestList.dockBadge(waiting: RequestList.waitingCount(requestItems) + results)
             return
         }
         // A manager or worker is driven by its work item: it waits between turns by design, so only
@@ -668,30 +703,79 @@ final class AppModel: ObservableObject {
         NSApp.dockTile.badgeLabel = NSApp.isActive || count == 0 ? nil : "\(count)"
     }
 
+    /// A `notify` event from the daemon: a session or job that needs the owner, or finished. Looking at it already: nothing. In the
+    /// app, looking at something else: an alert in the window. Out of the app: a system notification.
     private func notify(_ data: JSON) {
-        guard notifyEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        let id = data.str("id")
+        let isWork = data.str("kind") == "work"
+        let name = data.str("name").isEmpty ? (developerView ? "Session" : "Job") : data.str("name")
+        let text: (kind: NotifyKind, body: String)
+        if isWork {
+            // The id of a work notification is the WORK id, not a session id; the text comes from the entry kind. The entry behind
+            // it says more than its kind (a budget approval is not a plan approval, the closing report is a delivery).
+            let known = workControllers[id]?.feed.entries.first { String($0.id) == data.str("entry_id") }
+            text = NotifyText.job(entry: known, entryKind: data.str("entry"))
+        } else {
+            text = NotifyText.session(status: data.str("status"), developer: developerView)
+        }
+        let viewing = isWork ? viewingWorkIDs.contains(id) || (windowIsShowing && open?.workID == id) : viewingIDs.contains(id)
+        switch NotifyRoute.route(enabled: notifyEnabled, windowShowing: windowIsShowing, viewingTarget: viewing) {
+        case .none: return
+        case .inApp:
+            postAlert(AppAlert(id: (isWork ? "work-" : "session-") + id, title: name, body: text.body, kind: text.kind,
+                               workID: isWork ? id : "", sessionID: isWork ? "" : id))
+        case .system:
+            guard Bundle.main.bundleIdentifier != nil else { return }
+            postSystemNotification(data, id: id, isWork: isWork, title: name, body: text.body)
+        }
+    }
+
+    // MARK: In-app alerts
+
+    @Published private(set) var alerts: [AppAlert] = []
+    private var alertTimers: [String: Task<Void, Never>] = [:]
+
+    /// Shows an alert at the top right; a newer one for the same item replaces the old, and only the newest few stay.
+    func postAlert(_ alert: AppAlert) {
+        alertTimers[alert.id]?.cancel()
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(AppMotion.play(AppMotion.expand, reduce: reduce)) {
+            alerts.removeAll { $0.id == alert.id }
+            alerts.append(alert)
+            if alerts.count > 3 { alertTimers[alerts[0].id]?.cancel(); alerts.removeFirst(alerts.count - 3) }
+        }
+        let seconds: Double = alert.kind == .needsMe ? 12 : 8
+        alertTimers[alert.id] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.dismissAlert(alert.id)
+        }
+    }
+
+    func dismissAlert(_ id: String) {
+        alertTimers[id]?.cancel()
+        alertTimers[id] = nil
+        withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) {
+            alerts.removeAll { $0.id == id }
+        }
+    }
+
+    /// A click on an alert: open what it is about.
+    func openAlert(_ alert: AppAlert) {
+        dismissAlert(alert.id)
+        if !alert.workID.isEmpty { openWork(alert.workID) } else if !alert.sessionID.isEmpty { openSession(alert.sessionID) }
+    }
+
+    private func postSystemNotification(_ data: JSON, id: String, isWork: Bool, title: String, body: String) {
         let content = UNMutableNotificationContent()
         content.sound = .default
+        content.title = title
+        content.body = body
         let request: UNNotificationRequest
-        if data.str("kind") == "work" {
-            // The id of a work notification is the WORK id, not a session id; the text comes from the entry kind.
-            let id = data.str("id")
-            if windowIsShowing, open?.workID == id { return }
-            content.title = data.str("name").isEmpty ? "Request" : data.str("name")
-            // The entry behind it says more than its kind (a budget approval is not a plan approval, the closing report is a delivery).
-            let known = workControllers[id]?.feed.entries.first { String($0.id) == data.str("entry_id") }
-            content.body = known.map { WorkNeeds.notification(entry: $0) } ?? WorkNeeds.notification(entryKind: data.str("entry"))
+        if isWork {
             content.userInfo = ["work": id]
             request = UNNotificationRequest(identifier: "aimessage-work-\(id)-\(data.str("entry_id"))", content: content, trigger: nil)
         } else {
-            let id = data.str("id")
-            if viewingIDs.contains(id) { return }
-            content.title = data.str("name").isEmpty ? "Request" : data.str("name")
-            switch data.str("status") {
-            case "approval": content.body = "Needs your approval"
-            case "finished": content.body = "Delivered"
-            default: content.body = "Waiting for you"
-            }
             content.userInfo = ["session": id]
             request = UNNotificationRequest(identifier: "aimessage-\(id)", content: content, trigger: nil)
         }
@@ -738,6 +822,7 @@ final class AppModel: ObservableObject {
         open = .session(id)
     }
 
+    /// Back from an open session's chat or terminal to its overview.
     func back() {
         open = nil
     }

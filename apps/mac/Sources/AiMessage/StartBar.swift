@@ -1,8 +1,8 @@
 import AgentKit
 import SwiftUI
 
-/// One row at the top of the Developer view's sidebar for starting work: a bolt that opens a prompt popover,
-/// the repo and model it will use (remembered between launches), and the full session wizard.
+/// The start buttons in the Developer sidebar's header: a bolt that opens a prompt popover (with the repo and model
+/// it will use, remembered between launches) and the compose button for the full session wizard.
 struct StartBar: View {
     @EnvironmentObject var model: AppModel
     @AppStorage(QuickStartMemory.repoKey) private var repo = ""
@@ -27,12 +27,40 @@ struct StartBar: View {
 
     var body: some View {
         HStack(spacing: AppSpacing.sm) {
-            Button { open.toggle() } label: { Image(systemName: "bolt.fill") }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+            Button { open.toggle() } label: { glyph("bolt") }
+                .buttonStyle(.plain)
                 .help(model.tip("Quick task: describe a problem, attach screenshots, and an agent solves it in the background", "quick"))
                 .accessibilityLabel("Quick task")
                 .popover(isPresented: $open, arrowEdge: .bottom) { promptPanel }
+            Menu {
+                Button("New Session…") { model.present(.newSession(background: false, compare: false)) }
+                Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
+            } label: { glyph("square.and.pencil") }
+                primaryAction: { model.present(.newSession(background: false, compare: false)) }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden)
+                .fixedSize()
+                .help(model.tip("New session…", "new"))
+                .accessibilityLabel("New session")
+        }
+        .task { await load() }
+        .onChange(of: model.quickRequest) { _, _ in open = true }
+        .onChange(of: open) { _, on in
+            KeyGate.textPopoverOpen = on
+            if on { error = ""; Task { await load() } }
+        }
+        .onDisappear { KeyGate.textPopoverOpen = false }
+    }
+
+    /// The same 15pt icon the Factory list's compose button uses.
+    private func glyph(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 15, weight: .regular))
+            .frame(width: 28, height: 26)
+            .contentShape(Rectangle())
+    }
+
+    private var choices: some View {
+        HStack(spacing: AppSpacing.md) {
             Menu {
                 Picker("Repository", selection: $repo) {
                     if !repo.isEmpty && !repos.contains(repo) { Text(repo).tag(repo) }
@@ -54,25 +82,8 @@ struct StartBar: View {
             } label: { Text(modelTitle).lineLimit(1).truncationMode(.tail) }
                 .menuStyle(.button).controlSize(.small)
                 .help("Model for quick start")
-            Menu {
-                Button("New Session…") { model.present(.newSession(background: false, compare: false)) }
-                Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
-            } label: { Image(systemName: "plus") }
-                primaryAction: { model.present(.newSession(background: false, compare: false)) }
-                .menuStyle(.button).menuIndicator(.hidden).controlSize(.small)
-                .fixedSize()
-                .help(model.tip("New session…", "new"))
-                .accessibilityLabel("New session")
+            Spacer(minLength: 0)
         }
-        .padding(.horizontal, AppSpacing.md)
-        .padding(.vertical, AppSpacing.md)
-        .task { await load() }
-        .onChange(of: model.quickRequest) { _, _ in open = true }
-        .onChange(of: open) { _, on in
-            KeyGate.textPopoverOpen = on
-            if on { error = ""; Task { await load() } }
-        }
-        .onDisappear { KeyGate.textPopoverOpen = false }
     }
 
     private var promptPanel: some View {
@@ -95,7 +106,8 @@ struct StartBar: View {
                     .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
                 if extracting { ProgressView().controlSize(.small) }
             }
-            Text("\(repo.isEmpty ? "Choose a repo" : repo) · \(modelTitle) · runs in the background")
+            choices
+            Text("Runs in the background")
                 .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
             ErrorLine(text: error)
             HStack {

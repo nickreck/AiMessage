@@ -82,8 +82,8 @@ extension SnapshotFixture {
             "time_by_type": timeByType, "weekly": weekly,
             "predictability": ["estimated": 9, "within": 6, "over": 2, "under": 1, "first_try_pct": 81.0, "merged_pct": 78.0] as JSON,
             "requests": requests,
-            "notes": ["Time by stage is only known for requests run since the request log recorded it.",
-                      "Your time counts what you typed and the minutes a request page was on screen."],
+            "notes": ["Time by stage is only known for jobs run since the job log recorded it.",
+                      "Your time counts what you typed and the minutes a job page was on screen."],
         ]
     }
 }
