@@ -11,7 +11,7 @@ Single keys work when the sidebar has focus. The rows of the request list (the F
 | `n` or `cmd+n` | New request |
 | `cmd+k` | Go to or do anything (the palette) |
 | `cmd+]` and `cmd+[` | Next and previous row of the sidebar |
-| `shift+cmd+u` | Switch between the Factory and Developer views |
+| `shift+cmd+u` | Switch between Factory and the Workshop |
 | `?` | Show every key |
 
 ## Requests
@@ -23,9 +23,9 @@ Single keys work when the sidebar has focus. The rows of the request list (the F
 | `cmd+1` to `cmd+9` | Jump to that row of the list |
 | (request menu) | Pause or resume, Budget, Restart an agent, Open in developer view, Cancel, Close. They have no keys |
 
-## Developer view
+## Workshop (the old Developer view)
 
-These work in the Developer view (`shift+cmd+u`, the switch in the window header, View, Switch to Developer View, or Settings, General, View). There `n` starts a session instead of a request.
+These work in the Workshop (`shift+cmd+u`, the switch in the window header, View, Switch to Workshop, or Settings, General, View). There `n` starts a task instead of a job; the Workshop never starts jobs.
 
 | Key | Does |
 | --- | --- |
