@@ -171,6 +171,8 @@ struct ChatScreen: View {
     @State private var sent = 0
     /// True when the reader has scrolled well above the newest message.
     @State private var awayFromBottom = false
+    /// Foreground commands that have run long enough to be pinned in the activity bar.
+    @State private var settled: Set<String> = []
 
     var body: some View {
         VStack(spacing: 0) {
@@ -179,8 +181,8 @@ struct ChatScreen: View {
             thread
                 // Pinned over the top of the thread, so it never makes the header or the thread grow.
                 .overlay(alignment: .top) {
-                    if !activity.isEmpty {
-                        PinnedActivity(items: activity, stop: { chat.stop($0) }) { a in
+                    if !pinned.isEmpty {
+                        PinnedActivity(items: pinned, stop: { chat.stop($0) }) { a in
                             // A message that has left the window is not drawn, so there is nowhere to scroll.
                             guard state.messages.contains(where: { $0.id == a.messageID }) else { return }
                             withAnimation(motion(ChatMotion.soft)) { position.scrollTo(id: a.messageID, anchor: .center) }
@@ -191,7 +193,16 @@ struct ChatScreen: View {
             Rectangle().fill(theme.border).frame(height: 1)
             footer
         }
+        // A foreground command joins the bar only after it has run a while, so quick ones do not flash it.
+        .task(id: activity.map(\.id)) {
+            let ids = Set(activity.filter { !$0.background && $0.kind == .process }.map(\.id))
+            guard !ids.isEmpty else { return }
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            settled.formUnion(ids)
+        }
         .task(id: sessionID) {
+            settled = []
             await chat.load()
             try? await Task.sleep(for: .milliseconds(400))
             animated = true
@@ -205,6 +216,7 @@ struct ChatScreen: View {
 
     private var state: ChatState { chat.state }
     private var activity: [ChatActivity] { state.exited ? [] : ChatActivity.running(in: state.activityMessages, working: state.working) }
+    private var pinned: [ChatActivity] { ChatActivity.pinned(activity, settled: settled) }
 
     // MARK: Thread
 
@@ -504,11 +516,10 @@ private struct MessageRow: View, Equatable {
         a.message == b.message && a.first == b.first && a.last == b.last && a.showDelivered == b.showDelivered
     }
 
-    /// Which parts have something to show. When it changes a bubble has just appeared (a reply's first
-    /// words, a tool call), so the parts animate in even though the message itself was already there.
-    private var shown: [Bool] {
-        message.parts.map { $0.kind == .text ? !$0.text.isEmpty : $0.kind != .thinking }
-    }
+    /// When it changes a bubble or group has just appeared (a reply's first words, a new run of tool
+    /// calls), so the parts animate in even though the message itself was already there. A call joining
+    /// a group does not change it: the thread scrolls to fit at once, and a spring would overlap the rows.
+    private var shown: [String] { MessageBlock.animationKey(in: message.parts) }
 
     var body: some View {
         if message.role == .system {
@@ -1096,7 +1107,7 @@ private struct PinnedActivity: View {
                     ChatSpinner(color: theme.muted, size: 9)
                     Image(systemName: a.kind == .subagent ? "person.2.fill" : "terminal.fill")
                         .font(AppFont.note).foregroundStyle(theme.muted)
-                    Text(a.title).lineLimit(1).truncationMode(.tail).frame(maxWidth: 220, alignment: .leading)
+                    Text(a.title.isEmpty ? label(a) : a.title).lineLimit(1).truncationMode(.tail).frame(maxWidth: 220, alignment: .leading)
                 }
                 .padding(.leading, AppSpacing.lg).padding(.vertical, 5)
                 .contentShape(Rectangle())

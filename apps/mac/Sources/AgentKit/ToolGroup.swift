@@ -43,6 +43,16 @@ public enum MessageBlock: Identifiable, Equatable, Sendable {
     }
 }
 
+extension MessageBlock {
+    /// What a message animates on: which blocks it draws and which text has words. A call joining an
+    /// existing group changes neither, so the rows do not spring while the thread scrolls to fit them.
+    public static func animationKey(in parts: [ChatPart]) -> [String] {
+        let ids = blocks(in: parts).map(\.id)
+        let words = parts.filter { $0.kind == .text }.map { $0.text.isEmpty ? "0" : "1" }
+        return ids + words
+    }
+}
+
 /// Tool calls the agent made one after another with nothing said in between. Drawn as one
 /// collapsible group, so a burst of work reads as one thing instead of a row per call.
 public struct ToolGroup: Identifiable, Equatable, Sendable {
