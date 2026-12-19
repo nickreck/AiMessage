@@ -46,13 +46,13 @@ aimessage session ID [--json]
 
 ## Where the numbers come from
 
-Spend is worked out on this machine from real token usage and priced from a price list built into AiMessage. Nothing is estimated from text and nothing is guessed.
+Spend is worked out on this machine from real token usage and priced from a price list built into Guild. Nothing is estimated from text and nothing is guessed.
 
 - **Claude Code**: the daemon reads each session's transcript (`~/.claude/projects/.../SESSION.jsonl`) and the sub-agent transcripts beside it, about every five seconds and again when a turn ends (the `Stop` and `SessionEnd` hooks). Each content block of a message is its own transcript line repeating the message's usage, so a message counts once, by its message id. Each message is priced with that message's own model, with cache reads and the 5 minute and 1 hour cache writes at their own rates.
 - **Cursor**: the hook reports each generation's own token counts (`cursor-stop` or `cursor-response`, see [Events](events.md)). One row is stored per `generation_id`, so a hook that fires twice is harmless.
 - **Grok**: the daemon runs `grok usage` for each session about once a minute and when the session ends. Grok reports running totals, so each reading is turned into the increase over the previous one, stamped at that reading's time. A repeated or late reading never counts twice, a total that falls (a restarted counter) starts over and never goes negative, and the history survives a daemon restart. Grok's cost is its own reported cost, or a `grok` row in `~/.aimessage/pricing.json` (dollars per million tokens).
 
-Only sessions started by AiMessage are counted. One shots in your terminal are not.
+Only sessions started by Guild are counted. One shots in your terminal are not.
 
 The price list is Anthropic's API list price for Claude and Cursor's published rates plus its Teams billing rules for Cursor (list price plus $0.25 per million tokens, except models whose cache read costs under $0.10 per million; Max mode's surcharge is not charged on Teams). The numbers are estimates at list price, not a bill: your plan, discounts, batch pricing or a provider's own accounting can differ. Prompts over 100,000 tokens use Claude Haiku 5.5's higher long-prompt rates. Cache writes are 1.25 times the input price for 5 minutes and 2 times for 1 hour.
 
@@ -86,7 +86,7 @@ A cost is stored only when one is known:
 
 ### Status line and the 5 hour and weekly limits
 
-Claude Code's real 5 hour and weekly usage percentages are only available to its status line command (`rate_limits` in the JSON it passes, for Claude subscriptions). `aimessage statusline` forwards them to the daemon and prints a line such as `5h 58% left · week 90% left · $1.23`. The cost is the session's: `$1.23+` when models are unpriced, `cost unavailable` when none is priced, and left out outside an AiMessage session. AiMessage adds it to every session it starts (including from a preview build, which never edits your global Claude settings), unless `~/.claude/settings.json` already has a status line of your own. A status line set in a project's settings is overridden for those sessions. To use it in Claude Code outside AiMessage, set it as the `statusLine` command:
+Claude Code's real 5 hour and weekly usage percentages are only available to its status line command (`rate_limits` in the JSON it passes, for Claude subscriptions). `aimessage statusline` forwards them to the daemon and prints a line such as `5h 58% left · week 90% left · $1.23`. The cost is the session's: `$1.23+` when models are unpriced, `cost unavailable` when none is priced, and left out outside a Guild session. Guild adds it to every session it starts (including from a preview build, which never edits your global Claude settings), unless `~/.claude/settings.json` already has a status line of your own. A status line set in a project's settings is overridden for those sessions. To use it in Claude Code outside Guild, set it as the `statusLine` command:
 
 ```json
 {"statusLine": {"type": "command", "command": "aimessage statusline"}}

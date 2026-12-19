@@ -80,7 +80,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `auto_fallback` | bool | `true` | Relaunch a session once on its fallback model when it exits on a usage or rate limit |
 | `switch_summary` | bool | `true` | Draft a handoff summary when a session changes agent |
 | `memory_enabled` | bool | `true` | Give new sessions memory context. Setup with `--no-memory` sets it to false |
-| `grok_no_builtin_memory` | bool | `false` | Start Grok with `--no-memory` so only AiMessage memory is used |
+| `grok_no_builtin_memory` | bool | `false` | Start Grok with `--no-memory` so only Guild memory is used |
 | `issue_repo` | text, `owner/name` | `nickreck/AiMessage` | GitHub repo that `issue` files into |
 | `active_scheme` | text | `system` | Color scheme name |
 | `schemes` | list of schemes | `system`, `day`, `night`, `auburn`, `falcons`, `nordic` | Color schemes, see below |
@@ -168,7 +168,7 @@ Settings, Skills lists the [skill library](skills.md#managing-skills-in-the-app)
 
 ## Tools pane
 
-Settings, Tools shows each agent that AiMessage found, with its version, path and whether it is signed in. For each agent you can set the binary path, extra arguments (comma separated) and check it. The same page edits `worktree_copy`. If an agent is missing, onboarding offers its install command (Claude Code: the official install script; Grok: `brew install --cask grok-build`) and the sign-in command (`claude auth login`, `grok login`), run in a helper terminal. From the command line:
+Settings, Tools shows each agent that Guild found, with its version, path and whether it is signed in. For each agent you can set the binary path, extra arguments (comma separated) and check it. The same page edits `worktree_copy`. If an agent is missing, onboarding offers its install command (Claude Code: the official install script; Grok: `brew install --cask grok-build`) and the sign-in command (`claude auth login`, `grok login`), run in a helper terminal. From the command line:
 
 ```bash
 aimessage tools                 # found, signed in or out, enabled

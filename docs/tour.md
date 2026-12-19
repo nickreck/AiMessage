@@ -1,6 +1,6 @@
 # Tour of the Mac app
 
-Everything the app does, in the order you will meet it. One window holds all your work. A **job** is something you ask for: a planner makes a plan, you approve it, builders do the work, and you review one deliverable. A **task** goes straight to one agent, in a chat or its terminal, with the developer tools (Ship, Change Model, Compare, the side-by-side lanes) to hand. You start either one from the same New menu.
+Everything the app does, in the order you will meet it. The recordings below were made before the rename, so they still show the old name, AiMessage, where the app now says Guild. One window holds all your work. A **job** is something you ask for: a planner makes a plan, you approve it, builders do the work, and you review one deliverable. A **task** goes straight to one agent, in a chat or its terminal, with the developer tools (Ship, Change Model, Compare, the side-by-side lanes) to hand. You start either one from the same New menu.
 
 ## The work page
 

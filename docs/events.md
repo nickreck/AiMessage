@@ -1,6 +1,6 @@
 # Events
 
-AiMessage's hook command is what an agent calls to report what it is doing. `aimessage hook EVENT` reads the agent's JSON from stdin, never prints an error to the agent, and exits 0 when the daemon is not running.
+Guild's hook command is what an agent calls to report what it is doing. `aimessage hook EVENT` reads the agent's JSON from stdin, never prints an error to the agent, and exits 0 when the daemon is not running.
 
 ## Hook events
 
@@ -13,7 +13,7 @@ AiMessage's hook command is what an agent calls to report what it is doing. `aim
 | `cursor-stop`, `cursor-response` | Cursor `stop` and `afterAgentResponse` | Runs the **tokens enricher** on that generation's token counts. |
 | `session-start`, `context`, `capture` | memory | See [Memory](memory.md). |
 
-Claude's hook settings are written for each session by AiMessage. For Cursor, point its `stop` and `afterAgentResponse` hooks at `aimessage hook cursor-stop` and `aimessage hook cursor-response`, with `AIMESSAGE_SESSION` set if the generation belongs to an AiMessage session.
+Claude's hook settings are written for each session by Guild. For Cursor, point its `stop` and `afterAgentResponse` hooks at `aimessage hook cursor-stop` and `aimessage hook cursor-response`, with `AIMESSAGE_SESSION` set if the generation belongs to a Guild session.
 
 ## Token enrichment
 

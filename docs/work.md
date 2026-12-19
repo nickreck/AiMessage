@@ -1,8 +1,10 @@
 # Structured work
 
-A **work item** is how you hand an agent a piece of engineering that needs thinking before doing. You give an objective and set an **autonomy** slider. A read-only **manager** agent investigates the repository, keeps a living, versioned **plan**, and asks you only what it has to. When the plan is ready it is handed off. Everything that happens is written to the work item's **ledger**, which is what the app shows live and what survives a restart.
+A job is a small guild at work, and this is the page about how it runs. A planner (the master) investigates and writes the plan. Builders (the journeymen) each make one scoped piece in their own worktree. Independent reviewers (the inspectors) check every piece before it counts. You stay in charge: you set how involved to be, and you approve the plan and the finished work. The care is the point: plan first, keep each piece small, review everything, test what you build.
 
-This page describes what exists now: hardening (loop guard, cost cap), planning with the manager, the ledger, the plan, autonomy, the **worker** that implements the plan and the manager's supervision of it. For one-shot tasks use [quick mode](sessions.md#quick-mode) (the fast lane of New request) instead. The Mac app calls a work item a request: see [In the Mac app](#in-the-mac-app).
+A **work item** (a job) is how you hand an agent a piece of engineering that needs thinking before doing. You give an objective and set an **autonomy** slider. A read-only **manager** agent investigates the repository, keeps a living, versioned **plan**, and asks you only what it has to. When the plan is ready it is handed off. Everything that happens is written to the work item's **ledger**, which is what the app shows live and what survives a restart.
+
+This page describes what exists now: hardening (loop guard, cost cap), planning with the manager, the ledger, the plan, autonomy, the **worker** that implements the plan and the manager's supervision of it. For one-shot tasks use [quick mode](sessions.md#quick-mode) (the fast lane of New request) instead. The Mac app calls a work item a job or a request: see [In the Mac app](#in-the-mac-app). To follow one from start to finish, see [Getting started](getting-started.md).
 
 ## The model
 
@@ -233,7 +235,7 @@ The work item now starts its own worker. `POST /v1/work/{id}/handoff-session` re
 
 ## API
 
-All routes are in [`api/openapi.json`](../api/openapi.json). Errors are `{"error": ...}`; `404` for an unknown item, `409` for a closed one, for a change the state does not allow (see [Pause, resume and cancel](#pause-resume-and-cancel)) and for a budget warning on create (see below), `400` for a bad request.
+All routes are in [`api/openapi.json`](https://github.com/nickreck/AiMessage/blob/master/api/openapi.json). Errors are `{"error": ...}`; `404` for an unknown item, `409` for a closed one, for a change the state does not allow (see [Pause, resume and cancel](#pause-resume-and-cancel)) and for a budget warning on create (see below), `400` for a bad request.
 
 | Route | Does |
 |---|---|
