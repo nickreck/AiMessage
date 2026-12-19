@@ -324,7 +324,7 @@ struct TodoSheet: View {
             .frame(minHeight: 240)
             HStack(spacing: AppSpacing.sm) {
                 Text(model.developerView
-                     ? "j k move · / search · ⏎ run or open · space done · w make it a request · e edit · d delete · n new · t tag · o repo · p priority"
+                     ? "j k move · / search · ⏎ run or open · space done · w make it a job · e edit · d delete · n new · t tag · o repo · p priority"
                      : "j k move · / search · ⏎ start a job · space done · e edit · d delete · n new · t tag · o repo · p priority")
                     .font(AppFont.meta).foregroundStyle(.tertiary).lineLimit(1).minimumScaleFactor(0.7)
                 Spacer()
@@ -440,13 +440,13 @@ struct TodoSheet: View {
             }
             if model.developerView && canPlan(t) {
                 Button { planning = t } label: { Image(systemName: "list.bullet.clipboard") }
-                    .buttonStyle(.plain).help("Make this a request: a planner plans it first (w)")
+                    .buttonStyle(.plain).help("Make this a job: a planner plans it first (w)")
             }
             Button { editing = t } label: { Image(systemName: "pencil") }.buttonStyle(.plain).help("Edit")
             Button { Task { await remove(t) } } label: { Image(systemName: "trash") }.buttonStyle(.plain).help("Delete")
         }
         .contextMenu {
-            if canPlan(t) { Button(model.developerView ? "Make a Request…" : "Start a Job…") { planning = t } }
+            if canPlan(t) { Button(model.developerView ? "Make a Job…" : "Start a Job…") { planning = t } }
             Divider()
             ForEach(TodoStyle.priorities.indices, id: \.self) { p in
                 Button("Priority: \(TodoStyle.priorities[p])") { Task { await change(t, ["priority": p]) } }
@@ -462,7 +462,7 @@ struct TodoSheet: View {
             dismiss()
         } label: { Label(text, systemImage: "list.bullet.clipboard").lineLimit(1) }
         .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(theme.accent)
-        .help("Open the request. Delivering it finishes this to-do.")
+        .help("Open the job. Delivering it finishes this to-do.")
     }
 
     @ViewBuilder private func linkLine(_ link: JSON) -> some View {
@@ -848,7 +848,7 @@ struct PaletteSheet: View {
         var out: [Item] = []
         for w in m.works where !m.developerView {
             let sub = [m.projectTitle(w.repo), w.phaseWithPause, w.needsYou > 0 ? "\(w.needsYou) need you" : ""].filter { !$0.isEmpty }.joined(separator: " · ")
-            out.append(Item(id: "w-" + w.id, group: "Requests", icon: "list.bullet.clipboard", title: w.title, subtitle: sub, hint: "") {
+            out.append(Item(id: "w-" + w.id, group: "Jobs", icon: "list.bullet.clipboard", title: w.title, subtitle: sub, hint: "") {
                 m.openWork(w.id); m.sheet = nil
             })
         }
@@ -865,7 +865,7 @@ struct PaletteSheet: View {
         out += [
             m.developerView
                 ? Item(id: "new", group: "Start", icon: "plus", title: "New session", hint: m.keys("new")) { m.present(.newSession(background: false, compare: false)) }
-                : Item(id: "new", group: "Start", icon: "plus", title: "New request", subtitle: "Describe what you want; a planner takes it from there", hint: m.keys("new")) { m.newRequest() },
+                : Item(id: "new", group: "Start", icon: "plus", title: "New job", subtitle: "Describe what you want; a planner takes it from there", hint: m.keys("new")) { m.newRequest() },
             Item(id: "history", group: "Start", icon: "clock.arrow.circlepath", title: "History", hint: m.keys("history")) { m.present(.history) },
             Item(id: "todos", group: "Start", icon: "checklist", title: "To-dos", hint: m.keys("todos")) { m.present(.todos) },
             Item(id: "filter", group: "View", icon: "line.3.horizontal.decrease.circle",
@@ -1126,7 +1126,7 @@ struct HelpSheet: View {
         let list = rows(["open", "new", "search", "history", "todos", "memory", "analytics", "developer"])
         let inside = rows(["back", "prev", "next", "palette"])
         let anywhere = rows(["palette", "help", "settings", "refresh", "sidebar", "doctor", "feedback", "quit"])
-            + [Row(key: "⌘1–⌘9", text: "Jump to row 1 to 9 of the sidebar: Home, Needs you, your requests, Projects, Spend")]
+            + [Row(key: "⌘1–⌘9", text: "Jump to row 1 to 9 of the sidebar: Home, Needs you, your jobs, Projects, Spend")]
         let cmp = rows(["new_background", "quick", "compare", "ship", "model", "rename", "close", "retry"]) + [
             Row(key: "Side by side", text: "Toolbar or View menu toggles both lanes at once"),
             Row(key: "Lanes", text: "Click a lane's strip to focus that agent"),

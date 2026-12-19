@@ -57,7 +57,7 @@ struct RequestSidebar: View {
         .onChange(of: searchFocused) { _, on in model.searchActive = on }
         .onChange(of: model.query) { _, _ in model.earlierShown = RequestList.earlierPage }
         .onChange(of: model.requestItems) { _, _ in model.updateBadge() }
-        .accessibilityLabel("Requests")
+        .accessibilityLabel("Jobs")
     }
 
     private func row(_ item: RequestItem) -> some View {
@@ -80,8 +80,8 @@ struct RequestSidebar: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(model.tip("New request", "new"))
-                .accessibilityLabel("New request")
+                .help(model.tip("New job", "new"))
+                .accessibilityLabel("New job")
             }
             ListSearchField(text: $model.query, focus: $searchFocused)
         }
@@ -96,7 +96,7 @@ struct RequestSidebar: View {
         if searching || model.filtersActive {
             NavNoMatch()
         } else {
-            Text("No requests yet.").font(AppFont.body).foregroundStyle(.secondary)
+            Text("No jobs yet.").font(AppFont.body).foregroundStyle(.secondary)
         }
     }
 }

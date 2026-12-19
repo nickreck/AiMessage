@@ -180,7 +180,7 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(ActivityText.row(ent(5, "phase", title: "Awaiting approval")).headline, "Now: Waiting for your approval")
         XCTAssertEqual(ActivityText.row(ent(6, "owner_question", data: ["questions": [["question": "Which way?"]]])).headline, "Asked you: Which way?")
         XCTAssertEqual(ActivityText.row(ent(7, "directive", from: "owner")).headline, "You messaged the planner")
-        XCTAssertEqual(ActivityText.row(ent(8, "directive", title: "Kickoff", from: "system")).headline, "Request sent to the planner")
+        XCTAssertEqual(ActivityText.row(ent(8, "directive", title: "Kickoff", from: "system")).headline, "Job sent to the planner")
         XCTAssertEqual(ActivityText.row(ent(9, "progress", title: "Worker restarted")).headline, "The builder was restarted")
         XCTAssertEqual(ActivityText.row(ent(10, "progress", title: "Manager restarted")).headline, "The planner was restarted")
         XCTAssertEqual(ActivityText.row(ent(11, "mystery_kind")).headline, "Update", "an unknown kind never shows its raw name")
@@ -456,7 +456,7 @@ final class ShellTests: XCTestCase {
         for f in WorkFeedFilter.allCases { assertPlain(f.label, "filter") }
         XCTAssertEqual(WorkMenuText.restartTitle("manager"), "Restart Planner")
         XCTAssertEqual(WorkMenuText.restartTitle("worker"), "Restart Builder")
-        XCTAssertEqual(WorkMenuText.pauseTitle(paused: true), "Resume Request")
+        XCTAssertEqual(WorkMenuText.pauseTitle(paused: true), "Resume Job")
         assertPlain(WorkMenuText.resumeHelp, "help")
     }
 

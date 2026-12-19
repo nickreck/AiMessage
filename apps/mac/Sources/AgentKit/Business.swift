@@ -205,7 +205,7 @@ public enum ActivityText {
             case "hypothesis": word = "Idea"
             case "risk": word = "Risk"
             case "alternative": word = "Alternative"
-            case "shape": word = "Kind of request"
+            case "shape": word = "Kind of job"
             case "decision", "direction": word = "Planner's note"
             default: word = "Update"
             }
@@ -246,7 +246,7 @@ public enum ActivityText {
             }
             return WorkFeedView.Row(symbol: "xmark.seal", headline: "You sent the plan back (version \(e.version))", detail: d.str("reason"))
         case "phase":
-            if d.bool("closed") { return WorkFeedView.Row(symbol: "archivebox", headline: "Request closed", detail: e.body) }
+            if d.bool("closed") { return WorkFeedView.Row(symbol: "archivebox", headline: "Job closed", detail: e.body) }
             if d["paused"] != nil {
                 return WorkFeedView.Row(symbol: d.bool("paused") ? "pause.circle" : "play.circle", headline: d.bool("paused") ? "Paused" : "Resumed", detail: e.body)
             }
@@ -261,7 +261,7 @@ public enum ActivityText {
             return WorkFeedView.Row(symbol: "arrow.turn.up.right", headline: "You messaged the builder, and the planner was told", detail: text)
         case "directive":
             if e.fromRole == "owner" { return WorkFeedView.Row(symbol: "text.bubble", headline: "You messaged the planner", detail: e.body) }
-            if e.title == "Kickoff" { return WorkFeedView.Row(symbol: "paperplane", headline: "Request sent to the planner", detail: "") }
+            if e.title == "Kickoff" { return WorkFeedView.Row(symbol: "paperplane", headline: "Job sent to the planner", detail: "") }
             return WorkFeedView.Row(symbol: "text.bubble", headline: "Note to the planner", detail: e.body, quiet: true)
         case "planner_reply":
             return WorkFeedView.Row(symbol: "text.bubble", headline: "The planner replied" + suffix(plain(e.body.isEmpty ? e.title : e.body)), detail: "")

@@ -45,7 +45,7 @@ enum Keymap {
     ]
 
     static let titles: [String: String] = [
-        "new": "New request (Factory) or new session (Developer)", "new_background": "New session in background (Developer)",
+        "new": "New job (Factory) or new session (Developer)", "new_background": "New session in background (Developer)",
         "quick": "Quick task (Developer)", "developer": "Switch between Factory and Developer view", "compare": "Compare Claude and Grok (Developer)",
         "open": "Open", "ship": "Ship", "model": "Change model", "rename": "Rename", "close": "Close",
         "history": "History", "retry": "Retry", "budget": "Budget", "usage": "Usage", "analytics": "Analytics",

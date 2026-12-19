@@ -15,7 +15,7 @@ extension SnapshotFixture {
              ["1 task is blocked", "Waiting on you for 2 days"]),
             ("Fix duplicate invoices", "Billing", "Fix", "checking", "Checking", 2, 2, 2, 19, 21, "on_track", []),
             ("Saved customer views", "Customer portal", "New feature", "building", "Building", 12, 4, 7, 29, 36, "at_risk",
-             ["Taking longer than most similar requests (12 days so far)"]),
+             ["Taking longer than most similar jobs (12 days so far)"]),
             ("Faster page loads", "Customer portal", "Improvement", "waiting_on_you", "Waiting for your approval", 3, 0, 4, 23, 28, "at_risk",
              ["Waiting on you for 30 hours"]),
             ("Dark mode for the portal", "Customer portal", "Not tagged yet", "planning", "Planning", 1, 0, 0, nil, nil, "on_track", []),
@@ -76,7 +76,7 @@ extension SnapshotFixture {
             "blocked_task_sec": hrs(31),
             "scope_quality": ["avg_tasks_per_request": 4.6, "tasks_added_after_approval": 3, "avg_review_rounds_per_task": 1.3, "merge_conflicts": 2,
                               "failed_tasks": 1, "escalated_tasks": 2, "plan_revisions": 4] as JSON,
-            "notes": ["Expected finish dates come from how long similar delivered requests took; they need at least 3 delivered requests to learn from."],
+            "notes": ["Expected finish dates come from how long similar delivered jobs took; they need at least 3 delivered jobs to learn from."],
         ]
     }
 }

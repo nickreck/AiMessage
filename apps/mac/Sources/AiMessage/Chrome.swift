@@ -375,7 +375,7 @@ struct HintBar: View {
                 if let id = model.open?.sessionID {
                     hint("back", "overview")
                     hint("palette", "go to…")
-                    hint("new", model.developerView ? "new" : "new request")
+                    hint("new", model.developerView ? "new" : "new job")
                     HStack(spacing: AppSpacing.xs) {
                         KeyChip(text: "⌘[")
                         KeyChip(text: "⌘]")
@@ -386,7 +386,7 @@ struct HintBar: View {
                     }
                 } else if model.open?.workID != nil {
                     hint("palette", "go to…")
-                    hint("new", "new request")
+                    hint("new", "new job")
                     HStack(spacing: AppSpacing.xs) {
                         KeyChip(text: "⌘[")
                         KeyChip(text: "⌘]")
@@ -408,7 +408,7 @@ struct HintBar: View {
                         hint("compare", "compare")
                         hint("ship", "ship")
                     } else {
-                        hint("new", "new request")
+                        hint("new", "new job")
                     }
                     hint("search", "search")
                     hint("palette", "everything")

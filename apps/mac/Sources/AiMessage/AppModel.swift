@@ -658,7 +658,7 @@ final class AppModel: ObservableObject {
             // The id of a work notification is the WORK id, not a session id; the text comes from the entry kind.
             let id = data.str("id")
             if windowIsShowing, open?.workID == id { return }
-            content.title = data.str("name").isEmpty ? "Request" : data.str("name")
+            content.title = data.str("name").isEmpty ? "Job" : data.str("name")
             // The entry behind it says more than its kind (a budget approval is not a plan approval, the closing report is a delivery).
             let known = workControllers[id]?.feed.entries.first { String($0.id) == data.str("entry_id") }
             content.body = known.map { WorkNeeds.notification(entry: $0) } ?? WorkNeeds.notification(entryKind: data.str("entry"))
@@ -667,7 +667,7 @@ final class AppModel: ObservableObject {
         } else {
             let id = data.str("id")
             if viewingIDs.contains(id) { return }
-            content.title = data.str("name").isEmpty ? "Request" : data.str("name")
+            content.title = data.str("name").isEmpty ? "Job" : data.str("name")
             switch data.str("status") {
             case "approval": content.body = "Needs your approval"
             case "finished": content.body = "Delivered"

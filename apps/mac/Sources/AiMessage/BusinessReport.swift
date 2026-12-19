@@ -114,7 +114,7 @@ struct BusinessReportView: View {
     private func empty(_ r: BusinessReport) -> some View {
         VStack(spacing: AppSpacing.md) {
             Image(systemName: "tray").font(.system(size: 34)).foregroundStyle(.tertiary)
-            Text("No requests in this period").font(AppFont.section)
+            Text("No jobs in this period").font(AppFont.section)
             Text("Nothing was started, delivered or spent between \(r.rangeText). Use the arrows to look at another period.")
                 .font(AppFont.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
@@ -206,9 +206,9 @@ struct BusinessReportBody: View {
     private var tiles: some View {
         let prev = BusinessFormat.previousName(report.period)
         return LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: AppSpacing.xl)], alignment: .leading, spacing: AppSpacing.xl) {
-            ReportTile(label: "Requests delivered", value: BusinessFormat.count(report.delivered.value), metric: report.delivered, better: .higher, since: prev)
+            ReportTile(label: "Jobs delivered", value: BusinessFormat.count(report.delivered.value), metric: report.delivered, better: .higher, since: prev)
             ReportTile(label: "Spend", value: BusinessFormat.money(report.spend.value), metric: report.spend, better: .neither, since: prev)
-            ReportTile(label: "Cost per request", value: BusinessFormat.money(report.costPerDelivered.value), metric: report.costPerDelivered, better: .lower, since: prev)
+            ReportTile(label: "Cost per job", value: BusinessFormat.money(report.costPerDelivered.value), metric: report.costPerDelivered, better: .lower, since: prev)
             ReportTile(label: "Time to deliver", value: BusinessFormat.duration(report.leadTime.value), metric: report.leadTime, better: .lower, since: prev)
             ReportTile(label: "Your time", value: BusinessFormat.duration(report.ownerTime.value), metric: report.ownerTime, better: .neither, since: prev)
             ReportTile(label: "Agent hours per hour of yours", value: BusinessFormat.trim(report.agentPerOwnerHour.value), metric: report.agentPerOwnerHour, better: .higher, since: prev)
@@ -285,19 +285,19 @@ struct BusinessReportBody: View {
 
     private var time: some View {
         let widest = max(report.timeByType.map(\.total).max() ?? 1, 1)
-        return ReportSection("Where the time went", note: "From the request coming in to it being delivered, by type of work.") {
+        return ReportSection("Where the time went", note: "From the job coming in to it being delivered, by type of work.") {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 ReportFlowRow {
                     ForEach(Self.stageNames, id: \.0) { ReportLegend(color: $0.1, text: $0.0) }
                 }
                 if report.timeByType.isEmpty {
-                    Text("No finished requests to show yet.").font(AppFont.body).foregroundStyle(.secondary)
+                    Text("No finished jobs to show yet.").font(AppFont.body).foregroundStyle(.secondary)
                 }
                 ForEach(report.timeByType, id: \.key) { t in
                     VStack(alignment: .leading, spacing: AppSpacing.xs) {
                         HStack(alignment: .firstTextBaseline) {
                             Text(t.label).font(AppFont.label)
-                            Text("\(t.requests) request\(t.requests == 1 ? "" : "s")").font(AppFont.meta).foregroundStyle(.secondary)
+                            Text("\(t.requests) job\(t.requests == 1 ? "" : "s")").font(AppFont.meta).foregroundStyle(.secondary)
                             Spacer()
                             Text("Average \(BusinessFormat.duration(t.averageLeadSec)) to deliver").font(AppFont.meta).foregroundStyle(.secondary).monospacedDigit()
                         }
@@ -306,7 +306,7 @@ struct BusinessReportBody: View {
                             .font(AppFont.note).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                     }
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel(Text("\(t.label), \(t.requests) requests, average \(BusinessFormat.duration(t.averageLeadSec)) to deliver"))
+                    .accessibilityLabel(Text("\(t.label), \(t.requests) jobs, average \(BusinessFormat.duration(t.averageLeadSec)) to deliver"))
                 }
             }
         }
@@ -342,7 +342,7 @@ struct BusinessReportBody: View {
                 }
                 HStack(alignment: .top, spacing: AppSpacing.xl) {
                     ReportStat(label: "On budget", value: p.estimated > 0 ? "\(p.within) of \(p.estimated)" : "No estimates",
-                         detail: p.estimated > 0 ? "Finished within the estimate. \(p.over) over, \(p.under) under." : "Requests without an estimate are left out.")
+                         detail: p.estimated > 0 ? "Finished within the estimate. \(p.over) over, \(p.under) under." : "Jobs without an estimate are left out.")
                     ReportStat(label: "Right first time", value: BusinessFormat.percent(p.firstTryPct), detail: "Work accepted with no redo.")
                     ReportStat(label: "Merged", value: BusinessFormat.percent(p.mergedPct), detail: "Delivered work that has been taken into the product.")
                 }
@@ -353,13 +353,13 @@ struct BusinessReportBody: View {
     // Requests
 
     private var requests: some View {
-        ReportSection("Requests", note: "\(report.requests.count) in this period.") {
+        ReportSection("Jobs", note: "\(report.requests.count) in this period.") {
             if report.requests.isEmpty {
-                Text("No requests.").font(AppFont.body).foregroundStyle(.secondary)
+                Text("No jobs.").font(AppFont.body).foregroundStyle(.secondary)
             } else {
                 Grid(alignment: .leading, horizontalSpacing: AppSpacing.page, verticalSpacing: AppSpacing.md) {
                     GridRow {
-                        ForEach(["Request", "Project", "Type", "Started", "Delivered", "Time to deliver", "Your time", "Cost", "Estimate", "PR"], id: \.self) {
+                        ForEach(["Job", "Project", "Type", "Started", "Delivered", "Time to deliver", "Your time", "Cost", "Estimate", "PR"], id: \.self) {
                             Text($0).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
                         }
                     }

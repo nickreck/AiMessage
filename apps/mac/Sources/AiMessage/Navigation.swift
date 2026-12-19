@@ -33,7 +33,7 @@ extension AppModel {
     }
 
     /// "Requests" or "Sessions".
-    var navNoun: String { developerView ? "Sessions" : "Requests" }
+    var navNoun: String { developerView ? "Sessions" : "Jobs" }
 
     func startNew() { if developerView { present(.newSession(background: false, compare: false)) } else { newRequest() } }
 }
@@ -194,8 +194,8 @@ struct NavListPanel: View {
                     Image(systemName: "square.and.pencil").font(.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(model.tip(model.developerView ? "New session…" : "New request", "new"))
-                .accessibilityLabel(model.developerView ? "New session" : "New request")
+                .help(model.tip(model.developerView ? "New session…" : "New job", "new"))
+                .accessibilityLabel(model.developerView ? "New session" : "New job")
             }
             ListSearchField(text: $model.query, focus: $searchFocused) {
                 if model.selectedID.map({ layout.ids.contains($0) }) != true { model.selectedID = layout.ids.first }
@@ -343,8 +343,8 @@ struct NavBar: View {
                 Image(systemName: "square.and.pencil").font(.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(model.tip("New request", "new"))
-            .accessibilityLabel("New request")
+            .help(model.tip("New job", "new"))
+            .accessibilityLabel("New job")
         }
     }
 }
@@ -396,14 +396,14 @@ struct NavOverview: View {
                         StartBar()
                     } else {
                         Button { model.newRequest() } label: {
-                            Label("New request", systemImage: "square.and.pencil")
+                            Label("New job", systemImage: "square.and.pencil")
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(theme.onAccent)
                                 .padding(.horizontal, AppSpacing.xl).padding(.vertical, 6)
                                 .background(Capsule().fill(theme.accent))
                         }
                         .buttonStyle(.plain)
-                        .help(model.tip("New request", "new"))
+                        .help(model.tip("New job", "new"))
                     }
                 }
                 HStack(spacing: AppSpacing.xl) {

@@ -53,7 +53,7 @@ struct RequestOptionsCard: View {
             Divider()
             HStack(alignment: .center, spacing: AppSpacing.xl) {
                 optionLabel("Budget", "Asks before spending more.",
-                            help: "The request pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
+                            help: "The job pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
                 Spacer(minLength: AppSpacing.lg)
                 Text("$").foregroundStyle(.secondary)
                 TextField("", text: $draft.budgetText, prompt: Text(defaultBudgetPrompt))
@@ -96,7 +96,7 @@ struct PlanOptionsCard: View {
             Divider()
             HStack(alignment: .center, spacing: AppSpacing.xl) {
                 RequestOptionLabel(title: "Budget", hint: "Asks before spending more.",
-                                   help: "The request pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
+                                   help: "The job pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
                 Spacer(minLength: AppSpacing.lg)
                 Text("$").foregroundStyle(.secondary)
                 TextField("", text: $draft.budgetText, prompt: Text(RequestBudget.prompt(model.settings)))

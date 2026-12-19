@@ -38,7 +38,7 @@ struct DeliveryReportView: View {
                 Text("Report").font(AppFont.title)
                 Spacer()
                 if loading { ProgressView().controlSize(.small) }
-                Button("Export CSV") { Task { await exportCSV() } }.disabled(report == nil).help("The list of open requests")
+                Button("Export CSV") { Task { await exportCSV() } }.disabled(report == nil).help("The list of open jobs")
             }
             HStack(spacing: AppSpacing.lg) {
                 Picker("Period", selection: $period) {
@@ -68,7 +68,7 @@ struct DeliveryReportView: View {
         do {
             let data = try await model.client.get("/v1/analytics/delivery?period=\(period)&page=\(page)&format=csv")
             let panel = NSSavePanel()
-            panel.nameFieldStringValue = "Open requests \(BusinessFormat.fileStem(period: period, from: report?.from ?? "")).csv"
+            panel.nameFieldStringValue = "Open jobs \(BusinessFormat.fileStem(period: period, from: report?.from ?? "")).csv"
             panel.allowedContentTypes = [.commaSeparatedText]
             if panel.runModal() == .OK, let url = panel.url { try data.write(to: url) }
         } catch { self.error = errorText(error) }
@@ -107,7 +107,7 @@ struct DeliveryReportBody: View {
         return ReportSection("Right now", note: "Everything that is open today, whatever period is chosen above.") {
             VStack(alignment: .leading, spacing: AppSpacing.xxl) {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: AppSpacing.xl)], alignment: .leading, spacing: AppSpacing.xl) {
-                    DeliveryTile(label: "In flight", value: "\(report.inFlight.count)", caption: "open requests")
+                    DeliveryTile(label: "In flight", value: "\(report.inFlight.count)", caption: "open jobs")
                     DeliveryTile(label: "On track", value: "\(report.count(.onTrack))", caption: "no concerns", health: .onTrack)
                     DeliveryTile(label: "At risk", value: "\(report.count(.atRisk))", caption: "needs a look", health: .atRisk)
                     DeliveryTile(label: "Blocked", value: "\(report.count(.blocked))", caption: "cannot go on", health: .blocked)
@@ -153,7 +153,7 @@ struct DeliveryReportBody: View {
     // 2. Waiting on you
 
     private var waitingOnYou: some View {
-        ReportSection("Waiting on you", note: "Plans to approve and questions to answer. Click one to open its request.") {
+        ReportSection("Waiting on you", note: "Plans to approve and questions to answer. Click one to open its job.") {
             if report.waiting.isEmpty {
                 Label("Nothing is waiting on you.", systemImage: "checkmark.circle").font(AppFont.body).foregroundStyle(.secondary)
             } else {
@@ -197,7 +197,7 @@ struct DeliveryReportBody: View {
                 }
                 HStack(alignment: .top, spacing: AppSpacing.wide) {
                     ReportChartBlock(title: "Started and finished per week") { weeklyChart }
-                    ReportChartBlock(title: "Requests in progress, by stage") { wipChart }
+                    ReportChartBlock(title: "Jobs in progress, by stage") { wipChart }
                 }
                 HStack(spacing: AppSpacing.page) {
                     ReportLegend(color: ReportColor.blue, text: "Started")
@@ -213,10 +213,10 @@ struct DeliveryReportBody: View {
         Chart {
             ForEach(report.weeks) { w in
                 let x = DeliveryFormat.date(w.start) ?? .now
-                BarMark(x: .value("Week", x, unit: .weekOfYear), y: .value("Requests", w.started), width: .ratio(0.9))
+                BarMark(x: .value("Week", x, unit: .weekOfYear), y: .value("Jobs", w.started), width: .ratio(0.9))
                     .position(by: .value("Kind", "Started")).foregroundStyle(by: .value("Kind", "Started"))
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
-                BarMark(x: .value("Week", x, unit: .weekOfYear), y: .value("Requests", w.finished), width: .ratio(0.9))
+                BarMark(x: .value("Week", x, unit: .weekOfYear), y: .value("Jobs", w.finished), width: .ratio(0.9))
                     .position(by: .value("Kind", "Finished")).foregroundStyle(by: .value("Kind", "Finished"))
                     .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
             }
@@ -245,7 +245,7 @@ struct DeliveryReportBody: View {
 
     private var wipChart: some View {
         Chart(wipPoints) { p in
-            AreaMark(x: .value("Day", p.day, unit: .day), y: .value("Requests", p.count))
+            AreaMark(x: .value("Day", p.day, unit: .day), y: .value("Jobs", p.count))
                 .foregroundStyle(by: .value("Stage", p.stage))
         }
         .chartForegroundStyleScale(domain: Self.stages.map(\.0), range: Self.stages.map(\.1))
@@ -259,7 +259,7 @@ struct DeliveryReportBody: View {
     private var waits: some View {
         let prev = BusinessFormat.previousName(report.period)
         let top = report.bottlenecks.max { $0.avgSec < $1.avgSec }?.key
-        return ReportSection("Where requests wait", note: "Where the time to finish goes, for requests finished in this period.") {
+        return ReportSection("Where jobs wait", note: "Where the time to finish goes, for jobs finished in this period.") {
             VStack(alignment: .leading, spacing: AppSpacing.wide) {
                 HStack(alignment: .top, spacing: AppSpacing.wide) {
                     ReportBarList(title: "Average time in each stage", rows: report.bottlenecks.map {
@@ -292,8 +292,8 @@ struct DeliveryReportBody: View {
         return ReportSection("Scope and quality", note: "How much the plan moved after it was approved, and how clean the work was.") {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), alignment: .topLeading)], alignment: .leading, spacing: AppSpacing.xxl) {
                 ReportStat(label: "Plan changes after approval", value: BusinessFormat.count(report.planChanges.value),
-                           detail: "Requests whose plan changed once you had approved it. \(s.planRevisions) revision\(s.planRevisions == 1 ? "" : "s") in all.")
-                ReportStat(label: "Tasks added after approval", value: "\(s.tasksAddedAfterApproval)", detail: "On average \(BusinessFormat.trim(s.avgTasksPerRequest)) tasks per request.")
+                           detail: "Jobs whose plan changed once you had approved it. \(s.planRevisions) revision\(s.planRevisions == 1 ? "" : "s") in all.")
+                ReportStat(label: "Tasks added after approval", value: "\(s.tasksAddedAfterApproval)", detail: "On average \(BusinessFormat.trim(s.avgTasksPerRequest)) tasks per job.")
                 ReportStat(label: "Review rounds per task", value: BusinessFormat.trim(s.avgReviewRoundsPerTask), detail: "How often a task was checked before it was accepted.")
                 ReportStat(label: "Right first time", value: BusinessFormat.percent(report.firstTryPct.value), detail: "Tasks accepted with no redo.")
                 ReportStat(label: "Merge conflicts", value: "\(s.mergeConflicts)", detail: "Tasks that clashed with other work.")
@@ -308,7 +308,7 @@ struct DeliveryReportBody: View {
     private var projects: some View {
         ReportSection("Projects", note: "Open work and recent delivery for each project.") {
             if report.projects.isEmpty {
-                Text("No projects have requests yet.").font(AppFont.body).foregroundStyle(.secondary)
+                Text("No projects have jobs yet.").font(AppFont.body).foregroundStyle(.secondary)
             } else {
                 Grid(alignment: .leading, horizontalSpacing: AppSpacing.page, verticalSpacing: AppSpacing.md) {
                     GridRow {
@@ -447,6 +447,6 @@ private struct InFlightRow: View {
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
         .accessibilityLabel(Text("\(r.title), \(r.stageLabel), \(DeliveryFormat.tasks(done: r.tasksDone, total: r.tasksTotal)), \(DeliveryFormat.finish(p50: r.finishP50, p85: r.finishP85)), \(r.health.text)"))
-        .accessibilityHint(Text("Opens the request"))
+        .accessibilityHint(Text("Opens the job"))
     }
 }

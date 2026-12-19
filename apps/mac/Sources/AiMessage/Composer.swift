@@ -56,7 +56,7 @@ struct NewRequestSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xxl) {
             HStack {
-                Text("New request").font(.title3.weight(.semibold))
+                Text("New job").font(.title3.weight(.semibold))
                 Spacer()
                 Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)) }
                     .buttonStyle(IconButtonStyle(tint: theme.muted))

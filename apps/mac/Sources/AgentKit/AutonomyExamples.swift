@@ -37,7 +37,7 @@ public enum AutonomyExamples {
         case "plan_revision":
             return "The plan needs a change while building: " + pick(gate, decide: "it changes it and carries on", inform: "it changes it and tells you", ask: "it asks you first")
         case "scope":
-            return "It thinks the request should change: " + pick(gate, decide: "it changes course and carries on", inform: "it changes course and tells you", ask: "it asks you first")
+            return "It thinks the job should change: " + pick(gate, decide: "it changes course and carries on", inform: "it changes course and tells you", ask: "it asks you first")
         default:
             return "Something risky or hard to undo, like deleting data or spending money: it asks you first"
         }

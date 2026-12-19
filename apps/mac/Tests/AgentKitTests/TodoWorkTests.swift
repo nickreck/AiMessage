@@ -13,10 +13,10 @@ final class TodoWorkTests: XCTestCase {
     }
 
     func testWorkLink() {
-        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "implementing", closed: false), "Request: Search · building")
-        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "implementing", closed: true), "Request: Search · closed")
-        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "done", closed: true), "Request: Search · delivered")
-        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "new_phase", closed: false), "Request: Search · new phase")
+        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "implementing", closed: false), "Job: Search · building")
+        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "implementing", closed: true), "Job: Search · closed")
+        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "done", closed: true), "Job: Search · delivered")
+        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "new_phase", closed: false), "Job: Search · new phase")
         XCTAssertTrue(TodoStyle.canPlanAsWork(done: false, workID: ""))
         XCTAssertFalse(TodoStyle.canPlanAsWork(done: false, workID: "w1"))
         XCTAssertFalse(TodoStyle.canPlanAsWork(done: true, workID: ""))

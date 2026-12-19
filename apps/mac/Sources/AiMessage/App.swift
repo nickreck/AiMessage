@@ -69,7 +69,7 @@ struct AppCommands: Commands {
                 Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
                     .shortcut("compare", in: km)
             } else {
-                Button("New Request…") { model.newRequest() }.shortcut("new", in: km)
+                Button("New Job…") { model.newRequest() }.shortcut("new", in: km)
             }
         }
         CommandGroup(after: .sidebar) {
@@ -88,7 +88,7 @@ struct AppCommands: Commands {
         }
         if !model.developerView {
             CommandGroup(after: .textEditing) {
-                Button("Search Requests") { model.columns = .all; model.focusSearch = true }.keyboardShortcut("f", modifiers: .command)
+                Button("Search Jobs") { model.columns = .all; model.focusSearch = true }.keyboardShortcut("f", modifiers: .command)
             }
             CommandMenu("Go") {
                 ForEach(1...9, id: \.self) { n in

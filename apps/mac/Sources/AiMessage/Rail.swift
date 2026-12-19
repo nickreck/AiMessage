@@ -17,8 +17,8 @@ struct WorkMenu: View {
         agents
         if !work.isReadOnly {
             Divider()
-            Button("Cancel Request…") {
-                if confirmAction("Cancel \u{201C}\(work.title)\u{201D}?", "The planner stops and its scratch copy is removed. The activity and plan stay readable.", "Cancel Request") {
+            Button("Cancel Job…") {
+                if confirmAction("Cancel \u{201C}\(work.title)\u{201D}?", "The planner stops and its scratch copy is removed. The activity and plan stay readable.", "Cancel Job") {
                     Task { await model.cancelWork(work.id) }
                 }
             }
@@ -70,7 +70,7 @@ enum BudgetPrompt {
         let current = model.workController(for: work.id).detail
         let initial = current?.capUSD.map { WorkCostCap.raiseText($0) } ?? ""
         let message = (current?.costCapLine.map { "Now: \($0). " } ?? "No budget is set. ")
-            + "Dollars at list price for everything this request spends. 0 removes this request's own budget, so the Settings default applies."
+            + "Dollars at list price for everything this job spends. 0 removes this job's own budget, so the Settings default applies."
         guard let text = promptText("Budget for \u{201C}\(work.title)\u{201D}", message, "Set Budget", initial: initial, placeholder: "Dollars, for example 5") else { return }
         guard let usd = WorkCostCap.parseCap(text), !text.trimmingCharacters(in: .whitespaces).isEmpty else {
             model.toast = "Use a number of dollars, 0 or more."
