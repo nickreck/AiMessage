@@ -45,13 +45,13 @@ enum Keymap {
     ]
 
     static let titles: [String: String] = [
-        "new": "New job (Factory) or new session (Developer)", "new_background": "New session in background (Developer)",
-        "quick": "Quick task (Developer)", "developer": "Switch between Factory and Developer view", "compare": "Compare Claude and Grok (Developer)",
+        "new": "New job (Factory) or new task (Workshop)", "new_background": "New task in background (Workshop)",
+        "quick": "Quick task (Workshop)", "developer": "Switch between Factory and Workshop", "compare": "Compare Claude and Grok (Workshop)",
         "open": "Open", "ship": "Ship", "model": "Change model", "rename": "Rename", "close": "Close",
         "history": "History", "retry": "Retry", "budget": "Budget", "usage": "Usage", "analytics": "Analytics",
         "settings": "Settings", "refresh": "Refresh", "help": "Help", "quit": "Quit", "feedback": "Report issue",
         "memory": "Memory", "todos": "To-dos", "doctor": "Doctor", "palette": "Command palette",
-        "sidebar": "Jobs or sessions page", "back": "Session overview", "next": "Next item", "prev": "Previous item",
+        "sidebar": "Work page", "back": "Task overview", "next": "Next item", "prev": "Previous item",
         "search": "Search",
         "down": "Move down", "up": "Move up", "top": "Jump to top", "bottom": "Jump to bottom",
         "half_down": "Half page down", "half_up": "Half page up", "hints": "Show key hints",
@@ -60,19 +60,19 @@ enum Keymap {
 
     /// One line under each action in Settings.
     static let details: [String: String] = [
-        "new": "Factory view: describe what you want. A planner makes the plan, you approve it, builders do the work. Developer view: start a session in a repo.",
-        "new_background": "Developer view: start a session without opening it.",
-        "quick": "Developer view: describe a problem, attach screenshots or a recording, and let an agent solve it in the background.",
-        "developer": "Switch the window between the Factory view and the Developer view.",
-        "compare": "Developer view: run Claude and Grok on the same prompt.", "open": "Open the highlighted row.",
-        "ship": "Developer view: commit, push and open a pull request.", "model": "Developer view: switch the model of the highlighted session.",
-        "rename": "Developer view: rename the highlighted session.", "close": "Developer view: close the highlighted session.",
-        "history": "Past and closed sessions.", "retry": "Developer view: restart a stopped session.",
+        "new": "Factory: describe a job. A planner makes the plan, you approve it, then it is built, reviewed and tested. Workshop: start a task in a repo.",
+        "new_background": "Workshop: start a task without opening it.",
+        "quick": "Workshop: describe a problem, attach screenshots or a recording, and let an agent solve it in the background.",
+        "developer": "Switch the window between Factory and the Workshop.",
+        "compare": "Workshop: run Claude and Grok on the same prompt.", "open": "Open the highlighted row.",
+        "ship": "Workshop: commit, push and open a pull request.", "model": "Workshop: switch the model of the highlighted task.",
+        "rename": "Workshop: rename the highlighted task.", "close": "Workshop: close the highlighted task.",
+        "history": "Past and closed tasks.", "retry": "Workshop: restart a stopped task.",
         "budget": "Open spend and limits.", "usage": "Open usage.", "analytics": "Spend, usage and hours.",
         "settings": "Open Settings.", "refresh": "Reload everything from the daemon.", "help": "List the keys.",
         "quit": "Quit AiMessage.", "feedback": "Report an issue.", "memory": "Search shared memory.",
         "todos": "Open the to-do list.", "doctor": "Check the setup.", "palette": "Go to or do anything.",
-        "sidebar": "Go to the Jobs page (Factory) or the Sessions page (Developer).", "back": "Switch between a session's chat or terminal and its overview. Also detaches the CLI.",
+        "sidebar": "Go to the Work page, with every job and task.", "back": "Switch between a task's chat or terminal and its overview. Also detaches the CLI.",
         "next": "Switch to the next row of the sidebar.", "prev": "Switch to the previous row of the sidebar.",
         "search": "Search the list you are in.", "down": "Next row, or scroll down.",
         "up": "Previous row, or scroll up.", "top": "First row, or scroll to the top. Two keys in a row.",
@@ -85,7 +85,7 @@ enum Keymap {
     /// The sections of the Keys pane, in order.
     static let groups: [(title: String, icon: String, actions: [String])] = [
         ("Open and new", "list.bullet.clipboard", ["open", "new"]),
-        ("View and Developer view", "terminal", ["developer", "new_background", "quick", "compare", "ship", "model", "rename", "close", "retry"]),
+        ("View and Workshop", "hammer", ["developer", "new_background", "quick", "compare", "ship", "model", "rename", "close", "retry"]),
         ("Panels", "rectangle.stack", ["history", "todos", "memory", "analytics", "budget", "usage", "doctor", "feedback", "help", "settings", "palette", "command"]),
         ("Move", "arrow.up.and.down", ["down", "up", "top", "bottom", "half_down", "half_up", "search", "hints"]),
         ("Window", "macwindow", ["sidebar", "back", "next", "prev", "refresh", "quit"]),

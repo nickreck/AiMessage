@@ -56,7 +56,7 @@ enum Snapshot {
                     SnapshotFixture.useFixtures = true
                     SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
                     await model.reloadProjects()
-                    model.setNavStyle(.switcher)
+                    model.setNavStyle(.tabs)
                     model.showPage()
                     switch id {
                     case "list:closed": model.openItem(SidebarID.work(SnapshotFixture.workID))
@@ -80,7 +80,7 @@ enum Snapshot {
                     SnapshotFixture.useFixtures = true
                     SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
                     await model.reloadProjects()
-                    model.setNavStyle(NavStyle(rawValue: parts.count > 1 ? parts[1] : "") ?? .switcher)
+                    model.setNavStyle(NavStyle(rawValue: parts.count > 1 ? parts[1] : "") ?? .tabs)
                     model.stateFilter = .all
                     model.grouping = .project
                     model.pageLayout = .cards

@@ -177,7 +177,7 @@ struct SessionHeader: View {
             if session?.isRestricted != true, !state.permissionMode.isEmpty {
                 modeMenu
             } else if session?.isReadOnly == true {
-                lockedPill("Read-only", symbol: "lock.fill", help: "This session can read and run tests but cannot change files. The permission mode is fixed.")
+                lockedPill("Read-only", symbol: "lock.fill", help: "This task can read and run tests but cannot change files. The permission mode is fixed.")
             } else if session?.isWorkAgent == true {
                 lockedPill("Set by work", symbol: "list.bullet.clipboard", help: "The work item sets how this agent asks for permission.")
             }
@@ -211,7 +211,7 @@ struct SessionHeader: View {
                 }
             }
             .buttonStyle(.plain)
-            .help("Open the work item this session belongs to")
+            .help("Open the job this task belongs to")
             .accessibilityLabel("Open work")
         }
     }
@@ -238,8 +238,8 @@ struct SessionHeader: View {
                 HeaderControl { Image(systemName: "rectangle.grid.1x2") }
             }
             .buttonStyle(.plain)
-            .help(AppModel.shared.tip("Session overview: git status, pull requests, CI, worktree and analytics", "back"))
-            .accessibilityLabel("Session overview")
+            .help(AppModel.shared.tip("Task overview: git status, pull requests, CI, worktree and analytics", "back"))
+            .accessibilityLabel("Task overview")
         }
     }
 
@@ -337,7 +337,7 @@ private enum MetricPanel: Hashable {
 
     var title: String {
         switch self {
-        case .cost: "Session cost"
+        case .cost: "Task cost"
         case .tokens: "Tokens"
         case .context: "Context window"
         }

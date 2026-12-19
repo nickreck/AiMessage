@@ -224,17 +224,17 @@ public enum QuitPolicy {
     }
 
     public static func title(names: [String]) -> String {
-        names.count == 1 ? "\u{2018}\(names[0])\u{2019} is still working" : "\(names.count) sessions are still running"
+        names.count == 1 ? "\u{2018}\(names[0])\u{2019} is still working" : "\(names.count) tasks are still running"
     }
 
     public static func detail(items: [(name: String, status: String)]) -> String {
         var lines = items.prefix(3).map { "\($0.name) (\($0.status == "approval" ? "needs approval" : "working"))" }
         if items.count > 3 { lines.append("and \(items.count - 3) more") }
         var text = lines.joined(separator: "\n")
-        text += "\n\nQuit When Finished closes the window now and stops aimessage once every session is done or waiting for you. "
+        text += "\n\nQuit When Finished closes the window now and stops aimessage once every task is done or waiting for you. "
         text += "Quit Now stops them; aimessage reopens them next time, but the step in progress is interrupted."
         if items.contains(where: { $0.status == "approval" }) {
-            text += "\n\nA session waiting for approval keeps aimessage running until you answer it."
+            text += "\n\nA task waiting for approval keeps aimessage running until you answer it."
         }
         return text
     }

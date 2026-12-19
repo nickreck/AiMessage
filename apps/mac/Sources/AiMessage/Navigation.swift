@@ -2,26 +2,34 @@ import AgentKit
 import AppKit
 import SwiftUI
 
-// How the window moves between items. Four styles are compared (NavStyle); each works the same way in both views, and only
-// the rows differ: a request (with its progress ring) in Factory, a session (with its status dot) in Developer.
+// How the window moves between items: the work bar under the toolbar shows one flat row of pills, a job or a task each, with a
+// filter button. Both views list the same jobs and tasks and work the same way.
 
 extension NavEntry {
+    /// A task: a session sent straight to an agent.
     init(session s: Session, seen: Set<String> = []) {
         // A manager or builder waits between turns by design and the job reports for it, so it never needs the owner.
         let mine = !s.isWorkAgent
         self.init(id: s.id, title: s.name, subtitle: [s.repo, s.model].filter { !$0.isEmpty }.joined(separator: " · "),
                   status: StatusGlyph.words(s.status), needsYou: s.needsAttention && mine ? 1 : 0, isFinished: false, sessionStatus: s.status,
                   state: NavState.session(status: s.status, exited: s.exited), repo: s.repo,
-                  unseenResult: mine && s.status == "finished" && !seen.contains(s.id))
+                  unseenResult: mine && s.status == "finished" && !seen.contains(s.id), kind: .task,
+                  updated: s.lastPromptAt ?? SessionOrder.date(s.startedAt))
     }
 }
 
-/// What every list shows, worked out once per change: the groups after paging, and the numbers on the filter controls.
+/// What every list shows, worked out once per change: the groups after paging, the pills, and the numbers on the filter controls.
 struct NavSnapshot {
     var layout: NavLayout
-    /// How many each "Show" choice lists, with the project and search as they are.
+    /// Every match in the bar's sort order, finished ones too: the filter panel's list.
+    var matches: [NavEntry]
+    /// The pills: the matches, flat, without finished items you have already seen (unless Done is chosen).
+    var bar: [NavEntry]
+    /// How many each "Show" choice lists, with the project, kind and search as they are.
     var stateCounts: [NavStateFilter: Int]
-    /// How many each project has, with the "Show" choice and search as they are.
+    /// How many each kind lists, with the project, "Show" choice and search as they are.
+    var kindCounts: [NavKindFilter: Int]
+    /// How many each project has, with the "Show" choice, kind and search as they are.
     var projectCounts: [(repo: String, count: Int)]
     /// The counts with nothing filtered or searched, for the page's summary line.
     var overallCounts: [NavStateFilter: Int]
@@ -37,66 +45,84 @@ extension AppModel {
         return fresh
     }
 
-    /// What every style lists, narrowed by the search and filters, in groups (Needs me, then repos, status or one list), cut to
-    /// the first page of each.
+    /// What the page lists, narrowed by the search and filters, in groups (Needs me, then repos, status or one list), cut to the
+    /// first page of each.
     var navLayout: NavLayout { navSnapshot.layout }
     var stateCounts: [NavStateFilter: Int] { navSnapshot.stateCounts }
+    var kindCounts: [NavKindFilter: Int] { navSnapshot.kindCounts }
     var projectCounts: [(repo: String, count: Int)] { navSnapshot.projectCounts }
     var overallCounts: [NavStateFilter: Int] { navSnapshot.overallCounts }
     var unfilteredCount: Int { navSnapshot.unfilteredCount }
 
+    /// A job as an entry.
+    private func jobEntry(_ work: WorkItem, seen: Set<String>) -> (item: RequestItem, entry: NavEntry) {
+        let item = RequestList.item(work: work)
+        return (item, NavEntry(request: item, projectTitle: item.project.isEmpty ? "" : projectTitle(item.project), seen: seen))
+    }
+
     private func buildNavSnapshot() -> NavSnapshot {
         let seen = seenResults
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let state = stateFilter, project = projectFilter
+        let state = stateFilter, project = projectFilter, kind = kindFilter
         func inProject(_ e: NavEntry) -> Bool { project.isEmpty || e.repo == project }
 
-        let all: [NavEntry]
-        let searched: [NavEntry]
-        var items: [String: RequestItem] = [:]
-        if developerView {
-            all = sessions.map { NavEntry(session: $0, seen: seen) }
-            searched = q.isEmpty ? all : zip(sessions, all).filter { $0.0.searchText.contains(q) }.map(\.1)
-        } else {
-            let requests = requestItems
-            all = requests.map { NavEntry(request: $0, projectTitle: $0.project.isEmpty ? "" : projectTitle($0.project), seen: seen) }
-            for r in requests { items[r.id] = r }
-            searched = q.isEmpty ? all : zip(requests, all).filter {
-                RequestList.matches($0.0, project: "", query: query, projectTitle: projectTitles[$0.0.project] ?? "")
-            }.map(\.1)
+        var all: [NavEntry] = []
+        var searched: [NavEntry] = []
+        for work in works {
+            let (item, entry) = jobEntry(work, seen: seen)
+            all.append(entry)
+            if q.isEmpty || RequestList.matches(item, project: "", query: query, projectTitle: projectTitles[item.project] ?? "") { searched.append(entry) }
         }
-        let shown = searched.filter { inProject($0) && state.matches($0) }
+        if let fixed = SnapshotFixture.shellFast {
+            for f in fixed {
+                let entry = NavEntry(request: RequestList.item(fast: f), projectTitle: f.project.isEmpty ? "" : projectTitle(f.project), seen: seen)
+                all.append(entry)
+                searched.append(entry)
+            }
+        } else {
+            for s in taskSessions {
+                let entry = NavEntry(session: s, seen: seen)
+                all.append(entry)
+                if q.isEmpty || s.searchText.contains(q) { searched.append(entry) }
+            }
+        }
+        let shown = searched.filter { inProject($0) && state.matches($0) && kind.matches($0) }
 
-        let raw: NavLayout
-        if developerView {
-            raw = NavList.layout(active: shown, grouping: grouping, repoTitle: projectTitle)
-        } else {
-            // Needs you first and the newest first, as Factory has always ordered them; every finished job is in Earlier, and the
-            // paging below cuts it like any other group.
-            let byID = Dictionary(shown.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            let ordered = RequestList.layout(shown.compactMap { items[$0.id] }, project: "", query: "", earlierShown: Int.max, titles: projectTitles)
-            raw = NavList.layout(active: ordered.active.compactMap { byID[$0.id] }, earlier: ordered.earlier.compactMap { byID[$0.id] },
+        // Needs me first and the newest first; finished work is "Earlier", and the paging below cuts it like any other group.
+        let ordered = NavList.sorted(shown, by: .attention, repoTitle: projectTitle)
+        let raw = NavList.layout(active: ordered.filter { $0.state != .finished }, earlier: ordered.filter { $0.state == .finished },
                                  grouping: grouping, repoTitle: projectTitle)
-        }
         return NavSnapshot(layout: NavList.page(raw, extra: groupLimits),
-                           stateCounts: NavList.counts(searched.filter(inProject)),
-                           projectCounts: NavList.projects(searched.filter(state.matches)),
+                           matches: NavList.sorted(shown, by: barSort, repoTitle: projectTitle),
+                           bar: NavList.barEntries(shown, sort: barSort, includeFinished: state == .finished, current: navCurrentID,
+                                                   repoTitle: projectTitle),
+                           stateCounts: NavList.counts(searched.filter { inProject($0) && kind.matches($0) }),
+                           kindCounts: NavList.kindCounts(searched.filter { inProject($0) && state.matches($0) }),
+                           projectCounts: NavList.projects(searched.filter { state.matches($0) && kind.matches($0) }),
                            overallCounts: NavList.counts(all), unfilteredCount: all.count)
     }
 
-    /// The id of the open (or selected) item.
-    var navCurrentID: String? { open?.workID.map { SidebarID.work($0) } ?? open?.sessionID ?? selectedID }
+    /// The id of the open (or selected) item. An agent of a job counts as the job.
+    var navCurrentID: String? {
+        if let work = open?.workID { return SidebarID.work(work) }
+        if let sid = open?.sessionID {
+            if let s = session(sid), !s.workID.isEmpty { return SidebarID.work(s.workID) }
+            return sid
+        }
+        return selectedID
+    }
 
     /// The open (or selected) item, whatever the search says.
     var navCurrent: NavEntry? {
         guard let id = navCurrentID else { return nil }
-        if developerView { return session(id).map { NavEntry(session: $0, seen: seenResults) } }
-        return requestItems.first { $0.id == id }.map { NavEntry(request: $0, projectTitle: $0.project.isEmpty ? "" : projectTitle($0.project), seen: seenResults) }
+        if let workID = SidebarID.workID(id) { return workItem(workID).map { jobEntry($0, seen: seenResults).entry } }
+        return session(id).map { NavEntry(session: $0, seen: seenResults) }
     }
 
-    /// "Requests" or "Sessions".
-    var navNoun: String { developerView ? "Sessions" : "Jobs" }
+    /// What the page and the bar call everything: jobs and tasks together.
+    var navNoun: String { "Work" }
 
+    /// New job in Factory; New task sheet in the Workshop (which does not start jobs).
     func startNew() { if developerView { present(.newSession(background: false, compare: false)) } else { newRequest() } }
 }
 
@@ -191,17 +217,21 @@ struct NeedsYouDot: View {
     var body: some View { Circle().fill(theme.bad).frame(width: 8, height: 8).accessibilityLabel("Needs you") }
 }
 
-/// The right-click menu of an entry: the request's or the session's own.
+/// The right-click menu of an entry: a job's or a task's own.
 struct NavMenu: View {
     @EnvironmentObject var model: AppModel
     let entry: NavEntry
 
     var body: some View {
-        if model.developerView, let s = model.session(entry.id) { SessionMenu(session: s) } else { RequestMenu(id: entry.id) }
+        if entry.kind == .task, let s = model.session(entry.id) { SessionMenu(session: s) } else { RequestMenu(id: entry.id) }
     }
 }
 
-func navLine(_ entry: NavEntry) -> String { [entry.subtitle, entry.statusLine].filter { !$0.isEmpty }.joined(separator: " · ") }
+extension NavKind {
+    var word: String { self == .job ? "Job" : "Task" }
+}
+
+func navLine(_ entry: NavEntry) -> String { [entry.kind.word, entry.subtitle, entry.statusLine].filter { !$0.isEmpty }.joined(separator: " · ") }
 
 /// One row of the switcher's list.
 private struct NavRow: View {
@@ -238,10 +268,11 @@ private struct NavRow: View {
     }
 }
 
-// MARK: The searchable list (Switcher and Tabs)
+// MARK: The filter panel
 
-/// What the switcher bar and the tabs' "…" open: new, a search box, then every item. The arrow keys move, Return opens.
-struct NavListPanel: View {
+/// What the bar's filter button opens: a search box, the filters and the sort, then every match (finished ones too) in the
+/// chosen order. The arrow keys move, Return opens.
+struct NavFilterPanel: View {
     @EnvironmentObject var model: AppModel
     @FocusState private var searchFocused: Bool
 
@@ -251,49 +282,35 @@ struct NavListPanel: View {
     }
 
     private func step(_ delta: Int) {
-        if let next = ShellNav.move(model.navLayout.ids, from: model.selectedID, by: delta) { model.selectedID = next }
+        if let next = ShellNav.move(model.navSnapshot.matches.map(\.id), from: model.selectedID, by: delta) { model.selectedID = next }
     }
 
     var body: some View {
-        let layout = model.navLayout
+        let matches = model.navSnapshot.matches
         VStack(spacing: AppSpacing.md) {
-            HStack(spacing: AppSpacing.md) {
-                ListSearchField(text: $model.query, focus: $searchFocused) {
-                    if model.selectedID.map({ layout.ids.contains($0) }) != true { model.selectedID = layout.ids.first }
-                    if let id = model.selectedID { open(id) }
-                }
-                .onKeyPress(.downArrow) { step(1); return .handled }
-                .onKeyPress(.upArrow) { step(-1); return .handled }
-                Button { model.navListOpen = false; model.startNew() } label: {
-                    Image(systemName: "square.and.pencil").font(AppFont.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(model.tip(model.developerView ? "New session…" : "New job", "new"))
-                .accessibilityLabel(model.developerView ? "New session" : "New job")
+            ListSearchField(text: $model.query, focus: $searchFocused) {
+                if model.selectedID.map({ id in matches.contains { $0.id == id } }) != true { model.selectedID = matches.first?.id }
+                if let id = model.selectedID { open(id) }
             }
-            NavControls(style: .compact, showsLayout: false)
+            .onKeyPress(.downArrow) { step(1); return .handled }
+            .onKeyPress(.upArrow) { step(-1); return .handled }
+            NavControls(style: .panel, showsLayout: false)
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(layout.groups) { group in
-                            if !group.title.isEmpty {
-                                NavGroupTitle(group: group).padding(.horizontal, AppSpacing.md).padding(.top, AppSpacing.md)
-                            }
-                            ForEach(group.entries) { e in NavRow(entry: e, selected: model.selectedID == e.id) { open(e.id) }.id(e.id) }
-                            NavShowMore(group: group)
-                        }
-                        if model.developerView { footer("Past sessions…") { model.navListOpen = false; model.present(.history) } }
-                        if layout.isEmpty { NavNoMatch() }
+                        ForEach(matches) { e in NavRow(entry: e, selected: model.selectedID == e.id) { open(e.id) }.id(e.id) }
+                        if model.developerView { footer("Past tasks…") { model.navListOpen = false; model.present(.history) } }
+                        if matches.isEmpty { NavNoMatch() }
                     }
                 }
                 .onChange(of: model.selectedID) { _, id in if let id { proxy.scrollTo(id) } }
             }
         }
         .padding(AppSpacing.lg)
-        .zoomedFrame(width: 400, height: 480)
+        .zoomedFrame(width: 420, height: 520)
         .onAppear { searchFocused = true }
         .onDisappear { model.query = "" }
-        .accessibilityLabel(model.navNoun)
+        .accessibilityLabel("Filter \(model.navNoun.lowercased())")
     }
 
     private func footer(_ title: String, action: @escaping () -> Void) -> some View {
@@ -302,10 +319,38 @@ struct NavListPanel: View {
     }
 }
 
+/// New job or New task, for Factory (the Workshop starts tasks only, from its start bar).
+struct NewWorkMenu: View {
+    @EnvironmentObject var model: AppModel
+    /// The big button of the page; the bar has just the icon.
+    var prominent = false
+
+    var body: some View {
+        let menu = Menu {
+            Button { model.newRequest() } label: { Label("New job…", systemImage: "list.bullet.clipboard") }
+            Button { model.newTask() } label: { Label("New task…", systemImage: "bolt") }
+        } label: {
+            if prominent {
+                Label("New", systemImage: "square.and.pencil")
+            } else {
+                Image(systemName: "square.and.pencil").font(AppFont.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
+            }
+        }
+        // A bordered menu draws its own accent button; a borderless one drops any background the label brings.
+        if prominent {
+            menu.menuStyle(.button).buttonStyle(.borderedProminent).controlSize(.large).fixedSize()
+                .help(model.tip("New job or task", "new")).accessibilityLabel("New job or task")
+        } else {
+            menu.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help(model.tip("New job or task", "new")).accessibilityLabel("New job or task")
+        }
+    }
+}
+
 // MARK: The bar under the toolbar
 
-/// The strip under the toolbar while something is open (not on the page): a way back to the page, then what is open, as a
-/// switcher, as tabs, or just its name.
+/// The strip under the toolbar while something is open (not on the page): a way back to the page, a filter button, then one
+/// flat row of pills, a job or a task each. Nothing is grouped or folded; the filter narrows and sorts them.
 struct NavBar: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
@@ -315,10 +360,11 @@ struct NavBar: View {
             VStack(spacing: 0) {
                 HStack(spacing: AppSpacing.md) {
                     pageButton
-                    switch model.navStyle {
-                    case .switcher: switcher
-                    case .tabs: tabs
-                    case .overview: title
+                    if model.navStyle == .overview {
+                        title
+                    } else {
+                        filterButton
+                        pills
                     }
                     Spacer(minLength: 0)
                     actions
@@ -341,7 +387,7 @@ struct NavBar: View {
         }
     }
 
-    /// ‹ Jobs: back to the page.
+    /// ‹ Work: back to the page.
     private var pageButton: some View {
         Button { model.showPage() } label: {
             HStack(spacing: AppSpacing.xs) {
@@ -353,8 +399,8 @@ struct NavBar: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help(model.tip("Back to all \(model.navNoun.lowercased())", "sidebar"))
-        .accessibilityLabel("All \(model.navNoun.lowercased())")
+        .help(model.tip("Back to all work", "sidebar"))
+        .accessibilityLabel("All work")
     }
 
     /// Page only: the open item's name.
@@ -363,82 +409,54 @@ struct NavBar: View {
         if let current = model.navCurrent {
             Text(current.title).font(AppFont.system(size: 13, weight: .semibold)).lineLimit(1)
         } else {
-            Text(model.developerView ? "New session" : "New job").font(AppFont.system(size: 13, weight: .semibold))
+            Text("New job or task").font(AppFont.system(size: 13, weight: .semibold))
         }
     }
 
-    /// Switcher: what is open, as a capsule; click for the list.
-    private var switcher: some View {
-        Button { model.navListOpen.toggle() } label: {
-            HStack(spacing: AppSpacing.md) {
-                if let current = model.navCurrent { NavMark(entry: current, size: 22) }
-                Text(model.navCurrent?.title ?? (model.developerView ? "Sessions" : "New job")).font(AppFont.system(size: 13, weight: .semibold)).lineLimit(1)
-                if let current = model.navCurrent, current.needsAttention { NeedsYouDot() }
-                Image(systemName: "chevron.up.chevron.down").font(AppFont.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+    /// Filter, sort and search: opens the panel. Filled, with a count, while a filter is on.
+    private var filterButton: some View {
+        let on = model.filtersActive
+        return Button { model.navListOpen.toggle() } label: {
+            HStack(spacing: AppSpacing.xs) {
+                Image(systemName: on ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                    .font(AppFont.system(size: 16)).foregroundStyle(on ? theme.accent : Color.primary)
+                if on {
+                    Text("\(model.activeFilterCount)").font(AppFont.system(size: 11, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(theme.onAccent).padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Capsule().fill(theme.accent))
+                }
             }
-            .padding(.horizontal, AppSpacing.xl).padding(.vertical, 4)
-            .background(Capsule().fill(Color.primary.opacity(0.07)))
-            .contentShape(Capsule())
+            .frame(minWidth: 28, minHeight: 26).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Switch between \(model.navNoun.lowercased())")
-        .accessibilityLabel("Switch between \(model.navNoun.lowercased())")
-        .popover(isPresented: $model.navListOpen, arrowEdge: .bottom) { NavListPanel() }
+        .help("Filter, sort and search your work")
+        .accessibilityLabel("Filter work")
+        .accessibilityValue(on ? "\(model.activeFilterCount) on" : "none on")
+        .popover(isPresented: $model.navListOpen, arrowEdge: .bottom) { NavFilterPanel() }
     }
 
-    /// Tabs: the first few of what is going (the open one always), and the full searchable list behind "…".
-    private var tabs: some View {
-        let layout = model.navLayout
-        let tabs = NavList.tabIDs(layout, current: model.navCurrentID)
-        let shown = Set(tabs.ids)
-        let groups = layout.groups.filter { $0.kind != .earlier }.map { g in
-            NavGroup(id: g.id, title: g.title, kind: g.kind, entries: g.entries.filter { shown.contains($0.id) })
-        }.filter { !$0.entries.isEmpty }
-        return HStack(spacing: AppSpacing.md) {
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
-                    LazyHStack(spacing: AppSpacing.sm) {
-                        ForEach(groups) { group in
-                            if group.kind != .needsMe, group.id != groups.first?.id {
-                                Rectangle().fill(theme.border).frame(width: 1, height: 18).padding(.horizontal, AppSpacing.xs)
-                            }
-                            ForEach(group.entries) { e in NavTab(entry: e, selected: model.selectedID == e.id).id(e.id) }
-                            if group.kind == .needsMe {
-                                Rectangle().fill(theme.border).frame(width: 1, height: 18).padding(.horizontal, AppSpacing.xs)
-                            }
-                        }
+    /// Every job and task that matches, one pill each, in the chosen order.
+    private var pills: some View {
+        let bar = model.navSnapshot.bar
+        return ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                LazyHStack(spacing: AppSpacing.sm) {
+                    ForEach(bar) { e in NavTab(entry: e, selected: model.navCurrentID == e.id).id(e.id) }
+                    if bar.isEmpty {
+                        Text(model.filtersActive ? "Nothing matches these filters" : "Nothing open yet")
+                            .font(AppFont.system(size: 12)).foregroundStyle(.secondary).padding(.horizontal, AppSpacing.md)
                     }
-                    .padding(.vertical, 2)
                 }
-                .scrollIndicators(.hidden)
-                .onChange(of: model.selectedID) { _, id in if let id { withAnimation { proxy.scrollTo(id) } } }
+                .padding(.vertical, 2)
             }
-            Button { model.navListOpen.toggle() } label: {
-                HStack(spacing: AppSpacing.xs) {
-                    Image(systemName: "ellipsis").font(AppFont.system(size: 14))
-                    if tabs.more > 0 { Text("+\(tabs.more)").font(AppFont.system(size: 11).monospacedDigit()).foregroundStyle(.secondary) }
-                }
-                .frame(minWidth: 28, minHeight: 26).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help("Search and see all \(model.navNoun.lowercased())")
-            .accessibilityLabel("All \(model.navNoun.lowercased())")
-            .popover(isPresented: $model.navListOpen, arrowEdge: .bottom) { NavListPanel() }
+            .scrollIndicators(.hidden)
+            .onChange(of: model.navCurrentID) { _, id in if let id { withAnimation { proxy.scrollTo(id) } } }
         }
     }
 
     @ViewBuilder
     private var actions: some View {
-        if model.developerView {
-            StartBar()
-        } else {
-            Button { model.newRequest() } label: {
-                Image(systemName: "square.and.pencil").font(AppFont.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(model.tip("New job", "new"))
-            .accessibilityLabel("New job")
-        }
+        if model.developerView { StartBar() } else { NewWorkMenu() }
     }
 }
 
@@ -471,8 +489,7 @@ private struct NavTab: View {
 
 // MARK: Quick switcher
 
-/// Everything at once, like a window manager's overview: a tile for each job (Factory) or session (Developer), Needs me first,
-/// then each repo. Type to narrow it, arrows move, Return opens.
+/// Everything at once, like a window manager's overview: a tile for each job and task, Needs me first, then each repo. Type to narrow it, arrows move, Return opens.
 struct SwitcherSheet: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -499,7 +516,7 @@ struct SwitcherSheet: View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             HStack(spacing: AppSpacing.lg) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField(model.developerView ? "Jump to a session" : "Jump to a job", text: $model.query)
+                TextField("Jump to a job or task", text: $model.query)
                     .textFieldStyle(.plain).font(AppFont.system(size: 17))
                     .focused($focused)
                     .onSubmit { if let id = sel ?? ids.first { open(id) } }

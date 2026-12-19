@@ -272,8 +272,8 @@ final class ShellTests: XCTestCase {
 
     func testStartModesUsePlainWords() {
         XCTAssertEqual(StartMode.allCases, [.plan, .quick])
-        XCTAssertEqual(StartMode.plan.title, "Plan first")
-        XCTAssertEqual(StartMode.quick.title, "Quick fix")
+        XCTAssertEqual(StartMode.plan.title, "Job")
+        XCTAssertEqual(StartMode.quick.title, "Task")
         for mode in StartMode.allCases {
             for text in [mode.title, mode.detail, mode.placeholder, mode.sendHelp] {
                 XCTAssertFalse(text.isEmpty)

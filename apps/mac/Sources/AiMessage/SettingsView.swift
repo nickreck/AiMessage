@@ -166,7 +166,7 @@ private struct GeneralPane: View {
                             Text("\(ModelChoice.toolName(m.str("tool"))) · \(ModelChoice.label(m))").tag(m.str("id"))
                         }
                     }
-                    Text("Sessions started by hand in the developer view start on this model. The list comes from the installed agents, so it always shows what you can use.")
+                    Text("Tasks started by hand in the Workshop start on this model. The list comes from the installed agents, so it always shows what you can use.")
                         .font(AppFont.meta).foregroundStyle(.secondary)
                     Picker("Editor", selection: $editor) {
                         Text("Automatic").tag("auto")
@@ -206,7 +206,7 @@ private struct GeneralPane: View {
                     }
                     .pickerStyle(.segmented)
                 } header: { Text("View") } footer: {
-                    Text("Factory is for jobs: you describe what you want and a planner and builders do it. Developer is the session list with New session, quick task and compare. The switch in the window header does the same. Every job can still open its planner or builder chat from its page in the Factory view.")
+                    Text("Factory is for jobs and tasks. A job is something you ask for: a planner makes a plan, then it is built, reviewed and tested. A task is a quick thing one agent does right away. The Workshop starts tasks only, with New task, quick task and compare. Both show all your jobs and tasks. The switch in the window header does the same.")
                 }
 
                 Section {
@@ -214,7 +214,7 @@ private struct GeneralPane: View {
                         ForEach(NavStyle.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                 } header: { Text("Navigation") } footer: {
-                    Text("How you move between jobs (Factory) or sessions (Developer). The same in both views. \(model.navStyle.detail)")
+                    Text("How you move between your jobs and tasks. The same in both views. \(model.navStyle.detail)")
                 }
 
                 Section {
@@ -407,7 +407,7 @@ private struct BudgetPane: View {
                     saved = false
                 }
             } header: { Text("Monthly budget (optional)") } footer: {
-                Text("No agent reports a dollar limit, so set one only if you want a warning at 80 percent and a confirmation before starting a session. Models with no price are left out of spend and never counted as $0.00.")
+                Text("No agent reports a dollar limit, so set one only if you want a warning at 80 percent and a confirmation before starting a task. Models with no price are left out of spend and never counted as $0.00.")
             }
         }
     }
@@ -549,7 +549,7 @@ private struct MemoryPane: View {
     var body: some View {
         Form {
             Section("Context") {
-                Toggle("Give sessions memory context", isOn: flag("memory_enabled", default: true))
+                Toggle("Give tasks memory context", isOn: flag("memory_enabled", default: true))
                 Toggle("Turn off Grok's built-in memory", isOn: flag("grok_no_builtin_memory", default: false))
             }
             Section {

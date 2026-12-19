@@ -12,6 +12,8 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(NavStyle.resolve(stored: nil), NavStyle.defaultStyle)
         XCTAssertEqual(NavStyle.resolve(stored: "sidebar"), NavStyle.defaultStyle, "the removed sidebar style reads as the default")
         XCTAssertEqual(NavStyle.resolve(stored: "overview"), .overview)
+        XCTAssertEqual(NavStyle.resolve(stored: "switcher"), .tabs, "the removed switcher style reads as the pills")
+        XCTAssertEqual(NavStyle.defaultStyle, .tabs)
     }
 
     private func e(_ id: String, repo: String = "", needs: Int = 0, finished: Bool = false, unseen: Bool = false) -> NavEntry {
@@ -188,14 +190,84 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(NavList.page(layout, limit: 30), layout)
     }
 
-    func testTabsAreCappedAndKeepTheOpenItem() {
-        let layout = NavList.layout(active: many(3, prefix: "n", needs: 1) + many(40, prefix: "a", repo: "api"))
-        let tabs = NavList.tabIDs(layout, current: "a39", limit: 12)
-        XCTAssertEqual(tabs.ids.count, 12)
-        XCTAssertEqual(tabs.more, 31)
-        XCTAssertEqual(Array(tabs.ids.prefix(3)), ["n0", "n1", "n2"], "Needs me tabs come first")
-        XCTAssertEqual(tabs.ids.last, "a39", "the open item is always a tab")
-        XCTAssertEqual(NavList.tabIDs(layout, current: nil, limit: 100).more, 0)
+    private func item(_ id: String, kind: NavKind = .job, repo: String = "", title: String? = nil, age: Double = 0, needs: Int = 0,
+                       state: NavState? = nil, unseen: Bool = false) -> NavEntry {
+        NavEntry(id: id, title: title ?? "T\(id)", subtitle: "", status: "", needsYou: needs, isFinished: state == .finished, state: state,
+                 repo: repo, unseenResult: unseen, kind: kind, updated: Date(timeIntervalSince1970: 1_000_000 - age))
+    }
+
+    func testKindFilterMatchesJobsAndTasks() {
+        let job = item("j"), task = item("t", kind: .task)
+        XCTAssertTrue(NavKindFilter.all.matches(job) && NavKindFilter.all.matches(task))
+        XCTAssertTrue(NavKindFilter.jobs.matches(job))
+        XCTAssertFalse(NavKindFilter.jobs.matches(task))
+        XCTAssertTrue(NavKindFilter.tasks.matches(task))
+        XCTAssertFalse(NavKindFilter.tasks.matches(job))
+    }
+
+    func testFastRequestIsATask() {
+        let fast = RequestItem(id: "s1", title: "Fix typo", project: "api", status: "", monogram: "F", progress: nil, needsYou: 0,
+                               isFast: true, isFinished: false, updatedAt: nil, isDelivered: false)
+        XCTAssertEqual(NavEntry(request: fast, projectTitle: "API").kind, .task)
+    }
+
+    func testSortOrders() {
+        let a: NavEntry = item("a", repo: "web", title: "beta", age: 30)
+        let b: NavEntry = item("b", repo: "api", title: "Alpha", age: 10)
+        let c: NavEntry = item("c", title: "gamma", age: 20)
+        let all: [NavEntry] = [a, b, c]
+        XCTAssertEqual(NavList.sorted(all, by: .newest).map(\.id), ["b", "c", "a"])
+        XCTAssertEqual(NavList.sorted(all, by: .oldest).map(\.id), ["a", "c", "b"])
+        XCTAssertEqual(NavList.sorted(all, by: .name).map(\.id), ["b", "a", "c"], "case does not matter")
+        XCTAssertEqual(NavList.sorted(all, by: .project).map(\.id), ["b", "a", "c"], "api, web, then no project")
+    }
+
+    func testAttentionSortPutsDecisionsThenUnopenedResultsFirst() {
+        let old: NavEntry = item("old", age: 1)
+        let new: NavEntry = item("new", age: 100)
+        let done: NavEntry = item("done", age: 50, unseen: true)
+        let ask: NavEntry = item("ask", age: 200, needs: 1)
+        let all: [NavEntry] = [old, new, done, ask]
+        XCTAssertEqual(NavList.sorted(all, by: .attention).map(\.id), ["ask", "done", "old", "new"])
+    }
+
+    func testSortKeepsTheGivenOrderForTies() {
+        let x: NavEntry = item("x", title: "same")
+        let y: NavEntry = item("y", title: "same")
+        let z: NavEntry = item("z", title: "same")
+        let all: [NavEntry] = [x, y, z]
+        for sort in NavSort.allCases { XCTAssertEqual(NavList.sorted(all, by: sort).map(\.id), ["x", "y", "z"], "\(sort)") }
+    }
+
+    func testBarIsFlatUncappedAndMixesJobsAndTasks() {
+        var all: [NavEntry] = []
+        for i in 0..<40 {
+            let kind: NavKind = i % 2 == 0 ? .job : .task
+            let repo: String = i % 3 == 0 ? "api" : "web"
+            all.append(item("e\(i)", kind: kind, repo: repo, age: Double(i)))
+        }
+        let bar: [NavEntry] = NavList.barEntries(all, sort: .newest, includeFinished: false)
+        XCTAssertEqual(bar.count, 40, "no cap")
+        XCTAssertEqual(bar.first?.id, "e0")
+        let kinds: Set<NavKind> = Set(bar.map { $0.kind })
+        XCTAssertEqual(kinds, [NavKind.job, NavKind.task])
+    }
+
+    func testBarLeavesSeenFinishedItemsOffUnlessAskedAndKeepsTheOpenOne() {
+        let w: NavEntry = item("w", state: NavState.working)
+        let f: NavEntry = item("f", state: NavState.finished)
+        let r: NavEntry = item("r", state: NavState.finished, unseen: true)
+        let o: NavEntry = item("o", state: NavState.finished)
+        let all: [NavEntry] = [w, f, r, o]
+        XCTAssertEqual(NavList.barEntries(all, sort: .newest, includeFinished: false).map(\.id), ["w", "r"])
+        XCTAssertEqual(NavList.barEntries(all, sort: .newest, includeFinished: false, current: "o").map(\.id), ["w", "r", "o"])
+        XCTAssertEqual(NavList.barEntries(all, sort: .newest, includeFinished: true).count, 4)
+    }
+
+    func testSortStoredValue() {
+        XCTAssertEqual(NavSort.resolve(stored: "name"), .name)
+        XCTAssertEqual(NavSort.resolve(stored: "nonsense"), .attention)
+        XCTAssertEqual(NavSort.resolve(stored: nil), .attention)
     }
 
     func testBuildingAPageOfAFiveThousandIsQuick() {

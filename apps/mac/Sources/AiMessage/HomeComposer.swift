@@ -2,8 +2,8 @@ import AgentKit
 import AppKit
 import SwiftUI
 
-/// The one place to start work: the request box with a project, a mode (plan first, or a quick fix) and the model for
-/// that mode. In Plan first, How involved and Budget sit under the box, always visible.
+/// The one place to start work: the request box with a project, a mode (job, or a task) and the model for
+/// that mode. In Job mode, How involved and Budget sit under the box, always visible.
 struct HomeComposer: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
@@ -14,7 +14,7 @@ struct HomeComposer: View {
     @State private var attachments: [DraftAttachment] = []
     @State private var focusTrigger = 0
     @State private var draft = RequestDraft()
-    /// Preview snapshots can start in Quick fix (AIMESSAGE_SNAPSHOT_MODE=quick); otherwise Plan first.
+    /// Preview snapshots can start in Quick fix (AIMESSAGE_SNAPSHOT_MODE=quick); otherwise Job.
     @State private var mode = SnapshotFixture.startsQuick ? StartMode.quick : StartMode.plan
     @State private var projects: [JSON] = []
     @State private var loaded = false
@@ -76,7 +76,7 @@ struct HomeComposer: View {
     }
 
     private var modeChip: some View {
-        PickerChip(text: mode.title, symbol: mode.symbol, help: "Plan first, or start a quick fix") {
+        PickerChip(text: mode.title, symbol: mode.symbol, help: "A job, or a quick task") {
             ForEach(StartMode.allCases, id: \.self) { m in
                 Button { mode = m } label: {
                     Label("\(m.title): \(m.detail)", systemImage: m == mode ? "checkmark" : m.symbol)
@@ -102,7 +102,7 @@ struct HomeComposer: View {
         }
     }
 
-    /// One control: the planner in Plan first, the builder in Quick fix. Its label is the chosen model's friendly name.
+    /// One control: the planner in Job mode, the builder in Task mode. Its label is the chosen model's friendly name.
     private var modelChip: some View {
         PickerChip(text: modelName, symbol: "cpu",
                    help: mode == .plan ? "Which model plans the work" : "Which model makes the change") {
@@ -178,10 +178,14 @@ struct HomeComposer: View {
         applyDefaultPlanner()
     }
 
-    /// "New request" in the sidebar puts the cursor here.
+    /// New job and New task put the cursor here, in the mode they asked for.
     private func takeFocus() {
         guard model.composeFocusPending, loaded else { return }
         model.composeFocusPending = false
+        if let asked = model.composeMode {
+            mode = asked
+            model.composeMode = nil
+        }
         focusTrigger += 1
     }
 

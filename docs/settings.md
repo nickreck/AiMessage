@@ -113,11 +113,11 @@ The keymap maps an action to a list of bindings. A binding is a single key (`n`,
 
 | Action | Default keys |
 | --- | --- |
-| `new` (New request; New session in the Developer view) | `n`, `cmd+n` |
-| `new_background` (developer view) | `N`, `shift+cmd+n` |
-| `quick` (developer view) | `a`, `shift+cmd+k` |
-| `developer` (switch Factory and Developer views) | `shift+cmd+u` |
-| `compare` (developer view) | `v` |
+| `new` (New job; New task in the Workshop) | `n`, `cmd+n` |
+| `new_background` (Workshop) | `N`, `shift+cmd+n` |
+| `quick` (Workshop) | `a`, `shift+cmd+k` |
+| `developer` (switch Factory and Workshop; the id is unchanged) | `shift+cmd+u` |
+| `compare` (Workshop) | `v` |
 | `open` | `enter`, `l` |
 | `ship` | `p`, `shift+cmd+g` |
 | `model` | `c`, `shift+cmd+m` |

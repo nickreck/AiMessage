@@ -1,11 +1,12 @@
 import AgentKit
 import SwiftUI
 
-/// The filter and group controls of the page, the switcher list and the quick switcher: what you are looking at, what is
-/// narrowing it, and how it is grouped, all in view. Show (with counts), then the project chips, then a line that says what is
-/// filtered and clears it.
+/// The filter and group controls of the page, the bar's filter panel and the quick switcher: what you are looking at, what is
+/// narrowing it, and how it is grouped or sorted, all in view. Kind and Show (with counts), then the project chips, then a line
+/// that says what is filtered and clears it.
 struct NavControls: View {
-    enum Style { case page, compact }
+    /// The page and the quick switcher group; the panel lists flat, in a sort, so it has a sort menu and no grouping.
+    enum Style { case page, panel }
 
     @EnvironmentObject var model: AppModel
     var style = Style.page
@@ -14,14 +15,26 @@ struct NavControls: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            HStack(spacing: AppSpacing.xl) {
-                ShowSegments(compact: style == .compact)
-                Spacer(minLength: 0)
-                if style == .compact { ProjectMenu() }
-                GroupMenu()
-                if showsLayout && style == .page { LayoutToggle() }
+            if style == .panel {
+                VStack(alignment: .leading, spacing: AppSpacing.md) {
+                    KindSegments()
+                    ShowSegments(compact: true)
+                    HStack(spacing: AppSpacing.xl) {
+                        ProjectMenu()
+                        SortMenu()
+                        Spacer(minLength: 0)
+                    }
+                }
+            } else {
+                HStack(spacing: AppSpacing.xl) {
+                    KindSegments()
+                    ShowSegments(compact: false)
+                    Spacer(minLength: 0)
+                    GroupMenu()
+                    if showsLayout { LayoutToggle() }
+                }
+                ProjectChips()
             }
-            if style == .page { ProjectChips() }
             ActiveFilters()
         }
     }
@@ -29,23 +42,24 @@ struct NavControls: View {
 
 // MARK: Show
 
-/// All, Needs me, Working, Done: one segmented control, each with how many it would list.
-private struct ShowSegments: View {
-    @EnvironmentObject var model: AppModel
+/// One segmented capsule: a title and a count for each choice, the chosen one filled.
+private struct Segments<Value: Hashable>: View {
     @Environment(\.appTheme) private var theme
-    let compact: Bool
+    let label: String
+    let items: [(value: Value, title: String, count: Int?, highlight: Bool)]
+    @Binding var selection: Value
+    var compact = false
 
     var body: some View {
-        let counts = model.stateCounts
         HStack(spacing: 2) {
-            ForEach(NavStateFilter.allCases, id: \.self) { f in
-                let on = model.stateFilter == f
-                Button { model.stateFilter = f } label: {
+            ForEach(items, id: \.value) { item in
+                let on = selection == item.value
+                Button { selection = item.value } label: {
                     HStack(spacing: AppSpacing.xs) {
-                        Text(f.title).font(AppFont.system(size: 12, weight: on ? .semibold : .regular))
-                        if let n = counts[f] {
+                        Text(item.title).font(AppFont.system(size: 12, weight: on ? .semibold : .regular))
+                        if let n = item.count {
                             Text("\(n)").font(AppFont.system(size: 11).monospacedDigit())
-                                .foregroundStyle(on ? theme.onAccent.opacity(0.85) : (f == .needsYou && n > 0 ? theme.accent : Color.secondary))
+                                .foregroundStyle(on ? theme.onAccent.opacity(0.85) : (item.highlight && n > 0 ? theme.accent : Color.secondary))
                         }
                     }
                     .padding(.horizontal, compact ? AppSpacing.md : AppSpacing.lg).padding(.vertical, 4)
@@ -54,15 +68,58 @@ private struct ShowSegments: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(f.title), \(counts[f] ?? 0)")
+                .accessibilityLabel("\(item.title), \(item.count ?? 0)")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
         .padding(2)
         .background(Capsule().fill(Color.primary.opacity(0.07)))
-        .appAnimation(AppMotion.select, value: model.stateFilter)
+        .appAnimation(AppMotion.select, value: selection)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Show")
+        .accessibilityLabel(label)
+    }
+}
+
+/// All, Needs me, Working, Done: each with how many it would list.
+private struct ShowSegments: View {
+    @EnvironmentObject var model: AppModel
+    let compact: Bool
+
+    var body: some View {
+        let counts = model.stateCounts
+        Segments(label: "Show", items: NavStateFilter.allCases.map { ($0, $0.title, counts[$0], $0 == .needsYou) },
+                 selection: $model.stateFilter, compact: compact)
+    }
+}
+
+/// All, Jobs, Tasks: each with how many it would list.
+private struct KindSegments: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        let counts = model.kindCounts
+        Segments(label: "Kind", items: NavKindFilter.allCases.map { ($0, $0.title, counts[$0], false) },
+                 selection: $model.kindFilter, compact: true)
+    }
+}
+
+/// How the bar and its panel order the pills.
+private struct SortMenu: View {
+    @EnvironmentObject var model: AppModel
+
+    var body: some View {
+        Menu {
+            Picker("Sort by", selection: $model.barSort) {
+                ForEach(NavSort.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            Label("Sort: \(model.barSort.title)", systemImage: "arrow.up.arrow.down").font(AppFont.system(size: 12)).lineLimit(1)
+        }
+        .menuStyle(.borderlessButton).fixedSize()
+        .help("Sort the pills and this list")
+        .accessibilityLabel("Sort by")
+        .accessibilityValue(model.barSort.title)
     }
 }
 
@@ -200,16 +257,16 @@ private struct LayoutToggle: View {
 private struct ActiveFilters: View {
     @EnvironmentObject var model: AppModel
 
-    private var shown: Int {
-        let layout = model.navLayout
-        return layout.ids.count + layout.hidden
-    }
+    private var shown: Int { model.navSnapshot.matches.count }
 
     var body: some View {
         if model.filtersActive || !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
             HStack(spacing: AppSpacing.md) {
                 Text("Showing \(shown) of \(model.unfilteredCount)")
                     .font(AppFont.system(size: 12)).foregroundStyle(.secondary)
+                if model.kindFilter != .all {
+                    removable(model.kindFilter.title) { model.kindFilter = .all }
+                }
                 if model.stateFilter != .all {
                     removable(model.stateFilter.title) { model.stateFilter = .all }
                 }

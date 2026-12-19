@@ -202,8 +202,7 @@ extension AppModel {
     }
 
     func openWork(_ id: String) {
-        // A request page only exists in the Factory view; a notification or a session header can ask for one from Developer.
-        if developerView { setViewMode(.factory) }
+        // A job's page shows in either view: the work bar lists jobs and tasks in both.
         selectedID = SidebarID.work(id)
         open = .work(id)
     }

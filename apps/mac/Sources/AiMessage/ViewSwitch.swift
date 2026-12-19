@@ -45,7 +45,7 @@ struct ViewSwitch: View {
         }
         .buttonStyle(.plain)
         .onHover { inside in hovered = inside ? mode : (hovered == mode ? nil : hovered) }
-        .help(selected ? "\(mode.title) view" : model.tip("Switch to the \(mode.title) view", "developer"))
+        .help(selected ? mode.title : model.tip("Switch to \(mode.title)", "developer"))
         .accessibilityLabel("\(mode.title) view")
         .accessibilityValue(selected ? "selected" : "not selected")
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)

@@ -1,42 +1,37 @@
 import Foundation
 
-/// How the window lets you move between open items. The Jobs page (Factory) or Sessions page (Developer) is the home in every
-/// style; the style is only the bar that shows while something is open. The same in both views.
+/// How the window lets you move between open items. The Work page is the home in every style; the style is only the bar that
+/// shows while something is open. The same in both views.
 public enum NavStyle: String, CaseIterable, Sendable {
-    /// A bar names what is open; clicking it opens a searchable list.
-    case switcher
-    /// A strip of tabs, one per item that is going.
+    /// One flat row of pills, one per job or task, with a filter button. (Stored as "tabs".)
     case tabs
     /// No bar but a way back to the page. (Stored as "overview".)
     case overview
 
     public static let storageKey = "ui.navStyle"
-    public static let defaultStyle = NavStyle.switcher
+    public static let defaultStyle = NavStyle.tabs
 
-    /// The stored choice; anything missing or unknown (the removed sidebar style too) is the default.
+    /// The stored choice; anything missing or unknown (the removed sidebar and switcher styles too) is the default.
     public static func resolve(stored: String?) -> NavStyle {
         stored.flatMap(NavStyle.init(rawValue:)) ?? defaultStyle
     }
 
     public var title: String {
         switch self {
-        case .switcher: return "Switcher"
-        case .tabs: return "Tabs"
+        case .tabs: return "Pills"
         case .overview: return "Page only"
         }
     }
 
     public var detail: String {
         switch self {
-        case .switcher: return "A bar names what is open; click it to search and switch."
-        case .tabs: return "A tab for everything that is going."
+        case .tabs: return "A pill for every job and task you have open, and a filter to sort through them."
         case .overview: return "No bar; go back to the page to pick something else."
         }
     }
 
     public var symbol: String {
         switch self {
-        case .switcher: return "chevron.up.chevron.down"
         case .tabs: return "rectangle.topthird.inset.filled"
         case .overview: return "square.grid.2x2"
         }
@@ -56,7 +51,7 @@ public enum NavGrouping: String, CaseIterable, Sendable {
         return legacyByRepo == false ? .none : .project
     }
 
-    /// The menu's words; Developer calls a project a repo.
+    /// The menu's words; Workshop calls a project a repo.
     public func title(developer: Bool) -> String {
         switch self {
         case .project: return developer ? "Repo" : "Project"
@@ -71,6 +66,51 @@ public enum NavPageLayout: String, CaseIterable, Sendable {
     case cards, list
     public static let storageKey = "ui.pageLayout"
     public static func resolve(stored: String?) -> NavPageLayout { stored.flatMap(NavPageLayout.init(rawValue:)) ?? .cards }
+}
+
+/// What an item is: a job (a manager orchestrates building, review and testing) or a task (sent straight to one agent).
+public enum NavKind: String, CaseIterable, Sendable {
+    case job, task
+}
+
+/// The "Kind" filter of the work bar and the page.
+public enum NavKindFilter: String, CaseIterable, Sendable {
+    case all, jobs, tasks
+
+    public var title: String {
+        switch self {
+        case .all: return "All"
+        case .jobs: return "Jobs"
+        case .tasks: return "Tasks"
+        }
+    }
+
+    public func matches(_ entry: NavEntry) -> Bool {
+        switch self {
+        case .all: return true
+        case .jobs: return entry.kind == .job
+        case .tasks: return entry.kind == .task
+        }
+    }
+}
+
+/// How the work bar orders its pills.
+public enum NavSort: String, CaseIterable, Sendable {
+    /// Needs me first, then the most recently active.
+    case attention, newest, oldest, name, project
+
+    public static let storageKey = "ui.barSort"
+    public static func resolve(stored: String?) -> NavSort { stored.flatMap(NavSort.init(rawValue:)) ?? .attention }
+
+    public var title: String {
+        switch self {
+        case .attention: return "Needs me first"
+        case .newest: return "Newest"
+        case .oldest: return "Oldest"
+        case .name: return "Name"
+        case .project: return "Project"
+        }
+    }
 }
 
 /// Where an item stands, for the "Show" filter. The same three states in both views.
@@ -109,7 +149,7 @@ public enum NavStateFilter: String, CaseIterable, Sendable {
     }
 }
 
-/// One thing you can open, the same shape in both views: a request in Factory, a session in Developer.
+/// One thing you can open, the same shape in both views: a job or a task.
 public struct NavEntry: Identifiable, Equatable, Sendable {
     public let id: String
     public let title: String
@@ -128,10 +168,16 @@ public struct NavEntry: Identifiable, Equatable, Sendable {
     public let repo: String
     /// A result (delivered job, finished session) the owner has not opened yet.
     public let unseenResult: Bool
+    /// A job or a task.
+    public let kind: NavKind
+    /// When it last changed, for sorting.
+    public let updated: Date?
 
     public init(id: String, title: String, subtitle: String, status: String, needsYou: Int, isFinished: Bool,
                 request: RequestItem? = nil, sessionStatus: String = "", state: NavState? = nil,
-                repo: String = "", unseenResult: Bool = false) {
+                repo: String = "", unseenResult: Bool = false, kind: NavKind = .job, updated: Date? = nil) {
+        self.kind = kind
+        self.updated = updated
         self.repo = repo
         self.unseenResult = unseenResult
         self.state = state ?? (needsYou > 0 && !isFinished ? .needsYou : (isFinished ? .finished : .working))
@@ -148,7 +194,7 @@ public struct NavEntry: Identifiable, Equatable, Sendable {
     public init(request item: RequestItem, projectTitle: String, seen: Set<String> = []) {
         self.init(id: item.id, title: item.title, subtitle: projectTitle, status: item.status, needsYou: item.needsYou,
                   isFinished: item.isFinished, request: item, repo: item.project,
-                  unseenResult: item.isDelivered && !seen.contains(item.id))
+                  unseenResult: item.isDelivered && !seen.contains(item.id), kind: item.isFast ? .task : .job, updated: item.updatedAt)
     }
 
     /// Something waits on the owner.
@@ -236,8 +282,6 @@ public enum NavList {
 
     /// How many rows a group shows before "Show more", and how many each press adds.
     public static let pageSize = 30
-    /// How many tabs the strip shows; the rest are behind its "…".
-    public static let tabLimit = 12
 
     /// Cuts every group to its first page plus the `extra` rows asked for (by group id); the rest is counted in `hidden`. What j, k
     /// and the arrow keys walk, and what is on screen, is the same.
@@ -249,19 +293,53 @@ public enum NavList {
         })
     }
 
-    /// The tabs to draw: the first `limit` of what is going (Needs me first), always including the open item; and how many are left out.
-    public static func tabIDs(_ layout: NavLayout, current: String?, limit: Int = tabLimit) -> (ids: [String], more: Int) {
-        let all = layout.active.map(\.id)
-        guard all.count > limit, limit > 0 else { return (all, 0) }
-        var shown = Array(all.prefix(limit))
-        if let current, all.contains(current), !shown.contains(current) { shown[limit - 1] = current }
-        return (shown, all.count - limit)
+    /// The pills of the work bar: one flat row, no groups and no cap. Finished items you have already seen are left off unless
+    /// `includeFinished` (the Done filter); the open item always stays, wherever the filters would put it.
+    public static func barEntries(_ entries: [NavEntry], sort: NavSort, includeFinished: Bool, current: String? = nil,
+                                  repoTitle: (String) -> String = { $0 }) -> [NavEntry] {
+        let kept = entries.filter { includeFinished || $0.state != .finished || $0.needsMe || $0.id == current }
+        return sorted(kept, by: sort, repoTitle: repoTitle)
+    }
+
+    /// The entries in the order a sort asks for. Ties keep the order given, so the bar does not shuffle.
+    public static func sorted(_ entries: [NavEntry], by sort: NavSort, repoTitle: (String) -> String = { $0 }) -> [NavEntry] {
+        func newer(_ a: NavEntry, _ b: NavEntry) -> Bool? {
+            let (x, y) = (a.updated ?? .distantPast, b.updated ?? .distantPast)
+            return x == y ? nil : x > y
+        }
+        func text(_ a: NavEntry, _ b: NavEntry) -> Bool? {
+            let order = a.title.localizedCaseInsensitiveCompare(b.title)
+            return order == .orderedSame ? nil : order == .orderedAscending
+        }
+        func rank(_ e: NavEntry) -> Int { e.needsAttention ? 0 : (e.unseenResult ? 1 : 2) }
+        return entries.enumerated().sorted { l, r in
+            let (a, b) = (l.element, r.element)
+            let decided: Bool?
+            switch sort {
+            case .attention: decided = rank(a) != rank(b) ? rank(a) < rank(b) : newer(a, b)
+            case .newest: decided = newer(a, b)
+            case .oldest: decided = newer(b, a)
+            case .name: decided = text(a, b)
+            case .project:
+                let (x, y) = (a.repo.isEmpty ? "\u{10FFFF}" : repoTitle(a.repo), b.repo.isEmpty ? "\u{10FFFF}" : repoTitle(b.repo))
+                let order = x.localizedCaseInsensitiveCompare(y)
+                decided = order == .orderedSame ? text(a, b) : order == .orderedAscending
+            }
+            return decided ?? (l.offset < r.offset)
+        }.map(\.element)
     }
 
     /// How many entries each "Show" choice would list.
     public static func counts(_ entries: [NavEntry]) -> [NavStateFilter: Int] {
         var out: [NavStateFilter: Int] = [:]
         for f in NavStateFilter.allCases { out[f] = entries.filter(f.matches).count }
+        return out
+    }
+
+    /// How many entries each kind would list.
+    public static func kindCounts(_ entries: [NavEntry]) -> [NavKindFilter: Int] {
+        var out: [NavKindFilter: Int] = [:]
+        for f in NavKindFilter.allCases { out[f] = entries.filter(f.matches).count }
         return out
     }
 

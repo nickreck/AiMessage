@@ -1,7 +1,7 @@
 import AgentKit
 import SwiftUI
 
-/// The home of the app: the Jobs page in Factory, the Sessions page in Developer. Everything in one place, with the filters
+/// The home of the app: every job and task in one place, in both views, with the filters
 /// and the grouping in view. Needs me is always the first group. Opening something leaves the page; a button on the bar (or ⌘\)
 /// comes back.
 struct JobsPage: View {
@@ -37,7 +37,7 @@ struct JobsPage: View {
                         }
                     }
                     if model.developerView {
-                        Button("Past sessions…") { model.present(.history) }.buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
+                        Button("Past tasks…") { model.present(.history) }.buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
                     }
                 }
                 .padding(AppSpacing.wide)
@@ -65,19 +65,7 @@ struct JobsPage: View {
                 Text(summary).font(AppFont.body).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if model.developerView {
-                StartBar()
-            } else {
-                Button { model.newRequest() } label: {
-                    Label("New job", systemImage: "square.and.pencil")
-                        .font(AppFont.system(size: 13, weight: .semibold))
-                        .foregroundStyle(theme.onAccent)
-                        .padding(.horizontal, AppSpacing.xl).padding(.vertical, 6)
-                        .background(Capsule().fill(theme.accent))
-                }
-                .buttonStyle(.plain)
-                .help(model.tip("New job", "new"))
-            }
+            if model.developerView { StartBar() } else { NewWorkMenu(prominent: true) }
         }
     }
 
@@ -128,9 +116,9 @@ struct JobsPage: View {
     private var empty: some View {
         if model.unfilteredCount == 0 {
             EmptyState(symbol: model.developerView ? "terminal" : "list.bullet.clipboard",
-                       title: model.developerView ? "No sessions yet" : "No jobs yet",
-                       message: model.developerView ? "Start one and it shows up here." : "Describe what you want built and it shows up here.") {
-                Button(model.developerView ? "New session" : "New job") { model.startNew() }.buttonStyle(.borderedProminent)
+                       title: "Nothing here yet",
+                       message: model.developerView ? "Start a task and it shows up here." : "Describe a job or a task and it shows up here.") {
+                Button(model.developerView ? "New task" : "New job") { model.startNew() }.buttonStyle(.borderedProminent)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, AppSpacing.section)

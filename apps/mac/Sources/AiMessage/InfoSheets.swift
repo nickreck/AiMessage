@@ -223,10 +223,10 @@ struct TodoSheet: View {
         return !t.bool("done") && (link.isEmpty || model.session(link.str("session_id")) == nil)
     }
 
-    /// Whether the start button applies: Developer runs an agent on it, Factory turns it into a job.
+    /// Whether the start button applies: the Workshop runs an agent on it, Factory turns it into a job.
     private func canStart(_ t: JSON) -> Bool { model.developerView ? canRun(t) : canPlan(t) }
 
-    /// The start button, which is the only thing that differs between the views. Developer sends the description to a
+    /// The start button, which is the only thing that differs between the views. the Workshop sends the description to a
     /// background agent and stays in the list; Factory puts it in the new job wizard.
     private func start(_ t: JSON) {
         if model.developerView { Task { await run(t, confirm: false) } } else { planning = t }
@@ -475,7 +475,7 @@ struct TodoSheet: View {
                 if model.session(id) != nil { model.openSession(id); dismiss() }
             } label: { Label(text, systemImage: "link").lineLimit(1) }
             .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(theme.accent)
-            .help("Open the linked session")
+            .help("Open the linked task")
             if let url = URL(string: link.str("pr_url")), !link.str("pr_url").isEmpty {
                 Button { NSWorkspace.shared.open(url) } label: { Image(systemName: "arrow.up.right.square") }
                     .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(theme.accent).help("Open the pull request")
@@ -856,20 +856,23 @@ struct PaletteSheet: View {
             for s in m.sessions {
                 let open = m.open?.sessionID == s.id
                 let sub = [s.subtitle, StatusGlyph.words(s.status)].filter { !$0.isEmpty }.joined(separator: " · ")
-                out.append(Item(id: "s-" + s.id, group: "Sessions", icon: open ? "terminal.fill" : "terminal",
+                out.append(Item(id: "s-" + s.id, group: "Tasks", icon: open ? "terminal.fill" : "terminal",
                                 title: s.name, subtitle: sub, hint: "") {
                     m.selectedID = s.id; m.openSession(s.id); m.sheet = nil
                 })
             }
         }
+        if !m.developerView {
+            out.append(Item(id: "new_task", group: "Start", icon: "bolt", title: "New task", subtitle: "A quick thing for one agent to do right away", hint: "") { m.newTask() })
+        }
         out += [
             m.developerView
-                ? Item(id: "new", group: "Start", icon: "plus", title: "New session", hint: m.keys("new")) { m.present(.newSession(background: false, compare: false)) }
-                : Item(id: "new", group: "Start", icon: "plus", title: "New job", subtitle: "Describe what you want; a planner takes it from there", hint: m.keys("new")) { m.newRequest() },
+                ? Item(id: "new", group: "Start", icon: "plus", title: "New task", hint: m.keys("new")) { m.present(.newSession(background: false, compare: false)) }
+                : Item(id: "new", group: "Start", icon: "plus", title: "New job", subtitle: "Describe what you want; a manager plans, builds, reviews and tests it", hint: m.keys("new")) { m.newRequest() },
             Item(id: "history", group: "Start", icon: "clock.arrow.circlepath", title: "History", hint: m.keys("history")) { m.present(.history) },
             Item(id: "todos", group: "Start", icon: "checklist", title: "To-dos", hint: m.keys("todos")) { m.present(.todos) },
             Item(id: "switcher", group: "Start", icon: "square.grid.2x2", title: "Quick switcher",
-                 subtitle: "Every \(m.developerView ? "session" : "job") as a tile, grouped by repo", hint: "⌘P") { m.present(.switcher) },
+                 subtitle: "Every job and task as a tile, grouped by repo", hint: "⌘P") { m.present(.switcher) },
             Item(id: "filter", group: "View", icon: "line.3.horizontal.decrease.circle",
                  title: "Show: \(NavStateFilter.allCases[(NavStateFilter.allCases.firstIndex(of: m.stateFilter)! + 1) % NavStateFilter.allCases.count].title)",
                  subtitle: "Filter the list (now: \(m.stateFilter.title)); repeat to go on", hint: "") {
@@ -881,20 +884,20 @@ struct PaletteSheet: View {
                 m.sheet = nil
                 m.setNavStyle(NavStyle.allCases[(NavStyle.allCases.firstIndex(of: m.navStyle)! + 1) % NavStyle.allCases.count])
             },
-            Item(id: "developer", group: "View", icon: m.viewMode.other.symbol, title: m.viewMode.other == .developer ? "Switch to Developer view" : "Switch to Factory view",
+            Item(id: "developer", group: "View", icon: m.viewMode.other.symbol, title: m.viewMode.other == .developer ? "Switch to Workshop" : "Switch to Factory",
                  hint: m.keys("developer")) {
                 m.sheet = nil; m.toggleViewMode()
             },
         ]
         if m.developerView {
             out += [
-                Item(id: "bg", group: "Developer", icon: "plus.square.on.square", title: "New session in background", hint: m.keys("new_background")) { m.present(.newSession(background: true, compare: false)) },
-                Item(id: "quick", group: "Developer", icon: "bolt.fill", title: "Quick task", hint: m.keys("quick")) { m.sheet = nil; m.openQuick() },
-                Item(id: "compare", group: "Developer", icon: "square.split.2x1", title: "Compare Claude and Grok", hint: m.keys("compare")) { m.present(.newSession(background: false, compare: true)) },
+                Item(id: "bg", group: "Workshop", icon: "plus.square.on.square", title: "New task in background", hint: m.keys("new_background")) { m.present(.newSession(background: true, compare: false)) },
+                Item(id: "quick", group: "Workshop", icon: "bolt.fill", title: "Quick task", hint: m.keys("quick")) { m.sheet = nil; m.openQuick() },
+                Item(id: "compare", group: "Workshop", icon: "square.split.2x1", title: "Compare Claude and Grok", hint: m.keys("compare")) { m.present(.newSession(background: false, compare: true)) },
             ]
         }
         if m.developerView, let s = m.selected {
-            let g = "This session"
+            let g = "This task"
             out += [
                 Item(id: "ship", group: g, icon: "arrow.up.circle", title: "Ship \(s.name)", hint: m.keys("ship")) { m.present(.ship(s.id)) },
             ]
@@ -908,7 +911,7 @@ struct PaletteSheet: View {
                 Item(id: "lazygit", group: g, icon: "arrow.triangle.branch", title: "Open lazygit", hint: "") { m.openHelper(kind: "lazygit", title: "lazygit · \(s.name)", session: s) },
                 Item(id: "finder", group: g, icon: "folder", title: "Show in Finder", hint: "") { m.sheet = nil; m.revealInFinder(s) },
                 Item(id: "retry", group: g, icon: "arrow.triangle.2.circlepath", title: "Retry", hint: m.keys("retry")) { m.sheet = nil; m.retry(s.id) },
-                Item(id: "close", group: g, icon: "xmark.circle", title: "Close session", hint: m.keys("close")) { m.sheet = nil; m.close(s.id) },
+                Item(id: "close", group: g, icon: "xmark.circle", title: "Close task", hint: m.keys("close")) { m.sheet = nil; m.close(s.id) },
             ]
             if m.isCompare(s.id) {
                 out.append(Item(id: "sbs", group: g, icon: "rectangle.split.2x1", title: "Open side by side", hint: "") {
@@ -1019,7 +1022,7 @@ struct HistorySheet: View {
             SheetHeader(title: "History")
             ErrorLine(text: error)
             if loading { ProgressView() }
-            else if rows.isEmpty { Text("No past sessions.").foregroundStyle(.secondary) }
+            else if rows.isEmpty { Text("No past tasks.").foregroundStyle(.secondary) }
             PickList(ids: rows.map(\.id), selection: $sel, activate: { id in
                 if let s = session(id) { Task { await reopen(s) } }
             }, search: { id in session(id)?.searchText ?? "" }, keys: handleKey) { id in
@@ -1136,8 +1139,8 @@ struct HelpSheet: View {
         let move = rows(["down", "up", "top", "bottom", "half_down", "half_up", "hints", "command"])
             + [Row(key: "Text boxes", text: "Vim: Esc for normal mode, then h j k l w b e 0 $ gg G x dd cw yy p u v and more; i or a to type again")]
         let sections: [(String, [Row])] = model.open != nil
-            ? [("Inside an agent", inside), ("In the sidebar", list), ("Move and click", move), ("Anywhere", anywhere), ("Developer view", cmp)]
-            : [("In the sidebar", list), ("Move and click", move), ("Inside an agent", inside), ("Anywhere", anywhere), ("Developer view", cmp)]
+            ? [("Inside an agent", inside), ("In the sidebar", list), ("Move and click", move), ("Anywhere", anywhere), ("Workshop", cmp)]
+            : [("In the sidebar", list), ("Move and click", move), ("Inside an agent", inside), ("Anywhere", anywhere), ("Workshop", cmp)]
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             SheetHeader(title: "Keyboard help", subtitle: "Change any of them in Settings, Keys.")
             Text(whereLine).foregroundStyle(.secondary)
