@@ -486,3 +486,25 @@ func TestAnswerSurvivesAFailureBetweenItsTwoWrites(t *testing.T) {
 		t.Fatalf("answers recorded for the question: %d %v", n, err)
 	}
 }
+
+// The hand-off records the approved version and the ready phase together: a failure cannot leave a
+// plan "already handed off" whose work never becomes ready.
+func TestHandoffIsAtomic(t *testing.T) {
+	f := newSvc(t, 1)
+	f.call(t, "update_plan", map[string]any{"body": "p", "change_note": "n"}, "")
+	f.graph(t, 1)
+	clear := failOn(t, f.st, "BEFORE UPDATE OF phase ON work WHEN NEW.phase = 'ready'")
+	if _, err := f.Call("w1", RoleManager, "submit_plan", nil, ""); err == nil {
+		t.Fatal("the injected failure should surface")
+	}
+	if w := f.work(t); w.ApprovedVersion != 0 {
+		t.Fatalf("a failed hand-off left the plan approved: %+v", w)
+	}
+	clear()
+	if r := f.call(t, "submit_plan", nil, ""); r["status"] != "ready" {
+		t.Fatalf("%v", r)
+	}
+	if w := f.work(t); w.Phase != PhaseReady || w.ApprovedVersion != 1 {
+		t.Fatalf("%+v", w)
+	}
+}

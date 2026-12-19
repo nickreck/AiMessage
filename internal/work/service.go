@@ -197,15 +197,31 @@ func (s *Service) appendEntry(w store.Work, e store.WorkEntry) (store.WorkEntry,
 
 // setPhase moves the work item to a phase and records it. It does nothing when already there.
 func (s *Service) setPhase(w *store.Work, to, note string) error {
-	if w.Phase == to {
+	return s.setPhaseWith(w, to, note, nil)
+}
+
+// setPhaseWith is setPhase that also changes other fields of the work item in the same transaction
+// as the phase, so a failure cannot leave one without the other. With mutate it always writes.
+func (s *Service) setPhaseWith(w *store.Work, to, note string, mutate func(*store.Work)) error {
+	if w.Phase == to && mutate == nil {
 		return nil
 	}
 	from := w.Phase
-	w.Phase = to
-	if _, err := s.Store.UpdateWork(w.ID, func(x *store.Work) error { x.Phase = to; return nil }); err != nil {
+	updated, err := s.Store.UpdateWork(w.ID, func(x *store.Work) error {
+		x.Phase = to
+		if mutate != nil {
+			mutate(x)
+		}
+		return nil
+	})
+	if err != nil {
 		return err
 	}
-	_, _, err := s.appendEntry(*w, store.WorkEntry{Kind: KindPhase, FromRole: RoleSystem, Title: to, Body: note,
+	*w = updated
+	if from == to {
+		return nil
+	}
+	_, _, err = s.appendEntry(*w, store.WorkEntry{Kind: KindPhase, FromRole: RoleSystem, Title: to, Body: note,
 		Data: map[string]any{"from": from, "to": to}})
 	return err
 }
@@ -779,12 +795,7 @@ func (s *Service) planSkills(w store.Work, version int) (refs []SkillRef, writeN
 	return refs, writeSkillNames(refs)
 }
 
-// handoff records the plan version as approved and moves the work to ready.
+// handoff records the plan version as approved and moves the work to ready, in one transaction.
 func (s *Service) handoff(w *store.Work, version int, note string) error {
-	updated, err := s.Store.UpdateWork(w.ID, func(x *store.Work) error { x.ApprovedVersion = version; return nil })
-	if err != nil {
-		return err
-	}
-	*w = updated
-	return s.setPhase(w, PhaseReady, note)
+	return s.setPhaseWith(w, PhaseReady, note, func(x *store.Work) { x.ApprovedVersion = version })
 }
