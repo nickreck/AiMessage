@@ -46,6 +46,18 @@ public enum ToolDetail {
         return out.filter { !$0.value.isEmpty }
     }
 
+    /// The one line a collapsed tool row shows: the call's own plain description when it has one,
+    /// else the daemon's summary (command, path, pattern), which is code-like and drawn monospaced.
+    public static func headline(input: String, summary: String) -> (text: String, mono: Bool) {
+        if let data = input.data(using: .utf8),
+           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+           let d = obj["description"] as? String {
+            let line = d.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if !line.isEmpty { return (line, false) }
+        }
+        return (summary, true)
+    }
+
     /// A result as readable text: JSON is indented, anything else is trimmed.
     public static func result(_ text: String) -> String {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
