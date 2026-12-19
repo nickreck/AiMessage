@@ -658,7 +658,13 @@ func AuthenticatedWithin(tool, bin string, limit time.Duration) (bool, error) {
 		if err != nil {
 			return false, err
 		}
-		return !strings.Contains(strings.ToLower(text), "not authenticated"), nil
+		lower := strings.ToLower(text)
+		if strings.Contains(lower, "not authenticated") {
+			return false, nil
+		}
+		// Grok 1.0.100 and later print "You are logged in with ..." when signed in.
+		// Anything else keeps the old behaviour: signed in unless it says otherwise.
+		return true, nil
 	default:
 		return false, fmt.Errorf("unknown tool %q", tool)
 	}

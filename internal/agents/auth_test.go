@@ -72,3 +72,23 @@ func TestBypassModeAllowsSkipPermissions(t *testing.T) {
 		t.Error("terminal plan argv has the flag")
 	}
 }
+
+func TestAuthenticatedGrok(t *testing.T) {
+	cases := []struct {
+		name, script string
+		want         bool
+	}{
+		{"logged in", `echo 'You are logged in with grok.com.'`, true},
+		{"not authenticated", `echo 'Not authenticated. Run grok login.'`, false},
+		{"not authenticated wins over logged in", `echo 'not authenticated; you are not logged in'`, false},
+		{"unknown text keeps old behaviour", `echo 'grok-build'`, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := Authenticated(Grok, stubBin(t, c.script))
+			if err != nil || got != c.want {
+				t.Fatalf("Authenticated = %v, %v; want %v", got, err, c.want)
+			}
+		})
+	}
+}
