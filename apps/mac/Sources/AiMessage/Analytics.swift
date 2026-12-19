@@ -373,7 +373,7 @@ struct Tile: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(label).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
-            Text(value).font(.title2.weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(value).font(AppFont.style(.title2).weight(.semibold).monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
             Text(note.isEmpty ? " " : note).font(AppFont.note).foregroundStyle(.secondary).lineLimit(1)
         }
         .padding(AppSpacing.xl)
@@ -436,6 +436,7 @@ struct CellStyle {
 /// scrolls sideways instead of squeezing its columns.
 struct DataTable: View {
     @Environment(\.appTheme) private var theme
+    @Environment(\.appZoom) private var zoom
     let headers: [String]
     let rows: [[String]]
     var style: (_ row: Int, _ col: Int) -> CellStyle = { _, _ in CellStyle() }
@@ -473,7 +474,7 @@ struct DataTable: View {
         let s = row.map { style($0, col) } ?? CellStyle()
         let header = row == nil
         var label = Text(text)
-            .font(header ? .caption.weight(.semibold) : .callout)
+            .font((header ? AppFont.meta.weight(.semibold) : AppFont.body).font(zoom: zoom))
             .foregroundStyle(header ? Color.secondary : (s.tint ?? Color.primary))
         if numeric { label = label.monospacedDigit() }
         let content = Group {
@@ -607,7 +608,7 @@ struct Loader<Content: View>: View {
     }
 }
 
-func noteLines(_ answers: [Answer]) -> some View {
+@MainActor func noteLines(_ answers: [Answer]) -> some View {
     VStack(alignment: .leading, spacing: AppSpacing.hairline) {
         ForEach(Array(Set(answers.flatMap { $0.notes })).sorted(), id: \.self) {
             Text($0).font(AppFont.meta).foregroundStyle(.secondary)

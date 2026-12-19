@@ -109,10 +109,10 @@ struct NavGroupTitle: View {
 
     var body: some View {
         HStack(spacing: AppSpacing.sm) {
-            Text(group.title).font(.system(size: 11, weight: .semibold))
+            Text(group.title).font(AppFont.system(size: 11, weight: .semibold))
                 .foregroundStyle(group.kind == .needsMe ? theme.accent : Color.secondary)
             if group.kind == .needsMe {
-                Text("\(group.entries.count + group.hidden)").font(.system(size: 10, weight: .semibold).monospacedDigit())
+                Text("\(group.entries.count + group.hidden)").font(AppFont.system(size: 10, weight: .semibold).monospacedDigit())
                     .foregroundStyle(theme.onAccent).padding(.horizontal, 5).padding(.vertical, 1)
                     .background(Capsule().fill(theme.accent))
             }
@@ -216,8 +216,8 @@ private struct NavRow: View {
             HStack(spacing: AppSpacing.lg) {
                 NavMark(entry: entry, size: 26)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(entry.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                    Text(navLine(entry)).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(entry.title).font(AppFont.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(navLine(entry)).font(AppFont.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: AppSpacing.sm)
                 if entry.needsAttention { NeedsYouDot() }
@@ -265,7 +265,7 @@ struct NavListPanel: View {
                 .onKeyPress(.downArrow) { step(1); return .handled }
                 .onKeyPress(.upArrow) { step(-1); return .handled }
                 Button { model.navListOpen = false; model.startNew() } label: {
-                    Image(systemName: "square.and.pencil").font(.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
+                    Image(systemName: "square.and.pencil").font(AppFont.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .help(model.tip(model.developerView ? "New session…" : "New job", "new"))
@@ -290,7 +290,7 @@ struct NavListPanel: View {
             }
         }
         .padding(AppSpacing.lg)
-        .frame(width: 400, height: 480)
+        .zoomedFrame(width: 400, height: 480)
         .onAppear { searchFocused = true }
         .onDisappear { model.query = "" }
         .accessibilityLabel(model.navNoun)
@@ -345,8 +345,8 @@ struct NavBar: View {
     private var pageButton: some View {
         Button { model.showPage() } label: {
             HStack(spacing: AppSpacing.xs) {
-                Image(systemName: "chevron.left").font(.system(size: 11, weight: .semibold))
-                Text(model.navNoun).font(.system(size: 13))
+                Image(systemName: "chevron.left").font(AppFont.system(size: 11, weight: .semibold))
+                Text(model.navNoun).font(AppFont.system(size: 13))
             }
             .padding(.horizontal, AppSpacing.lg).padding(.vertical, 4)
             .background(Capsule().fill(Color.primary.opacity(0.07)))
@@ -361,9 +361,9 @@ struct NavBar: View {
     @ViewBuilder
     private var title: some View {
         if let current = model.navCurrent {
-            Text(current.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+            Text(current.title).font(AppFont.system(size: 13, weight: .semibold)).lineLimit(1)
         } else {
-            Text(model.developerView ? "New session" : "New job").font(.system(size: 13, weight: .semibold))
+            Text(model.developerView ? "New session" : "New job").font(AppFont.system(size: 13, weight: .semibold))
         }
     }
 
@@ -372,9 +372,9 @@ struct NavBar: View {
         Button { model.navListOpen.toggle() } label: {
             HStack(spacing: AppSpacing.md) {
                 if let current = model.navCurrent { NavMark(entry: current, size: 22) }
-                Text(model.navCurrent?.title ?? (model.developerView ? "Sessions" : "New job")).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(model.navCurrent?.title ?? (model.developerView ? "Sessions" : "New job")).font(AppFont.system(size: 13, weight: .semibold)).lineLimit(1)
                 if let current = model.navCurrent, current.needsAttention { NeedsYouDot() }
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+                Image(systemName: "chevron.up.chevron.down").font(AppFont.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, AppSpacing.xl).padding(.vertical, 4)
             .background(Capsule().fill(Color.primary.opacity(0.07)))
@@ -415,8 +415,8 @@ struct NavBar: View {
             }
             Button { model.navListOpen.toggle() } label: {
                 HStack(spacing: AppSpacing.xs) {
-                    Image(systemName: "ellipsis").font(.system(size: 14))
-                    if tabs.more > 0 { Text("+\(tabs.more)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary) }
+                    Image(systemName: "ellipsis").font(AppFont.system(size: 14))
+                    if tabs.more > 0 { Text("+\(tabs.more)").font(AppFont.system(size: 11).monospacedDigit()).foregroundStyle(.secondary) }
                 }
                 .frame(minWidth: 28, minHeight: 26).contentShape(Rectangle())
             }
@@ -433,7 +433,7 @@ struct NavBar: View {
             StartBar()
         } else {
             Button { model.newRequest() } label: {
-                Image(systemName: "square.and.pencil").font(.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
+                Image(systemName: "square.and.pencil").font(AppFont.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help(model.tip("New job", "new"))
@@ -453,7 +453,7 @@ private struct NavTab: View {
         Button { model.openItem(entry.id) } label: {
             HStack(spacing: AppSpacing.md) {
                 NavMark(entry: entry, size: 20)
-                Text(NavList.tabTitle(entry.title)).font(.system(size: 12, weight: selected ? .semibold : .regular)).lineLimit(1)
+                Text(NavList.tabTitle(entry.title)).font(AppFont.system(size: 12, weight: selected ? .semibold : .regular)).lineLimit(1)
                 if entry.needsAttention { NeedsYouDot() }
             }
             .padding(.horizontal, AppSpacing.lg).padding(.vertical, 4)
@@ -500,7 +500,7 @@ struct SwitcherSheet: View {
             HStack(spacing: AppSpacing.lg) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField(model.developerView ? "Jump to a session" : "Jump to a job", text: $model.query)
-                    .textFieldStyle(.plain).font(.system(size: 17))
+                    .textFieldStyle(.plain).font(AppFont.system(size: 17))
                     .focused($focused)
                     .onSubmit { if let id = sel ?? ids.first { open(id) } }
                     .onKeyPress(.leftArrow) { step(-1, ids); return .handled }
@@ -533,7 +533,7 @@ struct SwitcherSheet: View {
                 .font(AppFont.meta).foregroundStyle(.tertiary)
         }
         .padding(AppSpacing.section)
-        .frame(width: 880, height: 580)
+        .zoomedFrame(width: 880, height: 580)
         .onAppear {
             focused = true
             model.query = ""
@@ -561,8 +561,8 @@ private struct SwitcherTile: View {
                     Spacer(minLength: 0)
                     if entry.needsAttention { NeedsYouDot() }
                 }
-                Text(entry.title).font(.system(size: 13, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading)
-                Text(navLine(entry)).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
+                Text(entry.title).font(AppFont.system(size: 13, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading)
+                Text(navLine(entry)).font(AppFont.system(size: 12)).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
             }
             .padding(AppSpacing.xl)
             .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)

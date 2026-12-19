@@ -100,6 +100,19 @@ final class AppModel: ObservableObject {
     /// Whether the switcher's list is open.
     @Published var navListOpen = false
 
+    /// How big text, icons and the columns that hold text are drawn: 1 is 100%. Remembered across launches; the same in both views.
+    @Published private(set) var zoom = Zoom.resolve(stored: UserDefaults.standard.object(forKey: Zoom.storageKey) as? Double)
+
+    func setZoom(_ value: Double) {
+        let next = Zoom.clamp(value)
+        guard next != zoom else { return }
+        UserDefaults.standard.set(next, forKey: Zoom.storageKey)
+        zoom = next
+    }
+    func zoomIn() { setZoom(Zoom.zoomIn(zoom)) }
+    func zoomOut() { setZoom(Zoom.zoomOut(zoom)) }
+    func resetZoom() { setZoom(Zoom.standard) }
+
     /// Changes the navigation style, dissolving between the two layouts.
     func setNavStyle(_ style: NavStyle) {
         guard style != navStyle else { return }

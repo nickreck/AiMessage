@@ -169,7 +169,7 @@ struct DeliveryReportBody: View {
                                 Spacer()
                                 Text(DeliveryFormat.waited(w.waitSec)).font(AppFont.meta.weight(.medium)).monospacedDigit()
                                     .foregroundStyle(w.waitSec > 86_400 ? theme.bad : .secondary)
-                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+                                Image(systemName: "chevron.right").font(AppFont.style(.caption)).foregroundStyle(.tertiary)
                             }
                             .padding(.vertical, AppSpacing.md).contentShape(Rectangle())
                         }
@@ -369,7 +369,7 @@ struct HealthChip: View {
 
     var body: some View {
         HStack(spacing: AppSpacing.xs) {
-            Image(systemName: health.symbol).foregroundStyle(health.color).font(.caption)
+            Image(systemName: health.symbol).foregroundStyle(health.color).font(AppFont.style(.caption))
             Text(health.text).font(AppFont.meta.weight(.medium))
         }
         .padding(.horizontal, AppSpacing.md).padding(.vertical, 3)
@@ -391,10 +391,10 @@ private struct DeliveryTile: View {
         OverviewCard {
             VStack(alignment: .leading, spacing: AppSpacing.sm) {
                 HStack(spacing: AppSpacing.xs) {
-                    if let health { Image(systemName: health.symbol).foregroundStyle(health.color).font(.caption) }
+                    if let health { Image(systemName: health.symbol).foregroundStyle(health.color).font(AppFont.style(.caption)) }
                     Text(label).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
                 }
-                Text(value).font(.system(size: 26, weight: .semibold)).monospacedDigit()
+                Text(value).font(AppFont.system(size: 26, weight: .semibold)).monospacedDigit()
                 Text(caption).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
             }
             .padding(AppSpacing.xxl)
@@ -435,10 +435,10 @@ private struct InFlightRow: View {
                     .frame(height: 6)
                     Text(DeliveryFormat.tasks(done: r.tasksDone, total: r.tasksTotal)).font(AppFont.meta).foregroundStyle(.secondary)
                 }
-                .frame(width: 130)
+                .zoomedFrame(width: 130)
                 Text(DeliveryFormat.finish(p50: r.finishP50, p85: r.finishP85)).font(AppFont.meta).foregroundStyle(.secondary)
-                    .frame(width: 190, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-                HealthChip(health: r.health, reasons: r.reasons).frame(width: 100, alignment: .leading)
+                    .zoomedFrame(width: 190, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                HealthChip(health: r.health, reasons: r.reasons).zoomedFrame(width: 100, alignment: .leading)
             }
             .padding(.vertical, AppSpacing.md).padding(.horizontal, AppSpacing.sm)
             .background(hovering ? Color.primary.opacity(0.05) : .clear, in: RoundedRectangle(cornerRadius: 6))

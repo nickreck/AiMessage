@@ -14,13 +14,13 @@ struct StartHere: View {
                 Color.clear.frame(height: 0)
                     .containerRelativeFrame(.vertical) { height, _ in max(0, height * 0.16) }
                 VStack(spacing: AppSpacing.sm) {
-                    Text("What do you want built?").font(.largeTitle.weight(.bold))
+                    Text("What do you want built?").font(AppFont.style(.largeTitle).weight(.bold))
                     Text(subtitle).font(AppFont.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 }
                 HomeComposer(needsProject: $needsProject)
             }
             .padding(.horizontal, AppSpacing.wide).padding(.bottom, AppSpacing.wide)
-            .frame(maxWidth: ChatMetrics.maxWidth + 2 * AppSpacing.wide)
+            .readableColumn(ChatMetrics.maxWidth + 2 * AppSpacing.wide, fraction: 0.4, growth: 1.5, alignment: .center)
             .frame(maxWidth: .infinity, alignment: .top)
         }
     }

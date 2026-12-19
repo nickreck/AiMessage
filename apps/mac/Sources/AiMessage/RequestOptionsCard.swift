@@ -57,7 +57,7 @@ struct RequestOptionsCard: View {
                 Spacer(minLength: AppSpacing.lg)
                 Text("$").foregroundStyle(.secondary)
                 TextField("", text: $draft.budgetText, prompt: Text(defaultBudgetPrompt))
-                    .textFieldStyle(.roundedBorder).frame(width: 110).multilineTextAlignment(.trailing)
+                    .textFieldStyle(.roundedBorder).zoomedFrame(width: 110).multilineTextAlignment(.trailing)
                     .accessibilityLabel("Budget in dollars")
             }
             .padding(AppSpacing.xl)
@@ -100,7 +100,7 @@ struct PlanOptionsCard: View {
                 Spacer(minLength: AppSpacing.lg)
                 Text("$").foregroundStyle(.secondary)
                 TextField("", text: $draft.budgetText, prompt: Text(RequestBudget.prompt(model.settings)))
-                    .textFieldStyle(.roundedBorder).frame(width: 110).multilineTextAlignment(.trailing)
+                    .textFieldStyle(.roundedBorder).zoomedFrame(width: 110).multilineTextAlignment(.trailing)
                     .accessibilityLabel("Budget in dollars")
             }
             .padding(AppSpacing.xl)

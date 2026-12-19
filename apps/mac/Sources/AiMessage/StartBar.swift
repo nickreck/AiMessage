@@ -54,7 +54,7 @@ struct StartBar: View {
     /// The same 15pt icon the Factory list's compose button uses.
     private func glyph(_ name: String) -> some View {
         Image(systemName: name)
-            .font(.system(size: 15, weight: .regular))
+            .font(AppFont.system(size: 15, weight: .regular))
             .frame(width: 28, height: 26)
             .contentShape(Rectangle())
     }
@@ -119,7 +119,7 @@ struct StartBar: View {
             }
         }
         .padding(AppSpacing.xl)
-        .frame(width: 320)
+        .zoomedFrame(width: 320)
         .overlay {
             if dropTargeted {
                 RoundedRectangle(cornerRadius: ChatMetrics.radius, style: .continuous)

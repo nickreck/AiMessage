@@ -45,7 +45,7 @@ struct WorkView: View {
                 }
             }
             .padding(AppSpacing.wide)
-            .frame(maxWidth: 760, alignment: .topLeading)
+            .readableColumn(760, fraction: 0.55, growth: 1.7)
             .frame(maxWidth: .infinity, alignment: .top)
         }
         .task(id: controller.workID) {
@@ -112,12 +112,12 @@ struct WorkView: View {
         return HStack(alignment: .center, spacing: AppSpacing.xxl) {
             ZStack {
                 RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).fill(theme.accent.opacity(0.16))
-                Image(systemName: "list.bullet.clipboard").font(.title2).foregroundStyle(theme.accent)
+                Image(systemName: "list.bullet.clipboard").font(AppFont.style(.title2)).foregroundStyle(theme.accent)
             }
             .frame(width: 56, height: 56)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
-                Text(w.title).font(.title2.bold()).lineLimit(2).textSelection(.enabled)
+                Text(w.title).font(AppFont.style(.title2).bold()).lineLimit(2).textSelection(.enabled)
                 HStack(spacing: AppSpacing.sm) {
                     TonePill(text: w.phaseWithPause, tone: w.isReadOnly ? .quiet : (w.paused ? .wait : .good))
                     if detail.needsYou > 0 && !w.isReadOnly {
@@ -147,7 +147,7 @@ struct WorkView: View {
         .overlay(alignment: .topTrailing) {
             if unread > 0 {
                 Text(unread > 99 ? "99+" : String(unread))
-                    .font(.system(size: 10, weight: .bold)).foregroundStyle(.white)
+                    .font(AppFont.system(size: 10, weight: .bold)).foregroundStyle(.white)
                     .padding(.horizontal, 5).frame(minWidth: 16, minHeight: 16)
                     .background(theme.bad, in: Capsule())
                     .offset(x: 6, y: -6)
@@ -494,7 +494,7 @@ private struct SpendCard: View {
         }) {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
                 Text(summary.spendLine.isEmpty ? "Nothing spent yet" : summary.spendLine)
-                    .font(.title3.weight(.semibold).monospacedDigit())
+                    .font(AppFont.style(.title3).weight(.semibold).monospacedDigit())
                 if detail.costLowerBound { Text("At least this much: some usage could not be priced.").font(AppFont.meta).foregroundStyle(.secondary) }
                 if let fraction = summary.spendFraction {
                     ProgressView(value: fraction)

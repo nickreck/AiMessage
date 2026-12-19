@@ -112,10 +112,10 @@ private struct PieceRowView: View {
             ForEach(piece.skills, id: \.self) { id in
                 let skill = model.skillLibrary.first { $0.id == id }
                 HStack(spacing: 3) {
-                    Image(systemName: skill?.readOnly == true ? "lock.fill" : "puzzlepiece.extension").font(.system(size: 9))
+                    Image(systemName: skill?.readOnly == true ? "lock.fill" : "puzzlepiece.extension").font(AppFont.system(size: 9))
                     Text(skill?.name ?? id).lineLimit(1)
                 }
-                .font(.caption.weight(.medium))
+                .font(AppFont.style(.caption).weight(.medium))
                 .padding(.horizontal, 6).padding(.vertical, 1)
                 .foregroundStyle(.secondary)
                 .background(.quaternary.opacity(0.6), in: Capsule())

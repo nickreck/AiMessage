@@ -42,9 +42,9 @@ private struct ShowSegments: View {
                 let on = model.stateFilter == f
                 Button { model.stateFilter = f } label: {
                     HStack(spacing: AppSpacing.xs) {
-                        Text(f.title).font(.system(size: 12, weight: on ? .semibold : .regular))
+                        Text(f.title).font(AppFont.system(size: 12, weight: on ? .semibold : .regular))
                         if let n = counts[f] {
-                            Text("\(n)").font(.system(size: 11).monospacedDigit())
+                            Text("\(n)").font(AppFont.system(size: 11).monospacedDigit())
                                 .foregroundStyle(on ? theme.onAccent.opacity(0.85) : (f == .needsYou && n > 0 ? theme.accent : Color.secondary))
                         }
                     }
@@ -104,8 +104,8 @@ struct NavChip: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: AppSpacing.xs) {
-                Text(title).font(.system(size: 12, weight: selected ? .semibold : .regular)).lineLimit(1)
-                if let count { Text("\(count)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary) }
+                Text(title).font(AppFont.system(size: 12, weight: selected ? .semibold : .regular)).lineLimit(1)
+                if let count { Text("\(count)").font(AppFont.system(size: 11).monospacedDigit()).foregroundStyle(.secondary) }
             }
             .padding(.horizontal, AppSpacing.lg).padding(.vertical, 4)
             .background(Capsule().fill(selected ? theme.accent.opacity(0.2) : Color.primary.opacity(hover ? 0.09 : 0.05)))
@@ -138,7 +138,7 @@ private struct ProjectMenu: View {
             } label: {
                 Label(model.projectFilter.isEmpty ? NavGrouping.project.title(developer: model.developerView) : model.projectTitle(model.projectFilter),
                       systemImage: "folder")
-                    .font(.system(size: 12)).lineLimit(1)
+                    .font(AppFont.system(size: 12)).lineLimit(1)
             }
             .menuStyle(.borderlessButton).fixedSize()
             .help("Show one \(model.developerView ? "repo" : "project")")
@@ -159,7 +159,7 @@ private struct GroupMenu: View {
             .pickerStyle(.inline)
         } label: {
             Label("Group: \(model.grouping.title(developer: model.developerView))", systemImage: "rectangle.3.group")
-                .font(.system(size: 12))
+                .font(AppFont.system(size: 12))
         }
         .menuStyle(.borderlessButton).fixedSize()
         .help("Group the list. Needs me always comes first.")
@@ -177,7 +177,7 @@ private struct LayoutToggle: View {
             ForEach([(NavPageLayout.cards, "square.grid.2x2", "Cards"), (NavPageLayout.list, "list.bullet", "List")], id: \.0) { layout, symbol, name in
                 let on = model.pageLayout == layout
                 Button { model.pageLayout = layout } label: {
-                    Image(systemName: symbol).font(.system(size: 12, weight: .medium))
+                    Image(systemName: symbol).font(AppFont.system(size: 12, weight: .medium))
                         .frame(width: 28, height: 22)
                         .foregroundStyle(on ? theme.onAccent : Color.primary)
                         .background(Capsule().fill(on ? theme.accent : Color.clear))
@@ -209,7 +209,7 @@ private struct ActiveFilters: View {
         if model.filtersActive || !model.query.trimmingCharacters(in: .whitespaces).isEmpty {
             HStack(spacing: AppSpacing.md) {
                 Text("Showing \(shown) of \(model.unfilteredCount)")
-                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                    .font(AppFont.system(size: 12)).foregroundStyle(.secondary)
                 if model.stateFilter != .all {
                     removable(model.stateFilter.title) { model.stateFilter = .all }
                 }
@@ -217,7 +217,7 @@ private struct ActiveFilters: View {
                     removable(model.projectTitle(model.projectFilter)) { model.projectFilter = "" }
                 }
                 Button("Clear all") { model.clearFilters(); model.query = "" }
-                    .buttonStyle(.link).font(.system(size: 12))
+                    .buttonStyle(.link).font(AppFont.system(size: 12))
                 Spacer(minLength: 0)
             }
         }
@@ -226,8 +226,8 @@ private struct ActiveFilters: View {
     private func removable(_ title: String, remove: @escaping () -> Void) -> some View {
         Button(action: remove) {
             HStack(spacing: AppSpacing.xs) {
-                Text(title).font(.system(size: 12))
-                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                Text(title).font(AppFont.system(size: 12))
+                Image(systemName: "xmark").font(AppFont.system(size: 9, weight: .bold))
             }
             .padding(.horizontal, AppSpacing.md).padding(.vertical, 3)
             .background(Capsule().fill(Color.primary.opacity(0.08)))

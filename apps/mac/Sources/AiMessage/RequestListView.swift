@@ -13,10 +13,10 @@ struct ListSearchField: View {
 
     var body: some View {
         HStack(spacing: AppSpacing.sm) {
-            Image(systemName: "magnifyingglass").font(.system(size: 12)).foregroundStyle(.secondary).accessibilityHidden(true)
+            Image(systemName: "magnifyingglass").font(AppFont.system(size: 12)).foregroundStyle(.secondary).accessibilityHidden(true)
             TextField("Search", text: $text)
                 .textFieldStyle(.plain)
-                .font(.system(size: 13))
+                .font(AppFont.system(size: 13))
                 .focused(focus)
                 .focusEffectDisabled()
                 .onExitCommand { text = ""; focus.wrappedValue = false }
@@ -29,7 +29,7 @@ struct ListSearchField: View {
                     focus.wrappedValue = false
                 }
             if !text.isEmpty {
-                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 12)) }
+                Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(AppFont.system(size: 12)) }
                     .buttonStyle(.plain).foregroundStyle(.tertiary).accessibilityLabel("Clear search")
             }
         }
@@ -57,9 +57,9 @@ struct RequestRing: View {
                     .rotationEffect(.degrees(-90))
             }
             if item.isFast {
-                Image(systemName: "bolt.fill").font(.system(size: 11, weight: .semibold)).foregroundStyle(item.isFinished ? Color.secondary : theme.accent)
+                Image(systemName: "bolt.fill").font(AppFont.system(size: 11, weight: .semibold)).foregroundStyle(item.isFinished ? Color.secondary : theme.accent)
             } else {
-                Text(item.monogram).font(.system(size: 13, weight: .semibold, design: .rounded))
+                Text(item.monogram).font(AppFont.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(item.isFinished ? Color.secondary : Color.primary)
             }
         }

@@ -113,7 +113,7 @@ struct BusinessReportView: View {
 
     private func empty(_ r: BusinessReport) -> some View {
         VStack(spacing: AppSpacing.md) {
-            Image(systemName: "tray").font(.system(size: 34)).foregroundStyle(.tertiary)
+            Image(systemName: "tray").font(AppFont.system(size: 34)).foregroundStyle(.tertiary)
             Text("No jobs in this period").font(AppFont.section)
             Text("Nothing was started, delivered or spent between \(r.rangeText). Use the arrows to look at another period.")
                 .font(AppFont.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -446,10 +446,10 @@ struct ReportTile: View {
         OverviewCard {
             VStack(alignment: .leading, spacing: AppSpacing.sm) {
                 Text(label).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
-                Text(value).font(.system(size: 26, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                Text(value).font(AppFont.system(size: 26, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                 if !change.text.isEmpty {
                     HStack(spacing: AppSpacing.xs) {
-                        Image(systemName: change.direction == .up ? "arrow.up" : change.direction == .down ? "arrow.down" : "minus").font(.caption2.weight(.bold))
+                        Image(systemName: change.direction == .up ? "arrow.up" : change.direction == .down ? "arrow.down" : "minus").font(AppFont.style(.caption2).weight(.bold))
                         Text(change.text).font(AppFont.meta.weight(.medium))
                         Text("vs \(since)").font(AppFont.meta).foregroundStyle(.secondary)
                     }
@@ -472,7 +472,7 @@ struct ReportStat: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
             Text(label).font(AppFont.meta).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 22, weight: .semibold)).monospacedDigit()
+            Text(value).font(AppFont.system(size: 22, weight: .semibold)).monospacedDigit()
             Text(detail).font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)

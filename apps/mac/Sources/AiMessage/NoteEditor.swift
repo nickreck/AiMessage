@@ -8,9 +8,10 @@ struct NoteEditor: View {
     var minHeight: CGFloat = 90
     var monospaced = false
     var autofocus = false
+    @Environment(\.appZoom) private var zoom
 
     var body: some View {
-        NoteTextView(text: $text, monospaced: monospaced, autofocus: autofocus)
+        NoteTextView(text: $text, monospaced: monospaced, autofocus: autofocus, zoom: zoom)
             .frame(minHeight: minHeight)
             .background(RoundedRectangle(cornerRadius: AppRadius.control).fill(Color(nsColor: .textBackgroundColor)))
             .overlay(RoundedRectangle(cornerRadius: AppRadius.control).stroke(Color.secondary.opacity(0.35)))
@@ -26,6 +27,9 @@ private struct NoteTextView: NSViewRepresentable {
     @Binding var text: String
     let monospaced: Bool
     let autofocus: Bool
+    let zoom: Double
+
+    private var fontSize: CGFloat { (NSFont.systemFontSize * CGFloat(zoom)).rounded() }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -38,8 +42,7 @@ private struct NoteTextView: NSViewRepresentable {
         view.drawsBackground = false
         view.isAutomaticQuoteSubstitutionEnabled = false
         view.isAutomaticDashSubstitutionEnabled = false
-        view.font = monospaced ? .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
-            : .systemFont(ofSize: NSFont.systemFontSize)
+        view.font = monospaced ? .monospacedSystemFont(ofSize: fontSize, weight: .regular) : .systemFont(ofSize: fontSize)
         view.textContainerInset = NSSize(width: 6, height: 8)
         view.isVerticallyResizable = true
         view.isHorizontallyResizable = false
@@ -53,8 +56,11 @@ private struct NoteTextView: NSViewRepresentable {
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let view = scroll.documentView as? NSTextView, view.string != text else { return }
-        view.string = text
+        guard let view = scroll.documentView as? NSTextView else { return }
+        if view.font?.pointSize != fontSize {
+            view.font = monospaced ? .monospacedSystemFont(ofSize: fontSize, weight: .regular) : .systemFont(ofSize: fontSize)
+        }
+        if view.string != text { view.string = text }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }

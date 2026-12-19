@@ -158,7 +158,7 @@ struct KeyButtonStyle: ButtonStyle {
                 }
             }
             .foregroundStyle(prominent ? theme.onAccent : Color.primary)
-            .font(.body.weight(prominent ? .medium : .regular))
+            .font(AppFont.style(.body).weight(prominent ? .medium : .regular))
             .padding(.horizontal, AppSpacing.xxl)
             .padding(.vertical, 5)
             .background(fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
@@ -215,7 +215,7 @@ struct TonePill: View {
 
     var body: some View {
         Text(text)
-            .font(.caption.weight(.medium))
+            .font(AppFont.style(.caption).weight(.medium))
             .lineLimit(1)
             .padding(.horizontal, 6).padding(.vertical, 1)
             .foregroundStyle(theme.tone(tone))
@@ -232,7 +232,7 @@ struct CopyIconButton: View {
     var body: some View {
         Button { copyToPasteboard(text) } label: { Image(systemName: "doc.on.doc") }
             .buttonStyle(IconButtonStyle())
-            .font(.caption)
+            .font(AppFont.style(.caption))
             .help(help)
             .accessibilityLabel(help)
     }
@@ -372,7 +372,7 @@ struct CopyCorner: ViewModifier {
                         }
                     } label: {
                         Image(systemName: copied ? "checkmark" : "doc.on.doc")
-                            .font(.caption.weight(.semibold))
+                            .font(AppFont.style(.caption).weight(.semibold))
                             .padding(5)
                             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: AppRadius.control, style: .continuous))
                     }

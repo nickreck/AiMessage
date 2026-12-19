@@ -255,7 +255,7 @@ private struct HintOverlay: View {
             Text(hints.typed.uppercased()).foregroundStyle(.black.opacity(0.4))
             Text(rest.uppercased())
         }
-        .font(.system(size: 11, weight: .bold, design: .monospaced))
+        .font(AppFont.system(size: 11, weight: .bold, design: .monospaced))
         .foregroundStyle(.black)
         .padding(.horizontal, AppSpacing.xs).padding(.vertical, 1)
         .background(Color.yellow, in: RoundedRectangle(cornerRadius: AppRadius.small))

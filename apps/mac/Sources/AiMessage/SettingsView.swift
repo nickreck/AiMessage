@@ -18,8 +18,9 @@ struct SettingsView: View {
             AppearancePane().tabItem { Label("Appearance", systemImage: "paintpalette") }
             KeysPane().tabItem { Label("Keys", systemImage: "keyboard") }
         }
-        .frame(width: 680, height: 580)
+        .zoomedFrame(width: 680, height: 580)
         .themed(model.theme)
+        .zoomed(model.zoom)
         .task { await model.reloadSettings() }
     }
 }

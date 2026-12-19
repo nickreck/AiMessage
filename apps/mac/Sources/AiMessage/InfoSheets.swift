@@ -96,7 +96,7 @@ struct MemorySheet: View {
         return VStack(alignment: .leading, spacing: AppSpacing.hairline) {
             Text("\(status.int("nodes") ?? 0) nodes · \(status.int("edges") ?? 0) edges · \(status.int("pending_jobs") ?? 0) pending · embedder \(status.str("embedder"))"
                  + (enabled ? "" : " · memory is off"))
-                .font(.callout.monospacedDigit())
+                .font(AppFont.style(.callout).monospacedDigit())
             if !status.str("note").isEmpty { Text(status.str("note")).font(AppFont.meta).foregroundStyle(.secondary) }
             ForEach(embedderLines(status.obj("embedder_detail")), id: \.self) { line in
                 Text(line).font(AppFont.meta).foregroundStyle(.secondary)
@@ -118,10 +118,10 @@ struct MemorySheet: View {
     private func hit(_ h: JSON) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.hairline) {
             HStack {
-                Text(h.str("name")).font(.callout.weight(.semibold))
+                Text(h.str("name")).font(AppFont.style(.callout).weight(.semibold))
                 if !h.str("label").isEmpty { Text(h.str("label")).font(AppFont.meta).foregroundStyle(.secondary) }
                 Spacer()
-                Text(String(format: "%.2f", h.double("score") ?? 0)).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Text(String(format: "%.2f", h.double("score") ?? 0)).font(AppFont.style(.caption).monospacedDigit()).foregroundStyle(.secondary)
             }
             if !h.str("summary").isEmpty { Text(h.str("summary")).font(AppFont.body).textSelection(.enabled) }
         }
@@ -332,7 +332,7 @@ struct TodoSheet: View {
             }
         }
         .padding(AppSpacing.section)
-        .frame(width: 640, height: 580)
+        .zoomedFrame(width: 640, height: 580)
         .onChange(of: rowIDs) { _, ids in if sel == nil || !ids.contains(sel!) { sel = ids.first } }
         .task {
             if let r = try? await model.getJSON("/v1/repos") { repos = r.list("repos").map { $0.str("name") } }
@@ -377,8 +377,8 @@ struct TodoSheet: View {
             if g.key != groups.first(where: { !$0.items.isEmpty })?.key { Divider().padding(.top, AppSpacing.lg) }
             HStack(spacing: AppSpacing.sm) {
                 Image(systemName: g.icon).foregroundStyle(g.key == "issues" ? theme.accent : .secondary)
-                Text(g.title).font(.subheadline.weight(.semibold))
-                Text("\(g.items.count)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                Text(g.title).font(AppFont.style(.subheadline).weight(.semibold))
+                Text("\(g.items.count)").font(AppFont.style(.caption).weight(.medium)).foregroundStyle(.secondary)
                     .padding(.horizontal, AppSpacing.sm).padding(.vertical, 1)
                     .background(Capsule().fill(.quaternary))
                 Spacer()
@@ -586,7 +586,7 @@ struct TodoEditor: View {
             }
         }
         .padding(AppSpacing.section)
-        .frame(width: 520, height: 600)
+        .zoomedFrame(width: 520, height: 600)
         .onAppear {
             title = todo.str("title")
             repo = todo.str("repo")
@@ -626,9 +626,9 @@ struct TagChip: View {
         Button(action: action) {
             HStack(spacing: AppSpacing.xs) {
                 Text(name)
-                if removable { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
+                if removable { Image(systemName: "xmark").font(AppFont.system(size: 8, weight: .bold)) }
             }
-            .font(small ? .caption2 : .caption)
+            .font(small ? AppFont.note : AppFont.meta)
             .padding(.horizontal, small ? 6 : 8).padding(.vertical, small ? 1 : 3)
             .foregroundStyle(selected ? theme.onAccent : theme.accent)
             .background(Capsule().fill(selected ? theme.accent : theme.accent.opacity(0.14)))
@@ -765,7 +765,7 @@ struct TodoWizard: View {
             }
         }
         .padding(AppSpacing.section)
-        .frame(width: 520, height: 520)
+        .zoomedFrame(width: 520, height: 520)
     }
 
     private var canAdvance: Bool { step > 0 || !title.trimmingCharacters(in: .whitespaces).isEmpty }
@@ -970,7 +970,7 @@ struct PaletteSheet: View {
                 .font(AppFont.meta).foregroundStyle(.tertiary)
         }
         .padding(AppSpacing.page)
-        .frame(width: 560, height: 460)
+        .zoomedFrame(width: 560, height: 460)
         .onAppear { focused = true }
         .onChange(of: query) { _, _ in sel = 0 }
         .onExitCommand { dismiss() }
@@ -1033,7 +1033,7 @@ struct HistorySheet: View {
             }
         }
         .padding(AppSpacing.section)
-        .frame(width: 560, height: 460)
+        .zoomedFrame(width: 560, height: 460)
         .onChange(of: rows.count) { _, _ in if sel == nil || session(sel!) == nil { sel = rows.first?.id } }
         .confirmationDialog("Forget \"\(forgetTarget?.name ?? "")\"?", isPresented: Binding(
             get: { forgetTarget != nil }, set: { if !$0 { forgetTarget = nil } }), titleVisibility: .visible) {
@@ -1148,7 +1148,7 @@ struct HelpSheet: View {
                             Text(section.0).font(AppFont.section)
                             ForEach(section.1) { r in
                                 HStack(alignment: .firstTextBaseline) {
-                                    Text(r.key).font(AppFont.code).frame(width: 130, alignment: .leading)
+                                    Text(r.key).font(AppFont.code).zoomedFrame(width: 130, alignment: .leading)
                                     Text(r.text)
                                 }
                             }
@@ -1160,6 +1160,6 @@ struct HelpSheet: View {
             HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
         }
         .padding(AppSpacing.section)
-        .frame(width: 600, height: 560)
+        .zoomedFrame(width: 600, height: 560)
     }
 }

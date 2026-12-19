@@ -23,7 +23,7 @@ struct DetailView: View {
             }
             .padding(AppSpacing.wide)
             // A readable column: centred and capped, so wide windows don't stretch every row.
-            .frame(maxWidth: 760, alignment: .topLeading)
+            .readableColumn(760, fraction: 0.55, growth: 1.7)
             .frame(maxWidth: .infinity, alignment: .top)
         }
     }
@@ -35,7 +35,7 @@ struct DetailView: View {
             agentTile
             VStack(alignment: .leading, spacing: 4) {
                 Text(session.name)
-                    .font(.title2.bold())
+                    .font(AppFont.style(.title2).bold())
                     .lineLimit(2)
                     .textSelection(.enabled)
                     .help(session.name)
@@ -64,7 +64,7 @@ struct DetailView: View {
                 Image(nsImage: image).renderingMode(.template).resizable().scaledToFit()
                     .frame(width: 26, height: 26).foregroundStyle(tone)
             } else {
-                Image(systemName: "sparkles").font(.title2).foregroundStyle(tone)
+                Image(systemName: "sparkles").font(AppFont.style(.title2)).foregroundStyle(tone)
             }
         }
         .frame(width: 56, height: 56)
@@ -175,7 +175,7 @@ struct DetailView: View {
             }
             .foregroundStyle(.secondary)
             .labelStyle(.titleAndIcon)
-            .frame(width: 124, alignment: .leading)
+            .zoomedFrame(width: 124, alignment: .leading)
             value()
                 .frame(maxWidth: .infinity, alignment: .leading)
         }

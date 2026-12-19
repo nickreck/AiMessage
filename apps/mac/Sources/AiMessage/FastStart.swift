@@ -46,7 +46,7 @@ struct PickerChip<Items: View>: View {
             HStack(spacing: AppSpacing.xs) {
                 if let symbol { Image(systemName: symbol).imageScale(.small) }
                 Text(text).lineLimit(1).truncationMode(.middle)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(.tertiary)
+                Image(systemName: "chevron.up.chevron.down").font(AppFont.system(size: 8, weight: .semibold)).foregroundStyle(.tertiary)
             }
             .font(AppFont.note)
             .foregroundStyle(hovered ? Color.primary : Color.secondary)

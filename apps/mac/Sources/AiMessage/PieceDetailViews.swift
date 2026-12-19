@@ -329,7 +329,7 @@ private struct QuestionRowView: View {
         // first line of a question that wraps.
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
-                Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(AppFont.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
                     .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 10)
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
                     HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {

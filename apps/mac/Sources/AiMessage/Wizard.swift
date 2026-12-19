@@ -96,7 +96,7 @@ struct NewSessionSheet: View {
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 if loaded {
                     VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                        Text(title).font(.title2.weight(.semibold))
+                        Text(title).font(AppFont.style(.title2).weight(.semibold))
                         let h = hint
                         if !h.isEmpty { Text(h).font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
                         content
@@ -120,7 +120,7 @@ struct NewSessionSheet: View {
             Divider()
             footer.padding(.horizontal, AppSpacing.section).padding(.vertical, AppSpacing.xl)
         }
-        .frame(width: 620, height: 520)
+        .zoomedFrame(width: 620, height: 520)
         .task { await load() }
         .sheet(isPresented: $showBudget) {
             BudgetConfirm(message: budgetWarning,
@@ -530,6 +530,6 @@ struct BudgetConfirm: View {
             }
         }
         .padding(AppSpacing.section)
-        .frame(width: 440)
+        .zoomedFrame(width: 440)
     }
 }

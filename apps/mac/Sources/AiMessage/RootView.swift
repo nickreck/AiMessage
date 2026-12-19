@@ -8,6 +8,7 @@ struct RootView: View {
     @Environment(\.openSettings) private var openSettings
     @State private var keys = ListKeyMonitor()
     @State private var window: NSWindow?
+    @State private var windowWidth: CGFloat = 0
 
     var body: some View {
         Group {
@@ -58,6 +59,9 @@ struct RootView: View {
             if model.developerView { HintBar() }
         }
         .themed(theme)
+        .zoomed(model.zoom)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { windowWidth = $0 }
+        .environment(\.windowWidth, windowWidth)
         // Every scrolling area gets the same behaviour: a real scroll bar, no bounce when the
         // content fits, and a soft fade where content slides under a bar.
         .scrollIndicators(.visible)

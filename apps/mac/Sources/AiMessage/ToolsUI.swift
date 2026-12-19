@@ -35,7 +35,7 @@ struct ToolStatusRow: View {
         HStack(alignment: .top, spacing: AppSpacing.lg) {
             Image(systemName: signedIn ? "checkmark.circle.fill" : (found ? "exclamationmark.circle" : "xmark.circle"))
                 .foregroundStyle(signedIn ? .green : .orange)
-                .font(.title3)
+                .font(AppFont.style(.title3))
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: AppSpacing.sm) {
                     Text(title).font(AppFont.section)

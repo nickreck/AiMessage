@@ -41,7 +41,7 @@ struct SessionHeader: View {
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: AppSpacing.sm) {
                     Text(sessionName)
-                        .font(.callout.weight(.semibold))
+                        .font(AppFont.style(.callout).weight(.semibold))
                         .lineLimit(1).truncationMode(.middle)
                     roleChip
                 }
@@ -113,7 +113,7 @@ struct SessionHeader: View {
                 Image(nsImage: logo).renderingMode(.template).resizable().scaledToFit()
                     .frame(width: 14, height: 14).foregroundStyle(.white)
             } else {
-                Image(systemName: "text.bubble.fill").font(.system(size: 11)).foregroundStyle(.white)
+                Image(systemName: "text.bubble.fill").font(AppFont.system(size: 11)).foregroundStyle(.white)
             }
         }
         .frame(width: 28, height: 28)
@@ -221,7 +221,7 @@ struct SessionHeader: View {
     private var roleChip: some View {
         if let chip = session.flatMap({ WorkRole.chip($0.role) }) {
             Text(chip)
-                .font(.caption.weight(.semibold))
+                .font(AppFont.style(.caption).weight(.semibold))
                 .padding(.horizontal, 6).padding(.vertical, 1)
                 .foregroundStyle(theme.accent)
                 .background(theme.accent.opacity(0.15), in: Capsule())
@@ -276,7 +276,7 @@ struct SessionHeader: View {
                 HStack(spacing: 5) {
                     Image(systemName: "hand.raised.fill")
                     Text(mode).fontWeight(.medium)
-                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(theme.muted)
+                    Image(systemName: "chevron.up.chevron.down").font(AppFont.system(size: 8, weight: .semibold)).foregroundStyle(theme.muted)
                 }
             }
         }
@@ -318,7 +318,7 @@ struct SessionHeader: View {
             }
         }
         .padding(AppSpacing.xl)
-        .frame(width: 260, alignment: .leading)
+        .zoomedFrame(width: 260, alignment: .leading)
     }
 
     private func row(_ label: String, _ value: String) -> some View {

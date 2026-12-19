@@ -27,7 +27,7 @@ struct ActivitySection: View {
             if prs.isEmpty && commits.isEmpty && loaded && failure.isEmpty {
                 OverviewCard {
                     VStack(spacing: AppSpacing.sm) {
-                        Image(systemName: "arrow.triangle.pull").font(.title2).foregroundStyle(.tertiary)
+                        Image(systemName: "arrow.triangle.pull").font(AppFont.style(.title2)).foregroundStyle(.tertiary)
                         Text("No pull requests or commits yet").font(AppFont.label)
                         Text("They appear here as the session commits and opens PRs.")
                             .font(AppFont.meta).foregroundStyle(.secondary)
@@ -274,12 +274,12 @@ private struct PRRow: View {
     private var titleView: some View {
         if let url = URL(string: pr.str("url")), !pr.str("url").isEmpty {
             Link(pr.str("title"), destination: url)
-                .font(.body.weight(.medium))
+                .font(AppFont.style(.body).weight(.medium))
                 .lineLimit(1)
                 .help(pr.str("title"))
         } else {
             Text(pr.str("title"))
-                .font(.body.weight(.medium))
+                .font(AppFont.style(.body).weight(.medium))
                 .lineLimit(1)
                 .help(pr.str("title"))
         }
@@ -431,7 +431,7 @@ struct SessionAnalyticsSection: View {
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
             Text(value)
-                .font(.title3.weight(.semibold).monospacedDigit())
+                .font(AppFont.style(.title3).weight(.semibold).monospacedDigit())
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
         }
@@ -459,7 +459,7 @@ struct SessionAnalyticsSection: View {
                             .frame(width: max(row.1 > 0 ? 3 : 0, g.size.width * Double(row.1) / top))
                     }
                     .frame(height: 6)
-                    Text(Fmt.tokens(row.1)).font(.caption.monospacedDigit()).frame(width: 56, alignment: .trailing)
+                    Text(Fmt.tokens(row.1)).font(AppFont.style(.caption).monospacedDigit()).frame(width: 56, alignment: .trailing)
                 }
             }
         }

@@ -71,7 +71,7 @@ struct ShipSheet: View {
             }
         }
         .padding(AppSpacing.section)
-        .frame(width: 560)
+        .zoomedFrame(width: 560)
     }
 
     private func draft() async {
@@ -182,7 +182,7 @@ struct ChangeModelSheet: View {
             }
         }
         .padding(AppSpacing.section)
-        .frame(width: 520)
+        .zoomedFrame(width: 520)
         .task {
             do { models = try await model.getJSON("/v1/models").list("models") }
             catch { self.error = "Could not load models: \(errorText(error))" }
@@ -234,7 +234,7 @@ struct RenameSheet: View {
             }
         }
         .padding(AppSpacing.section)
-        .frame(width: 420)
+        .zoomedFrame(width: 420)
         .onAppear { name = model.session(sessionID)?.name ?? "" }
     }
 
@@ -374,7 +374,7 @@ struct UpdateSheet: View {
             }
         }
         .padding(AppSpacing.section)
-        .frame(width: 480)
+        .zoomedFrame(width: 480)
     }
 }
 
@@ -466,7 +466,7 @@ struct IssueSheet: View {
             }
         }
         .padding(AppSpacing.section)
-        .frame(width: 540)
+        .zoomedFrame(width: 540)
     }
 
     private func pasteImage() {
