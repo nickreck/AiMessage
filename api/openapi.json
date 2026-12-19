@@ -286,6 +286,9 @@
           "overridden": {
             "type": "boolean"
           },
+          "preferred": {
+            "type": "string"
+          },
           "reason": {
             "type": "string"
           },
@@ -1193,6 +1196,9 @@
             },
             "type": "object"
           },
+          "work_routing_guide": {
+            "type": "string"
+          },
           "work_routing_weights": {
             "additionalProperties": {
               "type": "number"
@@ -1276,6 +1282,7 @@
           "work_reviewer_effort",
           "work_reviewer_model",
           "work_routing",
+          "work_routing_guide",
           "work_sensitive_paths",
           "work_worker_effort",
           "work_worker_model",
