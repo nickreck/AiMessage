@@ -10,6 +10,10 @@ struct JobDialsControl: View {
     /// The fine-tuned dials; nil while the job follows its preset.
     @Binding var dials: WorkDials?
     var enabled = true
+    /// The three-group summary under the slider (the live job shows it).
+    var showSummary = false
+    /// The arrow-key hint under the slider, through the shared helpers.
+    var showKeyHint = false
     /// Called when a change is settled on a live job, with the level and the dials to store (nil = the preset).
     var onCommit: ((Int, WorkDials?) -> Void)?
 
@@ -18,7 +22,7 @@ struct JobDialsControl: View {
     var body: some View {
         let policy = model.policySet
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            AutonomySlider(level: presetLevel, policy: policy, enabled: enabled, showSummary: false, showKeyHint: false,
+            AutonomySlider(level: presetLevel, policy: policy, enabled: enabled, showSummary: showSummary, showKeyHint: showKeyHint,
                            showExamples: true, customName: policy.isCustom(level, dials) ? policy.name(level) : nil) { new in
                 onCommit?(new, nil)
             }
