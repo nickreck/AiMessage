@@ -82,6 +82,9 @@ struct AppCommands: Commands {
                 }
             }
             Button("Command Palette") { model.present(.palette) }.shortcut("palette", in: km)
+            // A menu command, not a keymap entry: the keymap is shared with the CLI. Pressing it again closes the switcher.
+            Button("Quick Switcher") { if case .switcher = model.sheet { model.sheet = nil } else { model.present(.switcher) } }
+                .keyboardShortcut("p", modifiers: .command)
             Button(model.viewMode.other == .developer ? "Switch to Developer View" : "Switch to Factory View") { model.toggleViewMode() }
                 .shortcut("developer", in: km)
             Divider()

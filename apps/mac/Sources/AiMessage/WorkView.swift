@@ -15,6 +15,7 @@ struct WorkView: View {
     @State private var chatOpen = SnapshotFixture.openChat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage("request.agentsExpanded") private var storedAgentsOpen = false
+    @AppStorage("job.behindTheScenes") private var behindOpen = false
     @State private var detailsOpen = SnapshotFixture.openAll
     private var agentsOpen: Binding<Bool> { Binding(get: { storedAgentsOpen || SnapshotFixture.openAll }, set: { storedAgentsOpen = $0 }) }
 
@@ -30,18 +31,12 @@ struct WorkView: View {
                     notices
                     finalReport(detail)
                     decisions(detail)
+                    DeliverableCard(controller: controller, detail: detail)
                     waitingOnPlanner(detail)
                     stepper(detail)
-                    LiveBox(controller: controller, detail: detail, openPlannerChat: { setChat(true) })
-                    PlanCard(controller: controller, detail: detail, readOnly: readOnly)
-                    if let board = detail.board { PiecesCard(controller: controller, board: board, readOnly: readOnly) }
-                    WholeChangeReviewCard(controller: controller)
-                    QuestionsSection(controller: controller)
-                    DeliverableCard(controller: controller, detail: detail)
+                    behindTheScenes(detail)
                     SpendCard(controller: controller, detail: detail)
                     involvement(detail)
-                    FeedCard(controller: controller)
-                    agents(detail)
                     details(detail)
                 } else if let error = controller.loadError {
                     ErrorCard(text: error) { Task { await controller.refresh() } }
@@ -61,6 +56,30 @@ struct WorkView: View {
         .overlay(alignment: .trailing) { drawer }
         .onChange(of: controller.detail?.level) { _, new in if let new { level = new } }
         .onAppear { if let l = controller.detail?.level { level = l } }
+    }
+
+    // MARK: Behind the scenes
+
+    /// What the owner acts on and what comes out (decisions, the deliverable, progress) comes first. How the planner and the
+    /// builders got there is one fold below, closed until asked for.
+    private func behindTheScenes(_ detail: WorkDetail) -> some View {
+        DisclosureGroup(isExpanded: Binding(get: { behindOpen || SnapshotFixture.openAll }, set: { behindOpen = $0 })) {
+            VStack(alignment: .leading, spacing: 28) {
+                LiveBox(controller: controller, detail: detail, openPlannerChat: { setChat(true) })
+                PlanCard(controller: controller, detail: detail, readOnly: readOnly)
+                if let board = detail.board { PiecesCard(controller: controller, board: board, readOnly: readOnly) }
+                WholeChangeReviewCard(controller: controller)
+                QuestionsSection(controller: controller)
+                FeedCard(controller: controller)
+                agents(detail)
+            }
+            .padding(.top, AppSpacing.xl)
+        } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Behind the scenes").font(AppFont.section)
+                Text("The plan, the tasks and what the planner and builders are doing.").font(AppFont.meta).foregroundStyle(.secondary)
+            }
+        }
     }
 
     // MARK: Chat panel

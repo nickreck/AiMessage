@@ -98,6 +98,7 @@ struct RootView: View {
         .sheet(item: $model.sheet) { kind in
             sheet(for: kind).environmentObject(model).themedSheet(theme)
         }
+        .overlay { AlertStack() }
         .overlay(alignment: .bottom) { toastView }
     }
 
@@ -179,6 +180,7 @@ struct RootView: View {
         case .memory: MemorySheet()
         case .todos: TodoSheet()
         case .palette: PaletteSheet()
+        case .switcher: SwitcherSheet()
         case .history: HistorySheet()
         case .doctor: DoctorSheet()
         case .help: HelpSheet()

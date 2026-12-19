@@ -868,6 +868,8 @@ struct PaletteSheet: View {
                 : Item(id: "new", group: "Start", icon: "plus", title: "New job", subtitle: "Describe what you want; a planner takes it from there", hint: m.keys("new")) { m.newRequest() },
             Item(id: "history", group: "Start", icon: "clock.arrow.circlepath", title: "History", hint: m.keys("history")) { m.present(.history) },
             Item(id: "todos", group: "Start", icon: "checklist", title: "To-dos", hint: m.keys("todos")) { m.present(.todos) },
+            Item(id: "switcher", group: "Start", icon: "square.grid.2x2", title: "Quick switcher",
+                 subtitle: "Every \(m.developerView ? "session" : "job") as a tile, grouped by repo", hint: "⌘P") { m.present(.switcher) },
             Item(id: "filter", group: "View", icon: "line.3.horizontal.decrease.circle",
                  title: "Show: \(NavStateFilter.allCases[(NavStateFilter.allCases.firstIndex(of: m.stateFilter)! + 1) % NavStateFilter.allCases.count].title)",
                  subtitle: "Filter the list (now: \(m.stateFilter.title)); repeat to go on", hint: "") {

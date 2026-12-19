@@ -217,7 +217,7 @@ private struct GeneralPane: View {
                 }
 
                 Section {
-                    Toggle("Notify me when something needs me", isOn: flag("notify", default: true))
+                    Toggle("Notify me when something needs me or finishes", isOn: flag("notify", default: true))
                 } header: { Text("Window & notifications") }
 
                 Section {

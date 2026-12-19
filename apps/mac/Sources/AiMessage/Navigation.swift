@@ -540,3 +540,113 @@ private struct NavCard: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
+
+// MARK: Quick switcher
+
+/// Everything at once, like a window manager's overview: a tile for each job (Factory) or session (Developer), Needs me first,
+/// then each repo. Type to narrow it, arrows move, Return opens.
+struct SwitcherSheet: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTheme) private var theme
+    @FocusState private var focused: Bool
+    @State private var sel: String?
+
+    /// Fixed, so up and down move a row.
+    private static let columns = 3
+    private let grid = Array(repeating: GridItem(.flexible(), spacing: AppSpacing.xl, alignment: .top), count: SwitcherSheet.columns)
+
+    private func open(_ id: String) {
+        model.openItem(id)
+        dismiss()
+    }
+
+    private func step(_ delta: Int, _ ids: [String]) {
+        if let next = ShellNav.move(ids, from: sel, by: delta) { sel = next }
+    }
+
+    var body: some View {
+        let layout = model.navLayout
+        let ids = layout.ids
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            HStack(spacing: AppSpacing.lg) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField(model.developerView ? "Jump to a session" : "Jump to a job", text: $model.query)
+                    .textFieldStyle(.plain).font(.system(size: 17))
+                    .focused($focused)
+                    .onSubmit { if let id = sel ?? ids.first { open(id) } }
+                    .onKeyPress(.leftArrow) { step(-1, ids); return .handled }
+                    .onKeyPress(.rightArrow) { step(1, ids); return .handled }
+                    .onKeyPress(.upArrow) { step(-Self.columns, ids); return .handled }
+                    .onKeyPress(.downArrow) { step(Self.columns, ids); return .handled }
+                NavFilterMenu()
+            }
+            .padding(AppSpacing.lg)
+            .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: AppRadius.field))
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: AppSpacing.section) {
+                        ForEach(layout.groups) { group in
+                            VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                                if !group.title.isEmpty { NavGroupTitle(group: group) }
+                                LazyVGrid(columns: grid, alignment: .leading, spacing: AppSpacing.xl) {
+                                    ForEach(group.entries) { e in SwitcherTile(entry: e, selected: sel == e.id) { open(e.id) }.id(e.id) }
+                                }
+                            }
+                        }
+                        if layout.isEmpty { NavNoMatch().frame(maxWidth: .infinity) }
+                    }
+                    .padding(.vertical, AppSpacing.xs)
+                }
+                .onChange(of: sel) { _, id in if let id { proxy.scrollTo(id) } }
+            }
+            Text("Type to narrow · arrows move · ⏎ opens · esc closes")
+                .font(AppFont.meta).foregroundStyle(.tertiary)
+        }
+        .padding(AppSpacing.section)
+        .frame(width: 880, height: 580)
+        .onAppear {
+            focused = true
+            model.query = ""
+            sel = model.navCurrentID.flatMap { ids.contains($0) ? $0 : nil } ?? ids.first
+        }
+        .onChange(of: model.query) { _, _ in sel = model.navLayout.ids.first }
+        .onDisappear { model.query = ""; model.earlierShown = RequestList.earlierPage }
+        .onExitCommand { dismiss() }
+        .accessibilityLabel("Quick switcher")
+    }
+}
+
+private struct SwitcherTile: View {
+    @Environment(\.appTheme) private var theme
+    let entry: NavEntry
+    let selected: Bool
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: AppSpacing.md) {
+                HStack {
+                    NavMark(entry: entry, size: 30)
+                    Spacer(minLength: 0)
+                    if entry.needsAttention { NeedsYouDot() }
+                }
+                Text(entry.title).font(.system(size: 13, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading)
+                Text(line(entry)).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2).multilineTextAlignment(.leading)
+            }
+            .padding(AppSpacing.xl)
+            .frame(maxWidth: .infinity, minHeight: 112, alignment: .topLeading)
+            .background(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).fill(Color.primary.opacity(hover || selected ? 0.09 : 0.05)))
+            .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
+                .strokeBorder(selected ? theme.accent : theme.border, lineWidth: selected ? 2 : 1))
+            .opacity(entry.isFinished && !entry.unseenResult ? 0.6 : 1)
+            .contentShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .contextMenu { NavMenu(entry: entry) }
+        .accessibilityLabel(entry.title + ", " + line(entry) + (entry.needsAttention ? ", needs you" : ""))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}

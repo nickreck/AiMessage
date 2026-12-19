@@ -90,10 +90,25 @@ enum Snapshot {
                         model.open = nil
                     }
                     if parts.count > 2, parts[2] == "list" { model.navListOpen = true }
+                    if parts.count > 2, parts[2] == "alerts" {
+                        model.postAlert(AppAlert(id: "a1", title: "Add a login page with lockout", body: "Needs your decision", kind: .needsMe,
+                                                 workID: SnapshotFixture.workID, sessionID: ""))
+                        model.postAlert(AppAlert(id: "a2", title: "Fix the broken footer link", body: "Delivered", kind: .finished,
+                                                 workID: "", sessionID: "x"))
+                    }
+                    if parts.count > 2, parts[2] == "switcher" {
+                        model.present(.switcher)
+                        try? await Task.sleep(for: .seconds(2.5))
+                        write(to: url, sheet: true)
+                        model.sheet = nil
+                        try? await Task.sleep(for: .seconds(1))
+                        continue
+                    }
                     try? await Task.sleep(for: .seconds(2))
                     write(to: url)
                     logToolbar(id, dir: dir)
                     model.navListOpen = false
+                    for a in model.alerts { model.dismissAlert(a.id) }
                 } else if id.hasPrefix("ui:") {
                     // "ui:request" and "ui:chat" open the fixture request.
                     let model = AppModel.shared

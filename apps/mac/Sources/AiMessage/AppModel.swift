@@ -678,30 +678,79 @@ final class AppModel: ObservableObject {
         NSApp.dockTile.badgeLabel = NSApp.isActive || count == 0 ? nil : "\(count)"
     }
 
+    /// A `notify` event from the daemon: a session or job that needs the owner, or finished. Looking at it already: nothing. In the
+    /// app, looking at something else: an alert in the window. Out of the app: a system notification.
     private func notify(_ data: JSON) {
-        guard notifyEnabled, Bundle.main.bundleIdentifier != nil else { return }
+        let id = data.str("id")
+        let isWork = data.str("kind") == "work"
+        let name = data.str("name").isEmpty ? (developerView ? "Session" : "Job") : data.str("name")
+        let text: (kind: NotifyKind, body: String)
+        if isWork {
+            // The id of a work notification is the WORK id, not a session id; the text comes from the entry kind. The entry behind
+            // it says more than its kind (a budget approval is not a plan approval, the closing report is a delivery).
+            let known = workControllers[id]?.feed.entries.first { String($0.id) == data.str("entry_id") }
+            text = NotifyText.job(entry: known, entryKind: data.str("entry"))
+        } else {
+            text = NotifyText.session(status: data.str("status"), developer: developerView)
+        }
+        let viewing = isWork ? viewingWorkIDs.contains(id) || (windowIsShowing && open?.workID == id) : viewingIDs.contains(id)
+        switch NotifyRoute.route(enabled: notifyEnabled, windowShowing: windowIsShowing, viewingTarget: viewing) {
+        case .none: return
+        case .inApp:
+            postAlert(AppAlert(id: (isWork ? "work-" : "session-") + id, title: name, body: text.body, kind: text.kind,
+                               workID: isWork ? id : "", sessionID: isWork ? "" : id))
+        case .system:
+            guard Bundle.main.bundleIdentifier != nil else { return }
+            postSystemNotification(data, id: id, isWork: isWork, title: name, body: text.body)
+        }
+    }
+
+    // MARK: In-app alerts
+
+    @Published private(set) var alerts: [AppAlert] = []
+    private var alertTimers: [String: Task<Void, Never>] = [:]
+
+    /// Shows an alert at the top right; a newer one for the same item replaces the old, and only the newest few stay.
+    func postAlert(_ alert: AppAlert) {
+        alertTimers[alert.id]?.cancel()
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        withAnimation(AppMotion.play(AppMotion.expand, reduce: reduce)) {
+            alerts.removeAll { $0.id == alert.id }
+            alerts.append(alert)
+            if alerts.count > 3 { alertTimers[alerts[0].id]?.cancel(); alerts.removeFirst(alerts.count - 3) }
+        }
+        let seconds: Double = alert.kind == .needsMe ? 12 : 8
+        alertTimers[alert.id] = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled else { return }
+            self?.dismissAlert(alert.id)
+        }
+    }
+
+    func dismissAlert(_ id: String) {
+        alertTimers[id]?.cancel()
+        alertTimers[id] = nil
+        withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) {
+            alerts.removeAll { $0.id == id }
+        }
+    }
+
+    /// A click on an alert: open what it is about.
+    func openAlert(_ alert: AppAlert) {
+        dismissAlert(alert.id)
+        if !alert.workID.isEmpty { openWork(alert.workID) } else if !alert.sessionID.isEmpty { openSession(alert.sessionID) }
+    }
+
+    private func postSystemNotification(_ data: JSON, id: String, isWork: Bool, title: String, body: String) {
         let content = UNMutableNotificationContent()
         content.sound = .default
+        content.title = title
+        content.body = body
         let request: UNNotificationRequest
-        if data.str("kind") == "work" {
-            // The id of a work notification is the WORK id, not a session id; the text comes from the entry kind.
-            let id = data.str("id")
-            if windowIsShowing, open?.workID == id { return }
-            content.title = data.str("name").isEmpty ? "Job" : data.str("name")
-            // The entry behind it says more than its kind (a budget approval is not a plan approval, the closing report is a delivery).
-            let known = workControllers[id]?.feed.entries.first { String($0.id) == data.str("entry_id") }
-            content.body = known.map { WorkNeeds.notification(entry: $0) } ?? WorkNeeds.notification(entryKind: data.str("entry"))
+        if isWork {
             content.userInfo = ["work": id]
             request = UNNotificationRequest(identifier: "aimessage-work-\(id)-\(data.str("entry_id"))", content: content, trigger: nil)
         } else {
-            let id = data.str("id")
-            if viewingIDs.contains(id) { return }
-            content.title = data.str("name").isEmpty ? "Job" : data.str("name")
-            switch data.str("status") {
-            case "approval": content.body = "Needs your approval"
-            case "finished": content.body = "Delivered"
-            default: content.body = "Waiting for you"
-            }
             content.userInfo = ["session": id]
             request = UNNotificationRequest(identifier: "aimessage-\(id)", content: content, trigger: nil)
         }

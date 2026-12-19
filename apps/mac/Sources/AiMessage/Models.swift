@@ -191,6 +191,8 @@ enum SheetKind: Identifiable, Hashable {
     case memory
     case todos
     case palette
+    /// The quick switcher: every job or session as a tile.
+    case switcher
     case history
     case doctor
     case help
@@ -241,4 +243,16 @@ extension NSColor {
         self.init(srgbRed: CGFloat((rgb >> 16) & 0xff) / 255, green: CGFloat((rgb >> 8) & 0xff) / 255,
                   blue: CGFloat(rgb & 0xff) / 255, alpha: a)
     }
+}
+
+/// A notice inside the window: something needs the owner, or finished. Clicking it opens what it is about.
+struct AppAlert: Identifiable, Equatable {
+    let id: String
+    let title: String
+    let body: String
+    let kind: NotifyKind
+    /// The job it is about, or empty.
+    let workID: String
+    /// The session it is about, or empty.
+    let sessionID: String
 }
