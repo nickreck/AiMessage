@@ -1,31 +1,12 @@
 # Tour of the Mac app
 
-Everything the app does, in the order you will meet it. The app is built for the person who wants something built, not for the person watching an agent type: you describe what you want, a planner makes a plan, you approve it, builders do the work, and you review one deliverable. The developer tools are still there, one switch away.
+Everything the app does, in the order you will meet it. One window holds all your work. A **job** is something you ask for: a planner makes a plan, you approve it, builders do the work, and you review one deliverable. A **task** goes straight to one agent, in a chat or its terminal, with the developer tools (Ship, Change Model, Compare, the side-by-side lanes) to hand. You start either one from the same New menu.
 
-Some sections below describe the earlier, session-first app. They are marked and still describe the developer view.
+## The work page
 
-## The request list
+The work page lists every job and task, grouped by project, with **Needs me** first: a decision to make, or a task that finished and is ready for you to review. Each card has a progress ring (a job) or a status dot (a task), the title, the project and a one-line status ("Building · 2 of 4 tasks", "Waiting for you", "Ready for review", "Merged"). Filters narrow it by project, by state (Needs me, Working, Done) and by kind (jobs or tasks). The Dock icon counts what Needs me lists. A task is **Done** once its pull request is merged (or it is closed); done jobs and tasks stay listed, greyed, under **Earlier** (**Show more** loads older ones), and **Past tasks…** opens the history. While a job or task is open, the bar under the toolbar shows one pill per item and the same New menu.
 
-The left column is one list of your requests, like the conversations in Messages. Each row has a progress ring, the title, the project, a one-line status ("Building · 2 of 4 tasks", "Waiting for you", "Delivered") and when it last moved. A red dot (or a count) marks a request that needs you; the Dock icon shows how many requests are waiting. Requests that need you come first, then the most recent. Finished and closed requests stay in the list, greyed, under **Earlier** (**Show more** loads older ones). Quick fixes are requests too.
-
-At the top, **All projects** narrows the list to one project (it is remembered), the pencil button (`cmd+n`) starts a new request, and the search field (`cmd+f`) finds requests by title or project. Right-click a row for the request menu. The toolbar's sidebar button hides and shows the list.
-
-With nothing selected, the right side is the start box ("What do you want built?"). With no project yet it asks you to add one.
-
-Guide: [Structured work](work.md#in-the-mac-app)
-
-## New request
-
-Press `n` (or `cmd+n`, or click **New request** at the top of the sidebar, or File, New Request, or `cmd+k`). It is the one way to start work. One roomy sheet:
-
-- **What do you want?** Say it in your own words. Paste or drop screenshots, logs and screen recordings (a recording brings stills of itself).
-- **Which project?** Your repositories, by name. **Add a project** takes a folder or a web address to copy.
-- **Fast lane.** A switch for small fixes: no planning, one quick builder starts right away. It hides the questions below.
-- **How involved do you want to be?** The five-stop slider, with three lists under it that say what the planner decides alone, what it decides and tells you, and what it asks you first. You can move it any time later.
-- **Who plans it?** A Claude model for the planner, with a short hint about its cost, and how much care it takes. The default comes from Settings.
-- **Budget.** The most the request may spend. The request pauses and asks you at 100%, with a warning at 80%. Empty uses the default from Settings.
-
-`cmd+return` starts it. The app remembers your last choices.
+**New** offers New job…, New task…, New task in background…, Quick task… and Compare Claude and Grok…. With nothing open, the start box on the right starts a job or a task.
 
 Guide: [Structured work](work.md), [Quick mode](sessions.md#quick-mode)
 
@@ -42,9 +23,9 @@ Click a request in the list on the left. Top to bottom:
 - **How involved do you want to be?** The slider, live.
 - **Message the planner**: type to it at any time. **Chat with the planner** at the top opens the conversation as a panel on the right; Esc or a click on the dimmed page closes it.
 - **Activity**: what happened, in plain sentences, newest first, with filters.
-- **Agents**, folded away: "Planner: Opus 5.5", "Builder: Sonnet 4.5", with **Open in developer view** to read an agent's chat.
+- **Agents**, folded away: "Planner: Opus 5.5", "Builder: Sonnet 4.5", with **Open session** to read an agent's chat.
 
-The request menu (More) pauses and resumes, changes the budget, restarts an agent, opens the agents in the developer view and cancels or closes the request.
+The request menu (More) pauses and resumes, changes the budget, restarts an agent, opens the agents' chats (**Open session**) and cancels or closes the request.
 
 Guide: [Structured work](work.md#in-the-mac-app)
 
@@ -56,25 +37,21 @@ Projects are managed in **Settings > Projects**: **Add a project** takes a folde
 
 This month against your budget, per tool, then what each request cost. **Open full analytics** opens [Analytics](analytics.md) for the hours, tokens, models and everything else.
 
-## Under the hood
-
-The Factory / Developer switch in the window header (also `shift+cmd+u`, View, Switch to Developer View, or Settings, General, View) puts the developer app back as a whole: the Sessions list with past sessions, New session (`n`), Compare Claude and Grok (`v`), Ship, Change Model and the rest, and the side-by-side toggle in the toolbar. Everything below this heading in the tour is the Developer view. Factory is the default. With it off, **Open in developer view** on a request's agents still opens that agent's chat directly.
-
 ## Talk to an agent
 
-A session opens as a conversation drawn like a text thread: your messages on the right, the agent's replies on the left, tool calls as small rows you can expand. When a tool call needs approval you get an Allow or Deny card. The strip at the top shows the model, permission mode, cost, tokens, context left, branch and pull request.
+A task opens as a conversation drawn like a text thread: your messages on the right, the agent's replies on the left, tool calls as small rows you can expand. When a tool call needs approval you get an Allow or Deny card. The strip at the top shows the model, permission mode, cost, tokens, context left, branch and pull request.
 
 Guide: [Chat view](sessions.md#chat-view)
 
-## Start a session by hand
+## Start a task by hand
 
-In the Developer view, press `n`. Five quick questions: repo, branch, model and effort, how it runs, a name. Every session gets its own branch and git worktree, so agents never step on each other.
+Press `n` (or New, New task…). Five quick questions: repo, branch, model and effort, how it runs, a name. Every session gets its own branch and git worktree, so agents never step on each other.
 
 Guide: [The new-session wizard](sessions.md#the-new-session-wizard-mac-app)
 
 ## Run many at once
 
-`cmd+]` and `cmd+[` walk the request list. `cmd+1` to `cmd+9` jump to a row. `cmd+k` finds any request or action by name.
+`cmd+]` and `cmd+[` walk your jobs and tasks. `cmd+1` to `cmd+9` jump to a row. `cmd+k` finds any request or action by name.
 
 Guide: [Sessions](sessions.md)
 
@@ -86,13 +63,13 @@ Guide: [Chat view](sessions.md#chat-view)
 
 ## See and ship the changes
 
-In the developer view, run **Show changes** from `cmd+k` to read the diff. `p` opens the Ship sheet: a commit message, a pull request title and body (or **Draft with AI**), and toggles for commit, push and open PR. Sessions track their PR, CI and reviews, and close when it merges.
+Run **Show changes** from `cmd+k` (or the Task menu) to read the diff. `p` opens the Ship sheet: a commit message, a pull request title and body (or **Draft with AI**), and toggles for commit, push and open PR. Tasks track their PR, CI and reviews. When the PR merges the task closes and is listed as Done ("Merged"); it opens read-only, with **Reopen**.
 
 Guide: [Shipping](shipping.md)
 
 ## Keep a to-do list that starts agents
 
-`d` opens your to-dos. Filter by repo or tag, add one with a three-step wizard, then **Create & Run** to hand it to an agent, or press `w` to make it a request with a planner.
+`d` opens your to-dos. Filter by project or tag and add one with a three-step wizard. Every open to-do offers **Run as task** (`Enter`: an agent works on it in the background) and **Plan as job…** (`w`: a planner plans it first).
 
 Guide: [To-dos](todos.md)
 

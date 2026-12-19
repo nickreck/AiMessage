@@ -13,6 +13,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/nickreck/aimessage/internal/client"
+	"github.com/nickreck/aimessage/internal/config"
 	"github.com/nickreck/aimessage/internal/frames"
 	"github.com/nickreck/aimessage/internal/ipc"
 	"github.com/nickreck/aimessage/internal/paths"
@@ -42,15 +43,22 @@ func detachKeyFor(keymap map[string][]string) (byte, string) {
 	return defaultDetach, "Ctrl-\\"
 }
 
-// loadDetachKey asks the daemon for the keymap; any failure means the default.
+// detachKeyFromSettings is the detach key of the effective keymap: the key_style preset with the
+// stored keymap overrides over it.
+func detachKeyFromSettings(keyStyle string, overrides map[string][]string) (byte, string) {
+	return detachKeyFor(config.EffectiveKeymapFor(keyStyle, overrides))
+}
+
+// loadDetachKey asks the daemon for the key style and keymap overrides; any failure means the default.
 func loadDetachKey() (byte, string) {
 	var cfg struct {
-		Keymap map[string][]string `json:"keymap"`
+		Keymap   map[string][]string `json:"keymap"`
+		KeyStyle string              `json:"key_style"`
 	}
 	if err := client.Do(http.MethodGet, "/v1/settings", nil, &cfg); err != nil {
 		return defaultDetach, "Ctrl-\\"
 	}
-	return detachKeyFor(cfg.Keymap)
+	return detachKeyFromSettings(cfg.KeyStyle, cfg.Keymap)
 }
 
 // attach connects this terminal to a session or helper PTY until the process

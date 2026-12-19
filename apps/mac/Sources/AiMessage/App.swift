@@ -68,17 +68,13 @@ struct AppCommands: Commands {
         let km = model.keymap
         let current = model.selected
         CommandGroup(replacing: .newItem) {
-            if model.developerView {
-                Button("New Task…") { model.present(.newSession(background: false, compare: false)) }.shortcut("new", in: km)
-                Button("New Task in Background…") { model.present(.newSession(background: true, compare: false)) }
-                    .shortcut("new_background", in: km)
-                Button("Quick Task…") { model.openQuick() }.shortcut("quick", in: km)
-                Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
-                    .shortcut("compare", in: km)
-            } else {
-                Button("New Job…") { model.newRequest() }.shortcut("new", in: km)
-                Button("New Task…") { model.newTask() }
-            }
+            Button("New Job…") { model.newRequest() }.shortcut("new_job", in: km)
+            Button("New Task…") { model.newTask() }.shortcut("new", in: km)
+            Button("New Task in Background…") { model.present(.newSession(background: true, compare: false)) }
+                .shortcut("new_background", in: km)
+            Button("Quick Task…") { model.openQuick() }.shortcut("quick", in: km)
+            Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
+                .shortcut("compare", in: km)
         }
         CommandGroup(before: .toolbar) {
             Button("Work Page") { model.showPage() }.shortcut("sidebar", in: km)
@@ -98,59 +94,47 @@ struct AppCommands: Commands {
             // A menu command, not a keymap entry: the keymap is shared with the CLI. Pressing it again closes the switcher.
             Button("Quick Switcher") { if case .switcher = model.sheet { model.sheet = nil } else { model.present(.switcher) } }
                 .keyboardShortcut("p", modifiers: .command)
-            Button(model.viewMode.other == .developer ? "Switch to Workshop" : "Switch to Factory") { model.toggleViewMode() }
-                .shortcut("developer", in: km)
             Divider()
         }
-        if !model.developerView {
-            CommandGroup(after: .textEditing) {
-                Button("Search Work") { model.focusSearch = true }.keyboardShortcut("f", modifiers: .command)
-            }
-            CommandMenu("Go") {
-                ForEach(1...9, id: \.self) { n in
-                    Button(model.navTitle(row: n) ?? "—") { model.jump(to: n) }
-                        .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
-                        .disabled(model.navTitle(row: n) == nil)
-                }
-                Divider()
-                Button("Previous Item") { model.cycleOpen(-1) }.shortcut("prev", in: km)
-                Button("Next Item") { model.cycleOpen(1) }.shortcut("next", in: km)
-            }
+        CommandGroup(after: .textEditing) {
+            Button("Search Work") { model.focusSearch = true }.keyboardShortcut("f", modifiers: .command)
         }
-        if model.developerView {
-            CommandMenu("Task") {
-                Button("Open") { if let id = current?.id { model.openSession(id) } }.disabled(current == nil)
-                Button("Ship…") { if let id = current?.id { model.present(.ship(id)) } }
-                    .shortcut("ship", in: km).disabled(current == nil)
-                Button("Change Model…") { if let id = current?.id { model.present(.changeModel(id)) } }
-                    .shortcut("model", in: km).disabled(current?.canChangeModel != true)
-                Button("Rename…") { if let id = current?.id { model.present(.rename(id)) } }.disabled(current == nil)
-                Button("Show Changes") { if let id = current?.id { model.present(.diff(id)) } }.disabled(current == nil)
-                Button("Retry") { if let id = current?.id { model.retry(id) } }.disabled(current == nil)
-                Button(model.splitCompare ? "Show Tasks One at a Time" : "Show Tasks Side by Side") {
-                    model.splitCompare.toggle()
-                }
-                .disabled(!model.canSplit)
-                Divider()
-                Button("Task Overview") { model.toggleOverview() }.shortcut("back", in: km).disabled(model.open == nil && model.selectedID == nil)
-                Button("Previous Task") { model.cycleOpen(-1) }.shortcut("prev", in: km)
-                Button("Next Task") { model.cycleOpen(1) }.shortcut("next", in: km)
-                Divider()
-                ForEach(1...9, id: \.self) { n in
-                    Button("Task \(n)") { model.jump(to: n) }
-                        .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
-                }
-                Divider()
-                Button("Open Editor") { if let s = current { model.openHelper(kind: "editor", title: "Editor · \(s.name)", session: s) } }
-                    .disabled(current == nil)
-                Button("Open Lazygit") { if let s = current { model.openHelper(kind: "lazygit", title: "lazygit · \(s.name)", session: s) } }
-                    .disabled(current == nil)
-                Button("Show in Finder") { if let s = current { model.revealInFinder(s) } }
-                    .disabled(current == nil || current?.workdir.isEmpty == true)
-                Divider()
-                Button("Close") { if let id = current?.id { model.close(id) } }.disabled(current == nil)
-                Button("Remove") { if let id = current?.id { model.remove(id) } }.disabled(current == nil)
+        CommandMenu("Go") {
+            ForEach(1...9, id: \.self) { n in
+                Button(model.navTitle(row: n) ?? "—") { model.jump(to: n) }
+                    .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
+                    .disabled(model.navTitle(row: n) == nil)
             }
+            Divider()
+            Button("Previous Item") { model.cycleOpen(-1) }.shortcut("prev", in: km)
+            Button("Next Item") { model.cycleOpen(1) }.shortcut("next", in: km)
+        }
+        // The highlighted task. Moving between items is in the Go menu, so no two items share a shortcut.
+        CommandMenu("Task") {
+            Button("Open") { if let id = current?.id { model.openSession(id) } }.disabled(current == nil)
+            Button("Ship…") { if let id = current?.id { model.present(.ship(id)) } }
+                .shortcut("ship", in: km).disabled(current == nil)
+            Button("Change Model…") { if let id = current?.id { model.present(.changeModel(id)) } }
+                .shortcut("model", in: km).disabled(current?.canChangeModel != true)
+            Button("Rename…") { if let id = current?.id { model.present(.rename(id)) } }.disabled(current == nil)
+            Button("Show Changes") { if let id = current?.id { model.present(.diff(id)) } }.disabled(current == nil)
+            Button("Retry") { if let id = current?.id { model.retry(id) } }.disabled(current == nil)
+            Button(model.splitCompare ? "Show Tasks One at a Time" : "Show Tasks Side by Side") {
+                model.splitCompare.toggle()
+            }
+            .disabled(!model.canSplit)
+            Divider()
+            Button("Task Overview") { model.toggleOverview() }.shortcut("back", in: km).disabled(model.open == nil && model.selectedID == nil)
+            Divider()
+            Button("Open Editor") { if let s = current { model.openHelper(kind: "editor", title: "Editor · \(s.name)", session: s) } }
+                .disabled(current == nil)
+            Button("Open Lazygit") { if let s = current { model.openHelper(kind: "lazygit", title: "lazygit · \(s.name)", session: s) } }
+                .disabled(current == nil)
+            Button("Show in Finder") { if let s = current { model.revealInFinder(s) } }
+                .disabled(current == nil || current?.workdir.isEmpty == true)
+            Divider()
+            Button("Close") { if let id = current?.id { model.close(id) } }.disabled(current == nil)
+            Button("Remove") { if let id = current?.id { model.remove(id) } }.disabled(current == nil)
         }
         CommandMenu("Reports") {
             Button("Analytics") { model.present(.analytics) }.shortcut("analytics", in: km)
@@ -161,7 +145,10 @@ struct AppCommands: Commands {
             Button("Refresh") { Task { await model.reload() } }
         }
         CommandGroup(replacing: .help) {
-            Button("Keyboard Shortcuts") { model.present(.help) }.shortcut("help", in: km)
+            // A domain expert sees no key hints, so no keyboard help either; ? still opens it.
+            if model.isEngineer {
+                Button("Keyboard Shortcuts") { model.present(.help) }.shortcut("help", in: km)
+            }
             Button("Set Up Again…") { model.present(.setup) }
             Button("Report an Issue…") { model.present(.issue) }
             Button("Check for Updates…") { Task { await model.checkUpdate(userInitiated: true) } }

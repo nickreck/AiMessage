@@ -8,7 +8,7 @@ import (
 )
 
 func TestReportFlagsValidate(t *testing.T) {
-	for _, args := range [][]string{{"--week"}, {"-p"}, {"-p", "x"}, {"-p", "-1"}, {"--csv", "--json"}} {
+	for _, args := range [][]string{{"--fortnight"}, {"-p"}, {"-p", "x"}, {"-p", "-1"}, {"--csv", "--json"}} {
 		if err := reportCmd(args); err == nil {
 			t.Errorf("%v should be a usage error", args)
 		}
@@ -35,5 +35,21 @@ func TestPrintBusinessSummary(t *testing.T) {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("summary misses %q:\n%s", want, b.String())
 		}
+	}
+}
+
+// The report commands take every period the daemon accepts.
+func TestReportFlagsPeriods(t *testing.T) {
+	for _, p := range analytics.Periods {
+		q, _, _, err := reportFlags([]string{"--" + p, "-p", "1"}, reportUsage)
+		if err != nil {
+			t.Fatalf("--%s: %v", p, err)
+		}
+		if q.Get("period") != p || q.Get("page") != "1" {
+			t.Fatalf("--%s gave %v", p, q)
+		}
+	}
+	if !validPeriod("quarter") || validPeriod("fortnight") || validPeriod("") {
+		t.Fatal("validPeriod should accept exactly the five periods")
 	}
 }

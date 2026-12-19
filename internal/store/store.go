@@ -166,15 +166,15 @@ func (s *Store) LoadConfig() (config.Config, error) {
 	if err := json.Unmarshal([]byte(raw), &c); err != nil {
 		return config.Config{}, err
 	}
+	// keymap holds overrides only (version 3): Upgrade drops what a config saved before stored of
+	// the defaults, and a missing keymap stays empty so the preset never lands in the saved document.
 	c.Upgrade()
-	if c.Keymap == nil {
-		c.Keymap = config.DefaultKeymap()
-	}
 	c.Schemes = config.MergeBuiltinSchemes(c.Schemes)
 	return c, nil
 }
 
-// SaveConfig writes the settings document.
+// SaveConfig writes the settings document. Validate leaves only the real overrides in keymap, so
+// the key_style preset is never written into it.
 func (s *Store) SaveConfig(c config.Config) error {
 	if err := config.Validate(&c); err != nil {
 		return err
@@ -281,6 +281,28 @@ func (s *Store) ListSessions(closed bool) ([]Session, error) {
 	}
 	if out == nil {
 		out = []Session{}
+	}
+	return out, rows.Err()
+}
+
+// ListClosedTasks returns up to limit closed task sessions, newest first. A task
+// is a session that belongs to no work item and is not a work agent (manager,
+// worker or reviewer).
+func (s *Store) ListClosedTasks(limit int) ([]Session, error) {
+	rows, err := s.DB.Query(`SELECT `+sessionCols+` FROM sessions
+		WHERE closed = 1 AND work_id = '' AND role NOT IN ('manager', 'worker', 'reviewer')
+		ORDER BY started_at DESC, id DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Session{}
+	for rows.Next() {
+		sess, err := scanSession(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, sess)
 	}
 	return out, rows.Err()
 }

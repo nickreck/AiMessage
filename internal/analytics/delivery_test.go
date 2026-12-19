@@ -326,7 +326,7 @@ func TestDeliveryEmpty(t *testing.T) {
 		rep.CycleByType == nil || rep.Bottlenecks == nil || rep.Notes == nil {
 		t.Fatalf("lists are [] not null: %+v", rep)
 	}
-	if _, err := Delivery(b.st, b.cfg, "week", 0, bnow); err == nil {
+	if _, err := Delivery(b.st, b.cfg, "decade", 0, bnow); err == nil {
 		t.Fatal("bad period")
 	}
 }

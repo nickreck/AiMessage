@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/nickreck/aimessage/internal/agents"
+	"github.com/nickreck/aimessage/internal/config"
 	"github.com/nickreck/aimessage/internal/id"
 	"github.com/nickreck/aimessage/internal/memory"
 )
@@ -23,6 +24,9 @@ type SetupStatus struct {
 	Brew          bool         `json:"brew"`
 	Chrome        ChromeStatus `json:"chrome"`
 	Tools         []ToolInfo   `json:"tools"`
+	// Audience is the saved audience, "engineer" or "domain_expert"; empty means it was never
+	// chosen (engineer applies), so the wizard asks it.
+	Audience string `json:"audience"`
 }
 
 // SetupJobRequest is POST /v1/setup/jobs. Kind is install or login.
@@ -57,6 +61,8 @@ type SetupFinish struct {
 	UsageMode string `json:"usage_mode,omitempty"`
 	// Chrome turns Claude in Chrome on or off for new Claude sessions; nil leaves it alone.
 	Chrome *bool `json:"chrome,omitempty"`
+	// Audience is who the owner is, "engineer" or "domain_expert"; empty leaves it alone.
+	Audience string `json:"audience,omitempty"`
 	// ClearReposDir forgets the repositories folder (a blank repos_dir leaves it alone).
 	ClearReposDir bool `json:"clear_repos_dir,omitempty"`
 }
@@ -126,6 +132,7 @@ func (s *Server) setupStatus(w http.ResponseWriter, r *http.Request) {
 		Brew:          brewErr == nil,
 		Chrome:        chromeStatus(cfg.ChromeDefault || memory.ClaudeChrome()),
 		Tools:         toolList(cfg).Tools,
+		Audience:      cfg.Audience,
 	})
 }
 
@@ -226,10 +233,20 @@ func (s *Server) setupFinish(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	audience := strings.TrimSpace(req.Audience)
+	switch audience {
+	case "", config.AudienceEngineer, config.AudienceDomainExpert:
+	default:
+		writeErr(w, http.StatusBadRequest, "audience must be engineer or domain_expert")
+		return
+	}
 	cfg, err := s.store.LoadConfig()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if audience != "" {
+		cfg.Audience = audience
 	}
 	cfg.Tools = req.Tools
 	if cfg.Tools == nil {

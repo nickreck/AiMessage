@@ -22,7 +22,6 @@ struct RootView: View {
             if let window {
                 CloseGuard.install(on: window)
                 TitlebarZoom.shared.install(on: window)
-                SidebarAccessory.install(in: window)
                 PinnedTitleBar.install(in: window)
             }
         })
@@ -55,8 +54,7 @@ struct RootView: View {
         return VStack(spacing: 0) {
             if let info = model.update { UpdateBanner(info: info) }
             page(theme)
-            // The key hints are for the Developer view; the Factory view is for people who point and click.
-            if model.developerView { HintBar() }
+            HintBar()
         }
         .themed(theme)
         .zoomed(model.zoom)
@@ -109,12 +107,12 @@ struct RootView: View {
             WorkView(controller: model.workController(for: id)).id(SidebarID.work(id))
         } else if let session = model.selected {
             DetailView(session: session)
-        } else if model.developerView {
-            DeveloperEmptyHome()
+        } else if let task = model.selectedID.flatMap(model.closedTask) {
+            ClosedTaskView(session: task)
         } else if model.loaded && model.status != "Ready" {
             EmptyHome()
         } else {
-            // Nothing selected, or New request: the start box.
+            // Nothing selected, New job or New task: the start box.
             StartHere()
         }
     }
@@ -153,7 +151,7 @@ struct RootView: View {
         case .changeModel(let id): ChangeModelSheet(sessionID: id)
         case .rename(let id): RenameSheet(sessionID: id)
         case .diff(let id): DiffSheet(sessionID: id)
-        case .analytics: if model.developerView { AnalyticsSheet() } else { BusinessReportSheet() }
+        case .analytics: AnalyticsWindow()
         case .memory: MemorySheet()
         case .todos: TodoSheet()
         case .palette: PaletteSheet()

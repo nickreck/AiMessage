@@ -17,7 +17,7 @@ import (
 )
 
 const exploreUsage = `explore [DATASET] --by DIM[,DIM] --measure M[,M] [--where DIM=A,B | --where DIM!=A] [--sort [-]KEY] [--limit N]
-                          [--day|--week|--month] [-p N] [--from DATE --to DATE] [--no-history] [--refresh] [--csv|--json]
+                          [--day|--week|--month|--quarter|--year] [-p N] [--from DATE --to DATE] [--no-history] [--refresh] [--csv|--json]
        analytics schema [DATASET]   list datasets, dimensions and measures`
 
 // exploreCmd slices analytics any way you ask: analytics explore activity --by model,day --measure cost.
@@ -34,7 +34,7 @@ func exploreCmd(args []string) error {
 			return args[i], nil
 		}
 		switch a {
-		case "--day", "--week", "--month":
+		case "--day", "--week", "--month", "--quarter", "--year":
 			q.Set("period", strings.TrimPrefix(a, "--"))
 		case "--csv":
 			asCSV = true

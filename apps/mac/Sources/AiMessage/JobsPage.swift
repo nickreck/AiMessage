@@ -1,7 +1,7 @@
 import AgentKit
 import SwiftUI
 
-/// The home of the app: every job and task in one place, in both views, with the filters
+/// The home of the app: every job and task in one place, with the filters
 /// and the grouping in view. Needs me is always the first group. Opening something leaves the page; a button on the bar (or ⌘\)
 /// comes back.
 struct JobsPage: View {
@@ -36,9 +36,7 @@ struct JobsPage: View {
                             ForEach(layout.groups) { group in section(group) }
                         }
                     }
-                    if model.developerView {
-                        Button("Past tasks…") { model.present(.history) }.buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
-                    }
+                    Button("Past tasks…") { model.present(.history) }.buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
                 }
                 .padding(AppSpacing.wide)
                 .readableColumn(1100, fraction: 0.85, growth: 1.8)
@@ -65,7 +63,7 @@ struct JobsPage: View {
                 Text(summary).font(AppFont.body).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            if model.developerView { StartBar() } else { NewWorkMenu(prominent: true) }
+            StartBar(prominent: true)
         }
     }
 
@@ -115,10 +113,10 @@ struct JobsPage: View {
     @ViewBuilder
     private var empty: some View {
         if model.unfilteredCount == 0 {
-            EmptyState(symbol: model.developerView ? "terminal" : "list.bullet.clipboard",
+            EmptyState(symbol: "list.bullet.clipboard",
                        title: "Nothing here yet",
-                       message: model.developerView ? "Start a task and it shows up here." : "Describe a job or a task and it shows up here.") {
-                Button(model.developerView ? "New task" : "New job") { model.startNew() }.buttonStyle(.borderedProminent)
+                       message: "Start a job or a task and it shows up here.") {
+                Button("New job or task") { model.startNew() }.buttonStyle(.borderedProminent)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, AppSpacing.section)

@@ -21,4 +21,51 @@ final class TodoWorkTests: XCTestCase {
         XCTAssertFalse(TodoStyle.canPlanAsWork(done: false, workID: "w1"))
         XCTAssertFalse(TodoStyle.canPlanAsWork(done: true, workID: ""))
     }
+
+    func testATodoOffersBothRunAsTaskAndPlanAsJob() {
+        XCTAssertEqual(TodoStyle.actions(done: false, workID: "", linkedTaskOpen: false), [.runAsTask, .planAsJob])
+        // A task already on it: it can still become a job.
+        XCTAssertEqual(TodoStyle.actions(done: false, workID: "", linkedTaskOpen: true), [.planAsJob])
+        // Already planned as a job: it can still be run as a task.
+        XCTAssertEqual(TodoStyle.actions(done: false, workID: "w1", linkedTaskOpen: false), [.runAsTask])
+        XCTAssertEqual(TodoStyle.actions(done: true, workID: "", linkedTaskOpen: false), [])
+        XCTAssertTrue(TodoStyle.canRun(done: false, linkedTaskOpen: false))
+        XCTAssertFalse(TodoStyle.canRun(done: true, linkedTaskOpen: false))
+    }
+
+    func testTodoActionWords() {
+        XCTAssertEqual(TodoStyle.Action.runAsTask.title, "Run as task")
+        XCTAssertEqual(TodoStyle.Action.planAsJob.title, "Plan as job…")
+        XCTAssertEqual(TodoStyle.Action.runAsTask.key, "⏎")
+        XCTAssertEqual(TodoStyle.Action.planAsJob.key, "w")
+        XCTAssertTrue(TodoStyle.subtitle.contains("as a task"))
+        XCTAssertTrue(TodoStyle.subtitle.contains("as a job"))
+    }
+}
+
+final class PendingRequestTests: XCTestCase {
+    func testTakenOnce() {
+        var r = PendingRequest()
+        XCTAssertFalse(r.take(), "nothing asked")
+        r.request()
+        XCTAssertTrue(r.take())
+        XCTAssertFalse(r.take(), "a request is taken once")
+    }
+
+    func testAnUntakenRequestExpires() {
+        var r = PendingRequest()
+        let t = r.request()
+        r.expire(t)
+        XCTAssertFalse(r.isPending)
+        XCTAssertFalse(r.take(), "a view that appears later does not open the panel")
+    }
+
+    func testExpiringAnOldRequestLeavesANewerOne() {
+        var r = PendingRequest()
+        let old = r.request()
+        r.request()
+        r.expire(old)
+        XCTAssertTrue(r.isPending)
+        XCTAssertTrue(r.take())
+    }
 }

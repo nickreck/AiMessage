@@ -3,81 +3,10 @@ import AppKit
 import Charts
 import SwiftUI
 
-// MARK: Screen
-
-/// The delivery report for a project manager: loads GET /v1/analytics/delivery for a month, quarter or year and draws it.
-/// `onOpen` is called with a request's id when its row is clicked.
-struct DeliveryReportView: View {
-    var onOpen: (String) -> Void
-    @EnvironmentObject var model: AppModel
-    @State private var period = "month"
-    @State private var page = 0
-    @State private var report: DeliveryReport?
-    @State private var loading = false
-    @State private var error = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.page) {
-            header
-            ErrorLine(text: error)
-            ScrollView {
-                if let report {
-                    DeliveryReportBody(report: report, onOpen: onOpen).padding(.bottom, AppSpacing.wide)
-                } else if loading {
-                    ProgressView().controlSize(.large).frame(maxWidth: .infinity, minHeight: 240)
-                }
-            }
-        }
-        .padding(.horizontal, AppSpacing.section).padding(.top, AppSpacing.xl)
-        .task(id: "\(period)-\(page)") { await load() }
-    }
-
-    private var header: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Report").font(AppFont.title)
-                Spacer()
-                if loading { ProgressView().controlSize(.small) }
-                Button("Export CSV") { Task { await exportCSV() } }.disabled(report == nil).help("The list of open jobs")
-            }
-            HStack(spacing: AppSpacing.lg) {
-                Picker("Period", selection: $period) {
-                    Text("Month").tag("month")
-                    Text("Quarter").tag("quarter")
-                    Text("Year").tag("year")
-                }
-                .pickerStyle(.segmented).labelsHidden().fixedSize()
-                .onChange(of: period) { _, _ in page = 0 }
-                Button { page += 1 } label: { Image(systemName: "chevron.left") }.help("Earlier")
-                Button { page = max(0, page - 1) } label: { Image(systemName: "chevron.right") }.disabled(page == 0).help("Later")
-                Text(report?.rangeText ?? "").font(AppFont.body).foregroundStyle(.secondary)
-                Spacer()
-            }
-        }
-    }
-
-    private func load() async {
-        if SnapshotFixture.useFixtures { report = DeliveryReport(SnapshotFixture.deliveryReport); return }
-        loading = true; error = ""
-        defer { loading = false }
-        do { report = DeliveryReport(try await model.getJSON("/v1/analytics/delivery?period=\(period)&page=\(page)")) }
-        catch { self.error = errorText(error) }
-    }
-
-    private func exportCSV() async {
-        do {
-            let data = try await model.client.get("/v1/analytics/delivery?period=\(period)&page=\(page)&format=csv")
-            let panel = NSSavePanel()
-            panel.nameFieldStringValue = "Open jobs \(BusinessFormat.fileStem(period: period, from: report?.from ?? "")).csv"
-            panel.allowedContentTypes = [.commaSeparatedText]
-            if panel.runModal() == .OK, let url = panel.url { try data.write(to: url) }
-        } catch { self.error = errorText(error) }
-    }
-}
-
 // MARK: Body
 
-/// The report itself, without controls.
+/// The delivery report itself, without controls: the Analytics window's Delivery tab. `onOpen` is called with a job's id when
+/// its row is clicked.
 struct DeliveryReportBody: View {
     let report: DeliveryReport
     var onOpen: (String) -> Void = { _ in }

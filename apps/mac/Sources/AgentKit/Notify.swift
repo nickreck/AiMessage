@@ -16,13 +16,23 @@ public enum NotifyKind: Equatable, Sendable { case needsMe, finished }
 
 /// The plain words of a notice, one place for the in-app alert and the system notification.
 public enum NotifyText {
-    /// A session: waiting, needing approval, or finished. A quick fix in the Factory view is a delivery; in Developer a session finishes.
-    public static func session(status: String, developer: Bool) -> (kind: NotifyKind, body: String) {
+    /// The title of a notice whose item has no name: a work item is a job, anything else a task.
+    public static func fallbackTitle(isWork: Bool) -> String { isWork ? "Job" : "Task" }
+
+    /// A task: waiting, needing approval, finished (ready for the owner to review) or stopped.
+    public static func session(status: String) -> (kind: NotifyKind, body: String) {
         switch status {
         case "approval": return (.needsMe, "Needs your approval")
-        case "finished": return (.finished, developer ? "Finished" : "Delivered")
+        case "finished": return (.finished, "Ready for review")
+        case "stopped": return (.finished, "Stopped")
         default: return (.needsMe, "Waiting for you")
         }
+    }
+
+    /// A notice for either kind of item. A job's words come from its ledger entry (a delivered job says "Delivered"),
+    /// a task's from its status.
+    public static func text(isWork: Bool, status: String, entry: WorkEntry?, entryKind: String) -> (kind: NotifyKind, body: String) {
+        isWork ? job(entry: entry, entryKind: entryKind) : session(status: status)
     }
 
     /// A job: the words come from the ledger entry when it is known, otherwise from its kind.

@@ -48,7 +48,7 @@ struct LiveBox: View {
 
     private func open(_ agent: LiveAgent?) {
         guard let agent, !agent.isPlanner else { openPlannerChat(); return }
-        model.openInDeveloperView(agent.id)
+        model.openSession(agent.id)
     }
 }
 

@@ -1,6 +1,6 @@
 import Foundation
 
-/// The Factory view's delivery report for a project manager (GET /v1/analytics/delivery): what is in flight and whether it is on
+/// The Analytics window's Delivery tab, for a project manager (GET /v1/analytics/delivery): what is in flight and whether it is on
 /// track, what waits on you, when work will land and how reliable delivery is. Decoded tolerantly like BusinessReport.
 public struct DeliveryReport: Sendable {
     public enum Health: String, Sendable {

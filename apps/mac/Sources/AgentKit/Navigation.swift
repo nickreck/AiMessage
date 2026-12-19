@@ -1,7 +1,7 @@
 import Foundation
 
 /// How the window lets you move between open items. The Work page is the home in every style; the style is only the bar that
-/// shows while something is open. The same in both views.
+/// shows while something is open.
 public enum NavStyle: String, CaseIterable, Sendable {
     /// One flat row of pills, one per job or task, with a filter button. (Stored as "tabs".)
     case tabs
@@ -51,10 +51,10 @@ public enum NavGrouping: String, CaseIterable, Sendable {
         return legacyByRepo == false ? .none : .project
     }
 
-    /// The menu's words; Workshop calls a project a repo.
-    public func title(developer: Bool) -> String {
+    /// The menu's words.
+    public var title: String {
         switch self {
-        case .project: return developer ? "Repo" : "Project"
+        case .project: return "Project"
         case .status: return "Status"
         case .none: return "None"
         }
@@ -113,15 +113,28 @@ public enum NavSort: String, CaseIterable, Sendable {
     }
 }
 
-/// Where an item stands, for the "Show" filter. The same three states in both views.
+/// Where an item stands, for the "Show" filter.
 public enum NavState: Sendable {
     case needsYou, working, finished
 
-    /// A session: waiting or approval needs you; finished, stopped or exited is finished; anything else is working.
+    /// An open task: waiting or approval needs you; finished, stopped or exited also needs you (it is ready for review, not done:
+    /// a task is done only once it is closed, see `TaskStanding`); anything else is working.
     public static func session(status: String, exited: Bool) -> NavState {
-        if status == "finished" || status == "stopped" || exited { return .finished }
-        if status == "waiting" || status == "approval" { return .needsYou }
-        return .working
+        TaskStanding.of(status: status, exited: exited, closed: false, prState: "").state
+    }
+}
+
+/// Where a task stands and the words for it. A task is Done only once it is closed: its pull request was merged (or closed), or
+/// the owner closed it. Until then a task that has stopped running waits for the owner to review it.
+public enum TaskStanding {
+    public static func of(status: String, exited: Bool, closed: Bool, prState: String) -> (state: NavState, label: String) {
+        if closed { return (.finished, prState.uppercased() == "MERGED" ? "Merged" : "Closed") }
+        switch status {
+        case "waiting", "approval": return (.needsYou, StatusGlyph.words(status))
+        case "finished": return (.needsYou, "Ready for review")
+        case "stopped": return (.needsYou, "Stopped")
+        default: return exited ? (.needsYou, "Stopped") : (.working, StatusGlyph.words(status))
+        }
     }
 }
 
@@ -149,17 +162,17 @@ public enum NavStateFilter: String, CaseIterable, Sendable {
     }
 }
 
-/// One thing you can open, the same shape in both views: a job or a task.
+/// One thing you can open: a job or a task.
 public struct NavEntry: Identifiable, Equatable, Sendable {
     public let id: String
     public let title: String
-    /// The project (Factory) or repo and model (Developer).
+    /// The project, and for a task its model.
     public let subtitle: String
     /// Where it stands, in words.
     public let status: String
     public let needsYou: Int
     public let isFinished: Bool
-    /// The Factory request behind it, for its progress ring; nil for a session.
+    /// The job behind it, for its progress ring; nil for a session.
     public let request: RequestItem?
     /// The session status ("working", "waiting"...) for its dot; empty for a request.
     public let sessionStatus: String
@@ -195,6 +208,16 @@ public struct NavEntry: Identifiable, Equatable, Sendable {
         self.init(id: item.id, title: item.title, subtitle: projectTitle, status: item.status, needsYou: item.needsYou,
                   isFinished: item.isFinished, request: item, repo: item.project,
                   unseenResult: item.isDelivered && !seen.contains(item.id), kind: item.isFast ? .task : .job, updated: item.updatedAt)
+    }
+
+    /// A task. Whatever needs the owner (a question, an approval, or a result to review) counts once, as a decision; a closed
+    /// task is Done. A job's agent (`workAgent`) never needs the owner itself: its job reports for it.
+    public init(taskID id: String, title: String, subtitle: String, status: String, exited: Bool, closed: Bool, prState: String,
+                repo: String = "", workAgent: Bool = false, updated: Date? = nil) {
+        let standing = TaskStanding.of(status: status, exited: exited, closed: closed, prState: prState)
+        let state: NavState = workAgent && standing.state == .needsYou ? .working : standing.state
+        self.init(id: id, title: title, subtitle: subtitle, status: standing.label, needsYou: state == .needsYou ? 1 : 0,
+                  isFinished: closed, sessionStatus: status, state: state, repo: repo, unseenResult: false, kind: .task, updated: updated)
     }
 
     /// Something waits on the owner.
@@ -247,7 +270,7 @@ public struct NavLayout: Equatable, Sendable {
 }
 
 public enum NavList {
-    /// Builds the groups. `active` and `earlier` keep the order given (Factory has already put what needs you first). Entries
+    /// Builds the groups. `active` and `earlier` keep the order given (the caller has already put what needs you first). Entries
     /// that need a decision, or are a result not yet opened, go to "Needs me" (decisions first), wherever they came from. The
     /// rest follows `grouping`: one group per project in the order they first appear, or Working and Done, or one list.
     public static func layout(active: [NavEntry], earlier: [NavEntry] = [], grouping: NavGrouping = .project,

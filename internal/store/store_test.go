@@ -224,7 +224,7 @@ func TestLoadConfigConvertsTheOldAutonomyScale(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := s.LoadConfig()
-	if err != nil || got.WorkAutonomy != 7 || got.Version != 2 {
+	if err != nil || got.WorkAutonomy != 7 || got.Version != config.ConfigVersion {
 		t.Fatalf("%+v %v", got, err)
 	}
 	if err := s.SaveConfig(got); err != nil {

@@ -1,58 +1,22 @@
+import AgentKit
 import AppKit
 import SwiftUI
 
-/// Action names and default bindings mirror config.DefaultKeymap so the CLI and app share one keymap.
+/// Action names, titles and bindings. The bindings are the shared presets (AgentKit KeyPresets, the same
+/// as internal/config/keymap_vim.json and keymap_classic.json), so the CLI and the app share one keymap.
 enum Keymap {
-    static let defaults: [String: [String]] = [
-        "new": ["n", "cmd+n"],
-        "new_background": ["N", "shift+cmd+n"],
-        "quick": ["a", "shift+cmd+k"],
-        "developer": ["shift+cmd+u"],
-        "compare": ["v"],
-        "open": ["enter", "l"],
-        "ship": ["p", "shift+cmd+g"],
-        "model": ["c", "shift+cmd+m"],
-        "rename": ["e"],
-        "close": ["x"],
-        "history": ["h", "shift+cmd+y"],
-        "retry": ["f"],
-        "budget": ["b"],
-        "usage": ["u"],
-        "analytics": ["t", "shift+cmd+t"],
-        "settings": ["s", "cmd+,"],
-        "refresh": ["r"],
-        "help": ["?", "cmd+/"],
-        "quit": ["q", "cmd+q"],
-        "feedback": ["!"],
-        "memory": ["m"],
-        "todos": ["d", "shift+cmd+d"],
-        "doctor": ["shift+cmd+o"],
-        "palette": ["cmd+k"],
-        "sidebar": ["\\", "cmd+\\"],
-        "back": ["ctrl+\\"],
-        "next": ["cmd+]"],
-        "prev": ["cmd+["],
-        "search": ["/", "i"],
-        "down": ["j", "down"],
-        "up": ["k", "up"],
-        "top": ["gg", "home"],
-        "bottom": ["G", "end"],
-        "half_down": ["ctrl+d", "pgdown"],
-        "half_up": ["ctrl+u", "pgup"],
-        "hints": [";"],
-        "command": [":"],
-        "text_normal": ["esc", "ctrl+["],
-    ]
+    /// The Vim preset: the keys of a new install.
+    static let defaults: [String: [String]] = KeyPresets.vim
 
     static let titles: [String: String] = [
-        "new": "New job (Factory) or new task (Workshop)", "new_background": "New task in background (Workshop)",
-        "quick": "Quick task (Workshop)", "developer": "Switch between Factory and Workshop", "compare": "Compare Claude and Grok (Workshop)",
+        "new": "New task", "new_job": "New job", "new_background": "New task in background",
+        "quick": "Quick task", "compare": "Compare Claude and Grok",
         "open": "Open", "ship": "Ship", "model": "Change model", "rename": "Rename", "close": "Close",
         "history": "History", "retry": "Retry", "budget": "Budget", "usage": "Usage", "analytics": "Analytics",
         "settings": "Settings", "refresh": "Refresh", "help": "Help", "quit": "Quit", "feedback": "Report issue",
         "memory": "Memory", "todos": "To-dos", "doctor": "Doctor", "palette": "Command palette",
-        "sidebar": "Work page", "back": "Task overview", "next": "Next item", "prev": "Previous item",
-        "search": "Search",
+        "sidebar": "Back to the list", "back": "Task overview", "next": "Next item", "prev": "Previous item",
+        "search": "Search", "search_next": "Next match", "search_prev": "Previous match", "insert": "Start typing",
         "down": "Move down", "up": "Move up", "top": "Jump to top", "bottom": "Jump to bottom",
         "half_down": "Half page down", "half_up": "Half page up", "hints": "Show key hints",
         "command": "Command palette (Vim style)", "text_normal": "Leave typing mode",
@@ -60,22 +24,27 @@ enum Keymap {
 
     /// One line under each action in Settings.
     static let details: [String: String] = [
-        "new": "Factory: describe a job. A planner makes the plan, you approve it, then it is built, reviewed and tested. Workshop: start a task in a repo.",
-        "new_background": "Workshop: start a task without opening it.",
-        "quick": "Workshop: describe a problem, attach screenshots or a recording, and let an agent solve it in the background.",
-        "developer": "Switch the window between Factory and the Workshop.",
-        "compare": "Workshop: run Claude and Grok on the same prompt.", "open": "Open the highlighted row.",
-        "ship": "Workshop: commit, push and open a pull request.", "model": "Workshop: switch the model of the highlighted task.",
-        "rename": "Workshop: rename the highlighted task.", "close": "Workshop: close the highlighted task.",
-        "history": "Past and closed tasks.", "retry": "Workshop: restart a stopped task.",
+        "new": "Start a task in a project: one agent works on it straight away.",
+        "new_job": "Describe a job. A planner makes the plan, you approve it, then it is built, reviewed and tested.",
+        "new_background": "Start a task without opening it.",
+        "quick": "Describe a problem, attach screenshots or a recording, and let an agent solve it in the background.",
+        "compare": "Run Claude and Grok on the same prompt.", "open": "Open the highlighted row.",
+        "ship": "Commit, push and open a pull request.", "model": "Switch the model of the highlighted task.",
+        "rename": "Rename the highlighted task.", "close": "Close the highlighted task.",
+        "history": "Past and closed tasks.", "retry": "Restart a stopped task.",
         "budget": "Open spend and limits.", "usage": "Open usage.", "analytics": "Spend, usage and hours.",
         "settings": "Open Settings.", "refresh": "Reload everything from the daemon.", "help": "List the keys.",
-        "quit": "Quit AiMessage.", "feedback": "Report an issue.", "memory": "Search shared memory.",
+        "quit": "Quit AiMessage. :q is typed like in Vim.", "feedback": "Report an issue.", "memory": "Search shared memory.",
         "todos": "Open the to-do list.", "doctor": "Check the setup.", "palette": "Go to or do anything.",
-        "sidebar": "Go to the Work page, with every job and task.", "back": "Switch between a task's chat or terminal and its overview. Also detaches the CLI.",
-        "next": "Switch to the next row of the sidebar.", "prev": "Switch to the previous row of the sidebar.",
-        "search": "Search the list you are in.", "down": "Next row, or scroll down.",
-        "up": "Previous row, or scroll up.", "top": "First row, or scroll to the top. Two keys in a row.",
+        "sidebar": "Back out of a page to the Work page, with every job and task.",
+        "back": "Switch between a task's chat or terminal and its overview. Also detaches the CLI.",
+        "next": "Open the next job or task.", "prev": "Open the previous job or task.",
+        "search": "Search the list you are in.",
+        "search_next": "Go to the next row that matches the search.",
+        "search_prev": "Go to the previous row that matches the search.",
+        "insert": "Put the cursor in the box to type a new job or task.",
+        "down": "Next row, or scroll down.",
+        "up": "Previous row, or scroll up.", "top": "First row, or scroll to the top.",
         "bottom": "Last row, or scroll to the bottom.", "half_down": "Half a page down.",
         "half_up": "Half a page up.", "hints": "Label every control in the window; type a label to click it.",
         "command": "Opens the command palette, like : in Vim.",
@@ -84,36 +53,33 @@ enum Keymap {
 
     /// The sections of the Keys pane, in order.
     static let groups: [(title: String, icon: String, actions: [String])] = [
-        ("Open and new", "list.bullet.clipboard", ["open", "new"]),
-        ("View and Workshop", "hammer", ["developer", "new_background", "quick", "compare", "ship", "model", "rename", "close", "retry"]),
-        ("Panels", "rectangle.stack", ["history", "todos", "memory", "analytics", "budget", "usage", "doctor", "feedback", "help", "settings", "palette", "command"]),
-        ("Move", "arrow.up.and.down", ["down", "up", "top", "bottom", "half_down", "half_up", "search", "hints"]),
-        ("Window", "macwindow", ["sidebar", "back", "next", "prev", "refresh", "quit"]),
+        ("Move", "arrow.up.and.down", ["down", "up", "top", "bottom", "half_down", "half_up", "sidebar", "open",
+                                       "search", "search_next", "search_prev"]),
+        ("Items", "list.bullet.clipboard", ["next", "prev", "new", "new_job", "insert", "close", "ship", "rename", "retry",
+                                            "new_background", "quick", "compare", "model"]),
+        ("Panels", "rectangle.stack", ["analytics", "todos", "memory", "history", "settings", "budget", "usage", "doctor",
+                                       "feedback", "back"]),
+        ("Commands", "command", ["command", "palette", "quit", "help", "hints", "refresh"]),
         ("Typing", "keyboard", ["text_normal"]),
     ]
 
-    /// The actions a sequence like "gg" or a single key can trigger; used by lists and scrolling.
-    /// `pending` is the keys typed so far toward a sequence; returns whether `key` finishes a binding
-    /// of `action`, and the new pending text (empty unless `key` starts one).
+    /// Used by lists and scrolling for one action at a time. `pending` is the keys typed so far toward a
+    /// sequence; returns whether `key` finishes a binding of `action`, and the new pending text (empty
+    /// unless `key` continues a sequence of `action`).
     static func step(_ action: String, key: String, pending: String, in map: [String: [String]]) -> (hit: Bool, pending: String) {
         let typed = pending + key
         var partial = false
         for b in map[action] ?? [] {
             if b == typed { return (true, "") }
-            if b.count > typed.count, b.hasPrefix(typed), isListKey(b) { partial = true }
+            if KeyNames.isSequence(b), b.count > typed.count, b.hasPrefix(typed) { partial = true }
         }
         return (false, partial ? typed : "")
-    }
-
-    /// True when `key` could begin a multi-key binding of any action.
-    static func startsSequence(_ key: String, in map: [String: [String]]) -> Bool {
-        map.values.contains { $0.contains { $0.count > 1 && $0.hasPrefix(key) && !$0.contains("+") && !names.contains($0) } }
     }
 
     /// A plain one-character key, like j, as opposed to an arrow or a modifier combination.
     static func isPlainLetter(_ key: String) -> Bool { key.count == 1 }
 
-    static let names: Set<String> = ["enter", "esc", "tab", "up", "down", "left", "right", "home", "end", "pgup", "pgdown", "space", "backspace"]
+    static var names: Set<String> { KeyNames.named }
 
     /// The binding a key press makes, in keymap notation ("n", "N", "shift+cmd+n", "ctrl+\\", "pgdown").
     static func binding(from event: NSEvent) -> String? {
@@ -138,22 +104,9 @@ enum Keymap {
     }
 
     /// Single keys pressed in the list, without command/option.
-    static func isListKey(_ binding: String) -> Bool {
-        !binding.contains("cmd+") && !binding.contains("ctrl+") && !binding.contains("alt+") && !binding.contains("opt+")
-    }
+    static func isListKey(_ binding: String) -> Bool { KeyNames.isPlain(binding) }
 
-    static func label(_ binding: String) -> String {
-        if binding == "enter" { return "⏎" }
-        if isListKey(binding) { return binding }
-        var parts = binding.split(separator: "+").map(String.init)
-        let key = parts.popLast() ?? ""
-        var out = ""
-        if parts.contains("ctrl") { out += "⌃" }
-        if parts.contains("alt") || parts.contains("opt") { out += "⌥" }
-        if parts.contains("shift") { out += "⇧" }
-        if parts.contains("cmd") { out += "⌘" }
-        return out + (key.count == 1 ? key.uppercased() : key)
-    }
+    static func label(_ binding: String) -> String { KeyNames.label(binding) }
 
     static func shortcut(_ binding: String) -> KeyboardShortcut? {
         guard !isListKey(binding) else { return nil }

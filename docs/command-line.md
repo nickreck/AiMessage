@@ -72,12 +72,16 @@ Insight
   aimessage usage [--json]          monthly spend and token budgets
   aimessage cost [--session ID] [--json]   last request and session total (default: the session that last had usage)
   aimessage session ID [--json]     one session: tool, model, time, events, tokens by kind, cost
-  aimessage analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
+  aimessage analytics [--day|--week|--month|--quarter|--year] [-p|--previous N] [--from DATE --to DATE]
                      [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
                      [--no-history] [--refresh] [--detail] [--csv|--json]
   aimessage analytics import        read Claude Code, grok and git history now
   aimessage analytics explore [DATASET] --by DIM,DIM --measure M,M [--where DIM=A,B] [--sort -KEY] [--limit N] [window] [--csv|--json]
   aimessage analytics schema [DATASET]   datasets, dimensions and measures explore accepts
+  aimessage analytics report [--day|--week|--month|--quarter|--year] [-p N] [--csv|--json]
+                                   business report: requests, dollars and hours
+  aimessage analytics delivery [--day|--week|--month|--quarter|--year] [-p N] [--csv|--json]
+                                   delivery report: what is in flight, stuck and on whom
   aimessage timesheet               alias of analytics (Hours view)
   aimessage meetings ls|import FILE|clear
   aimessage memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
@@ -152,7 +156,7 @@ A first word that is not a command runs the prompt once in this terminal, in the
 
 ## Insight
 
-`usage` and its alias `budget` print the month. `analytics` and `timesheet` are in [Analytics](analytics.md); `--csv` prints the raw Hours CSV. `memory` is in [Memory](memory.md); `memory unwire` removes only AiMessage's hooks. `prompts` keeps saved prompts (`add NAME TEXT`), and `todos` (alias `todo`) keeps to-dos for the current repo (`--repo NAME` picks another, `--all` lists every repo's, and linking a session to a to-do with no repo adopts the session's): open ones sort by priority (`pri ID 0-3`), finished ones sink to the bottom. `todos run ID` starts a session on the to-do's prompt (or its title and notes) and links it; `ls` then shows that session's status, last commit and pull request, and the to-do finishes itself when the pull request merges. `link` attaches an existing session. Tags categorize to-dos like PR labels: `add --tag NAME TEXT`, `tag ID NAME` (or `-NAME` to remove), `tags` lists the ones in use, and `--tag NAME ls` filters. `ls` lists pinned sessions first (`pin`/`unpin`), then sessions needing you (approval, waiting, working), each newest prompt first.
+`usage` and its alias `budget` print the month. `analytics` and `timesheet` are in [Analytics](analytics.md). Every analytics command (`analytics`, `explore`, `report`, `delivery`) takes the window `--day`, `--week`, `--month` (the default), `--quarter` or `--year`, and `-p N` goes N windows back; `--csv` prints the raw Hours CSV. `memory` is in [Memory](memory.md); `memory unwire` removes only AiMessage's hooks. `prompts` keeps saved prompts (`add NAME TEXT`), and `todos` (alias `todo`) keeps to-dos for the current repo (`--repo NAME` picks another, `--all` lists every repo's, and linking a session to a to-do with no repo adopts the session's): open ones sort by priority (`pri ID 0-3`), finished ones sink to the bottom. `todos run ID` starts a session on the to-do's prompt (or its title and notes) and links it; `ls` then shows that session's status, last commit and pull request, and the to-do finishes itself when the pull request merges. `link` attaches an existing session. Tags categorize to-dos like PR labels: `add --tag NAME TEXT`, `tag ID NAME` (or `-NAME` to remove), `tags` lists the ones in use, and `--tag NAME ls` filters. `ls` lists pinned sessions first (`pin`/`unpin`), then sessions needing you (approval, waiting, working), each newest prompt first.
 
 `skill` keeps the [skill library](skills.md): `list`, `add ID NAME`, `import PATH` (a skill folder, a folder of skills, a plugin folder or a .zip), `rm ID`, `secret set ID NAME` (the value is read from standard input, never from an argument) and `secret rm ID NAME`.
 

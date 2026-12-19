@@ -1,61 +1,69 @@
 # Keyboard cheat sheet
 
-The Mac app is built to be driven from the keyboard. These are the defaults. Every one can be changed in Settings, Keys, and the full table is in [Settings](settings.md#keymap).
+The Mac app is built to be driven from the keyboard. Its keys follow Vim. These are the defaults. Every one can be changed in Settings, Keys, and the full table is in [Settings](settings.md#keymap).
 
-Single keys work when the sidebar has focus. The rows of the request list (the Factory view's left column) are one list: the arrow keys, `j` and `k`, `cmd+[` and `cmd+]`, and `cmd+1` to `cmd+9` walk them, and `Esc` clears the search (in the Developer view the same keys walk the session list instead). The page follows the highlighted row; `Enter` opens a request for typing. In the start box and on a request page, typing in a text box is never taken for a list key. On the involvement slider (New request, a request page, Settings) the left and right arrows, or `h` and `l`, change the level while the slider has focus. Combinations with `cmd`, `ctrl` or `shift+cmd` work everywhere.
+Single keys work when no text box has focus. The rows of the work page and the bar are one list of jobs and tasks: the arrow keys, `j` and `k`, `gt` and `gT`, and `cmd+1` to `cmd+9` walk them, and `Esc` clears the search. The page follows the highlighted row; `Enter` or `l` opens it. A focused text box (the start box, search, a job's message box, an agent's composer) keeps its keys; `Esc` leaves it. On the involvement slider (New job, a job's page, Settings) the left and right arrows, or `h` and `l`, change the level while the slider has focus. Combinations with `cmd`, `ctrl` or `shift+cmd` work everywhere, and they are the same in both key styles.
+
+**Two keys in a row** make one command, as in Vim: `gg`, `gt`, `dd`, `cw`, `ga`. The first key (`g`, `d`, `c`) does nothing on its own; it waits a moment for the second. `:` opens the palette, unless you type `q` straight after it: `:q` quits.
+
+**Classic keys.** If you prefer one letter per command (`n` new task, `t` analytics, `x` close, `q` quit), pick Classic at the top of Settings, Keys. The keys you changed yourself stay as you set them in either style. The command-line tool reads the same two presets, so its keys match the app's.
+
+**Domain experts** (Settings, General, How you work) see no key hints: the hint bar, tooltips, the palette and the Keys tab hide them. Every key below still works for them.
 
 ## The five you need
 
 | Key | Does |
 | --- | --- |
-| `n` or `cmd+n` | New request |
-| `cmd+k` | Go to or do anything (the palette) |
-| `cmd+]` and `cmd+[` | Next and previous row of the sidebar |
-| `shift+cmd+u` | Switch between Factory and the Workshop |
+| `o` or `cmd+n` | New task |
+| `O` or `shift+cmd+j` | New job |
+| `:` or `cmd+k` | Go to or do anything (the palette) |
+| `gt` and `gT` (`cmd+]` and `cmd+[`) | Next and previous job or task |
 | `?` | Show every key |
 
-## Requests
+## Starting work
+
+The New menu (on the work page, and in the bar while something is open) and File, New have all five.
 
 | Key | Does |
 | --- | --- |
-| `n` or `cmd+n` | [New request](work.md): describe what you want; the Fast lane switch skips planning for a small fix |
+| `O` or `shift+cmd+j` | [New job](work.md): describe what you want; a planner plans it, then it is built, reviewed and tested |
+| `o` or `cmd+n` | New task: one agent works on it straight away |
+| `shift+cmd+n` | New task in the background |
+| `shift+cmd+k` | Quick task |
+| `alt+cmd+n` | Compare Claude and Grok on one prompt |
+| `i` | Start typing in the start box |
+
+## Jobs and tasks
+
+| Key | Does |
+| --- | --- |
 | `Enter` or `l` | Open the highlighted row |
+| `h` | Back out of a task's page to the work page (on a job's page, `cmd+\`) |
+| `gt` / `gT` | Next / previous job or task |
 | `cmd+1` to `cmd+9` | Jump to that row of the list |
-| (request menu) | Pause or resume, Budget, Restart an agent, Open in developer view, Cancel, Close. They have no keys |
-
-## Workshop (the old Developer view)
-
-These work in the Workshop (`shift+cmd+u`, the switch in the window header, View, Switch to Workshop, or Settings, General, View). There `n` starts a task instead of a job; the Workshop never starts jobs.
-
-| Key | Does |
-| --- | --- |
-| `shift+cmd+u` | Switch to the Factory view |
-| `n` or `cmd+n` | New session |
-| `N` or `shift+cmd+n` | New session in the background |
-| `a` or `shift+cmd+k` | Quick task |
-| `v` | Compare Claude and Grok on one prompt |
-| `e` | Rename the highlighted session |
-| `c` | Change model (not offered for a request's planner or builder) |
-| `f` | Retry a stopped session |
-| `x` | Close |
+| `cw` | Rename the highlighted task |
+| `shift+cmd+m` | Change model (not offered for a job's planner or builder) |
+| `.` | Retry a stopped task |
+| `dd` | Close the highlighted task |
 | `p` or `shift+cmd+g` | Ship: commit, push, open a pull request |
-| `shift+cmd+e` | Chat or terminal |
-| `ctrl+\` | Leave a terminal and go back to the list |
-| (Developer menu) | Open Planner and Builder Side by Side: a request's two chats next to each other. It has no key; the toolbar split button flips a pair between side by side and one at a time |
+| `ctrl+\` | Leave a chat or terminal and go back to its overview |
+| (job menu) | Pause or resume, Budget, Restart an agent, Open session, Cancel, Close. They have no keys |
+| (job menu, Open session) | Planner and builder side by side: a job's two chats next to each other. It has no key; the toolbar split button (or Task, Show Tasks Side by Side) flips a pair between side by side and one at a time |
 
 ## Panels
 
 | Key | Opens |
 | --- | --- |
-| `d` | [To-dos](todos.md). Inside the sheet: `w` makes the highlighted to-do a request, `n` new, `e` edit, `r` run, `p` priority, `t` tag, `o` repo, `space` done |
-| `t` | [Analytics](analytics.md) |
-| `h` | History of closed sessions |
-| `m` | Memory search |
-| `u` / `b` | Usage / budget |
-| `s` or `cmd+,` | Settings |
+| `ga` or `shift+cmd+t` | [Analytics](analytics.md) |
+| `gd` or `shift+cmd+d` | [To-dos](todos.md). Inside the sheet: `Enter` (or `r`) runs the highlighted to-do as a task, `w` plans it as a job, `n` new, `e` edit, `p` priority, `t` tag, `o` project, `space` done |
+| `gm` | Memory search |
+| `gh` or `shift+cmd+y` | History of closed tasks |
+| `gs` or `cmd+,` | Settings |
+| `gb` / `gu` | Budget / usage |
 | `shift+cmd+o` | Doctor |
-| `\` or `cmd+\` | Show or hide the sidebar (the session list, or the request list in the Factory view) |
+| `\` or `cmd+\` | Go to the work page, with every job and task |
 | `r` | Refresh from the daemon |
+| `!` | Report an issue |
 
 ## Moving around
 
@@ -65,8 +73,18 @@ These work in the Workshop (`shift+cmd+u`, the switch in the window header, View
 | `gg` / `G` | Top / bottom |
 | `ctrl+d` / `ctrl+u` | Half a page down / up |
 | `/` | Search the list you are in |
+| `n` / `N` | Next / previous row that matches the search |
 | `Enter` | Pick |
 | `Esc` | Back one step, or close |
+
+## Commands
+
+| Key | Does |
+| --- | --- |
+| `:` | The palette (also `cmd+k`). Type `:q` in it, or `q` after the `:` that opened it, to quit |
+| `:q` or `cmd+q` | Quit |
+| `?` or `cmd+/` | Keyboard help |
+| `;` | Key hints: label every control (below) |
 
 ## Click anything with the keyboard
 
@@ -74,4 +92,19 @@ Press `;`. Every button, tab, toggle and row gets a yellow label. Type a label t
 
 ## Text boxes use Vim
 
-Every text box opens in insert mode, so typing just works. `Esc` goes to normal mode (`h j k l w b e 0 $`, `d c y` with motions, `u`, `.`, and visual `v` / `V`). You can turn this off or remap it in Settings, Keys. See [Keyboard only](settings.md#keyboard-only).
+Every text box opens in insert mode, so typing just works. `Esc` (or `ctrl+[`) goes to normal mode (`h j k l w b e 0 $`, `d c y` with motions, `u`, `.`, and visual `v` / `V`). You can turn this off or remap it in Settings, Keys. See [Keyboard only](settings.md#keyboard-only).
+
+## The Classic keys
+
+| Key | Does |
+| --- | --- |
+| `n` / `N` | New task / new task in the background |
+| `a` | Quick task |
+| `v` | Compare |
+| `e` / `c` / `f` / `x` | Rename / change model / retry / close |
+| `t` / `d` / `m` / `h` / `s` | Analytics / to-dos / memory / history / settings |
+| `b` / `u` | Budget / usage |
+| `i` or `/` | Search |
+| `q` | Quit |
+
+Everything else (`j`, `k`, `gg`, `G`, `l`, `Enter`, `p`, `r`, `;`, `:`, `?`, `\` and every `cmd` key) is the same as Vim.

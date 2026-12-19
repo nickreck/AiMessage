@@ -1,3 +1,4 @@
+import AgentKit
 import AppKit
 import SwiftUI
 
@@ -32,6 +33,13 @@ enum KeyGate {
     }
 
     static func route(_ event: NSEvent) -> Bool {
+        // A domain expert's menus leave out the items that only show keys (Keyboard Shortcuts), and their
+        // ⌘ shortcuts with them; the keys still work, so they are run here.
+        if !suspended, event.window != nil, let binding = Keymap.binding(from: event),
+           let action = KeyHints.hiddenMenuAction(binding, keymap: AppModel.shared.keymap, audience: AppModel.shared.audience) {
+            if action == "help", AppModel.shared.sheet != .help { AppModel.shared.present(.help) }
+            return true
+        }
         guard !suspended, !textPopoverOpen, let window = event.window, window.isKeyWindow, let key = ListKeys.name(event) else { return false }
         let model = AppModel.shared
         let map = model.keymap
@@ -49,15 +57,62 @@ enum KeyGate {
         let inTerminal = model.open != nil && window.attachedSheet == nil && model.sheet == nil && window.isMainWindow
         if inTerminal { return false }
 
-        if map["hints"]?.contains(key) == true {
-            Hints.shared.begin(in: window)
-            return true
-        }
-        if map["command"]?.contains(key) == true, model.sheet != .palette {
-            model.present(.palette)
-            return true
+        // The key hints (;), the palette (:) and :q. ":" waits for a q; it opens the palette when the wait runs
+        // out or the next key is another one.
+        if model.sheet != .palette || command.waiting, event.timestamp != lastStamp {
+            lastStamp = event.timestamp
+            let keys = ownKeys(map)
+            let fired = command.feed(key, in: keys)
+            if command.waiting {
+                armTimeout(window, keys)
+                return true
+            }
+            commandTimeout?.cancel()
+            if !fired.isEmpty {
+                fired.forEach { run($0, in: window) }
+                return true
+            }
         }
         return scroll(key, in: window, map: map)
+    }
+
+    // MARK: Hints, palette and :q
+
+    /// The actions the gate runs itself, in every window outside a text box and a terminal.
+    static let ownActions = ["hints", "command"]
+    private static var command = KeySequencer()
+    private static var commandTimeout: DispatchWorkItem?
+    /// The list monitors call `route` too: a key already seen is not fed twice.
+    private static var lastStamp: TimeInterval = -1
+
+    /// The gate's bindings: the hints and the palette, plus the quit sequences (:q). A single-key quit
+    /// (Classic's q) stays the list's, so it never quits from a sheet.
+    private static func ownKeys(_ map: [String: [String]]) -> [String: [String]] {
+        var keys: [String: [String]] = [:]
+        for action in ownActions { keys[action] = map[action] }
+        keys["quit"] = (map["quit"] ?? []).filter(KeyNames.isSequence)
+        return keys
+    }
+
+    private static func armTimeout(_ window: NSWindow, _ keys: [String: [String]]) {
+        commandTimeout?.cancel()
+        let work = DispatchWorkItem { [weak window] in
+            MainActor.assumeIsolated {
+                guard let window, let action = command.timeout(in: keys) else { return }
+                run(action, in: window)
+            }
+        }
+        commandTimeout = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + KeySequencer.waitSeconds, execute: work)
+    }
+
+    private static func run(_ action: String, in window: NSWindow) {
+        switch action {
+        case "hints": Hints.shared.begin(in: window)
+        case "command": if AppModel.shared.sheet != .palette { AppModel.shared.present(.palette) }
+        case "quit": NSApp.terminate(nil)
+        default: break
+        }
     }
 
     // MARK: Scrolling

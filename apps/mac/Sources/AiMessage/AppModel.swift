@@ -21,7 +21,7 @@ final class AppModel: ObservableObject {
     }
     /// Per-session PR/CI and cost figures for the session list.
     @Published private(set) var stats: [String: SessionStat] = [:]
-    /// What the sidebar highlights: a request ("w:<id>") or a session id. Nothing selected (the Factory view's start box) at first.
+    /// What the sidebar highlights: a request ("w:<id>") or a session id. Nothing selected (the start box) at first.
     @Published var selectedID: String?
     @Published var open: OpenTarget? {
         didSet {
@@ -49,39 +49,9 @@ final class AppModel: ObservableObject {
     @Published var composeFocusPending = false
     /// Set with New job or New task: which mode the start box opens in (the box takes it with the cursor).
     @Published var composeMode: StartMode?
-    /// Bumped to open the Workshop's Quick panel; the start bar watches it.
-    @Published var quickRequest = 0
-    /// Which complete experience the window shows. Remembered between launches; the old "Show developer view"
-    /// toggle migrates to Developer on first read.
-    @Published private(set) var viewMode = ViewMode.resolve(
-        stored: UserDefaults.standard.string(forKey: ViewMode.storageKey),
-        legacyDeveloper: UserDefaults.standard.object(forKey: ViewMode.legacyKey) as? Bool)
-    var developerView: Bool { viewMode == .developer }
-
-    /// Switches between Factory and the Workshop. Both list the same jobs and tasks, so the selection stays when it is still listed;
-    /// otherwise it falls back (Factory: nothing selected, the start box; Workshop: the first item or the empty state). A sheet that
-    /// belongs to the mode being left is closed.
-    func setViewMode(_ mode: ViewMode) {
-        guard mode != viewMode else { return }
-        dissolveWindow()
-        UserDefaults.standard.set(mode.rawValue, forKey: ViewMode.storageKey)
-        UserDefaults.standard.removeObject(forKey: ViewMode.legacyKey)
-        switch sheet {
-        case .newRequest where mode == .developer, .newSession where mode == .factory: sheet = nil
-        default: break
-        }
-        viewMode = mode
-        workPair = []
-        open = nil
-        showingPage = true
-        selectedID = mode.selection(after: selectedID, ids: navLayout.ids)
-        query = ""
-        updateBadge()
-    }
-
-    func toggleViewMode() { setViewMode(viewMode.other) }
-
-    /// The main window, for the dissolve between views.
+    /// A request to open the Quick task panel; the New menu on the work page takes it, and it expires if none does.
+    @Published var quickRequest = PendingRequest()
+    /// The main window.
     weak var window: NSWindow?
 
     /// Fades the whole window from what it shows now to what the next layout change makes it show. The sidebar width,
@@ -94,15 +64,15 @@ final class AppModel: ObservableObject {
         fade.type = .fade
         fade.duration = 0.25
         fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-        layer.add(fade, forKey: "viewModeDissolve")
+        layer.add(fade, forKey: "navDissolve")
     }
 
-    /// How the window moves between items: a row of pills with a filter, or the page only. The same in both views.
+    /// How the window moves between items: a row of pills with a filter, or the page only.
     @Published private(set) var navStyle = NavStyle.resolve(stored: UserDefaults.standard.string(forKey: NavStyle.storageKey))
     /// Whether the work bar's filter panel is open.
     @Published var navListOpen = false
 
-    /// How big text, icons and the columns that hold text are drawn: 1 is 100%. Remembered across launches; the same in both views.
+    /// How big text, icons and the columns that hold text are drawn: 1 is 100%. Remembered across launches.
     @Published private(set) var zoom = Zoom.resolve(stored: UserDefaults.standard.object(forKey: Zoom.storageKey) as? Double)
 
     func setZoom(_ value: Double) {
@@ -124,7 +94,7 @@ final class AppModel: ObservableObject {
         navStyle = style
     }
 
-    /// The Factory view's project filter: a project name, or "" for every project. Remembered across launches.
+    /// The project filter: a project name, or "" for every project. Remembered across launches.
     @Published var projectFilter = UserDefaults.standard.string(forKey: AppModel.projectFilterKey) ?? "" {
         didSet {
             guard projectFilter != oldValue else { return }
@@ -133,12 +103,12 @@ final class AppModel: ObservableObject {
         }
     }
     static let projectFilterKey = "factory.projectFilter"
-    /// The "Show" filter (needs you, working, finished), in both views. Not remembered: a filter should never hide things
+    /// The "Show" filter (needs you, working, finished). Not remembered: a filter should never hide things
     /// after a relaunch.
     @Published var stateFilter = NavStateFilter.all {
         didSet { if stateFilter != oldValue { resetPaging() } }
     }
-    /// The "Kind" filter (jobs, tasks), in both views. Not remembered, like the Show filter.
+    /// The "Kind" filter (jobs, tasks). Not remembered, like the Show filter.
     @Published var kindFilter = NavKindFilter.all {
         didSet { if kindFilter != oldValue { resetPaging() } }
     }
@@ -271,6 +241,11 @@ final class AppModel: ObservableObject {
 
     // MARK: Derived state
 
+    /// Closed tasks (merged or closed), newest first: listed as Done. Loaded apart from the open sessions.
+    @Published var closedTasks: [Session] = [] { didSet { navCache = nil } }
+    private var closedTasksLoaded = false
+    private var openSessionIDs: Set<String> = []
+
     /// The tasks: sessions sent straight to an agent, that belong to no job (a job's manager, builder and reviewer are part of it).
     var taskSessions: [Session] { sessions.filter { $0.workID.isEmpty && !$0.isWorkAgent } }
 
@@ -286,7 +261,7 @@ final class AppModel: ObservableObject {
     /// Every request, planned or quick, as the list shows it (before the project filter and the search).
     var requestItems: [RequestItem] { RequestList.items(works: works, fast: fastLane) }
 
-    /// The sessions of the developer view, in display order (every session, each work agent too). The search narrows it.
+    /// Every session, in display order (every session, each work agent too). The search narrows it.
     var sidebarEntries: [SidebarEntry] {
         SidebarEntry.build(sessions: sessions, works: [], query: query)
     }
@@ -311,24 +286,41 @@ final class AppModel: ObservableObject {
     }
 
     func session(_ id: String) -> Session? { sessions.first { $0.id == id } }
+    /// A closed task, as listed under Done.
+    func closedTask(_ id: String) -> Session? { closedTasks.first { $0.id == id } }
 
+    /// The keymap in force: the preset of the key style (Vim unless set to Classic) with the user's overrides over it.
     var keymap: [String: [String]] {
-        mergeKeymap(Keymap.defaults, parseKeymap(settings["keymap"]))
+        KeyPresets.effective(style: keyStyle, overrides: parseKeymap(settings["keymap"]))
     }
 
-    /// The first key label for an action, or "" when it has none.
+    /// "vim" or "classic", from the `key_style` setting; empty means Vim.
+    var keyStyle: String { KeyPresets.style(settings.str("key_style")) }
+
+    /// Who the user is, from the `audience` setting; missing means engineer.
+    var audience: UserAudience { UserAudience(setting: settings.str("audience")) }
+
+    /// Engineers see the key hints; domain experts don't (every key still works for them).
+    var isEngineer: Bool { audience.showsKeys }
+
+    /// The first key label for an action, or "" when it has none or keys are hidden.
     func firstKey(_ action: String) -> String {
-        keymap[action]?.first.map(Keymap.label) ?? ""
+        KeyHints.firstKey(keymap[action] ?? [], for: audience)
     }
 
+    /// Every key label of an action, or "" when it has none or keys are hidden.
     func keys(_ action: String) -> String {
-        (keymap[action] ?? []).map(Keymap.label).joined(separator: " ")
+        KeyHints.keys(keymap[action] ?? [], for: audience)
     }
 
-    /// Tooltip text: the control's name, then its hotkeys when it has any.
+    /// A key written out by hand ("⌘P"), or "" when keys are hidden.
+    func keyHint(_ text: String) -> String {
+        KeyHints.literal(text, for: audience)
+    }
+
+    /// Tooltip text: the control's name, then its hotkeys when it has any and keys are shown.
     func tip(_ name: String, _ action: String? = nil) -> String {
-        let k = action.map { keys($0) } ?? ""
-        return k.isEmpty ? name : "\(name) (\(k))"
+        KeyHints.tip(name, keys: action.flatMap { keymap[$0] } ?? [], for: audience)
     }
 
     var notifyEnabled: Bool { settings["notify"] == nil ? true : settings.bool("notify") }
@@ -407,6 +399,8 @@ final class AppModel: ObservableObject {
 
     func reload() async {
         await reloadSessions()
+        // Refresh fixes a stale Done list too: reloadSessions fetches the closed tasks only when the open ones change.
+        await reloadClosedTasks()
         await reloadWorks()
         await reloadStats()
         await reloadBudget()
@@ -448,14 +442,20 @@ final class AppModel: ObservableObject {
             sessions = SessionOrder.sorted(obj.list("sessions").compactMap(Session.init),
                                            pinned: \.pinned, status: \.status, prompted: \.lastPromptAt)
             status = "Ready"
+            // The closed tasks change only when an open one closes (or one is reopened): fetch them again then, without holding
+            // up this refresh.
+            let ids = Set(sessions.map(\.id))
+            if ids != openSessionIDs || !closedTasksLoaded {
+                openSessionIDs = ids
+                Task { await reloadClosedTasks() }
+            }
         } catch {
             status = "\(error)"
         }
         loaded = true
-        // A selection that is gone falls back: Factory to the start box; the Workshop to the first item.
-        if let id = selectedID, session(id) == nil, SidebarID.isSession(id) {
-            selectedID = viewMode.selection(after: nil, ids: navLayout.ids)
-        }
+        // A selection that is gone falls back to nothing selected (the start box). A task that just closed stays selected: it is
+        // listed as Done.
+        if let id = selectedID, session(id) == nil, closedTask(id) == nil, SidebarID.isSession(id) { selectedID = nil }
         if let id = open?.sessionID, session(id) == nil { open = nil }
         if !comparePair.isEmpty {
             let kept = comparePair.filter { session($0) != nil }
@@ -466,6 +466,17 @@ final class AppModel: ObservableObject {
             let pruned = SplitPairing.pruned(workPair) { session($0) != nil }
             if pruned != workPair { workPair = pruned }
         }
+        updateBadge()
+    }
+
+    /// Closed tasks, newest first, as GET /v1/sessions?closed=1 lists them (the newest 200). A task is listed as Done once closed.
+    func reloadClosedTasks() async {
+        guard let obj = try? await client.json("GET", "/v1/sessions?closed=1") as? JSON else { return }
+        let open = Set(sessions.map(\.id))
+        let next = obj.list("sessions").compactMap(Session.init)
+            .filter { $0.closed && !open.contains($0.id) && $0.workID.isEmpty && !$0.isWorkAgent }
+        closedTasksLoaded = true
+        if next != closedTasks { closedTasks = next }
         updateBadge()
     }
 
@@ -580,24 +591,29 @@ final class AppModel: ObservableObject {
         if let work = SidebarID.workID(id) { openWork(work) } else { openSession(id) }
     }
 
-    /// Opens the Quick panel in the Workshop's start bar, on the work page.
+    /// Opens the Quick task panel under the New menu, on the work page (so a New menu is on screen to take it).
     func openQuick() {
         showPage()
-        quickRequest += 1
+        let token = quickRequest.request()
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            self?.quickRequest.expire(token)
+        }
     }
 
     /// New job: shows the start box on the right and puts the cursor in it.
     func newRequest() { startComposing(.plan) }
 
-    /// New task from Factory: the same start box, in Task mode. The Workshop starts tasks with the New task sheet instead.
-    func newTask() {
-        if developerView { present(.newSession(background: false, compare: false)) } else { startComposing(.quick) }
-    }
+    /// Vim's i: the cursor in the start box, in the mode it has, bringing the box up if another page shows.
+    func startTyping() { startComposing(nil) }
 
-    /// Jobs are started in Factory only.
-    private func startComposing(_ mode: StartMode) {
-        if developerView { setViewMode(.factory) }
-        composeMode = mode
+    /// New task: the New task sheet, with the agent, model, project and options to pick.
+    func newTask() { present(.newSession(background: false, compare: false)) }
+
+    /// The start box on the right, in Job or Task mode, with the cursor in it.
+    /// nil keeps the mode the box has (Vim's i: start typing).
+    func startComposing(_ mode: StartMode?) {
+        if let mode { composeMode = mode }
         workPair = []
         selectedID = nil
         open = nil
@@ -617,9 +633,6 @@ final class AppModel: ObservableObject {
         open = nil
         showingPage = true
     }
-
-    /// Opens an agent of a request (or any session) in the developer view's chat or terminal. Works with the toggle off.
-    func openInDeveloperView(_ sessionID: String) { openSession(sessionID) }
 
     // MARK: Viewing, badge, notifications
 
@@ -682,7 +695,7 @@ final class AppModel: ObservableObject {
         return [id] + (splitPartner.map { [$0] } ?? [])
     }
 
-    /// Request pages on screen right now (the Factory view's WorkView), while the app is frontmost.
+    /// Request pages on screen right now (WorkView), while the app is frontmost.
     var viewingWorkIDs: [String] {
         guard windowIsShowing, let id = open?.workID ?? SidebarID.workID(selectedID) else { return [] }
         return [id]
@@ -718,17 +731,9 @@ final class AppModel: ObservableObject {
         }
     }
 
+    /// The Dock icon counts what the "Needs me" filter lists (each job or task once), in or out of the app, and clears at zero.
     func updateBadge() {
-        if !developerView {
-            // The Dock icon counts the requests waiting on you, in or out of the app, and clears at zero.
-            let results = requestItems.filter { $0.isDelivered && !seenResults.contains($0.id) }.count
-            NSApp.dockTile.badgeLabel = RequestList.dockBadge(waiting: RequestList.waitingCount(requestItems) + results)
-            return
-        }
-        // A manager or worker is driven by its work item: it waits between turns by design, so only
-        // the work item's own "needs you" items count for it.
-        let count = sessions.filter { $0.needsAttention && !$0.isWorkAgent }.count + WorkNeeds.total(works)
-        NSApp.dockTile.badgeLabel = NSApp.isActive || count == 0 ? nil : "\(count)"
+        NSApp.dockTile.badgeLabel = RequestList.dockBadge(waiting: overallCounts[.needsYou] ?? 0)
     }
 
     /// A `notify` event from the daemon: a session or job that needs the owner, or finished. Looking at it already: nothing. In the
@@ -736,7 +741,7 @@ final class AppModel: ObservableObject {
     private func notify(_ data: JSON) {
         let id = data.str("id")
         let isWork = data.str("kind") == "work"
-        let name = data.str("name").isEmpty ? (developerView ? "Task" : "Job") : data.str("name")
+        let name = data.str("name").isEmpty ? NotifyText.fallbackTitle(isWork: isWork) : data.str("name")
         let status = data.str("status")
         let viewing = isWork ? viewingWorkIDs.contains(id) || (windowIsShowing && open?.workID == id) : viewingIDs.contains(id)
         let route = NotifyRoute.route(enabled: notifyEnabled, windowShowing: windowIsShowing, viewingTarget: viewing)
@@ -746,15 +751,11 @@ final class AppModel: ObservableObject {
             // The notice only names the item. When it is waiting on the owner, fetch what it asks so the notice can show it and
             // take the answer; if that fails, it is the plain notice as before.
             let fetched = await noticeDetails(id: id, isWork: isWork, status: status, entryKind: data.str("entry"), entryID: data.str("entry_id"))
-            let text: (kind: NotifyKind, body: String)
-            if isWork {
-                // The id of a work notification is the WORK id, not a session id; the text comes from the entry kind. The entry behind
-                // it says more than its kind (a budget approval is not a plan approval, the closing report is a delivery).
-                let known = fetched.entry ?? workControllers[id]?.feed.entries.first { String($0.id) == data.str("entry_id") }
-                text = NotifyText.job(entry: known, entryKind: data.str("entry"))
-            } else {
-                text = NotifyText.session(status: status, developer: developerView)
-            }
+            // The id of a work notification is the WORK id, not a session id; its text comes from the entry kind. The entry behind
+            // it says more than its kind (a budget approval is not a plan approval, the closing report is a delivery). A task's
+            // text comes from its status.
+            let known = isWork ? fetched.entry ?? workControllers[id]?.feed.entries.first { String($0.id) == data.str("entry_id") } : nil
+            let text = NotifyText.text(isWork: isWork, status: status, entry: known, entryKind: data.str("entry"))
             let body = fetched.prompt?.body ?? fetched.plainBody ?? text.body
             switch route {
             case .none: return
@@ -856,6 +857,14 @@ final class AppModel: ObservableObject {
     }
 
     func openSession(_ id: String) {
+        // A closed task has no chat or terminal to type in: it shows its read-only page, with Reopen.
+        if session(id) == nil, closedTask(id) != nil {
+            workPair = []
+            selectedID = id
+            open = nil
+            showingPage = false
+            return
+        }
         if !workPair.contains(id) { workPair = [] }
         selectedID = id
         open = .session(id)

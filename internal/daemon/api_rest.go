@@ -137,8 +137,8 @@ func (s *Server) analyticsExplore(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// analyticsBusiness is the business report: requests, dollars and hours for a month, quarter or
-// year. format=csv returns the request list as CSV.
+// analyticsBusiness is the business report: requests, dollars and hours for a day, week, month,
+// quarter or year. format=csv returns the request list as CSV.
 func (s *Server) analyticsBusiness(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	page, ok := reportPage(w, q)
