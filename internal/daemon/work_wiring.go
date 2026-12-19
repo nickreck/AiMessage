@@ -150,6 +150,7 @@ func (s *Server) wakeWork(id string) {
 // startWork starts the orchestrator. tick is its periodic trigger; nil makes a 5 second ticker.
 // It runs until the daemon quits. Call it after sessions are restored.
 func (s *Server) startWork(tick <-chan time.Time) {
+	s.sweepClosedWorkSessions()
 	if tick == nil {
 		t := time.NewTicker(workEvery)
 		go func() { <-s.quit; t.Stop() }()
@@ -179,6 +180,14 @@ func (s *Server) startWork(tick <-chan time.Time) {
 type workAgents struct {
 	m   *sessions.Manager
 	srv *Server
+}
+
+// StartManager creates the manager of a work item that was saved without one (the daemon stopped
+// before it could). The model and effort of the original request were not kept, so the settings of
+// now choose them.
+func (a workAgents) StartManager(w store.Work) error {
+	cfg := configOf(a.srv.store)
+	return a.srv.startManager(w, cfg.PlannerModel(), cfg.PlannerEffort())
 }
 
 // StartWorker creates the worker session of a work item: an ordinary chat session with the worker
@@ -294,6 +303,28 @@ func (a workAgents) snapshot(id string) (chat.Snapshot, bool) {
 		return chat.Snapshot{}, false
 	}
 	return ch.Snapshot(), true
+}
+
+// SeenEntry reports whether the session's conversation holds the ledger entry in a user message the
+// agent has started answering. Every message the orchestrator sends for an entry carries
+// "(ledger #<id>)", which is what is looked for.
+func (a workAgents) SeenEntry(id string, entry int64) bool {
+	snap, ok := a.snapshot(id)
+	if !ok {
+		return false
+	}
+	tag := fmt.Sprintf("(ledger #%d)", entry)
+	for _, m := range snap.Messages {
+		if m.Role != chat.RoleUser || !m.Delivered {
+			continue
+		}
+		for _, p := range m.Parts {
+			if p.Type == chat.PartText && strings.Contains(p.Text, tag) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (a workAgents) Delivered(id, msgID string) bool {

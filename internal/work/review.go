@@ -218,21 +218,22 @@ func (s *Service) ClaimIntegrationReviewer(workID, sessionID string) (store.Work
 
 // ReviewerStarted records that a reviewer session exists: the ledger entry its cost is attributed
 // through. pieceID is empty for the reviewer of the whole change.
-func (s *Service) ReviewerStarted(workID, pieceID, sessionID, worktree, model, effort string) {
+func (s *Service) ReviewerStarted(workID, pieceID, sessionID, worktree, model, effort string) error {
 	defer s.lock(workID)()
 	w, err := s.open(workID)
 	if err != nil {
-		return
+		return err
 	}
 	what := "piece " + pieceID
 	if pieceID == "" {
 		what = "the whole change"
 	}
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindReviewStarted, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Reviewer started: " + what,
+	_, _, err = s.appendEntry(w, store.WorkEntry{Kind: KindReviewStarted, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Reviewer started: " + what,
 		Body:    fmt.Sprintf("A reviewer (%s) started on %s.", model, what),
 		Data:    map[string]any{"piece": pieceID, "session": sessionID, "worktree": worktree, "model": model, "effort": effort},
 		IdemKey: "reviewstarted:" + sessionID})
 	s.changed(workID)
+	return err
 }
 
 // requestPieceReview is the review_requested entry of a round, written by report_done.
@@ -244,7 +245,7 @@ func (s *Service) requestPieceReview(w store.Work, gx *ExecGraph, row store.Work
 	}
 	body := ReviewRequestText(ReviewRequest{Round: round, Piece: s.BuilderPieceFor(w, gx, row), Branch: row.Branch, Items: s.pieceReviewItems(w, gx, row), Previous: prev,
 		DoneSummary: summary, DoneVerification: verification})
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review %s, round %d", piece.Title, round), Body: body,
+	s.note(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review %s, round %d", piece.Title, round), Body: body,
 		Data:    map[string]any{"piece": row.ID, "round": round, "branch": row.Branch},
 		IdemKey: fmt.Sprintf("reviewreq:%s:%s:%d", w.ID, row.ID, round)})
 }
@@ -440,11 +441,6 @@ func (s *Service) submitReview(w store.Work, args map[string]any, idem string) (
 	if problems = append(problems, more...); len(problems) > 0 {
 		return nil, problemsError(problems)
 	}
-	if _, changed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusReviewing}, func(p *store.WorkPiece) bool { p.Status = store.PieceStatusVerifying; return true }); err != nil {
-		return nil, err
-	} else if !changed {
-		return nil, errors.New("the piece is no longer under review")
-	}
 	piece, _ := gx.Graph.Piece(pieceID)
 	data := map[string]any{"piece": pieceID, "round": row.ReviewRound, "verdict": verdict, "items": ra.Items, "findings": nonNilFindings(ra.Findings), "summary": ra.Summary,
 		"reviewer_session": row.ReviewerSession, "model": s.reviewerModel(w.ID, row.ReviewerSession)}
@@ -459,6 +455,14 @@ func (s *Service) submitReview(w store.Work, args map[string]any, idem string) (
 		IdemKey: fmt.Sprintf("review:%s:%s:%d", w.ID, pieceID, row.ReviewRound)})
 	if err != nil {
 		return nil, err
+	}
+	// The verdict is recorded first (idempotent by its key) and the piece moves on second: a failure
+	// between the two leaves the piece under review, so the reviewer's retry finishes the job instead
+	// of finding a piece that waits for a verdict nobody can send any more.
+	if _, changed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusReviewing}, func(p *store.WorkPiece) bool { p.Status = store.PieceStatusVerifying; return true }); err != nil {
+		return nil, err
+	} else if !changed {
+		return nil, errors.New("the piece is no longer under review")
 	}
 	s.changed(w.ID)
 	s.wake(w.ID)
@@ -529,4 +533,37 @@ func isReviewerConsult(e store.WorkEntry) bool {
 // integrationItems are the items of the whole-change review under the rubrics of the work item.
 func integrationItems(w store.Work) []factory.ReviewItem {
 	return factory.IntegrationReviewItemsOf(RubricsOf(w).Review)
+}
+
+// ReopenReview puts a piece that waits for the planner's decision on a review that was never
+// recorded back under review, and asks its reviewer to submit it again. It reports whether it did.
+// Nothing makes this state any more (the verdict is written before the piece moves on); it heals
+// pieces an earlier release left in it.
+func (s *Service) ReopenReview(workID, pieceID string) (bool, error) {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return false, err
+	}
+	gx, row, err := s.pieceOf(w, pieceID)
+	if err != nil {
+		return false, err
+	}
+	if row.Status != store.PieceStatusVerifying || row.ReviewRound == 0 || row.Accepted || row.ReviewerSession == "" {
+		return false, nil
+	}
+	if _, ok := s.reviewOfRound(w.ID, pieceID, row.ReviewRound); ok {
+		return false, nil
+	}
+	_, changed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusVerifying}, func(p *store.WorkPiece) bool { p.Status = store.PieceStatusReviewing; return true })
+	if err != nil || !changed {
+		return false, err
+	}
+	s.note(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleReviewer, Title: "Your review was not recorded",
+		Body:    fmt.Sprintf("Your review of piece %s, round %d, was not recorded. Submit it again with submit_review.", pieceID, row.ReviewRound),
+		Data:    map[string]any{"piece": pieceID, "round": row.ReviewRound},
+		IdemKey: fmt.Sprintf("reviewreopen:%s:%s:%d", w.ID, pieceID, row.ReviewRound)})
+	s.changed(workID)
+	s.wake(workID)
+	return true, nil
 }

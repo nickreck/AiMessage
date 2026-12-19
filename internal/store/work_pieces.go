@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -44,16 +45,21 @@ func (s *Store) ChangePiece(workID string, version int, id string, from []string
 	if !fn(&p) {
 		return p, false, nil
 	}
-	_, err = tx.Exec(`UPDATE work_pieces SET tier=?, model=?, effort=?, est_low_micros=?, est_high_micros=?, status=?, blocked_reason=?, overridden=?,
+	if err = txWritePiece(tx, p); err != nil {
+		return p, false, err
+	}
+	return p, true, tx.Commit()
+}
+
+// txWritePiece writes every column of a piece that moves during the lifecycle, routing included.
+func txWritePiece(tx *sql.Tx, p WorkPiece) error {
+	_, err := tx.Exec(`UPDATE work_pieces SET tier=?, model=?, effort=?, est_low_micros=?, est_high_micros=?, status=?, blocked_reason=?, overridden=?,
 		assignment_json=?, session_id=?, branch=?, worktree=?, attempts=?, escalations=?, rejections=?, merge_attempts=?, accepted=?, merged_sha=?,
 		started_at=?, finished_at=?, fail_reason=?, review_round=?, reviewer_session=? WHERE work_id=? AND version=? AND id=?`,
 		p.Tier, p.Model, p.Effort, p.EstLowMicros, p.EstHighMicros, p.Status, p.BlockedReason, b2i(p.Overridden),
 		p.AssignmentJSON, p.SessionID, p.Branch, p.Worktree, p.Attempts, p.Escalations, p.Rejections, p.MergeAttempts, b2i(p.Accepted), p.MergedSHA,
-		unixMilli(p.StartedAt), unixMilli(p.FinishedAt), p.FailReason, p.ReviewRound, p.ReviewerSession, workID, version, id)
-	if err != nil {
-		return p, false, err
-	}
-	return p, true, tx.Commit()
+		unixMilli(p.StartedAt), unixMilli(p.FinishedAt), p.FailReason, p.ReviewRound, p.ReviewerSession, p.WorkID, p.Version, p.ID)
+	return err
 }
 
 // PieceBySession finds the piece a builder session works on (its current session).
@@ -86,7 +92,7 @@ func (s *Store) PieceBySessionAnywhere(session string) (WorkPiece, bool, error) 
 	if session == "" {
 		return WorkPiece{}, false, nil
 	}
-	p, err := scanPiece(s.DB.QueryRow(`SELECT `+pieceCols+` FROM work_pieces WHERE session_id = ? LIMIT 1`, session))
+	p, err := scanPiece(s.DB.QueryRow(`SELECT `+pieceCols+` FROM work_pieces WHERE session_id = ? ORDER BY version DESC LIMIT 1`, session))
 	if errors.Is(err, sql.ErrNoRows) {
 		return WorkPiece{}, false, nil
 	}
@@ -160,4 +166,101 @@ func (s *Store) ReviewSessionMap(workID string) (map[string][]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// HasLifecycle says a piece has done something that a revision of the plan must not undo: a builder
+// worked on it, or it was merged, skipped or failed.
+func HasLifecycle(p WorkPiece) bool {
+	switch p.Status {
+	case PieceStatusBuilding, PieceStatusReviewing, PieceStatusVerifying, PieceStatusMerged, PieceStatusSkipped, PieceStatusFailed:
+		return true
+	}
+	return p.SessionID != "" || p.Attempts > 0 || p.ReviewerSession != "" || p.MergedSHA != ""
+}
+
+func txPieces(tx *sql.Tx, workID string, version int) ([]WorkPiece, error) {
+	rows, err := tx.Query(`SELECT `+pieceCols+` FROM work_pieces WHERE work_id = ? AND version = ? ORDER BY rowid`, workID, version)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []WorkPiece
+	for rows.Next() {
+		p, err := scanPiece(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, p)
+	}
+	return out, rows.Err()
+}
+
+// CarryPieces gives the pieces of graph version toVersion the lifecycle of the same pieces in the
+// newest earlier version: a piece that was merged stays merged, a piece with a builder keeps its
+// session, branch and counters (and the route it was started with). It runs when a new graph
+// becomes the one that executes, in one transaction. It is idempotent: a piece of the new version
+// that is no longer untouched is left alone. A started piece the new version does not have is
+// copied over, so a revision cannot make started work disappear. It returns the rows it wrote.
+func (s *Store) CarryPieces(workID string, toVersion int) ([]WorkPiece, error) {
+	tx, err := s.DB.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var from int
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM work_pieces WHERE work_id = ? AND version < ?`, workID, toVersion).Scan(&from); err != nil {
+		return nil, err
+	}
+	if from == 0 {
+		return nil, nil
+	}
+	old, err := txPieces(tx, workID, from)
+	if err != nil {
+		return nil, err
+	}
+	cur, err := txPieces(tx, workID, toVersion)
+	if err != nil {
+		return nil, err
+	}
+	curBy := map[string]WorkPiece{}
+	for _, p := range cur {
+		curBy[p.ID] = p
+	}
+	var carried []WorkPiece
+	for _, o := range old {
+		if !HasLifecycle(o) {
+			continue
+		}
+		n, exists := curBy[o.ID]
+		if exists && (HasLifecycle(n) || (n.Status != PieceStatusPlanned && n.Status != PieceStatusBlocked)) {
+			continue // carried already, or running in the new version
+		}
+		row := o
+		if exists {
+			row = n
+			row.Tier, row.Model, row.Effort, row.EstLowMicros, row.EstHighMicros, row.AssignmentJSON, row.Overridden = o.Tier, o.Model, o.Effort, o.EstLowMicros, o.EstHighMicros, o.AssignmentJSON, o.Overridden
+			row.Status, row.BlockedReason, row.SessionID, row.Branch, row.Worktree = o.Status, o.BlockedReason, o.SessionID, o.Branch, o.Worktree
+			row.Attempts, row.Escalations, row.Rejections, row.MergeAttempts, row.Accepted, row.MergedSHA = o.Attempts, o.Escalations, o.Rejections, o.MergeAttempts, o.Accepted, o.MergedSHA
+			row.StartedAt, row.FinishedAt, row.FailReason, row.ReviewRound, row.ReviewerSession = o.StartedAt, o.FinishedAt, o.FailReason, o.ReviewRound, o.ReviewerSession
+			if err := txWritePiece(tx, row); err != nil {
+				return nil, err
+			}
+		} else {
+			row.Version = toVersion
+			if _, err := tx.Exec(`INSERT INTO work_pieces(`+pieceCols+`) VALUES(`+strings.TrimSuffix(strings.Repeat("?,", 29), ",")+`)`,
+				row.WorkID, row.ID, row.Version, row.Kind, row.Grade, row.Tier, row.Model, row.Effort, row.EstLowMicros, row.EstHighMicros, row.Status, row.BlockedReason,
+				b2i(row.Overridden), row.AssignmentJSON, row.GradeJSON, row.SessionID, row.Branch, row.Worktree, row.Attempts, row.Escalations, row.Rejections,
+				row.MergeAttempts, b2i(row.Accepted), row.MergedSHA, unixMilli(row.StartedAt), unixMilli(row.FinishedAt), row.FailReason, row.ReviewRound, row.ReviewerSession); err != nil {
+				return nil, err
+			}
+		}
+		carried = append(carried, row)
+	}
+	return carried, tx.Commit()
+}
+
+// SetGraphJSON replaces the stored graph of a version (the pieces' rows are not touched).
+func (s *Store) SetGraphJSON(workID string, version int, graphJSON string) error {
+	_, err := s.DB.Exec(`UPDATE work_graphs SET graph_json = ? WHERE work_id = ? AND version = ?`, graphJSON, workID, version)
+	return err
 }

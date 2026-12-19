@@ -63,14 +63,15 @@ func (s *Service) AnswerQuestion(workID string, entryID int64, a Answer) (store.
 	if cid, ok := q.Data["consult"]; ok {
 		data["consult"] = cid // the question was a worker's consult: the manager answers it with answer_worker now
 	}
-	if ok, err := s.Store.ResolveEntry(entryID, s.now()); err != nil {
-		return store.WorkEntry{}, err
-	} else if !ok {
-		return store.WorkEntry{}, conflict("question #%d is already answered", entryID)
-	}
+	// The answer is recorded first and the question resolved second. The answer's idempotency key
+	// makes a retry after a failure between the two steps record nothing twice, whereas resolving
+	// first would leave a question that looks answered with no answer anywhere.
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindOwnerAnswer, FromRole: RoleOwner, ToRole: RoleManager, Title: q.Title, Body: body,
 		ReplyTo: entryID, Class: q.Class, Data: data, IdemKey: fmt.Sprintf("answer:%d", entryID)})
 	if err != nil {
+		return e, err
+	}
+	if _, err := s.Store.ResolveEntry(entryID, s.now()); err != nil {
 		return e, err
 	}
 	s.changed(workID)
@@ -242,6 +243,11 @@ func (s *Service) settle(workID string, version int, approve bool, reason string
 			if err := s.tellWorkerPlan(w, plan); err != nil { // the worker hears of it only now
 				return w, err
 			}
+			if _, has, _ := s.Store.GetGraph(workID, version); has { // its graph runs from now on and takes over the pieces' state
+				if err := s.activateGraphLocked(w, version); err != nil {
+					return w, err
+				}
+			}
 		}
 	} else {
 		cur, ok, _ := s.Store.PlanInState(workID, store.PlanCurrent)
@@ -327,7 +333,7 @@ func (s *Service) Finish(workID string, cancel bool) (store.Work, error) {
 		}
 	}
 	if !cancel {
-		_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleOwner, Title: "closed", Data: map[string]any{"closed": true}})
+		s.note(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleOwner, Title: "closed", Data: map[string]any{"closed": true}})
 	}
 	// Whatever still waits on the owner is moot now.
 	items, _ := s.Store.OwnerItems(workID)

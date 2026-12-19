@@ -2413,6 +2413,9 @@
       },
       "Health": {
         "properties": {
+          "anomalies": {
+            "type": "integer"
+          },
           "last_reconcile_at": {
             "format": "date-time",
             "type": "string"
@@ -2431,6 +2434,7 @@
           }
         },
         "required": [
+          "anomalies",
           "panics",
           "restarts",
           "rounds",
@@ -6539,6 +6543,9 @@
             "type": "string"
           },
           "branch": {
+            "type": "string"
+          },
+          "client_key": {
             "type": "string"
           },
           "confirm_budget": {

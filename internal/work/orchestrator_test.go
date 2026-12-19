@@ -30,10 +30,15 @@ type fakeAgents struct {
 	restarts  []string // prompts
 	resumeErr error
 	started   []string
-	closed    []string
-	startErr  error
-	budget    string
-	n         int
+	// mgrStarted are the managers StartManager created; mgrStartErr makes it fail.
+	mgrStarted []string
+	// seenEntries are the ledger entries ("session/id") a session's conversation already holds.
+	seenEntries map[string]bool
+	mgrStartErr error
+	closed      []string
+	startErr    error
+	budget      string
+	n           int
 	// prints are the worktree fingerprints sessions report; interrupted logs Interrupt calls.
 	prints map[string]string
 	// sendErr makes every Send fail (and counts the attempts); panicOn makes Info panic for a session.
@@ -127,7 +132,32 @@ func (f *fakeAgents) StartWorker(w store.Work, plan store.WorkPlan, id, kickoff 
 	f.started = append(f.started, id)
 	f.mu.Unlock()
 	f.set(id, SessionInfo{Exists: true, ChatID: "wchat-" + id})
+	f.gmu.Lock()
+	hook := f.onStart
+	f.gmu.Unlock()
+	if hook != nil {
+		hook("worker")
+	}
 	return "/wt/" + id, "agent/branch-" + id, nil
+}
+func (f *fakeAgents) SeenEntry(session string, entry int64) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.seenEntries[fmt.Sprintf("%s/%d", session, entry)]
+}
+
+func (f *fakeAgents) StartManager(w store.Work) error {
+	f.mu.Lock()
+	err := f.mgrStartErr
+	if err == nil {
+		f.mgrStarted = append(f.mgrStarted, w.ManagerSession)
+	}
+	f.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	f.set(w.ManagerSession, SessionInfo{Exists: true, ChatID: "mchat-" + w.ManagerSession})
+	return nil
 }
 func (f *fakeAgents) Summary(id string) string { return "3 commits, 2 files changed" }
 func (f *fakeAgents) Close(id string) error {
@@ -557,5 +587,62 @@ func TestConcurrentReconcilesNeverDoubleSend(t *testing.T) {
 	wg.Wait()
 	if n := len(f.agents.sendsTo("m1")); n != 1 {
 		t.Fatalf("%d sends", n)
+	}
+}
+
+// After a restart the orchestrator no longer remembers what it sent. An entry the agent's
+// conversation already holds (and has started answering) is marked delivered, not sent again.
+func TestAnEntryTheAgentAlreadyHasIsNotSentAgainAfterARestart(t *testing.T) {
+	f := newOrch(t)
+	k := f.kickoff(t)
+	f.orch.Reconcile("w1")
+	sends := f.agents.sendsTo("m1")
+	if len(sends) != 1 {
+		t.Fatalf("setup: %+v", sends)
+	}
+	f.agents.ack(sends[0].id)
+	f.agents.mu.Lock()
+	f.agents.seenEntries = map[string]bool{fmt.Sprintf("m1/%d", k.ID): true}
+	f.agents.mu.Unlock()
+	f.newOrchestrator() // the memory of what was sent is gone; the delivered mark was never written
+	f.orch.Reconcile("w1")
+	if n := len(f.agents.sendsTo("m1")); n != 1 {
+		t.Fatalf("the kickoff was sent again: %d sends", n)
+	}
+	if f.entry(t, k.ID).DeliveredAt == nil {
+		t.Fatal("the kickoff should be marked delivered")
+	}
+}
+
+// A restart forgets that the owner was told a manager keeps dying; telling them again for the same
+// incident would stack a second notice on the first.
+func TestARestartDoesNotRepeatAStalledNotice(t *testing.T) {
+	f := newOrch(t)
+	f.kickoff(t)
+	f.agents.onResume = func(f *fakeAgents, id string) {}
+	stalledCount := func() int {
+		n := 0
+		es, _ := f.st.ListEntries("w1", 0, 0)
+		for _, e := range es {
+			if e.Kind == KindStalled {
+				n++
+			}
+		}
+		return n
+	}
+	drive := func() {
+		for i := 0; i < 12; i++ {
+			f.agents.set("m1", SessionInfo{Exists: true, Exited: true, ChatID: "x"})
+			f.orch.Reconcile("w1")
+		}
+	}
+	drive()
+	if stalledCount() != 1 {
+		t.Fatalf("setup: %d", stalledCount())
+	}
+	f.newOrchestrator() // the daemon restarts: the memory of having told the owner is gone
+	drive()
+	if n := stalledCount(); n != 1 {
+		t.Fatalf("the owner was told %d times about one incident", n)
 	}
 }

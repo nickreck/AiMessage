@@ -60,6 +60,9 @@ type Work struct {
 	TypeLabel  string `json:"type_label"`
 	TypeSource string `json:"type_source"`
 	TypeReason string `json:"type_reason"`
+	// ClientKey is the idempotency key the client created the item with ("" for none). It is set
+	// once, when the item is created.
+	ClientKey string `json:"-"`
 }
 
 // Plan states.
@@ -109,7 +112,7 @@ var ErrNoWork = errors.New("no such work item")
 const workCols = `id, title, repo, base, objective, shape, autonomy, policy_json, phase, paused, manager_session,
 	worker_session, plan_version, approved_version, created_at, updated_at, closed, cost_cap_micros, loop_state,
 	integration_branch, integration_worktree, integration_reviewer, rubrics_json, rubrics_hash,
-	type, type_source, type_reason`
+	type, type_source, type_reason, client_key`
 
 func scanWork(sc rowScanner) (Work, error) {
 	var w Work
@@ -118,7 +121,7 @@ func scanWork(sc rowScanner) (Work, error) {
 	if err := sc.Scan(&w.ID, &w.Title, &w.Repo, &w.Base, &w.Objective, &w.Shape, &w.Autonomy, &w.PolicyJSON, &w.Phase,
 		&paused, &w.ManagerSession, &w.WorkerSession, &w.PlanVersion, &w.ApprovedVersion, &created, &updated, &closed, &w.CostCapMicros, &w.LoopState,
 		&w.IntegrationBranch, &w.IntegrationWorktree, &w.IntegrationReviewer, &w.RubricsJSON, &w.RubricsHash,
-		&w.Type, &w.TypeSource, &w.TypeReason); err != nil {
+		&w.Type, &w.TypeSource, &w.TypeReason, &w.ClientKey); err != nil {
 		return Work{}, err
 	}
 	w.Paused, w.Closed = paused != 0, closed != 0
@@ -135,7 +138,7 @@ func (s *Store) SaveWork(w Work) error {
 	if w.CreatedAt.IsZero() {
 		w.CreatedAt = w.UpdatedAt
 	}
-	_, err := s.DB.Exec(`INSERT INTO work(`+workCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+	_, err := s.DB.Exec(`INSERT INTO work(`+workCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 		 integration_branch=excluded.integration_branch, integration_worktree=excluded.integration_worktree, integration_reviewer=excluded.integration_reviewer,
 		 type=excluded.type, type_source=excluded.type_source, type_reason=excluded.type_reason,
@@ -147,8 +150,20 @@ func (s *Store) SaveWork(w Work) error {
 		w.ID, w.Title, w.Repo, w.Base, w.Objective, w.Shape, w.Autonomy, w.PolicyJSON, w.Phase, b2i(w.Paused),
 		w.ManagerSession, w.WorkerSession, w.PlanVersion, w.ApprovedVersion, w.CreatedAt.UnixMilli(), w.UpdatedAt.UnixMilli(), b2i(w.Closed), w.CostCapMicros, w.LoopState,
 		w.IntegrationBranch, w.IntegrationWorktree, w.IntegrationReviewer, w.RubricsJSON, w.RubricsHash,
-		w.Type, w.TypeSource, w.TypeReason)
+		w.Type, w.TypeSource, w.TypeReason, w.ClientKey)
 	return err
+}
+
+// WorkByClientKey finds the work item created with an idempotency key; ErrNoWork when there is none.
+func (s *Store) WorkByClientKey(key string) (Work, error) {
+	if key == "" {
+		return Work{}, ErrNoWork
+	}
+	w, err := scanWork(s.DB.QueryRow(`SELECT `+workCols+` FROM work WHERE client_key = ?`, key))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Work{}, ErrNoWork
+	}
+	return w, err
 }
 
 // GetWork loads one work item; ErrNoWork when there is none.

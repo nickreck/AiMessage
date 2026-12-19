@@ -697,3 +697,54 @@ func TestReviewerClosedByHandPausesTheWorkForTheOwner(t *testing.T) {
 		t.Fatalf("%v", f.agents.restarts)
 	}
 }
+
+// A failure between the two writes of a review verdict must not wedge the piece: it stays under
+// review until the verdict is recorded, so the reviewer can submit again and the planner can decide.
+func TestReviewVerdictSurvivesAFailureBetweenItsTwoWrites(t *testing.T) {
+	f := newOrch(t)
+	f.graphWork(t, pieceSpec{"a", 1, nil})
+	f.orch.Reconcile("w1")
+	f.builder(t, "a", "report_done", map[string]any{"summary": "x"})
+	f.orch.Reconcile("w1")
+	sid := f.piece(t, "a").ReviewerSession
+	if sid == "" {
+		t.Fatalf("no reviewer: %+v", f.piece(t, "a"))
+	}
+	args := f.reviewArgsFor(t, sid, true)
+
+	clear := failOn(t, f.st, "BEFORE INSERT ON work_entries WHEN NEW.kind = 'review'")
+	if _, err := f.svc.CallSession("w1", RoleReviewer, sid, "submit_review", args, ""); err == nil {
+		t.Fatal("the injected failure should surface")
+	}
+	clear()
+	if _, err := f.svc.CallSession("w1", RoleReviewer, sid, "submit_review", args, ""); err != nil {
+		t.Fatalf("the reviewer could not submit again: %v", err)
+	}
+	if p := f.piece(t, "a"); p.Status != store.PieceStatusVerifying {
+		t.Fatalf("the piece should be waiting for the planner: %+v", p)
+	}
+	f.manager(t, "accept_piece", map[string]any{"piece": "a"})
+	if n := len(f.entriesOfKind(KindReview)); n != 1 {
+		t.Fatalf("%d review entries", n)
+	}
+
+	// The other order: the verdict is written, flipping the piece fails; a retry finishes it.
+	f2 := newOrch(t)
+	f2.graphWork(t, pieceSpec{"a", 1, nil})
+	f2.orch.Reconcile("w1")
+	f2.builder(t, "a", "report_done", map[string]any{"summary": "x"})
+	f2.orch.Reconcile("w1")
+	sid2 := f2.piece(t, "a").ReviewerSession
+	args2 := f2.reviewArgsFor(t, sid2, true)
+	clear = failOn(t, f2.st, "BEFORE UPDATE OF status ON work_pieces WHEN NEW.status = 'verifying'")
+	if _, err := f2.svc.CallSession("w1", RoleReviewer, sid2, "submit_review", args2, ""); err == nil {
+		t.Fatal("the injected failure should surface")
+	}
+	clear()
+	if _, err := f2.svc.CallSession("w1", RoleReviewer, sid2, "submit_review", args2, ""); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	if n := len(f2.entriesOfKind(KindReview)); n != 1 || f2.piece(t, "a").Status != store.PieceStatusVerifying {
+		t.Fatalf("%d review entries, piece %+v", n, f2.piece(t, "a"))
+	}
+}

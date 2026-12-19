@@ -2,6 +2,7 @@ package work
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -445,5 +446,65 @@ func TestConcurrentToolCallsKeepVersionsMonotonic(t *testing.T) {
 	}
 	if current != 1 {
 		t.Fatalf("exactly one current version, got %d", current)
+	}
+}
+
+// A failure between the two writes of an owner's answer must not lose it: the question stays open
+// until the answer is recorded, so the owner can send it again.
+func TestAnswerSurvivesAFailureBetweenItsTwoWrites(t *testing.T) {
+	f := newSvc(t, 5)
+	q := f.call(t, "ask_owner", map[string]any{"questions": []any{"Pick?"}, "context": "c"}, "")
+	id := q["question"].(int64)
+
+	clear := failOn(t, f.st, "BEFORE INSERT ON work_entries WHEN NEW.kind = 'owner_answer'")
+	if _, err := f.AnswerQuestion("w1", id, Answer{Text: "A"}); err == nil {
+		t.Fatal("the injected failure should surface")
+	}
+	clear()
+	e, err := f.AnswerQuestion("w1", id, Answer{Text: "A"})
+	if err != nil || e.ToRole != RoleManager || e.ReplyTo != id {
+		t.Fatalf("the owner could not answer again: %+v %v", e, err)
+	}
+	if items, _ := f.st.OwnerItems("w1"); len(items) != 0 {
+		t.Fatal("the question is answered now")
+	}
+
+	// And the other order: the answer is recorded, resolving the question fails; a retry finishes it
+	// without a second answer.
+	q2 := f.call(t, "ask_owner", map[string]any{"questions": []any{"Pick two?"}, "context": "c"}, "")
+	id2 := q2["question"].(int64)
+	clear = failOn(t, f.st, fmt.Sprintf("BEFORE UPDATE OF resolved_at ON work_entries WHEN NEW.id = %d", id2))
+	if _, err := f.AnswerQuestion("w1", id2, Answer{Text: "B"}); err == nil {
+		t.Fatal("the injected failure should surface")
+	}
+	clear()
+	if _, err := f.AnswerQuestion("w1", id2, Answer{Text: "B"}); err != nil {
+		t.Fatalf("retry: %v", err)
+	}
+	var n int
+	if err := f.st.DB.QueryRow(`SELECT COUNT(*) FROM work_entries WHERE kind = 'owner_answer' AND reply_to = ?`, id2).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("answers recorded for the question: %d %v", n, err)
+	}
+}
+
+// The hand-off records the approved version and the ready phase together: a failure cannot leave a
+// plan "already handed off" whose work never becomes ready.
+func TestHandoffIsAtomic(t *testing.T) {
+	f := newSvc(t, 1)
+	f.call(t, "update_plan", map[string]any{"body": "p", "change_note": "n"}, "")
+	f.graph(t, 1)
+	clear := failOn(t, f.st, "BEFORE UPDATE OF phase ON work WHEN NEW.phase = 'ready'")
+	if _, err := f.Call("w1", RoleManager, "submit_plan", nil, ""); err == nil {
+		t.Fatal("the injected failure should surface")
+	}
+	if w := f.work(t); w.ApprovedVersion != 0 {
+		t.Fatalf("a failed hand-off left the plan approved: %+v", w)
+	}
+	clear()
+	if r := f.call(t, "submit_plan", nil, ""); r["status"] != "ready" {
+		t.Fatalf("%v", r)
+	}
+	if w := f.work(t); w.Phase != PhaseReady || w.ApprovedVersion != 1 {
+		t.Fatalf("%+v", w)
 	}
 }

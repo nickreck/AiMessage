@@ -10,6 +10,7 @@ import (
 
 	"github.com/nickreck/aimessage/internal/agents"
 	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/github"
 	"github.com/nickreck/aimessage/internal/gitx"
 	"github.com/nickreck/aimessage/internal/integrate"
 	"github.com/nickreck/aimessage/internal/paths"
@@ -83,6 +84,32 @@ func (a workAgents) StartBuilder(w store.Work, spec work.BuilderSpec) (string, s
 		return "", "", err
 	}
 	return row.Worktree, row.Branch, nil
+}
+
+// IsAncestor reports whether a merge commit is part of the integration branch.
+func (a workAgents) IsAncestor(w store.Work, sha string) (bool, error) {
+	_, dir, err := a.srv.integrationDir(w)
+	if err != nil {
+		return false, err
+	}
+	full, err := gitx.Run(dir, "rev-parse", "--verify", "--quiet", sha+"^{commit}")
+	if err != nil || full == "" {
+		return false, nil // the commit is not in the repository at all
+	}
+	base, err := gitx.Run(dir, "merge-base", full, "HEAD")
+	if err != nil {
+		return false, err
+	}
+	return base == full, nil
+}
+
+// SessionPlace is the worktree and branch a builder's session record holds.
+func (a workAgents) SessionPlace(sessionID string) (string, string, bool) {
+	rec, err := a.srv.store.GetSession(sessionID)
+	if err != nil || rec.Branch == "" {
+		return "", "", false
+	}
+	return rec.Worktree, rec.Branch, true
 }
 
 // StartReviewer creates a reviewer session: read-only, in a scratch worktree that starts at the tip of
@@ -176,6 +203,11 @@ func (a workAgents) OpenPR(w store.Work, title, body string) (work.PR, error) {
 	if err != nil {
 		return work.PR{}, err
 	}
+	// A pull request opened by an earlier attempt that died before it was recorded is adopted:
+	// creating a second one would fail ("already exists") and the work would never finish.
+	if pr, ok := findOpenPR(dir, w.IntegrationBranch); ok {
+		return pr, nil
+	}
 	res, err := ship.Run(dir, w.IntegrationBranch, ship.Request{Push: true, OpenPR: true, Title: title, Body: body, Base: ship.ResolveBase(dir, "", w.Base), Draft: true})
 	if err != nil {
 		return work.PR{}, err
@@ -185,6 +217,19 @@ func (a workAgents) OpenPR(w store.Work, title, body string) (work.PR, error) {
 		state = "OPEN"
 	}
 	return work.PR{URL: res.PR.URL, Number: res.PR.Number, Title: res.PR.Title, State: state}, nil
+}
+
+// findOpenPR is the open pull request of a branch, if GitHub has one.
+func findOpenPR(dir, branch string) (work.PR, bool) {
+	pr, ok, err := github.Find(dir, branch)
+	if err != nil || !ok {
+		return work.PR{}, false
+	}
+	state := pr.State
+	if state == "" {
+		state = "OPEN"
+	}
+	return work.PR{URL: pr.URL, Number: pr.Number, Title: pr.Title, State: state}, true
 }
 
 func (a workAgents) RemoveIntegration(w store.Work) error {
@@ -274,7 +319,13 @@ func (s *Server) workerWorktrees(w store.Work) []string {
 // worktrees and the integration worktree. Branches are never deleted when they hold commits: the
 // work stays reachable.
 func (s *Server) teardownWork(w store.Work, cancel bool) {
+	// The ledger lists the sessions the daemon recorded, but a session created while the work was
+	// being cancelled never gets its record. Sessions carry their work item's id, so find them by it.
+	strays := s.workRoleSessions(w.ID)
 	if w.IntegrationBranch == "" {
+		for _, sid := range strays {
+			_ = workAgents{m: s.sess, srv: s}.Close(sid)
+		}
 		return
 	}
 	repo, _ := s.workRepoPath(w)
@@ -287,9 +338,15 @@ func (s *Server) teardownWork(w store.Work, cancel bool) {
 	if w.IntegrationReviewer != "" {
 		byPiece[""] = append(byPiece[""], w.IntegrationReviewer)
 	}
+	byPiece[""] = append(byPiece[""], strays...)
 	var branches []string
+	seen := map[string]bool{}
 	for _, sids := range byPiece {
 		for _, sid := range sids {
+			if seen[sid] {
+				continue
+			}
+			seen[sid] = true
 			rec, err := s.store.GetSession(sid)
 			if err != nil {
 				continue
@@ -319,6 +376,39 @@ func (s *Server) teardownWork(w store.Work, cancel bool) {
 			if err := gitx.DeleteBranch(repo, b); err != nil {
 				slog.Debug("work: deleting an empty branch of a cancelled work item", "branch", b, "err", err)
 			}
+		}
+	}
+}
+
+// workRoleSessions are the manager, builder and reviewer sessions that carry a work item's id, found
+// from the session records and not from the ledger. The owner's own hand-off sessions are not among them.
+func (s *Server) workRoleSessions(workID string) []string {
+	var out []string
+	for _, row := range s.workSessions(workID) {
+		switch row.Role {
+		case sessions.RoleManager, sessions.RoleWorker, sessions.RoleReviewer:
+			out = append(out, row.ID)
+		}
+	}
+	return out
+}
+
+// sweepClosedWorkSessions closes the sessions of work items that were closed, cancelled or deleted
+// while their sessions kept running (the daemon stopped half way through closing them, or a session
+// was created as the work closed). Restore brought them back on this boot; nothing would close them.
+func (s *Server) sweepClosedWorkSessions() {
+	recs, err := s.store.ListSessions(false)
+	if err != nil {
+		return
+	}
+	for _, rec := range recs {
+		if rec.WorkID == "" || (rec.Role != sessions.RoleManager && rec.Role != sessions.RoleWorker && rec.Role != sessions.RoleReviewer) {
+			continue
+		}
+		wk, err := s.store.GetWork(rec.WorkID)
+		if errors.Is(err, store.ErrNoWork) || (err == nil && (wk.Closed || wk.Phase == work.PhaseCancelled)) {
+			slog.Info("work: closing a session of a work item that is closed", "work", rec.WorkID, "session", rec.ID)
+			_ = workAgents{m: s.sess, srv: s}.Close(rec.ID)
 		}
 	}
 }

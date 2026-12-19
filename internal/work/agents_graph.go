@@ -68,6 +68,13 @@ type GraphAgents interface {
 	PrepareIntegration(w store.Work, branch string) (worktree string, err error)
 	// StartBuilder creates a builder session for a piece in its own worktree.
 	StartBuilder(w store.Work, spec BuilderSpec) (worktree, branch string, err error)
+	// SessionPlace is where a builder session actually lives (its worktree and branch), read from the
+	// session's own record; ok is false when the session has none. It lets the orchestrator record a
+	// builder that was created but whose record the daemon did not get to write.
+	SessionPlace(sessionID string) (worktree, branch string, ok bool)
+	// IsAncestor reports whether a merge commit is part of the integration branch. An error means it
+	// could not be told (git failed), which is not an answer.
+	IsAncestor(w store.Work, sha string) (bool, error)
 	// StartReviewer creates a reviewer session: read-only, in a scratch checkout at spec.Ref, with the
 	// work server for the reviewer role. It returns the checkout.
 	StartReviewer(w store.Work, spec ReviewerSpec) (worktree string, err error)

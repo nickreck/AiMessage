@@ -198,7 +198,7 @@ func (s *Service) recordLoop(w store.Work, st LoopState) {
 		rounds[i] = map[string]any{"entry": r.Entry, "kind": r.Kind, "at": r.At, "summary": r.Summary}
 		lines = append(lines, fmt.Sprintf("- #%d %s: %s", r.Entry, strings.ReplaceAll(r.Kind, "_", " "), r.Summary))
 	}
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleSystem, Title: "Paused", Body: "The loop guard paused the work.", Data: map[string]any{"paused": true, "cause": "loop"}})
+	s.note(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleSystem, Title: "Paused", Body: "The loop guard paused the work.", Data: map[string]any{"paused": true, "cause": "loop"}})
 	stalled, _, _ := s.appendEntry(w, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner,
 		Title: "The manager and the worker are going back and forth",
 		Body: fmt.Sprintf("%d rounds in a row between the manager and the worker left the worker's branch exactly as it was (same commit, same changes). The work is paused.\n\nThe last rounds:\n%s",
@@ -273,6 +273,9 @@ type Health struct {
 	SendFailures int `json:"send_failures"`
 	// Panics counts reconciles that panicked since the daemon started.
 	Panics int `json:"panics"`
+	// Anomalies counts inconsistencies the invariant check found since the daemon started (a review
+	// that was not recorded, a merged piece missing from the integration branch).
+	Anomalies int `json:"anomalies"`
 	// LastReconcileAt is when the work item was last reconciled (absent before the first time).
 	LastReconcileAt *time.Time `json:"last_reconcile_at,omitempty"`
 }

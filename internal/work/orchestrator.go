@@ -30,6 +30,10 @@ type Agents interface {
 	Info(sessionID string) SessionInfo
 	// Send adds a message to the session's conversation and returns its id.
 	Send(sessionID, text, source string) (msgID string, err error)
+	// SeenEntry reports whether the session's conversation already holds the ledger entry, in a
+	// message the agent has started answering. It is how an entry the daemon sent before a restart
+	// is told from one that was never sent.
+	SeenEntry(sessionID string, entryID int64) bool
 	// Delivered reports whether the agent has started answering that message.
 	Delivered(sessionID, msgID string) bool
 	// CutOff reports whether the last turn of the conversation did not finish (a restart killed it).
@@ -43,6 +47,9 @@ type Agents interface {
 	// StartWorker creates the worker session sessionID for the work item, in its own worktree and
 	// branch, with kickoff as its first message. It returns the worktree and the branch.
 	StartWorker(w store.Work, plan store.WorkPlan, sessionID, kickoff string) (worktree, branch string, err error)
+	// StartManager creates the manager session recorded on the work item, which has none yet (the
+	// daemon stopped between saving the work item and creating it).
+	StartManager(w store.Work) error
 	// Summary describes what a session's branch holds (git log and diff stat), for a bootstrap.
 	Summary(sessionID string) string
 	// Close closes a session by the normal close path (worktree removed unless it holds work;
@@ -134,6 +141,10 @@ type agentState struct {
 	lastErr string
 	// nextTry is the earliest time of the next relaunch attempt (backoff).
 	nextTry time.Time
+	// stallGen numbers the notices to the owner about this session in this run of the daemon, so a
+	// restart (generation 0 again) finds the notice it already wrote and does not repeat it, while a
+	// later incident in the same run gets a notice of its own.
+	stallGen int
 	// sendFails counts sends that failed in a row; nextSend is when to try again; sendStalled
 	// says the owner was told.
 	sendFails   int
@@ -151,6 +162,11 @@ type runState struct {
 	startFails  int
 	startGaveUp bool
 	startNext   time.Time
+	// mgrStartFails, mgrStartNext and mgrStartGaveUp are the retries of creating the manager when
+	// it was never created.
+	mgrStartFails  int
+	mgrStartNext   time.Time
+	mgrStartGaveUp bool
 	// resumeSeeded and resumeID track the owner's resumes after a pause: the newest one seen. A newer
 	// one means both agents get a "resumed" message (once). kickMgr and kickWrk say one is owed.
 	resumeSeeded     bool
@@ -161,7 +177,9 @@ type runState struct {
 	// health counts what happened since the daemon started, for GET /v1/work/{id}.
 	hm                          sync.Mutex
 	restarts, sendFails, panics int
-	lastReconcile               time.Time
+	// anomalies counts inconsistencies the invariant check found since the daemon started.
+	anomalies     int
+	lastReconcile time.Time
 	// run serializes reconciles of one work item (its goroutine and a synchronous Reconcile).
 	run sync.Mutex
 	// pieces is what reconciling remembers of each piece's builder (plan graphs).
@@ -195,6 +213,8 @@ type pieceRun struct {
 	mergeFails  int
 	mergeNext   time.Time
 	mergeStall  bool
+	// mergeChecked says the merged commit was confirmed to be in the integration branch.
+	mergeChecked bool
 }
 
 func (st *runState) piece(id string) *pieceRun {
@@ -369,7 +389,7 @@ func (o *Orchestrator) Health(workID string) Health {
 	}
 	st.hm.Lock()
 	defer st.hm.Unlock()
-	h := Health{Restarts: st.restarts, SendFailures: st.sendFails, Panics: st.panics}
+	h := Health{Restarts: st.restarts, SendFailures: st.sendFails, Panics: st.panics, Anomalies: st.anomalies}
 	if !st.lastReconcile.IsZero() {
 		t := st.lastReconcile
 		h.LastReconcileAt = &t
@@ -381,6 +401,30 @@ func (st *runState) count(counter *int) {
 	st.hm.Lock()
 	*counter++
 	st.hm.Unlock()
+}
+
+// closedNow reads the work item afresh and reports whether it was closed or cancelled since the
+// reconcile began. A reconcile works on a snapshot taken at its start, so before it creates a session
+// or touches git it asks again: the owner may have cancelled in between.
+func (o *Orchestrator) closedNow(workID string) bool {
+	w, err := o.o.Store.GetWork(workID)
+	return err != nil || w.Closed || w.Phase == PhaseCancelled
+}
+
+// runnableNow is closedNow that also holds back new sessions while the work is paused.
+func (o *Orchestrator) runnableNow(workID string) bool {
+	w, err := o.o.Store.GetWork(workID)
+	return err == nil && !w.Closed && w.Phase != PhaseCancelled && !w.Paused
+}
+
+// closeSpawned closes a session that was created for a work item that closed while it was being
+// created. Nothing else would ever find it: the cancel's teardown ran before it existed, and a closed
+// item is no longer reconciled.
+func (o *Orchestrator) closeSpawned(w store.Work, session string) {
+	slog.Info("work: closing a session created while its work item was being closed", "work", w.ID, "session", session)
+	if err := o.o.Agents.Close(session); err != nil {
+		slog.Warn("work: closing a session created while its work item was being closed", "work", w.ID, "session", session, "err", err)
+	}
 }
 
 // KickoffKey is the idempotency key of a work item's kickoff entry.
@@ -406,6 +450,7 @@ func (o *Orchestrator) reconcile(workID string, st *runState) {
 	o.noteResume(w, st)
 	mgr := o.o.Agents.Info(w.ManagerSession)
 	if !mgr.Exists {
+		o.startManager(w, st)
 		return
 	}
 	if mgr.Closed {
@@ -447,6 +492,37 @@ func (o *Orchestrator) reconcile(workID string, st *runState) {
 	o.consultNudge(w, mgr)
 	if !o.reconcileGraph(w, st) {
 		o.reconcileWorker(w, st)
+	}
+}
+
+// startManager deals with a work item whose manager session does not exist. If the kickoff never
+// reached it, it never ran (the daemon stopped between saving the work item and creating the
+// session): create it, with the same retry and report as a worker. If the kickoff did reach it, it
+// ran and was removed, which is not ours to undo: the work pauses and the owner decides.
+func (o *Orchestrator) startManager(w store.Work, st *runState) {
+	if o.kickoffDelivered(w.ID) {
+		o.sessionClosed(w, RoleManager, w.ManagerSession)
+		return
+	}
+	if o.o.Service == nil || st.mgrStartGaveUp || o.o.Now().Before(st.mgrStartNext) || !o.runnableNow(w.ID) {
+		return
+	}
+	if err := o.o.Agents.StartManager(w); err != nil {
+		slog.Warn("work: starting the manager", "work", w.ID, "err", err)
+		st.mgrStartFails++
+		st.mgrStartNext = o.o.Now().Add(o.backoff(st.mgrStartFails))
+		if st.mgrStartFails >= maxFailures && !st.mgrStartGaveUp {
+			st.mgrStartGaveUp = true
+			_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The manager could not be started",
+				Body: "Starting the manager failed " + fmt.Sprint(st.mgrStartFails) + " times: " + err.Error(), IdemKey: "stalled:startmanager:" + w.ID})
+		}
+		return
+	}
+	st.mgrStartFails = 0
+	st.mgr.sent = map[int64]sentMsg{}
+	st.mgr.skipResumed = true // its first message is the kickoff
+	if o.o.Service != nil {
+		o.o.Service.changed(w.ID)
 	}
 }
 
@@ -628,9 +704,16 @@ func (o *Orchestrator) deliverTo(w store.Work, role, session string, info Sessio
 		if o.o.Service != nil && !o.o.Service.Deliverable(e) {
 			continue
 		}
+		if o.o.Agents.SeenEntry(session, e.ID) {
+			// Sent before a restart that lost the memory of it, and the agent has it: delivered.
+			if won, _ := o.o.Store.ClaimDelivery(e.ID, o.o.Now()); won {
+				changed = true
+			}
+			continue
+		}
 		msgID, err := o.o.Agents.Send(session, EntryText(e), SourceOf(e))
 		if err != nil {
-			o.sendFailed(w, role, err, as) // the session went away; try again after a delay
+			o.sendFailed(w, role, session, err, as) // the session went away; try again after a delay
 			return
 		}
 		as.sendFails = 0
@@ -643,7 +726,7 @@ func (o *Orchestrator) deliverTo(w store.Work, role, session string, info Sessio
 
 // sendFailed records a failed send: the next try waits with growing, jittered delays, and after
 // maxSendFailures in a row the owner is told once (the retries go on at the longest delay).
-func (o *Orchestrator) sendFailed(w store.Work, role string, err error, as *agentState) {
+func (o *Orchestrator) sendFailed(w store.Work, role, session string, err error, as *agentState) {
 	as.sendFails++
 	if as.rs != nil {
 		as.rs.count(&as.rs.sendFails)
@@ -655,7 +738,8 @@ func (o *Orchestrator) sendFailed(w store.Work, role string, err error, as *agen
 		_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Messages to the " + role + " cannot be delivered",
 			Body:    fmt.Sprintf("Sending to the %s session failed %d times in a row (last error: %s). The daemon keeps trying about once a minute.", role, as.sendFails, store.Excerpt(err.Error(), 200)),
 			Data:    map[string]any{"cause": "send", "role": role},
-			IdemKey: fmt.Sprintf("stalled:send:%s:%s:%d", w.ID, role, o.o.Now().UnixNano())})
+			IdemKey: fmt.Sprintf("stalled:send:%s:%s:%d", w.ID, session, as.stallGen)})
+		as.stallGen++
 	}
 }
 
@@ -853,7 +937,7 @@ func (o *Orchestrator) reconcileWorker(w store.Work, st *runState) {
 // startWorker creates the worker session the work item claimed. It is retried each reconcile and,
 // after maxFailures in a row, reported to the owner.
 func (o *Orchestrator) startWorker(w store.Work, st *runState) {
-	if st.startGaveUp || o.o.Now().Before(st.startNext) {
+	if st.startGaveUp || o.o.Now().Before(st.startNext) || !o.runnableNow(w.ID) {
 		return
 	}
 	plan, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent)
@@ -873,6 +957,10 @@ func (o *Orchestrator) startWorker(w store.Work, st *runState) {
 		return
 	}
 	st.startFails = 0
+	if o.closedNow(w.ID) {
+		o.closeSpawned(w, w.WorkerSession)
+		return
+	}
 	o.o.Service.LoopBaseline(w.ID, o.o.Agents.Fingerprint(w.WorkerSession))
 	st.wrk.skipResumed = true // its first message is the kickoff
 	st.wrk.sent = map[int64]sentMsg{}
@@ -947,7 +1035,8 @@ func (o *Orchestrator) handleExit(w store.Work, role, session string, as *agentS
 		if o.o.Service != nil {
 			_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The " + role + " keeps stopping",
 				Body:    "The " + role + " session ended " + fmt.Sprint(as.failures) + " times in a row and could not be restarted." + reasonText(as.lastErr) + " Check the session and the daemon log, then resume the work.",
-				IdemKey: fmt.Sprintf("stalled:exit:%s:%s:%d", w.ID, role, time.Now().UnixNano())})
+				IdemKey: fmt.Sprintf("stalled:exit:%s:%s:%d", w.ID, session, as.stallGen)})
+			as.stallGen++
 		}
 		return
 	}
