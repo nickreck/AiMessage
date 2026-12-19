@@ -58,7 +58,9 @@ type ReviewRequest struct {
 	Piece  BuilderPiece
 	Branch string
 	// Items are every item to answer, planner requirements included.
-	Items    []factory.ReviewItem
+	Items []factory.ReviewItem
+	// Library are the owner's written rubrics: their markdown follows the items.
+	Library  []factory.RubricDoc
 	Previous *ReviewView
 	// DoneSummary and DoneVerification are what the builder reported.
 	DoneSummary, DoneVerification string
@@ -93,6 +95,7 @@ func ReviewRequestText(r ReviewRequest) string {
 	}
 	fmt.Fprintf(&b, "\nYour checkout is the tip of that branch (detached, clean); the daemon saved whatever the builder had not committed. The base is %s: `git diff %s...HEAD` is the change.\n", orDefault(r.Piece.Base, "the integration branch"), orDefault(r.Piece.Base, "the integration branch"))
 	b.WriteString("\nAnswer EVERY item below with pass, fail or na and evidence (submit_review):\n" + itemLines(r.Items))
+	b.WriteString(libraryReviewerText(r.Library))
 	if strings.TrimSpace(r.DoneSummary) != "" {
 		b.WriteString("\nThe builder reports:\n" + strings.TrimSpace(r.DoneSummary) + "\n")
 		if strings.TrimSpace(r.DoneVerification) != "" {

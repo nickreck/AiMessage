@@ -57,6 +57,9 @@ func (r Rubrics) Checks() []RubricCheck {
 	return out
 }
 
+// LibraryItemID is the id of the review item of a library rubric.
+func LibraryItemID(id string) string { return "rubric_" + strings.ReplaceAll(id, "-", "_") }
+
 // LibraryItems are the review items the library adds: one required item for each rubric that has
 // markdown, so the reviewer must judge it and a fail asks for changes.
 func (r Rubrics) LibraryItems() []ReviewItem {
@@ -65,7 +68,7 @@ func (r Rubrics) LibraryItems() []ReviewItem {
 		if strings.TrimSpace(d.Markdown) == "" {
 			continue
 		}
-		out = append(out, ReviewItem{ID: "rubric_" + strings.ReplaceAll(d.ID, "-", "_"), Question: fmt.Sprintf("Meets the rubric %q (its full text is in the request)", d.Name), Required: true})
+		out = append(out, ReviewItem{ID: LibraryItemID(d.ID), Question: fmt.Sprintf("Meets the rubric %q (its full text is in the request)", d.Name), Required: true})
 	}
 	return out
 }

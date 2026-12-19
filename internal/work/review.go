@@ -60,7 +60,8 @@ func (s *Service) reviewRounds() int {
 func (s *Service) pieceReviewItems(w store.Work, gx *ExecGraph, row store.WorkPiece) []factory.ReviewItem {
 	var gr factory.Grade
 	_ = json.Unmarshal([]byte(row.GradeJSON), &gr)
-	items := factory.ReviewItemsFor(RubricsOf(w).Review, gr)
+	rub := RubricsOf(w)
+	items := append(factory.ReviewItemsFor(rub.Review, gr), rub.LibraryItems()...)
 	if p, ok := gx.Graph.Piece(row.ID); ok {
 		items = append(items, factory.RequirementItems(p.Review)...)
 	}
@@ -243,7 +244,7 @@ func (s *Service) requestPieceReview(w store.Work, gx *ExecGraph, row store.Work
 	if rs := s.Reviews(w.ID, row.ID); len(rs) > 0 {
 		prev = &rs[len(rs)-1]
 	}
-	body := ReviewRequestText(ReviewRequest{Round: round, Piece: s.BuilderPieceFor(w, gx, row), Branch: row.Branch, Items: s.pieceReviewItems(w, gx, row), Previous: prev,
+	body := ReviewRequestText(ReviewRequest{Round: round, Piece: s.BuilderPieceFor(w, gx, row), Branch: row.Branch, Items: s.pieceReviewItems(w, gx, row), Library: RubricsOf(w).Library, Previous: prev,
 		DoneSummary: summary, DoneVerification: verification})
 	s.note(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review %s, round %d", piece.Title, round), Body: body,
 		Data:    map[string]any{"piece": row.ID, "round": round, "branch": row.Branch},
@@ -327,7 +328,7 @@ func (s *Service) RequestIntegrationReview(w store.Work, gx *ExecGraph, tip stri
 		}
 	}
 	body := ReviewRequestText(ReviewRequest{Round: round, Integration: true, Piece: BuilderPiece{Title: w.Title, Acceptance: accept, Base: w.IntegrationBranch}, Branch: w.IntegrationBranch,
-		Items: integrationItems(w), Previous: prev, Tip: tip})
+		Items: integrationItems(w), Library: RubricsOf(w).Library, Previous: prev, Tip: tip})
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review the whole change, round %d", round), Body: body,
 		Data: map[string]any{"piece": "", "integration": true, "round": round, "tip": tip, "branch": w.IntegrationBranch}, IdemKey: key})
 	return e, err
@@ -532,7 +533,8 @@ func isReviewerConsult(e store.WorkEntry) bool {
 
 // integrationItems are the items of the whole-change review under the rubrics of the work item.
 func integrationItems(w store.Work) []factory.ReviewItem {
-	return factory.IntegrationReviewItemsOf(RubricsOf(w).Review)
+	rub := RubricsOf(w)
+	return append(factory.IntegrationReviewItemsOf(rub.Review), rub.LibraryItems()...)
 }
 
 // ReopenReview puts a piece that waits for the planner's decision on a review that was never
