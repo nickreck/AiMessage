@@ -188,6 +188,19 @@ extension NSView {
 
 private final class TitlebarHostingView<Content: View>: NSHostingView<Content> {
     override func mouseDown(with event: NSEvent) { titlebarMouseDown(event, super.mouseDown) }
+
+    /// A titlebar accessory keeps the width it was given. The controls change width (the Developer view adds the sidebar
+    /// and side-by-side buttons), so follow the content, or the bubbles are cut off at the old edge.
+    override func invalidateIntrinsicContentSize() {
+        super.invalidateIntrinsicContentSize()
+        let width = fittingSize.width
+        if width > 0, abs(frame.width - width) > 0.5 {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.setFrameSize(NSSize(width: width, height: self.frame.height))
+            }
+        }
+    }
 }
 
 /// Hosts the title; ignores clicks outside the content and hides itself when the
