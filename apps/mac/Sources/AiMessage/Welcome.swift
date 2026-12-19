@@ -59,7 +59,7 @@ struct OnboardingSheet: View {
             Divider()
             footer.padding(.horizontal, AppSpacing.section).padding(.vertical, AppSpacing.xl)
         }
-        .frame(width: 620, height: 520)
+        .zoomedFrame(width: 620, height: 520)
         .task { await load(initial: true) }
     }
 
@@ -204,7 +204,7 @@ struct OnboardingSheet: View {
         }
         if !output.isEmpty && (running || failed) {
             Text(String(output.suffix(600)))
-                .font(.caption2.monospaced()).foregroundStyle(.secondary)
+                .font(AppFont.style(.caption2).monospaced()).foregroundStyle(.secondary)
                 .lineLimit(6).textSelection(.enabled)
         }
     }
@@ -345,7 +345,7 @@ struct OnboardingSheet: View {
 
     private func summary(_ label: String, _ value: String) -> some View {
         HStack(alignment: .top) {
-            Text(label).foregroundStyle(.secondary).frame(width: 100, alignment: .leading)
+            Text(label).foregroundStyle(.secondary).zoomedFrame(width: 100, alignment: .leading)
             Text(value).textSelection(.enabled)
         }
     }

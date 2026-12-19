@@ -100,7 +100,7 @@ struct AttachmentStrip: View {
                                 .clipShape(RoundedRectangle(cornerRadius: ChatMetrics.inset, style: .continuous))
                         } else {
                             VStack(spacing: AppSpacing.xs) {
-                                Image(systemName: "doc.fill").font(.title3).foregroundStyle(theme.muted)
+                                Image(systemName: "doc.fill").font(AppFont.style(.title3)).foregroundStyle(theme.muted)
                                 Text(a.name).font(AppFont.note).lineLimit(2).multilineTextAlignment(.center)
                             }
                             .padding(AppSpacing.sm)
@@ -108,7 +108,7 @@ struct AttachmentStrip: View {
                             .background(theme.text.opacity(0.08), in: RoundedRectangle(cornerRadius: ChatMetrics.inset, style: .continuous))
                         }
                         Button { remove(a) } label: {
-                            Image(systemName: "xmark.circle.fill").font(.system(size: 17))
+                            Image(systemName: "xmark.circle.fill").font(AppFont.system(size: 17))
                                 .symbolRenderingMode(.palette).foregroundStyle(.white, Color.black.opacity(0.6))
                         }
                         .buttonStyle(.plain)
@@ -173,7 +173,7 @@ struct FileBubble: View {
     var body: some View {
         Button { NSWorkspace.shared.open(URL(fileURLWithPath: part.path)) } label: {
             HStack(spacing: AppSpacing.md) {
-                Image(systemName: symbol).font(.title3).foregroundStyle(theme.muted)
+                Image(systemName: symbol).font(AppFont.style(.title3)).foregroundStyle(theme.muted)
                 Text(part.name).lineLimit(1).truncationMode(.middle).frame(maxWidth: 220, alignment: .leading)
             }
             .padding(.horizontal, AppSpacing.xl).padding(.vertical, 9)

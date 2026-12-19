@@ -191,6 +191,20 @@ struct AppearancePane: View {
     var body: some View {
         Form {
             Section {
+                HStack(spacing: AppSpacing.lg) {
+                    Button { model.zoomOut() } label: { Image(systemName: "minus") }
+                        .disabled(!Zoom.canZoomOut(model.zoom)).help("Smaller (⌘−)")
+                    Text(Zoom.percentText(model.zoom)).monospacedDigit().frame(minWidth: 48)
+                    Button { model.zoomIn() } label: { Image(systemName: "plus") }
+                        .disabled(!Zoom.canZoomIn(model.zoom)).help("Bigger (⌘+)")
+                    Spacer()
+                    Button("Reset to 100%") { model.resetZoom() }.disabled(model.zoom == Zoom.standard)
+                }
+            } header: { Text("Zoom") } footer: {
+                Text("Makes text and icons bigger or smaller. ⌘+ and ⌘− work anywhere in the app; ⌘0 goes back to 100%.")
+            }
+
+            Section {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: AppSpacing.xl)], spacing: AppSpacing.xl) {
                     ForEach(schemes.indices, id: \.self) { i in
                         let s = schemes[i]

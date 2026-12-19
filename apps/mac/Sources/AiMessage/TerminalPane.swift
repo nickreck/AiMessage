@@ -31,7 +31,18 @@ final class TerminalController: ObservableObject, TerminalViewDelegate {
         view = TerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
         view.optionAsMetaKey = true
         view.terminalDelegate = self
+        baseFontSize = view.font.pointSize
         connect()
+    }
+
+    private var baseFontSize: CGFloat = 12
+    private var appliedZoom = 1.0
+
+    /// Draws the terminal's text at the app's zoom.
+    func apply(zoom: Double) {
+        guard zoom != appliedZoom else { return }
+        appliedZoom = zoom
+        view.font = NSFont(descriptor: view.font.fontDescriptor, size: (baseFontSize * CGFloat(zoom)).rounded()) ?? view.font
     }
 
     func connect() {
@@ -227,10 +238,12 @@ final class TerminalController: ObservableObject, TerminalViewDelegate {
 struct TerminalHost: NSViewRepresentable {
     let controller: TerminalController
     let scheme: JSON?
+    @Environment(\.appZoom) private var zoom
 
     func makeNSView(context: Context) -> TerminalView {
         controller.resume()
         controller.apply(scheme: scheme)
+        controller.apply(zoom: zoom)
         // Again after the wizard sheet has closed, which would otherwise take focus back.
         for delay in [0.0, 0.3, 0.8] {
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [controller] in controller.focus() }
@@ -240,6 +253,7 @@ struct TerminalHost: NSViewRepresentable {
 
     func updateNSView(_ nsView: TerminalView, context: Context) {
         controller.apply(scheme: scheme)
+        controller.apply(zoom: zoom)
     }
 
     func makeCoordinator() -> TerminalController { controller }
@@ -365,7 +379,7 @@ struct TerminalScreen: View {
 
     private func panel<A: View>(title: String, systemImage: String, message: String = "", @ViewBuilder actions: () -> A) -> some View {
         VStack(spacing: AppSpacing.xl) {
-            Image(systemName: systemImage).font(.largeTitle)
+            Image(systemName: systemImage).font(AppFont.style(.largeTitle))
             Text(title).font(AppFont.section)
             if !message.isEmpty { Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center) }
             HStack { actions() }

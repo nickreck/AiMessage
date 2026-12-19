@@ -41,7 +41,7 @@ struct JobsPage: View {
                     }
                 }
                 .padding(AppSpacing.wide)
-                .frame(maxWidth: 1100, alignment: .topLeading)
+                .readableColumn(1100, fraction: 0.85, growth: 1.8)
                 .frame(maxWidth: .infinity)
             }
             .onChange(of: model.selectedID) { _, id in if let id { proxy.scrollTo(id) } }
@@ -61,7 +61,7 @@ struct JobsPage: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(model.navNoun).font(.title.weight(.bold))
+                Text(model.navNoun).font(AppFont.style(.title).weight(.bold))
                 Text(summary).font(AppFont.body).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
@@ -70,7 +70,7 @@ struct JobsPage: View {
             } else {
                 Button { model.newRequest() } label: {
                     Label("New job", systemImage: "square.and.pencil")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(AppFont.system(size: 13, weight: .semibold))
                         .foregroundStyle(theme.onAccent)
                         .padding(.horizontal, AppSpacing.xl).padding(.vertical, 6)
                         .background(Capsule().fill(theme.accent))
@@ -113,12 +113,12 @@ struct JobsPage: View {
     private func groupTitle(_ group: NavGroup, folded: Bool) -> some View {
         HStack(spacing: AppSpacing.sm) {
             if group.kind == .repo {
-                Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(AppFont.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
                     .rotationEffect(.degrees(folded ? 0 : 90))
             }
             NavGroupTitle(group: group)
             if group.kind != .needsMe {
-                Text("\(group.entries.count + group.hidden)").font(.system(size: 11).monospacedDigit()).foregroundStyle(.tertiary)
+                Text("\(group.entries.count + group.hidden)").font(AppFont.system(size: 11).monospacedDigit()).foregroundStyle(.tertiary)
             }
         }
         .contentShape(Rectangle())
@@ -157,16 +157,16 @@ private struct JobCard: View {
                     Spacer(minLength: 0)
                     if entry.needsAttention { NeedsYouDot() }
                 }
-                Text(entry.title).font(.system(size: 14, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading)
+                Text(entry.title).font(AppFont.system(size: 14, weight: .semibold)).lineLimit(2).multilineTextAlignment(.leading)
                 if !entry.subtitle.isEmpty {
-                    Text(entry.subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    Text(entry.subtitle).font(AppFont.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
                 }
                 HStack(spacing: AppSpacing.md) {
-                    Text(entry.statusLine).font(.system(size: 12))
+                    Text(entry.statusLine).font(AppFont.system(size: 12))
                         .foregroundStyle(entry.needsMe ? Color.primary : Color.secondary).lineLimit(1)
                     Spacer(minLength: 0)
                     if let spend = model.requestSpend(id: entry.id) {
-                        Text(Fmt.dollars(spend)).font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
+                        Text(Fmt.dollars(spend)).font(AppFont.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -198,16 +198,16 @@ private struct JobRow: View {
         Button { model.openItem(entry.id) } label: {
             HStack(spacing: AppSpacing.xl) {
                 NavMark(entry: entry, size: 28)
-                Text(entry.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Text(entry.title).font(AppFont.system(size: 13, weight: .semibold)).lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text(entry.subtitle).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
-                    .frame(width: 150, alignment: .leading)
-                Text(entry.statusLine).font(.system(size: 12))
+                Text(entry.subtitle).font(AppFont.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
+                    .zoomedFrame(width: 150, alignment: .leading)
+                Text(entry.statusLine).font(AppFont.system(size: 12))
                     .foregroundStyle(entry.needsMe ? Color.primary : Color.secondary).lineLimit(1)
-                    .frame(width: 200, alignment: .leading)
-                Text(RequestList.relativeTime(entry.request?.updatedAt)).font(.system(size: 11)).foregroundStyle(.secondary)
+                    .zoomedFrame(width: 200, alignment: .leading)
+                Text(RequestList.relativeTime(entry.request?.updatedAt)).font(AppFont.system(size: 11)).foregroundStyle(.secondary)
                     .frame(width: 70, alignment: .trailing)
-                Text(model.requestSpend(id: entry.id).map(Fmt.dollars) ?? "").font(.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
+                Text(model.requestSpend(id: entry.id).map(Fmt.dollars) ?? "").font(AppFont.system(size: 11).monospacedDigit()).foregroundStyle(.secondary)
                     .frame(width: 60, alignment: .trailing)
                 Group { if entry.needsAttention { NeedsYouDot() } else { Color.clear } }.frame(width: 10)
             }

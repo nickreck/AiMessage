@@ -30,20 +30,20 @@ private struct AlertCard: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: AppSpacing.lg) {
-            Image(systemName: symbol).font(.system(size: 18)).foregroundStyle(tint).frame(width: 24)
+            Image(systemName: symbol).font(AppFont.system(size: 18)).foregroundStyle(tint).frame(width: 24)
             VStack(alignment: .leading, spacing: 2) {
-                Text(alert.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
-                Text(alert.body).font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
+                Text(alert.title).font(AppFont.system(size: 13, weight: .semibold)).lineLimit(2)
+                Text(alert.body).font(AppFont.system(size: 12)).foregroundStyle(.secondary).lineLimit(2)
             }
             Spacer(minLength: AppSpacing.md)
             Button { model.dismissAlert(alert.id) } label: {
-                Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).padding(AppSpacing.xs)
+                Image(systemName: "xmark").font(AppFont.system(size: 10, weight: .semibold)).padding(AppSpacing.xs)
             }
             .buttonStyle(.plain).foregroundStyle(.secondary).opacity(hover ? 1 : 0.5)
             .help("Dismiss").accessibilityLabel("Dismiss")
         }
         .padding(AppSpacing.xl)
-        .frame(width: 320, alignment: .leading)
+        .zoomedFrame(width: 320, alignment: .leading)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).strokeBorder(theme.border, lineWidth: 1))
         .shadow(color: .black.opacity(0.25), radius: 10, y: 3)

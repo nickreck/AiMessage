@@ -116,7 +116,7 @@ struct KeysPane: View {
                 list.removeAll { $0 == binding }
                 guard !list.isEmpty else { error = "\(Keymap.titles[action] ?? action) needs at least one key."; return }
                 Task { await set(action, list) }
-            } label: { Image(systemName: "xmark").font(.caption2.weight(.bold)) }
+            } label: { Image(systemName: "xmark").font(AppFont.style(.caption2).weight(.bold)) }
                 .buttonStyle(.plain).foregroundStyle(.secondary).help("Remove this key")
         }
         .padding(.horizontal, 7).padding(.vertical, 3)
@@ -145,7 +145,7 @@ struct KeysPane: View {
                     .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Text("Remap normal-mode keys")
-                    TextField("H=^, L=$", text: $remap).textFieldStyle(.roundedBorder).font(.body.monospaced())
+                    TextField("H=^, L=$", text: $remap).textFieldStyle(.roundedBorder).font(AppFont.style(.body).monospaced())
                 }
                 .disabled(!vimOn)
                 Text("Pairs like H=^ make H act as ^ in normal mode. Separate pairs with commas.")

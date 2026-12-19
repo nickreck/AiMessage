@@ -58,7 +58,7 @@ struct PlannerDrawer: View {
         HStack(spacing: AppSpacing.xl) {
             ZStack {
                 Circle().fill(theme.accent.opacity(0.16))
-                Image(systemName: "sparkles").font(.system(size: 14, weight: .semibold)).foregroundStyle(theme.accent)
+                Image(systemName: "sparkles").font(AppFont.system(size: 14, weight: .semibold)).foregroundStyle(theme.accent)
             }
             .frame(width: 34, height: 34)
             .accessibilityHidden(true)
@@ -69,7 +69,7 @@ struct PlannerDrawer: View {
             }
             Spacer(minLength: 0)
             Button(action: close) {
-                Image(systemName: "xmark").font(.system(size: 12, weight: .semibold)).frame(width: 24, height: 24)
+                Image(systemName: "xmark").font(AppFont.system(size: 12, weight: .semibold)).frame(width: 24, height: 24)
             }
             .buttonStyle(IconButtonStyle(tint: theme.muted))
             .help("Close (Esc)")
@@ -283,7 +283,7 @@ private struct UpdateLine: View {
             } label: {
                 HStack(spacing: AppSpacing.xs) {
                     Text(title).lineLimit(open ? nil : 2).multilineTextAlignment(.center)
-                    if hasMore { Image(systemName: open ? "chevron.up" : "chevron.down").font(.system(size: 8, weight: .bold)) }
+                    if hasMore { Image(systemName: open ? "chevron.up" : "chevron.down").font(AppFont.system(size: 8, weight: .bold)) }
                 }
                 .font(AppFont.meta).foregroundStyle(theme.muted)
                 .padding(.horizontal, AppSpacing.xl).padding(.vertical, 3)

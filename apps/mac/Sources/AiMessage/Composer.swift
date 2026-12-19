@@ -56,9 +56,9 @@ struct NewRequestSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xxl) {
             HStack {
-                Text("New job").font(.title3.weight(.semibold))
+                Text("New job").font(AppFont.style(.title3).weight(.semibold))
                 Spacer()
-                Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 11, weight: .bold)) }
+                Button { dismiss() } label: { Image(systemName: "xmark").font(AppFont.system(size: 11, weight: .bold)) }
                     .buttonStyle(IconButtonStyle(tint: theme.muted))
                     .keyboardShortcut(.cancelAction)
                     .help("Close")
@@ -76,7 +76,7 @@ struct NewRequestSheet: View {
             ErrorLine(text: error)
         }
         .padding(AppSpacing.section)
-        .frame(width: 600)
+        .zoomedFrame(width: 600)
         .task { await load() }
         .onChange(of: model.settings.str("model")) { _, _ in if loaded { applyDefaultPlanner() } }
         .onChange(of: model.settings.str("work_planner_model")) { _, _ in if loaded { applyDefaultPlanner() } }

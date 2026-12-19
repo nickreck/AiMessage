@@ -53,7 +53,7 @@ struct SendButton: View {
                 if busy {
                     ProgressView().controlSize(.small).tint(.white)
                 } else {
-                    Image(systemName: "arrow.up").font(.system(size: glyph * 0.54, weight: .bold))
+                    Image(systemName: "arrow.up").font(AppFont.system(size: glyph * 0.54, weight: .bold))
                 }
             }
             .frame(width: glyph, height: glyph)
@@ -76,7 +76,7 @@ struct IconTile: View {
 
     var body: some View {
         Image(systemName: symbol)
-            .font(.system(size: size * 0.45, weight: .medium))
+            .font(AppFont.system(size: size * 0.45, weight: .medium))
             .foregroundStyle(theme.accent)
             .frame(width: size, height: size)
             .background(theme.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: size * 0.28, style: .continuous))
@@ -97,7 +97,7 @@ struct EmptyState<Actions: View>: View {
         VStack(spacing: AppSpacing.xl) {
             IconTile(symbol: symbol, size: 52)
             VStack(spacing: AppSpacing.sm) {
-                Text(title).font(.title3.weight(.semibold))
+                Text(title).font(AppFont.style(.title3).weight(.semibold))
                 Text(message).font(AppFont.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }

@@ -265,7 +265,7 @@ struct ChatScreen: View {
                     jumpToLatest()
                 } label: {
                     Image(systemName: "arrow.down")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(AppFont.system(size: 13, weight: .semibold))
                         .frame(width: 32, height: 32)
                         .glassEffect(.regular.interactive(), in: .circle)
                 }
@@ -307,7 +307,7 @@ struct ChatScreen: View {
     private var loadingOrFailed: some View {
         if let message = chat.loadError {
             VStack(spacing: AppSpacing.lg) {
-                Image(systemName: "bolt.horizontal.circle").font(.largeTitle)
+                Image(systemName: "bolt.horizontal.circle").font(AppFont.style(.largeTitle))
                 Text("Could not open the conversation").font(AppFont.section)
                 Text(message).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 HStack {
@@ -324,8 +324,8 @@ struct ChatScreen: View {
     private var emptyThread: some View {
         VStack(spacing: AppSpacing.sm) {
             Image(systemName: "bubble.left.and.bubble.right")
-                .font(.system(size: 44, weight: .light)).foregroundStyle(.tertiary)
-            Text("Say something to start").font(.title3.weight(.semibold))
+                .font(AppFont.system(size: 44, weight: .light)).foregroundStyle(.tertiary)
+            Text("Say something to start").font(AppFont.style(.title3).weight(.semibold))
             Text("Return sends. Shift-Return adds a line. Drop in files or images to attach them.")
                 .font(AppFont.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }
@@ -367,7 +367,7 @@ struct ChatScreen: View {
     private var composer: some View {
         HStack(alignment: .bottom, spacing: AppSpacing.md) {
             Button { add(DraftAttachment.choose()) } label: {
-                Image(systemName: "plus").font(.system(size: 15, weight: .semibold)).frame(width: 26, height: 26)
+                Image(systemName: "plus").font(AppFont.system(size: 15, weight: .semibold)).frame(width: 26, height: 26)
             }
             .buttonStyle(IconButtonStyle(tint: theme.muted))
             .help("Attach photos or files, or paste or drop them here")
@@ -401,14 +401,14 @@ struct ChatScreen: View {
             .padding(.horizontal, AppSpacing.xxl)
             .padding(.vertical, 7)
             .frame(minHeight: ComposerMetrics.control, alignment: .leading)
-            .frame(maxWidth: ComposerMetrics.maxWidth, alignment: .leading)
+            .readableColumn(ComposerMetrics.maxWidth, fraction: 0.5, growth: 1.5, alignment: .leading)
             .inputSurface(focused: composing, highlighted: dropTargeted)
             .onTapGesture { composing = true }
             .animation(motion(ChatMotion.quick), value: composing)
             .animation(motion(ChatMotion.quick), value: dropTargeted)
             if state.working {
                 Button { chat.interrupt() } label: {
-                    Image(systemName: "stop.fill").font(.system(size: 10, weight: .bold)).frame(width: 26, height: 26)
+                    Image(systemName: "stop.fill").font(AppFont.system(size: 10, weight: .bold)).frame(width: 26, height: 26)
                 }
                 // Solid and neutral, so Stop is never mistaken for the blue Send next to it.
                 .buttonStyle(IconButtonStyle(tint: theme.background, fill: theme.text))
@@ -417,7 +417,7 @@ struct ChatScreen: View {
                 .transition(.scale(scale: 0.4).combined(with: .opacity))
             }
             Button { submit() } label: {
-                Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).frame(width: 26, height: 26)
+                Image(systemName: "arrow.up").font(AppFont.system(size: 14, weight: .bold)).frame(width: 26, height: 26)
                     .symbolEffect(.bounce, value: reduceMotion ? 0 : sent)
             }
             // Solid blue when there is something to send; a quiet grey disc while there is not.
@@ -556,7 +556,7 @@ private struct MessageRow: View, Equatable {
             }
         }
         .padding(.horizontal, AppSpacing.xxl).padding(.vertical, AppSpacing.lg)
-        .frame(maxWidth: ChatMetrics.maxWidth, alignment: .leading)
+        .readableColumn(ChatMetrics.maxWidth, fraction: 0.4, growth: 1.5, alignment: .leading)
         .background(theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).strokeBorder(theme.border.opacity(0.6), lineWidth: 0.5))
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -680,9 +680,13 @@ struct BubbleWidth: ViewModifier {
     /// False for a wall of text, which always fills the bubble to the cap: measuring its one-line
     /// width would lay out the whole reply as a single very long line, on every streaming update.
     var measureIdeal = true
+    @Environment(\.appZoom) private var zoom
+    @Environment(\.windowWidth) private var windowWidth
 
     func body(content: Content) -> some View {
-        BubbleLayout(max: max, trailing: trailing, measureIdeal: measureIdeal) { content }
+        // `max` is the designed width: bigger text gets a wider bubble, and a wide window a wider one still.
+        let cap = ReadableColumn.width(base: max, available: windowWidth, zoom: zoom, fraction: 0.4, growth: 1.5)
+        BubbleLayout(max: cap, trailing: trailing, measureIdeal: measureIdeal) { content }
     }
 }
 
@@ -778,11 +782,11 @@ private struct ToolRow: View {
                         Text("Nothing to show").font(AppFont.meta).foregroundStyle(.secondary)
                     }
                     if !part.toolID.isEmpty {
-                        Text("ID \(part.toolID)").font(.caption2.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
+                        Text("ID \(part.toolID)").font(AppFont.style(.caption2).monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
                     }
                 }
                 .padding(AppSpacing.lg)
-                .frame(maxWidth: ChatMetrics.maxWidth, alignment: .leading)
+                .readableColumn(ChatMetrics.maxWidth, fraction: 0.4, growth: 1.5, alignment: .leading)
                 .background(theme.text.opacity(0.05), in: RoundedRectangle(cornerRadius: ChatMetrics.inset, style: .continuous))
                 .transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .top)))
             }
@@ -793,7 +797,7 @@ private struct ToolRow: View {
     private func field(_ title: String, _ text: String, mono: Bool, error: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(title.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(error ? theme.bad : theme.muted)
+                Text(title.uppercased()).font(AppFont.style(.caption2).weight(.semibold)).foregroundStyle(error ? theme.bad : theme.muted)
                 Spacer()
                 if mono {
                     Button { copyToPasteboard(text) } label: { Image(systemName: "doc.on.doc") }
@@ -1008,7 +1012,7 @@ struct QuestionCard: View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
             HStack(spacing: AppSpacing.sm) {
                 if !q.header.isEmpty {
-                    Text(q.header).font(.caption2.weight(.semibold)).foregroundStyle(senderBlue)
+                    Text(q.header).font(AppFont.style(.caption2).weight(.semibold)).foregroundStyle(senderBlue)
                         .padding(.horizontal, 7).padding(.vertical, AppSpacing.hairline)
                         .background(senderBlue.opacity(0.15), in: Capsule())
                 }
@@ -1137,8 +1141,8 @@ private struct ProcessDetail: View {
             if let fields = ToolDetail.fields(activity.input), !fields.isEmpty {
                 ForEach(Array(fields.enumerated()), id: \.offset) { _, f in
                     VStack(alignment: .leading, spacing: AppSpacing.hairline) {
-                        Text(f.label.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(theme.muted)
-                        Text(f.value).font(f.mono ? .system(.caption, design: .monospaced) : .callout)
+                        Text(f.label.uppercased()).font(AppFont.style(.caption2).weight(.semibold)).foregroundStyle(theme.muted)
+                        Text(f.value).font(f.mono ? AppFont.codeMeta : AppFont.body)
                             .textSelection(.enabled).lineLimit(8)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
@@ -1155,6 +1159,6 @@ private struct ProcessDetail: View {
             }
         }
         .padding(AppSpacing.xxl)
-        .frame(width: 340)
+        .zoomedFrame(width: 340)
     }
 }

@@ -31,7 +31,7 @@ struct TitleBudgetBar: View {
     /// Shown only when there is no spend to show; the open session's name lives in the sidebar.
     private var title: some View {
         Text("AiMessage")
-            .font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.tail)
+            .font(AppFont.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.tail)
             .frame(maxWidth: 220)
     }
 
@@ -54,7 +54,7 @@ struct TitleBudgetBar: View {
         let tokenMode = model.budget.str("mode") == "tokens"
         let windows = l.windows
         return HStack(spacing: AppSpacing.sm) {
-            Text(l.name).font(.system(size: 12, weight: .semibold))
+            Text(l.name).font(AppFont.system(size: 12, weight: .semibold))
             if windows.isEmpty {
                 Text("\(l.spendDisplay) · \(Fmt.tokens(l.tokens)) tokens")
                     .font(AppFont.body.monospacedDigit()).foregroundStyle(.secondary)
@@ -244,7 +244,7 @@ enum PinnedTitleBar {
 /// has a fixed one.
 struct SessionControls: View {
     var body: some View {
-        ViewSwitch().frame(width: 120, alignment: .leading)
+        ViewSwitch().zoomedFrame(width: 120, alignment: .leading)
     }
 }
 
@@ -321,7 +321,7 @@ struct HintBar: View {
                 hint("help", "help")
                 Spacer()
                 if !vim.label.isEmpty {
-                    Text(vim.label).font(.caption.monospaced().weight(.bold)).foregroundStyle(model.theme.accent)
+                    Text(vim.label).font(AppFont.style(.caption).monospaced().weight(.bold)).foregroundStyle(model.theme.accent)
                 }
                 if model.status != "Ready" {
                     Text(model.status).foregroundStyle(.secondary)
@@ -456,8 +456,8 @@ struct DeveloperEmptyHome: View {
             EmptyHome()
         } else {
             VStack(spacing: AppSpacing.xxl) {
-                Image(systemName: "terminal").font(.system(size: 40)).foregroundStyle(.secondary)
-                Text("Your sessions live here").font(.title2.bold())
+                Image(systemName: "terminal").font(AppFont.system(size: 40)).foregroundStyle(.secondary)
+                Text("Your sessions live here").font(AppFont.style(.title2).bold())
                 Text("A session is an AI agent (Claude or Grok) working in a repo. Start one and it shows up on the left.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)

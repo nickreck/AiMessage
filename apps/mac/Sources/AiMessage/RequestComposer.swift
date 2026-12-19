@@ -39,7 +39,7 @@ struct RequestComposer: View {
             }
             TextField(placeholder, text: $objective, axis: .vertical)
                 .textFieldStyle(.plain)
-                .font(.body)
+                .font(AppFont.style(.body))
                 .lineLimit(minLines...maxLines)
                 .focused($focused)
                 .focusEffectDisabled()
@@ -60,7 +60,7 @@ struct RequestComposer: View {
                 }
             HStack(spacing: AppSpacing.sm) {
                 Button { add(DraftAttachment.choose()) } label: {
-                    Image(systemName: "plus").font(.system(size: 15, weight: .semibold)).frame(width: 26, height: 26)
+                    Image(systemName: "plus").font(AppFont.system(size: 15, weight: .semibold)).frame(width: 26, height: 26)
                 }
                 .buttonStyle(IconButtonStyle(tint: theme.muted))
                 .help("Attach screenshots, logs or a screen recording, or paste or drop them here")

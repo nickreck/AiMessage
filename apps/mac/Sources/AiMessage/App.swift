@@ -46,6 +46,13 @@ struct AiMessageApp: App {
                 .environmentObject(model)
                 .frame(minWidth: AppLayout.windowMin, minHeight: 520)
         }
+        // A new window opens at a size that suits the display: most of a laptop screen, a generous window on a big monitor.
+        .defaultWindowPlacement { _, context in
+            let area = context.defaultDisplay.visibleRect
+            let size = CGSize(width: min(max(area.width * 0.8, AppLayout.windowMin), 2000),
+                              height: min(max(area.height * 0.85, 520), 1400))
+            return WindowPlacement(size: size)
+        }
         .commands { AppCommands(model: model) }
 
         Settings {
@@ -81,6 +88,11 @@ struct AppCommands: Commands {
                     }
                 }
             }
+            // Menu commands, not keymap entries: the keymap is shared with the CLI.
+            Button("Zoom In") { model.zoomIn() }.keyboardShortcut("+", modifiers: .command).disabled(!Zoom.canZoomIn(model.zoom))
+            Button("Zoom Out") { model.zoomOut() }.keyboardShortcut("-", modifiers: .command).disabled(!Zoom.canZoomOut(model.zoom))
+            Button("Actual Size") { model.resetZoom() }.keyboardShortcut("0", modifiers: .command).disabled(model.zoom == Zoom.standard)
+            Divider()
             Button("Command Palette") { model.present(.palette) }.shortcut("palette", in: km)
             // A menu command, not a keymap entry: the keymap is shared with the CLI. Pressing it again closes the switcher.
             Button("Quick Switcher") { if case .switcher = model.sheet { model.sheet = nil } else { model.present(.switcher) } }

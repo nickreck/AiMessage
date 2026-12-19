@@ -31,7 +31,7 @@ struct ViewSwitch: View {
         let selected = model.viewMode == mode
         return Button { model.setViewMode(mode) } label: {
             Image(systemName: mode.symbol)
-                .font(.system(size: 12, weight: .semibold))
+                .font(AppFont.system(size: 12, weight: .semibold))
                 .foregroundStyle(selected ? theme.onAccent : Color.primary.opacity(0.8))
                 .frame(width: 30, height: 24)
             .background {
