@@ -21,14 +21,14 @@ func TestSubmitPlanGraphIsAManagerToolOnly(t *testing.T) {
 			spec = tl
 		}
 	}
-	if spec.Name == "" || spec.InputSchema["required"] == nil || !strings.Contains(spec.Description, "never choose models") && !strings.Contains(spec.Description, "You never choose models") {
+	if spec.Name == "" || spec.InputSchema["required"] == nil || !strings.Contains(spec.Description, "preferred model") {
 		t.Fatalf("%+v", spec)
 	}
 }
 
 func TestManagerPromptSpellsOutTheRubricAndTheSlicingRules(t *testing.T) {
 	p := ManagerPrompt(store.Work{Autonomy: 5}, Resolve(5))
-	want := []string{"submit_plan_graph", "When NOT to slice", "a small change is ONE piece", "Disjoint scopes", "depends_on", "never choose models", "code routes",
+	want := []string{"submit_plan_graph", "When NOT to slice", "a small change is ONE piece", "Disjoint scopes", "depends_on", "\"model\" field", "code routes",
 		"submit_plan refuses until a graph exists"}
 	for _, c := range factory.Rubric() {
 		want = append(want, c.ID)
