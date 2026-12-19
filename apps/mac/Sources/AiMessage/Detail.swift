@@ -293,3 +293,69 @@ private struct OverviewCardBackground: ViewModifier {
 extension View {
     func overviewCardBackground() -> some View { modifier(OverviewCardBackground()) }
 }
+
+/// A closed task (its pull request merged or closed, or closed by hand): Done, and read-only. What it was, where it stands, and
+/// Reopen to carry on with it.
+struct ClosedTaskView: View {
+    @EnvironmentObject var model: AppModel
+    let session: Session
+    @State private var busy = false
+    @State private var error = ""
+
+    private var standing: (state: NavState, label: String) {
+        TaskStanding.of(status: session.status, exited: session.exited, closed: true, prState: session.prState)
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                    Text(session.name).font(AppFont.style(.title2).bold()).lineLimit(2).textSelection(.enabled)
+                    Label("Done · " + standing.label, systemImage: standing.label == "Merged" ? "checkmark.seal.fill" : "checkmark.circle")
+                        .font(AppFont.label).foregroundStyle(.secondary)
+                    if !session.subtitle.isEmpty {
+                        Text(session.subtitle).font(AppFont.body).foregroundStyle(.secondary).lineLimit(1).textSelection(.enabled)
+                    }
+                }
+                HStack(spacing: AppSpacing.md) {
+                    Button("Reopen") { Task { await reopen() } }
+                        .buttonStyle(KeyButtonStyle(key: "↩", prominent: true))
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(busy)
+                    if session.prNumber > 0, let url = URL(string: session.prURL) {
+                        Button("Pull request #\(session.prNumber)") { NSWorkspace.shared.open(url) }
+                            .buttonStyle(KeyButtonStyle(key: ""))
+                    }
+                    if busy { ProgressView().controlSize(.small) }
+                }
+                ErrorLine(text: error)
+                if !session.prompt.isEmpty {
+                    VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                        Text("Prompt").font(AppFont.section)
+                        OverviewCard {
+                            Text(session.prompt).font(AppFont.body).foregroundStyle(.secondary).textSelection(.enabled)
+                                .lineLimit(12).padding(AppSpacing.xl).frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                Text("A closed task is read-only. Reopen it to send it more work.").font(AppFont.meta).foregroundStyle(.tertiary)
+            }
+            .padding(AppSpacing.wide)
+            .readableColumn(760, fraction: 0.55, growth: 1.7)
+            .frame(maxWidth: .infinity, alignment: .top)
+        }
+    }
+
+    private func reopen() async {
+        busy = true
+        error = ""
+        defer { busy = false }
+        do {
+            try await model.reopen(session.id)
+            await model.reloadClosedTasks()
+            if model.session(session.id) != nil { model.openSession(session.id) }
+        } catch {
+            self.error = (error as? DaemonError)?.description ?? error.localizedDescription
+        }
+    }
+}

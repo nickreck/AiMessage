@@ -11,12 +11,24 @@ final class NotifyTests: XCTestCase {
     }
 
     func testSessionText() {
-        XCTAssertEqual(NotifyText.session(status: "approval", developer: true).body, "Needs your approval")
-        XCTAssertEqual(NotifyText.session(status: "waiting", developer: true).body, "Waiting for you")
-        XCTAssertEqual(NotifyText.session(status: "waiting", developer: false).kind, .needsMe)
-        XCTAssertEqual(NotifyText.session(status: "finished", developer: true).body, "Finished")
-        XCTAssertEqual(NotifyText.session(status: "finished", developer: false).body, "Delivered")
-        XCTAssertEqual(NotifyText.session(status: "finished", developer: false).kind, .finished)
+        XCTAssertEqual(NotifyText.session(status: "approval").body, "Needs your approval")
+        XCTAssertEqual(NotifyText.session(status: "waiting").body, "Waiting for you")
+        XCTAssertEqual(NotifyText.session(status: "waiting").kind, .needsMe)
+        XCTAssertEqual(NotifyText.session(status: "finished").body, "Ready for review")
+        XCTAssertEqual(NotifyText.session(status: "finished").kind, .finished)
+        XCTAssertEqual(NotifyText.session(status: "stopped").body, "Stopped")
+    }
+
+    func testWordingFollowsTheItemKind() {
+        XCTAssertEqual(NotifyText.fallbackTitle(isWork: true), "Job")
+        XCTAssertEqual(NotifyText.fallbackTitle(isWork: false), "Task")
+        // A task that finished is ready for review; a job with the same status is worded by its entry.
+        XCTAssertEqual(NotifyText.text(isWork: false, status: "finished", entry: nil, entryKind: "").body, "Ready for review")
+        XCTAssertEqual(NotifyText.text(isWork: true, status: "finished", entry: nil, entryKind: "owner_question").body, "Needs your decision")
+        XCTAssertEqual(NotifyText.text(isWork: true, status: "", entry: nil, entryKind: "checkpoint").body, "Update on your job")
+        let delivered = WorkEntry(["id": 3, "kind": "checkpoint", "title": "Done", "data": ["completion": true] as JSON])
+        XCTAssertEqual(NotifyText.text(isWork: true, status: "", entry: delivered, entryKind: "checkpoint").body, "Delivered")
+        XCTAssertEqual(NotifyText.text(isWork: true, status: "", entry: delivered, entryKind: "checkpoint").kind, .finished)
     }
 
     func testJobTextWithoutAnEntry() {

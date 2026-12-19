@@ -90,9 +90,68 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(NavState.session(status: "waiting", exited: false), .needsYou)
         XCTAssertEqual(NavState.session(status: "approval", exited: false), .needsYou)
         XCTAssertEqual(NavState.session(status: "working", exited: false), .working)
-        XCTAssertEqual(NavState.session(status: "finished", exited: false), .finished)
-        XCTAssertEqual(NavState.session(status: "stopped", exited: false), .finished)
-        XCTAssertEqual(NavState.session(status: "working", exited: true), .finished)
+        XCTAssertEqual(NavState.session(status: "finished", exited: false), .needsYou, "an open task that finished waits for review")
+        XCTAssertEqual(NavState.session(status: "stopped", exited: false), .needsYou)
+        XCTAssertEqual(NavState.session(status: "working", exited: true), .needsYou)
+    }
+
+    /// Plan section B: a task is Done only once it is closed.
+    func testTaskStateTable() {
+        func of(_ status: String, exited: Bool = false, closed: Bool = false, pr: String = "") -> (NavState, String) {
+            let s = TaskStanding.of(status: status, exited: exited, closed: closed, prState: pr)
+            return (s.state, s.label)
+        }
+        XCTAssertEqual(of("working").0, .working)
+        XCTAssertEqual(of("settling").0, .working)
+        XCTAssertEqual(of("waiting").0, .needsYou)
+        XCTAssertEqual(of("approval").0, .needsYou)
+        XCTAssertTrue(of("finished") == (.needsYou, "Ready for review"))
+        XCTAssertTrue(of("stopped") == (.needsYou, "Stopped"))
+        XCTAssertTrue(of("working", exited: true) == (.needsYou, "Stopped"))
+        XCTAssertTrue(of("finished", closed: true, pr: "MERGED") == (.finished, "Merged"))
+        XCTAssertTrue(of("finished", closed: true, pr: "merged") == (.finished, "Merged"))
+        XCTAssertTrue(of("finished", closed: true, pr: "CLOSED") == (.finished, "Closed"))
+        XCTAssertTrue(of("stopped", closed: true) == (.finished, "Closed"))
+        XCTAssertTrue(of("working", closed: true, pr: "OPEN") == (.finished, "Closed"))
+    }
+
+    private func task(_ id: String, _ status: String, exited: Bool = false, closed: Bool = false, pr: String = "") -> NavEntry {
+        NavEntry(taskID: id, title: id, subtitle: "", status: status, exited: exited, closed: closed, prState: pr, repo: "r")
+    }
+
+    func testTaskEntries() {
+        let review = task("a", "finished")
+        XCTAssertEqual(review.state, .needsYou)
+        XCTAssertTrue(review.needsMe)
+        XCTAssertEqual(review.status, "Ready for review")
+        XCTAssertEqual(review.kind, .task)
+        XCTAssertFalse(review.isFinished)
+        let merged = task("b", "finished", closed: true, pr: "MERGED")
+        XCTAssertEqual(merged.state, .finished)
+        XCTAssertFalse(merged.needsMe)
+        XCTAssertTrue(merged.isFinished)
+        XCTAssertEqual(merged.status, "Merged")
+        XCTAssertEqual(task("c", "working").state, .working)
+        XCTAssertFalse(task("c", "working").needsMe)
+        // A job's agent never needs the owner itself.
+        let agent = NavEntry(taskID: "m", title: "m", subtitle: "", status: "waiting", exited: false, closed: false, prState: "", workAgent: true)
+        XCTAssertFalse(agent.needsMe)
+        XCTAssertEqual(agent.state, .working)
+    }
+
+    func testATaskCountsOnceInNeedsMe() {
+        let entries = [task("q", "waiting"), task("r", "finished"), task("s", "stopped"), task("w", "working"),
+                       task("m", "finished", closed: true, pr: "MERGED"), task("c", "stopped", closed: true)]
+        let counts = NavList.counts(entries)
+        XCTAssertEqual(counts[.needsYou], 3)
+        XCTAssertEqual(counts[.working], 1)
+        XCTAssertEqual(counts[.finished], 2)
+        let layout = NavList.layout(active: entries.filter { $0.state != .finished }, earlier: entries.filter { $0.state == .finished })
+        let needsMe = layout.groups.first { $0.kind == .needsMe }?.entries.map(\.id) ?? []
+        XCTAssertEqual(Set(needsMe), ["q", "r", "s"])
+        XCTAssertEqual(needsMe.count, 3, "each task once")
+        XCTAssertEqual(layout.ids.count, Set(layout.ids).count, "no task listed twice")
+        XCTAssertEqual(layout.earlier.map(\.id), ["m", "c"], "closed tasks are Done")
     }
 
     func testRequestEntryStates() {
@@ -151,7 +210,7 @@ final class NavigationTests: XCTestCase {
         XCTAssertEqual(NavGrouping.resolve(stored: nil, legacyByRepo: false), .none)
         XCTAssertEqual(NavGrouping.resolve(stored: "status", legacyByRepo: false), .status)
         XCTAssertEqual(NavGrouping.resolve(stored: "junk", legacyByRepo: nil), .project)
-        XCTAssertEqual(NavGrouping.project.title(developer: true), "Repo")
+        XCTAssertEqual(NavGrouping.project.title, "Project")
         XCTAssertEqual(NavPageLayout.resolve(stored: "list"), .list)
         XCTAssertEqual(NavPageLayout.resolve(stored: nil), .cards)
     }

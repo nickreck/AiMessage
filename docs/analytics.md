@@ -3,14 +3,14 @@
 Analytics answers "where did my time go, what did it cost, and what did it produce?" from four sources: activity AiMessage recorded live, history it imports from before AiMessage (including the tokens, tools and edits in Claude Code transcripts), the commits, pull requests and to-dos AiMessage tracks, and meetings you import. Anything it collects can be sliced by anything else with [Explore](#explore).
 
 ```bash
-aimessage analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
+aimessage analytics [--day|--week|--month|--quarter|--year] [-p|--previous N] [--from DATE --to DATE]
                    [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
                    [--no-history] [--refresh] [--detail] [--csv|--json]
 aimessage analytics import
 aimessage analytics explore [DATASET] --by DIM[,DIM] --measure M[,M] [--where DIM=A,B] ...
 aimessage analytics schema [DATASET]
-aimessage analytics report [--month|--quarter|--year] [-p N] [--csv|--json]
-aimessage analytics delivery [--month|--quarter|--year] [-p N] [--csv|--json]
+aimessage analytics report [--day|--week|--month|--quarter|--year] [-p N] [--csv|--json]
+aimessage analytics delivery [--day|--week|--month|--quarter|--year] [-p N] [--csv|--json]
 aimessage timesheet            # same as analytics --view time
 ```
 
@@ -18,7 +18,7 @@ aimessage timesheet            # same as analytics --view time
 
 | Flag | Meaning |
 | --- | --- |
-| `--day`, `--week`, `--month` | Window. Default is the current month. A week starts on Monday |
+| `--day`, `--week`, `--month`, `--quarter`, `--year` | Window. Default is the current month. A week starts on Monday; quarters and years are calendar ones, in local time. `--period PERIOD` says the same |
 | `-p`, `--previous N` | Go N windows back (`--week -p 1` is last week) |
 | `--from`, `--to` | Exact days, `YYYY-MM-DD`. `--to` is inclusive; `--from` alone is that one day. They override the window |
 | `--view` | `time` (alias `hours`), `activity`, `sessions`, `trends` or `all` (default) |
@@ -88,9 +88,9 @@ Notes on the numbers:
 
 ## Business report
 
-For a business reader rather than a developer: units are requests, dollars and hours, and there are no tokens, sessions, models or branches in it. The Mac app shows it as the Report; `aimessage analytics report [--month|--quarter|--year] [-p N]` prints a short summary (`--json` the whole report, `--csv` the request list).
+For a business reader rather than a developer: units are requests, dollars and hours, and there are no tokens, sessions, models or branches in it. The Mac app shows it as the Report; `aimessage analytics report [--day|--week|--month|--quarter|--year] [-p N]` prints a short summary (`--json` the whole report, `--csv` the request list).
 
-`GET /v1/analytics/business?period=month|quarter|year&page=N[&format=csv]` (default `month`; page 0 is the current window, 1 the one before; quarters and years are calendar ones, in local time). Every number comes with `previous`, the same figure for the window before. `format=csv` returns the `requests` list as `text/csv` with the same columns as the JSON rows. The response is described in [`api/openapi.json`](../api/openapi.json); the parts are:
+`GET /v1/analytics/business?period=day|week|month|quarter|year&page=N[&format=csv]` (default `month`; page 0 is the current window, 1 the one before; quarters and years are calendar ones, in local time). Every number comes with `previous`, the same figure for the window before. `format=csv` returns the `requests` list as `text/csv` with the same columns as the JSON rows. The response is described in [`api/openapi.json`](../api/openapi.json); the parts are:
 
 - `headline`: requests `delivered`, `cancelled` and `in_progress` (open at the end of the window), `spend_usd`, `cost_per_delivered_usd` (what the requests delivered in the window cost over their whole life, divided by how many), `avg_lead_time_sec`, `owner_sec` (your time), `agent_sec`, `agent_hours_per_owner_hour` and `waiting_on_you_sec` (open questions plus approvals waiting for you).
 - `budget`: this calendar month's spend on requests, projected linearly to month end, and the month budget (the total of the `monthly_budget` setting, `null` when none is set).
@@ -99,7 +99,7 @@ For a business reader rather than a developer: units are requests, dollars and h
 - `weekly` (Monday weeks inside the window), `predictability` and `notes`. Predictability: how many delivered requests had an estimate and whether their spend landed within it, over it or under it; `first_try_pct` is the share of accepted pieces with no rejection, retry or escalation; `merged_pct` the share of delivered pull requests that are merged.
 - `requests`: every request that was created, delivered or cancelled in the window or was in progress during it. Spend, your time and agent time on a row are over the whole life of the request, and so can be larger than its share of the window. `state` is `delivered`, `cancelled` or `in_progress`.
 
-Your time is the typed and viewed time on the request's sessions (planner, builders, reviewers) plus the time its request page was on screen in the Factory view (the app sends `work_ids` to `POST /v1/viewing` for that). Within a minute it is the larger of typed and viewed across those, never more than 60 seconds.
+Your time is the typed and viewed time on the request's sessions (planner, builders, reviewers) plus the time its page was on screen in the Mac app (the app sends `work_ids` to `POST /v1/viewing` for that). Within a minute it is the larger of typed and viewed across those, never more than 60 seconds.
 
 A request's type is chosen by the planner when it completes the work (`complete_work`, see [the factory](factory.md#request-type)). Work that ended without one (cancelled, or older than the tag) is guessed in the report from its piece kinds and shown with `type_source` `guessed`; the guess is not stored. Open untagged work reads "Not tagged yet". Time by stage is only known for requests run since the request log recorded phases.
 
@@ -111,9 +111,9 @@ aimessage analytics explore requests --by type --measure requests,delivered,spen
 
 ### Delivery report
 
-The same Report sheet has a second view for a project manager: "Delivery" (the default) next to "Costs" (the report above). It says what is in flight and whether it is on track, what is stuck and on whom, when things will land, where requests wait, how much the scope changes and how reliable delivery is, in plain words (requests and tasks; no tokens, sessions, models or branches). `aimessage analytics delivery [--month|--quarter|--year] [-p N]` prints a summary (`--json` the whole report, `--csv` the in-flight list).
+The same Report sheet has a second view for a project manager: "Delivery" (the default) next to "Costs" (the report above). It says what is in flight and whether it is on track, what is stuck and on whom, when things will land, where requests wait, how much the scope changes and how reliable delivery is, in plain words (requests and tasks; no tokens, sessions, models or branches). `aimessage analytics delivery [--day|--week|--month|--quarter|--year] [-p N]` prints a summary (`--json` the whole report, `--csv` the in-flight list).
 
-`GET /v1/analytics/delivery?period=month|quarter|year&page=N[&format=csv]` takes the same window as the business report and reuses its request facts and `StageTimeline`. Empty lists are `[]`. The parts:
+`GET /v1/analytics/delivery?period=day|week|month|quarter|year&page=N[&format=csv]` takes the same window as the business report and reuses its request facts and `StageTimeline`. Empty lists are `[]`. The parts:
 
 - `now` is as of now, not tied to the window. `in_flight` has one row per open request: `stage` (`planning`, `awaiting_approval`, `building`, `checking` or `waiting_on_you`, with `stage_label` in words), `age_sec`, `tasks_total` and `tasks_done` (merged or skipped), `expected_finish_p50` and `expected_finish_p85` and `health` with `health_reasons`. `waiting_on_you` is `{count, oldest_sec, items: [{id, title, project, kind: approval|question, since, wait_sec}]}`. `projects` has per project the open, blocked, at-risk and waiting counts, requests delivered in the window, their average time to finish and the worst health of its open requests.
 - Expected finish is now plus what is left of the p50 and p85 time to finish (created to delivered) of delivered requests of the same type, or of all types when the type has fewer than 3, less the request's age and never earlier than now, as local `YYYY-MM-DD` dates. Both are `null` with fewer than 3 delivered requests to learn from. Percentiles are nearest-rank.

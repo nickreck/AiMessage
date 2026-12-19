@@ -31,16 +31,16 @@ struct WorkMenu: View {
         }
     }
 
-    /// The agents behind the request: open one in the developer view (works with the toggle off), or restart one.
+    /// The agents behind the request: open one (its chat or terminal), or restart one.
     @ViewBuilder
     private var agents: some View {
         let pair = model.workPair(for: work.id)
-        Menu("Open in developer view") {
+        Menu("Open session") {
             if !work.managerSession.isEmpty {
-                Button("Planner chat") { model.openInDeveloperView(work.managerSession) }
+                Button("Planner chat") { model.openSession(work.managerSession) }
             }
             if !work.workerSession.isEmpty {
-                Button("Builder chat") { model.openInDeveloperView(work.workerSession) }
+                Button("Builder chat") { model.openSession(work.workerSession) }
             }
             Button("Planner and builder side by side") { model.openWorkSideBySide(work.id) }
                 .disabled(pair == nil)

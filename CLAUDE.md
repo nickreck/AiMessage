@@ -32,10 +32,17 @@ Every test must be isolated: no shared state, no dependence on order, no race co
 - Mac app: `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` first, then `swift build && swift test` in `apps/mac`.
 - After changing API types, regenerate `api/openapi.json` with `go run ./cmd/aimessage api-schema`.
 
-## Factory and Developer views
+## One view, two audiences
 
-The Mac app has two views of the same window: Factory (for business owners) and Developer (for engineers, keyboard and vim first). When you change one, check whether the change applies to the other too.
+The Mac app has one view. Jobs (a planner plans, builders build, reviewers check) and tasks (one agent, straight away) are listed together and started from the same New menu. There is no second view to keep in step.
 
-- Look for the matching piece in the other view (for example `RequestSidebar` and `DeveloperRail`, or the Factory rail and the Developer sidebar) and either make the same change, adapted to that view's audience, or say in the PR why it does not apply.
-- Shared pieces (titlebar, toolbar, sheets, `AppModel`, `Surfaces.swift` components) affect both: check both views in the preview build, and the switch between them.
-- Say in the PR body which views you checked.
+The setting `audience` (asked in the setup wizard, changeable in Settings, General) changes how much technical detail the user sees:
+
+- **Engineer** (the default, also when `audience` is empty): sees the key hints everywhere (hint bar, tooltips, menus, palette, the Keys tab and the keyboard help), and the planner raises architecture, testing and design decisions with technical detail.
+- **Domain expert**: every key hint is hidden, but every key still works. The planner asks only business and domain questions and tells them about technical consequences in plain words.
+
+When you change the UI:
+
+- Show a key hint only through the shared helpers (`model.tip`, the hint bar, the palette's hint column), so a domain expert never sees one. Don't print keys in your own strings.
+- Keep wording plain enough for a domain expert; technical detail belongs where engineers look for it.
+- Check the change as both an engineer and a domain expert in the preview build, and say in the PR body which you checked.

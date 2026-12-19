@@ -134,7 +134,7 @@ private struct ProjectChips: View {
         if projects.count > 1 || !model.projectFilter.isEmpty {
             ScrollView(.horizontal) {
                 HStack(spacing: AppSpacing.md) {
-                    NavChip(title: "All \(model.developerView ? "repos" : "projects")", count: nil, selected: model.projectFilter.isEmpty) {
+                    NavChip(title: "All projects", count: nil, selected: model.projectFilter.isEmpty) {
                         model.projectFilter = ""
                     }
                     ForEach(projects, id: \.repo) { p in
@@ -193,12 +193,12 @@ private struct ProjectMenu: View {
                     }
                 }
             } label: {
-                Label(model.projectFilter.isEmpty ? NavGrouping.project.title(developer: model.developerView) : model.projectTitle(model.projectFilter),
+                Label(model.projectFilter.isEmpty ? NavGrouping.project.title : model.projectTitle(model.projectFilter),
                       systemImage: "folder")
                     .font(AppFont.system(size: 12)).lineLimit(1)
             }
             .menuStyle(.borderlessButton).fixedSize()
-            .help("Show one \(model.developerView ? "repo" : "project")")
+            .help("Show one project")
         }
     }
 }
@@ -211,17 +211,17 @@ private struct GroupMenu: View {
     var body: some View {
         Menu {
             Picker("Group by", selection: $model.grouping) {
-                ForEach(NavGrouping.allCases, id: \.self) { Text($0.title(developer: model.developerView)).tag($0) }
+                ForEach(NavGrouping.allCases, id: \.self) { Text($0.title).tag($0) }
             }
             .pickerStyle(.inline)
         } label: {
-            Label("Group: \(model.grouping.title(developer: model.developerView))", systemImage: "rectangle.3.group")
+            Label("Group: \(model.grouping.title)", systemImage: "rectangle.3.group")
                 .font(AppFont.system(size: 12))
         }
         .menuStyle(.borderlessButton).fixedSize()
         .help("Group the list. Needs me always comes first.")
         .accessibilityLabel("Group by")
-        .accessibilityValue(model.grouping.title(developer: model.developerView))
+        .accessibilityValue(model.grouping.title)
     }
 }
 

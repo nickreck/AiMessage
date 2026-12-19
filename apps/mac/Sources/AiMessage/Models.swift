@@ -37,6 +37,8 @@ struct Session: Identifiable, Hashable {
     let workID: String
     /// "readonly" for a session that cannot change files.
     let policy: String
+    /// Closed: its pull request was merged or closed, or the owner closed it. A closed task is Done and opens read-only.
+    let closed: Bool
 
     init?(_ row: JSON) {
         let id = row.str("id")
@@ -69,6 +71,7 @@ struct Session: Identifiable, Hashable {
         role = row.str("role")
         workID = row.str("work_id")
         policy = row.str("policy")
+        closed = row.bool("closed")
         lastPromptAt = SessionOrder.date(row.str("last_prompt_at"))
     }
 
@@ -93,7 +96,7 @@ struct Session: Identifiable, Hashable {
         [name, repo, branch, tool, model, status, prompt].joined(separator: " ").lowercased()
     }
 
-    func can(_ action: String) -> Bool { actions.isEmpty || actions.contains(action) }
+    func can(_ action: String) -> Bool { !closed && (actions.isEmpty || actions.contains(action)) }
 }
 
 /// What the session list shows under a name, from GET /v1/sessions/stats.

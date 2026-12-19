@@ -6,14 +6,11 @@ import SwiftUI
 // filter button. Both views list the same jobs and tasks and work the same way.
 
 extension NavEntry {
-    /// A task: a session sent straight to an agent.
-    init(session s: Session, seen: Set<String> = []) {
-        // A manager or builder waits between turns by design and the job reports for it, so it never needs the owner.
-        let mine = !s.isWorkAgent
-        self.init(id: s.id, title: s.name, subtitle: [s.repo, s.model].filter { !$0.isEmpty }.joined(separator: " · "),
-                  status: StatusGlyph.words(s.status), needsYou: s.needsAttention && mine ? 1 : 0, isFinished: false, sessionStatus: s.status,
-                  state: NavState.session(status: s.status, exited: s.exited), repo: s.repo,
-                  unseenResult: mine && s.status == "finished" && !seen.contains(s.id), kind: .task,
+    /// A task: a session sent straight to an agent. Open, it is working or needs you (a question, or a result to review); closed
+    /// (its pull request merged, or closed by hand) it is Done.
+    init(session s: Session) {
+        self.init(taskID: s.id, title: s.name, subtitle: [s.repo, s.model].filter { !$0.isEmpty }.joined(separator: " · "),
+                  status: s.status, exited: s.exited, closed: s.closed, prState: s.prState, repo: s.repo, workAgent: s.isWorkAgent,
                   updated: s.lastPromptAt ?? SessionOrder.date(s.startedAt))
     }
 }
@@ -80,8 +77,8 @@ extension AppModel {
                 searched.append(entry)
             }
         } else {
-            for s in taskSessions {
-                let entry = NavEntry(session: s, seen: seen)
+            for s in taskSessions + closedTasks {
+                let entry = NavEntry(session: s)
                 all.append(entry)
                 if q.isEmpty || s.searchText.contains(q) { searched.append(entry) }
             }
@@ -116,14 +113,14 @@ extension AppModel {
     var navCurrent: NavEntry? {
         guard let id = navCurrentID else { return nil }
         if let workID = SidebarID.workID(id) { return workItem(workID).map { jobEntry($0, seen: seenResults).entry } }
-        return session(id).map { NavEntry(session: $0, seen: seenResults) }
+        return (session(id) ?? closedTask(id)).map { NavEntry(session: $0) }
     }
 
     /// What the page and the bar call everything: jobs and tasks together.
     var navNoun: String { "Work" }
 
-    /// New job in Factory; New task sheet in the Workshop (which does not start jobs).
-    func startNew() { if developerView { present(.newSession(background: false, compare: false)) } else { newRequest() } }
+    /// The empty list's button: the start box, which starts a job or a task.
+    func startNew() { newRequest() }
 }
 
 // MARK: Groups
@@ -299,7 +296,7 @@ struct NavFilterPanel: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         ForEach(matches) { e in NavRow(entry: e, selected: model.selectedID == e.id) { open(e.id) }.id(e.id) }
-                        if model.developerView { footer("Past tasks…") { model.navListOpen = false; model.present(.history) } }
+                        footer("Past tasks…") { model.navListOpen = false; model.present(.history) }
                         if matches.isEmpty { NavNoMatch() }
                     }
                 }
@@ -316,34 +313,6 @@ struct NavFilterPanel: View {
     private func footer(_ title: String, action: @escaping () -> Void) -> some View {
         Button(title, action: action).buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
             .padding(.horizontal, AppSpacing.md).padding(.vertical, AppSpacing.sm)
-    }
-}
-
-/// New job or New task, for Factory (the Workshop starts tasks only, from its start bar).
-struct NewWorkMenu: View {
-    @EnvironmentObject var model: AppModel
-    /// The big button of the page; the bar has just the icon.
-    var prominent = false
-
-    var body: some View {
-        let menu = Menu {
-            Button { model.newRequest() } label: { Label("New job…", systemImage: "list.bullet.clipboard") }
-            Button { model.newTask() } label: { Label("New task…", systemImage: "bolt") }
-        } label: {
-            if prominent {
-                Label("New", systemImage: "square.and.pencil")
-            } else {
-                Image(systemName: "square.and.pencil").font(AppFont.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
-            }
-        }
-        // A bordered menu draws its own accent button; a borderless one drops any background the label brings.
-        if prominent {
-            menu.menuStyle(.button).buttonStyle(.borderedProminent).controlSize(.large).fixedSize()
-                .help(model.tip("New job or task", "new")).accessibilityLabel("New job or task")
-        } else {
-            menu.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help(model.tip("New job or task", "new")).accessibilityLabel("New job or task")
-        }
     }
 }
 
@@ -456,7 +425,7 @@ struct NavBar: View {
 
     @ViewBuilder
     private var actions: some View {
-        if model.developerView { StartBar() } else { NewWorkMenu() }
+        StartBar()
     }
 }
 

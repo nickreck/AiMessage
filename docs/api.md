@@ -45,6 +45,10 @@ A slow client can miss events; re-list sessions if unsure. Clients tell the daem
 
 Input on a session attach counts as typing for [analytics](analytics.md). `POST /v1/sessions/{id}/resize` is the non-streaming way to resize.
 
+## Listing sessions
+
+`GET /v1/sessions` lists the open sessions. `GET /v1/sessions?closed=1` lists closed **tasks** instead: sessions that belong to no work item and are not a manager, worker or reviewer, newest first. `limit=N` caps the list (default 200, at most 1000; a value that is not a positive number is a 400). A closed row keeps its pull request: when a task closes because its pull request merged or closed, `pr_state` holds the final state, `MERGED` or `CLOSED`. The Mac app lists these as Done.
+
 ## Session roles
 
 `POST /v1/sessions` accepts three optional fields besides the usual ones:
@@ -75,7 +79,7 @@ A chat message from something other than the owner carries `source` (`manager`, 
 | Settings | `GET`/`POST /v1/settings`, `GET`/`POST /v1/schemes`, `DELETE /v1/schemes/{name}`, `POST /v1/schemes/` `use`, `check`, `describe`. `POST /v1/schemes` rejects a built-in scheme's name with 400; save a copy under a new name. |
 | Budget | `GET /v1/budget`, `POST /v1/budget/check`, `GET /v1/usage` (all three return the month report) |
 | Cost | `GET /v1/cost?session=ID` (tokens by kind, cost and unpriced models; default is the session that last had usage), `POST /v1/usage/ingest` (the tokens hook reports a finished turn) |
-| Analytics | `GET /v1/analytics`, `GET /v1/analytics/schema`, `GET /v1/analytics/explore`, `POST /v1/analytics/import`, `GET`/`POST /v1/meetings`, `POST /v1/meetings/import`, `DELETE /v1/meetings` |
+| Analytics | `GET /v1/analytics`, `GET /v1/analytics/schema`, `GET /v1/analytics/explore`, `GET /v1/analytics/business`, `GET /v1/analytics/delivery` (each takes `period=day|week|month|quarter|year`, default `month`, and `page=N` for earlier windows), `POST /v1/analytics/import`, `GET`/`POST /v1/meetings`, `POST /v1/meetings/import`, `DELETE /v1/meetings` |
 | Notes | `GET`/`POST /v1/todos` (`?repo=`, `?tag=`), `GET /v1/todos/tags`, `POST`/`DELETE /v1/todos/{id}`, `POST /v1/todos/{id}/run` (a to-do carries `session_id` and `work_id`, the work item it was planned as; `GET` adds `link` and `work_link`), `GET`/`POST /v1/prompts`, `DELETE /v1/prompts/{id}`, `GET`/`POST /v1/shell/history` |
 | Work | `GET`/`POST /v1/work`, `GET /v1/work/policy`, `GET`/`POST /v1/work/routing`, `POST /v1/work/routing/simulate`, `GET /v1/work/{id}`, `GET /v1/work/{id}/graph`, `GET /v1/work/{id}/pieces/{piece}/reviews`, `GET /v1/work/questions`, `GET /v1/work/{id}/questions`, `POST /v1/work/{id}/pieces/{piece}/route`, `.../pieces/{piece}/retry`, `.../pieces/{piece}/skip`, `POST /v1/work/{id}/pr/retry`, `GET /v1/work/{id}/` `entries`, `plans`, `plans/{version}`, `chat` (the conversation with the planner), `POST /v1/work/{id}/chat/read`, `POST /v1/work/{id}/` `autonomy`, `answer`, `message`, `shape`, `approve`, `reject`, `pause`, `resume`, `cancel`, `close`, `restart`, `cap`, `handoff-session`, and `POST /v1/work/call` (the work MCP server's forward; not for clients). See [Structured work](work.md) and [The factory](factory.md) |
 | Skills | `GET`/`POST /v1/skills`, `POST /v1/skills/import` (`{path}`: a folder or .zip), `GET`/`PATCH`/`DELETE /v1/skills/{id}`, `PUT`/`DELETE /v1/skills/{id}/secrets/{name}` (write-only: `{value}` in, never returned). `GET` shows `secrets: [{name, ref, set}]`. A session create request takes `skills: [id]` and the row reports them. See [Skills](skills.md) |

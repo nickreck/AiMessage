@@ -5,9 +5,9 @@ import SwiftUI
 enum Keymap {
     static let defaults: [String: [String]] = [
         "new": ["n", "cmd+n"],
+        "new_job": ["shift+cmd+j"],
         "new_background": ["N", "shift+cmd+n"],
         "quick": ["a", "shift+cmd+k"],
-        "developer": ["shift+cmd+u"],
         "compare": ["v"],
         "open": ["enter", "l"],
         "ship": ["p", "shift+cmd+g"],
@@ -45,8 +45,8 @@ enum Keymap {
     ]
 
     static let titles: [String: String] = [
-        "new": "New job (Factory) or new task (Workshop)", "new_background": "New task in background (Workshop)",
-        "quick": "Quick task (Workshop)", "developer": "Switch between Factory and Workshop", "compare": "Compare Claude and Grok (Workshop)",
+        "new": "New task", "new_job": "New job", "new_background": "New task in background",
+        "quick": "Quick task", "compare": "Compare Claude and Grok",
         "open": "Open", "ship": "Ship", "model": "Change model", "rename": "Rename", "close": "Close",
         "history": "History", "retry": "Retry", "budget": "Budget", "usage": "Usage", "analytics": "Analytics",
         "settings": "Settings", "refresh": "Refresh", "help": "Help", "quit": "Quit", "feedback": "Report issue",
@@ -60,14 +60,14 @@ enum Keymap {
 
     /// One line under each action in Settings.
     static let details: [String: String] = [
-        "new": "Factory: describe a job. A planner makes the plan, you approve it, then it is built, reviewed and tested. Workshop: start a task in a repo.",
-        "new_background": "Workshop: start a task without opening it.",
-        "quick": "Workshop: describe a problem, attach screenshots or a recording, and let an agent solve it in the background.",
-        "developer": "Switch the window between Factory and the Workshop.",
-        "compare": "Workshop: run Claude and Grok on the same prompt.", "open": "Open the highlighted row.",
-        "ship": "Workshop: commit, push and open a pull request.", "model": "Workshop: switch the model of the highlighted task.",
-        "rename": "Workshop: rename the highlighted task.", "close": "Workshop: close the highlighted task.",
-        "history": "Past and closed tasks.", "retry": "Workshop: restart a stopped task.",
+        "new": "Start a task in a project: one agent works on it straight away.",
+        "new_job": "Describe a job. A planner makes the plan, you approve it, then it is built, reviewed and tested.",
+        "new_background": "Start a task without opening it.",
+        "quick": "Describe a problem, attach screenshots or a recording, and let an agent solve it in the background.",
+        "compare": "Run Claude and Grok on the same prompt.", "open": "Open the highlighted row.",
+        "ship": "Commit, push and open a pull request.", "model": "Switch the model of the highlighted task.",
+        "rename": "Rename the highlighted task.", "close": "Close the highlighted task.",
+        "history": "Past and closed tasks.", "retry": "Restart a stopped task.",
         "budget": "Open spend and limits.", "usage": "Open usage.", "analytics": "Spend, usage and hours.",
         "settings": "Open Settings.", "refresh": "Reload everything from the daemon.", "help": "List the keys.",
         "quit": "Quit AiMessage.", "feedback": "Report an issue.", "memory": "Search shared memory.",
@@ -84,8 +84,8 @@ enum Keymap {
 
     /// The sections of the Keys pane, in order.
     static let groups: [(title: String, icon: String, actions: [String])] = [
-        ("Open and new", "list.bullet.clipboard", ["open", "new"]),
-        ("View and Workshop", "hammer", ["developer", "new_background", "quick", "compare", "ship", "model", "rename", "close", "retry"]),
+        ("Open and new", "list.bullet.clipboard", ["open", "new", "new_job"]),
+        ("Tasks", "hammer", ["new_background", "quick", "compare", "ship", "model", "rename", "close", "retry"]),
         ("Panels", "rectangle.stack", ["history", "todos", "memory", "analytics", "budget", "usage", "doctor", "feedback", "help", "settings", "palette", "command"]),
         ("Move", "arrow.up.and.down", ["down", "up", "top", "bottom", "half_down", "half_up", "search", "hints"]),
         ("Window", "macwindow", ["sidebar", "back", "next", "prev", "refresh", "quit"]),

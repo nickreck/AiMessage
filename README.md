@@ -27,8 +27,8 @@ Needs macOS 26 or later. Add `grok-build` to the install line if you use Grok. C
 | --- | --- |
 | **Sessions that do not collide** | One branch and one git worktree per task, so five agents work in one repo at once. |
 | **Chat or terminal** | Talk to an agent as a conversation, or flip to its real terminal with `shift+cmd+e`. |
-| **Requests, not sessions** | Say what you want in a New request: a read-only planner makes the plan, you choose how involved to be, builders do the work, and you review the deliverable. Home shows what needs you, what is in progress and what was delivered; the fast lane skips planning for small fixes. The session list, chat and terminal are one switch away under the hood. [Structured work](docs/work.md), [Tour](docs/tour.md) |
-| **To-dos that start agents** | Press **Create & Run** on a to-do to start a session on it. [To-dos](docs/todos.md) |
+| **Jobs and tasks in one view** | Start a job (a read-only planner makes the plan, you choose how involved to be, builders do the work, and you review the deliverable) or a task (one agent, straight away, in a chat or its terminal) from the same New menu. The work page shows what needs you first; a task is Done once its pull request merges. [Structured work](docs/work.md), [Tour](docs/tour.md) |
+| **To-dos that start agents** | Run a to-do as a task, or plan it as a job. [To-dos](docs/todos.md) |
 | **Prompt to pull request** | Show the diff, then ship: commit, push and open a PR with an AI-drafted description. [Shipping](docs/shipping.md) |
 | **Claude and Grok together** | Run one prompt on both with `--compare`, or pick the right agent per task. |
 | **Shared memory** | Decisions and lessons are captured and fed back into the next session. Local only. [Memory](docs/memory.md) |

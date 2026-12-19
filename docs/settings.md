@@ -104,20 +104,20 @@ In Settings, Appearance you pick a scheme from swatch cards, then edit it with c
 Everything in the Mac app can be reached without the mouse.
 
 - **Hints.** Press `;` (the `hints` action) in any window or sheet outside a terminal. Every button, menu, tab, toggle, link, text box and list row gets a yellow label; type it to click that control, Esc to cancel.
-- **Moving.** `j`/`k`, `gg`/`G` and `ctrl+d`/`ctrl+u` move through the session list and every pick list, and scroll sheets and Settings. `:` opens the command palette.
+- **Moving.** `j`/`k`, `gg`/`G` and `ctrl+d`/`ctrl+u` move through the list of jobs and tasks and every pick list, and scroll sheets and Settings. `:` opens the command palette.
 - **Text boxes.** Every text box has Vim. It opens in insert mode so typing works at once; Esc (the `text_normal` action) goes to normal mode, which supports counts, `h j k l w W b B e E 0 ^ $ gg G f F t T ; , % { }`, the operators `d c y` with motions and text objects (`iw aw i" a" i( a( i[ i{`), `x X D C s S r J ~ p P u ctrl+r .`, and `v`/`V` selection. Esc in normal mode is left to the app, so it still closes a sheet. The mode shows in the hint bar. In Settings, Keys you can turn this off or remap normal-mode keys (for example `H=^, L=$`).
 
 ## Keymap
 
-The keymap maps an action to a list of bindings. A binding is a single key (`n`, `?`, `enter`, `\`), or modifiers joined with `+` and one key (`cmd+n`, `shift+cmd+g`, `ctrl+\`). Modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). Single keys work in the session list; bindings with a modifier work everywhere in the app. A binding of two plain keys (`gg`) is a sequence: press them one after the other. Edit them in Settings, Keys (click a binding to record a new one), or with `aimessage config set keymap.ACTION '["key","key"]'`. Any action you have not changed keeps its default.
+The keymap maps an action to a list of bindings. A binding is a single key (`n`, `?`, `enter`, `\`), or modifiers joined with `+` and one key (`cmd+n`, `shift+cmd+g`, `ctrl+\`). Modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). Single keys work in the list of jobs and tasks when no text box has focus; bindings with a modifier work everywhere in the app. A binding of two plain keys (`gg`) is a sequence: press them one after the other. Edit them in Settings, Keys (click a binding to record a new one), or with `aimessage config set keymap.ACTION '["key","key"]'`. Any action you have not changed keeps its default.
 
 | Action | Default keys |
 | --- | --- |
-| `new` (New job; New task in the Workshop) | `n`, `cmd+n` |
-| `new_background` (Workshop) | `N`, `shift+cmd+n` |
-| `quick` (Workshop) | `a`, `shift+cmd+k` |
-| `developer` (switch Factory and Workshop; the id is unchanged) | `shift+cmd+u` |
-| `compare` (Workshop) | `v` |
+| `new` (New task) | `n`, `cmd+n` |
+| `new_job` (New job) | `shift+cmd+j` |
+| `new_background` | `N`, `shift+cmd+n` |
+| `quick` | `a`, `shift+cmd+k` |
+| `compare` | `v` |
 | `open` | `enter`, `l` |
 | `ship` | `p`, `shift+cmd+g` |
 | `model` | `c`, `shift+cmd+m` |

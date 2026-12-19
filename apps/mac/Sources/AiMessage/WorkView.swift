@@ -175,7 +175,7 @@ struct WorkView: View {
                     loopRounds(e)
                     HStack {
                         if !(controller.detail?.work.managerSession ?? "").isEmpty {
-                            Button("Open in developer view") { model.openInDeveloperView(controller.detail?.work.managerSession ?? "") }
+                            Button("Open planner chat") { model.openSession(controller.detail?.work.managerSession ?? "") }
                         }
                         Button("Dismiss") { controller.dismissedNotice = max(controller.dismissedNotice, e.id) }
                     }
@@ -467,7 +467,7 @@ private struct AgentRow: View {
             if let cost = model.stats[session.id]?.costUSD {
                 Text(Fmt.dollars(cost)).font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
             }
-            Button("Open in developer view") { model.openInDeveloperView(session.id) }
+            Button("Open session") { model.openSession(session.id) }
                 .buttonStyle(KeyButtonStyle(key: ""))
         }
         .font(AppFont.body)

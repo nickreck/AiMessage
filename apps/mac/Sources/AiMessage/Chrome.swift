@@ -131,9 +131,8 @@ struct MainToolbar: ToolbarContent {
     @ObservedObject var model: AppModel
 
     var body: some ToolbarContent {
-        // Both views have Analytics, To-dos, Settings and the palette; the More menu is the Developer view's (the menu bar
-        // has every one of its items). Few bubbles keeps the bar narrow enough for the centred title to clear it, and
-        // narrow enough that AppKit never folds the right-hand items into a ">>" menu at the smallest window width.
+        // Analytics, To-dos, the palette and Settings, then the More menu (the menu bar has every one of its items). Few bubbles
+        // keeps the bar narrow enough for the centred title to clear it, and narrow enough that AppKit never folds the right-hand items into a ">>" menu at the smallest window width.
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.present(.analytics) } label: { Label("Analytics", systemImage: "chart.xyaxis.line") }
                 .help(model.tip("Analytics", "analytics"))
@@ -145,24 +144,22 @@ struct MainToolbar: ToolbarContent {
         ToolbarItemGroup(placement: .primaryAction) {
             Button { model.openSettings?() } label: { Label("Settings", systemImage: "gearshape") }
                 .help(model.tip("Settings", "settings"))
-            if model.developerView {
-                Menu {
-                    Button { model.present(.doctor) } label: { Label("Doctor", systemImage: "stethoscope") }
-                    Button { model.present(.memory) } label: { Label("Memory", systemImage: "brain") }
-                    Button { model.present(.issue) } label: { Label("Report an Issue", systemImage: "ladybug") }
-                    Button { Task { await model.reload() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                    Button { Task { await model.checkUpdate(userInitiated: true) } } label: {
-                        Label("Check for Updates", systemImage: "arrow.down.circle")
-                    }
-                    Divider()
-                    Button { model.present(.help) } label: { Label("Keyboard Shortcuts", systemImage: "questionmark.circle") }
-                    Divider()
-                    Button { NSApp.terminate(nil) } label: { Label("Quit", systemImage: "power") }
-                } label: {
-                    Label("More", systemImage: "ellipsis")
+            Menu {
+                Button { model.present(.doctor) } label: { Label("Doctor", systemImage: "stethoscope") }
+                Button { model.present(.memory) } label: { Label("Memory", systemImage: "brain") }
+                Button { model.present(.issue) } label: { Label("Report an Issue", systemImage: "ladybug") }
+                Button { Task { await model.reload() } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                Button { Task { await model.checkUpdate(userInitiated: true) } } label: {
+                    Label("Check for Updates", systemImage: "arrow.down.circle")
                 }
-                .help("More: Doctor, Memory, Refresh, Updates, Help, Quit")
+                Divider()
+                Button { model.present(.help) } label: { Label("Keyboard Shortcuts", systemImage: "questionmark.circle") }
+                Divider()
+                Button { NSApp.terminate(nil) } label: { Label("Quit", systemImage: "power") }
+            } label: {
+                Label("More", systemImage: "ellipsis")
             }
+            .help("More: Doctor, Memory, Refresh, Updates, Help, Quit")
         }
     }
 }
@@ -238,33 +235,6 @@ enum PinnedTitleBar {
     }
 }
 
-// MARK: Pinned view switch
-
-/// The view switch. Hosted as a titlebar accessory next to the traffic lights, which keeps the width it was given, so it
-/// has a fixed one.
-struct SessionControls: View {
-    var body: some View {
-        ViewSwitch().zoomedFrame(width: 120, alignment: .leading)
-    }
-}
-
-@MainActor
-enum SidebarAccessory {  // the accessory beside the traffic lights, now the view switch alone
-    static let identifier = NSUserInterfaceItemIdentifier("aimessage.sessionControls")
-
-    static func install(in window: NSWindow) {
-        if window.titlebarAccessoryViewControllers.contains(where: { $0.identifier == identifier }) { return }
-        let host = TitlebarHostingView(rootView: SessionControls().environmentObject(AppModel.shared).themedClear(AppModel.shared.theme))
-        host.sizingOptions = [.intrinsicContentSize]
-        host.frame.size = host.fittingSize
-        let vc = NSTitlebarAccessoryViewController()
-        vc.identifier = identifier
-        vc.layoutAttribute = .leading
-        vc.view = host
-        window.addTitlebarAccessoryViewController(vc)
-    }
-}
-
 // MARK: Hint bar
 
 struct HintBar: View {
@@ -278,7 +248,7 @@ struct HintBar: View {
                 if let id = model.open?.sessionID {
                     hint("back", "overview")
                     hint("palette", "go to…")
-                    hint("new", model.developerView ? "new" : "new job")
+                    hint("new", "new task")
                     HStack(spacing: AppSpacing.xs) {
                         KeyChip(text: "⌘[")
                         KeyChip(text: "⌘]")
@@ -289,7 +259,7 @@ struct HintBar: View {
                     }
                 } else if model.open?.workID != nil {
                     hint("palette", "go to…")
-                    hint("new", "new job")
+                    hint("new", "new task")
                     HStack(spacing: AppSpacing.xs) {
                         KeyChip(text: "⌘[")
                         KeyChip(text: "⌘]")
@@ -305,17 +275,12 @@ struct HintBar: View {
                         Text("move")
                     }
                     hint("open", "open")
-                    if model.developerView {
-                        hint("new", "new task")
-                        hint("quick", "quick task")
-                        hint("compare", "compare")
-                        hint("ship", "ship")
-                    } else {
-                        hint("new", "new job")
-                    }
+                    hint("new", "new task")
+                    hint("quick", "quick task")
+                    hint("compare", "compare")
+                    hint("ship", "ship")
                     hint("search", "search")
                     hint("palette", "everything")
-                    hint("developer", model.viewMode.other == .developer ? "developer view" : "factory view")
                 }
                 hint("hints", "click anything")
                 hint("help", "help")
@@ -444,34 +409,5 @@ struct EmptyHome: View {
             Button("Restart daemon") { Task { await model.ensureDaemon(); await model.reload() } }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// The Developer view's empty state, as in release 1.21.0: shown when no session is selected.
-struct DeveloperEmptyHome: View {
-    @EnvironmentObject var model: AppModel
-
-    var body: some View {
-        if model.loaded && model.status != "Ready" {
-            EmptyHome()
-        } else {
-            VStack(spacing: AppSpacing.xxl) {
-                Image(systemName: "terminal").font(AppFont.system(size: 40)).foregroundStyle(.secondary)
-                Text("Your tasks live here").font(AppFont.style(.title2).bold())
-                Text("A task is an AI agent (Claude or Grok) working in a repo. Start one and it shows up in the bar above.")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: 420)
-                HStack(spacing: AppSpacing.lg) {
-                    Button { model.present(.newSession(background: false, compare: false)) } label: { Text("New task") }
-                        .buttonStyle(KeyButtonStyle(key: model.firstKey("new"), prominent: true))
-                    Button { model.present(.newSession(background: false, compare: true)) } label: { Text("Compare Claude and Grok") }
-                        .buttonStyle(KeyButtonStyle(key: model.firstKey("compare")))
-                }
-                Text("Older tasks are under History.").font(AppFont.meta).foregroundStyle(.tertiary)
-            }
-            .padding(30)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-        }
     }
 }
