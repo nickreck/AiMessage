@@ -13,7 +13,7 @@ import (
 	"github.com/nickreck/aimessage/internal/client"
 )
 
-const reportUsage = "analytics report [--month|--quarter|--year] [-p|--previous N] [--csv|--json]"
+const reportUsage = "analytics report [--day|--week|--month|--quarter|--year] [-p|--previous N] [--csv|--json]"
 
 // reportCmd prints the business report: requests, dollars and hours.
 func reportCmd(args []string) error {
@@ -46,7 +46,7 @@ func reportFlags(args []string, usage string) (q url.Values, asCSV, asJSON bool,
 	q = url.Values{}
 	for i := 0; i < len(args); i++ {
 		switch a := args[i]; a {
-		case "--month", "--quarter", "--year":
+		case "--day", "--week", "--month", "--quarter", "--year":
 			q.Set("period", strings.TrimPrefix(a, "--"))
 		case "-p", "--previous", "--page":
 			if i+1 >= len(args) {

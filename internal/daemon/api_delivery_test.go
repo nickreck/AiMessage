@@ -29,7 +29,7 @@ func TestAnalyticsDeliveryEndpoint(t *testing.T) {
 	if rep.Period != "month" {
 		t.Fatalf("month is the default: %s", h.lastBody)
 	}
-	h.want(400, "GET", "/v1/analytics/delivery?period=week", nil, nil)
+	h.want(400, "GET", "/v1/analytics/delivery?period=decade", nil, nil)
 	h.want(400, "GET", "/v1/analytics/delivery?page=-1", nil, nil)
 
 	h.want(200, "GET", "/v1/analytics/delivery?format=csv", nil, nil)

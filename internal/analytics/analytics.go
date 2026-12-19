@@ -240,27 +240,51 @@ type Options struct {
 	IdleMin *int
 }
 
-// Range picks a window. period is day, week, or month. page 0 is the current window.
+// Periods are the windows every analytics report accepts, shortest first.
+var Periods = []string{"day", "week", "month", "quarter", "year"}
+
+// Range picks a window. period is day, week, month, quarter or year; anything else is a month.
+// page 0 is the current window, 1 the one before. to is exclusive.
 func Range(period string, page int, now time.Time) (time.Time, time.Time) {
+	from, to, ok := window(period, page, now)
+	if !ok {
+		from, to, _ = window("month", page, now)
+	}
+	return from, to
+}
+
+// window is the calendar window of a period in now's local time: a day, a week starting Monday,
+// a month, a quarter (Jan, Apr, Jul, Oct) or a year. page counts back from the current one, so
+// page+1 is always the previous window of the same length. ok is false for an unknown period.
+func window(period string, page int, now time.Time) (from, to time.Time, ok bool) {
 	if page < 0 {
 		page = 0
 	}
 	loc := now.Location()
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc)
 	switch period {
 	case "day":
-		start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, -page)
-		return start, start.AddDate(0, 0, 1)
+		start := today.AddDate(0, 0, -page)
+		return start, start.AddDate(0, 0, 1), true
 	case "week":
 		wd := int(now.Weekday())
 		if wd == 0 {
 			wd = 7
 		}
-		start := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, -(wd-1)-7*page)
-		return start, start.AddDate(0, 0, 7)
-	default:
+		start := today.AddDate(0, 0, -(wd-1)-7*page)
+		return start, start.AddDate(0, 0, 7), true
+	case "month":
 		start := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, loc).AddDate(0, -page, 0)
-		return start, start.AddDate(0, 1, 0)
+		return start, start.AddDate(0, 1, 0), true
+	case "quarter":
+		q := time.Month((int(now.Month())-1)/3*3 + 1)
+		start := time.Date(now.Year(), q, 1, 0, 0, 0, 0, loc).AddDate(0, -3*page, 0)
+		return start, start.AddDate(0, 3, 0), true
+	case "year":
+		start := time.Date(now.Year()-page, 1, 1, 0, 0, 0, 0, loc)
+		return start, start.AddDate(1, 0, 0), true
 	}
+	return time.Time{}, time.Time{}, false
 }
 
 // Build assembles a report with history included. repo filters activity and

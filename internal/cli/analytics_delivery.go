@@ -11,7 +11,7 @@ import (
 	"github.com/nickreck/aimessage/internal/client"
 )
 
-const deliveryUsage = "analytics delivery [--month|--quarter|--year] [-p|--previous N] [--csv|--json]"
+const deliveryUsage = "analytics delivery [--day|--week|--month|--quarter|--year] [-p|--previous N] [--csv|--json]"
 
 // deliveryCmd prints the delivery report for a project manager.
 func deliveryCmd(args []string) error {

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -27,11 +28,46 @@ import (
 	"github.com/nickreck/aimessage/internal/usage"
 )
 
+// Closed task listing limits: how many GET /v1/sessions?closed=1 returns by default and at most.
+const (
+	closedTasksDefault = 200
+	closedTasksMax     = 1000
+)
+
 func (s *Server) listSessions(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	if closed := q.Get("closed"); closed != "" && closed != "0" && closed != "false" {
+		s.listClosedTasks(w, q.Get("limit"))
+		return
+	}
 	rows, err := s.sess.List()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	writeJSON(w, http.StatusOK, SessionList{Sessions: rows})
+}
+
+// listClosedTasks answers GET /v1/sessions?closed=1: closed task sessions (no work item, not a
+// manager, worker or reviewer), newest first, so a finished task stays listed as done.
+func (s *Server) listClosedTasks(w http.ResponseWriter, limitParam string) {
+	limit := closedTasksDefault
+	if limitParam != "" {
+		n, err := strconv.Atoi(limitParam)
+		if err != nil || n < 1 {
+			writeErr(w, http.StatusBadRequest, "limit must be a positive number")
+			return
+		}
+		limit = min(n, closedTasksMax)
+	}
+	recs, err := s.store.ListClosedTasks(limit)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	rows := make([]sessions.Row, 0, len(recs))
+	for _, rec := range recs {
+		rows = append(rows, sessions.Row{Session: rec, Actions: []string{}})
 	}
 	writeJSON(w, http.StatusOK, SessionList{Sessions: rows})
 }
@@ -788,10 +824,12 @@ func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
 	}
 	if sess.Closed {
 		// Already closed by hand: its to-do should still finish when the PR ends.
+		s.recordFinalPR(sess, a)
 		s.setTodosDone(sess.ID, true)
 		s.cleanupClosed(sess)
 		return
 	}
+	s.recordFinalPR(sess, a)
 	if err := s.sess.Close(sess.ID); err != nil {
 		slog.Warn("closing session after its PR ended", "session", sess.ID, "err", err)
 		return
@@ -801,6 +839,54 @@ func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
 		s.cleanupClosed(row.Session)
 	}
 	slog.Info("closed session: its pull request was closed or merged", "session", sess.ID, "pr", a.NewlyClosed)
+}
+
+// recordFinalPR writes the ended pull request's final state (MERGED or CLOSED) onto the session
+// row before it closes, so a closed task shows whether its work was merged. recap.Refresh keeps
+// the session's PRs in their own table, so the row's pr_state would otherwise stay OPEN. The PR
+// chosen is the session's own one, else one that just ended, a merged one before a closed one.
+func (s *Server) recordFinalPR(sess store.Session, a recap.Activity) {
+	ended := map[int]bool{}
+	for _, n := range a.NewlyClosed {
+		ended[n] = true
+	}
+	rank := func(p store.SessionPR) int {
+		if p.State != "MERGED" && p.State != "CLOSED" {
+			return 0
+		}
+		r := 1
+		if p.State == "MERGED" {
+			r++
+		}
+		if ended[p.Number] {
+			r += 2
+		}
+		if sess.PRNumber > 0 && p.Number == sess.PRNumber {
+			r += 4
+		}
+		return r
+	}
+	var pick store.SessionPR
+	best := 0
+	for _, p := range a.PRs {
+		if r := rank(p); r > best {
+			pick, best = p, r
+		}
+	}
+	if best == 0 {
+		return
+	}
+	pr := github.PR{Number: pick.Number, URL: pick.URL, State: pick.State, Base: pick.Base, Head: pick.Head}
+	if pick.Number == 0 || pick.Number == sess.PRNumber {
+		// The row's own PR (or one known only by its state) keeps the details already recorded.
+		pr.Number = sess.PRNumber
+		pr.URL = cmp.Or(pr.URL, sess.PRURL)
+		pr.Base = cmp.Or(pr.Base, sess.PRBase)
+		pr.Head = cmp.Or(pr.Head, sess.PRHead)
+	}
+	if err := s.sess.SetPR(sess.ID, pr); err != nil {
+		slog.Debug("recording a session's final pull request state", "session", sess.ID, "err", err)
+	}
 }
 
 // prLoop polls GitHub for sessions that have an open PR, so a PR closed on

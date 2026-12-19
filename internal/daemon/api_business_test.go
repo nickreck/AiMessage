@@ -35,7 +35,7 @@ func TestAnalyticsBusinessEndpoint(t *testing.T) {
 	if rep.Headline.Delivered.Value != 0 {
 		t.Fatalf("%s", h.lastBody)
 	}
-	h.want(400, "GET", "/v1/analytics/business?period=week", nil, nil)
+	h.want(400, "GET", "/v1/analytics/business?period=decade", nil, nil)
 	h.want(400, "GET", "/v1/analytics/business?page=-1", nil, nil)
 
 	h.want(200, "GET", "/v1/analytics/business?period=year&format=csv", nil, nil)
