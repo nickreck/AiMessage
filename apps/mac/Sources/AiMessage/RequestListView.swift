@@ -4,7 +4,7 @@ import SwiftUI
 
 /// The Factory view's left column, like the conversation list in Messages: a project filter and a compose button at the top,
 /// a search field, then every request as one row. What needs you comes first, then the most recent; finished requests stay
-/// below an "Earlier" heading, greyed. It is what the mini rail expands into on hover (HoverRail).
+/// below an "Earlier" heading, greyed. It is the Sidebar navigation style's column in the Factory view.
 struct RequestSidebar: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
@@ -15,7 +15,6 @@ struct RequestSidebar: View {
         Binding(
             get: { model.selectedID },
             set: { id in
-                if id != nil { model.collapseRail() }
                 guard let id, id != model.selectedID || model.open != nil else { return }
                 if SidebarID.workID(id) != nil {
                     model.selectedID = id
@@ -55,10 +54,7 @@ struct RequestSidebar: View {
                 model.focusSearch = false
             }
         }
-        .onChange(of: searchFocused) { _, on in
-            model.searchActive = on
-            model.railFocus(on)
-        }
+        .onChange(of: searchFocused) { _, on in model.searchActive = on }
         .onChange(of: model.query) { _, _ in model.earlierShown = RequestList.earlierPage }
         .onChange(of: model.requestItems) { _, _ in model.updateBadge() }
         .accessibilityLabel("Requests")
@@ -77,7 +73,7 @@ struct RequestSidebar: View {
             HStack(spacing: AppSpacing.md) {
                 ProjectFilterMenu()
                 Spacer(minLength: 0)
-                Button { model.newRequest(); model.collapseRail() } label: {
+                Button { model.newRequest() } label: {
                     Image(systemName: "square.and.pencil")
                         .font(.system(size: 15, weight: .regular))
                         .frame(width: 28, height: 26)

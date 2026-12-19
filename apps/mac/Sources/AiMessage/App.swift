@@ -1,3 +1,4 @@
+import AgentKit
 import AppKit
 import SwiftUI
 import UserNotifications
@@ -72,7 +73,14 @@ struct AppCommands: Commands {
             }
         }
         CommandGroup(after: .sidebar) {
-            Button("Show or Hide Sidebar") { model.toggleSidebar() }.shortcut("sidebar", in: km).disabled(!model.developerView)
+            Button("Show or Hide Sidebar") { model.toggleSidebar() }.shortcut("sidebar", in: km).disabled(!model.navStyle.hasSidebar)
+            Menu("Navigation") {
+                ForEach(NavStyle.allCases, id: \.self) { style in
+                    Button { model.setNavStyle(style) } label: {
+                        if model.navStyle == style { Label(style.title, systemImage: "checkmark") } else { Text(style.title) }
+                    }
+                }
+            }
             Button("Command Palette") { model.present(.palette) }.shortcut("palette", in: km)
             Button(model.viewMode.other == .developer ? "Switch to Developer View" : "Switch to Factory View") { model.toggleViewMode() }
                 .shortcut("developer", in: km)

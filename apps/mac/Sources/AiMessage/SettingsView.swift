@@ -209,6 +209,14 @@ private struct GeneralPane: View {
                 }
 
                 Section {
+                    Picker("Navigation", selection: Binding(get: { model.navStyle }, set: { model.setNavStyle($0) })) {
+                        ForEach(NavStyle.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                } header: { Text("Navigation") } footer: {
+                    Text("How you move between requests (Factory) or sessions (Developer). The same in both views. \(model.navStyle.detail)")
+                }
+
+                Section {
                     Toggle("Notify me when something needs me", isOn: flag("notify", default: true))
                 } header: { Text("Window & notifications") }
 

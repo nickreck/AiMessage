@@ -1,0 +1,115 @@
+import Foundation
+
+/// How the window lets you move between requests (Factory) or sessions (Developer). One setting, the same in both views;
+/// only the rows differ. Four ways are being compared, so the owner can pick one.
+public enum NavStyle: String, CaseIterable, Sendable {
+    /// A list down the left side, shown and hidden with the toolbar's sidebar button.
+    case sidebar
+    /// No list: a bar under the toolbar names what is open; clicking it opens a searchable list.
+    case switcher
+    /// No list: a strip of tabs, one per item that is going.
+    case tabs
+    /// No list: with nothing open, the page is a grid of cards.
+    case overview
+
+    public static let storageKey = "ui.navStyle"
+    public static let defaultStyle = NavStyle.switcher
+
+    /// The stored choice; anything missing or unknown is the default.
+    public static func resolve(stored: String?) -> NavStyle {
+        stored.flatMap(NavStyle.init(rawValue:)) ?? defaultStyle
+    }
+
+    public var title: String {
+        switch self {
+        case .sidebar: return "Sidebar"
+        case .switcher: return "Switcher"
+        case .tabs: return "Tabs"
+        case .overview: return "Overview"
+        }
+    }
+
+    public var detail: String {
+        switch self {
+        case .sidebar: return "A list down the left side."
+        case .switcher: return "A bar names what is open; click it to search and switch."
+        case .tabs: return "A tab for everything that is going."
+        case .overview: return "A grid of cards when nothing is open."
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .sidebar: return "sidebar.left"
+        case .switcher: return "chevron.up.chevron.down"
+        case .tabs: return "rectangle.topthird.inset.filled"
+        case .overview: return "square.grid.2x2"
+        }
+    }
+
+    /// Only the sidebar style has a column on the left.
+    public var hasSidebar: Bool { self == .sidebar }
+}
+
+/// One thing you can open, the same shape in both views: a request in Factory, a session in Developer.
+public struct NavEntry: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let title: String
+    /// The project (Factory) or repo and model (Developer).
+    public let subtitle: String
+    /// Where it stands, in words.
+    public let status: String
+    public let needsYou: Int
+    public let isFinished: Bool
+    /// The Factory request behind it, for its progress ring; nil for a session.
+    public let request: RequestItem?
+    /// The session status ("working", "waiting"...) for its dot; empty for a request.
+    public let sessionStatus: String
+
+    public init(id: String, title: String, subtitle: String, status: String, needsYou: Int, isFinished: Bool,
+                request: RequestItem? = nil, sessionStatus: String = "") {
+        self.id = id
+        self.title = title
+        self.subtitle = subtitle
+        self.status = status
+        self.needsYou = needsYou
+        self.isFinished = isFinished
+        self.request = request
+        self.sessionStatus = sessionStatus
+    }
+
+    public init(request item: RequestItem, projectTitle: String) {
+        self.init(id: item.id, title: item.title, subtitle: projectTitle, status: item.status, needsYou: item.needsYou,
+                  isFinished: item.isFinished, request: item)
+    }
+
+    /// Something waits on the owner.
+    public var needsAttention: Bool { needsYou > 0 }
+}
+
+/// What every style lists: what is going, then what is finished, and how many finished ones are not shown yet. Factory takes
+/// its order from the request list (needs you first); Developer keeps the session list's order, so j and k agree with it.
+public struct NavLayout: Equatable, Sendable {
+    public let active: [NavEntry]
+    public let earlier: [NavEntry]
+    public let hiddenEarlier: Int
+
+    public init(active: [NavEntry], earlier: [NavEntry], hiddenEarlier: Int = 0) {
+        self.active = active
+        self.earlier = earlier
+        self.hiddenEarlier = hiddenEarlier
+    }
+
+    /// Every row top to bottom: what j and k walk.
+    public var ids: [String] { (active + earlier).map(\.id) }
+    public var isEmpty: Bool { active.isEmpty && earlier.isEmpty }
+}
+
+public enum NavList {
+    /// A tab's title: long names are cut with an ellipsis so tabs stay a similar width.
+    public static func tabTitle(_ title: String, limit: Int = 22) -> String {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.count > limit, limit > 1 else { return t }
+        return t.prefix(limit - 1).trimmingCharacters(in: .whitespaces) + "…"
+    }
+}

@@ -253,30 +253,34 @@ struct SessionControls: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            // The view switch comes first and never moves: it is what you click to change views, so the Developer view's
-            // sidebar and side-by-side buttons (the Factory sidebar is a rail that follows the pointer) grow out to its right.
+            // The view switch comes first and never moves: it is what you click to change views.
             ViewSwitch()
-            // Laid out in both views so the accessory never changes width; the Factory view just hides it.
-            do {
+            // Then the buttons that belong to the layout: the sidebar button in the Sidebar style, side by side in Developer.
+            if model.navStyle.hasSidebar || model.developerView {
                 HStack(spacing: AppSpacing.hairline) {
-                    control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
-                    control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
-                            model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
-                        model.splitCompare.toggle()
+                    if model.navStyle.hasSidebar {
+                        control("sidebar.leading", model.tip("Show or hide the sidebar", "sidebar")) { model.toggleSidebar() }
                     }
-                    .disabled(!canSplit)
+                    if model.developerView {
+                        control(model.splitCompare ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
+                                model.tip(model.splitCompare ? "Show one session at a time" : "Show sessions side by side")) {
+                            model.splitCompare.toggle()
+                        }
+                        .disabled(!canSplit)
+                    }
                 }
                 .padding(.horizontal, 3)
                 .padding(.vertical, 3)
                 .modifier(ToolbarBubble())
                 .padding(.horizontal, AppSpacing.sm)
                 .frame(maxHeight: .infinity)
-                .opacity(model.developerView ? 1 : 0)
-                .allowsHitTesting(model.developerView)
-                .accessibilityHidden(!model.developerView)
             }
         }
+        // A fixed width, so what comes and goes inside never resizes the titlebar accessory (which keeps the width it was given).
+        .frame(width: Self.width, alignment: .leading)
     }
+
+    private static let width: CGFloat = 200
 
     private func control(_ symbol: String, _ tip: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {

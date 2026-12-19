@@ -57,9 +57,7 @@ enum Snapshot {
                     SnapshotFixture.useFixtures = true
                     SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
                     await model.reloadProjects()
-                    // "list:closed" shows the mini rail with a request selected; every other list page the rail expanded, as on
-                    // hover ("list:hover" is that with a request selected).
-                    model.railExpanded = id != "list:closed"
+                    model.setNavStyle(.sidebar)
                     switch id {
                     case "list:closed": model.openItem(SidebarID.work(SnapshotFixture.workID))
                     case "list:selected", "list:hover": model.openItem(SidebarID.work(SnapshotFixture.workID))
@@ -74,6 +72,28 @@ enum Snapshot {
                     logToolbar(id, dir: dir)
                     model.projectFilter = ""
                     model.query = ""
+                } else if id.hasPrefix("nav:") {
+                    // "nav:<style>" (sidebar, switcher, tabs, overview) lists the fixture requests; "nav:<style>:open" also opens one.
+                    let parts = id.split(separator: ":").map(String.init)
+                    let model = AppModel.shared
+                    model.projectFilter = ""
+                    model.query = ""
+                    model.earlierShown = RequestList.earlierPage
+                    SnapshotFixture.useFixtures = true
+                    SnapshotFixture.load(into: model.workController(for: SnapshotFixture.workID))
+                    await model.reloadProjects()
+                    model.setNavStyle(NavStyle(rawValue: parts.count > 1 ? parts[1] : "") ?? .sidebar)
+                    if parts.count > 2, parts[2] == "open" {
+                        model.openItem(SidebarID.work(SnapshotFixture.workID))
+                    } else {
+                        model.selectedID = nil
+                        model.open = nil
+                    }
+                    if parts.count > 2, parts[2] == "list" { model.navListOpen = true }
+                    try? await Task.sleep(for: .seconds(2))
+                    write(to: url)
+                    logToolbar(id, dir: dir)
+                    model.navListOpen = false
                 } else if id.hasPrefix("ui:") {
                     // "ui:request" and "ui:chat" open the fixture request.
                     let model = AppModel.shared

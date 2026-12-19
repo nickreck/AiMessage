@@ -30,12 +30,14 @@ struct RootView: View {
         .onAppear {
             model.openWindow = { openWindow(id: "main") }
             model.openSettings = { openSettings() }
-            model.watchRailMenus()
         }
     }
 
     private func page(_ theme: AppTheme) -> some View {
-        content
+        VStack(spacing: 0) {
+            NavBar()
+            content.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(theme.isSystem ? Color(nsColor: .windowBackgroundColor) : theme.background)
             // Hairlines under the toolbar and beside the sidebar, so the panes read as separate.
@@ -43,24 +45,20 @@ struct RootView: View {
             .overlay(alignment: .leading) { Rectangle().fill(theme.border).frame(width: 1) }
     }
 
-    /// The Factory view's column is never hidden (closed, it is the mini rail); only the Developer view hides it.
+    /// Only the Sidebar style has a column; the other styles hide it (they navigate from the bar under the toolbar).
     private var columnVisibility: Binding<NavigationSplitViewVisibility> {
-        Binding(get: { model.developerView ? model.columns : .all },
-                set: { if model.developerView { model.columns = $0 } })
+        Binding(get: { model.navStyle.hasSidebar ? model.columns : .detailOnly },
+                set: { if model.navStyle.hasSidebar { model.columns = $0 } })
     }
 
-    /// The sidebar column. Factory: a fixed 56pt blank (a fixed width has no drag range). The rail itself is drawn over it by
-    /// an overlay on the split view (HoverRail): a column clips what it draws, and the one view that grows from the rail
-    /// into the list has to live outside the column to cover the page.
+    /// The sidebar column: the same list in both views, requests in Factory and sessions in Developer.
     @ViewBuilder
     private var sidebar: some View {
-        if model.developerView {
-            DeveloperRail()
-                .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
-        } else {
-            (model.theme.isSystem ? Color.clear : model.theme.surface)
-                .navigationSplitViewColumnWidth(MiniRail.closedWidth)
+        Group {
+            // Other styles hide the column, so it builds nothing at all.
+            if !model.navStyle.hasSidebar { Color.clear } else if model.developerView { DeveloperRail() } else { RequestSidebar() }
         }
+        .navigationSplitViewColumnWidth(min: AppLayout.sidebarMin, ideal: AppLayout.sidebarIdeal, max: AppLayout.sidebarMax)
     }
 
     private var main: some View {
@@ -68,7 +66,7 @@ struct RootView: View {
         return VStack(spacing: 0) {
             if let info = model.update { UpdateBanner(info: info) }
             // One split view for both views: the sidebar column is the session list (Developer) or the request list (Factory),
-            // and the toolbar's sidebar button hides and shows it.
+            // and the toolbar's sidebar button hides and shows it. The other navigation styles have no column.
             NavigationSplitView(columnVisibility: columnVisibility) {
                 sidebar
                     .background(SidebarWidthSetter(ideal: AppLayout.sidebarIdeal))
@@ -76,7 +74,6 @@ struct RootView: View {
                 page(theme)
             }
             .toolbar(removing: .sidebarToggle)
-            .overlay(alignment: .leading) { if !model.developerView { HoverRail() } }
             // The key hints are for the Developer view; the Factory view is for people who point and click.
             if model.developerView { HintBar() }
         }
@@ -100,7 +97,9 @@ struct RootView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let target = model.open {
+        if model.navStyle == .overview, model.open == nil, !(model.loaded && model.status != "Ready") {
+            NavOverview()
+        } else if let target = model.open {
             if let workID = target.workID, !model.developerView {
                 WorkView(controller: model.workController(for: workID))
                     .id(target.key)

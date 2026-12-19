@@ -78,7 +78,7 @@ final class AppModel: ObservableObject {
     /// Fades the whole window from what it shows now to what the next layout change makes it show. The sidebar width,
     /// the page, the hint bar and the toolbar items all change at once; the dissolve makes that one calm change
     /// instead of several things snapping. Skipped when Reduce Motion is on.
-    private func dissolveWindow() {
+    func dissolveWindow() {
         guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion,
               let layer = window?.contentView?.superview?.layer ?? window?.contentView?.layer else { return }
         let fade = CATransition()
@@ -89,12 +89,20 @@ final class AppModel: ObservableObject {
     }
 
     @Published var columns: NavigationSplitViewVisibility = .all
-    /// The Factory view's sidebar is the slim rail; this is whether it is expanded over the page into the request list.
-    /// It follows the pointer (railPointer); there is no button and nothing is remembered.
-    @Published var railExpanded = false
-    private var railHover = RailHover()
-    private var railTimer: Task<Void, Never>?
-    private var railMenuObservers: [NSObjectProtocol] = []
+    /// How the window moves between items: a sidebar, a switcher bar, tabs or an overview grid. The same in both views.
+    @Published private(set) var navStyle = NavStyle.resolve(stored: UserDefaults.standard.string(forKey: NavStyle.storageKey))
+    /// Whether the switcher's list is open.
+    @Published var navListOpen = false
+
+    /// Changes the navigation style, dissolving between the two layouts.
+    func setNavStyle(_ style: NavStyle) {
+        guard style != navStyle else { return }
+        dissolveWindow()
+        UserDefaults.standard.set(style.rawValue, forKey: NavStyle.storageKey)
+        navListOpen = false
+        navStyle = style
+    }
+
     /// The Factory view's project filter: a project name, or "" for every project. Remembered across launches.
     @Published var projectFilter = UserDefaults.standard.string(forKey: AppModel.projectFilterKey) ?? "" {
         didSet {
@@ -500,6 +508,11 @@ final class AppModel: ObservableObject {
         workPair = []
         selectedID = nil
         open = nil
+        // The Overview page is a grid with no start box, so the request is described in the sheet.
+        if navStyle == .overview {
+            present(.newRequest)
+            return
+        }
         composeFocusPending = true
         if columns == .detailOnly { columns = .all }
     }
@@ -507,73 +520,10 @@ final class AppModel: ObservableObject {
     /// Opens an agent of a request (or any session) in the developer view's chat or terminal. Works with the toggle off.
     func openInDeveloperView(_ sessionID: String) { openSession(sessionID) }
 
-    /// The sidebar toggle: hides and shows the Developer view's session list. The Factory view has none: its rail follows the pointer.
+    /// The sidebar toggle: hides and shows the list on the left (Sidebar style, either view).
     func toggleSidebar() {
-        guard developerView else { return }
+        guard navStyle.hasSidebar else { return }
         withAnimation(AppMotion.play(AppMotion.expand, reduce: NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)) { columns = columns == .detailOnly ? .all : .detailOnly }
-    }
-
-    // MARK: Factory rail hover
-
-    private static var railNow: Double { ProcessInfo.processInfo.systemUptime }
-
-    /// The pointer entered or left the rail panel (its one hover region).
-    func railPointer(_ inside: Bool) {
-        railHover.pointer(inside: inside, at: Self.railNow)
-        railSync()
-    }
-
-    /// Keyboard focus in the panel's search field keeps it open.
-    func railFocus(_ on: Bool) {
-        railHover.focus(on, at: Self.railNow)
-        railSync()
-    }
-
-    /// A request was chosen: collapse at once.
-    func collapseRail() {
-        railHover.collapse(at: Self.railNow)
-        railSync()
-    }
-
-    /// Menus (the project filter, a row's context menu) are windows of their own, so the pointer leaves the panel while one is
-    /// open. Any menu tracking holds the panel open until it closes.
-    func watchRailMenus() {
-        guard railMenuObservers.isEmpty else { return }
-        let center = NotificationCenter.default
-        railMenuObservers = [
-            center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.railHover.hold(true, at: Self.railNow)
-                    self.railSync()
-                }
-            },
-            center.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    guard let self else { return }
-                    self.railHover.hold(false, at: Self.railNow)
-                    self.railSync()
-                }
-            },
-        ]
-    }
-
-    /// Publishes the state and wakes at the next deadline.
-    private func railSync() {
-        railTimer?.cancel()
-        railTimer = nil
-        railHover.tick(at: Self.railNow)
-        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if railHover.expanded != railExpanded {
-            withAnimation(AppMotion.play(AppMotion.expand, reduce: reduce)) { railExpanded = railHover.expanded }
-        }
-        guard let deadline = railHover.deadline else { return }
-        let wait = max(0, deadline - Self.railNow)
-        railTimer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(wait + 0.001))
-            guard !Task.isCancelled else { return }
-            self?.railSync()
-        }
     }
 
     // MARK: Viewing, badge, notifications
