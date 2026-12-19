@@ -1,0 +1,249 @@
+import AgentKit
+import AppKit
+import Charts
+import SwiftUI
+
+// MARK: Window
+
+/// The one Analytics window, opened by every `model.present(.analytics)`: eight tabs under one period picker (Day to Year,
+/// Month by default) with arrows to page back, and every tab's requests follow that picker. The window loads the hours
+/// report and the business report once per period; Overview, Costs, Agents and Code read them, and each tab asks the
+/// explore questions of its own.
+struct AnalyticsWindow: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var tab: AnalyticsTab
+    @State private var period = AnalyticsPeriod.standard
+    @State private var page = 0
+    @State private var report: JSON = [:]
+    @State private var business: BusinessReport?
+    @State private var loading = false
+    @State private var error = ""
+    /// Snapshot pages draw the whole tab without a scroll view or a Close button, so a long tab is pictured in full.
+    private let snapshot: Bool
+
+    init(tab: AnalyticsTab = .overview, snapshot: Bool = false) {
+        _tab = State(initialValue: tab)
+        self.snapshot = snapshot
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
+            SheetHeader(title: "Analytics", subtitle: rangeText)
+            controls
+            Picker("Tab", selection: $tab) {
+                ForEach(AnalyticsTab.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .accessibilityLabel("Analytics tab")
+            Text(tab.summary).font(AppFont.meta).foregroundStyle(.secondary)
+            ErrorLine(text: error)
+            if snapshot {
+                content.frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                ScrollView {
+                    content.frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, AppSpacing.wide)
+                }
+                HStack { Spacer(); Button("Close") { dismiss() }.keyboardShortcut(.defaultAction) }
+            }
+        }
+        .padding(AppSpacing.section)
+        .frame(minWidth: 980, idealWidth: 1080, minHeight: 640, idealHeight: 820)
+        .task(id: "\(period.rawValue)-\(page)") { await load() }
+    }
+
+    private var controls: some View {
+        HStack(spacing: AppSpacing.lg) {
+            Picker("Period", selection: $period) {
+                ForEach(AnalyticsPeriod.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            .onChange(of: period) { _, _ in page = 0 }
+            .accessibilityLabel("Period")
+            Button { page += 1 } label: { Image(systemName: "chevron.left") }.help("Earlier").accessibilityLabel("Earlier")
+            Button { page = max(0, page - 1) } label: { Image(systemName: "chevron.right") }
+                .disabled(page == 0).help("Later").accessibilityLabel("Later")
+            if page > 0 { Button("Now") { page = 0 } }
+            Spacer()
+            if loading { ProgressView().controlSize(.small) }
+        }
+        .disabled(!tab.followsPeriod)
+    }
+
+    private var rangeText: String {
+        guard tab.followsPeriod else { return "" }
+        if let b = business, !b.rangeText.isEmpty { return b.rangeText }
+        return BusinessFormat.range(from: report.str("from"), to: report.str("to"))
+    }
+
+    private func load() async {
+        if SnapshotFixture.useFixtures {
+            report = SnapshotFixture.analyticsReport
+            business = BusinessReport(SnapshotFixture.businessReport)
+            return
+        }
+        loading = true; error = ""
+        defer { loading = false }
+        var problems: [String] = []
+        do { report = try await model.getJSON(AnalyticsPaths.report(period, page: page)) }
+        catch { report = [:]; problems.append(errorText(error)) }
+        do { business = BusinessReport(try await model.getJSON(AnalyticsPaths.business(period, page: page))) }
+        catch { business = nil; problems.append(errorText(error)) }
+        error = Array(Set(problems)).sorted().joined(separator: " ")
+    }
+
+    @ViewBuilder private var content: some View {
+        let p = period.rawValue
+        switch tab {
+        case .overview: OverviewPanel(report: report, business: business, period: p, page: page)
+        case .delivery: DeliveryPanel(period: period, page: page, onOpen: openJob)
+        case .costs: CostsPanel(report: report, business: business, period: period, page: page)
+        case .agents: AgentsPanel(report: report, period: p, page: page)
+        case .code: CodePanel(report: report, period: p, page: page)
+        case .memory: MemoryPanel(period: p, page: page)
+        case .questions: QuestionsPanel()
+        case .explore: ExplorePanel(period: p, page: page)
+        }
+    }
+
+    /// A job clicked in Delivery opens on its page, and the window gets out of the way.
+    private func openJob(_ id: String) {
+        guard !snapshot else { return }
+        model.selectedID = SidebarID.work(id)
+        model.open = nil
+        model.workPair = []
+        dismiss()
+    }
+}
+
+// MARK: Overview
+
+/// Business first: what was delivered and what it cost against the period before, this month's budget, spend per day, then
+/// where your own time went.
+struct OverviewPanel: View {
+    let report: JSON
+    let business: BusinessReport?
+    let period: String
+    let page: Int
+    @State private var copied = false
+    @State private var showDays = SnapshotFixture.openAll
+    @State private var showProjects = SnapshotFixture.openAll
+
+    private static let totals = ExploreQuery(dataset: "activity", measures: ["cost", "active_sec"])
+    private static let daily = ExploreQuery(dataset: "activity", by: ["day", "model"], measures: ["cost"])
+    private static let heat = ExploreQuery(dataset: "activity", by: ["weekday", "hour"], measures: ["active_sec"], limit: 500)
+
+    var body: some View {
+        Loader(queries: [Self.totals, Self.daily, Self.heat], previous: [Self.totals], period: period, page: page) { a in
+            let all = BusinessReport.Metric(value: a[0].total("cost"), previous: a[3].total("cost"))
+            let allSpend = ReportTileItem(label: "All spend", value: BusinessFormat.money(all.value), metric: all, better: .neither)
+            if let business {
+                BusinessHeadline(report: business, extra: [allSpend])
+                BusinessBudgetBar(report: business)
+            } else {
+                ReportGrid(minimum: 200) {
+                    ReportTile(label: allSpend.label, value: allSpend.value, metric: all, better: .neither, since: BusinessFormat.previousName(period))
+                }
+            }
+            Text("\"All spend\" is every task and job, estimated from the agents' token use; the other money figures count jobs only.")
+                .font(AppFont.meta).foregroundStyle(.secondary)
+            ReportSection("Spend per day", note: "Everything the agents spent, split by model.") {
+                AnswerChart(answer: a[1], measure: "cost", height: 170)
+            }
+            yourTime(active: a[0].total("active_sec"))
+            ReportSection("When you work", note: "Active time by hour and day of the week.") { Heatmap(answer: a[2]) }
+            noteLines(a)
+        }
+    }
+
+    // Your time
+
+    private func yourTime(active: Double) -> some View {
+        let o = report.obj("overview")
+        return VStack(alignment: .leading, spacing: AppSpacing.xl) {
+            HStack(alignment: .firstTextBaseline) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Your time").font(AppFont.section)
+                    Text("Typed, viewed and agent time overlap, so each kind is counted on its own.").font(AppFont.meta).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button(copied ? "Copied" : "Copy hours CSV") {
+                    copyToPasteboard(report.str("hours_csv"))
+                    copied = true
+                }
+                .disabled(report.str("hours_csv").isEmpty)
+            }
+            ReportGrid(minimum: 150) {
+                ReportFigure(label: "Active time", value: formatMeasure("sec", active), note: "typed, viewed or agents")
+                ReportFigure(label: "Typed", value: Fmt.duration(o.int("typed_sec") ?? 0))
+                ReportFigure(label: "Viewed", value: Fmt.duration(o.int("viewed_sec") ?? 0))
+                ReportFigure(label: "Agents working", value: Fmt.duration(o.int("agent_sec") ?? 0))
+                ReportFigure(label: "In meetings", value: Fmt.duration(o.int("meeting_sec") ?? 0))
+                if (o.int("out_of_office_sec") ?? 0) > 0 {
+                    ReportFigure(label: "Out of office", value: Fmt.duration(o.int("out_of_office_sec") ?? 0),
+                                 note: "\(Fmt.duration(o.int("worked_out_of_office_sec") ?? 0)) worked")
+                }
+            }
+            ReportCard {
+                VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                    Text("Hours per day").font(AppFont.label)
+                    daysChart
+                    DisclosureGroup("Each day", isExpanded: $showDays) {
+                        DataTable(headers: ["Day", "Typed", "Viewed", "Agents", "Meetings"],
+                                  rows: report.list("time").map { [$0.str("day"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec"), dur($0, "meeting_sec")] })
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            HStack(alignment: .top, spacing: AppSpacing.xl) {
+                ReportSection("Hours by project") {
+                    RankedBars(rows: report.list("repos").map { (project($0), hrs($0)) }, format: { String(format: "%.1fh", $0) })
+                    DisclosureGroup("Typed, viewed, agents and meetings", isExpanded: $showProjects) {
+                        DataTable(headers: ["Project", "Typed", "Viewed", "Agents", "Meetings"],
+                                  rows: report.list("repos").map { [project($0), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec"), dur($0, "meeting_sec")] })
+                    }
+                }
+                if !report.list("categories").isEmpty {
+                    ReportSection("Hours by category", note: "From your calendar.") {
+                        RankedBars(rows: report.list("categories").map { ($0.str("category"), Double($0.int("total_sec") ?? 0) / 3600) },
+                                   format: { String(format: "%.1fh", $0) })
+                        DataTable(headers: ["Category", "Work", "Meetings", "Out of office", "Total"],
+                                  rows: report.list("categories").map {
+                                      [$0.str("category"), dur($0, "work_sec"), dur($0, "meeting_sec"), dur($0, "ooo_sec"), dur($0, "total_sec")]
+                                  })
+                    }
+                }
+            }
+            if report.bool("history") {
+                Text("Includes time reconstructed from Claude Code transcripts, Grok logs and git history"
+                     + ((o.int("history_sec") ?? 0) > 0 ? " (already counted)." : "."))
+                    .font(AppFont.meta).foregroundStyle(.secondary)
+            }
+            if let idle = report.int("idle_min") {
+                Text("Typing stops counting after \(idle) idle minutes.").font(AppFont.meta).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    @ViewBuilder private var daysChart: some View {
+        let days = report.list("time").flatMap { r in
+            [("Typed", "typed_sec"), ("Viewed", "viewed_sec"), ("Agents", "agent_sec")].map { name, key in
+                Pt(x: String(r.str("day").suffix(5)), series: name, y: Double(r.int(key) ?? 0) / 3600)
+            }
+        }
+        if days.allSatisfy({ $0.y == 0 }) {
+            Text("Nothing recorded in this period.").foregroundStyle(.secondary)
+        } else {
+            Chart(days) { p in
+                BarMark(x: .value("Day", p.x), y: .value("Hours", p.y)).foregroundStyle(by: .value("Kind", p.series)).cornerRadius(2)
+            }
+            .chartForegroundStyleScale(domain: ["Typed", "Viewed", "Agents"], range: [ReportColor.blue, ReportColor.orange, ReportColor.aqua])
+            .chartYAxisLabel("hours")
+            .frame(height: 170)
+        }
+    }
+
+    private func project(_ r: JSON) -> String { r.str("repo").isEmpty ? "(none)" : r.str("repo") }
+    private func hrs(_ r: JSON) -> Double { Double((r.int("typed_sec") ?? 0) + (r.int("viewed_sec") ?? 0) + (r.int("agent_sec") ?? 0)) / 3600 }
+    private func dur(_ row: JSON, _ key: String) -> String { Fmt.duration(row.int(key) ?? 0) }
+}
