@@ -322,28 +322,28 @@ struct NavFilterPanel: View {
 /// New job or New task, for Factory (the Workshop starts tasks only, from its start bar).
 struct NewWorkMenu: View {
     @EnvironmentObject var model: AppModel
-    @Environment(\.appTheme) private var theme
     /// The big button of the page; the bar has just the icon.
     var prominent = false
 
     var body: some View {
-        Menu {
+        let menu = Menu {
             Button { model.newRequest() } label: { Label("New job…", systemImage: "list.bullet.clipboard") }
             Button { model.newTask() } label: { Label("New task…", systemImage: "bolt") }
         } label: {
             if prominent {
                 Label("New", systemImage: "square.and.pencil")
-                    .font(AppFont.system(size: 13, weight: .semibold))
-                    .foregroundStyle(theme.onAccent)
-                    .padding(.horizontal, AppSpacing.xl).padding(.vertical, 6)
-                    .background(Capsule().fill(theme.accent))
             } else {
                 Image(systemName: "square.and.pencil").font(AppFont.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
             }
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .help(model.tip("New job or task", "new"))
-        .accessibilityLabel("New job or task")
+        // A bordered menu draws its own accent button; a borderless one drops any background the label brings.
+        if prominent {
+            menu.menuStyle(.button).buttonStyle(.borderedProminent).controlSize(.large).fixedSize()
+                .help(model.tip("New job or task", "new")).accessibilityLabel("New job or task")
+        } else {
+            menu.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help(model.tip("New job or task", "new")).accessibilityLabel("New job or task")
+        }
     }
 }
 
