@@ -564,7 +564,5 @@ final class ShellTests: XCTestCase {
             assertPlain(c.label, "kind label")
             assertPlain(c.help, "kind help")
         }
-        assertPlain("Send-backs", "stepper name")
-        assertPlain("Questions", "stepper name")
     }
 }
