@@ -325,4 +325,35 @@ public enum TodoStyle {
 
     /// Whether a to-do can still be planned as work: open, and not already linked to a work item.
     public static func canPlanAsWork(done: Bool, workID: String) -> Bool { !done && workID.isEmpty }
+
+    /// Whether a to-do can be run as a task: open, and no open task already works on it.
+    public static func canRun(done: Bool, linkedTaskOpen: Bool) -> Bool { !done && !linkedTaskOpen }
+
+    /// The two ways to start work from a to-do.
+    public enum Action: String, CaseIterable, Sendable {
+        /// An agent works on it in the background, as a task; the list stays open.
+        case runAsTask
+        /// The new job wizard, filled in from it; a planner plans it first.
+        case planAsJob
+
+        public var title: String { self == .runAsTask ? "Run as task" : "Plan as job…" }
+        public var symbol: String { self == .runAsTask ? "play.fill" : "list.bullet.clipboard" }
+        /// The key in the to-do list: Return runs it, w plans it.
+        public var key: String { self == .runAsTask ? "⏎" : "w" }
+        public var help: String {
+            self == .runAsTask ? "Run as task: an agent works on it in the background" : "Plan as job: a planner plans it, then it is built and reviewed"
+        }
+    }
+
+    /// What a to-do offers, in order: Run as task and Plan as job, each while it still applies. A done to-do offers neither.
+    public static func actions(done: Bool, workID: String, linkedTaskOpen: Bool) -> [Action] {
+        var out: [Action] = []
+        if canRun(done: done, linkedTaskOpen: linkedTaskOpen) { out.append(.runAsTask) }
+        if canPlanAsWork(done: done, workID: workID) { out.append(.planAsJob) }
+        return out
+    }
+
+    /// The to-do list's subtitle: both ways, in plain words.
+    public static let subtitle = "Run one as a task and an agent works on it; merging its pull request finishes it. Or plan it as a job: "
+        + "a planner plans it and delivering the job finishes it. To-dos stay local until you pull GitHub issues."
 }

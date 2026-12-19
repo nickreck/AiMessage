@@ -166,7 +166,7 @@ private struct GeneralPane: View {
                             Text("\(ModelChoice.toolName(m.str("tool"))) · \(ModelChoice.label(m))").tag(m.str("id"))
                         }
                     }
-                    Text("Tasks started by hand in the Workshop start on this model. The list comes from the installed agents, so it always shows what you can use.")
+                    Text("Tasks you start by hand start on this model. The list comes from the installed agents, so it always shows what you can use.")
                         .font(AppFont.meta).foregroundStyle(.secondary)
                     Picker("Editor", selection: $editor) {
                         Text("Automatic").tag("auto")
@@ -201,20 +201,11 @@ private struct GeneralPane: View {
                 // The routing editor (which builder does which kind of piece) is added here as its own section.
 
                 Section {
-                    Picker("View", selection: Binding(get: { model.viewMode }, set: { model.setViewMode($0) })) {
-                        ForEach(ViewMode.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                } header: { Text("View") } footer: {
-                    Text("Factory is for jobs and tasks. A job is something you ask for: a planner makes a plan, then it is built, reviewed and tested. A task is a quick thing one agent does right away. The Workshop starts tasks only, with New task, quick task and compare. Both show all your jobs and tasks. The switch in the window header does the same.")
-                }
-
-                Section {
                     Picker("Navigation", selection: Binding(get: { model.navStyle }, set: { model.setNavStyle($0) })) {
                         ForEach(NavStyle.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                 } header: { Text("Navigation") } footer: {
-                    Text("How you move between your jobs and tasks. The same in both views. \(model.navStyle.detail)")
+                    Text("How you move between your jobs and tasks. \(model.navStyle.detail)")
                 }
 
                 Section {

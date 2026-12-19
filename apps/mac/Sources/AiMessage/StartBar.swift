@@ -1,10 +1,12 @@
 import AgentKit
 import SwiftUI
 
-/// The start buttons in the Developer sidebar's header: a bolt that opens a prompt popover (with the repo and model
-/// it will use, remembered between launches) and the compose button for the full session wizard.
+/// The one New menu, on the page and in the bar: New job, New task, New task in background, Quick task and Compare. Quick task
+/// opens a prompt panel under the button (with the project and model it will use, remembered between launches).
 struct StartBar: View {
     @EnvironmentObject var model: AppModel
+    /// The big button of the page; the bar has just the icon.
+    var prominent = false
     @AppStorage(QuickStartMemory.repoKey) private var repo = ""
     @AppStorage(QuickStartMemory.modelKey) private var modelID = ""
     @State private var repos: [String] = []
@@ -26,24 +28,29 @@ struct StartBar: View {
     }
 
     var body: some View {
-        HStack(spacing: AppSpacing.sm) {
-            Button { open.toggle() } label: { glyph("bolt") }
-                .buttonStyle(.plain)
-                .help(model.tip("Quick task: describe a problem, attach screenshots, and an agent solves it in the background", "quick"))
-                .accessibilityLabel("Quick task")
-                .popover(isPresented: $open, arrowEdge: .bottom) { promptPanel }
-            Menu {
-                Button("New Task…") { model.present(.newSession(background: false, compare: false)) }
-                Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
-            } label: { glyph("square.and.pencil") }
-                primaryAction: { model.present(.newSession(background: false, compare: false)) }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden)
-                .fixedSize()
-                .help(model.tip("New task…", "new"))
-                .accessibilityLabel("New task")
-        }
+        styled(Menu {
+            Button { model.newRequest() } label: { Label("New job…", systemImage: "list.bullet.clipboard") }
+            Button { model.newTask() } label: { Label("New task…", systemImage: "square.and.pencil") }
+            Button { model.present(.newSession(background: true, compare: false)) } label: {
+                Label("New task in background…", systemImage: "square.and.arrow.down")
+            }
+            Button { open = true } label: { Label("Quick task…", systemImage: "bolt") }
+            Button { model.present(.newSession(background: false, compare: true)) } label: {
+                Label("Compare Claude and Grok…", systemImage: "square.split.2x1")
+            }
+        } label: {
+            if prominent {
+                Label("New", systemImage: "square.and.pencil")
+            } else {
+                Image(systemName: "square.and.pencil").font(AppFont.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
+            }
+        })
+        .help(model.tip("New job or task", "new"))
+        .accessibilityLabel("New job or task")
+        .popover(isPresented: $open, arrowEdge: .bottom) { promptPanel }
         .task { await load() }
-        .onChange(of: model.quickRequest) { _, _ in open = true }
+        .onAppear { takeQuickRequest() }
+        .onChange(of: model.quickPending) { _, _ in takeQuickRequest() }
         .onChange(of: open) { _, on in
             KeyGate.textPopoverOpen = on
             if on { error = ""; Task { await load() } }
@@ -51,25 +58,34 @@ struct StartBar: View {
         .onDisappear { KeyGate.textPopoverOpen = false }
     }
 
-    /// The same 15pt icon the Factory list's compose button uses.
-    private func glyph(_ name: String) -> some View {
-        Image(systemName: name)
-            .font(AppFont.system(size: 15, weight: .regular))
-            .frame(width: 28, height: 26)
-            .contentShape(Rectangle())
+    /// A bordered menu draws its own accent button; a borderless one drops any background the label brings.
+    @ViewBuilder
+    private func styled(_ menu: some View) -> some View {
+        if prominent {
+            menu.menuStyle(.button).buttonStyle(.borderedProminent).controlSize(.large).fixedSize()
+        } else {
+            menu.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        }
+    }
+
+    /// Quick task asked for from a key, a menu or the palette: open the panel.
+    private func takeQuickRequest() {
+        guard model.quickPending else { return }
+        model.quickPending = false
+        open = true
     }
 
     private var choices: some View {
         HStack(spacing: AppSpacing.md) {
             Menu {
-                Picker("Repository", selection: $repo) {
+                Picker("Project", selection: $repo) {
                     if !repo.isEmpty && !repos.contains(repo) { Text(repo).tag(repo) }
                     ForEach(repos, id: \.self) { Text($0).tag($0) }
                 }
                 .pickerStyle(.inline)
-            } label: { Text(repo.isEmpty ? "Repo" : repo).lineLimit(1).truncationMode(.middle) }
+            } label: { Text(repo.isEmpty ? "Project" : repo).lineLimit(1).truncationMode(.middle) }
                 .menuStyle(.button).controlSize(.small)
-                .help("Repository for quick start")
+                .help("Project for the quick task")
             Menu {
                 Picker("Model", selection: $modelID) {
                     Text("Default").tag("")
@@ -81,7 +97,7 @@ struct StartBar: View {
                 .pickerStyle(.inline)
             } label: { Text(modelTitle).lineLimit(1).truncationMode(.tail) }
                 .menuStyle(.button).controlSize(.small)
-                .help("Model for quick start")
+                .help("Model for the quick task")
             Spacer(minLength: 0)
         }
     }

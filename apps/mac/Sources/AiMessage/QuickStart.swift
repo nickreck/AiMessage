@@ -1,7 +1,7 @@
 import AgentKit
 import SwiftUI
 
-/// Remembered choices for the developer view's new-session wizard. The New request composer keeps its own (RequestMemory).
+/// Remembered choices for the New task wizard. The New request composer keeps its own (RequestMemory).
 enum QuickStartMemory {
     static let repoKey = "quickStart.repo"
     static let modelKey = "quickStart.model"
