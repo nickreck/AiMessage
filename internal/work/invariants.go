@@ -52,7 +52,7 @@ func (o *Orchestrator) checkMerged(w store.Work, row store.WorkPiece, st *runSta
 	}
 	st.count(&st.anomalies)
 	_, _, _ = svc(o).Record(w.ID, store.WorkEntry{Kind: KindStalled, FromRole: RoleSystem, ToRole: RoleOwner, Title: "A merged piece is missing from the integration branch",
-		Body: fmt.Sprintf("Piece %s was merged (%s), but that commit is not in the integration branch %s any more: the branch was changed outside AiMessage. Restore the branch, or the pull request will miss this piece's work.",
+		Body: fmt.Sprintf("Piece %s was merged (%s), but that commit is not in the integration branch %s any more: the branch was changed outside Guild. Restore the branch, or the pull request will miss this piece's work.",
 			row.ID, shortSHA(row.MergedSHA), w.IntegrationBranch),
 		Data:    map[string]any{"cause": "merged_missing", "piece": row.ID, "sha": row.MergedSHA},
 		IdemKey: fmt.Sprintf("stalled:mergedmissing:%s:%s:%s", w.ID, row.ID, row.MergedSHA)})
