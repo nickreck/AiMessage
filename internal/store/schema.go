@@ -373,4 +373,9 @@ var migrations = []string{
 	`ALTER TABLE work ADD COLUMN client_key TEXT NOT NULL DEFAULT '';
 	 CREATE UNIQUE INDEX work_client_key ON work(client_key) WHERE client_key != ''`, // Every reconcile reads a work item's entries of one kind (phases, piece starts, reviews, consults).
 	`CREATE INDEX work_entries_kind ON work_entries(work_id, kind, id)`,
+	// Per-job review strictness, set once when the item is created: how many send-backs after a
+	// review and how many consults a piece gets before it moves to a stronger builder. 0 means the
+	// work_review_rounds / work_consult_limit setting applies.
+	`ALTER TABLE work ADD COLUMN review_rounds INTEGER NOT NULL DEFAULT 0;
+	 ALTER TABLE work ADD COLUMN consult_limit INTEGER NOT NULL DEFAULT 0`,
 }

@@ -46,6 +46,12 @@ type WorkCreateRequest struct {
 	// ClientKey makes the request safe to repeat: a request with a key that already created a work
 	// item gets that item back instead of a second one. The Idempotency-Key header does the same.
 	ClientKey string `json:"client_key,omitempty"`
+	// ReviewRounds is how many times the planner may send one of this item's pieces back after a
+	// review before it moves to a stronger builder: 1 to 10, 0 uses work_review_rounds.
+	ReviewRounds int `json:"review_rounds,omitempty"`
+	// ConsultLimit is how many consults one piece's builder may send before the piece moves to a
+	// stronger builder: 1 to 100, 0 uses work_consult_limit.
+	ConsultLimit int `json:"consult_limit,omitempty"`
 }
 
 // WorkSummary is one item of GET /v1/work.
@@ -495,6 +501,12 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 	case !work.ValidShape(req.Shape):
 		writeErr(w, http.StatusBadRequest, "shape must be solution, outcome, experiment, exploratory or empty")
 		return
+	case req.ReviewRounds < 0 || req.ReviewRounds > work.MaxReviewRounds:
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("review_rounds must be 1 to %d, or 0 to use the work_review_rounds setting", work.MaxReviewRounds))
+		return
+	case req.ConsultLimit < 0 || req.ConsultLimit > work.MaxConsultLimit:
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("consult_limit must be 1 to %d, or 0 to use the work_consult_limit setting", work.MaxConsultLimit))
+		return
 	}
 	level := req.Autonomy
 	if level == 0 {
@@ -531,7 +543,8 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	wk := store.Work{ID: workID, Title: title, Repo: req.Repo, Base: base, Objective: objective, Shape: req.Shape, Autonomy: level,
-		PolicyJSON: pol.Marshal(), Phase: work.PhasePlanning, ManagerSession: mgrID, CostCapMicros: work.MicrosOfUSD(req.CostCapUSD), ClientKey: key}
+		PolicyJSON: pol.Marshal(), Phase: work.PhasePlanning, ManagerSession: mgrID, CostCapMicros: work.MicrosOfUSD(req.CostCapUSD), ClientKey: key,
+		ReviewRounds: req.ReviewRounds, ConsultLimit: req.ConsultLimit}
 	work.RecordRubrics(&wk, s.rubricsForRepo(cfg, req.Repo)) // the request keeps these whatever the settings become
 	if err := s.store.SaveWork(wk); err != nil {
 		removeAttachments(workID)

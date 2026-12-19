@@ -255,4 +255,6 @@ struct AppAlert: Identifiable, Equatable {
     let workID: String
     /// The session it is about, or empty.
     let sessionID: String
+    /// What the notice can be answered with in place, or nil when it can only be opened.
+    var prompt: NotifyPrompt? = nil
 }

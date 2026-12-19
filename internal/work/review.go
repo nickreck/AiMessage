@@ -45,8 +45,18 @@ const (
 // moves to a stronger builder (work_review_rounds).
 const defaultReviewRounds = 3
 
-// reviewRounds is work_review_rounds, with its default.
-func (s *Service) reviewRounds() int {
+// MaxReviewRounds and MaxConsultLimit are the largest per-job review_rounds and consult_limit (the
+// same bounds as the work_review_rounds and work_consult_limit settings).
+const (
+	MaxReviewRounds = 10
+	MaxConsultLimit = 100
+)
+
+// reviewRounds is the work item's own review_rounds, or else work_review_rounds with its default.
+func (s *Service) reviewRounds(w store.Work) int {
+	if w.ReviewRounds > 0 {
+		return w.ReviewRounds
+	}
 	if s.ReviewRounds != nil {
 		if n := s.ReviewRounds(); n > 0 {
 			return n
@@ -476,7 +486,7 @@ func (s *Service) submitReview(w store.Work, args map[string]any, idem string) (
 	}
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindReview, FromRole: RoleReviewer, ToRole: RoleManager,
 		Title: fmt.Sprintf("Review of %s, round %d: %s", pieceID, row.ReviewRound, verdict),
-		Body:  ReviewResultText(pieceID, piece.Title, v, s.reviewRoundsLeft(row)), Data: data,
+		Body:  ReviewResultText(pieceID, piece.Title, v, s.reviewRoundsLeft(w, row)), Data: data,
 		IdemKey: fmt.Sprintf("review:%s:%s:%d", w.ID, pieceID, row.ReviewRound)})
 	if err != nil {
 		return nil, err
@@ -503,8 +513,8 @@ func nonNilFindings(f []factory.Finding) []factory.Finding {
 
 // reviewRoundsLeft is how many more send-backs the piece's builder gets before it moves to a
 // stronger one.
-func (s *Service) reviewRoundsLeft(row store.WorkPiece) int {
-	return max(s.reviewRounds()-row.Rejections, 0)
+func (s *Service) reviewRoundsLeft(w store.Work, row store.WorkPiece) int {
+	return max(s.reviewRounds(w)-row.Rejections, 0)
 }
 
 func (s *Service) submitIntegrationReview(w store.Work, session string, ra reviewArgs, problems []string) (any, error) {
