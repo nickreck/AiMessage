@@ -100,6 +100,7 @@ func Start(argv []string, dir string, env []string, opts Options) (*Chat, error)
 	if opts.Protocol != "acp" {
 		// Claude names its mode only once the first prompt arrives; the launch flags already know it.
 		ch.c.permMode = launchPermissionMode(argv)
+		ch.c.autoPlan = launchFlag(argv, "--model") == "opusplan"
 	}
 	if opts.Protocol == "acp" {
 		// The id is kept here as well as handed on, so a caller that was not ready to hear it can ask later.
@@ -135,16 +136,28 @@ func Start(argv []string, dir string, env []string, opts Options) (*Chat, error)
 }
 
 // launchPermissionMode is the mode argv starts the agent in, or "" when it leaves the default.
-func launchPermissionMode(argv []string) string {
+func launchPermissionMode(argv []string) string { return launchFlag(argv, "--permission-mode") }
+
+// launchFlag is the value argv gives flag, or "".
+func launchFlag(argv []string, flag string) string {
 	for i, a := range argv {
-		if a == "--permission-mode" && i+1 < len(argv) {
+		if a == flag && i+1 < len(argv) {
 			return argv[i+1]
 		}
-		if m, ok := strings.CutPrefix(a, "--permission-mode="); ok {
+		if m, ok := strings.CutPrefix(a, flag+"="); ok {
 			return m
 		}
 	}
 	return ""
+}
+
+// planFirstLocked is what goes before a new message: for opusplan in Auto mode, the hidden
+// switch into plan mode (see convo.planFirst). Callers hold ch.mu.
+func (ch *Chat) planFirstLocked() []any {
+	if _, ok := ch.w.(claudeWire); !ok {
+		return nil
+	}
+	return ch.c.planFirst()
 }
 
 // lockedWriter keeps the last few KB of the agent's stderr, which explains most startup failures.
@@ -327,11 +340,12 @@ func (ch *Chat) Send(text string) error {
 		return ErrExited
 	}
 	ch.mu.Lock()
+	first := ch.planFirstLocked()
 	evs, lines := ch.w.prompt(ch.c, text)
 	evs = append(evs, ch.c.setStatus(StatusWorking, nil)...)
 	ch.publishLocked(evs)
 	ch.mu.Unlock()
-	return ch.writeAll(lines)
+	return ch.writeAll(append(first, lines...))
 }
 
 // SendAs is Send for a message that does not come from the owner. The message carries its
@@ -354,6 +368,7 @@ func (ch *Chat) SendAs(text, source string) (string, error) {
 		return "", ErrExited
 	}
 	ch.mu.Lock()
+	first := ch.planFirstLocked()
 	ch.c.nextSource = source
 	evs, lines := ch.w.prompt(ch.c, text)
 	ch.c.nextSource = ""
@@ -367,7 +382,7 @@ func (ch *Chat) SendAs(text, source string) (string, error) {
 	evs = append(evs, ch.c.setStatus(StatusWorking, nil)...)
 	ch.publishLocked(evs)
 	ch.mu.Unlock()
-	return msgID, ch.writeAll(lines)
+	return msgID, ch.writeAll(append(first, lines...))
 }
 
 // attachWire is a wire that can hand an agent images and files along with the words.
@@ -384,6 +399,7 @@ func (ch *Chat) SendAttached(text string, atts []Attachment) error {
 		return ErrExited
 	}
 	ch.mu.Lock()
+	first := ch.planFirstLocked()
 	var evs []Event
 	var lines []any
 	if aw, ok := ch.w.(attachWire); ok {
@@ -395,7 +411,7 @@ func (ch *Chat) SendAttached(text string, atts []Attachment) error {
 	evs = append(evs, ch.c.setStatus(StatusWorking, nil)...)
 	ch.publishLocked(evs)
 	ch.mu.Unlock()
-	return ch.writeAll(lines)
+	return ch.writeAll(append(first, lines...))
 }
 
 // PermissionModes are the ways a Claude conversation can decide whether to ask before a tool runs.
@@ -420,6 +436,7 @@ func (ch *Chat) SetPermissionMode(mode string) error {
 	}
 	ch.mu.Lock()
 	ch.c.permMode = mode
+	ch.c.hiddenPlan = false // the user's own choice replaces the hidden plan mode
 	ch.publishLocked([]Event{{Type: EventInfo, Model: ch.c.model, PermissionMode: mode}})
 	lines := cw.setPermissionMode(mode)
 	ch.mu.Unlock()

@@ -40,7 +40,10 @@ type claudeWire struct{}
 
 func (claudeWire) hello() []any { return nil }
 
-func (claudeWire) apply(c *convo, line []byte) ([]Event, []any) { return c.apply(line), nil }
+func (claudeWire) apply(c *convo, line []byte) ([]Event, []any) {
+	evs := c.apply(line)
+	return evs, c.takeReplies()
+}
 
 func (claudeWire) prompt(c *convo, text string) ([]Event, []any) {
 	return []Event{c.userSent(text, nil)}, []any{map[string]any{"type": "user", "message": map[string]any{"role": "user", "content": text}}}
@@ -78,14 +81,19 @@ func (claudeWire) permission(c *convo, id string, allow bool, reason string) ([]
 		reply["message"] = "The user denied this tool call."
 	}
 	if allow {
-		input := c.permInput[id]
-		if !json.Valid(input) {
-			input = json.RawMessage("{}")
-		}
-		reply = map[string]any{"behavior": "allow", "updatedInput": input}
+		return []any{allowLine(id, c.permInput[id])}, nil
 	}
 	return []any{map[string]any{"type": "control_response", "response": map[string]any{
 		"subtype": "success", "request_id": id, "response": reply}}}, nil
+}
+
+// allowLine is the answer that lets Claude run a tool with its input unchanged.
+func allowLine(id string, input json.RawMessage) any {
+	if !json.Valid(input) {
+		input = json.RawMessage("{}")
+	}
+	return map[string]any{"type": "control_response", "response": map[string]any{
+		"subtype": "success", "request_id": id, "response": map[string]any{"behavior": "allow", "updatedInput": input}}}
 }
 
 func (claudeWire) canAnswerQuestions() bool { return true }

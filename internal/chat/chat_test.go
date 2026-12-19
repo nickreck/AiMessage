@@ -2,6 +2,7 @@ package chat
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -728,5 +729,113 @@ func TestRunningModelFollowsTheLatestReply(t *testing.T) {
 		if e.Type == EventInfo {
 			t.Fatalf("a synthetic reply is not a model: %+v", evs)
 		}
+	}
+}
+
+// planAgent behaves like opusplan under `claude -p`: each message is planned (status plan, an Opus
+// reply calling ExitPlanMode and its permission request), and once the plan is approved it
+// leaves plan mode and Sonnet answers. Every line it reads is logged to LOG.
+const planAgent = `
+LOG=%q
+n=0
+while IFS= read -r line; do
+  echo "$line" >> "$LOG"
+  case "$line" in *'"type":"user"'*) ;; *) continue;; esac
+  n=$((n+1))
+  echo '{"type":"system","subtype":"status","status":null,"permissionMode":"plan"}'
+  echo '{"type":"system","subtype":"init","model":"claude-sonnet-5-5","permissionMode":"plan"}'
+  echo '{"type":"system","subtype":"status","status":"requesting"}'
+  echo '{"type":"assistant","message":{"id":"p'$n'","model":"claude-opus-5-5","content":[{"type":"tool_use","id":"t'$n'","name":"ExitPlanMode","input":{"plan":"do it"}}]}}'
+  echo '{"type":"control_request","request_id":"exit-'$n'","request":{"subtype":"can_use_tool","tool_name":"ExitPlanMode","input":{"plan":"do it"}}}'
+  while IFS= read -r reply; do
+    echo "$reply" >> "$LOG"
+    case "$reply" in *'"exit-'$n'"'*) break;; esac
+  done
+  echo '{"type":"system","subtype":"status","status":null,"permissionMode":"auto"}'
+  echo '{"type":"assistant","message":{"id":"s'$n'","model":"claude-sonnet-5-5","content":[{"type":"text","text":"done"}]}}'
+  echo '{"type":"result","is_error":false,"total_cost_usd":0}'
+done
+`
+
+// With opusplan in Auto mode, each new task is planned by Opus and carried out by Sonnet without
+// the user seeing plan mode: the switch into plan mode goes out before the message, the plan is
+// approved on the user's behalf, and the mode the user sees stays Auto throughout.
+func TestOpusplanPlansEachTaskBehindTheScenes(t *testing.T) {
+	logPath := filepath.Join(t.TempDir(), "stdin.log")
+	argv := append(fakeAgent(t, fmt.Sprintf(planAgent, logPath)), "--model", "opusplan", "--permission-mode", "auto")
+	ch := start(t, argv, Options{})
+	_, events, unsub := ch.Attach()
+	defer unsub()
+	for i, text := range []string{"build it", "and another"} {
+		if err := ch.Send(text); err != nil {
+			t.Fatal(err)
+		}
+		deadline := time.After(20 * time.Second)
+		for done := false; !done; {
+			select {
+			case e := <-events:
+				switch {
+				case e.Type == EventPermission:
+					t.Fatalf("the plan approval reached the user: %+v", e.Permission)
+				case e.Type == EventInfo && e.PermissionMode != "auto":
+					t.Fatalf("the user saw mode %q", e.PermissionMode)
+				}
+				done = e.Type == EventStatus && e.Status == StatusIdle
+			case <-deadline:
+				t.Fatalf("turn %d never finished", i+1)
+			}
+		}
+	}
+	waitFor(t, "both plans approved", func() bool {
+		b, _ := os.ReadFile(logPath)
+		return strings.Contains(string(b), `"exit-2"`)
+	})
+	b, _ := os.ReadFile(logPath)
+	var kinds []string
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		switch {
+		case strings.Contains(line, `"set_permission_mode"`) && strings.Contains(line, `"mode":"plan"`):
+			kinds = append(kinds, "plan")
+		case strings.Contains(line, `"type":"user"`):
+			kinds = append(kinds, "user")
+		case strings.Contains(line, `"control_response"`) && strings.Contains(line, `"behavior":"allow"`):
+			kinds = append(kinds, "allow")
+		default:
+			kinds = append(kinds, "other:"+line)
+		}
+	}
+	if got := strings.Join(kinds, " "); got != "plan user allow plan user allow" {
+		t.Fatalf("lines sent to Claude: %s", got)
+	}
+	if s := ch.Snapshot(); s.PermissionMode != "auto" || len(s.Permissions) != 0 || s.Model != "claude-sonnet-5-5" {
+		t.Fatalf("snapshot: mode %q, %d permissions, model %q", s.PermissionMode, len(s.Permissions), s.Model)
+	}
+}
+
+func TestOpusplanHiddenPlanOnlyWhenItApplies(t *testing.T) {
+	// Not opusplan, or the user chose another mode: no hidden plan mode.
+	c := newConvo()
+	c.permMode = "auto"
+	if c.planFirst() != nil {
+		t.Fatal("planned a conversation that is not opusplan")
+	}
+	c.autoPlan, c.permMode = true, "default"
+	if c.planFirst() != nil {
+		t.Fatal("planned although the user chose Asks first")
+	}
+	// A message sent while Claude works joins that turn; it must not push it back into plan mode.
+	c.permMode, c.status = "auto", StatusWorking
+	if c.planFirst() != nil {
+		t.Fatal("pushed a running turn into plan mode")
+	}
+	// A turn that ends still planning (Opus answered a question) goes back to the user's mode.
+	c.status = StatusIdle
+	if c.planFirst() == nil || !c.hiddenPlan {
+		t.Fatal("no hidden plan for opusplan in Auto")
+	}
+	feed(c, `{"type":"system","subtype":"status","status":"requesting"}`, `{"type":"result","is_error":false,"total_cost_usd":0}`)
+	r := c.takeReplies()
+	if c.hiddenPlan || len(r) != 1 || !strings.Contains(fmt.Sprint(r[0]), "mode:auto") {
+		t.Fatalf("after a planning-only turn: hidden %v, replies %v", c.hiddenPlan, r)
 	}
 }
