@@ -66,12 +66,13 @@ func (s *Service) reviewRounds(w store.Work) int {
 }
 
 // pieceReviewItems are the items a reviewer of the piece must answer: the rubric items that apply
-// to the piece's grade, then the planner's requirements for the piece (req-1, req-2, ...).
+// to the piece's grade (adjusted to the job's quality bar), then the planner's requirements for the
+// piece (req-1, req-2, ...). They are recomputed every round, so a changed quality bar is live.
 func (s *Service) pieceReviewItems(w store.Work, gx *ExecGraph, row store.WorkPiece) []factory.ReviewItem {
 	var gr factory.Grade
 	_ = json.Unmarshal([]byte(row.GradeJSON), &gr)
 	rub := RubricsOf(w)
-	items := append(factory.ReviewItemsFor(rub.Review, gr), rub.LibraryItems()...)
+	items := qualityItems(w, append(factory.ReviewItemsFor(rub.Review, gr), rub.LibraryItems()...))
 	if p, ok := gx.Graph.Piece(row.ID); ok {
 		items = append(items, factory.RequirementItems(p.Review)...)
 	}
@@ -258,7 +259,7 @@ func (s *Service) requestPieceReview(w store.Work, gx *ExecGraph, row store.Work
 		prev = &rs[len(rs)-1]
 	}
 	body := ReviewRequestText(ReviewRequest{Round: round, Piece: s.BuilderPieceFor(w, gx, row), Branch: row.Branch, Items: s.pieceReviewItems(w, gx, row), Library: RubricsOf(w).Library, Checks: checks, Previous: prev,
-		DoneSummary: summary, DoneVerification: verification})
+		DoneSummary: summary, DoneVerification: verification, QualityBar: policyOf(w).QualityBarText()})
 	s.note(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review %s, round %d", piece.Title, round), Body: body,
 		Data:    map[string]any{"piece": row.ID, "round": round, "branch": row.Branch},
 		IdemKey: fmt.Sprintf("reviewreq:%s:%s:%d", w.ID, row.ID, round)})
@@ -355,7 +356,7 @@ func (s *Service) RequestIntegrationReview(w store.Work, gx *ExecGraph, tip stri
 		}
 	}
 	body := ReviewRequestText(ReviewRequest{Round: round, Integration: true, Piece: BuilderPiece{Title: w.Title, Acceptance: accept, Base: w.IntegrationBranch}, Branch: w.IntegrationBranch,
-		Items: integrationItems(w), Library: RubricsOf(w).Library, Checks: checks, Previous: prev, Tip: tip})
+		Items: integrationItems(w), Library: RubricsOf(w).Library, Checks: checks, Previous: prev, Tip: tip, QualityBar: policyOf(w).QualityBarText()})
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review the whole change, round %d", round), Body: body,
 		Data: map[string]any{"piece": "", "integration": true, "round": round, "tip": tip, "branch": w.IntegrationBranch}, IdemKey: key})
 	return e, err
@@ -572,11 +573,21 @@ func isReviewerConsult(e store.WorkEntry) bool {
 	return role == RoleReviewer
 }
 
-// integrationItems are the items of the whole-change review under the rubrics of the work item.
+// integrationItems are the items of the whole-change review under the rubrics of the work item,
+// adjusted to its quality bar.
 func integrationItems(w store.Work) []factory.ReviewItem {
 	rub := RubricsOf(w)
-	return append(factory.IntegrationReviewItemsOf(rub.Review), rub.LibraryItems()...)
+	return qualityItems(w, append(factory.IntegrationReviewItemsOf(rub.Review), rub.LibraryItems()...))
 }
+
+// qualityItems adjusts rubric items to the code review and test level of the job's policy.
+func qualityItems(w store.Work, items []factory.ReviewItem) []factory.ReviewItem {
+	d := policyOf(w).Dials
+	return factory.ApplyQualityBar(items, d.CodeReview, d.TestLevel)
+}
+
+// policyOf is the policy in force on a work item.
+func policyOf(w store.Work) Policy { return ParsePolicy(w.PolicyJSON, w.Autonomy) }
 
 // ReopenReview puts a piece that waits for the planner's decision on a review that was never
 // recorded back under review, and asks its reviewer to submit it again. It reports whether it did.

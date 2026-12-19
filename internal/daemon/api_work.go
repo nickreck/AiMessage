@@ -31,6 +31,9 @@ type WorkCreateRequest struct {
 	Shape string `json:"shape,omitempty"`
 	// Autonomy is 1 to 9; 0 uses the work_autonomy setting.
 	Autonomy int `json:"autonomy,omitempty"`
+	// Dials fine-tune the autonomy preset: each 1 to 5, and a dial that is 0 or left out takes the
+	// preset's value. Left out entirely, the preset applies as it is.
+	Dials *work.Dials `json:"dials,omitempty"`
 	// PlannerModel and PlannerEffort choose the planner of this request (a Claude chat model);
 	// empty uses work_planner_model / work_planner_effort. ManagerModel and ManagerEffort are the
 	// older names of the same fields and still work; the planner fields win when both are given.
@@ -171,11 +174,17 @@ type WorkPolicyReply struct {
 	// Dispositions lists what a class can be: decide, inform, ask.
 	Dispositions []string          `json:"dispositions"`
 	Presets      []work.PresetInfo `json:"presets"`
+	// Dials are the eight job settings each preset sets, in display order, with the label and
+	// description of every level.
+	Dials []work.DialInfo `json:"dials"`
 }
 
-// WorkAutonomyRequest is POST /v1/work/{id}/autonomy.
+// WorkAutonomyRequest is POST /v1/work/{id}/autonomy. Level alone resets the job to that preset;
+// with dials the preset is fine-tuned (each 1 to 5, 0 takes the preset's value), and level 0 then
+// keeps the job's level.
 type WorkAutonomyRequest struct {
-	Level int `json:"level"`
+	Level int         `json:"level"`
+	Dials *work.Dials `json:"dials,omitempty"`
 }
 
 // WorkAnswerRequest is POST /v1/work/{id}/answer: answer one open question with answers (keyed by
@@ -309,7 +318,7 @@ func (s *Server) workPolicy(w http.ResponseWriter, r *http.Request) {
 		classes[i] = string(c)
 	}
 	writeJSON(w, http.StatusOK, WorkPolicyReply{Default: work.DefaultLevel, Classes: classes,
-		Dispositions: []string{string(work.Decide), string(work.Inform), string(work.Ask)}, Presets: work.Presets()})
+		Dispositions: []string{string(work.Decide), string(work.Inform), string(work.Ask)}, Presets: work.Presets(), Dials: work.DialInfos()})
 }
 
 // workSessions are a work item's sessions, open or closed.
@@ -519,6 +528,12 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("autonomy must be %d to %d", work.MinLevel, work.MaxLevel))
 		return
 	}
+	if req.Dials != nil {
+		if err := req.Dials.FillFrom(work.PresetDials(level)).Validate(); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	effort := firstNonEmptyStr(req.PlannerEffort, req.ManagerEffort, cfg.PlannerEffort())
 	if err := agents.ValidEffort(agents.Claude, effort); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -534,7 +549,7 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 		title = firstWordsOf(objective, 8)
 	}
 	base := firstNonEmptyStr(req.Base, req.Branch)
-	pol := work.Resolve(level)
+	pol := work.PolicyFor(level, req.Dials)
 	workID, mgrID := id.New(), id.New()
 	files, err := saveAttachments(workID, attachmentsOf(req.Attachments))
 	if err != nil {
@@ -653,7 +668,7 @@ func (s *Server) workAutonomy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	_, err := s.workSvc().SetAutonomy(id, req.Level)
+	_, err := s.workSvc().SetPolicy(id, req.Level, req.Dials)
 	s.replyWork(w, id, err)
 }
 

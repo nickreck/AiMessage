@@ -286,6 +286,9 @@
           "overridden": {
             "type": "boolean"
           },
+          "preferred": {
+            "type": "string"
+          },
           "reason": {
             "type": "string"
           },
@@ -1193,6 +1196,9 @@
             },
             "type": "object"
           },
+          "work_routing_guide": {
+            "type": "string"
+          },
           "work_routing_weights": {
             "additionalProperties": {
               "type": "number"
@@ -1276,6 +1282,7 @@
           "work_reviewer_effort",
           "work_reviewer_model",
           "work_routing",
+          "work_routing_guide",
           "work_sensitive_paths",
           "work_worker_effort",
           "work_worker_model",
@@ -1861,6 +1868,90 @@
           "previous_to",
           "scope_quality",
           "to"
+        ],
+        "type": "object"
+      },
+      "DialInfo": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/DialLevelInfo"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "description",
+          "id",
+          "label",
+          "levels"
+        ],
+        "type": "object"
+      },
+      "DialLevelInfo": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "level": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "description",
+          "label",
+          "level"
+        ],
+        "type": "object"
+      },
+      "Dials": {
+        "properties": {
+          "code_review": {
+            "type": "integer"
+          },
+          "consult_rights": {
+            "type": "integer"
+          },
+          "discovery": {
+            "type": "integer"
+          },
+          "plan_detail": {
+            "type": "integer"
+          },
+          "planner_freedom": {
+            "type": "integer"
+          },
+          "requirements": {
+            "type": "integer"
+          },
+          "supervision": {
+            "type": "integer"
+          },
+          "test_level": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code_review",
+          "consult_rights",
+          "discovery",
+          "plan_detail",
+          "planner_freedom",
+          "requirements",
+          "supervision",
+          "test_level"
         ],
         "type": "object"
       },
@@ -3849,6 +3940,18 @@
       },
       "Policy": {
         "properties": {
+          "consult_gates": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Gate"
+            },
+            "type": "object"
+          },
+          "custom": {
+            "type": "boolean"
+          },
+          "dials": {
+            "$ref": "#/components/schemas/Dials"
+          },
           "discovery": {
             "type": "string"
           },
@@ -3875,6 +3978,7 @@
           }
         },
         "required": [
+          "dials",
           "discovery",
           "gates",
           "level",
@@ -6992,6 +7096,9 @@
       },
       "WorkAutonomyRequest": {
         "properties": {
+          "dials": {
+            "$ref": "#/components/schemas/Dials"
+          },
           "level": {
             "type": "integer"
           }
@@ -7101,6 +7208,9 @@
           },
           "cost_cap_usd": {
             "type": "number"
+          },
+          "dials": {
+            "$ref": "#/components/schemas/Dials"
           },
           "manager_effort": {
             "type": "string"
@@ -7477,6 +7587,12 @@
           "default": {
             "type": "integer"
           },
+          "dials": {
+            "items": {
+              "$ref": "#/components/schemas/DialInfo"
+            },
+            "type": "array"
+          },
           "dispositions": {
             "items": {
               "type": "string"
@@ -7493,6 +7609,7 @@
         "required": [
           "classes",
           "default",
+          "dials",
           "dispositions",
           "presets"
         ],
@@ -11142,7 +11259,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The nine autonomy presets: each resolved policy (decision class by disposition matrix and the four dials as text) and its three display groups (decides alone, decides and tells you, asks first). The app does not duplicate the matrix."
+        "summary": "The nine autonomy presets and the eight job dials: each preset's resolved policy (its dial vector, decision class by disposition matrix and the planner texts) and its three display groups (decides alone, decides and tells you, asks first), then every dial with the label and description of its five levels. The app does not duplicate the matrix or the dial texts."
       }
     },
     "/v1/work/questions": {
@@ -11530,7 +11647,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Move the autonomy slider: re-resolves and stores the policy, writes an autonomy_changed entry and delivers the new policy to the manager as a message. Same level again changes nothing."
+        "summary": "Move the autonomy slider or fine-tune the job's dials: re-resolves and stores the policy, writes an autonomy_changed entry and delivers the new policy to the manager as a message; when code_review or test_level changed, every live builder (or the single worker) is told the new quality bar. A level alone resets to that preset; dials out of 1 to 5 are refused with 400. The policy already in force again changes nothing."
       }
     },
     "/v1/work/{id}/cancel": {

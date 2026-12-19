@@ -214,19 +214,21 @@ type Escalation struct {
 
 // Assignment is the result of routing a piece.
 type Assignment struct {
-	Status        string       `json:"status"`
-	Model         string       `json:"model,omitempty"`
-	Effort        string       `json:"effort,omitempty"`
-	Tool          string       `json:"tool,omitempty"`
-	Tier          int          `json:"tier"`
-	Request       Request      `json:"request"`
-	TierSteps     []string     `json:"tier_steps"`
-	EstLowMicros  int64        `json:"est_low_micros"`
-	EstHighMicros int64        `json:"est_high_micros"`
-	Reason        string       `json:"reason"`
-	Overridden    bool         `json:"overridden,omitempty"`
-	Considered    []Considered `json:"considered"`
-	Escalations   []Escalation `json:"escalations,omitempty"`
+	Status        string   `json:"status"`
+	Model         string   `json:"model,omitempty"`
+	Effort        string   `json:"effort,omitempty"`
+	Tool          string   `json:"tool,omitempty"`
+	Tier          int      `json:"tier"`
+	Request       Request  `json:"request"`
+	TierSteps     []string `json:"tier_steps"`
+	EstLowMicros  int64    `json:"est_low_micros"`
+	EstHighMicros int64    `json:"est_high_micros"`
+	Reason        string   `json:"reason"`
+	Overridden    bool     `json:"overridden,omitempty"`
+	// Preferred is the model the planner asked for; Honoured says whether routing used it.
+	Preferred   string       `json:"preferred,omitempty"`
+	Considered  []Considered `json:"considered"`
+	Escalations []Escalation `json:"escalations,omitempty"`
 }
 
 // Blocked reports whether no candidate could take the piece.
@@ -240,6 +242,47 @@ func (a Assignment) Blocked() bool { return a.Status == StatusBlocked }
 func Route(r Request, cfg Config, av Availability, pr Prices, b Budget) Assignment {
 	tier, steps := DeriveTier(r)
 	return routeAt(r, tier, steps, cfg, av, pr, b)
+}
+
+// RoutePreferred is Route for a piece whose planner prefers a model. The preference is tried in the
+// derived tier first, then one tier cheaper, then one tier stronger, using only that model's
+// candidates there (so availability, price and budget still decide). When none can take the piece
+// the piece is routed as usual and the reason says why the preference was not used. An empty
+// preference is Route.
+func RoutePreferred(r Request, prefer string, cfg Config, av Availability, pr Prices, b Budget) Assignment {
+	if prefer == "" {
+		return Route(r, cfg, av, pr, b)
+	}
+	tier, steps := DeriveTier(r)
+	for _, t := range []int{tier, tier - 1, tier + 1} {
+		if t < 1 || t > 5 {
+			continue
+		}
+		var only []Candidate
+		for _, c := range cfg.Table[t] {
+			if c.Model == prefer {
+				only = append(only, c)
+			}
+		}
+		if len(only) == 0 {
+			continue
+		}
+		sub := cfg
+		sub.Table = Table{t: only}
+		st := append(append([]string(nil), steps...), fmt.Sprintf("planner chose %s", prefer))
+		if t != tier {
+			st = append(st, fmt.Sprintf("tier %d is where %s is offered", t, prefer))
+		}
+		if a := routeAt(r, t, st, sub, av, pr, b); !a.Blocked() {
+			a.Preferred = prefer
+			a.Reason = fmt.Sprintf("the planner chose %s; %s", prefer, a.Reason)
+			return a
+		}
+	}
+	a := Route(r, cfg, av, pr, b)
+	a.Preferred = prefer
+	a.Reason = fmt.Sprintf("the planner asked for %s but it could not take this piece, so %s", prefer, a.Reason)
+	return a
 }
 
 func routeAt(r Request, tier int, steps []string, cfg Config, av Availability, pr Prices, b Budget) Assignment {

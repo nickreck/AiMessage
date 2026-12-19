@@ -10,9 +10,10 @@ import (
 	"github.com/nickreck/aimessage/internal/client"
 	"github.com/nickreck/aimessage/internal/daemon"
 	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/aimessage/internal/work"
 )
 
-const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--shape S] [--review-rounds 1-10] [--consult-limit 1-100] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|chat WORK [--json]|autonomy WORK 1-9|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker [PIECE]|graph WORK|pieces WORK|questions [WORK] [--limit N]|events [--work ID] [--since S] [--text] [--format jsonl|csv]|summaries [--since S] [--format csv|jsonl]|piece retry|skip WORK PIECE|pr retry WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
+const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--dial NAME=1-5]... [--shape S] [--review-rounds 1-10] [--consult-limit 1-100] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|chat WORK [--json]|autonomy WORK [1-9] [--dial NAME=1-5]...|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker [PIECE]|graph WORK|pieces WORK|questions [WORK] [--limit N]|events [--work ID] [--since S] [--text] [--format jsonl|csv]|summaries [--since S] [--format csv|jsonl]|piece retry|skip WORK PIECE|pr retry WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
 
 // workRef finds a work item by id, id prefix, exact title or unique title fragment, among all items.
 func workRef(ref string) (store.Work, error) {
@@ -187,6 +188,11 @@ func parseWorkNew(args []string) (req daemon.WorkCreateRequest, attach []string,
 			if v, err = next(); err == nil {
 				err = intArg(v, &req.Autonomy)
 			}
+		case "--dial":
+			var v string
+			if v, err = next(); err == nil {
+				err = dialArg(v, &req.Dials)
+			}
 		case "--review-rounds":
 			var v string
 			if v, err = next(); err == nil {
@@ -311,14 +317,11 @@ func workOn(verb string, w store.Work, args []string) error {
 	case "chat":
 		return workChatCmd(base, args)
 	case "autonomy":
-		if len(args) != 1 {
-			return usageErr("work autonomy WORK 1-9")
-		}
-		n, err := strconv.Atoi(args[0])
+		req, err := parseWorkAutonomy(args)
 		if err != nil {
-			return usageErr("work autonomy WORK 1-9")
+			return err
 		}
-		return workPost(base+"/autonomy", daemon.WorkAutonomyRequest{Level: n})
+		return workPost(base+"/autonomy", req)
 	case "approve", "reject":
 		version, asked := 0, false
 		if len(args) > 0 {
@@ -408,7 +411,8 @@ func printWork(d daemon.WorkDetail) {
 	if w.Closed {
 		state += " (closed)"
 	}
-	fmt.Printf("%s  %s\n  id %s  phase %s  autonomy %d %s  shape %s\n", w.Title, w.Repo, w.ID, state, w.Autonomy, d.Policy.Name, orDash(w.Shape))
+	fmt.Printf("%s  %s\n  id %s  phase %s  autonomy %d %s  shape %s\n", w.Title, w.Repo, w.ID, state, w.Autonomy, policyName(d.Policy), orDash(w.Shape))
+	fmt.Printf("  dials: %s\n", dialSummary(d.Policy.Dials))
 	cost := d.Cost.Cost
 	if d.Cost.LowerBound {
 		cost += "+"
@@ -467,4 +471,65 @@ func positive(n int) string {
 		return ""
 	}
 	return strconv.Itoa(n)
+}
+
+var workAutonomyUsage = "work autonomy WORK [1-9] [--dial NAME=1-5]... (dials: " + strings.Join(work.DialIDs, ", ") + ")"
+
+// dialArg reads one --dial NAME=N into dials, creating them on first use. An unknown name or a
+// value outside 1 to 5 is an error.
+func dialArg(v string, dials **work.Dials) error {
+	name, val, ok := strings.Cut(v, "=")
+	n, err := strconv.Atoi(strings.TrimSpace(val))
+	if !ok || err != nil {
+		return fmt.Errorf("--dial takes NAME=N, for example test_level=4 (the dials are %s)", strings.Join(work.DialIDs, ", "))
+	}
+	if *dials == nil {
+		*dials = &work.Dials{}
+	}
+	return (*dials).Set(strings.TrimSpace(name), n)
+}
+
+// parseWorkAutonomy reads `work autonomy WORK [1-9] [--dial NAME=N]...` (after WORK). A level alone
+// resets to that preset; dials alone fine-tune the current level.
+func parseWorkAutonomy(args []string) (daemon.WorkAutonomyRequest, error) {
+	var req daemon.WorkAutonomyRequest
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--dial":
+			if i+1 >= len(args) {
+				return req, usageErr(workAutonomyUsage)
+			}
+			i++
+			if err := dialArg(args[i], &req.Dials); err != nil {
+				return req, err
+			}
+		default:
+			n, err := strconv.Atoi(a)
+			if err != nil || req.Level != 0 {
+				return req, usageErr(workAutonomyUsage)
+			}
+			req.Level = n
+		}
+	}
+	if req.Level == 0 && req.Dials == nil {
+		return req, usageErr(workAutonomyUsage)
+	}
+	return req, nil
+}
+
+// policyName is the preset's name, marked when the dials were fine-tuned.
+func policyName(p work.Policy) string {
+	if p.Custom {
+		return p.Name + " (fine-tuned)"
+	}
+	return p.Name
+}
+
+// dialSummary lists the dials as NAME=N.
+func dialSummary(d work.Dials) string {
+	parts := make([]string, 0, len(work.DialIDs))
+	for _, id := range work.DialIDs {
+		parts = append(parts, fmt.Sprintf("%s=%d", id, d.Get(id)))
+	}
+	return strings.Join(parts, " ")
 }

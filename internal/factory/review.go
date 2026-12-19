@@ -291,3 +291,61 @@ func Verdict(items []ReviewItem, results []ItemResult, findings []Finding) (verd
 	}
 	return VerdictApproved, nil
 }
+
+// Ids of the review items the quality bar adds.
+const (
+	ItemCodeQuality    = "code_quality"
+	ItemTestsEdgeCases = "tests_edge_cases"
+	ItemTestsRegress   = "tests_regression"
+)
+
+// ApplyQualityBar adjusts review items to a job's code review and test level (each 1 to 5; 3, and
+// anything out of range, leaves the items as they are). It touches only the items with shipped ids
+// (a custom rubric's own items are never removed or changed) and adds the items of the stricter
+// levels when they are missing.
+//
+//   - code review 1 drops no_unrelated_changes and error_handling; 2 makes them optional; 4 and 5
+//     make them required, and 5 adds code_quality.
+//   - test level 1 drops tests_cover_change (tests_pass stays); 2 makes it optional; 4 adds
+//     tests_edge_cases, and 5 also tests_regression.
+func ApplyQualityBar(items []ReviewItem, codeReview, testLevel int) []ReviewItem {
+	out := make([]ReviewItem, 0, len(items)+3)
+	has := map[string]bool{}
+	for _, it := range items {
+		switch it.ID {
+		case "no_unrelated_changes", "error_handling":
+			switch codeReview {
+			case 1:
+				continue
+			case 2:
+				it.Required = false
+			case 4, 5:
+				it.Required = true
+			}
+		case "tests_cover_change":
+			switch testLevel {
+			case 1:
+				continue
+			case 2:
+				it.Required = false
+			}
+		}
+		has[it.ID] = true
+		out = append(out, it)
+	}
+	add := func(id, question string) {
+		if !has[id] {
+			out = append(out, ReviewItem{ID: id, Question: question, Required: true})
+		}
+	}
+	if codeReview == 5 {
+		add(ItemCodeQuality, "The code is clear: good names, no duplication, the simplest design that works")
+	}
+	if testLevel >= 4 && testLevel <= 5 {
+		add(ItemTestsEdgeCases, "Tests cover error paths and edge cases, not only the happy path")
+	}
+	if testLevel == 5 {
+		add(ItemTestsRegress, "Every bug fix has a test that fails without the fix; tests are isolated and deterministic")
+	}
+	return out
+}

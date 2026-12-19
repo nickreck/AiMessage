@@ -18,7 +18,7 @@ struct RequestOptionsCard: View {
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 optionLabel("How involved", "Change it any time while it works.",
                             help: "You can change this at any time while it works. Questions already waiting stay open.")
-                AutonomySlider(level: $draft.level, policy: model.policySet, showSummary: false, showKeyHint: false, showExamples: true)
+                JobDialsControl(level: $draft.level, dials: $draft.dials)
                     .padding(.horizontal, AppSpacing.xs)
             }
             .padding(AppSpacing.xl)
@@ -93,7 +93,7 @@ struct PlanOptionsCard: View {
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 RequestOptionLabel(title: "How involved", hint: "Change it any time while it works.",
                                    help: "You can change this at any time while it works. Questions already waiting stay open.")
-                AutonomySlider(level: $draft.level, policy: model.policySet, showSummary: false, showKeyHint: false, showExamples: true)
+                JobDialsControl(level: $draft.level, dials: $draft.dials)
                     .padding(.horizontal, AppSpacing.xs)
             }
             .padding(AppSpacing.xl)

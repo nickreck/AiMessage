@@ -421,3 +421,40 @@ func TestEstimatesValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestRoutePreferredHonoursTheFitAndFallsBack(t *testing.T) {
+	cfg := DefaultConfig()
+	pr := CatalogPrices{}
+	r := req(KindBackend, 4, RiskLow, ContextMedium) // tier 4: sonnet/high, opus/medium
+
+	// opus is offered in tier 4, so the planner's choice wins over the cheaper sonnet.
+	a := RoutePreferred(r, "opus", cfg, allAvail(), pr, Budget{})
+	if a.Blocked() || a.Model != "opus" || a.Preferred != "opus" || !strings.Contains(a.Reason, "the planner chose opus") {
+		t.Fatalf("opus at tier 4: %+v", a)
+	}
+	// haiku is only offered in tiers 1-2, two steps below tier 4, so the preference is ignored.
+	a = RoutePreferred(r, "haiku", cfg, allAvail(), pr, Budget{})
+	if a.Model != "sonnet" || !strings.Contains(a.Reason, "the planner asked for haiku but it could not take this piece") {
+		t.Fatalf("haiku two tiers down must fall back: %+v", a)
+	}
+	// One tier cheaper is allowed: sonnet/medium lives in tier 3.
+	a = RoutePreferred(req(KindBackend, 5, RiskLow, ContextMedium), "sonnet", cfg, allAvail(), pr, Budget{})
+	if a.Model != "sonnet" || a.Tier != 4 {
+		t.Fatalf("sonnet one tier down: %+v", a)
+	}
+	// An unavailable preference falls back to the usual route.
+	a = RoutePreferred(r, "opus", cfg, fakeAvail{missing: map[string]bool{"opus": true}}, pr, Budget{})
+	if a.Model != "sonnet" || a.Preferred != "opus" {
+		t.Fatalf("missing opus: %+v", a)
+	}
+	// No preference is plain Route.
+	if got, want := RoutePreferred(r, "", cfg, allAvail(), pr, Budget{}), Route(r, cfg, allAvail(), pr, Budget{}); got.Model != want.Model || got.Preferred != "" {
+		t.Fatalf("empty preference: %+v vs %+v", got, want)
+	}
+}
+
+func TestValidateRejectsUnknownPreferredModel(t *testing.T) {
+	if ValidPlannerModel("gpt") || !ValidPlannerModel("haiku") {
+		t.Fatal("ValidPlannerModel")
+	}
+}

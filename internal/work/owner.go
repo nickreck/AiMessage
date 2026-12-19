@@ -99,34 +99,90 @@ func (s *Service) SendMessage(workID, text string) (store.WorkEntry, error) {
 	return e, nil
 }
 
-// SetAutonomy re-resolves the policy for a slider position, records the change and queues the new
-// policy for the manager. Setting the level it already has changes nothing.
+// SetAutonomy moves the slider to a preset: it is SetPolicy without dials.
 func (s *Service) SetAutonomy(workID string, level int) (store.Work, error) {
+	return s.SetPolicy(workID, level, nil)
+}
+
+// SetPolicy re-resolves the policy for a slider position, fine-tuned by dials when given (a dial
+// that is 0 takes the position's value; level 0 keeps the current position), records the change and
+// queues the new policy for the manager. When the code review or test level changed, every live
+// builder (or the single worker) is told the new quality bar; reviewers read it from the policy at
+// their next round. Setting what is already in force changes nothing.
+func (s *Service) SetPolicy(workID string, level int, d *Dials) (store.Work, error) {
 	defer s.lock(workID)()
 	w, err := s.open(workID)
 	if err != nil {
 		return w, err
 	}
+	if level == 0 && d != nil {
+		level = clampLevel(w.Autonomy)
+	}
 	if !ValidLevel(level) {
 		return w, fmt.Errorf("autonomy must be %d to %d", MinLevel, MaxLevel)
 	}
-	if w.Autonomy == level && w.PolicyJSON != "" {
+	if d != nil {
+		if err := d.FillFrom(PresetDials(level)).Validate(); err != nil {
+			return w, err
+		}
+	}
+	old := ParsePolicy(w.PolicyJSON, w.Autonomy)
+	pol := PolicyFor(level, d)
+	if w.Autonomy == level && w.PolicyJSON != "" && old.Dials == pol.Dials && old.Custom == pol.Custom {
 		return w, nil
 	}
 	prev := w.Autonomy
-	pol := Resolve(level)
 	w, err = s.Store.UpdateWork(workID, func(x *store.Work) error { x.Autonomy = level; x.PolicyJSON = pol.Marshal(); return nil })
 	if err != nil {
 		return w, err
 	}
-	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindAutonomy, FromRole: RoleOwner, ToRole: RoleManager,
-		Title: fmt.Sprintf("Autonomy %d to %d (%s)", prev, level, pol.Name), Body: PolicyMessage(pol),
-		Data: map[string]any{"from": prev, "to": level, "name": pol.Name}}); err != nil {
+	changed := old.Dials.Changed(pol.Dials)
+	title := fmt.Sprintf("Autonomy %d to %d (%s)", prev, level, pol.Name)
+	if pol.Custom {
+		title += ", fine-tuned"
+	}
+	data := map[string]any{"from": prev, "to": level, "name": pol.Name, "custom": pol.Custom, "dials": pol.Dials}
+	if len(changed) > 0 {
+		data["changed"] = changed
+	}
+	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindAutonomy, FromRole: RoleOwner, ToRole: RoleManager,
+		Title: title, Body: PolicyMessage(pol), Data: data})
+	if err != nil {
 		return w, err
+	}
+	if old.Dials.CodeReview != pol.Dials.CodeReview || old.Dials.TestLevel != pol.Dials.TestLevel {
+		if err := s.tellQualityBar(w, old, pol, e.ID); err != nil {
+			return w, err
+		}
 	}
 	s.changed(workID)
 	s.wake(workID)
 	return w, nil
+}
+
+// tellQualityBar queues the new quality bar to every builder that is at work on a piece, or to
+// the single worker. rev (the autonomy entry) makes each change deliver once.
+func (s *Service) tellQualityBar(w store.Work, from, to Policy, rev int64) error {
+	body := QualityBarChangedText(from, to)
+	if w.WorkerSession != "" {
+		_, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleWorker, Title: "Quality bar changed",
+			Body: body, Data: map[string]any{"quality_bar": true}, IdemKey: fmt.Sprintf("qualitybar:%s::%d", w.ID, rev)})
+		return err
+	}
+	gx, err := s.ExecGraph(w)
+	if err != nil || gx == nil {
+		return nil // no builders yet: each reads the bar in its prompt when it starts
+	}
+	for _, p := range gx.Rows {
+		if p.SessionID == "" || (p.Status != store.PieceStatusBuilding && p.Status != store.PieceStatusReviewing && p.Status != store.PieceStatusVerifying) {
+			continue
+		}
+		if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleWorker, Title: "Quality bar changed",
+			Body: body, Data: map[string]any{"piece": p.ID, "quality_bar": true}, IdemKey: fmt.Sprintf("qualitybar:%s:%s:%d", w.ID, p.ID, rev)}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // SetShape records the owner's correction of the work's shape and tells the manager.

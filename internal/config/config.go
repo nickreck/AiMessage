@@ -164,6 +164,9 @@ type Config struct {
 	// rubrics in force when it is created. See docs/factory.md.
 	WorkGradingRubric  *factory.GradingRubric  `json:"work_grading_rubric"`
 	WorkQuestionRubric *factory.QuestionRubric `json:"work_question_rubric"`
+	// WorkRoutingGuide is the owner's routing rubric: markdown the planner reads when it names a
+	// builder model for each piece (up to 64 KB). Empty means none. A work item records it.
+	WorkRoutingGuide string `json:"work_routing_guide"`
 }
 
 // Defaults of the builder settings.
@@ -240,7 +243,7 @@ func (c Config) SensitivePaths() map[string]string {
 
 // Rubrics are all the rubrics in force: what a work item records when it is created.
 func (c Config) Rubrics() factory.Rubrics {
-	return factory.Rubrics{Grading: c.GradingRubric(), Review: c.ReviewItems(), Question: c.QuestionRubric(), Sensitive: c.SensitivePaths()}
+	return factory.Rubrics{Grading: c.GradingRubric(), Review: c.ReviewItems(), Question: c.QuestionRubric(), Sensitive: c.SensitivePaths(), Routing: strings.TrimSpace(c.WorkRoutingGuide)}
 }
 
 // MaxBuilders is work_max_builders with its default applied.
@@ -616,6 +619,9 @@ func Validate(c *Config) error {
 	}
 	if c.WorkReviewRounds < 0 || c.WorkReviewRounds > 10 {
 		return fmt.Errorf("work_review_rounds must be 1 to 10")
+	}
+	if len(c.WorkRoutingGuide) > factory.MaxRoutingGuideBytes {
+		return fmt.Errorf("work_routing_guide is larger than %d KB", factory.MaxRoutingGuideBytes>>10)
 	}
 	if errs := c.validateRubrics(); len(errs) > 0 {
 		return fmt.Errorf("work rubrics: %s", strings.Join(errs, "; "))
