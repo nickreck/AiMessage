@@ -317,3 +317,93 @@ func (s *Server) deleteSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, SecretStatus{Name: name, Ref: config.RefKeychain + name, Set: false})
 }
+
+// SkillDocList is the skills (SKILL.md files) of one library skill's plugin.
+type SkillDocList struct {
+	Docs []skills.Doc `json:"docs"`
+}
+
+// SkillDocWrite is the text of one SKILL.md. description goes in the front matter when the
+// markdown has none; it defaults to the first line.
+type SkillDocWrite struct {
+	Markdown    string `json:"markdown"`
+	Description string `json:"description,omitempty"`
+}
+
+func (s *Server) listSkillDocs(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if _, ok := configOf(s.store).Skill(id); !ok {
+		writeErr(w, http.StatusNotFound, "no such skill")
+		return
+	}
+	docs, err := skills.Docs(id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if docs == nil {
+		docs = []skills.Doc{}
+	}
+	writeJSON(w, http.StatusOK, SkillDocList{Docs: docs})
+}
+
+func (s *Server) putSkillDoc(w http.ResponseWriter, r *http.Request) {
+	id, name := r.PathValue("id"), r.PathValue("name")
+	var req SkillDocWrite
+	if err := readJSONLimit(r, &req, skills.MaxDocBytes+(16<<10)); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad request body")
+		return
+	}
+	s.skillsMu.Lock()
+	defer s.skillsMu.Unlock()
+	cfg := configOf(s.store)
+	idx := -1
+	for i, sk := range cfg.Skills {
+		if sk.ID == id {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		writeErr(w, http.StatusNotFound, "no such skill")
+		return
+	}
+	sk := cfg.Skills[idx]
+	if err := skills.WriteDoc(id, name, firstNonEmptyStr(req.Description, sk.Description), req.Markdown); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !sk.Plugin { // the skill now has a plugin folder a session is given
+		cfg.Skills = append([]config.Skill(nil), cfg.Skills...)
+		cfg.Skills[idx].Plugin = true
+		if !s.saveSkills(w, cfg) {
+			return
+		}
+	}
+	docs, _ := skills.Docs(id)
+	for _, d := range docs {
+		if d.Name == name {
+			writeJSON(w, http.StatusOK, d)
+			return
+		}
+	}
+	writeErr(w, http.StatusInternalServerError, "the skill was written but cannot be read back")
+}
+
+func (s *Server) deleteSkillDoc(w http.ResponseWriter, r *http.Request) {
+	id, name := r.PathValue("id"), r.PathValue("name")
+	s.skillsMu.Lock()
+	defer s.skillsMu.Unlock()
+	if _, ok := configOf(s.store).Skill(id); !ok {
+		writeErr(w, http.StatusNotFound, "no such skill")
+		return
+	}
+	if err := skills.RemoveDoc(id, name); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			writeErr(w, http.StatusNotFound, "the skill has no instructions called "+name)
+			return
+		}
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}

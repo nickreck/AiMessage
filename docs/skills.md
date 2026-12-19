@@ -75,12 +75,15 @@ A read-only session's Bash runs in a sandbox, so a skill script that needs the n
 Settings, Skills lists each skill with its name, what it is for, a Read-only badge, the projects it is available in and, in orange, "Needs a credential" when a credential it refers to has no value (a session with the skill will not start until it is set).
 
 - **Add a skill, Import from a folder or .zip**: choose the folder or file, then give it a name, a description, the projects (every project, or some, by their display names), whether it is read-only and which facts of the grading rubric it can reach or change (stored in `risk`, for the planner's skill picking). The files are copied.
+- **Add a skill, Write a skill**: type the instructions yourself. Give the skill a name, a description and its projects, then one or more pieces of instructions, each with a title and markdown text. Each is saved as `plugin/skills/<title>/SKILL.md`; Claude Code needs a name and a description at the top, so the daemon adds them when your text has none. Edit (the pencil) shows the same pieces, saves only the ones you changed and removes the ones you delete. Other files in an imported skill's folder are never touched.
 - **Add a tool server**: a skill with no files. Give the server a name and either a command with its arguments or a web address (`http`, or `sse`), then headers or environment values.
 - **Edit** (the pencil): the same fields, and the tool servers' command, arguments, address, headers and environment. A value can be a credential reference such as `keychain:DB_PASSWORD`.
 - **Credentials**: each `keychain:` reference shows Set or Not set, a field to enter or replace the value and a Remove button. The value is sent once and never shown again. Add a credential creates `keychain:NAME` in the skill's `env` and sets the value; `env:` references only say they are read from the environment. Credentials are kept in your Mac's Keychain.
 - **Remove** (the trash can) asks first. While an open session uses the skill the app says so and nothing is removed.
 
 Read-only skills can also be used by the planner and reviewer. Request pages show the skills each task uses as small chips (a lock marks a read-only one), and a plan waiting for approval says which skills the builders get.
+
+The same is available in the API: `GET /v1/skills/{id}/docs` lists the pieces, `PUT /v1/skills/{id}/docs/{name}` writes one (`{markdown, description?}`, name in lowercase letters, digits and dashes) and `DELETE` removes it. The first write gives a skill without files a plugin. The setup wizard has an optional Skills step with the same list.
 
 ## Commands
 

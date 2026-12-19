@@ -94,6 +94,23 @@ The grade of a piece is deterministic: the same facts always give the same grade
 
 The **plan grade** is the highest piece grade, plus one (capped at 5) when the plan has more than 6 pieces or any piece depends on 3 or more others. The reasons are recorded.
 
+## Your own rubrics: the rubric library
+
+On top of the three structured rubrics you can write rubrics of your own: zero, one or many. A rubric has two parts, and either can be empty:
+
+- **Rules** (markdown) for what only a reader can judge, such as "prefer small functions". The planner and the builders are told them, and the reviewer must answer one required review item for each rubric that has rules (`rubric_<id>`, "Meets the rubric ..."). A fail asks for changes like any required item.
+- **Checks** (Python scripts) for what a program can test. Code runs each check, so no model decides the result.
+
+Files: `$AIMESSAGE_HOME/rubrics/<id>/RUBRIC.md` and `checks/<name>.py`. The setting `rubric_library` holds only the entries (name, description, projects). Limits: 64 KB of rules, 256 KB per script, 20 checks. A rubric applies to every project or to the projects you name.
+
+**Create, edit, delete**: Settings, Rubrics, Your rubrics; the setup wizard's Rubrics step; or the API (`GET`/`POST /v1/rubrics`, `GET`/`PUT`/`DELETE /v1/rubrics/{id}`). There are no rubrics until you write one, and a work item with none behaves exactly as before.
+
+**A request keeps its copy.** When a work item is created it records the rubrics that apply to its project, rules and scripts included (the `library` part of its rubric record). Editing or deleting a rubric changes only requests made afterwards; the work detail says when a request runs older rules.
+
+**How a check runs.** When a builder reports a piece done (and again for the whole integrated change), the daemon first saves the builder's uncommitted work, checks the branch out into a throwaway detached worktree, and runs every check there with `python3`, from the top folder, with `AIMESSAGE_BRANCH` and `AIMESSAGE_BASE` set and the daemon's own `AIMESSAGE_*` variables removed. Exit code 0 passes. A check that cannot run (no `python3`, no checkout, more than 10 minutes) fails with the reason, so nothing passes unchecked. The end of the output (4 KB) is kept. The results are written to the ledger (`checks_run`) before the reviewer is asked, so the request carries them and a restart does not run them twice for the same round.
+
+**A failed check decides.** If any check failed, the verdict is `changes_requested` whatever the reviewer found, and the planner is shown which checks failed with their output, so it can send the same builder back with the exact failure. Checks run on your Mac with your permissions, not in the reviewer's read-only sandbox, and they read a branch an agent wrote. A check is code you wrote: keep it to reading and testing, and do not give it anything you would not run yourself.
+
 ## Rubrics are settings
 
 Three rubrics are settings, so they change without a new build. `null` means the shipped rubric, which reproduces what was built in exactly (a test grades random answers under both).

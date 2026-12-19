@@ -6,7 +6,7 @@ import SwiftUI
 /// the folder that holds your repositories, and memory. Installs and sign-ins run in the daemon as
 /// background jobs this view polls; Finish saves the choices and wires memory.
 struct OnboardingSheet: View {
-    enum Step: Int, CaseIterable { case agents, folder, model, spend, chrome, memory, done }
+    enum Step: Int, CaseIterable { case agents, folder, model, spend, chrome, memory, rubrics, skills, done }
 
     /// True when opened again from a running app: it starts at what is not set up yet and can turn pieces off.
     var rerun = false
@@ -29,6 +29,9 @@ struct OnboardingSheet: View {
     @State private var clearRepos = false
     @State private var error = ""
     @State private var saving = false
+    /// How many written rubrics and skills exist, for the summary; read when the last step opens.
+    @State private var rubricCount = 0
+    @State private var skillCount = 0
 
     private var tools: [JSON] { status.list("tools") }
     private var anyUsable: Bool {
@@ -79,6 +82,8 @@ struct OnboardingSheet: View {
         case .spend: return "Spend"
         case .chrome: return "Chrome"
         case .memory: return "Memory"
+        case .rubrics: return "Rubrics"
+        case .skills: return "Skills"
         case .done: return "Done"
         }
     }
@@ -115,6 +120,14 @@ struct OnboardingSheet: View {
         withAnimation(AppMotion.play(AppMotion.expand, reduce: reduceMotion)) {
             step = Step(rawValue: min(max(step.rawValue + delta, 0), Step.allCases.count - 1)) ?? step
         }
+        if step == .done { Task { await countLibraries() } }
+    }
+
+    /// Rubrics and skills save as you add them, so the summary only reads how many there are.
+    private func countLibraries() async {
+        if SnapshotFixture.useFixtures { return }
+        rubricCount = (try? await model.getJSON(RubricLibraryText.path()).list("rubrics").count) ?? rubricCount
+        skillCount = (try? await model.getJSON("/v1/skills").list("skills").count) ?? skillCount
     }
 
     @ViewBuilder private var content: some View {
@@ -125,6 +138,8 @@ struct OnboardingSheet: View {
         case .spend: spendPane
         case .chrome: chromePane
         case .memory: memoryPane
+        case .rubrics: rubricsPane
+        case .skills: skillsPane
         case .done: donePane
         }
     }
@@ -328,6 +343,24 @@ struct OnboardingSheet: View {
         }
     }
 
+    private var rubricsPane: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            Text("Rules for your work (optional)").font(AppFont.title)
+            Text("Write rules that every job is held to, such as how code should look. Each can have Python checks that run automatically. You can have none, and add more later in Settings. These save as you add them.")
+                .font(AppFont.body).foregroundStyle(.secondary)
+            RubricLibraryView().frame(maxHeight: .infinity)
+        }
+    }
+
+    private var skillsPane: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            Text("Skills for your agents (optional)").font(AppFont.title)
+            Text("A skill tells agents how to do something your way, or gives them a tool such as database access. Write one here, or add it later in Settings. These save as you add them.")
+                .font(AppFont.body).foregroundStyle(.secondary)
+            SkillsPane().frame(maxHeight: .infinity)
+        }
+    }
+
     private var donePane: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             Text("Ready to go").font(AppFont.title)
@@ -337,6 +370,8 @@ struct OnboardingSheet: View {
             summary("Spend", usageMode == "tokens" ? "tokens" : "money (dollars)")
             summary("Chrome", chrome && claudeOn ? "always on, including in Terminal" : "off")
             summary("Memory", memory ? "on" : "off")
+            summary("Rubrics", RubricLibraryText.count(rubricCount))
+            summary("Skills", skillCount == 0 ? "none" : skillCount == 1 ? "1 skill" : "\(skillCount) skills")
             Text(rerun ? "Save applies these choices. Anything you turned off is removed; what is already installed stays as it is."
                        : "Finish saves these choices. You can change any of them later in Settings.")
                 .font(AppFont.body).foregroundStyle(.secondary)

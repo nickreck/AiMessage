@@ -402,7 +402,7 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 		d.Integration = in
 	}
 	d.Deliverables = s.workDeliverables(wk, d.Sessions)
-	d.Rubrics = WorkRubrics{Hash: work.RubricHashOf(wk), CurrentHash: configOf(s.store).Rubrics().Hash()}
+	d.Rubrics = WorkRubrics{Hash: work.RubricHashOf(wk), CurrentHash: s.rubricsForRepo(configOf(s.store), wk.Repo).Hash()}
 	d.Rubrics.Differs = d.Rubrics.Hash != d.Rubrics.CurrentHash
 	d.Rubrics.Shipped = d.Rubrics.Hash == factory.DefaultRubrics().Hash()
 	return d
@@ -545,7 +545,7 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 	wk := store.Work{ID: workID, Title: title, Repo: req.Repo, Base: base, Objective: objective, Shape: req.Shape, Autonomy: level,
 		PolicyJSON: pol.Marshal(), Phase: work.PhasePlanning, ManagerSession: mgrID, CostCapMicros: work.MicrosOfUSD(req.CostCapUSD), ClientKey: key,
 		ReviewRounds: req.ReviewRounds, ConsultLimit: req.ConsultLimit}
-	work.RecordRubrics(&wk, cfg.Rubrics()) // the request keeps these whatever the settings become
+	work.RecordRubrics(&wk, s.rubricsForRepo(cfg, req.Repo)) // the request keeps these whatever the settings become
 	if err := s.store.SaveWork(wk); err != nil {
 		removeAttachments(workID)
 		if winner, werr := s.store.WorkByClientKey(key); werr == nil { // a twin of this request saved first

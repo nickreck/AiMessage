@@ -120,18 +120,23 @@ final class RubricsEditorModel: ObservableObject {
 struct RubricsPane: View {
     @EnvironmentObject var model: AppModel
     @StateObject private var editor = RubricsEditorModel()
-    @State private var section: RubricSection = SnapshotFixture.rubricSection
+    /// nil is "Your rubrics", the written ones; the others are the structured rubrics.
+    @State private var tab: RubricSection? = SnapshotFixture.useFixtures ? SnapshotFixture.rubricSection : nil
+    private var section: RubricSection { tab ?? .grading }
     @State private var confirmReset = false
     @State private var openCategories: Set<Int> = []
 
     var body: some View {
         VStack(spacing: 0) {
-            Picker("Rubric", selection: $section) {
-                ForEach(RubricSection.allCases) { Text($0.rawValue).tag($0) }
+            Picker("Rubric", selection: $tab) {
+                Text("Your rubrics").tag(RubricSection?.none)
+                ForEach(RubricSection.allCases) { Text($0.rawValue).tag(Optional($0)) }
             }
             .pickerStyle(.segmented).labelsHidden()
             .padding([.horizontal, .top])
-            if let config = editor.config {
+            if tab == nil {
+                RubricLibraryView()
+            } else if let config = editor.config {
                 Form {
                     switch section {
                     case .grading: gradingForm(config)

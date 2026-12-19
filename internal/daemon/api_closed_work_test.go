@@ -29,6 +29,7 @@ func TestCancelClosesASessionTheLedgerNeverHeardOf(t *testing.T) {
 func TestBootClosesSessionsOfAClosedWorkItem(t *testing.T) {
 	w := newWorkHarness(t)
 	id, mgr, wid := w.runningWork()
+	w.waitWorkerLaunches(1) // the row exists before its launch is logged; closing first can race the launch
 	if _, err := w.srv.store.UpdateWork(id, func(x *store.Work) error { x.Closed = true; x.Phase = "cancelled"; return nil }); err != nil {
 		t.Fatal(err)
 	}
