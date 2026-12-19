@@ -292,7 +292,7 @@ func (s *Service) ClaimPiece(workID, pieceID string, a factory.Assignment, sessi
 	_ = json.Unmarshal([]byte(row.GradeJSON), &gr)
 	data := routingEntryData(gx.Version, piece, gr, a)
 	data["live"], data["attempt"] = true, got.Attempts
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindRouting, FromRole: RoleSystem, ToRole: RoleOwner, Title: routingTitle(piece, a), Body: a.Reason, Data: data,
+	s.note(w, store.WorkEntry{Kind: KindRouting, FromRole: RoleSystem, ToRole: RoleOwner, Title: routingTitle(piece, a), Body: a.Reason, Data: data,
 		IdemKey: fmt.Sprintf("route:%s:%s:%d", workID, pieceID, got.Attempts)})
 	s.changed(workID)
 	return got, true, nil
@@ -321,13 +321,14 @@ func (s *Service) ReleasePiece(workID, pieceID, sessionID string) error {
 }
 
 // pieceDecision raises an open question for the owner about one piece.
-func (s *Service) pieceDecision(w store.Work, kind, piece, title, body string, options []any, idem string) {
+func (s *Service) pieceDecision(w store.Work, kind, piece, title, body string, options []any, idem string) error {
 	q := map[string]any{"question": title, "header": "Decision"}
 	if len(options) > 0 {
 		q["options"] = options
 	}
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindOwnerQuestion, FromRole: RoleSystem, ToRole: RoleOwner, Title: store.Excerpt(title, 140), Body: body,
+	_, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindOwnerQuestion, FromRole: RoleSystem, ToRole: RoleOwner, Title: store.Excerpt(title, 140), Body: body,
 		Data: map[string]any{"kind": kind, "piece": piece, "context": body, "questions": []any{q}}, IdemKey: idem})
+	return err
 }
 
 // resolvePieceDecisions withdraws the open decisions about a piece.
@@ -640,7 +641,7 @@ func (s *Service) acceptPiece(workID string, args map[string]any, idem string) (
 	if _, _, err := s.changePiece(w, gx, id, []string{store.PieceStatusVerifying}, func(p *store.WorkPiece) bool { p.Accepted = true; return true }); err != nil {
 		return nil, err
 	}
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindPieceAccepted, FromRole: RoleManager, ToRole: RoleOwner, Title: title, Body: note,
+	s.note(w, store.WorkEntry{Kind: KindPieceAccepted, FromRole: RoleManager, ToRole: RoleOwner, Title: title, Body: note,
 		Data: data, IdemKey: key(w.ID, idem, "") + "accept:" + id})
 	s.changed(w.ID)
 	s.wake(w.ID)
@@ -696,15 +697,40 @@ func (s *Service) MergeConflict(workID, pieceID string, files []string) (asked b
 	if err != nil {
 		return false, err
 	}
-	gx, _, err := s.pieceOf(w, pieceID)
+	gx, row, err := s.pieceOf(w, pieceID)
 	if err != nil {
 		return false, err
 	}
-	var attempt int
-	row, changed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusVerifying}, func(p *store.WorkPiece) bool {
-		p.MergeAttempts++
-		attempt = p.MergeAttempts
-		if p.MergeAttempts >= maxMergeAttempts {
+	if row.Status != store.PieceStatusVerifying {
+		return false, nil
+	}
+	// What the builder and the owner are told is written first, under keys that name the attempt, and
+	// the piece moves second: a failure in between leaves the piece where it was, and the next merge
+	// attempt tells again without telling twice. The other order sends a builder back without a word.
+	attempt := row.MergeAttempts + 1
+	piece, _ := gx.Graph.Piece(pieceID)
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindMergeConflict, FromRole: RoleSystem, ToRole: RoleOwner, Title: fmt.Sprintf("Piece %s conflicts with the integration branch", pieceID),
+		Body:    fmt.Sprintf("Merging piece %s (%s) into %s conflicted in: %s (attempt %d of %d).", pieceID, piece.Title, w.IntegrationBranch, strings.Join(files, ", "), attempt, maxMergeAttempts),
+		Data:    map[string]any{"piece": pieceID, "files": files, "attempt": attempt, "integration_branch": w.IntegrationBranch, "branch": row.Branch},
+		IdemKey: fmt.Sprintf("mergeconflict:%s:%s:%d", w.ID, pieceID, attempt)}); err != nil {
+		return false, err
+	}
+	asked = attempt >= maxMergeAttempts
+	if asked {
+		q := fmt.Sprintf("Piece %q (%s) could not be merged: it conflicts with the work already merged, twice.", pieceID, piece.Title)
+		if err := s.pieceDecision(w, "merge_conflict", pieceID, q, q+"\nConflicting files: "+strings.Join(files, ", ")+".\nResolve it in the piece's branch yourself and retry, or retry to have a builder try again, or skip the piece.", retryOptions,
+			fmt.Sprintf("decision:mergeconflict:%s:%s:%d", w.ID, pieceID, attempt)); err != nil {
+			return false, err
+		}
+	} else if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleWorker, Title: "Merge conflict with the integration branch",
+		Body: fmt.Sprintf("Your piece was accepted, but merging it into the integration branch %s conflicts in: %s. Merge %s into your branch (git merge %s), resolve the conflicts keeping both sides' intent, run the tests, commit, and call report_done again. Do not push.",
+			w.IntegrationBranch, strings.Join(files, ", "), w.IntegrationBranch, w.IntegrationBranch),
+		Data: map[string]any{"piece": pieceID, "files": files}, IdemKey: fmt.Sprintf("mergeconflict:instruct:%s:%s:%d", w.ID, pieceID, attempt)}); err != nil {
+		return false, err
+	}
+	_, changed, err := s.changePiece(w, gx, pieceID, []string{store.PieceStatusVerifying}, func(p *store.WorkPiece) bool {
+		p.MergeAttempts = attempt
+		if asked {
 			p.Status, p.BlockedReason = store.PieceStatusBlocked, "the merge into the integration branch conflicts in "+strings.Join(files, ", ")
 		} else {
 			p.Status = store.PieceStatusBuilding // the builder resolves it; Accepted stays set
@@ -714,25 +740,11 @@ func (s *Service) MergeConflict(workID, pieceID string, files []string) (asked b
 	if err != nil || !changed {
 		return false, err
 	}
-	piece, _ := gx.Graph.Piece(pieceID)
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindMergeConflict, FromRole: RoleSystem, ToRole: RoleOwner, Title: fmt.Sprintf("Piece %s conflicts with the integration branch", pieceID),
-		Body:    fmt.Sprintf("Merging piece %s (%s) into %s conflicted in: %s (attempt %d of %d).", pieceID, piece.Title, w.IntegrationBranch, strings.Join(files, ", "), attempt, maxMergeAttempts),
-		Data:    map[string]any{"piece": pieceID, "files": files, "attempt": attempt, "integration_branch": w.IntegrationBranch, "branch": row.Branch},
-		IdemKey: fmt.Sprintf("mergeconflict:%s:%s:%d", w.ID, pieceID, attempt)})
-	if attempt >= maxMergeAttempts {
-		q := fmt.Sprintf("Piece %q (%s) could not be merged: it conflicts with the work already merged, twice.", pieceID, piece.Title)
-		s.pieceDecision(w, "merge_conflict", pieceID, q, q+"\nConflicting files: "+strings.Join(files, ", ")+".\nResolve it in the piece's branch yourself and retry, or retry to have a builder try again, or skip the piece.", retryOptions,
-			fmt.Sprintf("decision:mergeconflict:%s:%s:%d", w.ID, pieceID, attempt))
-		s.changed(workID)
-		return true, nil
-	}
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleWorker, Title: "Merge conflict with the integration branch",
-		Body: fmt.Sprintf("Your piece was accepted, but merging it into the integration branch %s conflicts in: %s. Merge %s into your branch (git merge %s), resolve the conflicts keeping both sides' intent, run the tests, commit, and call report_done again. Do not push.",
-			w.IntegrationBranch, strings.Join(files, ", "), w.IntegrationBranch, w.IntegrationBranch),
-		Data: map[string]any{"piece": pieceID, "files": files}, IdemKey: fmt.Sprintf("mergeconflict:instruct:%s:%s:%d", w.ID, pieceID, attempt)})
 	s.changed(workID)
-	s.wake(workID)
-	return false, nil
+	if !asked {
+		s.wake(workID)
+	}
+	return asked, nil
 }
 
 // PieceMerged records that the piece's branch is part of the integration branch.
@@ -755,7 +767,7 @@ func (s *Service) PieceMerged(workID, pieceID, sha string) error {
 		return err
 	}
 	piece, _ := gx.Graph.Piece(pieceID)
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindPieceMerged, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Piece merged: " + piece.Title,
+	s.note(w, store.WorkEntry{Kind: KindPieceMerged, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Piece merged: " + piece.Title,
 		Body:    fmt.Sprintf("Piece %s was merged into %s (%s).", pieceID, w.IntegrationBranch, shortSHA(sha)),
 		Data:    map[string]any{"piece": pieceID, "sha": sha, "session": row.SessionID, "branch": row.Branch, "integration_branch": w.IntegrationBranch},
 		IdemKey: fmt.Sprintf("piecemerged:%s:%s", w.ID, pieceID)})
@@ -795,7 +807,7 @@ func (s *Service) failPieceLocked(w store.Work, gx *ExecGraph, pieceID, reason s
 		return err
 	}
 	piece, _ := gx.Graph.Piece(pieceID)
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindPieceFailed, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Piece failed: " + piece.Title, Body: reason,
+	s.note(w, store.WorkEntry{Kind: KindPieceFailed, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Piece failed: " + piece.Title, Body: reason,
 		Data: map[string]any{"piece": pieceID, "reason": reason, "escalations": row.Escalations, "branch": row.Branch}, IdemKey: fmt.Sprintf("piecefailed:%s:%s:%d", w.ID, pieceID, row.Attempts)})
 	q := fmt.Sprintf("Piece %q (%s) failed: %s", pieceID, piece.Title, reason)
 	s.pieceDecision(w, "piece_failed", pieceID, q, q+"\nIts branch "+row.Branch+" keeps what was done. Retry it to run it again, or skip it.", retryOptions,
@@ -871,7 +883,7 @@ func (s *Service) EscalatePiece(workID, pieceID, reason string) (EscalateResult,
 		}
 	}
 	piece, _ := gx.Graph.Piece(pieceID)
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindPieceEscalated, FromRole: RoleSystem, ToRole: RoleOwner, Title: fmt.Sprintf("Piece %s moves to a stronger builder", pieceID),
+	s.note(w, store.WorkEntry{Kind: KindPieceEscalated, FromRole: RoleSystem, ToRole: RoleOwner, Title: fmt.Sprintf("Piece %s moves to a stronger builder", pieceID),
 		Body: fmt.Sprintf("%s (%s): %s. It continues on tier %d with %s/%s.", pieceID, piece.Title, reason, next.Tier, next.Model, orDefault(next.Effort, "default")),
 		Data: map[string]any{"piece": pieceID, "reason": reason, "from_tier": prev.Tier, "to_tier": next.Tier, "model": next.Model, "effort": next.Effort,
 			"old_session": res.OldSession, "escalations": row.Escalations + 1},
@@ -896,16 +908,20 @@ func (s *Service) CheckIntegrationReady(workID string) error {
 	if err != nil || gx == nil || w.Phase != PhaseImplementing || !gx.AllDone() {
 		return err
 	}
-	if err := s.setPhase(&w, PhaseVerifying, "every piece is merged into the integration branch"); err != nil {
-		return err
-	}
 	body := fmt.Sprintf("Every piece is merged into the integration branch %s. Verify the integrated result against the plan's acceptance criteria: call refresh_workspace (with no arguments it checks the integration branch out into your scratch folder), run the tests and builds there, "+
 		"read the integrated diff with read-only git, then call complete_work(report). Your report goes into the pull request the daemon opens for the whole request. If something is wrong, put it to the owner with ask_owner: the pieces are already merged.", w.IntegrationBranch)
 	if needsIntegrationReview(gx) {
 		body += "\n\nAn independent reviewer is also checking the whole integrated change. complete_work is refused until its review arrives (a message); if it asks for changes you complete only with waive=<why>, which the owner sees."
 	}
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleManager, Title: "All pieces merged", Body: body,
-		Data: map[string]any{"integration_branch": w.IntegrationBranch}, IdemKey: fmt.Sprintf("integrationready:%s:%d", w.ID, gx.Version)})
+	// The planner is told first and the phase moves second (the entry is idempotent): moving first and
+	// failing to tell would leave a work item in verifying whose planner never hears it can verify.
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleManager, Title: "All pieces merged", Body: body,
+		Data: map[string]any{"integration_branch": w.IntegrationBranch}, IdemKey: fmt.Sprintf("integrationready:%s:%d", w.ID, gx.Version)}); err != nil {
+		return err
+	}
+	if err := s.setPhase(&w, PhaseVerifying, "every piece is merged into the integration branch"); err != nil {
+		return err
+	}
 	s.changed(workID)
 	s.wake(workID)
 	return nil
@@ -947,7 +963,7 @@ func (s *Service) RetryPiece(workID, pieceID string) (store.WorkPiece, error) {
 		return row, conflict("piece %q is %s: only a failed or blocked piece can be retried", pieceID, row.Status)
 	}
 	s.resolvePieceDecisions(w, pieceID)
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindProgress, FromRole: RoleOwner, ToRole: RoleOwner, Title: "Piece retried: " + pieceID, Body: "The owner asked for piece " + pieceID + " to run again.",
+	s.note(w, store.WorkEntry{Kind: KindProgress, FromRole: RoleOwner, ToRole: RoleOwner, Title: "Piece retried: " + pieceID, Body: "The owner asked for piece " + pieceID + " to run again.",
 		Data: map[string]any{"piece": pieceID, "retry": true}})
 	if w.Phase == PhaseVerifying {
 		_ = s.setPhase(&w, PhaseImplementing, "a piece was retried")
@@ -1019,7 +1035,7 @@ func (s *Service) SkipPiece(workID, pieceID string, confirm bool) (store.WorkPie
 		return row, err
 	}
 	s.resolvePieceDecisions(w, pieceID)
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindProgress, FromRole: RoleOwner, ToRole: RoleManager, Title: "Piece skipped: " + pieceID,
+	s.note(w, store.WorkEntry{Kind: KindProgress, FromRole: RoleOwner, ToRole: RoleManager, Title: "Piece skipped: " + pieceID,
 		Body:    fmt.Sprintf("The owner dropped piece %s. It is no longer required; the pieces that depended on it (%s) go ahead without it.", pieceID, strings.Join(deps, ", ")),
 		Data:    map[string]any{"piece": pieceID, "skipped": true, "dependents": deps},
 		IdemKey: fmt.Sprintf("pieceskipped:%s:%s:%d", workID, pieceID, row.Attempts)})

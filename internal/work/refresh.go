@@ -76,7 +76,7 @@ func (s *Service) refreshWorkspace(workID string, args map[string]any, idem stri
 	if err != nil {
 		return nil, err
 	}
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Manager workspace refreshed",
+	s.note(w, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Manager workspace refreshed",
 		Body: fmt.Sprintf("The manager's scratch tree now holds %s (%s).", res.SHA, firstNonEmpty(res.Ref, "the worker's branch tip")),
 		Data: map[string]any{"refreshed": true, "sha": res.SHA, "ref": res.Ref}})
 	s.changed(workID)

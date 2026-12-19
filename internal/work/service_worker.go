@@ -499,7 +499,7 @@ func (s *Service) SessionClosed(workID, role, sessionID string) error {
 		if w, err = s.Store.UpdateWork(workID, func(x *store.Work) error { x.Paused = true; return nil }); err != nil {
 			return err
 		}
-		_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleSystem, Title: "Paused", Body: "The " + role + " session was closed.", Data: map[string]any{"paused": true}})
+		s.note(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleSystem, Title: "Paused", Body: "The " + role + " session was closed.", Data: map[string]any{"paused": true}})
 	}
 	q := "A session was closed. Resume, restart it, or close the work?"
 	_, _, err = s.appendEntry(w, store.WorkEntry{Kind: KindOwnerQuestion, FromRole: RoleSystem, ToRole: RoleOwner, Title: q,

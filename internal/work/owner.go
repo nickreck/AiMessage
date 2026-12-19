@@ -333,7 +333,7 @@ func (s *Service) Finish(workID string, cancel bool) (store.Work, error) {
 		}
 	}
 	if !cancel {
-		_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleOwner, Title: "closed", Data: map[string]any{"closed": true}})
+		s.note(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleOwner, Title: "closed", Data: map[string]any{"closed": true}})
 	}
 	// Whatever still waits on the owner is moot now.
 	items, _ := s.Store.OwnerItems(workID)

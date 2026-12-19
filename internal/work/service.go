@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -193,6 +194,15 @@ func (s *Service) appendEntry(w store.Work, e store.WorkEntry) (store.WorkEntry,
 		s.OwnerNeeded(w, got)
 	}
 	return got, created, nil
+}
+
+// note appends a ledger entry that records what happened and drives nothing, so a failure to write it
+// is logged and not allowed to fail the operation it describes. Entries that are the message to an
+// agent or the owner (a directive, a question) are appended with appendEntry and their errors returned.
+func (s *Service) note(w store.Work, e store.WorkEntry) {
+	if _, _, err := s.appendEntry(w, e); err != nil {
+		slog.Warn("work: a ledger note could not be written", "work", w.ID, "kind", e.Kind, "title", e.Title, "err", err)
+	}
 }
 
 // setPhase moves the work item to a phase and records it. It does nothing when already there.

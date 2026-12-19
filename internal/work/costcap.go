@@ -74,7 +74,7 @@ func (s *Service) CostCheck(workID string, defaultMicros int64, c CostReading) (
 				return false, err
 			}
 			paused = true
-			_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleSystem, Title: "Paused", Body: "The cost cap was reached.",
+			s.note(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleSystem, Title: "Paused", Body: "The cost cap was reached.",
 				Data: map[string]any{"paused": true, "cause": "cost_cap"}})
 		}
 		reqData := map[string]any{"kind": "budget", costCapMarker: true, "version": w.ApprovedVersion, "warning": warning}
@@ -127,7 +127,7 @@ func (s *Service) SetCap(workID string, usd float64) (store.Work, error) {
 	if micros > 0 {
 		title = "Cost cap set to " + USDText(micros)
 	}
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindProgress, FromRole: RoleOwner, ToRole: RoleOwner, Title: title, Data: map[string]any{"cost_cap_micros": micros}})
+	s.note(w, store.WorkEntry{Kind: KindProgress, FromRole: RoleOwner, ToRole: RoleOwner, Title: title, Data: map[string]any{"cost_cap_micros": micros}})
 	if req := s.openCapRequest(workID); req != nil {
 		if old, _ := req.Data["cap_micros"].(float64); micros == 0 || micros > int64(old) {
 			if w, err = s.approveCapLocked(w, *req, micros); err != nil {
@@ -168,7 +168,7 @@ func (s *Service) approveCapLocked(w store.Work, req store.WorkEntry, micros int
 		return w, err
 	}
 	w = s.resetLoopLocked(w)
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleOwner, Title: "Resumed", Data: map[string]any{"paused": false, "cause": "cost_cap"}})
+	s.note(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleOwner, Title: "Resumed", Data: map[string]any{"paused": false, "cause": "cost_cap"}})
 	return w, nil
 }
 

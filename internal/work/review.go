@@ -245,7 +245,7 @@ func (s *Service) requestPieceReview(w store.Work, gx *ExecGraph, row store.Work
 	}
 	body := ReviewRequestText(ReviewRequest{Round: round, Piece: s.BuilderPieceFor(w, gx, row), Branch: row.Branch, Items: s.pieceReviewItems(w, gx, row), Previous: prev,
 		DoneSummary: summary, DoneVerification: verification})
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review %s, round %d", piece.Title, round), Body: body,
+	s.note(w, store.WorkEntry{Kind: KindReviewRequested, FromRole: RoleSystem, ToRole: RoleReviewer, Title: fmt.Sprintf("Review %s, round %d", piece.Title, round), Body: body,
 		Data:    map[string]any{"piece": row.ID, "round": round, "branch": row.Branch},
 		IdemKey: fmt.Sprintf("reviewreq:%s:%s:%d", w.ID, row.ID, round)})
 }
@@ -559,7 +559,7 @@ func (s *Service) ReopenReview(workID, pieceID string) (bool, error) {
 	if err != nil || !changed {
 		return false, err
 	}
-	_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleReviewer, Title: "Your review was not recorded",
+	s.note(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleReviewer, Title: "Your review was not recorded",
 		Body:    fmt.Sprintf("Your review of piece %s, round %d, was not recorded. Submit it again with submit_review.", pieceID, row.ReviewRound),
 		Data:    map[string]any{"piece": pieceID, "round": row.ReviewRound},
 		IdemKey: fmt.Sprintf("reviewreopen:%s:%s:%d", w.ID, pieceID, row.ReviewRound)})

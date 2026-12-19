@@ -567,7 +567,7 @@ func (s *Service) syncBlockedQuestions(w store.Work, version int, g factory.Grap
 			continue
 		}
 		q := fmt.Sprintf("Piece %q (%s) cannot be given a builder: %s", p.ID, p.Title, a.Reason)
-		_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindOwnerQuestion, FromRole: RoleSystem, ToRole: RoleOwner, Title: store.Excerpt(q, 140), Body: q,
+		s.note(w, store.WorkEntry{Kind: KindOwnerQuestion, FromRole: RoleSystem, ToRole: RoleOwner, Title: store.Excerpt(q, 140), Body: q,
 			Data: map[string]any{"kind": "piece_blocked", "piece": p.ID, "version": version, "reason": a.Reason, "context": q,
 				"questions": []any{map[string]any{"question": fmt.Sprintf("How should piece %q proceed?", p.ID), "header": "Decision",
 					"options": []any{map[string]any{"label": "I will choose a model for it", "description": "Pick one on the piece; routing respects your choice."},
@@ -731,7 +731,7 @@ func (s *Service) activateGraphLocked(w store.Work, version int) error {
 		if err := s.Store.SetGraphJSON(w.ID, version, string(raw)); err != nil {
 			return err
 		}
-		_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Pieces that had started were kept",
+		s.note(w, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Pieces that had started were kept",
 			Body:    "The revised plan's graph left out " + strings.Join(grafted, ", ") + ", which had started. They stay in the graph.",
 			Data:    map[string]any{"pieces": grafted, "version": version},
 			IdemKey: fmt.Sprintf("graftedpieces:%s:%d", w.ID, version)})
@@ -749,7 +749,7 @@ func (s *Service) activateGraphLocked(w store.Work, version int) error {
 		if !ok || pieceDefinition(before) == pieceDefinition(after) {
 			continue
 		}
-		_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleWorker, Title: "Your piece changed",
+		s.note(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleWorker, Title: "Your piece changed",
 			Body:    "The plan was revised and the definition of your piece (its scope, acceptance criteria or dependencies) changed with it. Call get_plan for the current definition before you carry on.",
 			Data:    map[string]any{"piece": p.ID, "plan_version": version},
 			IdemKey: fmt.Sprintf("piecechanged:%s:%s:%d", w.ID, p.ID, version)})
