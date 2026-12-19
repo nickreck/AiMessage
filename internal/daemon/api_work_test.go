@@ -820,4 +820,35 @@ func TestAWorkItemSavedWithoutItsManagerGetsOne(t *testing.T) {
 		e, ok, _ := w.srv.store.EntryByIdem(work.KickoffKey(wk.ID))
 		return ok && e.DeliveredAt != nil
 	})
+	// The repaired manager's start is in the ledger once, with the model it runs on.
+	rec, err := w.srv.store.GetSession(mgr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	started := entriesOfKind(w.entriesOf(wk.ID), work.KindSessionStarted)
+	if len(started) != 1 || started[0].Data["session"] != mgr || started[0].Data["role"] != work.RoleManager || started[0].Data["model"] != rec.Model {
+		t.Fatalf("one session_started for the repaired manager on %q: %+v", rec.Model, started)
+	}
+}
+
+// Creating a job records which model and effort its planner runs on, once, in the ledger, so the
+// job's analytics keep it after the session is deleted.
+func TestWorkCreateRecordsThePlannerStart(t *testing.T) {
+	w := newWorkHarness(t)
+	d := w.createWork()
+	row := d.Sessions[0]
+	started := entriesOfKind(w.entriesOf(d.Work.ID), work.KindSessionStarted)
+	if len(started) != 1 {
+		t.Fatalf("one session_started: %+v", started)
+	}
+	e := started[0]
+	if e.Data["session"] != row.ID || e.Data["role"] != work.RoleManager || e.Data["model"] != row.Model || e.Data["effort"] != row.Effort || e.Data["tool"] != row.Tool ||
+		e.FromRole != work.RoleSystem || e.ToRole != work.RoleOwner {
+		t.Fatalf("%+v (session %+v)", e, row.Session)
+	}
+	// Reconciles (and the repair path, which finds the manager running) write no second one.
+	w.srv.orch.Load().Reconcile(d.Work.ID)
+	if n := len(entriesOfKind(w.entriesOf(d.Work.ID), work.KindSessionStarted)); n != 1 {
+		t.Fatalf("%d session_started entries", n)
+	}
 }
