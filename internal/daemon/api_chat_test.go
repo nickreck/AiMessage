@@ -469,6 +469,28 @@ func TestReadJSONLimitRejectsAnOversizedBody(t *testing.T) {
 	}
 }
 
+// A chat reads its status from its own stream: what the agent's hooks report is
+// ignored, and an approval shows as soon as the permission arrives, without a tick.
+func TestChatSessionIgnoresHooksAndShowsApprovalAtOnce(t *testing.T) {
+	h := newHarness(t)
+	useChatAgent(t, h)
+	row := h.newChat("hello")
+	waitFor(t, "first answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: hello" })
+
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/state", map[string]string{"state": "approval"}, nil)
+	var got sessions.Row
+	h.want(200, "GET", "/v1/sessions/"+row.ID, nil, &got)
+	if got.Status == sessions.StatusApproval {
+		t.Fatalf("a hook flipped a chat session to approval")
+	}
+
+	h.want(200, "POST", "/v1/sessions/"+row.ID+"/chat/send", ChatSendRequest{Text: "ASK"}, nil)
+	waitFor(t, "approval status without a tick", func() bool {
+		h.want(200, "GET", "/v1/sessions/"+row.ID, nil, &got)
+		return got.Status == sessions.StatusApproval
+	})
+}
+
 func TestChatWindowAndPages(t *testing.T) {
 	h := newHarness(t)
 	useChatAgent(t, h)

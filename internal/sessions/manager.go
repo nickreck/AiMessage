@@ -24,18 +24,17 @@ import (
 	"github.com/nickreck/aimessage/internal/id"
 	"github.com/nickreck/aimessage/internal/paths"
 	"github.com/nickreck/aimessage/internal/readonly"
+	"github.com/nickreck/aimessage/internal/status"
 	"github.com/nickreck/aimessage/internal/store"
 	"github.com/nickreck/aimessage/internal/work"
 )
 
 const (
-	StatusWorking  = "working"
-	StatusWaiting  = "waiting"
-	StatusApproval = "approval"
-	StatusFinished = "finished"
-	StatusStopped  = "stopped"
-
-	idleAfter = 5 * time.Second
+	StatusWorking  = string(status.Working)
+	StatusWaiting  = string(status.Waiting)
+	StatusApproval = string(status.Approval)
+	StatusFinished = string(status.Finished)
+	StatusStopped  = string(status.Stopped)
 )
 
 // CreateRequest starts one session.
@@ -208,24 +207,12 @@ type live struct {
 	chat  *chat.Chat // set when proc is a conversation
 	git   gitx.Summary
 	gitAt time.Time
-	// quietSince is when the agent first looked finished while the status
-	// still said working; zero when it is not holding back a change.
-	quietSince time.Time
-	// tools and subagents count work the hooks report as started and not yet
-	// ended. A session with work in flight is working even if a waiting hook
-	// arrived. Both are reset on a prompt and on process exit; tools also on
-	// the Stop hook, which only fires once the turn's foreground tools are done.
-	tools     int
-	subagents int
+	// sm is the session's status machine. It is the only source of rec's status
+	// fields; transition.go copies it onto rec after every event.
+	sm status.Session
 }
 
 const gitEvery = 3 * time.Second
-
-// settleAfter is how long an agent must stay finished (turn over, stop hooks
-// done) before a working session flips to waiting. A pause between two
-// responses of the same job must not notify the user, and 2s was too short:
-// pauses between responses still flipped the indicator and notified.
-const settleAfter = 5 * time.Second
 
 type term struct {
 	id   string
@@ -418,10 +405,12 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 	now := time.Now()
 	sess := store.Session{Mode: mode, Role: req.Role, WorkID: req.WorkID, Policy: req.Policy, Chrome: cfg.ChromeDefault && pre.Tool == agents.Claude,
 		ID: firstNonEmpty(req.ID, id.New()), Name: req.Name, Tool: pre.Tool, Model: pre.Model, Effort: req.Effort, Prompt: req.Prompt,
-		Status: StatusWorking, StartedAt: now, StateAt: now, StatusSource: "launch",
-		Branch: pre.Branch, BaseBranch: req.Base, ProviderSession: req.ProviderSession,
+		StartedAt: now,
+		Branch:    pre.Branch, BaseBranch: req.Base, ProviderSession: req.ProviderSession,
 		LastPromptAt: now,
 	}
+	sm := status.New(now, "launch")
+	writeRecord(&sess, sm)
 	if len(req.Skills) > 0 {
 		if pre.Tool != agents.Claude {
 			return Row{}, errors.New("skills need Claude")
@@ -514,7 +503,7 @@ func (m *Manager) Create(req CreateRequest) (Row, error) {
 		return Row{}, err
 	}
 	m.mu.Lock()
-	m.live[sess.ID] = m.liveFor(sess, proc)
+	m.live[sess.ID] = m.liveFor(sess, proc, sm)
 	m.mu.Unlock()
 	m.noteAgentSession(sess.ID)
 	m.event(sess.ID, "created", "", sess.Status, sess.Tool+" "+sess.Model)
@@ -552,8 +541,8 @@ func resolveMode(cfg config.Config, want, tool string) (string, error) {
 }
 
 // liveFor wraps a freshly launched runner.
-func (m *Manager) liveFor(rec store.Session, proc runner) *live {
-	lv := &live{rec: rec, proc: proc}
+func (m *Manager) liveFor(rec store.Session, proc runner, sm status.Session) *live {
+	lv := &live{rec: rec, proc: proc, sm: sm}
 	lv.chat, _ = proc.(*chat.Chat)
 	return lv
 }
@@ -719,8 +708,27 @@ func (m *Manager) pumpChat(id string, ch *chat.Chat) {
 			// exit code is not news. The new agent's thread replaces it.
 			continue
 		}
+		switch e.Type {
+		case chat.EventStatus, chat.EventPermission, chat.EventResolved:
+			// Show an approval or a finished turn as it happens, not at the next tick.
+			if !m.isRetired(ch) {
+				m.observeChat(id, ch)
+			}
+		}
 		m.bus.Publish(events.Event{Type: "chat", Data: ChatEvent{Session: id, Event: e}})
 	}
+}
+
+// observeChat reports a conversation's current state to its session's machine.
+func (m *Manager) observeChat(id string, ch *chat.Chat) {
+	m.mu.Lock()
+	lv := m.live[id]
+	current := lv != nil && lv.chat == ch
+	m.mu.Unlock()
+	if !current {
+		return
+	}
+	_ = m.Report(id, chatEvents(ch)...)
 }
 
 func (m *Manager) isRetired(ch *chat.Chat) bool {
@@ -789,22 +797,12 @@ func (m *Manager) watchExit(id string, proc runner) {
 			return
 		}
 	}
-	lv.rec.ExitCode = &code
-	if code == 0 {
-		lv.rec.Status = StatusFinished
-	} else {
-		lv.rec.Status = StatusStopped
-	}
-	lv.rec.StatusSource = "exit"
-	lv.tools, lv.subagents = 0, 0
 	now := m.now()
-	lv.rec.StateAt = now
+	tr := m.applyLocked(lv, now, status.Event{Kind: status.ProcessExited, Code: code, Source: "exit"})
 	rec := lv.rec
 	viewed := m.isViewed(id, now)
 	m.mu.Unlock()
-	_ = m.store.SaveSession(rec)
-	m.event(id, "exit", "", rec.Status, fmt.Sprintf("code %d", code))
-	m.publish(rec, !viewed)
+	m.commit(rec, tr, viewed)
 }
 
 // event appends to the session's event log, which analytics reads for how long
@@ -872,7 +870,17 @@ func (m *Manager) SetPinned(id string, pinned bool) error {
 }
 
 // NotePrompt records that a prompt was just sent to a session.
-func (m *Manager) NotePrompt(id string) error { return m.notePrompt(id, true) }
+func (m *Manager) NotePrompt(id string) error {
+	m.mu.Lock()
+	lv := m.live[id]
+	isChat := lv != nil && lv.chat != nil
+	m.mu.Unlock()
+	if isChat {
+		// A new prompt starts a new turn; nothing from the last one is running.
+		_ = m.Report(id, status.Event{Kind: status.TurnStarted, Source: chatSource})
+	}
+	return m.notePrompt(id, true)
+}
 
 // NoteHookPrompt is NotePrompt for the UserPromptSubmit hook. For a manager or worker session the
 // hook also fires for messages the daemon injects, which must not reorder the sidebar, so the
@@ -887,10 +895,6 @@ func (m *Manager) notePrompt(id string, bump bool) error {
 	m.event(id, "prompt", "", "", "")
 	m.mu.Lock()
 	now := m.now()
-	if lv := m.live[id]; lv != nil {
-		// A new prompt starts a new turn; nothing from the last one is running.
-		lv.tools, lv.subagents = 0, 0
-	}
 	m.mu.Unlock()
 	if !bump {
 		return nil
@@ -903,7 +907,6 @@ func (m *Manager) notePrompt(id string, bump bool) error {
 func (m *Manager) Busy() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	now := m.now()
 	n := 0
 	for _, lv := range m.live {
 		if lv.proc == nil {
@@ -912,7 +915,7 @@ func (m *Manager) Busy() int {
 		if ex, _ := lv.proc.Exited(); ex {
 			continue
 		}
-		if st, _ := effective(lv, now); st == StatusWorking || st == StatusApproval {
+		if lv.sm.Busy() {
 			n++
 		}
 	}
@@ -936,81 +939,6 @@ func (m *Manager) Get(id string) (Row, error) {
 	return Row{Session: rec, Actions: actionsFor(rec)}, nil
 }
 
-// SetState applies a hook event.
-func (m *Manager) SetState(id, state string) error {
-	switch state {
-	case StatusWorking, StatusWaiting, StatusApproval:
-	default:
-		return fmt.Errorf("unknown state %q", state)
-	}
-	m.mu.Lock()
-	now := m.now()
-	lv := m.live[id]
-	if lv == nil {
-		m.mu.Unlock()
-		rec, err := m.store.GetSession(id)
-		if err != nil {
-			return err
-		}
-		rec.HookState = state
-		rec.Status = state
-		rec.StatusSource = "hook"
-		rec.StateAt = now
-		return m.store.SaveSession(rec)
-	}
-	prev := lv.rec.Status
-	lv.rec.HookState = state
-	if state == StatusWaiting && (prev == StatusWorking || lv.tools+lv.subagents > 0) {
-		// The turn looks over, but more hooks or a follow-up response may
-		// still come. Tick flips the status once it has stayed quiet.
-		m.mu.Unlock()
-		return nil
-	}
-	lv.rec.Status = state
-	lv.rec.StatusSource = "hook"
-	lv.rec.StateAt = now
-	rec := lv.rec
-	viewed := m.isViewed(id, now)
-	m.mu.Unlock()
-	_ = m.store.SaveSession(rec)
-	if prev != rec.Status {
-		m.publish(rec, !viewed && (state == StatusWaiting || state == StatusApproval))
-	}
-	return nil
-}
-
-// NoteInflight applies an in-flight event from the hooks: "tool+" and "tool-"
-// for a tool starting and ending, "subagent+" and "subagent-" likewise, and
-// "turn-end" when the Stop hook fires, which clears the running tools (no
-// foreground tool can outlive the turn). Counts never go below zero, so a
-// stray end does not cancel a later start. An unknown kind is an error.
-func (m *Manager) NoteInflight(id, kind string) error {
-	switch kind {
-	case "tool+", "tool-", "subagent+", "subagent-", "turn-end":
-	default:
-		return fmt.Errorf("unknown inflight %q", kind)
-	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	lv := m.live[id]
-	if lv == nil {
-		return nil
-	}
-	switch kind {
-	case "tool+":
-		lv.tools++
-	case "tool-":
-		lv.tools = max(0, lv.tools-1)
-	case "subagent+":
-		lv.subagents++
-	case "subagent-":
-		lv.subagents = max(0, lv.subagents-1)
-	case "turn-end":
-		lv.tools = 0
-	}
-	return nil
-}
-
 // Rename changes the display name.
 func (m *Manager) Rename(id, name string) error {
 	return m.update(id, func(rec *store.Session) { rec.Name = name })
@@ -1024,12 +952,7 @@ func (m *Manager) Kill(id string) error {
 	if lv != nil && lv.proc != nil {
 		_ = lv.proc.Kill()
 	}
-	return m.update(id, func(rec *store.Session) {
-		rec.Status = StatusStopped
-		rec.StatusSource = "kill"
-		code := -1
-		rec.ExitCode = &code
-	})
+	return m.Report(id, status.Event{Kind: status.Killed, Source: "kill"})
 }
 
 // Close stops the session and moves it to history.
@@ -1187,24 +1110,18 @@ func (m *Manager) Tick() {
 			m.mu.Unlock()
 			continue
 		}
-		prev := lv.rec.Status
-		next, source := effective(lv, now)
-		if next == StatusWaiting && prev == StatusWorking {
-			if lv.quietSince.IsZero() {
-				lv.quietSince = now
+		// Process exit is not read here: watchExit is the one place that reports it.
+		exited, _ := lv.proc.Exited()
+		var evs []status.Event
+		if !exited {
+			if lv.chat != nil {
+				evs = chatEvents(lv.chat)
+			} else if ev, ok := outputEvent(lv.proc, now); ok {
+				evs = append(evs, ev)
 			}
-			if now.Sub(lv.quietSince) < settleAfter {
-				next, source = prev, lv.rec.StatusSource
-			}
-		} else {
-			lv.quietSince = time.Time{}
 		}
-		changed := next != prev
-		if changed {
-			lv.rec.Status = next
-			lv.rec.StatusSource = source
-			lv.rec.StateAt = now
-		}
+		tr := m.applyLocked(lv, now, evs...)
+		tr = status.Combine(tr, m.settleLocked(lv, now))
 		rec := lv.rec
 		dir := rec.Worktree
 		if dir == "" {
@@ -1212,7 +1129,6 @@ func (m *Manager) Tick() {
 		}
 		typed := now.Sub(m.typed[id]) < time.Second
 		viewed := m.isViewed(id, now)
-		exited, _ := lv.proc.Exited()
 		gitDue := !exited && now.Sub(lv.gitAt) >= gitEvery
 		if gitDue {
 			lv.gitAt = now
@@ -1230,11 +1146,7 @@ func (m *Manager) Tick() {
 				m.bus.Publish(events.Event{Type: "git", Data: map[string]any{"id": id, "git": sum}})
 			}
 		}
-		if changed {
-			m.event(id, "status", prev, next, source)
-			_ = m.store.SaveSession(rec)
-			m.publish(rec, cfg.Notify && !viewed && (next == StatusWaiting || next == StatusApproval || next == StatusFinished))
-		}
+		m.commit(rec, tr, viewed)
 		if cfg.ActivityLog {
 			a := store.Activity{Bucket: bucket, SessionID: id, Repo: rec.Repo, Tool: rec.Tool}
 			if typed {
@@ -1243,57 +1155,13 @@ func (m *Manager) Tick() {
 			if viewed {
 				a.ViewedSec = 1
 			}
-			if next == StatusWorking {
+			if rec.Status == StatusWorking {
 				a.AgentSec = 1
 			}
 			if a.TypedSec+a.ViewedSec+a.AgentSec > 0 {
 				_ = m.store.AddActivity(a)
 			}
 		}
-	}
-}
-
-func effective(lv *live, now time.Time) (string, string) {
-	if lv.proc != nil {
-		if exited, code := lv.proc.Exited(); exited {
-			if code == 0 {
-				return StatusFinished, "exit"
-			}
-			return StatusStopped, "exit"
-		}
-	}
-	if lv.chat != nil {
-		// A conversation knows exactly what it is doing: no hooks or output timing needed.
-		switch {
-		case lv.chat.Waiting():
-			return StatusApproval, "chat"
-		case lv.chat.Status() == chat.StatusWorking:
-			return StatusWorking, "chat"
-		}
-		return StatusWaiting, "chat"
-	}
-	switch lv.rec.HookState {
-	case StatusApproval:
-		return StatusApproval, "hook"
-	case StatusWaiting:
-		if lv.tools+lv.subagents > 0 {
-			// Work is still running, so the waiting hook is early (a
-			// notification while a tool runs, or a Stop before a subagent ends).
-			return StatusWorking, "hook"
-		}
-		return StatusWaiting, "hook"
-	case StatusWorking:
-		// Trust the hook: a long silent tool call (tests, builds, subagents)
-		// is still working. Process exit is handled above.
-		return StatusWorking, "hook"
-	default:
-		if lv.proc != nil && now.Sub(lv.proc.LastData()) < idleAfter {
-			return StatusWorking, "fallback"
-		}
-		if lv.proc != nil {
-			return StatusWaiting, "fallback"
-		}
-		return lv.rec.Status, lv.rec.StatusSource
 	}
 }
 
@@ -1358,13 +1226,13 @@ func (m *Manager) Restore() error {
 		}
 		proc, err := m.launch(configOrEmpty(m.store), rec, dir, "", true)
 		if err != nil {
-			rec.Status = StatusStopped
-			rec.StatusSource = "restore"
+			rec, _ = applyStored(rec, m.timeNow(), status.Event{Kind: status.LaunchFailed, Source: "restore"})
 			_ = m.store.SaveSession(rec)
 			continue
 		}
+		sm := status.FromRecord(rec.Status, rec.HookState, rec.StatusSource, rec.StateAt, rec.ExitCode)
 		m.mu.Lock()
-		m.live[rec.ID] = m.liveFor(rec, proc)
+		m.live[rec.ID] = m.liveFor(rec, proc, sm)
 		m.mu.Unlock()
 		m.noteAgentSession(rec.ID)
 		go m.watchExit(rec.ID, proc)

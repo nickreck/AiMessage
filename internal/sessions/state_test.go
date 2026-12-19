@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/nickreck/aimessage/internal/events"
+	"github.com/nickreck/aimessage/internal/status"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
@@ -43,35 +44,18 @@ func newTestManager(t *testing.T) (*Manager, *fakeClock) {
 }
 
 // addLive registers a running session with a store row and a silent process.
-func addLive(t *testing.T, m *Manager, clk *fakeClock, id, status, hook string) *live {
+func addLive(t *testing.T, m *Manager, clk *fakeClock, id, stat, hook string) *live {
 	t.Helper()
-	rec := store.Session{ID: id, Status: status, HookState: hook, StatusSource: "hook"}
+	rec := store.Session{ID: id, Status: stat, HookState: hook, StatusSource: "hook"}
 	if err := m.store.SaveSession(rec); err != nil {
 		t.Fatal(err)
 	}
 	lv := &live{rec: rec, proc: silentRunner{last: clk.Now()}}
+	lv.sm = status.FromRecord(rec.Status, rec.HookState, rec.StatusSource, rec.StateAt, rec.ExitCode)
 	m.mu.Lock()
 	m.live[id] = lv
 	m.mu.Unlock()
 	return lv
-}
-
-func TestEffectiveFollowsHookState(t *testing.T) {
-	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	for _, tc := range []struct{ hook, want string }{
-		{StatusWorking, StatusWorking},
-		{StatusWaiting, StatusWaiting},
-		{StatusApproval, StatusApproval},
-	} {
-		lv := &live{rec: store.Session{HookState: tc.hook}}
-		if got, src := effective(lv, now); got != tc.want || src != "hook" {
-			t.Errorf("%s: got %s/%s", tc.hook, got, src)
-		}
-	}
-	lv := &live{rec: store.Session{Status: StatusWaiting, StatusSource: "x"}}
-	if got, _ := effective(lv, now); got != StatusWaiting {
-		t.Errorf("no hook state should keep the current status, got %s", got)
-	}
 }
 
 // silentRunner is a fake process whose output went quiet long ago.
@@ -86,48 +70,86 @@ func (silentRunner) Tail(n int) string     { return "" }
 // A hook that says working is trusted even when the process has been silent
 // for a long time (a long test run or build prints nothing).
 func TestWorkingHookIgnoresOutputSilence(t *testing.T) {
-	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	lv := &live{
-		rec:  store.Session{HookState: StatusWorking},
-		proc: silentRunner{last: now.Add(-10 * time.Minute)},
-	}
-	if got, src := effective(lv, now); got != StatusWorking || src != "hook" {
-		t.Fatalf("silent working session got %s/%s, want working/hook", got, src)
+	m, clk := newTestManager(t)
+	lv := addLive(t, m, clk, "s", StatusWorking, StatusWorking)
+	lv.proc = silentRunner{last: clk.Now().Add(-10 * time.Minute)}
+	m.Tick()
+	clk.Advance(time.Hour)
+	m.Tick()
+	if got := m.statusOf("s"); got != StatusWorking {
+		t.Fatalf("silent working session got %s, want working", got)
 	}
 }
 
-func TestSetStateTransitions(t *testing.T) {
+// Without any hook report, output timing decides, and the settle delay still applies.
+func TestOutputTimingFallbackWithoutHooks(t *testing.T) {
+	m, clk := newTestManager(t)
+	lv := addLive(t, m, clk, "s", StatusWorking, "")
+	lv.proc = silentRunner{last: clk.Now().Add(-time.Minute)}
+	m.Tick()
+	if got := m.statusOf("s"); got != StatusWorking {
+		t.Fatalf("settle delay skipped: %s", got)
+	}
+	clk.Advance(status.SettleAfter)
+	m.Tick()
+	if got := m.statusOf("s"); got != StatusWaiting {
+		t.Fatalf("got %s, want waiting", got)
+	}
+}
+
+// hook posts what the daemon does for a hook body: adapter, then machine.
+func hook(t *testing.T, m *Manager, id, state, inflight string) {
+	t.Helper()
+	evs, err := HookEvents(state, inflight, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Report(id, evs...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReportOnStoredSession(t *testing.T) {
 	m, _ := newTestManager(t)
 	if err := m.store.SaveSession(store.Session{ID: "s1", Status: StatusWaiting}); err != nil {
 		t.Fatal(err)
 	}
 	for _, state := range []string{StatusWorking, StatusWaiting} {
-		if err := m.SetState("s1", state); err != nil {
-			t.Fatal(err)
-		}
+		hook(t, m, "s1", state, "")
 		rec, _ := m.store.GetSession("s1")
 		if rec.Status != state || rec.HookState != state || rec.StatusSource != "hook" {
 			t.Fatalf("after %s: %+v", state, rec)
 		}
 	}
-	if err := m.SetState("s1", "bogus"); err == nil {
+	if _, err := HookEvents("bogus", "", false); err == nil {
 		t.Fatal("expected error for unknown state")
 	}
 }
 
+// A hook arriving after the process ended cannot revive the session.
+func TestLateHookAfterExitIgnored(t *testing.T) {
+	m, _ := newTestManager(t)
+	if err := m.store.SaveSession(store.Session{ID: "s1", Status: StatusFinished, StatusSource: "exit"}); err != nil {
+		t.Fatal(err)
+	}
+	hook(t, m, "s1", StatusWorking, "")
+	rec, _ := m.store.GetSession("s1")
+	if rec.Status != StatusFinished {
+		t.Fatalf("late hook changed a finished session to %s", rec.Status)
+	}
+}
+
 // The Stop hook's waiting is held back while the status is working, and flips
-// only once the session has stayed finished for settleAfter.
+// only once the session has stayed finished for status.SettleAfter.
 func TestWorkingHoldsBackWaitingUntilSettled(t *testing.T) {
 	m, clk := newTestManager(t)
 	lv := addLive(t, m, clk, "s", StatusWorking, StatusWorking)
-	if err := m.SetState("s", StatusWaiting); err != nil {
-		t.Fatal(err)
-	}
+	hook(t, m, "s", StatusWaiting, "")
 	if lv.rec.Status != StatusWorking {
 		t.Fatalf("hook must not flip working to waiting at once, got %s", lv.rec.Status)
 	}
 	m.Tick()
-	clk.Advance(settleAfter - time.Second)
+	clk.Advance(status.SettleAfter - time.Second)
 	m.Tick()
 	if got := m.statusOf("s"); got != StatusWorking {
 		t.Fatalf("flipped before the settle delay: %s", got)

@@ -33,7 +33,7 @@ func (m *Manager) Liveness(sessionID string) Liveness {
 		if lv.chat != nil {
 			out.ChatID = fmt.Sprintf("%p", lv.chat)
 		}
-		out.Settled = !out.Exited && lv.rec.Status == StatusWaiting && lv.tools+lv.subagents == 0
+		out.Settled = !out.Exited && lv.rec.Status == StatusWaiting && lv.sm.Tools+lv.sm.Subagents == 0
 		m.mu.Unlock()
 		return out
 	}
