@@ -37,7 +37,7 @@ final class ListKeyMonitor {
             model.toggleOverview()
             return true
         }
-        // An open job page keeps its keys (its involvement slider takes h and l); ⌘\\ backs out of it from the menu.
+        // An open job page keeps its keys (its involvement slider takes h and l); ⌘\ backs out of it from the menu.
         guard model.open == nil else { sequence.reset(); return false }
         let typing = window.firstResponder.map { $0 is NSText || $0 is NSTextField } ?? false
 
