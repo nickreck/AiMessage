@@ -41,7 +41,7 @@ struct AiMessageApp: App {
     @StateObject private var model = AppModel.shared
 
     var body: some Scene {
-        WindowGroup("AiMessage", id: "main") {
+        WindowGroup("Guild", id: "main") {
             RootView()
                 .environmentObject(model)
                 .frame(minWidth: AppLayout.windowMin, minHeight: 520)

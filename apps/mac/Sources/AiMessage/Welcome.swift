@@ -189,7 +189,7 @@ struct OnboardingSheet: View {
     private var agentsPane: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Which agents do you want to use?").font(AppFont.title)
-            Text("AiMessage runs Claude Code and Grok Build. Install and sign in to either here; at least one needs to be ready. If Cursor Agent is installed, installing Grok Build upgrades it.")
+            Text("Guild runs Claude Code and Grok Build. Install and sign in to either here; at least one needs to be ready. If Cursor Agent is installed, installing Grok Build upgrades it.")
                 .font(AppFont.body).foregroundStyle(.secondary)
             if loading && tools.isEmpty { ProgressView().frame(maxWidth: .infinity) }
             ForEach(tools.indices, id: \.self) { i in agentRow(tools[i]) }
@@ -377,7 +377,7 @@ struct OnboardingSheet: View {
                 Label("Already installed for this app.", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
             }
             if rerun && status.bool("memory_wired") && !memory {
-                Text("Saving removes the hooks and the memory server AiMessage added to Claude and Grok. Your other settings there are kept.")
+                Text("Saving removes the hooks and the memory server Guild added to Claude and Grok. Your other settings there are kept.")
                     .font(AppFont.meta).foregroundStyle(.secondary)
             }
         }

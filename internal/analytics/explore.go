@@ -177,7 +177,7 @@ var sessionMeasures = []Measure{
 	{"working_sec", "Time the agent was working", "sec", false},
 	{"waiting_sec", "Time waiting on you", "sec", false},
 	{"approval_sec", "Time waiting for approval", "sec", false},
-	{"prompts_sent", "Prompts sent through AiMessage", "count", false},
+	{"prompts_sent", "Prompts sent through Guild", "count", false},
 	{"prompts", "Prompts (transcript)", "count", false},
 	{"tool_calls", "Tool calls", "count", false},
 	{"total_tokens", "All tokens", "tokens", false},

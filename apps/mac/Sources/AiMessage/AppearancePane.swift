@@ -263,7 +263,7 @@ struct AppearancePane: View {
         .confirmationDialog("Delete \"\(selected)\"?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { Task { await delete() } }
         } message: {
-            Text(selected == model.settings.str("active_scheme") ? "This scheme is active. AiMessage will switch back to System." : "This cannot be undone.")
+            Text(selected == model.settings.str("active_scheme") ? "This scheme is active. Guild will switch back to System." : "This cannot be undone.")
         }
     }
 
