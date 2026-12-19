@@ -37,18 +37,26 @@ func (o *Orchestrator) maxBuilders() int {
 	return defaultMaxBuilders
 }
 
-// reviewRounds is work_review_rounds: how many send-backs a piece's builder gets after a review
-// before the piece moves to a stronger builder.
-func (o *Orchestrator) reviewRounds() int {
+// reviewRounds is how many send-backs a piece's builder gets after a review before the piece moves
+// to a stronger builder: the work item's own review_rounds, or else work_review_rounds.
+func (o *Orchestrator) reviewRounds(w store.Work) int {
+	if w.ReviewRounds > 0 {
+		return w.ReviewRounds
+	}
 	if o.o.ReviewRounds != nil {
 		if n := o.o.ReviewRounds(); n > 0 {
 			return n
 		}
 	}
-	return o.o.Service.reviewRounds()
+	return o.o.Service.reviewRounds(w)
 }
 
-func (o *Orchestrator) consultLimit() int {
+// consultLimit is how many consults one piece's builder may send before the piece moves to a
+// stronger builder: the work item's own consult_limit, or else work_consult_limit.
+func (o *Orchestrator) consultLimit(w store.Work) int {
+	if w.ConsultLimit > 0 {
+		return w.ConsultLimit
+	}
 	if o.o.ConsultLimit != nil {
 		if n := o.o.ConsultLimit(); n > 0 {
 			return n
@@ -235,12 +243,12 @@ func (o *Orchestrator) driveBuilder(w store.Work, gx *ExecGraph, row store.WorkP
 	}
 	o.recordBuilder(w, row)
 	if !row.Accepted && row.Status != store.PieceStatusReviewing {
-		if row.Rejections >= o.reviewRounds() {
+		if row.Rejections >= o.reviewRounds(w) {
 			o.escalate(w, row, st, fmt.Sprintf("the planner sent it back %d times after a review", row.Rejections))
 			return
 		}
-		if n := o.o.Service.PieceConsults(w.ID, row.ID); n > o.consultLimit() {
-			o.escalate(w, row, st, fmt.Sprintf("the builder sent %d consults, over the limit of %d", n, o.consultLimit()))
+		if n, limit := o.o.Service.PieceConsults(w.ID, row.ID), o.consultLimit(w); n > limit {
+			o.escalate(w, row, st, fmt.Sprintf("the builder sent %d consults, over the limit of %d", n, limit))
 			return
 		}
 	}
