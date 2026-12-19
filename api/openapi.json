@@ -6323,6 +6323,9 @@
           "closed": {
             "type": "boolean"
           },
+          "consult_limit": {
+            "type": "integer"
+          },
           "cost_cap_micros": {
             "type": "integer"
           },
@@ -6359,6 +6362,9 @@
           },
           "repo": {
             "type": "string"
+          },
+          "review_rounds": {
+            "type": "integer"
           },
           "shape": {
             "type": "string"
@@ -6551,6 +6557,9 @@
           "confirm_budget": {
             "type": "boolean"
           },
+          "consult_limit": {
+            "type": "integer"
+          },
           "cost_cap_usd": {
             "type": "number"
           },
@@ -6571,6 +6580,9 @@
           },
           "repo": {
             "type": "string"
+          },
+          "review_rounds": {
+            "type": "integer"
           },
           "shape": {
             "type": "string"
@@ -6998,6 +7010,9 @@
           "closed": {
             "type": "boolean"
           },
+          "consult_limit": {
+            "type": "integer"
+          },
           "cost_cap_micros": {
             "type": "integer"
           },
@@ -7070,6 +7085,9 @@
           },
           "repo": {
             "type": "string"
+          },
+          "review_rounds": {
+            "type": "integer"
           },
           "shape": {
             "type": "string"
