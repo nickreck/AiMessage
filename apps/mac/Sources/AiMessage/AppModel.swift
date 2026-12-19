@@ -736,7 +736,7 @@ final class AppModel: ObservableObject {
     private func notify(_ data: JSON) {
         let id = data.str("id")
         let isWork = data.str("kind") == "work"
-        let name = data.str("name").isEmpty ? (developerView ? "Session" : "Job") : data.str("name")
+        let name = data.str("name").isEmpty ? (developerView ? "Task" : "Job") : data.str("name")
         let text: (kind: NotifyKind, body: String)
         if isWork {
             // The id of a work notification is the WORK id, not a session id; the text comes from the entry kind. The entry behind
@@ -931,7 +931,7 @@ final class AppModel: ObservableObject {
     /// Shows the session's worktree (or repo folder) in Finder.
     func revealInFinder(_ session: Session) {
         let dir = session.workdir
-        guard !dir.isEmpty else { toast = "This session has no folder to show"; return }
+        guard !dir.isEmpty else { toast = "This task has no folder to show"; return }
         revealInFinder(path: dir)
     }
 
@@ -1006,7 +1006,7 @@ final class AppModel: ObservableObject {
     /// Opens the session folder in the user's editor: a GUI app through NSWorkspace, or nvim/vim in a helper terminal.
     func openEditor(_ session: Session, kind: String? = nil, title: String? = nil) {
         let dir = session.workdir
-        guard !dir.isEmpty else { toast = "This session has no folder to open"; return }
+        guard !dir.isEmpty else { toast = "This task has no folder to open"; return }
         let choice = kind ?? Editors.preferred()
         let label = title ?? "Editor · \(session.name)"
         if Editors.isGUI(choice) {
@@ -1124,7 +1124,7 @@ final class AppModel: ObservableObject {
         if let first = ids.first {
             if background {
                 selectedID = first
-                toast = ids.count > 1 ? "Started \(ids.count) sessions in the background" : "Started in the background"
+                toast = ids.count > 1 ? "Started \(ids.count) tasks in the background" : "Started in the background"
             } else {
                 openSession(first)
             }

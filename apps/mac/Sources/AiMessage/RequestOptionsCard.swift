@@ -78,7 +78,7 @@ struct RequestOptionsCard: View {
     private var defaultBudgetPrompt: String { RequestBudget.prompt(model.settings) }
 }
 
-/// How involved and the budget, in a card that sits under the Home box while "Plan first" is chosen. The planner model
+/// How involved and the budget, in a card that sits under the Home box while "Job" is chosen. The planner model
 /// is picked in the chip next to the mode, so it is not here.
 struct PlanOptionsCard: View {
     @EnvironmentObject var model: AppModel

@@ -37,7 +37,7 @@ struct JobsPage: View {
                         }
                     }
                     if model.developerView {
-                        Button("Past sessions…") { model.present(.history) }.buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
+                        Button("Past tasks…") { model.present(.history) }.buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
                     }
                 }
                 .padding(AppSpacing.wide)

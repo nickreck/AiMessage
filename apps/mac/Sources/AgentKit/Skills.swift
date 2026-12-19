@@ -326,7 +326,7 @@ public enum SkillText {
     public static func removeFailure(_ message: String) -> String {
         let lower = message.lowercased()
         if lower.contains("in use") || lower.contains("using") || lower.contains("open session") || lower.contains("409") {
-            return "An open session is using this skill. Close that session first, then remove the skill."
+            return "An open task is using this skill. Close that task first, then remove the skill."
         }
         return message
     }

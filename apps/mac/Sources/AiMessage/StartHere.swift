@@ -1,7 +1,7 @@
 import AgentKit
 import SwiftUI
 
-/// Home: the start screen. A title, the one composer and, in Plan first, its options under the box; when there is no project
+/// Home: the start screen. A title, the one composer and, in Job mode, its options under the box; when there is no project
 /// yet, the one thing to do first: add one. Nothing else lives here: what is going on is in the rail, Needs you and History.
 struct StartHere: View {
     @State private var needsProject = false
@@ -28,6 +28,6 @@ struct StartHere: View {
     private var subtitle: String {
         needsProject
             ? "First, add the project you want built or changed."
-            : "Say it in your own words. Plan first, or pick Quick fix for a small change."
+            : "Say it in your own words. Start a job, or pick Task for something quick."
     }
 }

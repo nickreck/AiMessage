@@ -23,7 +23,7 @@ final class LogicTests: XCTestCase {
         XCTAssertFalse(QuitPolicy.isBusy(status: "working", exited: true))
         XCTAssertFalse(QuitPolicy.isBusy(status: "finished", exited: false))
         XCTAssertEqual(QuitPolicy.title(names: ["fix"]), "\u{2018}fix\u{2019} is still working")
-        XCTAssertEqual(QuitPolicy.title(names: ["a", "b"]), "2 sessions are still running")
+        XCTAssertEqual(QuitPolicy.title(names: ["a", "b"]), "2 tasks are still running")
         let four: [(name: String, status: String)] = [("a", "working"), ("b", "working"), ("c", "working"), ("d", "working")]
         let text = QuitPolicy.detail(items: four)
         XCTAssertTrue(text.contains("a (working)\nb (working)\nc (working)\nand 1 more"))

@@ -69,8 +69,8 @@ struct AppCommands: Commands {
         let current = model.selected
         CommandGroup(replacing: .newItem) {
             if model.developerView {
-                Button("New Session…") { model.present(.newSession(background: false, compare: false)) }.shortcut("new", in: km)
-                Button("New Session in Background…") { model.present(.newSession(background: true, compare: false)) }
+                Button("New Task…") { model.present(.newSession(background: false, compare: false)) }.shortcut("new", in: km)
+                Button("New Task in Background…") { model.present(.newSession(background: true, compare: false)) }
                     .shortcut("new_background", in: km)
                 Button("Quick Task…") { model.openQuick() }.shortcut("quick", in: km)
                 Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
@@ -81,7 +81,7 @@ struct AppCommands: Commands {
             }
         }
         CommandGroup(before: .toolbar) {
-            Button(model.developerView ? "Sessions Page" : "Jobs Page") { model.showPage() }.shortcut("sidebar", in: km)
+            Button("Work Page") { model.showPage() }.shortcut("sidebar", in: km)
             Menu("Navigation") {
                 ForEach(NavStyle.allCases, id: \.self) { style in
                     Button { model.setNavStyle(style) } label: {
@@ -98,13 +98,13 @@ struct AppCommands: Commands {
             // A menu command, not a keymap entry: the keymap is shared with the CLI. Pressing it again closes the switcher.
             Button("Quick Switcher") { if case .switcher = model.sheet { model.sheet = nil } else { model.present(.switcher) } }
                 .keyboardShortcut("p", modifiers: .command)
-            Button(model.viewMode.other == .developer ? "Switch to Developer View" : "Switch to Factory View") { model.toggleViewMode() }
+            Button(model.viewMode.other == .developer ? "Switch to Workshop" : "Switch to Factory") { model.toggleViewMode() }
                 .shortcut("developer", in: km)
             Divider()
         }
         if !model.developerView {
             CommandGroup(after: .textEditing) {
-                Button("Search Jobs") { model.focusSearch = true }.keyboardShortcut("f", modifiers: .command)
+                Button("Search Work") { model.focusSearch = true }.keyboardShortcut("f", modifiers: .command)
             }
             CommandMenu("Go") {
                 ForEach(1...9, id: \.self) { n in
@@ -118,7 +118,7 @@ struct AppCommands: Commands {
             }
         }
         if model.developerView {
-            CommandMenu("Session") {
+            CommandMenu("Task") {
                 Button("Open") { if let id = current?.id { model.openSession(id) } }.disabled(current == nil)
                 Button("Ship…") { if let id = current?.id { model.present(.ship(id)) } }
                     .shortcut("ship", in: km).disabled(current == nil)
@@ -127,17 +127,17 @@ struct AppCommands: Commands {
                 Button("Rename…") { if let id = current?.id { model.present(.rename(id)) } }.disabled(current == nil)
                 Button("Show Changes") { if let id = current?.id { model.present(.diff(id)) } }.disabled(current == nil)
                 Button("Retry") { if let id = current?.id { model.retry(id) } }.disabled(current == nil)
-                Button(model.splitCompare ? "Show Sessions One at a Time" : "Show Sessions Side by Side") {
+                Button(model.splitCompare ? "Show Tasks One at a Time" : "Show Tasks Side by Side") {
                     model.splitCompare.toggle()
                 }
                 .disabled(!model.canSplit)
                 Divider()
-                Button("Session Overview") { model.toggleOverview() }.shortcut("back", in: km).disabled(model.open == nil && model.selectedID == nil)
-                Button("Previous Session") { model.cycleOpen(-1) }.shortcut("prev", in: km)
-                Button("Next Session") { model.cycleOpen(1) }.shortcut("next", in: km)
+                Button("Task Overview") { model.toggleOverview() }.shortcut("back", in: km).disabled(model.open == nil && model.selectedID == nil)
+                Button("Previous Task") { model.cycleOpen(-1) }.shortcut("prev", in: km)
+                Button("Next Task") { model.cycleOpen(1) }.shortcut("next", in: km)
                 Divider()
                 ForEach(1...9, id: \.self) { n in
-                    Button("Session \(n)") { model.jump(to: n) }
+                    Button("Task \(n)") { model.jump(to: n) }
                         .keyboardShortcut(KeyEquivalent(Character("\(n)")), modifiers: .command)
                 }
                 Divider()

@@ -306,7 +306,7 @@ struct HintBar: View {
                     }
                     hint("open", "open")
                     if model.developerView {
-                        hint("new", "new session")
+                        hint("new", "new task")
                         hint("quick", "quick task")
                         hint("compare", "compare")
                         hint("ship", "ship")
@@ -457,18 +457,18 @@ struct DeveloperEmptyHome: View {
         } else {
             VStack(spacing: AppSpacing.xxl) {
                 Image(systemName: "terminal").font(AppFont.system(size: 40)).foregroundStyle(.secondary)
-                Text("Your sessions live here").font(AppFont.style(.title2).bold())
-                Text("A session is an AI agent (Claude or Grok) working in a repo. Start one and it shows up on the left.")
+                Text("Your tasks live here").font(AppFont.style(.title2).bold())
+                Text("A task is an AI agent (Claude or Grok) working in a repo. Start one and it shows up in the bar above.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: 420)
                 HStack(spacing: AppSpacing.lg) {
-                    Button { model.present(.newSession(background: false, compare: false)) } label: { Text("New session") }
+                    Button { model.present(.newSession(background: false, compare: false)) } label: { Text("New task") }
                         .buttonStyle(KeyButtonStyle(key: model.firstKey("new"), prominent: true))
                     Button { model.present(.newSession(background: false, compare: true)) } label: { Text("Compare Claude and Grok") }
                         .buttonStyle(KeyButtonStyle(key: model.firstKey("compare")))
                 }
-                Text("Older sessions are under History.").font(AppFont.meta).foregroundStyle(.tertiary)
+                Text("Older tasks are under History.").font(AppFont.meta).foregroundStyle(.tertiary)
             }
             .padding(30)
             .frame(maxWidth: .infinity, maxHeight: .infinity)

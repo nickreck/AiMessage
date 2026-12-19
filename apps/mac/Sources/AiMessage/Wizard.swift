@@ -84,7 +84,7 @@ struct NewSessionSheet: View {
     }
 
     private var startLabel: String {
-        runInBackground && !compare ? "Start in background" : (compare ? "Start both" : "Start the session")
+        runInBackground && !compare ? "Start in background" : (compare ? "Start both" : "Start the task")
     }
 
     // MARK: drawing
@@ -176,7 +176,7 @@ struct NewSessionSheet: View {
         case (.second, _): return "Which Grok model?"
         case (.run, _): return "How should it run?"
         case (.prompt, _): return "What should it work on?"
-        case (.name, _): return "What should the session be called?"
+        case (.name, _): return "What should the task be called?"
         }
     }
 
@@ -189,7 +189,7 @@ struct NewSessionSheet: View {
         switch (step, stage) {
         case (.repo, .clone): return "A git URL. It is cloned into your repos folder and added to the list."
         case (.repo, _): return "Pick a repo, or none to start in an empty scratch folder."
-        case (.start, _): return "Attaching a PR opens the session on that PR's branch."
+        case (.start, _): return "Attaching a PR opens the task on that PR's branch."
         case (.model, .other), (.second, .other): return "Type a model id. Leave it empty to use the default."
         case (.model, .effort), (.second, .effort):
             return "More effort means more thinking: better on hard work, slower, and it costs more."
@@ -254,7 +254,7 @@ struct NewSessionSheet: View {
     private static func runDetail(_ id: String) -> String {
         switch id {
         case "background": return "Starts on a prompt you give next"
-        default: return "Opens the session"
+        default: return "Opens the task"
         }
     }
 

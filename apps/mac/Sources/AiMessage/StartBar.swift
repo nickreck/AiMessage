@@ -33,14 +33,14 @@ struct StartBar: View {
                 .accessibilityLabel("Quick task")
                 .popover(isPresented: $open, arrowEdge: .bottom) { promptPanel }
             Menu {
-                Button("New Session…") { model.present(.newSession(background: false, compare: false)) }
+                Button("New Task…") { model.present(.newSession(background: false, compare: false)) }
                 Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
             } label: { glyph("square.and.pencil") }
                 primaryAction: { model.present(.newSession(background: false, compare: false)) }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden)
                 .fixedSize()
-                .help(model.tip("New session…", "new"))
-                .accessibilityLabel("New session")
+                .help(model.tip("New task…", "new"))
+                .accessibilityLabel("New task")
         }
         .task { await load() }
         .onChange(of: model.quickRequest) { _, _ in open = true }

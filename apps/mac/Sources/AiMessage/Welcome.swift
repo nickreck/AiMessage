@@ -222,7 +222,7 @@ struct OnboardingSheet: View {
     private var folderPane: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Where are your git repositories?").font(AppFont.title)
-            Text("Pick the folder that holds your checkouts. Sessions start from the repos in it. You can change this in Settings.")
+            Text("Pick the folder that holds your checkouts. Tasks start from the repos in it. You can change this in Settings.")
                 .font(AppFont.body).foregroundStyle(.secondary)
             PathField(label: "Repositories folder", text: $reposDir, prompt: "optional", kind: .folder,
                       panelMessage: "Choose the folder that holds your git repositories")
@@ -239,8 +239,8 @@ struct OnboardingSheet: View {
 
     private var modelPane: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
-            Text("Which model should new sessions use?").font(AppFont.title)
-            Text("You can pick a different model for any session. This is only the starting point, and you can change it in Settings.")
+            Text("Which model should new tasks use?").font(AppFont.title)
+            Text("You can pick a different model for any task. This is only the starting point, and you can change it in Settings.")
                 .font(AppFont.body).foregroundStyle(.secondary)
             Picker("Default model", selection: $defaultModel) {
                 Text("Agent's own default").tag("")
@@ -292,7 +292,7 @@ struct OnboardingSheet: View {
                         if let url = URL(string: chromeStatus.str("store_url")) {
                             Link("Get the Claude extension", destination: url)
                         }
-                        Text("Then turn Chrome on below, and start a session.").font(AppFont.meta).foregroundStyle(.secondary)
+                        Text("Then turn Chrome on below, and start a task.").font(AppFont.meta).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -301,7 +301,7 @@ struct OnboardingSheet: View {
             .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: AppRadius.field))
             Toggle("Always turn Chrome on for Claude", isOn: $chrome).disabled(!claudeOn)
             Text(claudeOn
-                 ? "Every Claude session starts with Chrome on, here and in a plain `claude` in Terminal, so you can just ask it to open a page. This sets CLAUDE_CODE_ENABLE_CFC in ~/.claude/settings.json; turning it off removes that line. You can still switch it per chat from the header."
+                 ? "Every Claude task starts with Chrome on, here and in a plain `claude` in Terminal, so you can just ask it to open a page. This sets CLAUDE_CODE_ENABLE_CFC in ~/.claude/settings.json; turning it off removes that line. You can still switch it per chat from the header."
                  : "Turn on Claude Code in the first step to use this.")
                 .font(AppFont.meta).foregroundStyle(.secondary)
         }
@@ -314,8 +314,8 @@ struct OnboardingSheet: View {
 
     private var memoryPane: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
-            Text("Remember across sessions?").font(AppFont.title)
-            Text("Memory keeps decisions and lessons from past sessions and shares them with both agents. It adds hooks and an MCP server to Claude and Grok, and stays on this Mac.")
+            Text("Remember across tasks?").font(AppFont.title)
+            Text("Memory keeps decisions and lessons from past tasks and shares them with both agents. It adds hooks and an MCP server to Claude and Grok, and stays on this Mac.")
                 .font(AppFont.body).foregroundStyle(.secondary)
             Toggle("Turn on memory", isOn: $memory)
             if status.bool("memory_wired") && memory {
