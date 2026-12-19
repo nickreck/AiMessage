@@ -1,6 +1,6 @@
 cask "aimessage" do
-  version "2.1.0"
-  sha256 "85627f7222662250d83cb2834d1b8a32b8d1b8f78ef7c2973044ad687784f180"
+  version "2.2.0"
+  sha256 "7e55423edc71c430b15444060431fcf5f77260fa814a5ed78d14f18e7dd79207"
 
   url "https://github.com/nickreck/AiMessage/releases/download/v#{version}/AiMessage-#{version}.zip"
   name "AiMessage"
