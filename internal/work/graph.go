@@ -430,6 +430,24 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 			return nil, err
 		}
 	}
+	// A new graph version replaces the one that executes. Pieces that already started carry over to
+	// it (see activateGraphLocked), so the new graph must still contain them: a revision cannot make
+	// started work disappear.
+	if gx, _ := s.ExecGraph(w); gx != nil && version > gx.Version {
+		ids := map[string]bool{}
+		for _, p := range graph.Pieces {
+			ids[p.ID] = true
+		}
+		var dropped []string
+		for _, r := range gx.Rows {
+			if store.HasLifecycle(r) && !ids[r.ID] {
+				dropped = append(dropped, fmt.Sprintf("%s (%s)", r.ID, r.Status))
+			}
+		}
+		if len(dropped) > 0 {
+			return nil, conflict("the graph leaves out pieces that already started: %s. Keep them in the graph under the same id; only pieces that have not started can be removed", strings.Join(dropped, ", "))
+		}
+	}
 	routed, _ := json.Marshal(rows)
 	hash := shortHash(graphJSON, routed)
 	same := s.sameAsStored(workID, version, string(graphJSON), rows)
@@ -444,6 +462,11 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 		}
 		if err := s.Store.SaveGraph(store.WorkGraph{WorkID: workID, Version: version, GraphJSON: string(graphJSON), PlanGrade: plan.Grade}, rows); err != nil {
 			return nil, err
+		}
+		if version <= w.ApprovedVersion { // this graph runs from now on: it takes over what the earlier one did
+			if err := s.activateGraphLocked(w, version); err != nil {
+				return nil, err
+			}
 		}
 	}
 	view, err := s.graphView(w, version)
@@ -651,4 +674,99 @@ func (s *Service) InterimRoute(w store.Work) (model, effort string, ok bool) {
 		return "", "", false
 	}
 	return v.Pieces[best].Model, v.Pieces[best].Effort, true
+}
+
+// ActivateGraph is activateGraphLocked for the orchestrator: it makes sure the graph that executes
+// has taken over the state of the one before it (a crash between saving a graph and carrying over,
+// or an owner's approval of a revision after pieces moved on).
+func (s *Service) ActivateGraph(workID string, version int) error {
+	if version <= 1 {
+		return nil
+	}
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return err
+	}
+	return s.activateGraphLocked(w, version)
+}
+
+// activateGraphLocked makes graph version `version`, which now executes, take over the lifecycle of
+// the pieces of the graph before it: merged pieces stay merged, running builders keep their sessions.
+// A started piece the new graph does not have is added to it again. Builders whose piece changed are
+// told. Idempotent; the caller holds the work item's lock.
+func (s *Service) activateGraphLocked(w store.Work, version int) error {
+	prev, ok, err := s.Store.LatestGraph(w.ID, version-1)
+	if err != nil || !ok {
+		return err
+	}
+	cur, ok, err := s.Store.GetGraph(w.ID, version)
+	if err != nil || !ok {
+		return err
+	}
+	var oldG, newG factory.Graph
+	if json.Unmarshal([]byte(prev.GraphJSON), &oldG) != nil || json.Unmarshal([]byte(cur.GraphJSON), &newG) != nil {
+		return fmt.Errorf("the stored graphs of %s are damaged", w.ID)
+	}
+	oldRows, err := s.Store.Pieces(w.ID, prev.Version)
+	if err != nil {
+		return err
+	}
+	have := map[string]bool{}
+	for _, p := range newG.Pieces {
+		have[p.ID] = true
+	}
+	var grafted []string
+	for _, r := range oldRows {
+		if !store.HasLifecycle(r) || have[r.ID] {
+			continue
+		}
+		if p, ok := oldG.Piece(r.ID); ok {
+			newG.Pieces = append(newG.Pieces, p)
+			grafted = append(grafted, r.ID)
+		}
+	}
+	if len(grafted) > 0 { // the graph was saved before these pieces started: they come back
+		raw, _ := json.Marshal(newG)
+		if err := s.Store.SetGraphJSON(w.ID, version, string(raw)); err != nil {
+			return err
+		}
+		_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Pieces that had started were kept",
+			Body:    "The revised plan's graph left out " + strings.Join(grafted, ", ") + ", which had started. They stay in the graph.",
+			Data:    map[string]any{"pieces": grafted, "version": version},
+			IdemKey: fmt.Sprintf("graftedpieces:%s:%d", w.ID, version)})
+	}
+	carried, err := s.Store.CarryPieces(w.ID, version)
+	if err != nil || len(carried) == 0 {
+		return err
+	}
+	for _, p := range carried {
+		if p.SessionID == "" || (p.Status != store.PieceStatusBuilding && p.Status != store.PieceStatusReviewing && p.Status != store.PieceStatusVerifying) {
+			continue
+		}
+		before, _ := oldG.Piece(p.ID)
+		after, ok := newG.Piece(p.ID)
+		if !ok || pieceDefinition(before) == pieceDefinition(after) {
+			continue
+		}
+		_, _, _ = s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleWorker, Title: "Your piece changed",
+			Body:    "The plan was revised and the definition of your piece (its scope, acceptance criteria or dependencies) changed with it. Call get_plan for the current definition before you carry on.",
+			Data:    map[string]any{"piece": p.ID, "plan_version": version},
+			IdemKey: fmt.Sprintf("piecechanged:%s:%s:%d", w.ID, p.ID, version)})
+	}
+	s.changed(w.ID)
+	s.wake(w.ID)
+	return nil
+}
+
+// pieceDefinition is what a builder is told to build, for noticing that a revision changed it.
+func pieceDefinition(p factory.Piece) string {
+	raw, _ := json.Marshal(struct {
+		Title      string
+		Kind       string
+		Scope      []string
+		Acceptance []string
+		DependsOn  []string
+	}{p.Title, string(p.Kind), p.Scope, p.Acceptance, p.DependsOn})
+	return string(raw)
 }

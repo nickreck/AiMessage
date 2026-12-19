@@ -120,6 +120,13 @@ func (o *Orchestrator) reconcileGraph(w store.Work, st *runState) bool {
 		}
 		w = nw
 	}
+	if err := svc.ActivateGraph(w.ID, gx.Version); err != nil {
+		slog.Warn("work: carrying the pieces over to the new graph", "work", w.ID, "err", err)
+		return true
+	}
+	if x, err := svc.ExecGraph(w); err == nil && x != nil {
+		gx = x
+	}
 	if !o.ensureIntegration(&w, st) {
 		return true
 	}

@@ -243,6 +243,11 @@ func (s *Service) settle(workID string, version int, approve bool, reason string
 			if err := s.tellWorkerPlan(w, plan); err != nil { // the worker hears of it only now
 				return w, err
 			}
+			if _, has, _ := s.Store.GetGraph(workID, version); has { // its graph runs from now on and takes over the pieces' state
+				if err := s.activateGraphLocked(w, version); err != nil {
+					return w, err
+				}
+			}
 		}
 	} else {
 		cur, ok, _ := s.Store.PlanInState(workID, store.PlanCurrent)
