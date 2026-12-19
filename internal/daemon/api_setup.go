@@ -29,6 +29,8 @@ type SetupStatus struct {
 type SetupJobRequest struct {
 	Kind string `json:"kind"`
 	Tool string `json:"tool"`
+	// Method is the Claude sign-in method: claudeai (default), console or sso.
+	Method string `json:"method,omitempty"`
 }
 
 // SetupJob is one installer or sign-in run in the background, without a
@@ -164,7 +166,7 @@ func (s *Server) setupStartJob(w http.ResponseWriter, r *http.Request) {
 		}
 		argv, timeout = []string{info.Path, "login"}, 10*time.Minute
 		if req.Tool == agents.Claude {
-			argv = []string{info.Path, "auth", "login"}
+			argv = append([]string{info.Path}, agents.ClaudeLoginArgs(req.Method)...)
 		}
 	default:
 		writeErr(w, http.StatusBadRequest, "kind must be install or login")

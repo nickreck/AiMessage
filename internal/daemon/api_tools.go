@@ -59,7 +59,7 @@ var toolInstall = map[string]installSpec{
 	agents.Claude: {
 		hint:    "Install Claude Code: curl -fsSL https://claude.ai/install.sh | bash",
 		command: agents.InstallCommand(agents.Claude),
-		login:   "claude auth login",
+		login:   "claude auth login --claudeai",
 	},
 	agents.Grok: {
 		hint:    "Install Grok Build with Homebrew: brew install --cask grok-build",

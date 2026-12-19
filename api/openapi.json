@@ -5172,6 +5172,9 @@
           "kind": {
             "type": "string"
           },
+          "method": {
+            "type": "string"
+          },
           "tool": {
             "type": "string"
           }

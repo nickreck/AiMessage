@@ -610,6 +610,21 @@ func Authenticated(tool, bin string) (bool, error) {
 	return AuthenticatedWithin(tool, bin, 30*time.Second)
 }
 
+// ClaudeLoginMethods are the sign-in methods `claude auth login` accepts: a Claude
+// subscription, the Anthropic Console (API billing) and single sign-on.
+var ClaudeLoginMethods = []string{"claudeai", "console", "sso"}
+
+// ClaudeLoginArgs is the argv after the binary for `claude auth login`. Like t3code it
+// always names the method; an empty or unknown one means claudeai.
+func ClaudeLoginArgs(method string) []string {
+	for _, m := range ClaudeLoginMethods {
+		if m == method {
+			return []string{"auth", "login", "--" + m}
+		}
+	}
+	return []string{"auth", "login", "--claudeai"}
+}
+
 // AuthenticatedWithin is Authenticated with its own time limit, for callers (the Tools
 // pane) that must not wait 30 seconds on a CLI that hangs.
 //

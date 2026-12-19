@@ -38,3 +38,12 @@ func TestAuthenticatedClaude(t *testing.T) {
 		})
 	}
 }
+
+func TestClaudeLoginArgs(t *testing.T) {
+	for method, want := range map[string]string{"": "--claudeai", "bogus": "--claudeai", "claudeai": "--claudeai", "console": "--console", "sso": "--sso"} {
+		got := ClaudeLoginArgs(method)
+		if len(got) != 3 || got[0] != "auth" || got[1] != "login" || got[2] != want {
+			t.Errorf("ClaudeLoginArgs(%q) = %v, want auth login %s", method, got, want)
+		}
+	}
+}
