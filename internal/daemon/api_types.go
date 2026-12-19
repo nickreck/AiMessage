@@ -3,6 +3,7 @@ package daemon
 import (
 	"github.com/nickreck/aimessage/internal/agents"
 	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/aimessage/internal/github"
 	"github.com/nickreck/aimessage/internal/sessions"
 	"github.com/nickreck/aimessage/internal/store"
 )
@@ -60,6 +61,13 @@ type ModelList struct {
 type RepoList struct {
 	Repos  []config.Repo `json:"repos"`
 	Active string        `json:"active"`
+}
+
+// RepoPRList is GET /v1/repos/{name}/prs: the repo's open pull requests, newest
+// first. Error is set, with prs empty, when GitHub could not be asked.
+type RepoPRList struct {
+	PRs   []github.OpenPR `json:"prs"`
+	Error string          `json:"error,omitempty"`
 }
 
 // MemorySearchRequest is POST /v1/memory/search.
