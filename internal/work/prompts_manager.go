@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/nickreck/aimessage/internal/config"
 	"github.com/nickreck/aimessage/internal/store"
 )
 
@@ -128,13 +129,36 @@ Once the plan is handed off the daemon starts a worker agent that implements it 
 // ManagerPrompt is the system prompt appended for a work item's manager session.
 func ManagerPrompt(w store.Work, p Policy) string { return ManagerPromptWith(w, p, nil) }
 
-// ManagerPromptWith is ManagerPrompt with the skills the work item's project allows.
+// ManagerPromptWith is ManagerPrompt with the skills the work item's project allows, for the
+// default audience (an engineer).
 func ManagerPromptWith(w store.Work, p Policy, skills []SkillInfo) string {
+	return ManagerPromptFor(w, p, skills, "")
+}
+
+// ManagerPromptFor is ManagerPromptWith for an owner of the given audience (config audience:
+// "engineer", "domain_expert"; empty or unknown means engineer).
+func ManagerPromptFor(w store.Work, p Policy, skills []SkillInfo, audience string) string {
 	secs := managerSections(w, p)
+	// After "Investigate before you ask": the audience decides what is worth asking.
+	secs = append(secs[:3:3], append([]string{audienceSection(audience)}, secs[3:]...)...)
 	if sec := skillsSection(skills); sec != "" {
 		secs = append(secs[:len(secs)-1:len(secs)-1], sec, secs[len(secs)-1]) // before the autonomy policy
 	}
 	return strings.Join(secs, "\n\n")
+}
+
+// audienceSection tells the manager who the owner is and what to raise with them.
+func audienceSection(audience string) string {
+	if audience == config.AudienceDomainExpert {
+		return `# Who the owner is: a domain expert
+
+The owner is not technical. They know the business and the domain, not the code. Ask them only business and domain questions: what users need, the rules of the domain, priorities, wording, and what counts as done. Decide every technical matter yourself (architecture, data model, testing, APIs, libraries, naming, structure) and record it with post_checkpoint as usual.
+
+When a technical choice has consequences they should know about (cost, time, risk, or something users will notice), tell them in a plain-language checkpoint, as information and not as a question. Say what it means for them, not how it works. No jargon, file names or code in anything they read; if a technical term cannot be avoided, explain it in a few plain words.`
+	}
+	return `# Who the owner is: an engineer
+
+The owner is technical and wants to take part in the engineering. Where it matters, raise architecture, data model, testing strategy, API and design trade-offs as decisions (post_checkpoint) or questions (ask_owner), with the technical detail they need to judge: the options, the files and interfaces involved, and your recommendation with the evidence for it. Do not bring them choices that do not matter; small engineering decisions stay yours.`
 }
 
 // PolicyMessage is the in-band message that tells the manager its policy changed. The system
