@@ -116,6 +116,7 @@ const minUnits = 10
 // Export turns forecasts into an evalkit bundle for one target. The requests are those delivered
 // in the window plus those open at its end (or at AsOf, if earlier); each forecast's actual is what
 // was known at AsOf: final, or pending with a lower bound. Forecasts made after AsOf are left out.
+// The forecasts must be all recorded ones or all of one backtest run.
 func Export(src *asof.Source, forecasts []record.Forecast, p ExportParams) (Bundle, Extras, error) {
 	cfg, ok := targetConfig[p.Target]
 	switch {
@@ -130,6 +131,9 @@ func Export(src *asof.Source, forecasts []record.Forecast, p ExportParams) (Bund
 	cohort := x.cohort()
 	byWork := map[string][]record.Forecast{}
 	for _, f := range forecasts {
+		if f.Provenance != forecasts[0].Provenance || f.RunID != forecasts[0].RunID {
+			return Bundle{}, Extras{}, badParams("recorded forecasts and those of a backtest run are evaluated apart, never mixed")
+		}
 		if f.Target == p.Target && cohort[f.WorkID] && !f.MadeAt.After(p.AsOf) {
 			byWork[f.WorkID] = append(byWork[f.WorkID], f)
 		}

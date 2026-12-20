@@ -255,6 +255,11 @@ func TestExportReportsBadParameters(t *testing.T) {
 			t.Errorf("%s: err = %v, want ErrBadParams", name, err)
 		}
 	}
+	mixed := []record.Forecast{{ID: 1, Provenance: record.ProvenanceRecorded}, {ID: 2, Provenance: record.ProvenanceReconstructed, RunID: "r"}}
+	ok := eval.ExportParams{Target: record.TargetRemainingSec, From: at(11, 1, 0, 0), To: at(12, 1, 0, 0), AsOf: at(12, 1, 0, 0)}
+	if _, _, err := eval.Export(src, mixed, ok); !errors.Is(err, eval.ErrBadParams) {
+		t.Errorf("recorded and reconstructed together: err = %v, want ErrBadParams", err)
+	}
 }
 
 func TestAnEmptyExportIsAValidBundle(t *testing.T) {
