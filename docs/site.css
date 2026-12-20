@@ -84,12 +84,7 @@ code, pre, kbd { font-family: var(--mono); font-size: 0.88em; }
 }
 .brand { display: inline-flex; align-items: center; gap: 0.6rem; color: var(--ink); text-decoration: none; }
 .brand:hover { color: var(--ink); }
-.brand-mark {
-  display: inline-grid; place-items: center;
-  width: 1.9rem; height: 1.9rem; border-radius: 7px;
-  background: var(--accent); color: var(--paper);
-  font: 700 1.15rem/1 var(--serif);
-}
+.brand-mark { width: 2.2rem; height: 2.2rem; display: block; }
 .brand-word { font: 700 1.2rem/1 var(--serif); letter-spacing: 0.28em; }
 .site-nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.1rem; font-size: 0.95rem; }
 .site-nav a { color: var(--ink-soft); text-decoration: none; }
@@ -211,6 +206,7 @@ code, pre, kbd { font-family: var(--mono); font-size: 0.88em; }
 
 .hero { padding-top: 5.5rem !important; padding-bottom: 4rem !important; border-bottom: 1px solid var(--rule); }
 .hero .wrap { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 3.5rem; align-items: center; }
+.hero-mark { display: block; width: 7rem; height: 7rem; margin: 0 0 1rem -0.4rem; }
 .wordmark {
   font: 700 clamp(3.6rem, 11vw, 7.5rem)/0.95 var(--serif);
   letter-spacing: 0.18em; margin: 0 0 1.25rem; color: var(--ink);
