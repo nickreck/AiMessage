@@ -1,0 +1,4 @@
+{"id":"w1||remaining_sec","input":{"target":"remaining_sec","work_id":"w1"},"tags":{"grade":"medium","pieces":"2-3","size":"1-8h","target":"remaining_sec","type":"feature"},"unit":"w1"}
+{"id":"w2||remaining_sec","input":{"target":"remaining_sec","work_id":"w2"},"tags":{"grade":"small","pieces":"1","size":"8-24h","target":"remaining_sec","type":"bugfix"},"unit":"w2"}
+{"id":"w3||remaining_sec","input":{"target":"remaining_sec","work_id":"w3"},"tags":{"grade":"large","pieces":"4-6","target":"remaining_sec","type":"feature"},"unit":"w3"}
+{"id":"w4||remaining_sec","input":{"target":"remaining_sec","work_id":"w4"},"tags":{"grade":"medium","pieces":"2-3","target":"remaining_sec","type":"feature"},"unit":"w4"}

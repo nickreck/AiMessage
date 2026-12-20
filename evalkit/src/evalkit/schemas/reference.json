@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "evalkit/reference.json",
+  "title": "Reference",
+  "description": "The known answer for a task or a trial, possibly arriving later. Exactly one of task_id and trial_id is set; a trial-level reference wins over a task-level one. final needs value; pending may carry lower_bound (the actual is known to be at least this); excluded may carry reason.",
+  "schema_version": 1,
+  "type": "object",
+  "required": ["status"],
+  "properties": {
+    "task_id": {"type": "string", "minLength": 1},
+    "trial_id": {"type": "string", "minLength": 1},
+    "status": {"enum": ["final", "pending", "excluded"]},
+    "value": {},
+    "lower_bound": {"type": "number"},
+    "reason": {"type": "string"}
+  }
+}

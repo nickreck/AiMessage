@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "evalkit/score.json",
+  "title": "Score",
+  "description": "One grader's verdict on one trial. value is 0 to 1 for quality, or a raw quantity such as an error. A score takes part in pass decisions only when passed is not null. label may be \"unknown\".",
+  "schema_version": 1,
+  "type": "object",
+  "required": ["trial_id", "grader", "kind", "name"],
+  "properties": {
+    "trial_id": {"type": "string", "minLength": 1},
+    "grader": {"type": "string", "minLength": 1},
+    "kind": {"enum": ["code", "model", "human"]},
+    "name": {"type": "string", "minLength": 1},
+    "value": {"type": ["number", "null"]},
+    "passed": {"type": ["boolean", "null"]},
+    "label": {"type": ["string", "null"]},
+    "detail": {"type": "object"},
+    "judge": {
+      "type": "object",
+      "required": ["command", "prompt_sha256"],
+      "properties": {
+        "command": {"type": ["string", "array"], "items": {"type": "string"}},
+        "model": {"type": "string"},
+        "prompt_sha256": {"type": "string"}
+      }
+    }
+  }
+}

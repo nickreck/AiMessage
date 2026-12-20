@@ -1,0 +1,12 @@
+{"status":"final","trial_id":"1","value":14400}
+{"status":"final","trial_id":"2","value":14400}
+{"status":"final","trial_id":"3","value":10800}
+{"status":"final","trial_id":"4","value":10800}
+{"status":"final","trial_id":"5","value":3600}
+{"status":"final","trial_id":"6","value":3600}
+{"status":"final","trial_id":"7","value":43200}
+{"status":"final","trial_id":"8","value":43200}
+{"lower_bound":345600,"status":"pending","trial_id":"9"}
+{"lower_bound":86400,"status":"pending","trial_id":"10"}
+{"lower_bound":86400,"status":"pending","trial_id":"11"}
+{"reason":"cancelled","status":"excluded","trial_id":"12"}

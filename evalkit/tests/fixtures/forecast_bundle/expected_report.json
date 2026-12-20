@@ -1,0 +1,4179 @@
+{
+  "comparisons": [
+    {
+      "a": "delivery.expected_finish@1",
+      "b": "delivery.remaining@2",
+      "better": "lower",
+      "losses_b": 0,
+      "low_sample": true,
+      "mean_a": 8400.0,
+      "mean_b": 4350.0,
+      "mean_diff": -4050.0,
+      "metric": "abs_error",
+      "n_pairs": 4,
+      "n_units": 2,
+      "sign_p": 0.5,
+      "source": "score",
+      "ties": 0,
+      "wins_b": 2
+    },
+    {
+      "a": "delivery.expected_finish@1",
+      "b": "delivery.remaining@2",
+      "better": "lower",
+      "losses_b": 0,
+      "low_sample": true,
+      "mean_a": 4200.0,
+      "mean_b": 2175.0,
+      "mean_diff": -2025.0,
+      "metric": "q50_pinball",
+      "n_pairs": 4,
+      "n_units": 2,
+      "sign_p": 0.5,
+      "source": "score",
+      "ties": 0,
+      "wins_b": 2
+    },
+    {
+      "a": "delivery.expected_finish@1",
+      "b": "delivery.remaining@2",
+      "better": "lower",
+      "losses_b": 0,
+      "low_sample": true,
+      "mean_a": 2250.0,
+      "mean_b": 720.0,
+      "mean_diff": -1530.0,
+      "metric": "q85_pinball",
+      "n_pairs": 4,
+      "n_units": 2,
+      "sign_p": 0.5,
+      "source": "score",
+      "ties": 0,
+      "wins_b": 2
+    }
+  ],
+  "notes": [
+    "delivery.expected_finish@1: only 3 units, below the minimum of 10; treat the numbers as a first look.",
+    "delivery.expected_finish@1: 2 trials are still pending (actual not known yet) and 1 excluded.",
+    "delivery.remaining@2: only 3 units, below the minimum of 10; treat the numbers as a first look.",
+    "delivery.remaining@2: 1 trial is still pending (actual not known yet) and 0 excluded.",
+    "delivery.remaining@2 against delivery.expected_finish@1 on abs_error: only 2 paired units, too few to conclude.",
+    "delivery.remaining@2 against delivery.expected_finish@1 on q50_pinball: only 2 paired units, too few to conclude.",
+    "delivery.remaining@2 against delivery.expected_finish@1 on q85_pinball: only 2 paired units, too few to conclude."
+  ],
+  "run_id": "99b71e4b5d0a097f",
+  "schema_version": 1,
+  "suite": "remaining_sec",
+  "variants": [
+    {
+      "by": {
+        "effort": [
+          {
+            "forecast": {
+              "bias": -8400.0,
+              "coverage_pct": null,
+              "mae": 8400.0,
+              "mape_pct": 26.388889,
+              "mdape_pct": 33.333333,
+              "mean_width": null,
+              "n_units": 2,
+              "n_units_interval": 0,
+              "n_units_pct": 2,
+              "n_units_ratio": 2,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 3,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 4200.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 3,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 2250.0
+                }
+              ],
+              "rmse": 10392.304845,
+              "typical_ratio": 0.727416
+            },
+            "key": null,
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 1,
+            "n_pending": 2,
+            "n_tasks": 3,
+            "n_trials": 7,
+            "n_units": 3,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 8400.0,
+                "median": 3600,
+                "n": 4,
+                "n_units": 2,
+                "p85": 14400,
+                "sum": 21600.0
+              },
+              "error": {
+                "mean": -8400.0,
+                "median": -14400,
+                "n": 4,
+                "n_units": 2,
+                "p85": 0,
+                "sum": -21600.0
+              },
+              "q50_hit": {
+                "mean": 0.111111,
+                "median": 0.0,
+                "n": 6,
+                "n_units": 3,
+                "p85": 0.0,
+                "sum": 1.0
+              },
+              "q50_pinball": {
+                "mean": 4200.0,
+                "median": 1800.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 7200.0,
+                "sum": 10800.0
+              },
+              "q85_hit": {
+                "mean": 0.666667,
+                "median": 1.0,
+                "n": 6,
+                "n_units": 3,
+                "p85": 1.0,
+                "sum": 4.0
+              },
+              "q85_pinball": {
+                "mean": 2250.0,
+                "median": 1620.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 3240.0,
+                "sum": 7020.0
+              },
+              "ratio": {
+                "mean": 0.736111,
+                "median": 0.666667,
+                "n": 4,
+                "n_units": 2,
+                "p85": 1.0,
+                "sum": 3.083334
+              }
+            }
+          }
+        ],
+        "grade": [
+          {
+            "forecast": {
+              "bias": null,
+              "coverage_pct": null,
+              "mae": null,
+              "mape_pct": null,
+              "mdape_pct": null,
+              "mean_width": null,
+              "n_units": 0,
+              "n_units_interval": 0,
+              "n_units_pct": 0,
+              "n_units_ratio": 0,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": null
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": null
+                }
+              ],
+              "rmse": null,
+              "typical_ratio": null
+            },
+            "key": "large",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 2,
+            "n_tasks": 1,
+            "n_trials": 2,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 2,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q85_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 2,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": -2400.0,
+              "coverage_pct": null,
+              "mae": 2400.0,
+              "mape_pct": 19.444444,
+              "mdape_pct": 25.0,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 1200.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 1260.0
+                }
+              ],
+              "rmse": 2939.387691,
+              "typical_ratio": 0.793701
+            },
+            "key": "medium",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 1,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 4,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 2400.0,
+                "median": 3600,
+                "n": 3,
+                "n_units": 1,
+                "p85": 3600,
+                "sum": 7200.0
+              },
+              "error": {
+                "mean": -2400.0,
+                "median": -3600,
+                "n": 3,
+                "n_units": 1,
+                "p85": 0,
+                "sum": -7200.0
+              },
+              "q50_hit": {
+                "mean": 0.333333,
+                "median": 0.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q50_pinball": {
+                "mean": 1200.0,
+                "median": 1800.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1800.0,
+                "sum": 3600.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 3.0
+              },
+              "q85_pinball": {
+                "mean": 1260.0,
+                "median": 1080.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1620.0,
+                "sum": 3780.0
+              },
+              "ratio": {
+                "mean": 0.805556,
+                "median": 0.75,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 2.416667
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": -14400.0,
+              "coverage_pct": null,
+              "mae": 14400.0,
+              "mape_pct": 33.333333,
+              "mdape_pct": 33.333333,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 7200.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 3240.0
+                }
+              ],
+              "rmse": 14400.0,
+              "typical_ratio": 0.666667
+            },
+            "key": "small",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 14400.0,
+                "median": 14400,
+                "n": 1,
+                "n_units": 1,
+                "p85": 14400,
+                "sum": 14400.0
+              },
+              "error": {
+                "mean": -14400.0,
+                "median": -14400,
+                "n": 1,
+                "n_units": 1,
+                "p85": -14400,
+                "sum": -14400.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 7200.0,
+                "median": 7200.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 7200.0,
+                "sum": 7200.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q85_pinball": {
+                "mean": 3240.0,
+                "median": 3240.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 3240.0,
+                "sum": 3240.0
+              },
+              "ratio": {
+                "mean": 0.666667,
+                "median": 0.666667,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.666667,
+                "sum": 0.666667
+              }
+            }
+          }
+        ],
+        "guessed_type": [
+          {
+            "forecast": {
+              "bias": -14400.0,
+              "coverage_pct": null,
+              "mae": 14400.0,
+              "mape_pct": 33.333333,
+              "mdape_pct": 33.333333,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 7200.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 3240.0
+                }
+              ],
+              "rmse": 14400.0,
+              "typical_ratio": 0.666667
+            },
+            "key": "bugfix",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 14400.0,
+                "median": 14400,
+                "n": 1,
+                "n_units": 1,
+                "p85": 14400,
+                "sum": 14400.0
+              },
+              "error": {
+                "mean": -14400.0,
+                "median": -14400,
+                "n": 1,
+                "n_units": 1,
+                "p85": -14400,
+                "sum": -14400.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 7200.0,
+                "median": 7200.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 7200.0,
+                "sum": 7200.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q85_pinball": {
+                "mean": 3240.0,
+                "median": 3240.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 3240.0,
+                "sum": 3240.0
+              },
+              "ratio": {
+                "mean": 0.666667,
+                "median": 0.666667,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.666667,
+                "sum": 0.666667
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": -2400.0,
+              "coverage_pct": null,
+              "mae": 2400.0,
+              "mape_pct": 19.444444,
+              "mdape_pct": 25.0,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 2,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 1200.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 2,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 1260.0
+                }
+              ],
+              "rmse": 2939.387691,
+              "typical_ratio": 0.793701
+            },
+            "key": "feature",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 1,
+            "n_pending": 2,
+            "n_tasks": 2,
+            "n_trials": 6,
+            "n_units": 2,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 2400.0,
+                "median": 3600,
+                "n": 3,
+                "n_units": 1,
+                "p85": 3600,
+                "sum": 7200.0
+              },
+              "error": {
+                "mean": -2400.0,
+                "median": -3600,
+                "n": 3,
+                "n_units": 1,
+                "p85": 0,
+                "sum": -7200.0
+              },
+              "q50_hit": {
+                "mean": 0.166667,
+                "median": 0.0,
+                "n": 5,
+                "n_units": 2,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q50_pinball": {
+                "mean": 1200.0,
+                "median": 1800.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1800.0,
+                "sum": 3600.0
+              },
+              "q85_hit": {
+                "mean": 0.5,
+                "median": 0.0,
+                "n": 5,
+                "n_units": 2,
+                "p85": 1.0,
+                "sum": 3.0
+              },
+              "q85_pinball": {
+                "mean": 1260.0,
+                "median": 1080.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1620.0,
+                "sum": 3780.0
+              },
+              "ratio": {
+                "mean": 0.805556,
+                "median": 0.75,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 2.416667
+              }
+            }
+          }
+        ],
+        "horizon": [
+          {
+            "forecast": {
+              "bias": -3600.0,
+              "coverage_pct": null,
+              "mae": 3600.0,
+              "mape_pct": 33.333333,
+              "mdape_pct": 33.333333,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 2,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 1800.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 2,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 1080.0
+                }
+              ],
+              "rmse": 3600.0,
+              "typical_ratio": 0.666667
+            },
+            "key": "building",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 1,
+            "n_tasks": 2,
+            "n_trials": 2,
+            "n_units": 2,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 3600.0,
+                "median": 3600,
+                "n": 1,
+                "n_units": 1,
+                "p85": 3600,
+                "sum": 3600.0
+              },
+              "error": {
+                "mean": -3600.0,
+                "median": -3600,
+                "n": 1,
+                "n_units": 1,
+                "p85": -3600,
+                "sum": -3600.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 2,
+                "n_units": 2,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 1800.0,
+                "median": 1800.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1800.0,
+                "sum": 1800.0
+              },
+              "q85_hit": {
+                "mean": 0.5,
+                "median": 0.0,
+                "n": 2,
+                "n_units": 2,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q85_pinball": {
+                "mean": 1080.0,
+                "median": 1080.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1080.0,
+                "sum": 1080.0
+              },
+              "ratio": {
+                "mean": 0.666667,
+                "median": 0.666667,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.666667,
+                "sum": 0.666667
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": 0.0,
+              "coverage_pct": null,
+              "mae": 0.0,
+              "mape_pct": 0.0,
+              "mdape_pct": 0.0,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 0.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 1620.0
+                }
+              ],
+              "rmse": 0.0,
+              "typical_ratio": 1.0
+            },
+            "key": "integrating",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 0.0,
+                "median": 0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0,
+                "sum": 0.0
+              },
+              "error": {
+                "mean": 0.0,
+                "median": 0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0,
+                "sum": 0.0
+              },
+              "q50_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q50_pinball": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q85_pinball": {
+                "mean": 1620.0,
+                "median": 1620.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1620.0,
+                "sum": 1620.0
+              },
+              "ratio": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": -9000.0,
+              "coverage_pct": null,
+              "mae": 9000.0,
+              "mape_pct": 29.166667,
+              "mdape_pct": 25.0,
+              "mean_width": null,
+              "n_units": 2,
+              "n_units_interval": 0,
+              "n_units_pct": 2,
+              "n_units_ratio": 2,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 3,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 4500.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 3,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 2160.0
+                }
+              ],
+              "rmse": 10495.713411,
+              "typical_ratio": 0.707107
+            },
+            "key": "planning",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 1,
+            "n_pending": 1,
+            "n_tasks": 3,
+            "n_trials": 4,
+            "n_units": 3,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 9000.0,
+                "median": 3600,
+                "n": 2,
+                "n_units": 2,
+                "p85": 14400,
+                "sum": 18000.0
+              },
+              "error": {
+                "mean": -9000.0,
+                "median": -14400,
+                "n": 2,
+                "n_units": 2,
+                "p85": -3600,
+                "sum": -18000.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 3,
+                "n_units": 3,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 4500.0,
+                "median": 1800.0,
+                "n": 2,
+                "n_units": 2,
+                "p85": 7200.0,
+                "sum": 9000.0
+              },
+              "q85_hit": {
+                "mean": 0.666667,
+                "median": 1.0,
+                "n": 3,
+                "n_units": 3,
+                "p85": 1.0,
+                "sum": 2.0
+              },
+              "q85_pinball": {
+                "mean": 2160.0,
+                "median": 1080.0,
+                "n": 2,
+                "n_units": 2,
+                "p85": 3240.0,
+                "sum": 4320.0
+              },
+              "ratio": {
+                "mean": 0.708333,
+                "median": 0.666667,
+                "n": 2,
+                "n_units": 2,
+                "p85": 0.75,
+                "sum": 1.416667
+              }
+            }
+          }
+        ],
+        "model": [
+          {
+            "forecast": {
+              "bias": -8400.0,
+              "coverage_pct": null,
+              "mae": 8400.0,
+              "mape_pct": 26.388889,
+              "mdape_pct": 33.333333,
+              "mean_width": null,
+              "n_units": 2,
+              "n_units_interval": 0,
+              "n_units_pct": 2,
+              "n_units_ratio": 2,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 3,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 4200.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 3,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 2250.0
+                }
+              ],
+              "rmse": 10392.304845,
+              "typical_ratio": 0.727416
+            },
+            "key": null,
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 1,
+            "n_pending": 2,
+            "n_tasks": 3,
+            "n_trials": 7,
+            "n_units": 3,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 8400.0,
+                "median": 3600,
+                "n": 4,
+                "n_units": 2,
+                "p85": 14400,
+                "sum": 21600.0
+              },
+              "error": {
+                "mean": -8400.0,
+                "median": -14400,
+                "n": 4,
+                "n_units": 2,
+                "p85": 0,
+                "sum": -21600.0
+              },
+              "q50_hit": {
+                "mean": 0.111111,
+                "median": 0.0,
+                "n": 6,
+                "n_units": 3,
+                "p85": 0.0,
+                "sum": 1.0
+              },
+              "q50_pinball": {
+                "mean": 4200.0,
+                "median": 1800.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 7200.0,
+                "sum": 10800.0
+              },
+              "q85_hit": {
+                "mean": 0.666667,
+                "median": 1.0,
+                "n": 6,
+                "n_units": 3,
+                "p85": 1.0,
+                "sum": 4.0
+              },
+              "q85_pinball": {
+                "mean": 2250.0,
+                "median": 1620.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 3240.0,
+                "sum": 7020.0
+              },
+              "ratio": {
+                "mean": 0.736111,
+                "median": 0.666667,
+                "n": 4,
+                "n_units": 2,
+                "p85": 1.0,
+                "sum": 3.083334
+              }
+            }
+          }
+        ],
+        "month": [
+          {
+            "forecast": {
+              "bias": -8400.0,
+              "coverage_pct": null,
+              "mae": 8400.0,
+              "mape_pct": 26.388889,
+              "mdape_pct": 33.333333,
+              "mean_width": null,
+              "n_units": 2,
+              "n_units_interval": 0,
+              "n_units_pct": 2,
+              "n_units_ratio": 2,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 2,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 4200.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 2,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 2250.0
+                }
+              ],
+              "rmse": 10392.304845,
+              "typical_ratio": 0.727416
+            },
+            "key": "2026-11",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 1,
+            "n_pending": 0,
+            "n_tasks": 2,
+            "n_trials": 5,
+            "n_units": 2,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 8400.0,
+                "median": 3600,
+                "n": 4,
+                "n_units": 2,
+                "p85": 14400,
+                "sum": 21600.0
+              },
+              "error": {
+                "mean": -8400.0,
+                "median": -14400,
+                "n": 4,
+                "n_units": 2,
+                "p85": 0,
+                "sum": -21600.0
+              },
+              "q50_hit": {
+                "mean": 0.166667,
+                "median": 0.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q50_pinball": {
+                "mean": 4200.0,
+                "median": 1800.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 7200.0,
+                "sum": 10800.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 1.0,
+                "sum": 4.0
+              },
+              "q85_pinball": {
+                "mean": 2250.0,
+                "median": 1620.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 3240.0,
+                "sum": 7020.0
+              },
+              "ratio": {
+                "mean": 0.736111,
+                "median": 0.666667,
+                "n": 4,
+                "n_units": 2,
+                "p85": 1.0,
+                "sum": 3.083334
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": null,
+              "coverage_pct": null,
+              "mae": null,
+              "mape_pct": null,
+              "mdape_pct": null,
+              "mean_width": null,
+              "n_units": 0,
+              "n_units_interval": 0,
+              "n_units_pct": 0,
+              "n_units_ratio": 0,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": null
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": null
+                }
+              ],
+              "rmse": null,
+              "typical_ratio": null
+            },
+            "key": "2026-12",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 2,
+            "n_tasks": 1,
+            "n_trials": 2,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 2,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q85_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 2,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              }
+            }
+          }
+        ],
+        "pieces": [
+          {
+            "forecast": {
+              "bias": -14400.0,
+              "coverage_pct": null,
+              "mae": 14400.0,
+              "mape_pct": 33.333333,
+              "mdape_pct": 33.333333,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 7200.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 3240.0
+                }
+              ],
+              "rmse": 14400.0,
+              "typical_ratio": 0.666667
+            },
+            "key": "1",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 14400.0,
+                "median": 14400,
+                "n": 1,
+                "n_units": 1,
+                "p85": 14400,
+                "sum": 14400.0
+              },
+              "error": {
+                "mean": -14400.0,
+                "median": -14400,
+                "n": 1,
+                "n_units": 1,
+                "p85": -14400,
+                "sum": -14400.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 7200.0,
+                "median": 7200.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 7200.0,
+                "sum": 7200.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q85_pinball": {
+                "mean": 3240.0,
+                "median": 3240.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 3240.0,
+                "sum": 3240.0
+              },
+              "ratio": {
+                "mean": 0.666667,
+                "median": 0.666667,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.666667,
+                "sum": 0.666667
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": -2400.0,
+              "coverage_pct": null,
+              "mae": 2400.0,
+              "mape_pct": 19.444444,
+              "mdape_pct": 25.0,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 1200.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 1260.0
+                }
+              ],
+              "rmse": 2939.387691,
+              "typical_ratio": 0.793701
+            },
+            "key": "2-3",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 1,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 4,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 2400.0,
+                "median": 3600,
+                "n": 3,
+                "n_units": 1,
+                "p85": 3600,
+                "sum": 7200.0
+              },
+              "error": {
+                "mean": -2400.0,
+                "median": -3600,
+                "n": 3,
+                "n_units": 1,
+                "p85": 0,
+                "sum": -7200.0
+              },
+              "q50_hit": {
+                "mean": 0.333333,
+                "median": 0.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q50_pinball": {
+                "mean": 1200.0,
+                "median": 1800.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1800.0,
+                "sum": 3600.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 3.0
+              },
+              "q85_pinball": {
+                "mean": 1260.0,
+                "median": 1080.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1620.0,
+                "sum": 3780.0
+              },
+              "ratio": {
+                "mean": 0.805556,
+                "median": 0.75,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 2.416667
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": null,
+              "coverage_pct": null,
+              "mae": null,
+              "mape_pct": null,
+              "mdape_pct": null,
+              "mean_width": null,
+              "n_units": 0,
+              "n_units_interval": 0,
+              "n_units_pct": 0,
+              "n_units_ratio": 0,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": null
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": null
+                }
+              ],
+              "rmse": null,
+              "typical_ratio": null
+            },
+            "key": "4-6",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 2,
+            "n_tasks": 1,
+            "n_trials": 2,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 2,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q85_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 2,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              }
+            }
+          }
+        ],
+        "size": [
+          {
+            "forecast": {
+              "bias": -2400.0,
+              "coverage_pct": null,
+              "mae": 2400.0,
+              "mape_pct": 19.444444,
+              "mdape_pct": 25.0,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 1200.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 1260.0
+                }
+              ],
+              "rmse": 2939.387691,
+              "typical_ratio": 0.793701
+            },
+            "key": "1-8h",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 3,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 2400.0,
+                "median": 3600,
+                "n": 3,
+                "n_units": 1,
+                "p85": 3600,
+                "sum": 7200.0
+              },
+              "error": {
+                "mean": -2400.0,
+                "median": -3600,
+                "n": 3,
+                "n_units": 1,
+                "p85": 0,
+                "sum": -7200.0
+              },
+              "q50_hit": {
+                "mean": 0.333333,
+                "median": 0.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q50_pinball": {
+                "mean": 1200.0,
+                "median": 1800.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1800.0,
+                "sum": 3600.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 3.0
+              },
+              "q85_pinball": {
+                "mean": 1260.0,
+                "median": 1080.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1620.0,
+                "sum": 3780.0
+              },
+              "ratio": {
+                "mean": 0.805556,
+                "median": 0.75,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 2.416667
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": -14400.0,
+              "coverage_pct": null,
+              "mae": 14400.0,
+              "mape_pct": 33.333333,
+              "mdape_pct": 33.333333,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 7200.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 3240.0
+                }
+              ],
+              "rmse": 14400.0,
+              "typical_ratio": 0.666667
+            },
+            "key": "8-24h",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 14400.0,
+                "median": 14400,
+                "n": 1,
+                "n_units": 1,
+                "p85": 14400,
+                "sum": 14400.0
+              },
+              "error": {
+                "mean": -14400.0,
+                "median": -14400,
+                "n": 1,
+                "n_units": 1,
+                "p85": -14400,
+                "sum": -14400.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 7200.0,
+                "median": 7200.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 7200.0,
+                "sum": 7200.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q85_pinball": {
+                "mean": 3240.0,
+                "median": 3240.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 3240.0,
+                "sum": 3240.0
+              },
+              "ratio": {
+                "mean": 0.666667,
+                "median": 0.666667,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.666667,
+                "sum": 0.666667
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": null,
+              "coverage_pct": null,
+              "mae": null,
+              "mape_pct": null,
+              "mdape_pct": null,
+              "mean_width": null,
+              "n_units": 0,
+              "n_units_interval": 0,
+              "n_units_pct": 0,
+              "n_units_ratio": 0,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": null
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": null
+                }
+              ],
+              "rmse": null,
+              "typical_ratio": null
+            },
+            "key": null,
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 1,
+            "n_pending": 2,
+            "n_tasks": 1,
+            "n_trials": 3,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 2,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q85_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 2,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              }
+            }
+          }
+        ],
+        "type": [
+          {
+            "forecast": {
+              "bias": -14400.0,
+              "coverage_pct": null,
+              "mae": 14400.0,
+              "mape_pct": 33.333333,
+              "mdape_pct": 33.333333,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 7200.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 3240.0
+                }
+              ],
+              "rmse": 14400.0,
+              "typical_ratio": 0.666667
+            },
+            "key": "bugfix",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 14400.0,
+                "median": 14400,
+                "n": 1,
+                "n_units": 1,
+                "p85": 14400,
+                "sum": 14400.0
+              },
+              "error": {
+                "mean": -14400.0,
+                "median": -14400,
+                "n": 1,
+                "n_units": 1,
+                "p85": -14400,
+                "sum": -14400.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 7200.0,
+                "median": 7200.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 7200.0,
+                "sum": 7200.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q85_pinball": {
+                "mean": 3240.0,
+                "median": 3240.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 3240.0,
+                "sum": 3240.0
+              },
+              "ratio": {
+                "mean": 0.666667,
+                "median": 0.666667,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.666667,
+                "sum": 0.666667
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": -2400.0,
+              "coverage_pct": null,
+              "mae": 2400.0,
+              "mape_pct": 19.444444,
+              "mdape_pct": 25.0,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 2,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 1200.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 2,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 1260.0
+                }
+              ],
+              "rmse": 2939.387691,
+              "typical_ratio": 0.793701
+            },
+            "key": "feature",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 1,
+            "n_pending": 2,
+            "n_tasks": 2,
+            "n_trials": 6,
+            "n_units": 2,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 2400.0,
+                "median": 3600,
+                "n": 3,
+                "n_units": 1,
+                "p85": 3600,
+                "sum": 7200.0
+              },
+              "error": {
+                "mean": -2400.0,
+                "median": -3600,
+                "n": 3,
+                "n_units": 1,
+                "p85": 0,
+                "sum": -7200.0
+              },
+              "q50_hit": {
+                "mean": 0.166667,
+                "median": 0.0,
+                "n": 5,
+                "n_units": 2,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q50_pinball": {
+                "mean": 1200.0,
+                "median": 1800.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1800.0,
+                "sum": 3600.0
+              },
+              "q85_hit": {
+                "mean": 0.5,
+                "median": 0.0,
+                "n": 5,
+                "n_units": 2,
+                "p85": 1.0,
+                "sum": 3.0
+              },
+              "q85_pinball": {
+                "mean": 1260.0,
+                "median": 1080.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1620.0,
+                "sum": 3780.0
+              },
+              "ratio": {
+                "mean": 0.805556,
+                "median": 0.75,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 2.416667
+              }
+            }
+          }
+        ]
+      },
+      "n_filtered_out": 0,
+      "overall": {
+        "forecast": {
+          "bias": -8400.0,
+          "coverage_pct": null,
+          "mae": 8400.0,
+          "mape_pct": 26.388889,
+          "mdape_pct": 33.333333,
+          "mean_width": null,
+          "n_units": 2,
+          "n_units_interval": 0,
+          "n_units_pct": 2,
+          "n_units_ratio": 2,
+          "quantiles": [
+            {
+              "n_indeterminate": 0,
+              "n_units": 3,
+              "name": "q50",
+              "observed_high_pct": null,
+              "observed_low_pct": null,
+              "observed_pct": null,
+              "p": 0.5,
+              "pinball": 4200.0
+            },
+            {
+              "n_indeterminate": 0,
+              "n_units": 3,
+              "name": "q85",
+              "observed_high_pct": null,
+              "observed_low_pct": null,
+              "observed_pct": null,
+              "p": 0.85,
+              "pinball": 2250.0
+            }
+          ],
+          "rmse": 10392.304845,
+          "typical_ratio": 0.727416
+        },
+        "low_sample": true,
+        "metrics": {},
+        "n_errors": 0,
+        "n_excluded": 1,
+        "n_pending": 2,
+        "n_tasks": 3,
+        "n_trials": 7,
+        "n_units": 3,
+        "n_unknown": 0,
+        "scores": {
+          "abs_error": {
+            "mean": 8400.0,
+            "median": 3600,
+            "n": 4,
+            "n_units": 2,
+            "p85": 14400,
+            "sum": 21600.0
+          },
+          "error": {
+            "mean": -8400.0,
+            "median": -14400,
+            "n": 4,
+            "n_units": 2,
+            "p85": 0,
+            "sum": -21600.0
+          },
+          "q50_hit": {
+            "mean": 0.111111,
+            "median": 0.0,
+            "n": 6,
+            "n_units": 3,
+            "p85": 0.0,
+            "sum": 1.0
+          },
+          "q50_pinball": {
+            "mean": 4200.0,
+            "median": 1800.0,
+            "n": 4,
+            "n_units": 2,
+            "p85": 7200.0,
+            "sum": 10800.0
+          },
+          "q85_hit": {
+            "mean": 0.666667,
+            "median": 1.0,
+            "n": 6,
+            "n_units": 3,
+            "p85": 1.0,
+            "sum": 4.0
+          },
+          "q85_pinball": {
+            "mean": 2250.0,
+            "median": 1620.0,
+            "n": 4,
+            "n_units": 2,
+            "p85": 3240.0,
+            "sum": 7020.0
+          },
+          "ratio": {
+            "mean": 0.736111,
+            "median": 0.666667,
+            "n": 4,
+            "n_units": 2,
+            "p85": 1.0,
+            "sum": 3.083334
+          }
+        }
+      },
+      "variant": "delivery.expected_finish@1"
+    },
+    {
+      "by": {
+        "effort": [
+          {
+            "forecast": {
+              "bias": -4350.0,
+              "coverage_pct": null,
+              "mae": 4350.0,
+              "mape_pct": 17.361111,
+              "mdape_pct": 16.666667,
+              "mean_width": null,
+              "n_units": 2,
+              "n_units_interval": 0,
+              "n_units_pct": 2,
+              "n_units_ratio": 2,
+              "quantiles": [
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 2,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 2175.0
+                },
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 2,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 720.0
+                }
+              ],
+              "rmse": 5209.126606,
+              "typical_ratio": 0.825513
+            },
+            "key": null,
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 1,
+            "n_tasks": 3,
+            "n_trials": 5,
+            "n_units": 3,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 4350.0,
+                "median": 1800,
+                "n": 4,
+                "n_units": 2,
+                "p85": 7200,
+                "sum": 11700.0
+              },
+              "error": {
+                "mean": -4350.0,
+                "median": -7200,
+                "n": 4,
+                "n_units": 2,
+                "p85": -900,
+                "sum": -11700.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 2175.0,
+                "median": 900.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 3600.0,
+                "sum": 5850.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 1.0,
+                "sum": 4.0
+              },
+              "q85_pinball": {
+                "mean": 720.0,
+                "median": 540.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 1080.0,
+                "sum": 2160.0
+              },
+              "ratio": {
+                "mean": 0.826389,
+                "median": 0.833333,
+                "n": 4,
+                "n_units": 2,
+                "p85": 0.875,
+                "sum": 3.291666
+              }
+            }
+          }
+        ],
+        "grade": [
+          {
+            "forecast": {
+              "bias": null,
+              "coverage_pct": null,
+              "mae": null,
+              "mape_pct": null,
+              "mdape_pct": null,
+              "mean_width": null,
+              "n_units": 0,
+              "n_units_interval": 0,
+              "n_units_pct": 0,
+              "n_units_ratio": 0,
+              "quantiles": [
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 0,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": null
+                },
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 0,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": null
+                }
+              ],
+              "rmse": null,
+              "typical_ratio": null
+            },
+            "key": "large",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 1,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {}
+          },
+          {
+            "forecast": {
+              "bias": -1500.0,
+              "coverage_pct": null,
+              "mae": 1500.0,
+              "mape_pct": 18.055556,
+              "mdape_pct": 16.666667,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 750.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 360.0
+                }
+              ],
+              "rmse": 1558.845727,
+              "typical_ratio": 0.817766
+            },
+            "key": "medium",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 3,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 1500.0,
+                "median": 1800,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1800,
+                "sum": 4500.0
+              },
+              "error": {
+                "mean": -1500.0,
+                "median": -1800,
+                "n": 3,
+                "n_units": 1,
+                "p85": -900,
+                "sum": -4500.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 750.0,
+                "median": 900.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 900.0,
+                "sum": 2250.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 3.0
+              },
+              "q85_pinball": {
+                "mean": 360.0,
+                "median": 270.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 540.0,
+                "sum": 1080.0
+              },
+              "ratio": {
+                "mean": 0.819444,
+                "median": 0.833333,
+                "n": 3,
+                "n_units": 1,
+                "p85": 0.875,
+                "sum": 2.458333
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": -7200.0,
+              "coverage_pct": null,
+              "mae": 7200.0,
+              "mape_pct": 16.666667,
+              "mdape_pct": 16.666667,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 3600.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 1080.0
+                }
+              ],
+              "rmse": 7200.0,
+              "typical_ratio": 0.833333
+            },
+            "key": "small",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 7200.0,
+                "median": 7200,
+                "n": 1,
+                "n_units": 1,
+                "p85": 7200,
+                "sum": 7200.0
+              },
+              "error": {
+                "mean": -7200.0,
+                "median": -7200,
+                "n": 1,
+                "n_units": 1,
+                "p85": -7200,
+                "sum": -7200.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 3600.0,
+                "median": 3600.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 3600.0,
+                "sum": 3600.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q85_pinball": {
+                "mean": 1080.0,
+                "median": 1080.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1080.0,
+                "sum": 1080.0
+              },
+              "ratio": {
+                "mean": 0.833333,
+                "median": 0.833333,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.833333,
+                "sum": 0.833333
+              }
+            }
+          }
+        ],
+        "guessed_type": [
+          {
+            "forecast": {
+              "bias": -7200.0,
+              "coverage_pct": null,
+              "mae": 7200.0,
+              "mape_pct": 16.666667,
+              "mdape_pct": 16.666667,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 3600.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 1080.0
+                }
+              ],
+              "rmse": 7200.0,
+              "typical_ratio": 0.833333
+            },
+            "key": "bugfix",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 7200.0,
+                "median": 7200,
+                "n": 1,
+                "n_units": 1,
+                "p85": 7200,
+                "sum": 7200.0
+              },
+              "error": {
+                "mean": -7200.0,
+                "median": -7200,
+                "n": 1,
+                "n_units": 1,
+                "p85": -7200,
+                "sum": -7200.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 3600.0,
+                "median": 3600.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 3600.0,
+                "sum": 3600.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q85_pinball": {
+                "mean": 1080.0,
+                "median": 1080.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1080.0,
+                "sum": 1080.0
+              },
+              "ratio": {
+                "mean": 0.833333,
+                "median": 0.833333,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.833333,
+                "sum": 0.833333
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": -1500.0,
+              "coverage_pct": null,
+              "mae": 1500.0,
+              "mape_pct": 18.055556,
+              "mdape_pct": 16.666667,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 750.0
+                },
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 360.0
+                }
+              ],
+              "rmse": 1558.845727,
+              "typical_ratio": 0.817766
+            },
+            "key": "feature",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 1,
+            "n_tasks": 2,
+            "n_trials": 4,
+            "n_units": 2,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 1500.0,
+                "median": 1800,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1800,
+                "sum": 4500.0
+              },
+              "error": {
+                "mean": -1500.0,
+                "median": -1800,
+                "n": 3,
+                "n_units": 1,
+                "p85": -900,
+                "sum": -4500.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 750.0,
+                "median": 900.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 900.0,
+                "sum": 2250.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 3.0
+              },
+              "q85_pinball": {
+                "mean": 360.0,
+                "median": 270.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 540.0,
+                "sum": 1080.0
+              },
+              "ratio": {
+                "mean": 0.819444,
+                "median": 0.833333,
+                "n": 3,
+                "n_units": 1,
+                "p85": 0.875,
+                "sum": 2.458333
+              }
+            }
+          }
+        ],
+        "horizon": [
+          {
+            "forecast": {
+              "bias": -1800.0,
+              "coverage_pct": null,
+              "mae": 1800.0,
+              "mape_pct": 16.666667,
+              "mdape_pct": 16.666667,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 900.0
+                },
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 270.0
+                }
+              ],
+              "rmse": 1800.0,
+              "typical_ratio": 0.833333
+            },
+            "key": "building",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 1,
+            "n_tasks": 2,
+            "n_trials": 2,
+            "n_units": 2,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 1800.0,
+                "median": 1800,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1800,
+                "sum": 1800.0
+              },
+              "error": {
+                "mean": -1800.0,
+                "median": -1800,
+                "n": 1,
+                "n_units": 1,
+                "p85": -1800,
+                "sum": -1800.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 900.0,
+                "median": 900.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 900.0,
+                "sum": 900.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q85_pinball": {
+                "mean": 270.0,
+                "median": 270.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 270.0,
+                "sum": 270.0
+              },
+              "ratio": {
+                "mean": 0.833333,
+                "median": 0.833333,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.833333,
+                "sum": 0.833333
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": -900.0,
+              "coverage_pct": null,
+              "mae": 900.0,
+              "mape_pct": 25.0,
+              "mdape_pct": 25.0,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 450.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 270.0
+                }
+              ],
+              "rmse": 900.0,
+              "typical_ratio": 0.75
+            },
+            "key": "integrating",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 900.0,
+                "median": 900,
+                "n": 1,
+                "n_units": 1,
+                "p85": 900,
+                "sum": 900.0
+              },
+              "error": {
+                "mean": -900.0,
+                "median": -900,
+                "n": 1,
+                "n_units": 1,
+                "p85": -900,
+                "sum": -900.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 450.0,
+                "median": 450.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 450.0,
+                "sum": 450.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q85_pinball": {
+                "mean": 270.0,
+                "median": 270.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 270.0,
+                "sum": 270.0
+              },
+              "ratio": {
+                "mean": 0.75,
+                "median": 0.75,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.75,
+                "sum": 0.75
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": -4500.0,
+              "coverage_pct": null,
+              "mae": 4500.0,
+              "mape_pct": 14.583333,
+              "mdape_pct": 12.5,
+              "mean_width": null,
+              "n_units": 2,
+              "n_units_interval": 0,
+              "n_units_pct": 2,
+              "n_units_ratio": 2,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 2,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 2250.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 2,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 810.0
+                }
+              ],
+              "rmse": 5247.856705,
+              "typical_ratio": 0.853912
+            },
+            "key": "planning",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 2,
+            "n_trials": 2,
+            "n_units": 2,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 4500.0,
+                "median": 1800,
+                "n": 2,
+                "n_units": 2,
+                "p85": 7200,
+                "sum": 9000.0
+              },
+              "error": {
+                "mean": -4500.0,
+                "median": -7200,
+                "n": 2,
+                "n_units": 2,
+                "p85": -1800,
+                "sum": -9000.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 2,
+                "n_units": 2,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 2250.0,
+                "median": 900.0,
+                "n": 2,
+                "n_units": 2,
+                "p85": 3600.0,
+                "sum": 4500.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 2,
+                "n_units": 2,
+                "p85": 1.0,
+                "sum": 2.0
+              },
+              "q85_pinball": {
+                "mean": 810.0,
+                "median": 540.0,
+                "n": 2,
+                "n_units": 2,
+                "p85": 1080.0,
+                "sum": 1620.0
+              },
+              "ratio": {
+                "mean": 0.854167,
+                "median": 0.833333,
+                "n": 2,
+                "n_units": 2,
+                "p85": 0.875,
+                "sum": 1.708333
+              }
+            }
+          }
+        ],
+        "model": [
+          {
+            "forecast": {
+              "bias": -4350.0,
+              "coverage_pct": null,
+              "mae": 4350.0,
+              "mape_pct": 17.361111,
+              "mdape_pct": 16.666667,
+              "mean_width": null,
+              "n_units": 2,
+              "n_units_interval": 0,
+              "n_units_pct": 2,
+              "n_units_ratio": 2,
+              "quantiles": [
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 2,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 2175.0
+                },
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 2,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 720.0
+                }
+              ],
+              "rmse": 5209.126606,
+              "typical_ratio": 0.825513
+            },
+            "key": null,
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 1,
+            "n_tasks": 3,
+            "n_trials": 5,
+            "n_units": 3,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 4350.0,
+                "median": 1800,
+                "n": 4,
+                "n_units": 2,
+                "p85": 7200,
+                "sum": 11700.0
+              },
+              "error": {
+                "mean": -4350.0,
+                "median": -7200,
+                "n": 4,
+                "n_units": 2,
+                "p85": -900,
+                "sum": -11700.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 2175.0,
+                "median": 900.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 3600.0,
+                "sum": 5850.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 1.0,
+                "sum": 4.0
+              },
+              "q85_pinball": {
+                "mean": 720.0,
+                "median": 540.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 1080.0,
+                "sum": 2160.0
+              },
+              "ratio": {
+                "mean": 0.826389,
+                "median": 0.833333,
+                "n": 4,
+                "n_units": 2,
+                "p85": 0.875,
+                "sum": 3.291666
+              }
+            }
+          }
+        ],
+        "month": [
+          {
+            "forecast": {
+              "bias": -4350.0,
+              "coverage_pct": null,
+              "mae": 4350.0,
+              "mape_pct": 17.361111,
+              "mdape_pct": 16.666667,
+              "mean_width": null,
+              "n_units": 2,
+              "n_units_interval": 0,
+              "n_units_pct": 2,
+              "n_units_ratio": 2,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 2,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 2175.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 2,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 720.0
+                }
+              ],
+              "rmse": 5209.126606,
+              "typical_ratio": 0.825513
+            },
+            "key": "2026-11",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 2,
+            "n_trials": 4,
+            "n_units": 2,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 4350.0,
+                "median": 1800,
+                "n": 4,
+                "n_units": 2,
+                "p85": 7200,
+                "sum": 11700.0
+              },
+              "error": {
+                "mean": -4350.0,
+                "median": -7200,
+                "n": 4,
+                "n_units": 2,
+                "p85": -900,
+                "sum": -11700.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 2175.0,
+                "median": 900.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 3600.0,
+                "sum": 5850.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 1.0,
+                "sum": 4.0
+              },
+              "q85_pinball": {
+                "mean": 720.0,
+                "median": 540.0,
+                "n": 4,
+                "n_units": 2,
+                "p85": 1080.0,
+                "sum": 2160.0
+              },
+              "ratio": {
+                "mean": 0.826389,
+                "median": 0.833333,
+                "n": 4,
+                "n_units": 2,
+                "p85": 0.875,
+                "sum": 3.291666
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": null,
+              "coverage_pct": null,
+              "mae": null,
+              "mape_pct": null,
+              "mdape_pct": null,
+              "mean_width": null,
+              "n_units": 0,
+              "n_units_interval": 0,
+              "n_units_pct": 0,
+              "n_units_ratio": 0,
+              "quantiles": [
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 0,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": null
+                },
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 0,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": null
+                }
+              ],
+              "rmse": null,
+              "typical_ratio": null
+            },
+            "key": "2026-12",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 1,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {}
+          }
+        ],
+        "pieces": [
+          {
+            "forecast": {
+              "bias": -7200.0,
+              "coverage_pct": null,
+              "mae": 7200.0,
+              "mape_pct": 16.666667,
+              "mdape_pct": 16.666667,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 3600.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 1080.0
+                }
+              ],
+              "rmse": 7200.0,
+              "typical_ratio": 0.833333
+            },
+            "key": "1",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 7200.0,
+                "median": 7200,
+                "n": 1,
+                "n_units": 1,
+                "p85": 7200,
+                "sum": 7200.0
+              },
+              "error": {
+                "mean": -7200.0,
+                "median": -7200,
+                "n": 1,
+                "n_units": 1,
+                "p85": -7200,
+                "sum": -7200.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 3600.0,
+                "median": 3600.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 3600.0,
+                "sum": 3600.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q85_pinball": {
+                "mean": 1080.0,
+                "median": 1080.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1080.0,
+                "sum": 1080.0
+              },
+              "ratio": {
+                "mean": 0.833333,
+                "median": 0.833333,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.833333,
+                "sum": 0.833333
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": -1500.0,
+              "coverage_pct": null,
+              "mae": 1500.0,
+              "mape_pct": 18.055556,
+              "mdape_pct": 16.666667,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 750.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 360.0
+                }
+              ],
+              "rmse": 1558.845727,
+              "typical_ratio": 0.817766
+            },
+            "key": "2-3",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 3,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 1500.0,
+                "median": 1800,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1800,
+                "sum": 4500.0
+              },
+              "error": {
+                "mean": -1500.0,
+                "median": -1800,
+                "n": 3,
+                "n_units": 1,
+                "p85": -900,
+                "sum": -4500.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 750.0,
+                "median": 900.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 900.0,
+                "sum": 2250.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 3.0
+              },
+              "q85_pinball": {
+                "mean": 360.0,
+                "median": 270.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 540.0,
+                "sum": 1080.0
+              },
+              "ratio": {
+                "mean": 0.819444,
+                "median": 0.833333,
+                "n": 3,
+                "n_units": 1,
+                "p85": 0.875,
+                "sum": 2.458333
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": null,
+              "coverage_pct": null,
+              "mae": null,
+              "mape_pct": null,
+              "mdape_pct": null,
+              "mean_width": null,
+              "n_units": 0,
+              "n_units_interval": 0,
+              "n_units_pct": 0,
+              "n_units_ratio": 0,
+              "quantiles": [
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 0,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": null
+                },
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 0,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": null
+                }
+              ],
+              "rmse": null,
+              "typical_ratio": null
+            },
+            "key": "4-6",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 1,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {}
+          }
+        ],
+        "size": [
+          {
+            "forecast": {
+              "bias": -1500.0,
+              "coverage_pct": null,
+              "mae": 1500.0,
+              "mape_pct": 18.055556,
+              "mdape_pct": 16.666667,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 750.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 360.0
+                }
+              ],
+              "rmse": 1558.845727,
+              "typical_ratio": 0.817766
+            },
+            "key": "1-8h",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 3,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 1500.0,
+                "median": 1800,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1800,
+                "sum": 4500.0
+              },
+              "error": {
+                "mean": -1500.0,
+                "median": -1800,
+                "n": 3,
+                "n_units": 1,
+                "p85": -900,
+                "sum": -4500.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 750.0,
+                "median": 900.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 900.0,
+                "sum": 2250.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 3.0
+              },
+              "q85_pinball": {
+                "mean": 360.0,
+                "median": 270.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 540.0,
+                "sum": 1080.0
+              },
+              "ratio": {
+                "mean": 0.819444,
+                "median": 0.833333,
+                "n": 3,
+                "n_units": 1,
+                "p85": 0.875,
+                "sum": 2.458333
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": -7200.0,
+              "coverage_pct": null,
+              "mae": 7200.0,
+              "mape_pct": 16.666667,
+              "mdape_pct": 16.666667,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 3600.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 1080.0
+                }
+              ],
+              "rmse": 7200.0,
+              "typical_ratio": 0.833333
+            },
+            "key": "8-24h",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 7200.0,
+                "median": 7200,
+                "n": 1,
+                "n_units": 1,
+                "p85": 7200,
+                "sum": 7200.0
+              },
+              "error": {
+                "mean": -7200.0,
+                "median": -7200,
+                "n": 1,
+                "n_units": 1,
+                "p85": -7200,
+                "sum": -7200.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 3600.0,
+                "median": 3600.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 3600.0,
+                "sum": 3600.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q85_pinball": {
+                "mean": 1080.0,
+                "median": 1080.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1080.0,
+                "sum": 1080.0
+              },
+              "ratio": {
+                "mean": 0.833333,
+                "median": 0.833333,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.833333,
+                "sum": 0.833333
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": null,
+              "coverage_pct": null,
+              "mae": null,
+              "mape_pct": null,
+              "mdape_pct": null,
+              "mean_width": null,
+              "n_units": 0,
+              "n_units_interval": 0,
+              "n_units_pct": 0,
+              "n_units_ratio": 0,
+              "quantiles": [
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 0,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": null
+                },
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 0,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": null
+                }
+              ],
+              "rmse": null,
+              "typical_ratio": null
+            },
+            "key": null,
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 1,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {}
+          }
+        ],
+        "type": [
+          {
+            "forecast": {
+              "bias": -7200.0,
+              "coverage_pct": null,
+              "mae": 7200.0,
+              "mape_pct": 16.666667,
+              "mdape_pct": 16.666667,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 3600.0
+                },
+                {
+                  "n_indeterminate": 0,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 1080.0
+                }
+              ],
+              "rmse": 7200.0,
+              "typical_ratio": 0.833333
+            },
+            "key": "bugfix",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 0,
+            "n_tasks": 1,
+            "n_trials": 1,
+            "n_units": 1,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 7200.0,
+                "median": 7200,
+                "n": 1,
+                "n_units": 1,
+                "p85": 7200,
+                "sum": 7200.0
+              },
+              "error": {
+                "mean": -7200.0,
+                "median": -7200,
+                "n": 1,
+                "n_units": 1,
+                "p85": -7200,
+                "sum": -7200.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 3600.0,
+                "median": 3600.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 3600.0,
+                "sum": 3600.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 1.0
+              },
+              "q85_pinball": {
+                "mean": 1080.0,
+                "median": 1080.0,
+                "n": 1,
+                "n_units": 1,
+                "p85": 1080.0,
+                "sum": 1080.0
+              },
+              "ratio": {
+                "mean": 0.833333,
+                "median": 0.833333,
+                "n": 1,
+                "n_units": 1,
+                "p85": 0.833333,
+                "sum": 0.833333
+              }
+            }
+          },
+          {
+            "forecast": {
+              "bias": -1500.0,
+              "coverage_pct": null,
+              "mae": 1500.0,
+              "mape_pct": 18.055556,
+              "mdape_pct": 16.666667,
+              "mean_width": null,
+              "n_units": 1,
+              "n_units_interval": 0,
+              "n_units_pct": 1,
+              "n_units_ratio": 1,
+              "quantiles": [
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 1,
+                  "name": "q50",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.5,
+                  "pinball": 750.0
+                },
+                {
+                  "n_indeterminate": 1,
+                  "n_units": 1,
+                  "name": "q85",
+                  "observed_high_pct": null,
+                  "observed_low_pct": null,
+                  "observed_pct": null,
+                  "p": 0.85,
+                  "pinball": 360.0
+                }
+              ],
+              "rmse": 1558.845727,
+              "typical_ratio": 0.817766
+            },
+            "key": "feature",
+            "low_sample": true,
+            "metrics": {},
+            "n_errors": 0,
+            "n_excluded": 0,
+            "n_pending": 1,
+            "n_tasks": 2,
+            "n_trials": 4,
+            "n_units": 2,
+            "n_unknown": 0,
+            "scores": {
+              "abs_error": {
+                "mean": 1500.0,
+                "median": 1800,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1800,
+                "sum": 4500.0
+              },
+              "error": {
+                "mean": -1500.0,
+                "median": -1800,
+                "n": 3,
+                "n_units": 1,
+                "p85": -900,
+                "sum": -4500.0
+              },
+              "q50_hit": {
+                "mean": 0.0,
+                "median": 0.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 0.0,
+                "sum": 0.0
+              },
+              "q50_pinball": {
+                "mean": 750.0,
+                "median": 900.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 900.0,
+                "sum": 2250.0
+              },
+              "q85_hit": {
+                "mean": 1.0,
+                "median": 1.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 1.0,
+                "sum": 3.0
+              },
+              "q85_pinball": {
+                "mean": 360.0,
+                "median": 270.0,
+                "n": 3,
+                "n_units": 1,
+                "p85": 540.0,
+                "sum": 1080.0
+              },
+              "ratio": {
+                "mean": 0.819444,
+                "median": 0.833333,
+                "n": 3,
+                "n_units": 1,
+                "p85": 0.875,
+                "sum": 2.458333
+              }
+            }
+          }
+        ]
+      },
+      "n_filtered_out": 0,
+      "overall": {
+        "forecast": {
+          "bias": -4350.0,
+          "coverage_pct": null,
+          "mae": 4350.0,
+          "mape_pct": 17.361111,
+          "mdape_pct": 16.666667,
+          "mean_width": null,
+          "n_units": 2,
+          "n_units_interval": 0,
+          "n_units_pct": 2,
+          "n_units_ratio": 2,
+          "quantiles": [
+            {
+              "n_indeterminate": 1,
+              "n_units": 2,
+              "name": "q50",
+              "observed_high_pct": null,
+              "observed_low_pct": null,
+              "observed_pct": null,
+              "p": 0.5,
+              "pinball": 2175.0
+            },
+            {
+              "n_indeterminate": 1,
+              "n_units": 2,
+              "name": "q85",
+              "observed_high_pct": null,
+              "observed_low_pct": null,
+              "observed_pct": null,
+              "p": 0.85,
+              "pinball": 720.0
+            }
+          ],
+          "rmse": 5209.126606,
+          "typical_ratio": 0.825513
+        },
+        "low_sample": true,
+        "metrics": {},
+        "n_errors": 0,
+        "n_excluded": 0,
+        "n_pending": 1,
+        "n_tasks": 3,
+        "n_trials": 5,
+        "n_units": 3,
+        "n_unknown": 0,
+        "scores": {
+          "abs_error": {
+            "mean": 4350.0,
+            "median": 1800,
+            "n": 4,
+            "n_units": 2,
+            "p85": 7200,
+            "sum": 11700.0
+          },
+          "error": {
+            "mean": -4350.0,
+            "median": -7200,
+            "n": 4,
+            "n_units": 2,
+            "p85": -900,
+            "sum": -11700.0
+          },
+          "q50_hit": {
+            "mean": 0.0,
+            "median": 0.0,
+            "n": 4,
+            "n_units": 2,
+            "p85": 0.0,
+            "sum": 0.0
+          },
+          "q50_pinball": {
+            "mean": 2175.0,
+            "median": 900.0,
+            "n": 4,
+            "n_units": 2,
+            "p85": 3600.0,
+            "sum": 5850.0
+          },
+          "q85_hit": {
+            "mean": 1.0,
+            "median": 1.0,
+            "n": 4,
+            "n_units": 2,
+            "p85": 1.0,
+            "sum": 4.0
+          },
+          "q85_pinball": {
+            "mean": 720.0,
+            "median": 540.0,
+            "n": 4,
+            "n_units": 2,
+            "p85": 1080.0,
+            "sum": 2160.0
+          },
+          "ratio": {
+            "mean": 0.826389,
+            "median": 0.833333,
+            "n": 4,
+            "n_units": 2,
+            "p85": 0.875,
+            "sum": 3.291666
+          }
+        }
+      },
+      "variant": "delivery.remaining@2"
+    }
+  ]
+}
