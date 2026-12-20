@@ -126,9 +126,11 @@ func (s *Server) workSvc() *work.Service {
 	return s.workService
 }
 
-// workChanged publishes the `work` event: the app refetches the item.
+// workChanged publishes the `work` event: the app refetches the item. A work item that closed
+// finishes its to-dos and settles the bugs it was fixing.
 func (s *Server) workChanged(id string) {
 	s.workTodoSync(id)
+	s.settleCommissionBugs(id)
 	s.bus.Publish(events.Event{Type: "work", Data: map[string]string{"id": id}})
 }
 

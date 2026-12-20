@@ -373,6 +373,234 @@
         ],
         "type": "object"
       },
+      "BugEvent": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "bug_id": {
+            "type": "string"
+          },
+          "data": {
+            "additionalProperties": {},
+            "type": "object"
+          },
+          "from_status": {
+            "type": "string"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "to_status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "bug_id",
+          "id",
+          "kind",
+          "to_status"
+        ],
+        "type": "object"
+      },
+      "BugFileRequest": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "issue_number": {
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "BugList": {
+        "properties": {
+          "bugs": {
+            "items": {
+              "$ref": "#/components/schemas/BugView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "bugs"
+        ],
+        "type": "object"
+      },
+      "BugPatchRequest": {
+        "properties": {
+          "duplicate_of": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "BugStartRequest": {
+        "properties": {
+          "as": {
+            "type": "string"
+          },
+          "confirm_budget": {
+            "type": "boolean"
+          },
+          "model": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "as"
+        ],
+        "type": "object"
+      },
+      "BugView": {
+        "properties": {
+          "closed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "duplicate_of": {
+            "type": "string"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/BugEvent"
+            },
+            "type": "array"
+          },
+          "feature_changed_lines": {
+            "type": "integer"
+          },
+          "feature_cost_micros": {
+            "type": "integer"
+          },
+          "feature_merged_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "feature_pr_number": {
+            "type": "integer"
+          },
+          "feature_pr_url": {
+            "type": "string"
+          },
+          "fix_kind": {
+            "type": "string"
+          },
+          "fix_pr_number": {
+            "type": "integer"
+          },
+          "fix_pr_url": {
+            "type": "string"
+          },
+          "fix_session_id": {
+            "type": "string"
+          },
+          "fix_work_id": {
+            "type": "string"
+          },
+          "fixed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fixing_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "found_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "issue_number": {
+            "type": "integer"
+          },
+          "issue_url": {
+            "type": "string"
+          },
+          "reopen_count": {
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "severity_source": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "suggested_severity": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "triage_failed": {
+            "type": "boolean"
+          },
+          "triage_kind": {
+            "type": "string"
+          },
+          "triage_model": {
+            "type": "string"
+          },
+          "triage_reason": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "created_at",
+          "description",
+          "events",
+          "found_at",
+          "id",
+          "reopen_count",
+          "repo",
+          "source",
+          "status",
+          "title",
+          "updated_at",
+          "work_id"
+        ],
+        "type": "object"
+      },
       "BusinessBudget": {
         "properties": {
           "month_budget_usd": {
@@ -3283,6 +3511,28 @@
         ],
         "type": "object"
       },
+      "MendStat": {
+        "properties": {
+          "judged": {
+            "type": "integer"
+          },
+          "runs": {
+            "type": "integer"
+          },
+          "succeeded": {
+            "type": "integer"
+          },
+          "success_pct": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "judged",
+          "runs",
+          "succeeded"
+        ],
+        "type": "object"
+      },
       "Message": {
         "properties": {
           "at": {
@@ -4190,6 +4440,383 @@
           "level",
           "name",
           "policy"
+        ],
+        "type": "object"
+      },
+      "QualityBreakdown": {
+        "properties": {
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/QualityGroup"
+            },
+            "type": "array"
+          },
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "groups",
+          "key",
+          "label"
+        ],
+        "type": "object"
+      },
+      "QualityCommission": {
+        "properties": {
+          "bugs": {
+            "type": "integer"
+          },
+          "fix_cost_usd": {
+            "type": "number"
+          },
+          "open": {
+            "type": "integer"
+          },
+          "project": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "work_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bugs",
+          "fix_cost_usd",
+          "open",
+          "project",
+          "title",
+          "work_id"
+        ],
+        "type": "object"
+      },
+      "QualityCost": {
+        "properties": {
+          "bugs_with_fix": {
+            "type": "integer"
+          },
+          "feature_cost_usd": {
+            "type": "number"
+          },
+          "fix_share_pct": {
+            "type": "number"
+          },
+          "median_usd": {
+            "type": "number"
+          },
+          "total_usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "bugs_with_fix",
+          "feature_cost_usd",
+          "total_usd"
+        ],
+        "type": "object"
+      },
+      "QualityCounts": {
+        "properties": {
+          "bugs_in_merged": {
+            "type": "integer"
+          },
+          "bugs_per_merged_commission": {
+            "type": "number"
+          },
+          "bugs_per_thousand_lines": {
+            "type": "number"
+          },
+          "changed_lines": {
+            "type": "integer"
+          },
+          "commissions_with_bugs": {
+            "type": "integer"
+          },
+          "duplicate": {
+            "type": "integer"
+          },
+          "escape_rate_pct": {
+            "type": "number"
+          },
+          "fix_rate_pct": {
+            "type": "number"
+          },
+          "fixed": {
+            "type": "integer"
+          },
+          "fixed_in_window": {
+            "type": "integer"
+          },
+          "fixing": {
+            "type": "integer"
+          },
+          "found": {
+            "type": "integer"
+          },
+          "merged_commissions": {
+            "type": "integer"
+          },
+          "open": {
+            "type": "integer"
+          },
+          "reopen_rate_pct": {
+            "type": "number"
+          },
+          "reopened_bugs": {
+            "type": "integer"
+          },
+          "reopens": {
+            "type": "integer"
+          },
+          "wont_fix": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "bugs_in_merged",
+          "changed_lines",
+          "commissions_with_bugs",
+          "duplicate",
+          "fixed",
+          "fixed_in_window",
+          "fixing",
+          "found",
+          "merged_commissions",
+          "open",
+          "reopened_bugs",
+          "reopens",
+          "wont_fix"
+        ],
+        "type": "object"
+      },
+      "QualityGroup": {
+        "properties": {
+          "bugs": {
+            "type": "integer"
+          },
+          "fix_cost_usd": {
+            "type": "number"
+          },
+          "fixed": {
+            "type": "integer"
+          },
+          "value": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "bugs",
+          "fix_cost_usd",
+          "fixed",
+          "value"
+        ],
+        "type": "object"
+      },
+      "QualityPRFlow": {
+        "properties": {
+          "auto_mend": {
+            "$ref": "#/components/schemas/MendStat"
+          },
+          "ci_failures": {
+            "type": "integer"
+          },
+          "ci_failures_per_commission": {
+            "type": "number"
+          },
+          "commissions_with_ci": {
+            "type": "integer"
+          },
+          "done_to_draft_ready": {
+            "$ref": "#/components/schemas/Spread"
+          },
+          "draft_ready_to_ready": {
+            "$ref": "#/components/schemas/Spread"
+          },
+          "manual_mend": {
+            "$ref": "#/components/schemas/MendStat"
+          },
+          "merge_wait": {
+            "$ref": "#/components/schemas/Spread"
+          },
+          "merged": {
+            "type": "integer"
+          },
+          "not_merged": {
+            "type": "integer"
+          },
+          "not_merged_pct": {
+            "type": "number"
+          },
+          "ready_to_merged": {
+            "$ref": "#/components/schemas/Spread"
+          }
+        },
+        "required": [
+          "auto_mend",
+          "ci_failures",
+          "commissions_with_ci",
+          "done_to_draft_ready",
+          "draft_ready_to_ready",
+          "manual_mend",
+          "merge_wait",
+          "merged",
+          "not_merged",
+          "ready_to_merged"
+        ],
+        "type": "object"
+      },
+      "QualityReport": {
+        "properties": {
+          "breakdowns": {
+            "items": {
+              "$ref": "#/components/schemas/QualityBreakdown"
+            },
+            "type": "array"
+          },
+          "cost": {
+            "$ref": "#/components/schemas/QualityCost"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/QualityCounts"
+          },
+          "from": {
+            "type": "string"
+          },
+          "notes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "period": {
+            "type": "string"
+          },
+          "pr_flow": {
+            "$ref": "#/components/schemas/QualityPRFlow"
+          },
+          "times": {
+            "$ref": "#/components/schemas/QualityTimes"
+          },
+          "to": {
+            "type": "string"
+          },
+          "top_commissions": {
+            "items": {
+              "$ref": "#/components/schemas/QualityCommission"
+            },
+            "type": "array"
+          },
+          "triage": {
+            "$ref": "#/components/schemas/QualityTriage"
+          },
+          "weekly": {
+            "items": {
+              "$ref": "#/components/schemas/QualityWeek"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "breakdowns",
+          "cost",
+          "counts",
+          "from",
+          "notes",
+          "period",
+          "pr_flow",
+          "times",
+          "to",
+          "top_commissions",
+          "triage",
+          "weekly"
+        ],
+        "type": "object"
+      },
+      "QualityTimes": {
+        "properties": {
+          "found_to_fix_started": {
+            "$ref": "#/components/schemas/Spread"
+          },
+          "found_to_fixed": {
+            "$ref": "#/components/schemas/Spread"
+          },
+          "in_status": {
+            "items": {
+              "$ref": "#/components/schemas/StatusTime"
+            },
+            "type": "array"
+          },
+          "merge_to_found": {
+            "$ref": "#/components/schemas/Spread"
+          }
+        },
+        "required": [
+          "found_to_fix_started",
+          "found_to_fixed",
+          "in_status",
+          "merge_to_found"
+        ],
+        "type": "object"
+      },
+      "QualityTriage": {
+        "properties": {
+          "failed": {
+            "type": "integer"
+          },
+          "kind_agreed": {
+            "type": "integer"
+          },
+          "kind_agreement_pct": {
+            "type": "number"
+          },
+          "kind_compared": {
+            "type": "integer"
+          },
+          "severity_agreed": {
+            "type": "integer"
+          },
+          "severity_agreement_pct": {
+            "type": "number"
+          },
+          "severity_compared": {
+            "type": "integer"
+          },
+          "triaged": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "failed",
+          "kind_agreed",
+          "kind_compared",
+          "severity_agreed",
+          "severity_compared",
+          "triaged"
+        ],
+        "type": "object"
+      },
+      "QualityWeek": {
+        "properties": {
+          "fixed": {
+            "type": "integer"
+          },
+          "found": {
+            "type": "integer"
+          },
+          "week_start": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "fixed",
+          "found",
+          "week_start"
         ],
         "type": "object"
       },
@@ -6449,6 +7076,23 @@
         ],
         "type": "object"
       },
+      "Spread": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "median_sec": {
+            "type": "number"
+          },
+          "p90_sec": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "count"
+        ],
+        "type": "object"
+      },
       "StageSeconds": {
         "properties": {
           "awaiting_approval_sec": {
@@ -6492,6 +7136,31 @@
           "key",
           "label",
           "spend_usd"
+        ],
+        "type": "object"
+      },
+      "StatusTime": {
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "label": {
+            "type": "string"
+          },
+          "median_sec": {
+            "type": "number"
+          },
+          "p90_sec": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "count",
+          "label",
+          "status"
         ],
         "type": "object"
       },
@@ -8571,6 +9240,51 @@
         "summary": "Import history that predates guild (Claude Code transcripts, grok prompt logs, git commits of known repos). Idempotent and incremental; also runs in the background."
       }
     },
+    "/v1/analytics/quality": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "period",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QualityReport"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The quality report for a day, week, month, quarter or year (period, default month; page 0 is the current one, 1 the one before): the bugs found in the window by status, fix rate, reopens, escape rate (commissions merged in the window with a bug), bugs per merged commission and per thousand changed lines; the median and 90th percentile of feature merge to found, found to fix started, found to fixed and time waiting or being fixed; fix cost against the feature's cost; how often triage's suggested way to fix and severity were kept; the bugs broken down by severity, source, project, request type, planner and builder model, autonomy, plan grade, number of tasks, whether the feature needed Mend and how it was fixed; bugs found and fixed per week; the commissions with the most bugs; and the pull request flow (done to draft ready, CI failures, automatic and owner Mend runs and their success, draft ready to ready, ready to merged, merge wait, not merged). A rate, median or percentile with nothing to measure is null."
+      }
+    },
     "/v1/analytics/schema": {
       "get": {
         "responses": {
@@ -8595,7 +9309,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The datasets the explorer can slice (activity, sessions, commits, prs, todos, meetings), each with its dimensions and measures."
+        "summary": "The datasets the explorer can slice (activity, sessions, commits, prs, git, todos, meetings, requests, job_steps, memory, bugs), each with its dimensions and measures."
       }
     },
     "/v1/budget": {
@@ -8606,6 +9320,182 @@
     "/v1/budget/check": {
       "post": {
         "summary": "POST /v1/budget/check"
+      }
+    },
+    "/v1/bugs": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BugList"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Every bug, newest first, with its audit trail; repo and status (open, fixing, fixed, wont_fix, duplicate) narrow the list."
+      }
+    },
+    "/v1/bugs/{id}": {
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BugPatchRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BugView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Change a bug: title; severity (it becomes the owner's, severity_source owner); status wont_fix, or duplicate with duplicate_of another bug's id. Each change but the title is an event. 400 for an empty patch, an unknown severity or status, or a duplicate_of that is missing, the bug itself or without status duplicate; 409 when the bug is no longer open or being fixed."
+      }
+    },
+    "/v1/bugs/{id}/reopen": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BugView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Reopen a bug that was fixed, won't be fixed or was a duplicate: it is open again and its reopen_count goes up. 409 when it is open or being fixed."
+      }
+    },
+    "/v1/bugs/{id}/start": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BugStartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BugView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Start an open bug's fix as the owner chose (as errand or commission): an errand is a quick session in the commission's repository with its work_id, whose prompt is the fix; a commission is a new work item whose objective carries the bug, the feature's objective, its pull request and branch, linked to the original in both ledgers. An issue's fix is asked to write Fixes #N in its pull request. The bug becomes fixing, and fixed when the fix's pull request is merged; a fix that ends any other way returns it to open. 400 for another as; 409 unless the bug is open, or with budget_warning when over budget (resend with confirm_budget true)."
       }
     },
     "/v1/cost": {
@@ -11993,6 +12883,88 @@
           }
         },
         "summary": "Move the autonomy slider or fine-tune the job's dials: re-resolves and stores the policy, writes an autonomy_changed entry and delivers the new policy to the manager as a message; when code_review or test_level changed, every live builder (or the single worker) is told the new quality bar. A level alone resets to that preset; dials out of 1 to 5 are refused with 400. The policy already in force again changes nothing."
+      }
+    },
+    "/v1/work/{id}/bugs": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BugList"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The bugs filed in a commission, newest first, each with its audit trail (events, oldest first)."
+      },
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BugFileRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BugView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "File a bug in a commission (open or closed): described by the owner, or the repository's GitHub issue issue_number. It is recorded at once with what the feature was (merge time, pull request, changed lines, cost), the commission's ledger points at it, and the cheap model triages it before the reply: a suggested way to fix it (triage_kind errand or commission), a severity and a title (an issue keeps its own). When triage gives nothing usable the bug is still recorded with triage_failed. 400 for both or neither field; 404 for an issue the repository does not have; 409 when the issue is already a bug; 502 when GitHub cannot be read."
       }
     },
     "/v1/work/{id}/cancel": {
