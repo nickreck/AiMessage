@@ -18,8 +18,8 @@ import (
 
 // prHarness is a commission whose draft pull request #7 is open (phase pr_open), with a gh on the PATH
 // that answers from files the test writes: pr.json for `gh pr view`, inline.json for the inline
-// comments, repo.json for the merge methods, and view.fail, ready.fail or merge.fail to make those
-// refuse. merged.json, when present, replaces pr.json on `gh pr merge`, as GitHub merging it does.
+// comments, repo.json for the merge methods, issues.json for `gh issue list`, and view.fail,
+// ready.fail, merge.fail or issues.fail to make those refuse. merged.json, when present, replaces pr.json on `gh pr merge`, as GitHub merging it does.
 type prHarness struct {
 	*buildersHarness
 	state string
@@ -43,6 +43,7 @@ func newPRHarness(t *testing.T) *prHarness {
 		"\"pr ready\") if [ -f \"$S/ready.fail\" ]; then cat \"$S/ready.fail\" >&2; exit 1; fi;;\n" +
 		"\"pr merge\") if [ -f \"$S/merged.json\" ]; then cp \"$S/merged.json\" \"$S/pr.json\"; fi; if [ -f \"$S/merge.fail\" ]; then cat \"$S/merge.fail\" >&2; exit 1; fi;;\n" +
 		"\"repo view\") cat \"$S/repo.json\";;\n" +
+		"\"issue list\") if [ -f \"$S/issues.fail\" ]; then cat \"$S/issues.fail\" >&2; exit 1; fi; cat \"$S/issues.json\";;\n" +
 		"api*) cat \"$S/inline.json\";;\n" +
 		"esac\n"
 	if err := os.WriteFile(filepath.Join(w.home, "bin", "gh"), []byte(script), 0o755); err != nil {
@@ -87,6 +88,9 @@ type fakePR struct {
 	Labels     []string
 	Comments   []map[string]any
 	Reviews    []map[string]any
+	// Additions and Deletions are the pull request's size.
+	Additions int
+	Deletions int
 }
 
 func (h *prHarness) setPR(p fakePR) {
@@ -118,6 +122,7 @@ func (h *prHarness) prJSON(p fakePR) string {
 		"number": 7, "url": "https://github.com/o/r/pull/7", "state": p.State, "title": "Speed up search", "baseRefName": "main", "headRefName": head,
 		"isDraft": p.Draft, "headRefOid": p.SHA, "mergeStateStatus": p.MergeState, "body": p.Body, "reviewDecision": "",
 		"statusCheckRollup": checks, "labels": labels, "comments": orEmpty(p.Comments), "reviews": orEmpty(p.Reviews),
+		"additions": p.Additions, "deletions": p.Deletions,
 	})
 	if err != nil {
 		h.t.Fatal(err)

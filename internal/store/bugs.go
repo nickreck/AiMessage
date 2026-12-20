@@ -221,8 +221,8 @@ func nullMS(t *time.Time) any {
 	return t.UnixMilli()
 }
 
-// FileBug records a new bug, open, with its filed event. Its times default to now and its source to
-// owner. A GitHub issue already filed in the repo is ErrIssueFiled.
+// FileBug records a new bug, open, with its filed event, and returns it as stored. Its times default
+// to now and its source to owner. A GitHub issue already filed in the repo is ErrIssueFiled.
 func (s *Store) FileBug(b Bug) (Bug, error) {
 	now := time.Now()
 	if b.FoundAt.IsZero() {
@@ -254,11 +254,11 @@ func (s *Store) FileBug(b Bug) (Bug, error) {
 	if err := addBugEvent(tx, BugEvent{BugID: b.ID, At: b.FoundAt, Kind: BugEventFiled, ToStatus: BugOpen, Data: data}); err != nil {
 		return Bug{}, err
 	}
-	return b, tx.Commit()
+	return commitBug(tx, b.ID)
 }
 
 // UpdateBug reads a bug, lets fn change it and writes it back with one event of kind (from the status
-// before to the status after, with data) in one transaction. kind may be empty only for a change
+// before to the status after, with data) in one transaction, and returns it as stored. kind may be empty only for a change
 // that keeps the status, which then writes no event: every status change is in the audit trail. An
 // error from fn leaves the bug alone.
 func (s *Store) UpdateBug(id, kind string, data map[string]any, fn func(*Bug) error) (Bug, error) {
@@ -267,10 +267,7 @@ func (s *Store) UpdateBug(id, kind string, data map[string]any, fn func(*Bug) er
 		return Bug{}, err
 	}
 	defer tx.Rollback()
-	b, err := scanBug(tx.QueryRow(`SELECT `+bugCols+` FROM bugs WHERE id = ?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Bug{}, ErrNoBug
-	}
+	b, err := txBug(tx, id)
 	if err != nil {
 		return Bug{}, err
 	}
@@ -294,6 +291,23 @@ func (s *Store) UpdateBug(id, kind string, data map[string]any, fn func(*Bug) er
 		if err := addBugEvent(tx, BugEvent{BugID: id, At: b.UpdatedAt, Kind: kind, FromStatus: from, ToStatus: b.Status, Data: data}); err != nil {
 			return Bug{}, err
 		}
+	}
+	return commitBug(tx, id)
+}
+
+func txBug(tx *sql.Tx, id string) (Bug, error) {
+	b, err := scanBug(tx.QueryRow(`SELECT `+bugCols+` FROM bugs WHERE id = ?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Bug{}, ErrNoBug
+	}
+	return b, err
+}
+
+// commitBug commits tx and returns the bug as stored, so its times have the stored precision.
+func commitBug(tx *sql.Tx, id string) (Bug, error) {
+	b, err := txBug(tx, id)
+	if err != nil {
+		return Bug{}, err
 	}
 	return b, tx.Commit()
 }

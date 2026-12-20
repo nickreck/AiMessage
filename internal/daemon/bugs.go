@@ -38,8 +38,12 @@ const (
 // triageTimeout bounds the cheap model's triage of a bug; filing waits for it.
 const triageTimeout = 45 * time.Second
 
-// maxBugText caps a bug's description, so a pasted log cannot swell every reply.
-const maxBugText = 20000
+// maxBugText caps a bug's description, so a pasted log cannot swell every reply, and maxBugTitle its
+// title.
+const (
+	maxBugText  = 20000
+	maxBugTitle = 200
+)
 
 // BugFileRequest is POST /v1/work/{id}/bugs: a bug described by the owner, or an issue of the repo.
 type BugFileRequest struct {
@@ -312,13 +316,18 @@ func (s *Server) recordPRSize(workID string, d github.Detail) {
 	}
 }
 
-// pointLedgerAt writes the commission's ledger entry for an event of one of its bugs, for the audit.
+// pointLedgerAt writes the commission's ledger entry for an event of one of its bugs, for the audit:
+// from the owner, or from the system for a fix that ended.
 func (s *Server) pointLedgerAt(b store.Bug, event, title, body string, data map[string]any) {
+	from := work.RoleOwner
+	if event == store.BugEventFixed || event == store.BugEventFixAbandoned {
+		from = work.RoleSystem
+	}
 	d := map[string]any{"bug_id": b.ID, "event": event}
 	for k, v := range data {
 		d[k] = v
 	}
-	if _, _, err := s.workSvc().Record(b.WorkID, store.WorkEntry{Kind: kindBug, FromRole: work.RoleOwner, ToRole: work.RoleSystem,
+	if _, _, err := s.workSvc().Record(b.WorkID, store.WorkEntry{Kind: kindBug, FromRole: from, ToRole: work.RoleOwner,
 		Title: title, Body: body, Data: d}); err != nil {
 		slog.Warn("bugs: pointing the commission's ledger at a bug", "bug", b.ID, "work", b.WorkID, "err", err)
 	}
@@ -374,6 +383,10 @@ func (s *Server) patchBug(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
+	if req.Status != nil && !endable(b.Status) {
+		bugErr(w, bugConflict("the bug is %s; reopen it first", b.Status))
+		return
+	}
 	if req.Title != nil {
 		title := strings.TrimSpace(*req.Title)
 		if b, err = s.store.UpdateBug(b.ID, "", nil, func(x *store.Bug) error { x.Title = title; return nil }); err != nil {
@@ -405,8 +418,13 @@ func (s *Server) checkBugPatch(b store.Bug, req BugPatchRequest) string {
 	if req.Title == nil && req.Severity == nil && req.Status == nil && req.DuplicateOf == nil {
 		return "nothing to change: give a title, severity, status or duplicate_of"
 	}
-	if req.Title != nil && strings.TrimSpace(*req.Title) == "" {
-		return "title must not be empty"
+	if req.Title != nil {
+		switch n := len([]rune(strings.TrimSpace(*req.Title))); {
+		case n == 0:
+			return "title must not be empty"
+		case n > maxBugTitle:
+			return fmt.Sprintf("title is longer than %d characters", maxBugTitle)
+		}
 	}
 	if req.Severity != nil && !store.ValidSeverity(*req.Severity) {
 		return "severity must be low, medium, high or critical"
@@ -435,7 +453,7 @@ func (s *Server) endBug(b store.Bug, status string, duplicateOf *string) (store.
 		kind, data["duplicate_of"] = store.BugEventDuplicate, *duplicateOf
 	}
 	return s.store.UpdateBug(b.ID, kind, data, func(x *store.Bug) error {
-		if x.Status != store.BugOpen && x.Status != store.BugFixing {
+		if !endable(x.Status) {
 			return bugConflict("the bug is %s; reopen it first", x.Status)
 		}
 		now := time.Now()
@@ -447,10 +465,13 @@ func (s *Server) endBug(b store.Bug, status string, duplicateOf *string) (store.
 	})
 }
 
+// endable reports whether a bug in status may end as won't fix or a duplicate: it is open or being fixed.
+func endable(status string) bool { return status == store.BugOpen || status == store.BugFixing }
+
 // reopenBug opens a bug that was fixed, won't be fixed or was a duplicate again, and counts it.
 func (s *Server) reopenBug(w http.ResponseWriter, r *http.Request) {
 	b, err := s.store.UpdateBug(r.PathValue("id"), store.BugEventReopened, nil, func(x *store.Bug) error {
-		if x.Status == store.BugOpen || x.Status == store.BugFixing {
+		if endable(x.Status) {
 			return bugConflict("the bug is %s already", x.Status)
 		}
 		x.Status, x.ReopenCount, x.ClosedAt, x.DuplicateOf = store.BugOpen, x.ReopenCount+1, nil, ""
@@ -501,12 +522,11 @@ func (s *Server) startBugFix(w http.ResponseWriter, r *http.Request) {
 		b, err = s.startFixCommission(b, wk, brief, req.Model)
 	}
 	if err != nil {
-		var bad *badWorkRequest
-		if errors.As(err, &bad) {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
+		code := http.StatusBadRequest // the session or commission could not start
+		if errors.Is(err, errBugConflict) {
+			code = http.StatusConflict
 		}
-		bugErr(w, err)
+		writeErr(w, code, err.Error())
 		return
 	}
 	s.bugsChanged(b)
@@ -516,7 +536,14 @@ func (s *Server) startBugFix(w http.ResponseWriter, r *http.Request) {
 // fixStarted marks an open bug fixing with its fix. It is refused when the bug is no longer open (a
 // fix started twice at once): the caller then ends the fix it started.
 func (s *Server) fixStarted(b store.Bug, as, sessionID, workID, model string) (store.Bug, error) {
-	return s.store.UpdateBug(b.ID, store.BugEventFixStarted, map[string]any{"as": as, "session_id": sessionID, "work_id": workID, "model": model}, func(x *store.Bug) error {
+	data := map[string]any{"as": as, "model": model}
+	if sessionID != "" {
+		data["session_id"] = sessionID
+	}
+	if workID != "" {
+		data["work_id"] = workID
+	}
+	return s.store.UpdateBug(b.ID, store.BugEventFixStarted, data, func(x *store.Bug) error {
 		if x.Status != store.BugOpen {
 			return bugConflict("only an open bug's fix can start; the bug is %s", x.Status)
 		}
@@ -535,7 +562,7 @@ func (s *Server) startFixErrand(b store.Bug, wk store.Work, brief, model string)
 	row, err := s.startSession(sessions.CreateRequest{Name: "Fix: " + b.Title, Repo: wk.Repo, Base: wk.Base, Tool: agents.Claude,
 		Model: firstNonEmptyStr(model, configOf(s.store).WorkWorkerModel), Role: sessions.RoleQuick, WorkID: wk.ID, Prompt: brief})
 	if err != nil {
-		return b, badWork("%s", err)
+		return b, err
 	}
 	got, err := s.fixStarted(b, store.BugFixErrand, row.ID, "", row.Model)
 	if err != nil {
@@ -563,7 +590,7 @@ func (s *Server) startFixCommission(b store.Bug, wk store.Work, brief, model str
 	}
 	s.pointLedgerAt(got, store.BugEventFixStarted, "A commission started fixing a bug: "+got.Title,
 		fmt.Sprintf("Commission %q fixes the bug.", fix.Title), map[string]any{"fix_work_id": fix.ID})
-	if _, _, err := s.workSvc().Record(fix.ID, store.WorkEntry{Kind: kindBug, FromRole: work.RoleOwner, ToRole: work.RoleSystem,
+	if _, _, err := s.workSvc().Record(fix.ID, store.WorkEntry{Kind: kindBug, FromRole: work.RoleOwner, ToRole: work.RoleOwner,
 		Title: "This commission fixes a bug: " + got.Title, Body: fmt.Sprintf("The bug was found in commission %q.", wk.Title),
 		Data: map[string]any{"bug_id": got.ID, "event": store.BugEventFixStarted, "fixes_work_id": wk.ID}}); err != nil {
 		slog.Warn("bugs: linking a fix commission to its bug", "work", fix.ID, "bug", got.ID, "err", err)
@@ -627,7 +654,13 @@ type fixedBy struct {
 // settleFix ends a bug's fix: fixed by pr, or (pr nil) abandoned, which returns the bug to open. A bug
 // no longer fixing (the owner ended it meanwhile) is left alone.
 func (s *Server) settleFix(b store.Bug, pr *fixedBy) {
-	kind, data := store.BugEventFixAbandoned, map[string]any{"session_id": b.FixSessionID, "work_id": b.FixWorkID}
+	kind, data := store.BugEventFixAbandoned, map[string]any{}
+	if b.FixSessionID != "" {
+		data["session_id"] = b.FixSessionID
+	}
+	if b.FixWorkID != "" {
+		data["work_id"] = b.FixWorkID
+	}
 	if pr != nil {
 		kind, data["pr_number"], data["pr_url"] = store.BugEventFixed, pr.number, pr.url
 	}

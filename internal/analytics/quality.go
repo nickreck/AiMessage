@@ -51,13 +51,13 @@ type QualityCounts struct {
 	ReopenedBugs  int      `json:"reopened_bugs"`
 	ReopenRatePct *float64 `json:"reopen_rate_pct"`
 	// MergedCommissions is the commissions whose pull request was merged in the window, and
-	// CommissionsWithBugs those of them with at least one bug (found at any time). EscapeRatePct is
-	// the second over the first.
+	// CommissionsWithBugs those of them with at least one bug (found at any time, duplicates not
+	// counted). EscapeRatePct is the second over the first.
 	MergedCommissions   int      `json:"merged_commissions"`
 	CommissionsWithBugs int      `json:"commissions_with_bugs"`
 	EscapeRatePct       *float64 `json:"escape_rate_pct"`
-	// BugsInMerged is the bugs (found at any time) of the commissions merged in the window, and
-	// BugsPerMergedCommission that over MergedCommissions.
+	// BugsInMerged is the bugs (found at any time, duplicates not counted) of the commissions merged
+	// in the window, and BugsPerMergedCommission that over MergedCommissions.
 	BugsInMerged            int      `json:"bugs_in_merged"`
 	BugsPerMergedCommission *float64 `json:"bugs_per_merged_commission"`
 	// ChangedLines is the lines the merged commissions whose size is known changed, and
@@ -267,9 +267,11 @@ func (d qualityData) counts(c *QualityCounts, found []*bugFact, from, to time.Ti
 	}
 	c.FixRatePct = pctOf(c.Fixed, c.Found)
 	c.ReopenRatePct = pctOf(c.ReopenedBugs, c.Found)
-	bugsOf := map[string]int{}
+	bugsOf := map[string]int{} // distinct bugs: a duplicate is the bug it duplicates
 	for _, bf := range d.bugs {
-		bugsOf[bf.b.WorkID]++
+		if bf.b.Status != store.BugDuplicate {
+			bugsOf[bf.b.WorkID]++
+		}
 	}
 	bugsInSized := 0
 	for _, f := range d.facts {
