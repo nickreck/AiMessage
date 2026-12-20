@@ -3,6 +3,7 @@ package chat
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -557,6 +558,43 @@ func TestCostAndTokensAreRunningTotalsNotPerTurn(t *testing.T) {
 	}
 	if st.Totals.Context != 2302 || st.Totals.ContextWindow != 1000000 || st.Totals.Usage != want {
 		t.Errorf("%+v", st.Totals)
+	}
+}
+
+func TestCostMovesWhileATurnRuns(t *testing.T) {
+	c := newConvo()
+	c.load(nil, Totals{CostUSD: 1})
+	near := func(a, b float64) bool { return math.Abs(a-b) < 1e-9 }
+	reply := func(id string, in, out int) []Event {
+		return feed(c, `{"type":"assistant","message":{"id":"`+id+`","model":"claude-opus-5-5","usage":{"input_tokens":`+itoa(in)+`,"output_tokens":`+itoa(out)+`},"content":[{"type":"text","text":"x"}]}}`)
+	}
+	totals := func(evs []Event) *Totals {
+		for _, e := range evs {
+			if e.Type == EventTotals {
+				return e.Totals
+			}
+		}
+		return nil
+	}
+	// $4 a million in, $20 a million out: 1000 in and 500 out is $0.014
+	if tot := totals(reply("a", 1000, 500)); tot == nil || !near(tot.CostUSD, 1.014) || tot.Usage.Output != 500 {
+		t.Fatalf("%+v", tot)
+	}
+	// a later line of the same reply replaces its usage rather than adding to it
+	if tot := totals(reply("a", 1000, 1000)); tot == nil || !near(tot.CostUSD, 1.024) || tot.Usage.Output != 1000 {
+		t.Fatalf("%+v", tot)
+	}
+	// the same usage again is not news
+	if tot := totals(reply("a", 1000, 1000)); tot != nil {
+		t.Fatalf("%+v", tot)
+	}
+	if tot := totals(reply("b", 1000, 0)); tot == nil || !near(tot.CostUSD, 1.028) || tot.Usage.Input != 2000 {
+		t.Fatalf("%+v", tot)
+	}
+	// the result's own figure replaces the estimate
+	feed(c, `{"type":"result","total_cost_usd":0.03,"modelUsage":{"claude-opus-5-5":{"inputTokens":2000,"outputTokens":1000}}}`)
+	if s := c.snapshot(); !near(s.CostUSD, 1.03) || s.Usage.Input != 2000 || s.Usage.Output != 1000 {
+		t.Fatalf("%+v", s)
 	}
 }
 
