@@ -5,7 +5,7 @@ import SwiftUI
 
 // MARK: Window
 
-/// The one Analytics window, opened by every `model.present(.analytics)`: eight tabs under one period picker (Day to Year,
+/// The one Analytics window, opened by every `model.present(.analytics)`: nine tabs under one period picker (Day to Year,
 /// Month by default) with arrows to page back, and every tab's requests follow that picker. The window loads the hours
 /// report and the business report once per period; Overview, Costs, Agents and Code read them, and each tab asks the
 /// explore questions of its own.
@@ -97,6 +97,7 @@ struct AnalyticsWindow: View {
         switch tab {
         case .overview: OverviewPanel(report: report, business: business, period: p, page: page)
         case .delivery: DeliveryPanel(period: period, page: page, onOpen: openJob)
+        case .quality: QualityPanel(period: period, page: page, onOpen: openJob)
         case .costs: CostsPanel(report: report, business: business, period: period, page: page)
         case .agents: AgentsPanel(report: report, period: p, page: page)
         case .code: CodePanel(report: report, period: p, page: page)

@@ -4,10 +4,17 @@ import Testing
 
 @Suite("Analytics window")
 struct AnalyticsWindowTests {
-    @Test func tabsAreTheEightInOrder() {
-        #expect(AnalyticsTab.allCases.map(\.title) == ["Overview", "Delivery", "Costs", "Agents", "Code", "Memory", "Questions", "Explore"])
+    @Test func tabsAreTheNineInOrder() {
+        #expect(AnalyticsTab.allCases.map(\.title) == ["Overview", "Delivery", "Quality", "Costs", "Agents", "Code", "Memory", "Questions", "Explore"])
         #expect(AnalyticsTab.allCases.allSatisfy { !$0.summary.isEmpty })
         #expect(AnalyticsTab.allCases.filter { !$0.followsPeriod } == [.questions])
+    }
+
+    @Test func qualityHasAPlainSummaryAndFollowsThePeriod() {
+        #expect(AnalyticsTab.quality.title == "Quality")
+        #expect(AnalyticsTab.quality.summary == "Bugs found after delivery, how fast they get fixed and how smoothly pull requests reach a merge.")
+        #expect(AnalyticsTab.quality.followsPeriod)
+        #expect(AnalyticsTab(rawValue: "quality") == .quality)
     }
 
     @Test func periodsRunDayToYearWithMonthFirstChosen() {
@@ -32,6 +39,7 @@ struct AnalyticsWindowTests {
         }
         #expect(AnalyticsPaths.fixed(.questions, .day, page: 3) == [AnalyticsPaths.questions])
         #expect(AnalyticsPaths.fixed(.delivery, .week, page: 0) == ["/v1/analytics/delivery?period=week&page=0"])
+        #expect(AnalyticsPaths.fixed(.quality, .month, page: 1) == ["/v1/analytics/quality?period=month&page=1"])
         #expect(AnalyticsPaths.fixed(.overview, .year, page: 1) == ["/v1/analytics?period=year&page=1", "/v1/analytics/business?period=year&page=1"])
     }
 

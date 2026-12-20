@@ -554,6 +554,8 @@ final class AppModel: ObservableObject {
                 case "work":
                     workChanged(ev.obj("data").str("id"))
                     scheduleReload()
+                case "bugs":
+                    workControllers[ev.obj("data").str("work_id")]?.receiveBugs()
                 case "session", "git":
                     scheduleReload()
                 case "todos":
@@ -1073,6 +1075,10 @@ final class AppModel: ObservableObject {
 
     func postJSON(_ path: String, _ body: sending JSON = [:]) async throws -> JSON {
         try await client.json("POST", path, body) as? JSON ?? [:]
+    }
+
+    func patchJSON(_ path: String, _ body: sending JSON) async throws -> JSON {
+        try await client.json("PATCH", path, body) as? JSON ?? [:]
     }
 
     // MARK: Create

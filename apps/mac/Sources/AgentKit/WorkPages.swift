@@ -13,6 +13,8 @@ public enum WorkPage: Hashable, Sendable {
     /// The only journeyman of a commission built without pieces.
     case worker
     case pullRequest
+    /// The bugs found in the commission after it was delivered.
+    case bugs
 
     /// The page's name on the strip.
     public func title(board: PieceBoard?) -> String {
@@ -22,6 +24,7 @@ public enum WorkPage: Hashable, Sendable {
         case .piece(let id): return board?.piece(id)?.title ?? id
         case .worker: return "Journeyman"
         case .pullRequest: return "Pull request"
+        case .bugs: return "Bugs"
         }
     }
 
@@ -31,17 +34,19 @@ public enum WorkPage: Hashable, Sendable {
         case .master: return "brain.head.profile"
         case .piece, .worker: return "hammer"
         case .pullRequest: return "arrow.triangle.pull"
+        case .bugs: return "ladybug"
         }
     }
 }
 
 public enum WorkPages {
     /// The pages of a commission, in strip order: Overview, Master, one per piece (or the single journeyman
-    /// when it has no pieces and one exists), then the pull request once there is one.
+    /// when it has no pieces and one exists), then the pull request once there is one, and Bugs last.
     public static func list(board: PieceBoard?, hasWorker: Bool, hasPullRequest: Bool) -> [WorkPage] {
         var out: [WorkPage] = [.overview, .master]
         if let board { out += board.pieces.map { .piece($0.id) } } else if hasWorker { out.append(.worker) }
         if hasPullRequest { out.append(.pullRequest) }
+        out.append(.bugs)
         return out
     }
 
@@ -106,7 +111,7 @@ public struct FixturePageRequest: Equatable, Sendable {
     /// The state of the pull request the page draws ("fixture:request:pr:<variant>"); empty for the default one.
     public let variant: String
 
-    /// nil when `id` is not a fixture request. The segment after "request" names the page: master, pr, or the id
+    /// nil when `id` is not a fixture request. The segment after "request" names the page: master, pr, bugs, or the id
     /// of one of `pieceIDs`; a missing or unknown segment gives the overview. After "pr" a second segment names a variant of
     /// the pull request. A trailing "open" opens every section.
     public init?(_ id: String, pieceIDs: [String]) {
@@ -117,6 +122,7 @@ public struct FixturePageRequest: Equatable, Sendable {
         if open { parts.removeLast() }
         switch parts.first {
         case "master": page = .master
+        case "bugs": page = .bugs
         case "pr":
             page = .pullRequest
             variant = parts.count > 1 ? parts[1] : ""

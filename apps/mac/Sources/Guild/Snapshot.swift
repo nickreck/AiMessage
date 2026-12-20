@@ -12,7 +12,7 @@ import SwiftUI
 /// GUILD_SNAPSHOT_AUDIENCE=domain_expert draws as a domain expert would see it (no key hints).
 /// GUILD_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and GUILD_SNAPSHOT_APPEARANCE=dark (or light)
 /// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request without a daemon and "fixture:request:open"
-/// the same with every collapsible section open ("fixture:request:master", ":login" and ":pr" draw the master, a journeyman and the pull request page; add ":open" last to open every section), "fixture:chat" the same with the planner chat panel open; "fixture:request:pr:<state>" draws the pull request page in the state green (draft ready), review (in review, Merge offered), merge (a merge waiting) or stale (the last refresh failed); "fixture:session-pr" draws the pull request rows of a session's overview; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
+/// the same with every collapsible section open ("fixture:request:master", ":login" and ":pr" draw the master, a journeyman and the pull request page; add ":open" last to open every section), "fixture:chat" the same with the planner chat panel open; "fixture:request:pr:<state>" draws the pull request page in the state green (draft ready), review (in review, Merge offered), merge (a merge waiting) or stale (the last refresh failed); "fixture:session-pr" draws the pull request rows of a session's overview; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:analytics:quality" (its Quality tab; add ":empty" for a period with nothing in it), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
 /// (the Routing pane) are drawn from fixed data too. These pages are drawn in an offscreen window of that size, so a long page
 /// is not cut off by the screen.
 /// GUILD_SNAPSHOT_WINDOW=WxH sets the live window's content size (820 is the narrowest it goes), and <dir>/toolbar.txt then says
@@ -180,11 +180,13 @@ enum Snapshot {
         let request = FixturePageRequest(id, pieceIDs: SnapshotFixture.pieceIDs)
         SnapshotFixture.page = request?.page ?? .overview
         SnapshotFixture.pullRequestVariant = request?.variant ?? ""
+        SnapshotFixture.qualityEmpty = id.hasSuffix(":empty")
         defer {
             SnapshotFixture.page = .overview
             SnapshotFixture.useFixtures = false
             SnapshotFixture.openAll = false
             SnapshotFixture.openChat = false
+            SnapshotFixture.qualityEmpty = false
         }
         let model = AppModel.shared
         let width = want?.width ?? 1000, height = want?.height ?? 1600
@@ -244,7 +246,9 @@ enum Snapshot {
         case "fixture:delivery": return .delivery
         default:
             let prefix = "fixture:analytics:"
-            return id.hasPrefix(prefix) ? AnalyticsTab(rawValue: String(id.dropFirst(prefix.count))) : nil
+            // A trailing ":empty" draws the tab for a period with nothing in it.
+            let name = String(id.dropFirst(prefix.count)).replacingOccurrences(of: ":empty", with: "")
+            return id.hasPrefix(prefix) ? AnalyticsTab(rawValue: name) : nil
         }
     }
 
