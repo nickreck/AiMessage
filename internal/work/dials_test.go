@@ -402,6 +402,41 @@ func TestRaiseQualityBarsReachesLiveBuildersOnce(t *testing.T) {
 	}
 }
 
+// A raise that failed partway is finished by the next one, without a second entry or directive:
+// first when only the entry was written, then when only storing the policy failed.
+func TestRaiseQualityBarsFinishesAPartialRun(t *testing.T) {
+	f := newOrch(t)
+	f.graphWork(t, pieceSpec{"a", 1, nil})
+	f.orch.Reconcile("w1")
+	if f.piece(t, "a").SessionID == "" {
+		t.Fatalf("a is built: %+v", f.statuses(t))
+	}
+	raiseFixture(t, f)
+	if _, _, err := f.svc.appendEntry(f.work(t), store.WorkEntry{Kind: KindAutonomy, FromRole: RoleSystem, ToRole: RoleManager,
+		Title: "Code review and testing set to the strictest", IdemKey: qualityBarRaiseKey("w1")}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(stage string) {
+		t.Helper()
+		if d := policyOf(f.work(t)).Dials; d.CodeReview != 5 || d.TestLevel != 5 {
+			t.Fatalf("%s: stored %+v", stage, d)
+		}
+		if es, _ := f.st.EntriesOfKind("w1", KindAutonomy); len(es) != 1 {
+			t.Fatalf("%s: one raise entry, got %+v", stage, es)
+		}
+		if got := qualityBarDirectives(t, f.st); len(got) != 1 || got[0].Data["piece"] != "a" {
+			t.Fatalf("%s: one directive to a's builder, got %+v", stage, got)
+		}
+	}
+	f.svc.RaiseQualityBars()
+	check("entry written, policy not stored")
+	f.svc.RaiseQualityBars()
+	check("a second raise")
+	raiseFixture(t, f) // as if storing the raised policy had failed after the entry and the directive
+	f.svc.RaiseQualityBars()
+	check("entry and directive written, policy not stored")
+}
+
 // A fine-tuned item keeps its other dials and stays fine-tuned; one that differed from its preset
 // only in the quality dials is no longer fine-tuned.
 func TestRaiseQualityBarsKeepsTheOtherDials(t *testing.T) {

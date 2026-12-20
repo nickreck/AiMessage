@@ -205,6 +205,9 @@ func (s *Service) RaiseQualityBars() {
 	}
 }
 
+// qualityBarRaiseKey is the idempotency key of an item's one autonomy entry for the raise.
+func qualityBarRaiseKey(workID string) string { return "qualitybar-raise:" + workID }
+
 // raiseQualityBar is RaiseQualityBars for one item. It keeps the stored gates and texts, and only
 // the two dials and Custom change.
 func (s *Service) raiseQualityBar(workID string) error {
@@ -233,19 +236,22 @@ func (s *Service) raiseQualityBar(workID string) error {
 		return nil
 	}
 	pol.Custom = pol.Dials != PresetDials(pol.Level)
-	w, err = s.Store.UpdateWork(workID, func(x *store.Work) error { x.PolicyJSON = pol.Marshal(); return nil })
-	if err != nil {
-		return err
-	}
+	// The entry and the directives go first, each under its own key, and the raised policy is
+	// stored last: a run that fails partway leaves the old bar stored, so the next start does it
+	// again and the keys stop anything from being written twice.
 	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindAutonomy, FromRole: RoleSystem, ToRole: RoleManager,
 		Title: "Code review and testing set to the strictest",
 		Body: "Code review and testing are now always at the strictest, for every job. The builders and reviewers work to this quality bar from now on; " +
 			"make the acceptance criteria match it:\n\n" + qualityBarLines(pol.QualityBarText()),
-		Data: map[string]any{"custom": pol.Custom, "dials": pol.Dials, "changed": old.Dials.Changed(pol.Dials)}})
+		Data:    map[string]any{"custom": pol.Custom, "dials": pol.Dials, "changed": old.Dials.Changed(pol.Dials)},
+		IdemKey: qualityBarRaiseKey(workID)})
 	if err != nil {
 		return err
 	}
 	if err := s.tellQualityBar(w, old, pol, e.ID); err != nil {
+		return err
+	}
+	if _, err := s.Store.UpdateWork(workID, func(x *store.Work) error { x.PolicyJSON = pol.Marshal(); return nil }); err != nil {
 		return err
 	}
 	s.changed(workID)
