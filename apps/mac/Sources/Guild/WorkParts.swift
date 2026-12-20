@@ -104,7 +104,7 @@ struct PhaseStepper: View {
             }
             .opacity(model.cancelled || model.notMerged ? 0.4 : 1)
             if model.paused {
-                Label("Paused. The master and journeyman get nothing new until you resume.", systemImage: "pause.circle.fill")
+                Label("Paused. The master and builder get nothing new until you resume.", systemImage: "pause.circle.fill")
                     .font(AppFont.body).foregroundStyle(theme.wait)
             }
         }
@@ -191,7 +191,7 @@ struct SpendCard: View {
                 if let split = WorkCostSplit.split(detail.sessions.map { ($0.role, model.stats[$0.id]?.costUSD) }) {
                     Text(WorkCostSplit.text(split, hasWorker: detail.sessions.contains { $0.role == "worker" }))
                         .font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
-                        .help("What the master and the journeyman have each cost at list prices")
+                        .help("What the master and the builder have each cost at list prices")
                 }
             }
             .padding(AppSpacing.xl)
@@ -233,7 +233,7 @@ struct DeliverableCard: View {
                 if listed.isEmpty && links.isEmpty {
                     if !prFailed {
                         Text(WorkPhase(rawValue: detail.work.phase)?.masterFinished == true ? "No link was recorded for this commission."
-                             : "Nothing is ready to review yet. The link appears here when the journeymen have something to show.")
+                             : "Nothing is ready to review yet. The link appears here when the builders have something to show.")
                             .font(AppFont.body).foregroundStyle(.secondary)
                     }
                 } else {

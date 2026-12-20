@@ -196,7 +196,7 @@ struct WorkOverviewPage: View {
     private func waitingOnPlanner(_ detail: WorkDetail) -> some View {
         if !readOnly && !detail.openConsults.isEmpty {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
-                Label("The journeyman is waiting on the master", systemImage: "bubble.left.and.bubble.right").font(AppFont.label)
+                Label("The builder is waiting on the master", systemImage: "bubble.left.and.bubble.right").font(AppFont.label)
                 ForEach(detail.openConsults, id: \.id) { c in
                     HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
                         let kind = WorkConsult.kindLabel(c.consultKind)

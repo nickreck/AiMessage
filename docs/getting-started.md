@@ -1,6 +1,6 @@
 # Getting started
 
-Guild is a guild of AI craftsmen for your codebase. You ask for a **commission**. A master studies the repository and writes a plan, journeymen each make one piece in their own git worktree, inspectors inspect every piece, and you approve the result as one pull request. For smaller things you start a **errand**: one agent, straight away. A Mac app and a command line sit over one local daemon that runs Claude Code and Grok, gives them shared memory, tracks spend against budgets, and ships their work as pull requests. This page takes you from install to your first commission and your first errand.
+Guild is a guild of AI craftsmen for your codebase. You ask for a **commission**. A master studies the repository and writes a plan, builders each make one piece in their own git worktree, reviewers check every piece, and you approve the result as one pull request. For smaller things you start a **errand**: one agent, straight away. A Mac app and a command line sit over one local daemon that runs Claude Code and Grok, gives them shared memory, tracks spend against budgets, and ships their work as pull requests. This page takes you from install to your first commission and your first errand.
 
 **The app is called Guild and its command is `guild`.** If you used it under an earlier name, see [Upgrading](upgrading.md).
 
@@ -65,7 +65,7 @@ guild repo use api        # the current repo for one shots and new sessions
 
 ## Start your first commission
 
-A commission is the way to hand over work that needs thinking first. In the Mac app, choose **New**, then **New commission…**, describe what you want, and pick how involved you want to be with the **How involved** slider. The master reads your repository (it cannot change anything), asks only what it has to, and shows you a plan with an estimated cost. You approve it. Journeymen then make the pieces in their own worktrees, inspectors inspect each piece, and you review one deliverable.
+A commission is the way to hand over work that needs thinking first. In the Mac app, choose **New**, then **New commission…**, describe what you want, and pick how involved you want to be with the **How involved** slider. The master reads your repository (it cannot change anything), asks only what it has to, and shows you a plan with an estimated cost. You approve it. Builders then make the pieces in their own worktrees, reviewers check each piece, and you review one deliverable.
 
 Start with a small, clear change in a repository you know, and leave the slider in the middle. Read the plan before you approve it. [Structured work](work.md) explains every step and [The factory](factory.md) explains how the plan is sliced and priced.
 

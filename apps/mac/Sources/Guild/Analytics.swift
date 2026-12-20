@@ -395,7 +395,7 @@ struct QuestionsPanel: View {
             if let list {
                 let s = list.summary
                 ReportGrid {
-                    ReportFigure(label: "Asked", value: "\(s.asked)", note: "by journeymen and inspectors")
+                    ReportFigure(label: "Asked", value: "\(s.asked)", note: "by builders and reviewers")
                     ReportFigure(label: "Answered alone", value: "\(s.answeredAlone)", note: "the master decided")
                     ReportFigure(label: "Answered and told you", value: "\(s.answeredAndTold)")
                     ReportFigure(label: "Sent to you", value: "\(s.sentToOwner)")
@@ -404,7 +404,7 @@ struct QuestionsPanel: View {
                 }
                 if list.items.isEmpty {
                     EmptyState(symbol: "questionmark.bubble", title: "No questions yet",
-                               message: "When a journeyman or inspector asks the master something, it shows up here.")
+                               message: "When a builder or reviewer asks the master something, it shows up here.")
                 } else {
                     OverviewCard { QuestionRows(items: list.items, showRequest: true) }
                 }

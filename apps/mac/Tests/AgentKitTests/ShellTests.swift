@@ -173,9 +173,9 @@ final class ShellTests: XCTestCase {
     }
 
     func testPlainSwapsTheDeveloperRoleWordsForTheGuildOnes() {
-        XCTAssertEqual(ActivityText.plain("The worker asked the manager"), "The journeyman asked the master")
-        XCTAssertEqual(ActivityText.plain("Workers and Managers"), "Journeymen and Masters")
-        XCTAssertEqual(ActivityText.plain("Worker: done; Manager: ok"), "Journeyman: done; Master: ok")
+        XCTAssertEqual(ActivityText.plain("The worker asked the manager"), "The builder asked the master")
+        XCTAssertEqual(ActivityText.plain("Workers and Managers"), "Builders and Masters")
+        XCTAssertEqual(ActivityText.plain("Worker: done; Manager: ok"), "Builder: done; Master: ok")
         XCTAssertEqual(ActivityText.plain("nothing to swap"), "nothing to swap")
         XCTAssertEqual(ActivityText.plain(""), "")
     }
@@ -189,7 +189,7 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(ActivityText.row(ent(6, "owner_question", data: ["questions": [["question": "Which way?"]]])).headline, "Asked you: Which way?")
         XCTAssertEqual(ActivityText.row(ent(7, "directive", from: "owner")).headline, "You messaged the master")
         XCTAssertEqual(ActivityText.row(ent(8, "directive", title: "Kickoff", from: "system")).headline, "Commission sent to the master")
-        XCTAssertEqual(ActivityText.row(ent(9, "progress", title: "Worker restarted")).headline, "The journeyman was restarted")
+        XCTAssertEqual(ActivityText.row(ent(9, "progress", title: "Worker restarted")).headline, "The builder was restarted")
         XCTAssertEqual(ActivityText.row(ent(10, "progress", title: "Manager restarted")).headline, "The master was restarted")
         XCTAssertEqual(ActivityText.row(ent(11, "mystery_kind")).headline, "Update", "an unknown kind never shows its raw name")
         XCTAssertEqual(ActivityText.row(ent(12, "mystery_kind", title: "Piece 2 routed to Sonnet")).headline, "Piece 2 routed to Sonnet")
@@ -205,7 +205,7 @@ final class ShellTests: XCTestCase {
         // The newest entry that is news, skipping quiet bookkeeping.
         let idle = ent(3, "worker_idle")
         let decided = ent(4, "decision", data: ["disposition": "decide"])
-        XCTAssertEqual(ActivityText.lastLine([ask, reply, idle, decided]), "The master answered the journeyman")
+        XCTAssertEqual(ActivityText.lastLine([ask, reply, idle, decided]), "The master answered the builder")
         XCTAssertNil(ActivityText.lastLine([]))
         XCTAssertNil(ActivityText.lastLine([idle]))
     }
@@ -477,7 +477,7 @@ final class ShellTests: XCTestCase {
     func testFeedFilterWordsAreBusinessWords() {
         for f in WorkFeedFilter.allCases { assertPlain(f.label, "filter") }
         XCTAssertEqual(WorkMenuText.restartTitle("manager"), "Restart Master")
-        XCTAssertEqual(WorkMenuText.restartTitle("worker"), "Restart Journeyman")
+        XCTAssertEqual(WorkMenuText.restartTitle("worker"), "Restart Builder")
         XCTAssertEqual(WorkMenuText.pauseTitle(paused: true), "Resume Commission")
         assertPlain(WorkMenuText.resumeHelp, "help")
     }

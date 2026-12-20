@@ -26,12 +26,12 @@ final class WorkPagesTests: XCTestCase {
         XCTAssertEqual(pages, [.overview, .master, .piece("api"), .pullRequest, .bugs])
     }
 
-    func testSingleBuilderModeHasOneJourneymanPage() {
+    func testSingleBuilderModeHasOneBuilderPage() {
         XCTAssertEqual(WorkPages.list(board: nil, hasWorker: true, hasPullRequest: false), [.overview, .master, .worker, .bugs])
         XCTAssertEqual(WorkPages.list(board: nil, hasWorker: true, hasPullRequest: true), [.overview, .master, .worker, .pullRequest, .bugs])
     }
 
-    func testPlanningHasNoJourneymanPage() {
+    func testPlanningHasNoBuilderPage() {
         XCTAssertEqual(WorkPages.list(board: nil, hasWorker: false, hasPullRequest: false), [.overview, .master, .bugs])
     }
 
@@ -39,7 +39,7 @@ final class WorkPagesTests: XCTestCase {
         let b = try board(["api"])
         XCTAssertEqual(WorkPage.piece("api").title(board: b), "Api")
         XCTAssertEqual(WorkPage.piece("gone").title(board: b), "gone")
-        XCTAssertEqual(WorkPage.worker.title(board: nil), "Journeyman")
+        XCTAssertEqual(WorkPage.worker.title(board: nil), "Builder")
         XCTAssertEqual(WorkPage.pullRequest.title(board: nil), "Pull request")
         XCTAssertEqual(WorkPage.bugs.title(board: nil), "Bugs")
     }

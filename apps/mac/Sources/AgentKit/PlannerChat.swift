@@ -179,14 +179,14 @@ public enum LiveAction {
         "submit_plan": "Writing the plan",
         "submit_plan_graph": "Splitting the plan into pieces",
         "update_plan": "Updating the plan",
-        "answer_worker": "Answering the journeyman",
-        "instruct_worker": "Giving the journeyman instructions",
+        "answer_worker": "Answering the builder",
+        "instruct_worker": "Giving the builder instructions",
         "accept_piece": "Accepting a piece",
         "ask_owner": "Asking you a question",
         "reply_owner": "Replying to you",
         "post_checkpoint": "Posting an update",
         "complete_work": "Finishing the commission",
-        "refresh_workspace": "Looking at the journeyman's latest work",
+        "refresh_workspace": "Looking at the builder's latest work",
         "consult_manager": "Asking the master",
         "report_done": "Reporting the work is finished",
         "report_progress": "Reporting progress",
@@ -277,7 +277,7 @@ public struct LiveAgent: Identifiable, Equatable, Sendable {
         for role in ["worker", "reviewer"] {
             for s in sessions where s.role == role && !s.json.bool("exited") {
                 let piece = board?.pieces.first { role == "worker" ? $0.builderSession == s.id : $0.reviewerSession == s.id }
-                let name = role == "worker" ? "Journeyman" : "Inspector"
+                let name = role == "worker" ? "Builder" : "Reviewer"
                 out.append(LiveAgent(id: s.id, label: piece.map { "\(name): \($0.title)" } ?? name, role: role))
             }
         }

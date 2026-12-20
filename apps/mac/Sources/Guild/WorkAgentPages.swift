@@ -22,15 +22,15 @@ struct WorkMasterPage: View {
     }
 }
 
-/// One journeyman's page. With pieces it is the piece: the task, the criteria it is held to, the files it may
-/// touch, the inspector's reviews, what the builder is thinking and the ledger entries about it. Without
+/// One builder's page. With pieces it is the piece: the task, the criteria it is held to, the files it may
+/// touch, the reviewer's reviews, what the builder is thinking and the ledger entries about it. Without
 /// pieces the plan is the task.
-struct WorkJourneymanPage: View {
+struct WorkBuilderPage: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
     @ObservedObject var controller: WorkController
     let detail: WorkDetail
-    /// The piece this page is about; nil for the single journeyman of a commission without pieces.
+    /// The piece this page is about; nil for the single builder of a commission without pieces.
     let pieceID: String?
     let openChat: () -> Void
 
@@ -53,13 +53,13 @@ struct WorkJourneymanPage: View {
                 Text("This task is no longer part of the plan.").font(AppFont.body).foregroundStyle(.secondary)
             }
             if session.isEmpty {
-                Text("No journeyman has started on this yet.").font(AppFont.body).foregroundStyle(.secondary)
+                Text("No builder has started on this yet.").font(AppFont.body).foregroundStyle(.secondary)
             } else {
                 LiveBox(controller: controller, detail: detail, openPlannerChat: openChat, only: session)
             }
-            FeedCard(controller: controller, title: "Journeyman's ledger",
+            FeedCard(controller: controller, title: "Builder's ledger",
                      include: { entries in pieceID.map { WorkLedger.piece(entries, id: $0) } ?? WorkLedger.worker(entries) },
-                     emptyText: "Nothing yet. What this journeyman sends and receives appears here.")
+                     emptyText: "Nothing yet. What this builder sends and receives appears here.")
         }
     }
 

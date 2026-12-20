@@ -1,6 +1,6 @@
 # Contributing to Guild
 
-Guild is a guild of AI craftsmen, and it is built the same way it works: plan before you build, keep each piece small, have the work inspected, and test what you make. If that sounds like how you like to work, join the guild. You are welcome here, whether you fix a typo in the docs or build a feature.
+Guild is a guild of AI craftsmen, and it is built the same way it works: plan before you build, keep each piece small, have the work reviewed, and test what you make. If that sounds like how you like to work, join the guild. You are welcome here, whether you fix a typo in the docs or build a feature.
 
 The app, the code, the command (`guild`) and the data folder (`~/.guild`) all use the name Guild.
 
@@ -71,7 +71,7 @@ The `audience` setting changes how much technical detail a person sees. An **eng
 
 ## How review works here
 
-Every piece of work is inspected before it counts, and that includes yours. An inspector will read the diff and ask whether it does what the PR says, whether it is tested, and whether it stays inside its scope. Fixes you are asked for are a normal part of the craft, not a verdict on you.
+Every piece of work is reviewed before it counts, and that includes yours. A reviewer will read the diff and ask whether it does what the PR says, whether it is tested, and whether it stays inside its scope. Fixes you are asked for are a normal part of the craft, not a verdict on you.
 
 ## Questions
 

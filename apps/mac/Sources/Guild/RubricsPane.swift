@@ -345,7 +345,7 @@ struct RubricsPane: View {
             rules("High risk when any of these is true", \.riskHigh)
             rules("Some risk when any of these is true", \.riskMedium)
         } header: { Text("Risk") } footer: {
-            Text("Otherwise the piece is low risk. Risk helps pick a journeyman and is shown on each piece.")
+            Text("Otherwise the piece is low risk. Risk helps pick a builder and is shown on each piece.")
         }
     }
 
@@ -412,14 +412,14 @@ struct RubricsPane: View {
     @ViewBuilder
     private func reviewForm(_ config: RubricConfig) -> some View {
         Section {
-            Text("When a journeyman says a piece is done, a separate inspector checks it against this list and the master's own requirements. A check marked Must pass blocks the piece until it does.")
+            Text("When a builder says a piece is done, a separate reviewer checks it against this list and the master's own requirements. A check marked Must pass blocks the piece until it does.")
                 .font(AppFont.body).foregroundStyle(.secondary)
         }
         Section {
             ForEach($editor.review.checks) { $item in
                 VStack(alignment: .leading, spacing: AppSpacing.sm) {
                     HStack(alignment: .firstTextBaseline) {
-                        wordsField("What the inspector checks", $item.question)
+                        wordsField("What the reviewer checks", $item.question)
                         arrows({ editor.review.move(uid: item.uid, by: -1) }, { editor.review.move(uid: item.uid, by: 1) },
                                { editor.review.remove(uid: item.uid) }, noun: "this check")
                     }
@@ -444,8 +444,8 @@ struct RubricsPane: View {
                 .padding(.vertical, AppSpacing.xs)
             }
             Button("Add a check") { editor.review.add() }.buttonStyle(.borderless)
-        } header: { Text("What the inspector checks") } footer: {
-            Text("A check can apply only to risky pieces: choose a category and the score from which it applies. The inspector's model and how many times a piece is sent back are in the Routing tab.")
+        } header: { Text("What the reviewer checks") } footer: {
+            Text("A check can apply only to risky pieces: choose a category and the score from which it applies. The reviewer's model and how many times a piece is sent back are in the Routing tab.")
         }
     }
 
@@ -454,7 +454,7 @@ struct RubricsPane: View {
     @ViewBuilder
     private func questionsForm(_ config: RubricConfig) -> some View {
         Section {
-            Text("When a journeyman asks the master a question, the master answers a few yes or no questions about its own answer. They decide whether the answer is a decision you are asked about or one the master settles itself.")
+            Text("When a builder asks the master a question, the master answers a few yes or no questions about its own answer. They decide whether the answer is a decision you are asked about or one the master settles itself.")
                 .font(AppFont.body).foregroundStyle(.secondary)
         }
         Section {

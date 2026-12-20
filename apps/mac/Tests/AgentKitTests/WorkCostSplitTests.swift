@@ -23,7 +23,7 @@ final class WorkCostSplitTests: XCTestCase {
 
     func testText() {
         let s = WorkCostSplit.Split(manager: 1.2, worker: 3.4)
-        XCTAssertEqual(WorkCostSplit.text(s, hasWorker: true), "Master $1.20 · Journeyman $3.40 (74%)")
+        XCTAssertEqual(WorkCostSplit.text(s, hasWorker: true), "Master $1.20 · Builder $3.40 (74%)")
         XCTAssertEqual(WorkCostSplit.text(s, hasWorker: false), "Master $1.20")
     }
 }

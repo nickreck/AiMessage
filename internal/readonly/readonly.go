@@ -37,6 +37,16 @@ const Prompt = `This session is read-only. You investigate, explain, review and 
 - When your analysis points at a change, describe it precisely (file, function, the edit and why) so someone else can make it. Anything you create in this checkout is thrown away.
 - The limits exist because this checkout is a view of the owner's repository, and a read-only session is trusted to look, never to change.`
 
+// VerifyPrompt replaces Prompt for a reviewer (Options.Verify): it may not change the code under
+// review, but it checks the work end to end.
+const VerifyPrompt = `This session reviews work it must not change. You cannot edit or write files with your tools, and git cannot add, commit, switch branches, push or touch history. Everything else that checks the work may run.
+
+- Run the tests, the builds, linters, scripts, go run and the project's own tooling, and start preview environments (dev servers, preview builds of an app) to check features end to end. Servers may listen on localhost and you may call them (curl http://localhost:...). Set environment variables as the project needs (export DEVELOPER_DIR=..., for example).
+- The shell is sandboxed: it can write only inside this scratch checkout, temporary folders and build caches. Build output and dependencies installed into the checkout are fine; do not change tracked files, since the checkout is reset and the owner is told when one changes. Stop the servers you started before you finish.
+- swift build and swift test need --disable-sandbox here, because SwiftPM's own sandbox cannot start inside this one.
+- Do not try to get around these limits, and do not ask the person to approve anything: nothing here prompts. A command that is refused is refused for a reason; say what you could not check instead.
+- When your analysis points at a change, describe it precisely (file, function, the edit and why) so someone else can make it.`
+
 // Options is what Profile needs to know about one session.
 type Options struct {
 	// Exe is the guild binary the guard hook runs.
@@ -51,6 +61,10 @@ type Options struct {
 	RequireGit bool
 	// AllowCommands are extra command prefixes the guard allows (readonly_allow_commands).
 	AllowCommands []string
+	// Verify makes the session a reviewer: the guard runs in verify mode (tests, builds, scripts
+	// and preview environments run; git and GitHub stay read-only), and the sandbox lets servers
+	// listen on and be reached at localhost.
+	Verify bool
 }
 
 // FromConfig fills the settings-driven options.
@@ -66,12 +80,16 @@ func Profile(o Options) agents.Profile {
 	if err != nil {
 		return agents.Profile{Err: fmt.Errorf("read-only session: %w", err)}
 	}
+	prompt := Prompt
+	if o.Verify {
+		prompt = VerifyPrompt
+	}
 	p := agents.Profile{
 		PermissionMode:     "dontAsk",
 		PermissionPrompts:  "none",
 		AllowedTools:       append([]string(nil), AllowedTools...),
 		DisallowedTools:    append([]string(nil), WriteTools...),
-		AppendSystemPrompt: Prompt,
+		AppendSystemPrompt: prompt,
 		SettingsExtra:      settings,
 		Env:                []string{"GIT_OPTIONAL_LOCKS=0"},
 	}
@@ -105,20 +123,29 @@ func Settings(o Options) (map[string]any, error) {
 	for i, t := range WriteTools {
 		tools[i] = t
 	}
-	extra := map[string]any{
-		"permissions": map[string]any{"deny": tools},
-		"sandbox": map[string]any{
-			"enabled":                  true,
-			"allowUnsandboxedCommands": false,
-			"failIfUnavailable":        true,
-			"autoAllowBashIfSandboxed": true,
-			"filesystem": map[string]any{
-				"allowWrite": allow,
-				"denyWrite":  deny,
-			},
+	sandbox := map[string]any{
+		"enabled":                  true,
+		"allowUnsandboxedCommands": false,
+		"failIfUnavailable":        true,
+		"autoAllowBashIfSandboxed": true,
+		"filesystem": map[string]any{
+			"allowWrite": allow,
+			"denyWrite":  deny,
 		},
 	}
-	return hooks.MergeSettings(extra, hooks.GuardSettings(o.Exe)), nil
+	if o.Verify {
+		// A reviewer starts test servers and preview environments and calls them. Unix sockets
+		// stay closed, so the daemon's socket is still out of reach.
+		sandbox["network"] = map[string]any{
+			"allowLocalBinding": true,
+			"allowedDomains":    []any{"localhost", "127.0.0.1"},
+		}
+	}
+	extra := map[string]any{
+		"permissions": map[string]any{"deny": tools},
+		"sandbox":     sandbox,
+	}
+	return hooks.MergeSettings(extra, hooks.GuardSettings(o.Exe, o.Verify)), nil
 }
 
 func appendUnique(list []any, p string) []any {

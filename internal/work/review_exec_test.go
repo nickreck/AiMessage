@@ -599,13 +599,13 @@ func TestReviewerInstructionsLiveInTheirOwnTools(t *testing.T) {
 		t.Fatal("submit_review is the reviewer's alone")
 	}
 	prompt := ReviewerPrompt(store.Work{Title: "T", Objective: "o"}, store.WorkPlan{Version: 2, Body: "the plan"}, nil)
-	for _, want := range []string{"independent REVIEWER", "never edit", "submit_review", "consult_manager", "cannot reach the owner or the builder", "the plan", "mark the item unverified", "never mark it pass"} {
+	for _, want := range []string{"independent REVIEWER", "never edit", "submit_review", "consult_manager", "cannot reach the owner or the builder", "the plan", "mark the item unverified", "never mark it pass", "preview environments", "end to end"} {
 		if !strings.Contains(strings.ReplaceAll(prompt, "You never edit", "never edit"), want) {
 			t.Errorf("the reviewer prompt lacks %q", want)
 		}
 	}
 	mgr := ManagerPrompt(store.Work{Title: "T", Objective: "o"}, Policy{})
-	for _, want := range []string{"readonly_allow_commands", "come back unverified", "unverified_note"} {
+	for _, want := range []string{"scripts and go run", "preview environment on localhost", "comes back unverified", "unverified_note"} {
 		if !strings.Contains(mgr, want) {
 			t.Errorf("the planner prompt lacks %q", want)
 		}

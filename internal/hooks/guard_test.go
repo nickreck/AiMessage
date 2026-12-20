@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -140,5 +141,47 @@ func TestGuardExtraRunnersFromEnv(t *testing.T) {
 	t.Setenv(GuardEnv, "make deploy-preview\n./scripts/ci")
 	if denied, reason := runGuard(t, in); denied {
 		t.Errorf("configured runner denied: %s", reason)
+	}
+}
+
+func runVerifyGuard(t *testing.T, in string) (denied bool, reason string) {
+	t.Helper()
+	var out bytes.Buffer
+	GuardVerify(strings.NewReader(in), &out)
+	if strings.TrimSpace(out.String()) == "" {
+		return false, ""
+	}
+	var g guardOut
+	if err := json.Unmarshal(out.Bytes(), &g); err != nil {
+		t.Fatalf("hook printed %q: %v", out.String(), err)
+	}
+	if g.HookSpecificOutput.PermissionDecision != "deny" {
+		t.Fatalf("unexpected decision: %s", out.String())
+	}
+	return true, g.HookSpecificOutput.PermissionDecisionReason
+}
+
+func TestGuardVerifyRunsChecksButKeepsWritesOut(t *testing.T) {
+	isolateGuard(t)
+	for _, cmd := range []string{"./scripts/preview.sh", "go run ./cmd/guild api-schema", "export DEVELOPER_DIR=/x && swift test --disable-sandbox"} {
+		in := `{"tool_name":"Bash","tool_input":{"command":` + strconv.Quote(cmd) + `}}`
+		if denied, reason := runVerifyGuard(t, in); denied {
+			t.Errorf("%q refused: %s", cmd, reason)
+		}
+		if denied, _ := runGuard(t, in); !denied {
+			t.Errorf("%q must stay refused in a read-only session", cmd)
+		}
+	}
+	denied, reason := runVerifyGuard(t, `{"tool_name":"Bash","tool_input":{"command":"git push"}}`)
+	if !denied || !strings.Contains(reason, "Reviewer") {
+		t.Errorf("git push: denied %v, reason %q", denied, reason)
+	}
+	for _, tool := range []string{"Edit", "Write", "MultiEdit", "NotebookEdit", "AskUserQuestion"} {
+		if denied, _ := runVerifyGuard(t, `{"tool_name":"`+tool+`","tool_input":{}}`); !denied {
+			t.Errorf("%s allowed for a reviewer", tool)
+		}
+	}
+	if denied, _ := runVerifyGuard(t, `not json`); !denied {
+		t.Error("the verify guard must fail closed")
 	}
 }

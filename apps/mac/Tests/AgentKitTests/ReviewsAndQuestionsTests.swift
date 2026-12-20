@@ -170,9 +170,9 @@ final class ReviewsAndQuestionsTests: XCTestCase {
     }
 
     func testQuestionAskersAndWords() throws {
-        XCTAssertEqual(QuestionItem(question())?.askerLine, "Journeyman (Sonnet 4.5)")
-        XCTAssertEqual(QuestionItem(question(["asker_role": "reviewer", "asker_model": ""]))?.askerLine, "Inspector")
-        XCTAssertEqual(QuestionItem(question(["asker_role": "worker"]))?.askerText, "Journeyman")
+        XCTAssertEqual(QuestionItem(question())?.askerLine, "Builder (Sonnet 4.5)")
+        XCTAssertEqual(QuestionItem(question(["asker_role": "reviewer", "asker_model": ""]))?.askerLine, "Reviewer")
+        XCTAssertEqual(QuestionItem(question(["asker_role": "worker"]))?.askerText, "Builder")
         XCTAssertNil(QuestionItem(["question": "no id"]))
         let words = ["Answered", "Answered and told you", "Asked you", "Waiting"]
         for w in words { for jargon in ["consult", "disposition", "ledger", "held"] { XCTAssertFalse(w.lowercased().contains(jargon)) } }

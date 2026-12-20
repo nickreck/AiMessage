@@ -42,8 +42,8 @@ public struct QuestionItem: Identifiable, Equatable, Sendable {
     /// Who asked, in plain words.
     public var askerText: String {
         switch askerRole {
-        case "reviewer": return "Inspector"
-        case "builder", "worker", "": return "Journeyman"
+        case "reviewer": return "Reviewer"
+        case "builder", "worker", "": return "Builder"
         default: return RubricText.sentence(askerRole)
         }
     }

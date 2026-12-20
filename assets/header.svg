@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-labelledby="t d">
   <title id="t">GUILD</title>
-  <desc id="d">Guild: a guild of AI craftsmen for your codebase. A master plans, journeymen each make one piece in their own worktree, inspectors check every piece, and you approve. A viking shield with crossed axes, and a longship under the northern lights.</desc>
+  <desc id="d">Guild: a guild of AI craftsmen for your codebase. A master plans, builders each make one piece in their own worktree, reviewers check every piece, and you approve. A viking shield with crossed axes, and a longship under the northern lights.</desc>
   <defs>
     <linearGradient id="night" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0b1520"/><stop offset="0.6" stop-color="#12233a"/><stop offset="1" stop-color="#1a3250"/>
@@ -102,7 +102,7 @@
     </g>
     <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
       <text x="72" y="256" font-size="30" font-weight="600" fill="#f4ead9">A guild of AI craftsmen for your codebase.</text>
-      <text x="72" y="296" font-size="18" fill="#b9c6d2">A master plans. Journeymen build in small pieces. Inspectors check every one.</text>
+      <text x="72" y="296" font-size="18" fill="#b9c6d2">A master plans. Builders build in small pieces. Reviewers check every one.</text>
       <text x="72" y="322" font-size="18" fill="#b9c6d2">You stay the master who approves.</text>
     </g>
     <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14">

@@ -42,13 +42,13 @@ The work page has three start buttons: **New commission** (a commission), **Quic
 | `gt` / `gT` | Next / previous commission or errand |
 | `cmd+1` to `cmd+9` | Jump to that row of the list |
 | `cw` | Rename the highlighted errand |
-| `shift+cmd+m` | Change model (not offered for a commission's master or journeyman) |
+| `shift+cmd+m` | Change model (not offered for a commission's master or builder) |
 | `.` | Retry a stopped errand |
 | `dd` | Close the highlighted errand |
 | `p` or `shift+cmd+g` | Ship: commit, push, open a pull request |
 | `ctrl+\` | Leave a chat or terminal and go back to its overview |
 | (commission menu) | Pause or resume, Budget, Restart an agent, Open session, Cancel, Close. They have no keys |
-| (commission menu, Open session) | Master and journeyman side by side: a commission's two chats next to each other. It has no key; the toolbar split button (or Errand, Show Errands Side by Side) flips a pair between side by side and one at a time |
+| (commission menu, Open session) | Master and builder side by side: a commission's two chats next to each other. It has no key; the toolbar split button (or Errand, Show Errands Side by Side) flips a pair between side by side and one at a time |
 
 ## Panels
 

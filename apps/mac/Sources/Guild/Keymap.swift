@@ -27,7 +27,7 @@ enum Keymap {
         "sidebar": "Back out of a page to the Work page, with every commission and errand.",
         "back": "Switch between an errand's chat or terminal and its overview. Also detaches the CLI.",
         "next": "Open the next commission or errand.", "prev": "Open the previous commission or errand.",
-        "work_page_next": "On a commission, show the next page: overview, master, each journeyman, the pull request.",
+        "work_page_next": "On a commission, show the next page: overview, master, each builder, the pull request.",
         "work_page_prev": "On a commission, show the previous page.",
         "search": "Search the list you are in.",
         "search_next": "Go to the next row that matches the search.",

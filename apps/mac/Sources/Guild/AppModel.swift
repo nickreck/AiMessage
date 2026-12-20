@@ -694,7 +694,7 @@ final class AppModel: ObservableObject {
     /// Shows a work item's manager and worker next to each other, starting on the manager.
     func openWorkSideBySide(_ workID: String) {
         guard let pair = workPair(for: workID) else {
-            toast = "The journeyman has not started yet."
+            toast = "The builder has not started yet."
             return
         }
         workPair = pair

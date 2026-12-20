@@ -115,7 +115,7 @@ struct ApprovalCard: View {
                           : "Approving starts the work. Until then nothing is built.")
                 .font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !entry.approvalSkills.isEmpty {
-                Label("This plan gives journeymen access to: " + entry.approvalSkills.map { $0.name + ($0.readOnly ? " (read-only)" : "") }.joined(separator: ", "),
+                Label("This plan gives builders access to: " + entry.approvalSkills.map { $0.name + ($0.readOnly ? " (read-only)" : "") }.joined(separator: ", "),
                       systemImage: "puzzlepiece.extension")
                     .font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }

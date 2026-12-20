@@ -22,7 +22,7 @@ struct PieceGradeDetail: View {
                     if !b.floorText.isEmpty { Text(b.floorText).font(AppFont.meta).foregroundStyle(.secondary) }
                     if !piece.routeReason.isEmpty {
                         VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                            Text("Why this journeyman").font(AppFont.label)
+                            Text("Why this builder").font(AppFont.label)
                             Text(ActivityText.plain(piece.routeReason)).font(AppFont.meta).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         }
@@ -39,7 +39,7 @@ struct PieceGradeDetail: View {
                 Text(ActivityText.plain(piece.routeReason)).font(AppFont.meta).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, AppSpacing.sm)
             } label: {
-                Text("Why this journeyman").font(AppFont.meta)
+                Text("Why this builder").font(AppFont.meta)
             }
         }
     }
@@ -251,7 +251,7 @@ struct WholeChangeReviewCard: View {
                     VStack(alignment: .leading, spacing: AppSpacing.md) {
                         ReviewFindings(review: review)
                         if review.findings.isEmpty && review.summary.isEmpty && review.checksText.isEmpty {
-                            Text("The inspector found nothing to change.").font(AppFont.meta).foregroundStyle(.secondary)
+                            Text("The reviewer found nothing to change.").font(AppFont.meta).foregroundStyle(.secondary)
                         }
                         if let cover = ReviewCoverNote.wholeChange(in: controller.feed.entries), !review.unchecked.isEmpty {
                             Label { Text("How the master covered it: " + cover).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }

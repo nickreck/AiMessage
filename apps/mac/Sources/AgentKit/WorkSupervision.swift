@@ -27,9 +27,9 @@ public enum WorkSupervision {
         /// What ended the round.
         public var label: String {
             switch kind {
-            case "consult_answer": return "Master answered the journeyman"
-            case "worker_idle": return "Journeyman stopped without reporting"
-            case "worker_done": return "Journeyman reported done"
+            case "consult_answer": return "Master answered the builder"
+            case "worker_idle": return "Builder stopped without reporting"
+            case "worker_done": return "Builder reported done"
             case "": return "Round"
             default: return kind.prefix(1).uppercased() + kind.dropFirst().replacingOccurrences(of: "_", with: " ")
             }

@@ -14,7 +14,7 @@ func TestMergeSettingsAddsGuardBesideBuiltInHooks(t *testing.T) {
 		"permissions": map[string]any{"deny": []any{"Edit"}},
 		"sandbox":     map[string]any{"enabled": true},
 	})
-	merged = MergeSettings(merged, GuardSettings("/bin/guild"))
+	merged = MergeSettings(merged, GuardSettings("/bin/guild", false))
 	pre := merged["hooks"].(map[string]any)["PreToolUse"].([]any)
 	if len(pre) != 2 {
 		t.Fatalf("PreToolUse has %d entries, want the built-in one and the guard", len(pre))

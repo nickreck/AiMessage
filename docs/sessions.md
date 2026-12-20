@@ -1,6 +1,6 @@
 # Sessions
 
-A session is one agent (Claude Code or Grok) running in a terminal that the daemon owns. It is what an errand is made of, and a [commission](work.md) starts sessions too: one for the master, one per journeyman and one per inspector. This page is about sessions you start yourself. Closing the Mac app window quits Guild (see [Quitting](#quitting)); open sessions resume the next time it starts. Sessions survive closing your terminal and quitting the command line. Each session normally gets its own git branch and worktree.
+A session is one agent (Claude Code or Grok) running in a terminal that the daemon owns. It is what an errand is made of, and a [commission](work.md) starts sessions too: one for the master, one per builder and one per reviewer. This page is about sessions you start yourself. Closing the Mac app window quits Guild (see [Quitting](#quitting)); open sessions resume the next time it starts. Sessions survive closing your terminal and quitting the command line. Each session normally gets its own git branch and worktree.
 
 ## Starting a session
 
@@ -89,6 +89,8 @@ Several layers keep it read-only, each covering what the one before cannot:
 A user `claude_args` cannot loosen any of this: `--permission-mode`, `--dangerously-*`, `--allowedTools`, `--disallowedTools`, `--tools` and `--settings` are dropped for read-only sessions.
 
 The worker of a [structured work item](work.md) is an ordinary Claude chat session with `role: "worker"` and `work_id`, in its own worktree and branch, started by the work item (not by hand). It is locked like the manager (no terminal, no other agent, no permission-mode change) and has no question tool. A pull request that merges does not auto-close it, and closing it by hand pauses the work item (see [Structured work](work.md#restarts-exits-and-closed-sessions)).
+
+A reviewer of a [structured work item](work.md) (role `reviewer`) is a read-only session with a looser guard, `guild hook guard-verify`, because it has to check the work end to end: it may run scripts, `go run`, set environment variables and start preview environments that listen on `localhost`, while the tools, the sandbox, git and `gh` stay as above. See [What a reviewer may run](factory.md#review).
 
 The manager of a [structured work item](work.md) is a read-only session with the `manager` role and a `work_id`. It also gets the work MCP server and the manager prompt, and its messages from you, the plan and the daemon go through the work item rather than through this chat.
 
