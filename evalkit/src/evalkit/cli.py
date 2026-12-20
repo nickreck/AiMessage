@@ -9,7 +9,7 @@ import json
 import sys
 from typing import List, Optional
 
-from evalkit import __version__, pipeline, store, text
+from evalkit import __version__, judge_agreement, pipeline, runner, store, text
 from evalkit.errors import InputError
 from evalkit.jsonio import dumps_pretty
 from evalkit.labels import import_labels
@@ -28,6 +28,15 @@ def cmd_validate(args) -> None:
 
 def cmd_eval(args) -> None:
     _print_report(pipeline.evaluate(args.suite, args.out), args.json)
+
+
+def cmd_run(args) -> None:
+    _print_report(runner.run_suite(args.suite, args.out, args.jobs), args.json)
+
+
+def cmd_judge_agreement(args) -> None:
+    agreement = judge_agreement.judge_agreement(args.dir)
+    sys.stdout.write(dumps_pretty(agreement) if args.json else judge_agreement.render(agreement))
 
 
 def cmd_grade(args) -> None:
@@ -80,6 +89,13 @@ def build_parser() -> argparse.ArgumentParser:
     _add_format(p)
     p.set_defaults(func=cmd_eval)
 
+    p = commands.add_parser("run", help="run the suite's agents, grade their trials and report")
+    p.add_argument("suite")
+    p.add_argument("--out", required=True, help="run directory to write")
+    p.add_argument("--jobs", type=int, default=1, help="trials to run at once (default 1)")
+    _add_format(p)
+    p.set_defaults(func=cmd_run)
+
     p = commands.add_parser("grade", help="re-grade a run directory and rebuild its report")
     p.add_argument("dir")
     _add_format(p)
@@ -89,6 +105,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("dir")
     _add_format(p)
     p.set_defaults(func=cmd_report)
+
+    p = commands.add_parser("judge-agreement",
+                            help="compare a model judge's labels with human labels")
+    p.add_argument("dir")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_judge_agreement)
 
     labels = commands.add_parser("labels", help="human labels").add_subparsers(
         dest="labels_command", metavar="COMMAND")

@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import sqlite3
+import threading
 from typing import Any, Dict, List, Optional
 
 from evalkit.errors import InputError
@@ -50,7 +51,7 @@ class ArtifactStore:
         path = os.path.join(self.root, name)
         if not os.path.exists(path):
             os.makedirs(self.root, exist_ok=True)
-            tmp = path + ".tmp"
+            tmp = "%s.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())
             with open(tmp, "wb") as f:
                 f.write(data)
             os.replace(tmp, path)

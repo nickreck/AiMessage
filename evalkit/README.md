@@ -117,8 +117,14 @@ example `trials.jsonl:3: attempt: expected integer`.
   calibration and coverage are shown as null.
 - `report.pct_floor` (default 0): percentage errors use only actuals at or
   above this value, so tiny actuals do not blow them up.
-- `variants` and `trials_per_task` are for suites where evalkit runs the
-  agent itself.
+- `variants` (`{name, command[], env{}, timeout_sec}`) and `trials_per_task`
+  (default 1) are for suites where evalkit runs the agent itself with
+  `evalkit run`; see "Running agents". A suite names either `variants` or a
+  `trials` file.
+- In a `command`, an `env` value or a judge command, `{suite_dir}` stands for
+  the folder holding `suite.json`, so a suite can find its stub scripts
+  wherever it is copied. `run.json` records that folder so `evalkit grade`
+  can expand it again.
 
 ## Graders
 
@@ -138,6 +144,14 @@ Code-based graders:
 | `metric_threshold` | a trial metric is within bounds | `metric`, `max`, `min` (inclusive) |
 | `outcome_equals` | the trial's `outcome` equals the reference (a state check, not what the agent said) | `field`, `reference_field` |
 | `forecast` | a numeric forecast against the actual | none |
+
+Model-based grader (for the quality of text, never for numbers):
+
+| Type | Asks a judge | Options |
+| --- | --- | --- |
+| `rubric` | one question per dimension about each trial's output | `judge` (`{command[], model?, timeout_sec?}`), `dimensions` (`[{name, question, scale?}]`), `samples` (default 1) |
+
+See "Model judges".
 
 `numeric_claims` reads numbers the way people write them, with thousands
 separators (`1,234`), signs, currency (`$`, `€`, `£`), percentages (`12.5%`
@@ -246,10 +260,12 @@ identical. A value that cannot be computed is `null`, never NaN.
 | Command | Does |
 | --- | --- |
 | `evalkit validate SUITE` | checks the suite and its files against the schemas |
-| `evalkit eval SUITE --out DIR` | grades brought-in trials, writes the run directory and prints the report |
-| `evalkit grade DIR` | re-grades a run directory (keeping human labels) and rebuilds the report |
+| `evalkit eval SUITE --out DIR [--json\|--text]` | grades brought-in trials, writes the run directory and prints the report |
+| `evalkit run SUITE --out DIR [--jobs N] [--json\|--text]` | runs the suite's agents (one fresh directory per trial), grades the trials and prints the report |
+| `evalkit grade DIR [--json\|--text]` | re-grades a run directory (keeping human labels) and rebuilds the report |
 | `evalkit report DIR [--json\|--text]` | rebuilds the report from stored scores without grading |
 | `evalkit labels import DIR FILE` | adds human labels |
+| `evalkit judge-agreement DIR [--json]` | compares a model judge's labels with the human labels |
 | `evalkit runs index DIR` | rebuilds `DIR/runs.db`, an SQLite index of the run directories in DIR |
 | `evalkit runs list DIR [--suite NAME] [--json]` | lists the indexed runs, oldest first |
 
@@ -267,6 +283,187 @@ same run. `artifacts/` is a content-addressed store
 (`evalkit.store.ArtifactStore`) for transcripts and raw judge replies; a blob
 is never rewritten. The files are the truth, and `runs.db` can always be
 rebuilt from them.
+
+## Running agents
+
+`evalkit run suite.json --out DIR` runs every task with every variant,
+`trials_per_task` times. For each attempt the runner
+
+1. makes a new, empty temporary directory (nothing is shared between trials,
+   and it is removed afterwards),
+2. runs the variant's `command` in it, with the task as JSON on standard
+   input, and the environment variables `EVALKIT_TASK_ID`,
+   `EVALKIT_VARIANT`, `EVALKIT_ATTEMPT` and `EVALKIT_WORKDIR` (plus the
+   variant's `env`), and
+3. reads one JSON object from standard output:
+   `{"output": ..., "outcome"?: ..., "metrics"?: {...}, "transcript"?: "..."}`.
+
+The agent receives `{id, input, tags}`. It never sees the task's `reference`
+or `unit`. `output` is what the agent produced; `outcome` is the final state
+of the environment when that differs from what it said (a database, a file);
+`metrics` are numbers such as `input_tokens`, `output_tokens`, `cost_usd`,
+`duration_sec` and `turns`; `transcript` is the text of the run, or the path
+of a file in the working directory, and is stored in `artifacts/` (a trial's
+`transcript` names the stored file).
+
+A non-zero exit, a timeout (`timeout_sec`, default 300; the whole process
+group is killed), a command that cannot start, output that is not JSON, or
+a result that breaks the trial contract gives a trial with `error` set. It is
+graded as failed and counted separately as an error. The runner never retries
+silently. Trials run one at a time; `--jobs N` runs N at once. The run
+directory lists the trials in the same order either way.
+
+Grade what the agent produced, not the path it took: prefer checking the
+`output` or the `outcome` over checking which steps were taken.
+
+## Model judges
+
+The `rubric` grader asks a judge command about quality that code cannot
+check: whether an analysis is grounded, whether an answer is helpful. For
+each dimension of each trial it builds one prompt (the task input, the
+output, the reference when there is a final one, your question and the scale,
+and the answer format), runs the command with the prompt on standard input,
+and expects one JSON object:
+
+```json
+{"score": 0.8, "label": "pass", "reason": "Every claim is in the table."}
+```
+
+`score` is a number from 0 to 1 or null, `label` is `pass`, `fail` or
+`unknown`, and `reason` is a sentence. Each dimension is a separate call, so
+one judgement cannot colour another. The reply may have text or a code fence
+around the object.
+
+- `unknown` is a proper answer: use it when the material does not let the
+  judge decide. A judge that cannot start, exits with an error, times out or
+  replies with something unreadable also gives `unknown`, with the error in
+  the score's `detail`. `unknown` never counts as pass or fail. It is counted
+  in `n_unknown` and in the report's notes.
+- `samples: 3` asks three times per dimension. The majority label wins (a tie
+  is `unknown`) and the score is the mean of the answers that agree. These
+  calls run one after another.
+- Every score records the judge's `command`, its `model` (also passed to the
+  command as `EVALKIT_JUDGE_MODEL`) and the SHA-256 of the prompt. The
+  judge's raw reply is kept in `artifacts/` and named in the score's detail.
+- A `pass` or `fail` takes part in the pass rule like any other graded score.
+- The judge sees `{suite_dir}` expanded in its command.
+- `evalkit grade DIR` asks the judge again for every trial. `evalkit report
+  DIR` never does.
+
+A judge command is any program that reads the prompt and prints that
+object. To use the Claude command line in print mode, wrap it in a small
+script that asks for the JSON and prints the model's reply:
+
+```sh
+#!/bin/sh
+# judge.sh: reads the prompt on standard input, prints the model's reply.
+exec claude -p --model "${EVALKIT_JUDGE_MODEL:-sonnet}"
+```
+
+make it executable (`chmod +x judge.sh`) and name it in the suite: `"judge": {"command": ["{suite_dir}/judge.sh"],
+"model": "sonnet"}`. **A real judge calls a model and costs money** on every
+trial, dimension and sample.
+
+Numbers are never judged by a model: use `numeric`, `numeric_claims` and the
+other code graders. A judge's answers are evidence about text quality, not
+facts.
+
+### Calibrating a judge
+
+Label a sample of trials yourself and compare. Write the labels as JSONL,
+one per trial and dimension:
+
+```json
+{"trial_id": "t3|memory_on|1", "name": "helpfulness", "label": "pass"}
+{"trial_id": "t4|memory_on|1", "name": "helpfulness", "passed": false}
+```
+
+Then `evalkit labels import DIR labels.jsonl` and
+`evalkit judge-agreement DIR`. For each dimension it prints how many trials
+both a human and the judge decided, the percentage on which they agree, and
+Cohen's kappa (agreement beyond what chance would give: 1 is perfect, 0 is
+no better than chance, below 0 is worse). The judge's `unknown` answers are
+counted separately. With few labels the numbers are rough; kappa is blank
+when both always give the same answer. Changing the prompt or the judge
+changes the scores, so re-run the agreement afterwards.
+
+## Three ways to use it
+
+**1. Forecasts whose actual arrives later.** Write each forecast as a trial
+with the prediction as its `output` and no reference yet. When the actual is
+known, add a reference for the trial (`final`), or leave it `pending` with a
+`lower_bound` while the thing is still open. Use the `forecast` grader and
+`evalkit eval`. Re-run it whenever references change: the report is rebuilt
+from the same trials. See `tests/fixtures/forecast_bundle/`.
+
+**2. An A/B test of variants.** Name two variants (a stub or a real agent
+command each), run several trials per task, and list the pair in
+`report.compare` with the metrics to compare and which direction is better.
+`examples/memory_ab` compares an agent with and without memory on tokens,
+cost, pass rate and a judged quality score. Read pass@k as "one success is
+enough" and pass^k as "it must work every time".
+
+**3. Checking an analysis against query results.** Give each task a table
+from a deterministic query as its reference, let an agent write an analysis,
+check the numbers it states with `numeric_claims` (partial credit for the
+share found, with the missing and the unmatched numbers listed) and grade the
+reasoning with a rubric. `examples/data_analysis` does this.
+
+## Examples
+
+`examples/memory_ab` and `examples/data_analysis` are templates. They run
+with stand-ins: a stub agent that prints canned answers and a stub judge that
+follows a fixed rule, so they cost nothing and call no model:
+
+```sh
+cd evalkit/examples
+PYTHONPATH=../src python3 -m evalkit run memory_ab/suite.json --out /tmp/memory_ab
+PYTHONPATH=../src python3 -m evalkit run data_analysis/suite.json --out /tmp/data_analysis
+```
+
+- `memory_ab`: 6 questions, the variants `memory_off` and `memory_on` (the
+  same stub script with a flag), 3 trials each. With memory on the stub uses
+  half the tokens and answers one more task right. Graders: `exact` on the
+  answer, `metric_threshold` as a token budget, and a helpfulness `rubric`.
+- `data_analysis`: 5 questions, each with a small table and the numbers a
+  query would give. The stub agent's analysis of one question has a wrong
+  number and another leaves one out; the stub judge answers `unknown` for an
+  ambiguous question. Graders: `numeric_claims` and a rubric with the
+  dimensions `grounded` and `answers_question`, under a weighted pass rule.
+
+To use one for real, change the `command` of each variant in `suite.json` to
+your agent (it reads the task JSON on standard input and prints the result
+object described under "Running agents"), and change the judge `command` to a
+real judge (see "Model judges"). **That calls a model and spends money.**
+Start with one or two trials per task. A small suite reports `low_sample`
+until it has `min_units` units; the examples lower `min_units` so the numbers
+show.
+
+## Extracting evalkit into its own repository
+
+evalkit does not depend on the rest of this repository. To give it its own
+history and repository:
+
+```sh
+# 1. In this repository: split evalkit/ and its history into a branch.
+git subtree split --prefix=evalkit -b evalkit-export
+
+# 2. Create the new, empty repository (for example with the GitHub CLI) and push.
+gh repo create evalkit --public
+git push git@github.com:OWNER/evalkit.git evalkit-export:main
+
+# 3. In a clone of the new repository: delete the Go file that carries
+#    evalkit inside the Guild binary, and its test.
+git rm embed.go embed_test.go
+git commit -m "Remove the Go embedding that only Guild uses"
+git push
+```
+
+Then, in Guild, install evalkit (`pip install .` from the new repository, or
+`pip install git+https://github.com/OWNER/evalkit`) and set the setting
+`evalkit_command` to the command that starts it, for example `evalkit` or
+`python3 -m evalkit`. After that, remove `evalkit/` (and its embedding) from
+this repository.
 
 ## Development
 

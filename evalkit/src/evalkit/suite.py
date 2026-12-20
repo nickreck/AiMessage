@@ -12,6 +12,8 @@ from evalkit.graders.base import Grader
 from evalkit.jsonio import read_json, read_jsonl
 from evalkit.references import ReferenceIndex
 
+SUITE_DIR = "{suite_dir}"
+
 REPORT_DEFAULTS: Dict[str, Any] = {
     "min_units": 10,
     "pct_floor": 0,
@@ -76,6 +78,15 @@ class Suite:
         if key not in self.config:
             return None
         return os.path.join(self.base_dir or "", self.config[key])
+
+    def expand(self, text: str) -> str:
+        """Replace {suite_dir} (the folder holding suite.json) in a command line."""
+        if SUITE_DIR not in text:
+            return text
+        if self.base_dir is None:
+            raise InputError("%s needs the suite's folder, which this run does not record" % SUITE_DIR,
+                             file=self.file)
+        return text.replace(SUITE_DIR, self.base_dir)
 
     def has_kind(self, kind: str) -> bool:
         return any(g.kind == kind for g in self.graders)

@@ -34,11 +34,12 @@ def evaluate_inputs(suite: Suite, inputs: Inputs, out_dir: str) -> Dict[str, Any
     if run.exists() and run.read_run().get("run_id") == rid:
         keep = _human(run.read_scores())
     run.write_inputs(inputs.tasks, inputs.trials, inputs.references)
-    scores = grade(suite, inputs, keep)
+    scores = grade(suite, inputs, keep, run.artifacts)
     run.write_scores(scores)
     run.write_run({
         "run_id": rid,
         "suite": suite.config,
+        "suite_dir": suite.base_dir,
         "evalkit_version": __version__,
         "inputs": {
             TASKS: records_digest(inputs.tasks),
@@ -55,7 +56,7 @@ def load_run(path: str) -> Tuple[RunDir, Dict[str, Any], Suite, Inputs]:
     """Open a run directory: its run.json, suite and inputs."""
     run = RunDir(path)
     info = run.read_run()
-    suite = Suite(info["suite"], os.path.join(path, "run.json"), None)
+    suite = Suite(info["suite"], os.path.join(path, "run.json"), info.get("suite_dir"))
     inputs = load_inputs(suite, run.file(TASKS), run.file(TRIALS), run.file(REFERENCES))
     return run, info, suite, inputs
 
@@ -79,7 +80,7 @@ def read_checked_scores(run: RunDir, inputs: Inputs) -> List[Dict[str, Any]]:
 def grade_dir(path: str) -> Dict[str, Any]:
     """Re-grade a run directory (keeping human labels) and rebuild its report."""
     run, info, suite, inputs = load_run(path)
-    scores = grade(suite, inputs, _human(read_checked_scores(run, inputs)))
+    scores = grade(suite, inputs, _human(read_checked_scores(run, inputs)), run.artifacts)
     run.write_scores(scores)
     report = build_report(suite, inputs, scores, info["run_id"])
     run.write_report(report)
