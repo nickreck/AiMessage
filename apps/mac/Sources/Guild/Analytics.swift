@@ -65,9 +65,19 @@ struct Answer {
 }
 
 extension AppModel {
-    func explore(_ q: ExploreQuery, period: String, page: Int) async throws -> Answer {
-        Answer(raw: try await getJSON(q.path(period: period, page: page)))
+    func explore(_ q: ExploreQuery, period: String, page: Int, cache: AnalyticsCache?) async throws -> Answer {
+        Answer(raw: try await cachedJSON(q.path(period: period, page: page), cache: cache))
     }
+}
+
+extension EnvironmentValues {
+    /// The Analytics window's answers, shared by its tabs while the window is open; nil outside the window.
+    @Entry var analyticsCache: AnalyticsCache? = nil
+}
+
+/// Whether a load failed only because it was cancelled (the period, page or tab changed, or the view went away): not worth showing.
+func isCancellation(_ error: Error) -> Bool {
+    error is CancellationError || (error as? URLError)?.code == .cancelled || Task.isCancelled
 }
 
 private let seriesColors: [Color] = [.accentColor, .orange, .teal, .pink, .purple, .yellow, .mint, .indigo, .brown, .cyan]
@@ -117,46 +127,65 @@ struct CellStyle {
 /// Rows under bold headers, with zebra rows and hairline separators. The first
 /// column is left-aligned; other columns right-align when they hold numbers.
 /// Long text is cut in the middle with the full value on hover, and the table
-/// scrolls sideways instead of squeezing its columns.
+/// scrolls sideways instead of squeezing its columns. A long table shows its
+/// first 50 rows and adds 50 more each time the reader asks; a total row stays
+/// under whatever is shown.
 struct DataTable: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.appZoom) private var zoom
     let headers: [String]
     let rows: [[String]]
+    var total: [String]? = nil
     var style: (_ row: Int, _ col: Int) -> CellStyle = { _, _ in CellStyle() }
+    @State private var window = RowWindow()
 
     var body: some View {
         if rows.isEmpty {
             Text("Nothing recorded in this period.").foregroundStyle(.secondary).padding(.top, AppSpacing.md)
         } else {
-            let numeric = headers.indices.map { c in c > 0 && isNumericColumn(rows.map { c < $0.count ? $0[c] : "" }) }
-            ViewThatFits(in: .horizontal) {
-                grid(numeric)
-                ScrollView(.horizontal) { grid(numeric) }
+            let all = rows + (total.map { [$0] } ?? [])
+            let numeric = headers.indices.map { c in c > 0 && isNumericColumn(all.map { c < $0.count ? $0[c] : "" }) }
+            let more = window.remaining(rows.count)
+            VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                ViewThatFits(in: .horizontal) {
+                    grid(numeric)
+                    ScrollView(.horizontal) { grid(numeric) }
+                }
+                if more > 0 {
+                    Button("Show more (\(more) more \(more == 1 ? "row" : "rows"))") { window.showMore() }
+                        .controlSize(.small)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, AppSpacing.xs)
+            .onChange(of: rows) { _, _ in window = RowWindow() }
         }
     }
 
     private func grid(_ numeric: [Bool]) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+        let shown = window.shown(rows.count)
+        return Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
             GridRow {
-                ForEach(headers.indices, id: \.self) { c in cell(headers[c], row: nil, col: c, numeric: numeric[c]) }
+                ForEach(headers.indices, id: \.self) { c in cell(headers[c], header: true, zebra: false, style: CellStyle(), numeric: numeric[c]) }
             }
-            ForEach(rows.indices, id: \.self) { r in
+            ForEach(0..<shown, id: \.self) { r in
                 GridRow {
                     ForEach(headers.indices, id: \.self) { c in
-                        cell(c < rows[r].count ? rows[r][c] : "", row: r, col: c, numeric: numeric[c])
+                        cell(c < rows[r].count ? rows[r][c] : "", header: false, zebra: r % 2 == 1, style: style(r, c), numeric: numeric[c])
+                    }
+                }
+            }
+            if let total {
+                GridRow {
+                    ForEach(headers.indices, id: \.self) { c in
+                        cell(c < total.count ? total[c] : "", header: false, zebra: shown % 2 == 1, style: CellStyle(), numeric: numeric[c])
                     }
                 }
             }
         }
     }
 
-    private func cell(_ text: String, row: Int?, col: Int, numeric: Bool) -> some View {
-        let s = row.map { style($0, col) } ?? CellStyle()
-        let header = row == nil
+    private func cell(_ text: String, header: Bool, zebra: Bool, style s: CellStyle, numeric: Bool) -> some View {
         var label = Text(text)
             .font((header ? AppFont.meta.weight(.semibold) : AppFont.body).font(zoom: zoom))
             .foregroundStyle(header ? Color.secondary : (s.tint ?? Color.primary))
@@ -168,7 +197,6 @@ struct DataTable: View {
                 label.lineLimit(1).truncationMode(.middle).textSelection(.enabled)
             }
         }
-        let zebra = !header && row.map { $0 % 2 == 1 } == true
         let band = theme.isSystem ? Color.primary : theme.muted
         return content
             .help(text)
@@ -183,7 +211,7 @@ struct DataTable: View {
     }
 }
 
-/// A table of an explore answer: group columns, then each measure.
+/// A table of an explore answer: group columns, then each measure, and a total row under them.
 struct AnswerTable: View {
     let answer: Answer
     var dimLabels: [String: String] = [:]
@@ -191,15 +219,13 @@ struct AnswerTable: View {
     var body: some View {
         let keys = answer.measures.map { $0.str("key") }
         let headers = answer.by.map { dimLabels[$0] ?? $0 } + answer.measures.map { $0.str("label") }
-        var rows = answer.groups.map { g in
+        let rows = answer.groups.map { g in
             answer.by.map { $0 == "role" ? WorkRole.analyticsLabel(g.obj("keys").str($0)) : g.obj("keys").str($0) } + keys.map { formatMeasure(answer.unit($0), answer.value(g, $0)) }
         }
-        let _ = {
-            if !answer.by.isEmpty, !rows.isEmpty {
-                rows.append(["Total"] + Array(repeating: "", count: max(0, answer.by.count - 1)) + keys.map { formatMeasure(answer.unit($0), answer.total($0)) })
-            }
-        }()
-        DataTable(headers: headers, rows: rows)
+        let total = !answer.by.isEmpty && !rows.isEmpty
+            ? ["Total"] + Array(repeating: "", count: max(0, answer.by.count - 1)) + keys.map { formatMeasure(answer.unit($0), answer.total($0)) }
+            : nil
+        DataTable(headers: headers, rows: rows, total: total)
     }
 }
 
@@ -261,23 +287,36 @@ struct AnswerBars: View {
 }
 
 /// Loads explore answers for the window's period and reloads when it changes. `previous` queries are asked of the period
-/// before (page + 1) and come after `queries` in the answers, so a figure can show how it moved.
+/// before (page + 1) and come after `queries` in the answers, so a figure can show how it moved. The questions are asked at
+/// the same time, through the window's cache, and the answers keep the order they were asked in. The notes of the answers
+/// go up to the tab's `AnalyticsSections`, which shows them once.
 struct Loader<Content: View>: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.analyticsCache) private var cache
     let queries: [ExploreQuery]
     var previous: [ExploreQuery] = []
     let period: String
     let page: Int
     @ViewBuilder var content: ([Answer]) -> Content
     @State private var answers: [Answer] = []
+    /// The period and page `answers` belong to. While another period loads, the old answers stay on screen but their notes are
+    /// not handed up, so the tab's notes start again with the new period.
+    @State private var answersFor = ""
     @State private var error = ""
     @State private var loaded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
             ErrorLine(text: error)
-            if loaded { content(answers) } else { ProgressView().controlSize(.small).padding(.top, AppSpacing.section) }
+            if loaded {
+                content(answers)
+            } else if error.isEmpty {
+                // Tall enough that a lazy stack does not build every section below at once while this one loads.
+                ProgressView().controlSize(.small).padding(.top, AppSpacing.section)
+                    .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
+            }
         }
+        .preference(key: AnalyticsNotesKey.self, value: loaded && answersFor == "\(period)-\(page)" ? Set(answers.flatMap { $0.notes }) : [])
         .task(id: "\(period)-\(page)-\((queries + previous).map { $0.path(period: period, page: page) }.joined())") { await load() }
     }
 
@@ -285,24 +324,79 @@ struct Loader<Content: View>: View {
         error = ""
         if SnapshotFixture.useFixtures {
             answers = (queries + previous).map { Answer(raw: ExploreFixture.answer($0)) }
+            answersFor = "\(period)-\(page)"
             loaded = true
             return
         }
+        let asks = queries + previous
+        let model = model, cache = cache, period = period, page = page, current = queries.count
         do {
-            var out: [Answer] = []
-            for q in queries { out.append(try await model.explore(q, period: period, page: page)) }
-            for q in previous { out.append(try await model.explore(q, period: period, page: page + 1)) }
+            let out = try await withThrowingTaskGroup(of: FetchedAnswer.self) { group in
+                for i in asks.indices {
+                    let q = asks[i]
+                    let p = i < current ? page : page + 1
+                    group.addTask { try await askExplore(q, index: i, period: period, page: p, model: model, cache: cache) }
+                }
+                var out = Array(repeating: Answer(), count: asks.count)
+                for try await f in group { out[f.index] = f.answer }
+                return out
+            }
             answers = out
+            answersFor = "\(period)-\(page)"
             loaded = true
         } catch {
+            if isCancellation(error) { return }
             self.error = errorText(error)
         }
     }
 }
 
-@MainActor func noteLines(_ answers: [Answer]) -> some View {
+/// One of a Loader's answers crossing its task group, with its place among the questions. It is only ever made and read on
+/// the main actor.
+private struct FetchedAnswer: @unchecked Sendable {
+    let index: Int
+    let answer: Answer
+}
+
+@MainActor private func askExplore(_ q: ExploreQuery, index: Int, period: String, page: Int, model: AppModel, cache: AnalyticsCache?) async throws -> FetchedAnswer {
+    FetchedAnswer(index: index, answer: try await model.explore(q, period: period, page: page, cache: cache))
+}
+
+/// The notes of every answer a tab's sections drew, gathered so the tab shows each once.
+struct AnalyticsNotesKey: PreferenceKey {
+    static let defaultValue: Set<String> = []
+    static func reduce(value: inout Set<String>, nextValue: () -> Set<String>) { value.formUnion(nextValue()) }
+}
+
+/// A tab's sections, one under the other. Each is built, and so starts loading, only as it scrolls near view; the notes of
+/// their answers show once at the bottom. The notes only grow while the period and page stay, so a note does not go when its
+/// section scrolls away; a new period or page starts them again. Snapshot pages draw from fixtures without a scroll view, where a lazy stack leaves
+/// its first sections undrawn in the offscreen picture, so they stack every section at once.
+struct AnalyticsSections<Content: View>: View {
+    let period: String
+    let page: Int
+    @ViewBuilder var content: Content
+    @State private var notes: Set<String> = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            Group {
+                if SnapshotFixture.useFixtures {
+                    VStack(alignment: .leading, spacing: 28) { content }
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 28) { content }
+                }
+            }
+            .onPreferenceChange(AnalyticsNotesKey.self) { notes.formUnion($0) }
+            if !notes.isEmpty { noteLines(notes) }
+        }
+        .onChange(of: "\(period)-\(page)") { _, _ in notes = [] }
+    }
+}
+
+@MainActor func noteLines(_ notes: some Sequence<String>) -> some View {
     VStack(alignment: .leading, spacing: AppSpacing.hairline) {
-        ForEach(Array(Set(answers.flatMap { $0.notes })).sorted(), id: \.self) {
+        ForEach(Array(Set(notes)).sorted(), id: \.self) {
             Text($0).font(AppFont.meta).foregroundStyle(.secondary)
         }
     }
@@ -355,26 +449,35 @@ struct MemoryPanel: View {
     ]
 
     var body: some View {
-        Loader(queries: Self.queries, period: period, page: page) { a in
-            let t = a[0]
-            ReportGrid {
-                ReportFigure(label: "Recalled by hook", value: formatMeasure("count", t.total("recalls")), note: "\(formatMeasure("tokens", t.total("injected_tokens"))) handed to agents")
-                ReportFigure(label: "Agent searches", value: formatMeasure("count", t.total("searches")), note: t.total("searches") == 0 ? "agents relied on hook recall only" : "agents looked things up themselves")
-                ReportFigure(label: "Saved", value: formatMeasure("count", t.total("records")), note: "\(formatMeasure("count", t.total("saves_per_lookup"))) per agent search")
-                ReportFigure(label: "Found something", value: formatMeasure("pct", t.total("hit_rate")), note: "\(formatMeasure("count", t.total("empty"))) found nothing")
-                ReportFigure(label: "Items per lookup", value: formatMeasure("count", t.total("avg_hits")), note: "average")
-                ReportFigure(label: "Graph explored", value: formatMeasure("count", t.total("explores")))
+        AnalyticsSections(period: period, page: page) {
+            Loader(queries: [Self.queries[0]], period: period, page: page) { a in
+                let t = a[0]
+                ReportGrid {
+                    ReportFigure(label: "Recalled by hook", value: formatMeasure("count", t.total("recalls")), note: "\(formatMeasure("tokens", t.total("injected_tokens"))) handed to agents")
+                    ReportFigure(label: "Agent searches", value: formatMeasure("count", t.total("searches")), note: t.total("searches") == 0 ? "agents relied on hook recall only" : "agents looked things up themselves")
+                    ReportFigure(label: "Saved", value: formatMeasure("count", t.total("records")), note: "\(formatMeasure("count", t.total("saves_per_lookup"))) per agent search")
+                    ReportFigure(label: "Found something", value: formatMeasure("pct", t.total("hit_rate")), note: "\(formatMeasure("count", t.total("empty"))) found nothing")
+                    ReportFigure(label: "Items per lookup", value: formatMeasure("count", t.total("avg_hits")), note: "average")
+                    ReportFigure(label: "Graph explored", value: formatMeasure("count", t.total("explores")))
+                }
             }
-            ReportSection("Memory use per day", note: "Hook recall against lookups the agent made itself") {
-                AnswerChart(answer: a[1], measure: "events", height: 170)
+            Loader(queries: [Self.queries[1]], period: period, page: page) { a in
+                ReportSection("Memory use per day", note: "Hook recall against lookups the agent made itself") {
+                    AnswerChart(answer: a[0], measure: "events", height: 170)
+                }
             }
-            VStack(alignment: .leading, spacing: AppSpacing.xl) {
-                ReportSection("By project") { AnswerTable(answer: a[2], dimLabels: ["repo": "Project"]) }
-                ReportSection("By session") { AnswerTable(answer: a[3], dimLabels: ["session": "Session"]) }
+            Loader(queries: [Self.queries[2], Self.queries[3]], period: period, page: page) { a in
+                VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                    ReportSection("By project") { AnswerTable(answer: a[0], dimLabels: ["repo": "Project"]) }
+                    ReportSection("By session") { AnswerTable(answer: a[1], dimLabels: ["session": "Session"]) }
+                }
             }
-            ReportSection("What agents searched for") { AnswerTable(answer: a[4], dimLabels: ["query": "Query"]) }
-            ReportSection("Prompts that recalled nothing", note: "Gaps worth recording") { AnswerTable(answer: a[5], dimLabels: ["query": "Prompt"]) }
-            noteLines(a)
+            Loader(queries: [Self.queries[4]], period: period, page: page) { a in
+                ReportSection("What agents searched for") { AnswerTable(answer: a[0], dimLabels: ["query": "Query"]) }
+            }
+            Loader(queries: [Self.queries[5]], period: period, page: page) { a in
+                ReportSection("Prompts that recalled nothing", note: "Gaps worth recording") { AnswerTable(answer: a[0], dimLabels: ["query": "Prompt"]) }
+            }
         }
         .padding(.top, AppSpacing.md)
     }
@@ -386,6 +489,7 @@ struct MemoryPanel: View {
 /// tied to the window's period: it shows the latest few hundred.
 struct QuestionsPanel: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.analyticsCache) private var cache
     @State private var list: QuestionList?
     @State private var error = ""
 
@@ -418,8 +522,8 @@ struct QuestionsPanel: View {
 
     private func load() async {
         if SnapshotFixture.useFixtures { list = QuestionList(SnapshotFixture.questions(all: true)); return }
-        do { list = QuestionList(try await model.getJSON(AnalyticsPaths.questions)); error = "" }
-        catch { self.error = errorText(error) }
+        do { list = QuestionList(try await model.cachedJSON(AnalyticsPaths.questions, cache: cache)); error = "" }
+        catch { if !isCancellation(error) { self.error = errorText(error) } }
     }
 }
 
@@ -428,6 +532,7 @@ struct QuestionsPanel: View {
 /// Pick a dataset, what to group by, what to add up and what to leave out.
 struct ExplorePanel: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.analyticsCache) private var cache
     let period: String
     let page: Int
 
@@ -523,7 +628,7 @@ struct ExplorePanel: View {
                         }
                     }
                 }
-                noteLines([a])
+                noteLines(a.notes)
             }
         }
         .task { await loadSchema() }
@@ -592,22 +697,23 @@ struct ExplorePanel: View {
     private func loadSchema() async {
         guard schema.isEmpty else { return }
         do {
-            let s = try await model.getJSON(AnalyticsPaths.schema)
+            let s = try await model.cachedJSON(AnalyticsPaths.schema, cache: cache)
             schema = s.list("datasets")
-        } catch { self.error = errorText(error) }
+        } catch { if !isCancellation(error) { self.error = errorText(error) } }
     }
 
     private func run() async {
         guard !schema.isEmpty, !(query.measures.first ?? "").isEmpty else { return }
         loading = true; error = ""; copied = false
-        defer { loading = false }
+        // A cancelled run is followed by the next one, which owns the spinner.
+        defer { if !Task.isCancelled { loading = false } }
         do {
             var q = effective
             q.wheres = query.wheres
-            let a = try await model.explore(q, period: period, page: page)
+            let a = try await model.explore(q, period: period, page: page, cache: cache)
             answer = a
             if facets.isEmpty { facets = a.raw["facets"] as? [String: [JSON]] ?? [:] }
-        } catch { self.error = errorText(error) }
+        } catch { if !isCancellation(error) { self.error = errorText(error) } }
     }
 
     private func csv(_ a: Answer) -> String {

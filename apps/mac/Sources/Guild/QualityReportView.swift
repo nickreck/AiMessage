@@ -7,6 +7,7 @@ import SwiftUI
 /// The Analytics window's Quality tab: loads the report for the chosen period and draws it.
 struct QualityPanel: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.analyticsCache) private var cache
     let period: AnalyticsPeriod
     let page: Int
     var onOpen: (String) -> Void
@@ -29,9 +30,14 @@ struct QualityPanel: View {
     private func load() async {
         if SnapshotFixture.useFixtures { report = QualityReport(SnapshotFixture.qualityReport); return }
         loading = true; error = ""
-        defer { loading = false }
-        do { report = QualityReport(try await model.getJSON(AnalyticsPaths.quality(period, page: page))) }
-        catch { report = nil; self.error = errorText(error) }
+        // A cancelled load is followed by the next one, which owns the spinner.
+        defer { if !Task.isCancelled { loading = false } }
+        do { report = QualityReport(try await model.cachedJSON(AnalyticsPaths.quality(period, page: page), cache: cache)) }
+        catch {
+            if isCancellation(error) { return }
+            report = nil
+            self.error = errorText(error)
+        }
     }
 }
 
