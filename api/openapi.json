@@ -3799,6 +3799,42 @@
         ],
         "type": "object"
       },
+      "Overlap": {
+        "properties": {
+          "basis": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          },
+          "truncated": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "basis",
+          "id",
+          "kind",
+          "paths",
+          "title"
+        ],
+        "type": "object"
+      },
       "Overview": {
         "properties": {
           "agent_sec": {
@@ -8125,6 +8161,12 @@
             },
             "type": "array"
           },
+          "overlaps": {
+            "items": {
+              "$ref": "#/components/schemas/Overlap"
+            },
+            "type": "array"
+          },
           "piece_counts": {
             "$ref": "#/components/schemas/PieceCounts"
           },
@@ -8168,6 +8210,7 @@
           "needs_you",
           "open_consults",
           "open_items",
+          "overlaps",
           "piece_counts",
           "policy",
           "rubrics",

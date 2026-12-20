@@ -74,6 +74,8 @@ type Server struct {
 	workTokens    workTokens
 	// prWatch is the memory of the watcher of completed commissions' pull requests.
 	prWatch prWatcher
+	// overlaps is the memory of the scans for overlapping work across work items and errands.
+	overlaps overlapScanner
 
 	// secrets holds skill credentials (the macOS Keychain; a test sets an in-memory fake).
 	secretsMu sync.Mutex
@@ -143,6 +145,7 @@ func Run() error {
 	srv.retriagePending()
 	go srv.prLoop(prPollEvery)
 	go srv.prWatchLoop()
+	go srv.overlapLoop(overlapTick, overlapSettle)
 	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
 	srv.startWork(nil) // after Restore: it relaunches or re-kicks what Restore could not
 	mux := http.NewServeMux()

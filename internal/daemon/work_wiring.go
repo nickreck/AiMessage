@@ -121,7 +121,10 @@ func workMCPConfig(session, exe, token, role string) (string, error) {
 func (s *Server) workSvc() *work.Service {
 	s.workOnce.Do(func() {
 		s.workService = &work.Service{Store: s.store, Changed: s.workChanged, OwnerNeeded: s.workOwnerNeeded, Wake: s.wakeWork, Quit: s.quit, Refresh: s.refreshWorkspace, Routing: s.routingEnv, Skills: s.workSkills, RunChecks: s.runRubricChecks,
-			ReviewRounds: func() int { return configOf(s.store).ReviewRounds() }}
+			ReviewRounds:    func() int { return configOf(s.store).ReviewRounds() },
+			Activity:        s.workActivity,
+			OverlapScanSoon: s.overlapScanSoon,
+		}
 	})
 	return s.workService
 }

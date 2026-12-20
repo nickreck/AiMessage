@@ -137,6 +137,10 @@ type WorkDetail struct {
 	Deliverables []work.Deliverable `json:"deliverables"`
 	// Rubrics says which rubrics the request uses: the ones recorded when it was created.
 	Rubrics WorkRubrics `json:"rubrics"`
+	// Overlaps are where other open commissions and running errands in the same repo meet this
+	// request, as the newest overlap scan found (declared scopes and changed files); empty when
+	// there are none or no scan has run yet.
+	Overlaps []work.Overlap `json:"overlaps"`
 }
 
 // WorkRubrics is which rubrics a work item uses. A request keeps the rubrics (grading, review,
@@ -414,6 +418,7 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 	d.Rubrics = WorkRubrics{Hash: work.RubricHashOf(wk), CurrentHash: s.rubricsForRepo(configOf(s.store), wk.Repo).Hash()}
 	d.Rubrics.Differs = d.Rubrics.Hash != d.Rubrics.CurrentHash
 	d.Rubrics.Shipped = d.Rubrics.Hash == factory.DefaultRubrics().Hash()
+	d.Overlaps = s.overlaps.get(wk.ID)
 	return d
 }
 
