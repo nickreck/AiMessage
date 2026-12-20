@@ -50,6 +50,17 @@ final class PiecesTests: XCTestCase {
         XCTAssertEqual(PieceText.builder(model: "", effort: "high"), "No builder yet")
     }
 
+    func testPlannedPieceWithAllDependenciesFinishedWaitsOnNoOne() throws {
+        let board = try XCTUnwrap(PieceBoard(detail: detail([
+            piece("api", status: "merged"),
+            piece("docs", status: "skipped"),
+            piece("ui", status: "planned", deps: ["api", "docs"]),
+        ])))
+        let ui = try XCTUnwrap(board.piece("ui"))
+        XCTAssertEqual(board.waitingHelp(ui), "")
+        XCTAssertEqual(board.statusText(ui), "Waiting on others")
+    }
+
     func testBoardReadsPiecesAndWordsThem() throws {
         let board = try XCTUnwrap(PieceBoard(detail: detail([
             piece("api", status: "merged"),
