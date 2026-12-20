@@ -8,6 +8,32 @@ enum RequestMemory {
     static let fastLaneKey = "newRequest.fastLane"
 }
 
+/// A vertical scroll view as tall as its content, up to `maxHeight`. Short content leaves no empty space; taller
+/// content scrolls instead of running past the window.
+struct FitScrollView<Content: View>: View {
+    let maxHeight: CGFloat
+    @ViewBuilder let content: () -> Content
+    @State private var contentHeight: CGFloat = 0
+
+    var body: some View {
+        ScrollView(.vertical) {
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(GeometryReader { geo in
+                    Color.clear.preference(key: FitContentHeightKey.self, value: geo.size.height)
+                })
+        }
+        .onPreferenceChange(FitContentHeightKey.self) { contentHeight = $0 }
+        // Before the first measure the height is left to the layout, so the form never starts at zero.
+        .frame(height: contentHeight > 0 ? min(contentHeight, maxHeight) : nil)
+    }
+}
+
+private struct FitContentHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 /// New request: the shared request box, with how involved, planner and budget as rows under it.
 struct NewRequestSheet: View {
     @EnvironmentObject var model: AppModel
@@ -49,16 +75,21 @@ struct NewRequestSheet: View {
                     .help("Close")
                     .accessibilityLabel("Close")
             }
-            RequestComposer(objective: $draft.objective, project: $draft.project, attachments: $attachments,
-                            names: projects.map { $0.str("name") }, titles: model.projectTitles, busy: busy, canStart: draft.canStart,
-                            minLines: 5, maxLines: 14, autofocus: true,
-                            onStart: { Task { await start(confirm: false) } },
-                            onAddFolder: addFolder, onAddURL: addFromURL)
-            JobOptionsCard(draft: $draft, planner: PlannerRowConfig(models: models, picked: $pickedPlanner))
-            if !draft.budgetText.trimmingCharacters(in: .whitespaces).isEmpty && draft.budgetUSD == nil {
-                ErrorLine(text: "The budget should be a number of dollars, like 20.")
+            // Only the form scrolls: the title stays put, and every row stays reachable when the dials are open.
+            FitScrollView(maxHeight: Self.maxFormHeight) {
+                VStack(alignment: .leading, spacing: AppSpacing.xxl) {
+                    RequestComposer(objective: $draft.objective, project: $draft.project, attachments: $attachments,
+                                    names: projects.map { $0.str("name") }, titles: model.projectTitles, busy: busy, canStart: draft.canStart,
+                                    minLines: 5, maxLines: 14, autofocus: true,
+                                    onStart: { Task { await start(confirm: false) } },
+                                    onAddFolder: addFolder, onAddURL: addFromURL)
+                    JobOptionsCard(draft: $draft, planner: PlannerRowConfig(models: models, picked: $pickedPlanner))
+                    if !draft.budgetText.trimmingCharacters(in: .whitespaces).isEmpty && draft.budgetUSD == nil {
+                        ErrorLine(text: "The budget should be a number of dollars, like 20.")
+                    }
+                    ErrorLine(text: error)
+                }
             }
-            ErrorLine(text: error)
         }
         .padding(AppSpacing.section)
         .zoomedFrame(width: 600)
@@ -73,6 +104,9 @@ struct NewRequestSheet: View {
                 .themedSheet(theme)
         }
     }
+
+    /// The tallest the form may grow before it scrolls: the screen's visible height less the title row and the sheet's own padding.
+    static var maxFormHeight: CGFloat { max(240, (NSScreen.main?.visibleFrame.height ?? 800) - 200) }
 
     private func applyDefaultPlanner() {
         guard !pickedPlanner else { return }
