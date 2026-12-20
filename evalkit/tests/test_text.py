@@ -30,11 +30,11 @@ class RenderTest(unittest.TestCase):
     def test_forecast_report(self):
         text = render(golden())
         self.assertTrue(text.startswith("Suite remaining_sec, run "))
-        self.assertIn("delivery.expected_finish@1: 3 units, 7 trials (2 pending, 1 excluded, 0 failed to run).", text)
-        self.assertIn("Bias -8,400 (predicted too low on average), MAE 8,400, RMSE 1.039e+04 (2 units).", text)
-        self.assertIn("q50: 3 units known, 0 still open; too few to judge calibration.", text)
+        self.assertIn("delivery.expected_finish@1: 4 units, 18 trials (4 pending, 0 excluded, 0 failed to run).", text)
+        self.assertIn("Bias -1.688e+04 (predicted too low on average), MAE 1.688e+04, RMSE 2.054e+04 (2 units).", text)
+        self.assertIn("q50: 3 units known, 1 still open; too few to judge calibration.", text)
         self.assertIn("delivery.remaining@2 against delivery.expected_finish@1 on abs_error (lower is better): "
-                      "better on 2 of 2 units, worse on 0, 0 tied; mean 4,350 against 8,400 (sign test p = 0.5).",
+                      "better on 2 of 2 units, worse on 0, 0 tied; mean 1.238e+04 against 1.634e+04 (sign test p = 0.5).",
                       text)
         self.assertTrue(text.endswith("too few to conclude.\n"))
 
