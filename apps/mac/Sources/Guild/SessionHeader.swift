@@ -69,10 +69,8 @@ struct SessionHeader: View {
         return s.name
     }
 
-    /// Model and repository. Git state lives on the session overview, not here.
-    private var detail: String {
-        [modelDetail, session?.repo ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
-    }
+    /// The repository. The model is its own control; git state lives on the session overview.
+    private var detail: String { session?.repo ?? "" }
 
     /// The model by the name the model picker uses; the provider's name when no model is known yet.
     /// This is the model answering now, which the agent updates with every reply.
@@ -171,6 +169,7 @@ struct SessionHeader: View {
 
     private var controls: some View {
         HStack(spacing: AppSpacing.sm) {
+            modelControl
             workControl
             chromeControl
             overviewControl
@@ -180,6 +179,33 @@ struct SessionHeader: View {
                 lockedPill("Read-only", symbol: "lock.fill", help: "This errand can read and run tests but cannot change files. The permission mode is fixed.")
             } else if session?.isWorkAgent == true {
                 lockedPill("Set by work", symbol: "list.bullet.clipboard", help: "The work item sets how this agent asks for permission.")
+            }
+        }
+    }
+
+    /// The model this conversation runs on: a button that opens Change model, or a fixed label when the
+    /// commission sets it.
+    @ViewBuilder
+    private var modelControl: some View {
+        if !modelDetail.isEmpty {
+            let pill = HeaderControl {
+                HStack(spacing: 5) {
+                    Image(systemName: "cpu")
+                    Text(modelDetail).fontWeight(.medium).lineLimit(1).truncationMode(.tail).frame(maxWidth: 220)
+                }
+            }
+            if let s = session, s.canChangeModel {
+                Button { AppModel.shared.present(.changeModel(s.id)) } label: { pill }
+                    .buttonStyle(.plain)
+                    .help("Change the model this conversation uses")
+                    .accessibilityLabel("Model")
+                    .accessibilityValue(modelDetail)
+            } else {
+                pill
+                    .help("The commission sets this agent's model")
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Model")
+                    .accessibilityValue(modelDetail)
             }
         }
     }
