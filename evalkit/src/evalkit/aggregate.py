@@ -26,6 +26,11 @@ def _mean(entries: Entries) -> Optional[float]:
 
 
 def _quantile(entries: Entries, q: float) -> Optional[float]:
+    """A quantile over trials, each unit's weight of 1 split across its
+    trials. This is not a quantile of unit means (unlike _mean, which is the
+    mean of unit means), so for a unit with several trials a median can land
+    on one of its trials' values rather than on its mean. Used for median,
+    p85 and mdape_pct."""
     return weighted_quantile(unit_weights(entries), q)
 
 
@@ -38,8 +43,9 @@ def _count(n: int, one: str, many: str) -> str:
 
 
 def _describe(entries: Entries) -> Dict[str, Any]:
-    """mean, median and p85 weight units equally; sum and n are raw totals
-    over the trials."""
+    """mean is the mean of unit means; median and p85 are quantiles over
+    trials with each unit's weight split across its trials (see _quantile);
+    sum and n are raw totals over the trials."""
     return {
         "mean": _mean(entries),
         "median": _quantile(entries, 0.5),

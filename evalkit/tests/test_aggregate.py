@@ -172,7 +172,9 @@ class ForecastBlockTest(unittest.TestCase):
         low, high = wilson(1 / 6, 3)
         self.assertEqual(q["observed_low_pct"], round(100 * low, 6))
         self.assertEqual(q["observed_high_pct"], round(100 * high, 6))
-        # pinball: A = (0.5 * 10 + 0.5 * 5) / 2 = 3.75, B = 0.5 * 5 = 2.5; C has none
+        # pinball: a1 predicts 110 for 100 (over by 10, loss (1 - 0.5) * 10 = 5), a2 predicts 95
+        # (under by 5, loss 0.5 * 5 = 2.5), so A = (5 + 2.5) / 2 = 3.75; b1 predicts 45 for 50
+        # (under by 5), so B = 2.5; C has no actual. (3.75 + 2.5) / 2 = 3.125
         self.assertEqual(q["pinball"], 3.125)
 
     def test_calibration_and_coverage_null_below_min_units(self):

@@ -2,6 +2,8 @@ package evalkit
 
 import (
 	"io/fs"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -26,6 +28,33 @@ func TestSourceHoldsPackageAndSchemas(t *testing.T) {
 		if _, err := fs.Stat(Source, name); err != nil {
 			t.Errorf("embedded source lacks %s: %v", name, err)
 		}
+	}
+}
+
+// TestSourceHoldsEveryFileOnDisk catches a new module or subpackage that the
+// embed patterns in embed.go do not cover.
+func TestSourceHoldsEveryFileOnDisk(t *testing.T) {
+	if _, err := os.Stat("src/evalkit/__main__.py"); err != nil {
+		t.Fatalf("not run from the evalkit directory: %v", err)
+	}
+	err := filepath.WalkDir("src/evalkit", func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() && d.Name() == "__pycache__" {
+			return filepath.SkipDir
+		}
+		ext := filepath.Ext(path)
+		if d.IsDir() || (ext != ".py" && ext != ".json") {
+			return nil
+		}
+		if _, err := fs.Stat(Source, filepath.ToSlash(path)); err != nil {
+			t.Errorf("%s is not embedded; add a pattern for it in embed.go", path)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -181,9 +181,10 @@ Each group (a variant's `overall`, or one segment row) has:
 - counts: `n_units`, `n_tasks` (both count only trials that are not
   excluded), `n_trials`, `n_errors`, `n_pending`, `n_excluded`, `n_unknown`
   (judge answers of "unknown") and `low_sample`.
-- `scores` and `metrics`: for each numeric score and trial metric, `mean`,
-  `median` and `p85` (each unit weighs 1, split over its trials), and `sum`,
-  `n` and `n_units` (raw totals).
+- `scores` and `metrics`: for each numeric score and trial metric, `mean`
+  (the mean of unit means), `median` and `p85` (quantiles over trials, each
+  unit's weight of 1 split across its trials), and `sum`, `n` and `n_units`
+  (raw totals).
 - `pass` (unless `pass.mode` is `none`): `pass_rate` with a Wilson 95%
   interval over units, and `pass_at_k` and `pass_pow_k` for each k in
   `report.k`. A task enters these only when it has at least k judged trials,
@@ -215,6 +216,12 @@ identical. A value that cannot be computed is `null`, never NaN.
   headline for multiplicative quantities such as cost. A value of 1.4 means
   forecasts were typically 1.4 times the actual (too high); 0.7 means the
   actual typically came in at about 1.4 times the forecast.
+- **Means and medians weigh units differently.** `mean` and `mape_pct` are
+  means of unit means. `median`, `p85` and `mdape_pct` are quantiles over
+  trials, with each unit's weight of 1 split across its trials. So the
+  median is not the median of unit means: for a unit with several trials
+  it can land on one of that unit's trial values rather than on its mean,
+  and the two kinds of number can disagree.
 - **Percentage errors** ignore actuals below `pct_floor`, because a forecast
   of 5 minutes against an actual of 1 second is not a 30,000% miss in any
   useful sense.
@@ -265,8 +272,11 @@ rebuilt from them.
 
 ```sh
 cd evalkit
-PYTHONPATH=src python3 -m unittest discover -s tests -t .
+python3 -m unittest discover -s tests -t .
 ```
+
+`tests/__init__.py` puts `src` on the import path, so this is equivalent to
+`PYTHONPATH=src python3 -m unittest discover -s tests -t .`.
 
 Tests use only `unittest` and temporary directories. They make no network
 calls and never call a model.
