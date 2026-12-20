@@ -246,7 +246,6 @@ func TestWorkCreateValidatesAndRollsBack(t *testing.T) {
 	for name, mut := range map[string]func(*WorkCreateRequest){
 		"no objective": func(r *WorkCreateRequest) { r.Objective = " " },
 		"no repo":      func(r *WorkCreateRequest) { r.Repo = "" },
-		"bad shape":    func(r *WorkCreateRequest) { r.Shape = "wobbly" },
 		"bad level":    func(r *WorkCreateRequest) { r.Autonomy = 10 },
 		"bad effort":   func(r *WorkCreateRequest) { r.ManagerEffort = "ludicrous" },
 		"unknown repo": func(r *WorkCreateRequest) { r.Repo = "/no/such/repo" },
@@ -544,8 +543,13 @@ func TestWorkPolicyEndpointListsTheDials(t *testing.T) {
 	w := newWorkHarness(t)
 	var p WorkPolicyReply
 	w.want(200, "GET", "/v1/work/policy", nil, &p)
-	if len(p.Dials) != 8 || p.Dials[0].ID != "discovery" || p.Dials[7].ID != "test_level" || len(p.Dials[0].Levels) != 5 || p.Dials[0].Levels[0].Label == "" {
+	if len(p.Dials) != 6 || p.Dials[0].ID != "discovery" || p.Dials[5].ID != "consult_rights" || len(p.Dials[0].Levels) != 5 || p.Dials[0].Levels[0].Label == "" {
 		t.Fatalf("%+v", p.Dials)
+	}
+	for _, d := range p.Dials {
+		if d.ID == work.DialCodeReview || d.ID == work.DialTestLevel {
+			t.Fatalf("code review and testing are not offered: %+v", p.Dials)
+		}
 	}
 	if p.Presets[4].Policy.Dials != work.PresetDials(5) || p.Presets[0].Policy.Dials.Discovery != 1 {
 		t.Fatalf("each preset carries its dials: %+v", p.Presets[4].Policy.Dials)
@@ -553,21 +557,25 @@ func TestWorkPolicyEndpointListsTheDials(t *testing.T) {
 }
 
 // The create and autonomy endpoints take dials, store them, return them, and refuse a dial out of
-// 1 to 5 with 400.
+// 1 to 5 with 400. Code review and test level are stored at the strictest whatever is sent.
 func TestWorkDialsOnCreateAndAutonomy(t *testing.T) {
 	w := newWorkHarness(t)
-	d := w.createWork(func(r *WorkCreateRequest) { r.Dials = &work.Dials{TestLevel: 5, CodeReview: 4} })
-	if !d.Policy.Custom || d.Policy.Level != 5 || d.Policy.Dials.TestLevel != 5 || d.Policy.Dials.CodeReview != 4 || d.Policy.Dials.Discovery != 3 {
+	d := w.createWork(func(r *WorkCreateRequest) { r.Dials = &work.Dials{Discovery: 1, CodeReview: 3, TestLevel: 2} })
+	if !d.Policy.Custom || d.Policy.Level != 5 || d.Policy.Dials.TestLevel != 5 || d.Policy.Dials.CodeReview != 5 || d.Policy.Dials.Discovery != 1 {
 		t.Fatalf("%+v", d.Policy)
 	}
 	if got := w.detail(d.Work.ID).Policy; got.Dials != d.Policy.Dials || !got.Custom {
 		t.Fatalf("stored: %+v", got)
 	}
+	quality := w.createWork(func(r *WorkCreateRequest) { r.Dials = &work.Dials{CodeReview: 3, TestLevel: 6} })
+	if got := w.detail(quality.Work.ID).Policy; got.Custom || got.Dials != work.PresetDials(5) || got.Dials.CodeReview != 5 || got.Dials.TestLevel != 5 {
+		t.Fatalf("code review 3 and test level 6 are stored as the strictest, and that is not fine-tuning: %+v", got)
+	}
 	same := w.createWork(func(r *WorkCreateRequest) { r.Autonomy = 9; r.Dials = ptrDials(work.PresetDials(9)) })
 	if same.Policy.Custom || same.Policy.Name != "Strict" {
 		t.Fatalf("a preset's own dials are not custom: %+v", same.Policy)
 	}
-	for _, bad := range []work.Dials{{TestLevel: 6}, {Discovery: -1}} {
+	for _, bad := range []work.Dials{{Supervision: 6}, {Discovery: -1}} {
 		req := WorkCreateRequest{Repo: w.repo, Objective: "x", Autonomy: 5, ManagerModel: "opus", Dials: ptrDials(bad)}
 		w.want(400, "POST", "/v1/work", req, nil)
 	}
@@ -575,14 +583,14 @@ func TestWorkDialsOnCreateAndAutonomy(t *testing.T) {
 	id := d.Work.ID
 	var got WorkDetail
 	w.want(200, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{Level: 7, Dials: &work.Dials{ConsultRights: 1}}, &got)
-	if got.Work.Autonomy != 7 || !got.Policy.Custom || got.Policy.Dials.ConsultRights != 1 || got.Policy.Dials.TestLevel != 3 || got.Policy.ConsultGates["approach"].Disposition != "decide" {
+	if got.Work.Autonomy != 7 || !got.Policy.Custom || got.Policy.Dials.ConsultRights != 1 || got.Policy.Dials.TestLevel != 5 || got.Policy.ConsultGates["approach"].Disposition != "decide" {
 		t.Fatalf("%+v", got.Policy)
 	}
-	w.want(200, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{Dials: &work.Dials{TestLevel: 2}}, &got)
-	if got.Work.Autonomy != 7 || got.Policy.Dials.TestLevel != 2 {
-		t.Fatalf("level 0 keeps the level: %+v", got.Policy)
+	w.want(200, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{Dials: &work.Dials{Discovery: 2, CodeReview: 1, TestLevel: 9}}, &got)
+	if got.Work.Autonomy != 7 || got.Policy.Dials.Discovery != 2 || got.Policy.Dials.CodeReview != 5 || got.Policy.Dials.TestLevel != 5 {
+		t.Fatalf("level 0 keeps the level, and code review and testing stay at the strictest: %+v", got.Policy)
 	}
-	w.want(400, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{Level: 7, Dials: &work.Dials{CodeReview: 9}}, nil)
+	w.want(400, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{Level: 7, Dials: &work.Dials{Supervision: 9}}, nil)
 	w.want(400, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{}, nil)
 	var reset WorkDetail
 	w.want(200, "POST", "/v1/work/"+id+"/autonomy", WorkAutonomyRequest{Level: 7}, &reset)
@@ -788,14 +796,21 @@ func TestWorkPauseResumeAndClose(t *testing.T) {
 	}
 }
 
-func TestWorkShapeCorrection(t *testing.T) {
+// The kind of commission is the master's to decide: a shape an older client sends is ignored, the
+// owner's correction route is gone, and the master's own checkpoint still records it.
+func TestWorkShapeIsTheMastersToDecide(t *testing.T) {
 	w := newWorkHarness(t)
-	d := w.createWork()
-	w.want(200, "POST", "/v1/work/"+d.Work.ID+"/shape", WorkShapeRequest{Shape: "experiment"}, &d)
-	if d.Work.Shape != "experiment" {
-		t.Fatalf("%+v", d.Work)
+	var d WorkDetail
+	w.want(200, "POST", "/v1/work", map[string]any{"repo": w.repo, "objective": "Make search faster.", "autonomy": 5, "manager_model": "opus", "shape": "solution"}, &d)
+	if d.Work.Shape != "" || w.detail(d.Work.ID).Work.Shape != "" {
+		t.Fatalf("a shape sent with the request is ignored: %+v", d.Work)
 	}
-	w.want(400, "POST", "/v1/work/"+d.Work.ID+"/shape", WorkShapeRequest{Shape: "x"}, nil)
+	if code := w.call("POST", "/v1/work/"+d.Work.ID+"/shape", map[string]any{"shape": "experiment"}, nil); code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
+		t.Fatalf("the shape route is gone: %d %s", code, w.lastBody)
+	}
+	if w.detail(d.Work.ID).Work.Shape != "" {
+		t.Fatal("nothing changed the shape")
+	}
 	w.mustTool(d.Work.ManagerSession, "post_checkpoint", map[string]any{"kind": "shape", "title": "exploratory", "body": "it is open ended"}, "")
 	if w.detail(d.Work.ID).Work.Shape != "exploratory" {
 		t.Fatal("the manager's judgement is recorded")

@@ -420,7 +420,6 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/{id}/autonomy", s.workAutonomy},
 		{"POST /v1/work/{id}/answer", s.workAnswer},
 		{"POST /v1/work/{id}/message", s.workMessage},
-		{"POST /v1/work/{id}/shape", s.workShape},
 		{"POST /v1/work/{id}/approve", s.workApprove},
 		{"POST /v1/work/{id}/reject", s.workReject},
 		{"POST /v1/work/{id}/pause", s.workPause},

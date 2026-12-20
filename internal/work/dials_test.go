@@ -29,8 +29,11 @@ func TestEachPresetIsItsDialsResolved(t *testing.T) {
 		if Resolve(l).Dials != d {
 			t.Errorf("level %d carries dials %+v", l, Resolve(l).Dials)
 		}
-		if d.ConsultRights != 3 || d.CodeReview != 3 || d.TestLevel != 3 {
-			t.Errorf("level %d: every preset leaves the newer dials at the middle", l)
+		if d.ConsultRights != 3 {
+			t.Errorf("level %d: every preset leaves consult rights at the middle", l)
+		}
+		if d.CodeReview != MaxDial || d.TestLevel != MaxDial {
+			t.Errorf("level %d: every preset has code review and testing at the strictest: %+v", l, d)
 		}
 	}
 	if PresetDials(8) == PresetDials(9) {
@@ -56,13 +59,13 @@ func TestRiskyAlwaysAsksAtEveryDialSetting(t *testing.T) {
 }
 
 func TestPolicyForFineTunes(t *testing.T) {
-	d := Dials{TestLevel: 5}
+	d := Dials{Discovery: 5}
 	p := PolicyFor(5, &d)
-	if !p.Custom || p.Level != 5 || p.Name != "Balanced" || p.Dials.TestLevel != 5 || p.Dials.Discovery != 3 {
+	if !p.Custom || p.Level != 5 || p.Name != "Balanced" || p.Dials.Discovery != 5 || p.Dials.Requirements != 3 {
 		t.Fatalf("zeros take the preset's values: %+v", p)
 	}
 	if !reflect.DeepEqual(p.Gates, Resolve(5).Gates) {
-		t.Fatal("the test level does not move the planner's gates")
+		t.Fatal("discovery does not move the planner's gates")
 	}
 	f1 := Dials{PlannerFreedom: 1}
 	if got := PolicyFor(9, &f1); got.Disposition(ClassApproach) != Decide || got.Disposition(ClassScope) != Inform || got.Disposition(ClassRisky) != Ask {
@@ -83,6 +86,50 @@ func TestPolicyForFineTunes(t *testing.T) {
 	}
 	if err := x.Set(DialCodeReview, 4); err != nil || x.CodeReview != 4 {
 		t.Fatal(err)
+	}
+}
+
+// Code review and test level are always at the strictest: whatever is asked for them is replaced,
+// asking for them alone is not fine-tuning, and they are not offered to the owner.
+func TestQualityBarIsAlwaysTheStrictest(t *testing.T) {
+	p := PolicyFor(5, &Dials{CodeReview: 1, TestLevel: 2})
+	if p.Dials.CodeReview != 5 || p.Dials.TestLevel != 5 || p.Custom {
+		t.Fatalf("code review 1 and testing 2 on Balanced: %+v", p.Dials)
+	}
+	if !reflect.DeepEqual(p, Resolve(5)) {
+		t.Fatalf("asking only for the quality dials is the preset:\n%+v\n%+v", p, Resolve(5))
+	}
+	tuned := PolicyFor(2, &Dials{Discovery: 4, CodeReview: 3, TestLevel: 3})
+	if !tuned.Custom || tuned.Dials.Discovery != 4 || tuned.Dials.CodeReview != 5 || tuned.Dials.TestLevel != 5 {
+		t.Fatalf("another dial still fine-tunes: %+v", tuned.Dials)
+	}
+	if r := ResolveDials(Dials{1, 1, 1, 1, 1, 1, 1, 1}); r.Dials.CodeReview != 5 || r.Dials.TestLevel != 5 || r.Dials.Discovery != 1 {
+		t.Fatalf("ResolveDials: %+v", r.Dials)
+	}
+	if err := (Dials{CodeReview: 9, TestLevel: -1}).ValidateAt(5); err != nil {
+		t.Fatalf("values for code review and testing are ignored, not refused: %v", err)
+	}
+	if err := (Dials{Supervision: 6}).ValidateAt(5); err == nil || !strings.Contains(err.Error(), "supervision") {
+		t.Fatalf("another dial out of range is refused: %v", err)
+	}
+	if bar := Resolve(1).QualityBarText(); !strings.Contains(bar, "Code review: very strict") || !strings.Contains(bar, "Testing: thorough") {
+		t.Fatal(bar)
+	}
+	infos := DialInfos()
+	if len(infos) != 6 {
+		t.Fatalf("six dials are offered: %+v", infos)
+	}
+	for _, d := range infos {
+		if IsQualityDial(d.ID) {
+			t.Fatalf("%s is offered", d.ID)
+		}
+	}
+	if got := TunableDialIDs(); !reflect.DeepEqual(got, []string{DialDiscovery, DialRequirements, DialPlannerFreedom, DialPlanDetail, DialSupervision, DialConsultRights}) {
+		t.Fatalf("tunable ids: %v", got)
+	}
+	var x Dials
+	if err := x.Set("nope", 2); err == nil || strings.Contains(err.Error(), "code_review") {
+		t.Fatalf("an unknown dial lists only the dials that can be changed: %v", err)
 	}
 }
 
@@ -172,8 +219,11 @@ func TestConsultRights(t *testing.T) {
 	}
 }
 
-func withDials(w store.Work, d Dials) store.Work {
-	p := PolicyFor(w.Autonomy, &d)
+// storedBar is w with a policy stored at the code review and test level given, as an item stored
+// before they were pinned at the strictest still has.
+func storedBar(w store.Work, codeReview, testLevel int) store.Work {
+	p := Resolve(w.Autonomy)
+	p.Dials.CodeReview, p.Dials.TestLevel = codeReview, testLevel
 	w.PolicyJSON = p.Marshal()
 	return w
 }
@@ -182,20 +232,21 @@ func TestQualityBarInTheBuilderAndWorkerPrompts(t *testing.T) {
 	w := store.Work{Title: "T", Objective: "o", Autonomy: 5, PolicyJSON: Resolve(5).Marshal()}
 	plan := store.WorkPlan{Version: 1, Body: "the plan"}
 	bp := BuilderPiece{ID: "a", Title: "A", Kind: "backend"}
-	std := BuilderPrompt(w, plan, bp)
-	if !strings.Contains(std, "# Quality bar for this job") || !strings.Contains(std, "Testing: standard (the default)") {
-		t.Fatal(std)
+	strict := w
+	got := BuilderPrompt(strict, plan, bp)
+	if !strings.Contains(got, "# Quality bar for this job") || !strings.Contains(got, "Testing: thorough") || !strings.Contains(got, "Code review: very strict") {
+		t.Fatal(got)
 	}
-	if strings.Index(std, "# Quality bar for this job") > strings.Index(std, "# YOUR PIECE") {
+	if strings.Index(got, "# Quality bar for this job") > strings.Index(got, "# YOUR PIECE") {
 		t.Fatal("the quality bar comes before the piece")
 	}
-	strict := withDials(w, Dials{TestLevel: 5, CodeReview: 1})
-	got := BuilderPrompt(strict, plan, bp)
-	if got == std || !strings.Contains(got, "Testing: thorough") || !strings.Contains(got, "Code review: essentials only") {
-		t.Fatal("the section follows the test level and code review")
+	// A stored bar below the strictest (an item not raised yet) is what its section says.
+	old := storedBar(w, 1, 3)
+	std := BuilderPrompt(old, plan, bp)
+	if std == got || !strings.Contains(std, "Testing: standard (the default)") || !strings.Contains(std, "Code review: essentials only") {
+		t.Fatal("the section follows the stored test level and code review")
 	}
-	// Apart from the section, the prompt at the middle is what it was.
-	if strings.Replace(std, Resolve(5).QualityBarText()+"\n", "", 1) != strings.Replace(got, PolicyFor(5, &Dials{TestLevel: 5, CodeReview: 1}).QualityBarText()+"\n", "", 1) {
+	if strings.Replace(std, policyOf(old).QualityBarText()+"\n", "", 1) != strings.Replace(got, Resolve(5).QualityBarText()+"\n", "", 1) {
 		t.Fatal("only the quality bar section differs")
 	}
 	for name, text := range map[string]string{
@@ -218,10 +269,13 @@ func TestQualityBarInTheBuilderAndWorkerPrompts(t *testing.T) {
 
 func TestPlannerSeesEveryDial(t *testing.T) {
 	r := Resolve(5).Render()
-	for _, def := range DialInfos() {
-		if !strings.Contains(r, def.Label+": 3") && !strings.Contains(r, def.Label+": 4") {
-			t.Errorf("render lacks %s: %s", def.Label, r)
+	for _, def := range dialDefs {
+		if !strings.Contains(r, def.label+": 3") && !strings.Contains(r, def.label+": 4") && !strings.Contains(r, def.label+": 5") {
+			t.Errorf("render lacks %s: %s", def.label, r)
 		}
+	}
+	if !strings.Contains(r, "Code review: 5 (Very strict)") || !strings.Contains(r, "Testing: 5 (Thorough)") {
+		t.Errorf("the planner sees the quality bar: %s", r)
 	}
 	if !strings.Contains(r, "acceptance criteria that match") {
 		t.Error("the planner is told to match the test level")
@@ -230,8 +284,8 @@ func TestPlannerSeesEveryDial(t *testing.T) {
 	if !strings.Contains(PolicyFor(5, &c5).Render(), "When a builder or reviewer consults you") {
 		t.Error("non-default consult rights are spelled out")
 	}
-	if len(DialInfos()) != 8 || len(DialInfos()[0].Levels) != 5 {
-		t.Fatal("eight dials of five levels")
+	if len(DialInfos()) != 6 || len(DialInfos()[0].Levels) != 5 {
+		t.Fatal("six dials of five levels")
 	}
 	for _, d := range DialInfos() {
 		for _, l := range d.Levels {
@@ -257,41 +311,79 @@ func qualityBarDirectives(t *testing.T, st *store.Store) []store.WorkEntry {
 	return out
 }
 
-// Changing the test level or code review tells each live builder once; a planner dial tells no
-// builder; the next review round reads the new items.
-func TestQualityBarChangeReachesLiveBuildersOnly(t *testing.T) {
+// No owner change moves the quality bar, so no builder is told of one: a planner dial reaches the
+// manager only, and asking for code review or testing changes nothing.
+func TestOwnerChangesNeverMoveTheQualityBar(t *testing.T) {
+	f := newOrch(t)
+	f.graphWork(t, pieceSpec{"a", 1, nil})
+	f.orch.Reconcile("w1")
+	if f.piece(t, "a").SessionID == "" {
+		t.Fatalf("a is built: %+v", f.statuses(t))
+	}
+	if _, err := f.svc.SetPolicy("w1", 5, &Dials{Discovery: 5}); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := f.st.EntriesOfKind("w1", KindAutonomy)
+	if _, err := f.svc.SetPolicy("w1", 5, &Dials{Discovery: 5, CodeReview: 1, TestLevel: 2}); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := f.st.EntriesOfKind("w1", KindAutonomy)
+	if len(after) != len(before) {
+		t.Fatal("asking for code review or testing changes nothing")
+	}
+	if got := qualityBarDirectives(t, f.st); len(got) != 0 {
+		t.Fatalf("no builder is told: %+v", got)
+	}
+	if d := policyOf(f.work(t)).Dials; d.CodeReview != 5 || d.TestLevel != 5 {
+		t.Fatalf("%+v", d)
+	}
+}
+
+// raiseFixture is w1 stored with code review and testing at the middle, as items were before the
+// bar was pinned.
+func raiseFixture(t *testing.T, f *orchFixture) {
+	t.Helper()
+	if _, err := f.st.UpdateWork("w1", func(x *store.Work) error { *x = storedBar(*x, 3, 3); return nil }); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Raising the bar on an open item rewrites its stored dials, records it once for the manager and
+// tells each live builder once; a second raise changes nothing, and the next review reads the bar.
+func TestRaiseQualityBarsReachesLiveBuildersOnce(t *testing.T) {
 	f := newOrch(t)
 	f.graphWork(t, pieceSpec{"a", 1, nil}, pieceSpec{"b", 1, []string{"a"}})
 	f.orch.Reconcile("w1")
 	if f.piece(t, "a").SessionID == "" || f.piece(t, "b").SessionID != "" {
 		t.Fatalf("a is built, b waits: %+v", f.statuses(t))
 	}
-	// A planner dial alone: the manager is told, no builder is.
-	if _, err := f.svc.SetPolicy("w1", 5, &Dials{Discovery: 5}); err != nil {
-		t.Fatal(err)
+	raiseFixture(t, f)
+	f.svc.RaiseQualityBars()
+	w := f.work(t)
+	pol := policyOf(w)
+	if pol.Dials.CodeReview != 5 || pol.Dials.TestLevel != 5 || pol.Custom || pol.Dials != PresetDials(5) || w.Autonomy != 5 {
+		t.Fatalf("stored: %+v", pol)
 	}
-	if got := qualityBarDirectives(t, f.st); len(got) != 0 {
-		t.Fatalf("a planner dial reaches no builder: %+v", got)
-	}
-	// The test level: exactly one directive, to a's builder.
-	if _, err := f.svc.SetPolicy("w1", 5, &Dials{Discovery: 5, TestLevel: 5}); err != nil {
-		t.Fatal(err)
+	es, _ := f.st.EntriesOfKind("w1", KindAutonomy)
+	if len(es) != 1 || es[0].FromRole != RoleSystem || es[0].ToRole != RoleManager || es[0].Title != "Code review and testing set to the strictest" ||
+		!strings.Contains(es[0].Body, "Testing: thorough") {
+		t.Fatalf("one autonomy entry for the manager: %+v", es)
 	}
 	got := qualityBarDirectives(t, f.st)
-	if len(got) != 1 || got[0].Data["piece"] != "a" || got[0].ToRole != RoleWorker || !strings.Contains(got[0].Body, "Testing: thorough") {
-		t.Fatalf("%+v", got)
+	if len(got) != 1 || got[0].Data["piece"] != "a" || got[0].ToRole != RoleWorker ||
+		!strings.Contains(got[0].Body, `code review from "Standard" to "Very strict"`) || !strings.Contains(got[0].Body, `testing from "Standard" to "Thorough"`) {
+		t.Fatalf("one directive, to a's builder: %+v", got)
 	}
-	// The same again changes nothing.
-	if _, err := f.svc.SetPolicy("w1", 5, &Dials{Discovery: 5, TestLevel: 5}); err != nil {
-		t.Fatal(err)
+	f.svc.RaiseQualityBars()
+	if es, _ := f.st.EntriesOfKind("w1", KindAutonomy); len(es) != 1 {
+		t.Fatalf("a second raise records nothing: %+v", es)
 	}
 	if n := len(qualityBarDirectives(t, f.st)); n != 1 {
-		t.Fatalf("the same policy again: %d directives", n)
+		t.Fatalf("a second raise tells nobody: %d directives", n)
 	}
 	f.orch.Reconcile("w1")
-	sa := f.piece(t, "a").SessionID
 	told := 0
-	for _, s := range f.agents.sendsTo(sa) {
+	for _, s := range f.agents.sendsTo(f.piece(t, "a").SessionID) {
 		if strings.Contains(s.text, "quality bar") {
 			told++
 		}
@@ -299,30 +391,106 @@ func TestQualityBarChangeReachesLiveBuildersOnly(t *testing.T) {
 	if told != 1 {
 		t.Fatalf("a's builder is told once, got %d", told)
 	}
-	// Back and forth: each change delivers once more.
-	if _, err := f.svc.SetPolicy("w1", 5, nil); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(qualityBarDirectives(t, f.st)); n != 2 {
-		t.Fatalf("back to the preset: %d directives", n)
-	}
-	if _, err := f.svc.SetPolicy("w1", 5, &Dials{TestLevel: 5}); err != nil {
-		t.Fatal(err)
-	}
-	if n := len(qualityBarDirectives(t, f.st)); n != 3 {
-		t.Fatalf("and again: %d directives", n)
-	}
-	// The review round reads the policy in force.
 	f.builder(t, "a", "report_done", map[string]any{"summary": "built a", "verification": "go test"})
 	f.orch.Reconcile("w1")
 	reqs, _ := f.st.EntriesOfKind("w1", KindReviewRequested)
 	if len(reqs) == 0 || !strings.Contains(reqs[len(reqs)-1].Body, factory.ItemTestsRegress) || !strings.Contains(reqs[len(reqs)-1].Body, "Testing: thorough") {
 		t.Fatalf("%+v", reqs)
 	}
-	w, _ := f.st.GetWork("w1")
-	if !hasItem(integrationItems(w), factory.ItemTestsEdgeCases) {
+	if !hasItem(integrationItems(f.work(t)), factory.ItemTestsEdgeCases) {
 		t.Fatal("the whole-change review follows the bar too")
 	}
+}
+
+// A fine-tuned item keeps its other dials and stays fine-tuned; one that differed from its preset
+// only in the quality dials is no longer fine-tuned.
+func TestRaiseQualityBarsKeepsTheOtherDials(t *testing.T) {
+	f := newOrch(t)
+	if _, err := f.st.UpdateWork("w1", func(x *store.Work) error {
+		p := PolicyFor(5, &Dials{Discovery: 1})
+		p.Dials.CodeReview, p.Dials.TestLevel = 2, 5
+		x.PolicyJSON = p.Marshal()
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.RaiseQualityBars()
+	if pol := policyOf(f.work(t)); !pol.Custom || pol.Dials.Discovery != 1 || pol.Dials.CodeReview != 5 || pol.Dials.TestLevel != 5 {
+		t.Fatalf("%+v", pol)
+	}
+	if _, err := f.st.UpdateWork("w1", func(x *store.Work) error {
+		p := Resolve(5)
+		p.Dials.CodeReview, p.Custom = 4, true
+		x.PolicyJSON = p.Marshal()
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.RaiseQualityBars()
+	if pol := policyOf(f.work(t)); pol.Custom || pol.Dials != PresetDials(5) {
+		t.Fatalf("only the quality dials differed: %+v", pol)
+	}
+}
+
+// A policy stored before the dials existed had the middle bar: it is raised, keeping its gates and
+// texts. An item with no stored policy already resolves at the strictest and is left alone.
+func TestRaiseQualityBarsOnOldStoredPolicies(t *testing.T) {
+	f := newOrch(t)
+	old := `{"level":5,"name":"Balanced","gates":{"approach":{"disposition":"decide"},"assumption":{"disposition":"decide"},` +
+		`"handoff":{"disposition":"inform"},"plan_revision":{"disposition":"decide"},"scope":{"disposition":"ask"},"risky":{"disposition":"ask"}},` +
+		`"discovery":"old discovery"}`
+	if _, err := f.st.UpdateWork("w1", func(x *store.Work) error { x.PolicyJSON = old; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.RaiseQualityBars()
+	pol := policyOf(f.work(t))
+	if pol.Dials != PresetDials(5) || pol.Custom || pol.Discovery != "old discovery" || pol.Disposition(ClassApproach) != Decide {
+		t.Fatalf("raised, with its gates and texts: %+v", pol)
+	}
+	if es, _ := f.st.EntriesOfKind("w1", KindAutonomy); len(es) != 1 {
+		t.Fatalf("recorded once: %+v", es)
+	}
+	if _, err := f.st.UpdateWork("w1", func(x *store.Work) error { x.PolicyJSON = ""; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	f.svc.RaiseQualityBars()
+	if w := f.work(t); w.PolicyJSON != "" {
+		t.Fatalf("nothing stored, nothing written: %s", w.PolicyJSON)
+	}
+	if es, _ := f.st.EntriesOfKind("w1", KindAutonomy); len(es) != 1 {
+		t.Fatalf("nothing more recorded: %+v", es)
+	}
+}
+
+// A closed or cancelled item keeps the bar it was built with.
+func TestRaiseQualityBarsSkipsClosedItems(t *testing.T) {
+	for _, cancel := range []bool{false, true} {
+		f := newOrch(t)
+		raiseFixture(t, f)
+		if _, err := f.svc.Finish("w1", cancel); err != nil {
+			t.Fatal(err)
+		}
+		before := f.work(t).PolicyJSON
+		autonomy, _ := f.st.EntriesOfKind("w1", KindAutonomy)
+		f.svc.RaiseQualityBars()
+		if f.work(t).PolicyJSON != before || policyOf(f.work(t)).Dials.CodeReview != 3 {
+			t.Fatalf("cancel=%v: the stored bar is left alone", cancel)
+		}
+		if es, _ := f.st.EntriesOfKind("w1", KindAutonomy); len(es) != len(autonomy) {
+			t.Fatalf("cancel=%v: nothing recorded: %+v", cancel, es)
+		}
+	}
+}
+
+// The Orchestrator raises the bar before its first sweep.
+func TestRunRaisesQualityBarsAtStart(t *testing.T) {
+	f := newOrch(t)
+	raiseFixture(t, f)
+	quit := make(chan struct{})
+	done := make(chan struct{})
+	go func() { defer close(done); f.orch.Run(quit) }()
+	t.Cleanup(func() { close(quit); <-done; f.orch.Wait() })
+	waitUntil(t, "the bar raised", func() bool { return policyOf(f.work(t)).Dials.CodeReview == 5 })
 }
 
 func hasItem(items []factory.ReviewItem, id string) bool {
@@ -334,41 +502,46 @@ func hasItem(items []factory.ReviewItem, id string) bool {
 	return false
 }
 
-func TestQualityBarChangeReachesTheSingleWorker(t *testing.T) {
+func TestRaiseQualityBarsReachesTheSingleWorker(t *testing.T) {
 	f := newOrch(t)
 	wid := f.startedWork(t)
-	if _, err := f.svc.SetPolicy("w1", 0, &Dials{CodeReview: 4}); err != nil {
+	if _, err := f.st.UpdateWork("w1", func(x *store.Work) error { *x = storedBar(*x, 3, 5); return nil }); err != nil {
 		t.Fatal(err)
 	}
-	w, _ := f.st.GetWork("w1")
-	if w.Autonomy != 5 || !policyOf(w).Custom || policyOf(w).Dials.CodeReview != 4 {
-		t.Fatalf("level 0 keeps the level: %+v", policyOf(w))
-	}
+	f.svc.RaiseQualityBars()
 	got := qualityBarDirectives(t, f.st)
-	if len(got) != 1 || got[0].Data["piece"] != nil {
-		t.Fatalf("%+v", got)
+	if len(got) != 1 || got[0].Data["piece"] != nil || got[0].ToRole != RoleWorker || strings.Contains(got[0].Body, "testing from") {
+		t.Fatalf("one directive to the worker, naming only what moved: %+v", got)
+	}
+	f.svc.RaiseQualityBars()
+	if n := len(qualityBarDirectives(t, f.st)); n != 1 {
+		t.Fatalf("a second raise tells nobody: %d", n)
 	}
 	f.orch.Reconcile("w1")
 	told := false
 	for _, s := range f.agents.sendsTo(wid) {
-		told = told || strings.Contains(s.text, "Code review: strict")
+		told = told || strings.Contains(s.text, "Code review: very strict")
 	}
 	if !told {
 		t.Fatal("the worker is told")
 	}
-	if _, err := f.svc.SetPolicy("w1", 5, &Dials{TestLevel: 6}); err == nil {
-		t.Fatal("out of range")
-	}
 }
 
-// The middle of both quality dials leaves the review items as the rubric makes them.
+// The middle of both quality dials (on an item stored before they were pinned) leaves the review
+// items as the rubric makes them; the strictest, every new item's, adds the strict items.
 func TestReviewItemsAtTheMiddleAreTheRubricItems(t *testing.T) {
-	w := store.Work{Autonomy: 5, PolicyJSON: Resolve(5).Marshal()}
+	w := storedBar(store.Work{Autonomy: 5}, 3, 3)
 	rub := RubricsOf(w)
 	if got, want := integrationItems(w), append(factory.IntegrationReviewItemsOf(rub.Review), rub.LibraryItems()...); !reflect.DeepEqual(got, want) {
 		t.Fatalf("%+v\n%+v", got, want)
 	}
-	low := withDials(w, Dials{CodeReview: 1, TestLevel: 1})
+	strict := store.Work{Autonomy: 5, PolicyJSON: Resolve(5).Marshal()}
+	for _, id := range []string{factory.ItemTestsEdgeCases, factory.ItemTestsRegress} {
+		if !hasItem(integrationItems(strict), id) {
+			t.Errorf("the strictest bar adds %s", id)
+		}
+	}
+	low := storedBar(w, 1, 1)
 	if hasItem(integrationItems(low), "no_unrelated_changes") {
 		t.Fatal("Q1 drops no_unrelated_changes from the whole-change review")
 	}
