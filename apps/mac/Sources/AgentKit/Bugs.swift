@@ -1,7 +1,7 @@
 import Foundation
 
-// A commission's bugs: what GET /v1/work/{id}/bugs sends and the bodies the Bugs page posts. Pure logic only; the
-// views are in Sources/Guild (WorkBugs.swift).
+// Bugs: what GET /v1/work/{id}/bugs and GET /v1/bugs send and the bodies the Bugs page and the Attach bug button post.
+// Pure logic only; the views are in Sources/Guild (WorkBugs.swift, BugsSheet.swift, AttachBug.swift).
 
 /// How bad a bug is. The daemon's own words, lowest first.
 public enum BugSeverity: String, CaseIterable, Identifiable, Sendable {
@@ -114,6 +114,14 @@ public struct BugItem: Identifiable, Equatable, Sendable {
     public let fixPRURL: String
     public let foundAt: String
     public let featurePRNumber: Int?
+    /// The commission the bug was found in; empty when it is not linked to one.
+    public let workID: String
+    /// The errand the bug was found in; empty when it is not linked to one.
+    public let sessionID: String
+    /// "" (filed in a commission), "pending", "linked", "none" or "failed".
+    public let linkState: String
+    /// Why the assistant linked it where it did.
+    public let linkReason: String
 
     public init?(_ j: JSON) {
         guard let status = BugStatus(rawValue: j.str("status")), !j.str("id").isEmpty else { return nil }
@@ -138,6 +146,31 @@ public struct BugItem: Identifiable, Equatable, Sendable {
         fixPRURL = j.str("fix_pr_url")
         foundAt = j.str("found_at")
         featurePRNumber = j.int("feature_pr_number").map(Int.init).flatMap { $0 > 0 ? $0 : nil }
+        workID = j.str("work_id")
+        sessionID = j.str("session_id")
+        linkState = j.str("link_state")
+        linkReason = j.str("link_reason")
+    }
+
+    // MARK: Where it came from
+
+    /// The assistant is still looking for the commission or errand it came from.
+    public var isLinking: Bool { linkState == "pending" }
+
+    /// Not part of any commission or errand.
+    public var isUnlinked: Bool { workID.isEmpty && sessionID.isEmpty }
+
+    /// One plain line about the link; empty for a bug filed inside a commission.
+    public var linkText: String {
+        switch linkState {
+        case "pending": return "Looking for where it came from…"
+        case "linked":
+            let reason = linkReason.trimmingCharacters(in: .whitespacesAndNewlines)
+            return reason.isEmpty ? "The assistant linked it to where it came from." : reason
+        case "none": return "Not linked. No commission or errand looked like the cause."
+        case "failed": return "Not linked. Couldn't check where it came from."
+        default: return ""
+        }
     }
 
     // MARK: Triage
@@ -242,8 +275,69 @@ public struct BugList: Equatable, Sendable {
     }
 }
 
+/// One part of the all-bugs list: the bugs linked to nothing, to one commission or to one errand.
+public struct BugGroup: Identifiable, Equatable, Sendable {
+    public enum Home: Hashable, Sendable {
+        case unlinked
+        case commission(String)
+        case errand(String)
+    }
+
+    public let home: Home
+    public let title: String
+    public let bugs: [BugItem]
+
+    /// An id → name map from (id, name) pairs; when an id comes twice the first name wins, so list the open ones first.
+    public static func names(_ pairs: [(id: String, name: String)]) -> [String: String] {
+        Dictionary(pairs.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    public var id: String {
+        switch home {
+        case .unlinked: return "unlinked"
+        case .commission(let id): return "work-" + id
+        case .errand(let id): return "errand-" + id
+        }
+    }
+}
+
+public extension BugList {
+    /// The bugs grouped for the all-bugs sheet: "Not linked to anything" first, then one group per commission, then one per
+    /// errand, each in the order the bugs came (newest first). `commissions` and `errands` map an id to its title or name;
+    /// one that is not in the map (an errand that was forgotten) still gets a group under a plain title.
+    func groups(commissions: [String: String], errands: [String: String]) -> [BugGroup] {
+        var unlinked: [BugItem] = []
+        var work: [String: [BugItem]] = [:], workOrder: [String] = []
+        var errand: [String: [BugItem]] = [:], errandOrder: [String] = []
+        for bug in bugs {
+            if !bug.workID.isEmpty {
+                if work[bug.workID] == nil { workOrder.append(bug.workID) }
+                work[bug.workID, default: []].append(bug)
+            } else if !bug.sessionID.isEmpty {
+                if errand[bug.sessionID] == nil { errandOrder.append(bug.sessionID) }
+                errand[bug.sessionID, default: []].append(bug)
+            } else {
+                unlinked.append(bug)
+            }
+        }
+        var out: [BugGroup] = []
+        if !unlinked.isEmpty { out.append(BugGroup(home: .unlinked, title: "Not linked to anything", bugs: unlinked)) }
+        for id in workOrder {
+            let name = commissions[id]?.trimmingCharacters(in: .whitespaces) ?? ""
+            out.append(BugGroup(home: .commission(id), title: name.isEmpty ? "Found in a commission" : "Found in commission \(name)", bugs: work[id] ?? []))
+        }
+        for id in errandOrder {
+            let name = errands[id]?.trimmingCharacters(in: .whitespaces) ?? ""
+            out.append(BugGroup(home: .errand(id), title: name.isEmpty ? "Found in an errand" : "Found in errand \(name)", bugs: errand[id] ?? []))
+        }
+        return out
+    }
+}
+
 /// The requests of the Bugs page.
 public enum BugRequests {
+    /// Every bug of every project.
+    public static let all = "/v1/bugs"
     public static func list(work: String) -> String { "/v1/work/\(work)/bugs" }
     public static func patch(_ bug: String) -> String { "/v1/bugs/\(bug)" }
     public static func start(_ bug: String) -> String { "/v1/bugs/\(bug)/start" }
@@ -253,6 +347,15 @@ public enum BugRequests {
     public static func file(description: String) -> JSON? {
         let text = description.trimmingCharacters(in: .whitespacesAndNewlines)
         return text.isEmpty ? nil : ["description": text]
+    }
+
+    /// Files a bug on its own (the assistant then looks for the commission or errand it came from); nil when the
+    /// description or the project is empty.
+    public static func report(description: String, repo: String) -> JSON? {
+        let text = description.trimmingCharacters(in: .whitespacesAndNewlines)
+        let project = repo.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !project.isEmpty else { return nil }
+        return ["description": text, "repo": project]
     }
 
     /// Files a bug from a GitHub issue of the repository; nil unless `number` reads as a positive whole number

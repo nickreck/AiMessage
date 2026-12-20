@@ -79,6 +79,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/{id}/pr/merge/cancel"), ("POST", "/v1/work/{id}/mend"), ("POST", "/v1/mend"),
         ("GET", "/v1/work/{id}/bugs"), ("POST", "/v1/work/{id}/bugs"), ("PATCH", "/v1/bugs/{id}"),
         ("POST", "/v1/bugs/{id}/start"), ("POST", "/v1/bugs/{id}/reopen"), ("GET", "/v1/analytics/quality"),
+        ("GET", "/v1/bugs"), ("POST", "/v1/bugs"),
     ]
 
     /// Calls whose daemon side is being built on another branch and is not in api/openapi.json yet. Move them into `calls`
@@ -215,6 +216,8 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/w1/pr/merge/cancel", pullRequestKeys),
         ("GET", "/v1/work/w1/bugs", bugListKeys),
         ("POST", "/v1/work/w1/bugs", bugKeys),
+        ("GET", "/v1/bugs", bugListKeys),
+        ("POST", "/v1/bugs", bugKeys),
         ("PATCH", "/v1/bugs/b1", bugKeys),
         ("POST", "/v1/bugs/b1/start", bugKeys),
         ("POST", "/v1/bugs/b1/reopen", bugKeys),
@@ -239,7 +242,8 @@ final class ContractDriftTests: XCTestCase {
     /// What the Bugs page reads from a bug.
     static let bugKeys = ["id", "work_id", "title", "description", "status", "severity", "severity_source", "suggested_severity",
                           "issue_number", "issue_url", "reopen_count", "duplicate_of", "triage_state", "triage_kind", "triage_reason",
-                          "fix_kind", "fix_session_id", "fix_work_id", "fix_pr_number", "fix_pr_url", "found_at", "feature_pr_number"]
+                          "fix_kind", "fix_session_id", "fix_work_id", "fix_pr_number", "fix_pr_url", "found_at", "feature_pr_number",
+                          "session_id", "link_state", "link_reason"]
 
     static let bugListKeys = bugKeys.map { "bugs[]." + $0 }
 
@@ -348,6 +352,7 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/{id}/mend", ["model", "fix", "note", "confirm_budget"]),
         ("POST", "/v1/mend", ["repo", "pr", "model", "fix", "note", "confirm_budget"]),
         ("POST", "/v1/work/{id}/bugs", ["description", "issue_number"]),
+        ("POST", "/v1/bugs", ["description", "repo"]),
         ("PATCH", "/v1/bugs/{id}", ["title", "severity", "status", "duplicate_of"]),
         ("POST", "/v1/bugs/{id}/start", ["as", "model", "confirm_budget"]),
         ("POST", "/v1/work/routing", ["table", "weights", "estimates", "sensitive_paths", "reset"]),

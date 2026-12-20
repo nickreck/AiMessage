@@ -11,12 +11,13 @@ extension AppModel {
     }
 
     /// Starts a fix for a bug as an errand or a commission. A budget warning comes back so the caller can confirm it.
+    /// `workID` is the commission the bug belongs to, empty for a bug that is linked to an errand or to nothing.
     func startBug(_ bug: BugItem, workID: String, as kind: BugFixKind, model: String, confirmBudget: Bool = false) async -> MendOutcome {
         do {
             let row = try await postJSON(BugRequests.start(bug.id), BugRequests.start(as: kind, model: model, confirmBudget: confirmBudget))
             await reloadSessions()
             await reloadWorks()
-            workController(for: workID).receiveBugs()
+            if !workID.isEmpty { workController(for: workID).receiveBugs() }
             return .started(row.str("id"))
         } catch {
             let e = error as? DaemonError
@@ -37,7 +38,7 @@ extension AppModel {
     }
 
     private func bugCall(_ workID: String, _ call: () async throws -> Void) async -> String? {
-        defer { workController(for: workID).receiveBugs() }
+        defer { if !workID.isEmpty { workController(for: workID).receiveBugs() } }
         do {
             try await call()
             return nil
@@ -75,7 +76,7 @@ struct WorkBugsPage: View {
             }
             if attaching { AttachBugForm(controller: controller) { attaching = false } }
             ForEach(bugs.bugs) { bug in
-                BugCard(controller: controller, bug: bug, modelID: $modelID, models: catalog.models)
+                BugCard(bug: bug, all: bugs, modelID: $modelID, models: catalog.models) { controller.receiveBugs() }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -146,25 +147,29 @@ private struct AttachBugForm: View {
 
 // MARK: - One bug
 
-private struct BugCard: View {
+/// One bug with what the owner may do with it. It works inside a commission and in the all-bugs sheet alike: `all` is
+/// the list the bug sits in (for "Duplicate of…") and `refresh` reloads that list after a change.
+struct BugCard: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
-    @ObservedObject var controller: WorkController
     let bug: BugItem
+    let all: BugList
     @Binding var modelID: String
     let models: [JSON]
+    let refresh: () -> Void
     @State private var busy = false
     @State private var error = ""
     @State private var budgetWarning = ""
     @State private var budgetKind = BugFixKind.errand
 
-    private var work: String { controller.workID }
+    private var work: String { bug.workID }
 
     var body: some View {
         OverviewCard {
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 header
                 meta
+                link
                 if !bug.description.isEmpty {
                     Text(bug.description).font(AppFont.body).foregroundStyle(.secondary).lineLimit(6).textSelection(.enabled)
                 }
@@ -227,6 +232,19 @@ private struct BugCard: View {
         .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
     }
 
+    /// Where the assistant found the bug came from: "Looking for where it came from…" while it reads, then its reason.
+    @ViewBuilder private var link: some View {
+        if bug.isLinking {
+            HStack(spacing: AppSpacing.sm) {
+                ProgressView().controlSize(.small)
+                Text(bug.linkText).font(AppFont.meta).foregroundStyle(.secondary)
+            }
+        } else if !bug.linkText.isEmpty {
+            Label(bug.linkText, systemImage: bug.linkState == "linked" ? "link" : "link.badge.plus")
+                .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     /// "Sorting…" while the cheap model reads it; the suggestion once it has.
     @ViewBuilder private var triage: some View {
         if bug.isSorting {
@@ -256,7 +274,7 @@ private struct BugCard: View {
                 }
             }
         }
-        if bug.status == .duplicate, let original = controller.bugs.bugs.first(where: { $0.id == bug.duplicateOf }) {
+        if bug.status == .duplicate, let original = all.bugs.first(where: { $0.id == bug.duplicateOf }) {
             Label("Duplicate of \(original.displayTitle)", systemImage: "doc.on.doc").font(AppFont.body).foregroundStyle(.secondary)
         }
     }
@@ -283,7 +301,7 @@ private struct BugCard: View {
             if bug.canClose {
                 Button("Won't fix") { change(BugRequests.wontFix) }.buttonStyle(.borderless).disabled(busy)
                     .help("Close it without fixing")
-                let others = controller.bugs.duplicateCandidates(of: bug)
+                let others = all.duplicateCandidates(of: bug)
                 Menu("Duplicate of…") {
                     ForEach(others) { other in
                         Button(other.displayTitle) { change(BugRequests.duplicate(of: other.id)) }
@@ -307,7 +325,7 @@ private struct BugCard: View {
         budgetKind = kind
         Task {
             switch await model.startBug(bug, workID: work, as: kind, model: modelID, confirmBudget: confirmBudget) {
-            case .started: model.toast = kind == .errand ? "Fixing the bug. The errand is in the work list." : "Fixing the bug. The new commission is in the work list."
+            case .started: refresh(); model.toast = kind == .errand ? "Fixing the bug. The errand is in the work list." : "Fixing the bug. The new commission is in the work list."
             case .budgetWarning(let text): budgetWarning = text
             case .failed(let text): error = text
             }
@@ -329,6 +347,7 @@ private struct BugCard: View {
         Task {
             error = await call() ?? ""
             busy = false
+            refresh()
         }
     }
 
