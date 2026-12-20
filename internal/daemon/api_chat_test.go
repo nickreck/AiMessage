@@ -11,12 +11,15 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/events"
 	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/status"
 )
 
 // chatAgent replaces the harness's fake claude with one that speaks
@@ -146,9 +149,13 @@ func TestChatSessionConversation(t *testing.T) {
 		t.Errorf("the prompt must be sent as a message, not an argument: %q", argv)
 	}
 
-	// a conversation that is not working is waiting for the user
+	// a conversation that is not working is waiting for the user, once it has stayed quiet for
+	// status.SettleAfter: the clock runs that long on every poll rather than the test waiting it out
+	var skew atomic.Int64
+	h.srv.sess.SetClock(func() time.Time { return time.Now().Add(time.Duration(skew.Load())) })
 	waitFor(t, "waiting status", func() bool {
 		h.srv.sess.Tick()
+		skew.Add(int64(status.SettleAfter))
 		var got sessions.Row
 		h.want(200, "GET", "/v1/sessions/"+row.ID, nil, &got)
 		return got.Status == sessions.StatusWaiting
