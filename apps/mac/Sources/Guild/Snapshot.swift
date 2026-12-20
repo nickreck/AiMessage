@@ -11,7 +11,7 @@ import SwiftUI
 /// "list:search" (a search typed) and "list:more" (every finished request shown). "settings:projects" draws Settings > Projects.
 /// GUILD_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and GUILD_SNAPSHOT_APPEARANCE=dark
 /// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request without a daemon and "fixture:request:open"
-/// the same with every collapsible section open, "fixture:chat" the same with the planner chat panel open; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
+/// the same with every collapsible section open ("fixture:request:master", ":login" and ":pr" draw the master, a journeyman and the pull request page; add ":open" last to open every section), "fixture:chat" the same with the planner chat panel open; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
 /// (the Routing pane) are drawn from fixed data too. These pages are drawn in an offscreen window of that size, so a long page
 /// is not cut off by the screen.
 /// GUILD_SNAPSHOT_WINDOW=WxH sets the live window's content size (820 is the narrowest it goes), and <dir>/toolbar.txt then says
@@ -171,7 +171,9 @@ enum Snapshot {
         SnapshotFixture.useFixtures = true
         SnapshotFixture.openAll = id.hasSuffix(":open") || id.hasPrefix("fixture:analytics") || id == "fixture:questions" || id == "settings:routing" || id == "settings:rubrics-open" || id == "settings:skill-sheet-edit"
         SnapshotFixture.openChat = id.hasPrefix("fixture:chat")
+        SnapshotFixture.page = fixturePage(id)
         defer {
+            SnapshotFixture.page = .overview
             SnapshotFixture.useFixtures = false
             SnapshotFixture.openAll = false
             SnapshotFixture.openChat = false
@@ -211,6 +213,19 @@ enum Snapshot {
             page = AnyView(work.frame(width: width, height: height, alignment: .top))
         }
         await writeOffscreen(AnyView(page.background(Color(nsColor: .windowBackgroundColor)).themed(model.theme)), to: url)
+    }
+
+    /// The page of the fixture request a "fixture:request:<page>[:open]" id draws: master, login (a piece's journeyman page),
+    /// pr; anything else is the overview.
+    static func fixturePage(_ id: String) -> WorkPage {
+        let parts = id.split(separator: ":").map(String.init)
+        guard parts.count >= 3, parts[0] == "fixture", parts[1] == "request" else { return .overview }
+        switch parts[2] {
+        case "master": return .master
+        case "pr": return .pullRequest
+        case "open": return .overview
+        default: return .piece(parts[2])
+        }
     }
 
     /// The Analytics window tab a fixture page draws: "fixture:analytics" (Overview, or "fixture:analytics:<tab>" for any tab),
