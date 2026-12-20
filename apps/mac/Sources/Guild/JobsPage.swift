@@ -36,7 +36,12 @@ struct JobsPage: View {
                             ForEach(layout.groups) { group in section(group) }
                         }
                     }
-                    Button("Past errands…") { model.present(.history) }.buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
+                    HStack(spacing: AppSpacing.xl) {
+                        Button("Past errands…") { model.present(.history) }
+                        Button("Bugs…") { model.present(.bugs) }
+                            .help("Every bug, with the commission or errand it was found in")
+                    }
+                    .buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
                 }
                 .padding(AppSpacing.wide)
                 .readableColumn(1100, fraction: 0.85, growth: 1.8)

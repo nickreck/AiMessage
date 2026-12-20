@@ -76,6 +76,7 @@ struct AppCommands: Commands {
             Button("Quick Errand…") { model.openQuick() }.shortcut("quick", in: km)
             // No shortcut: the keymap is shared with the CLI, which has no Mend.
             Button("Mend a PR…") { model.openMend() }
+            Button("Attach Bug…") { model.openAttachBug() }
             Button("Compare Claude and Grok…") { model.present(.newSession(background: false, compare: true)) }
                 .shortcut("compare", in: km)
         }

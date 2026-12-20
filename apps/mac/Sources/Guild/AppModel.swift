@@ -41,6 +41,8 @@ final class AppModel: ObservableObject {
     @Published var toast: String?
     /// Goes up when the daemon changes to-dos on its own (a to-do named from its description), so open lists reload.
     @Published var todosRevision = 0
+    /// Counts the `bugs` events, so the all-bugs sheet reloads when a bug changes.
+    @Published var bugsRevision = 0
     @Published var update: JSON?
     @Published var query = "" {
         didSet { if query != oldValue { resetPaging() } }
@@ -557,6 +559,7 @@ final class AppModel: ObservableObject {
                     workChanged(ev.obj("data").str("id"))
                     scheduleReload()
                 case "bugs":
+                    bugsRevision += 1
                     workControllers[ev.obj("data").str("work_id")]?.receiveBugs()
                 case "session", "git":
                     scheduleReload()

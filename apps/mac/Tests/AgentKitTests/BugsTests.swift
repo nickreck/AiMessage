@@ -197,4 +197,91 @@ final class BugsTests: XCTestCase {
         XCTAssertEqual(BugRequests.start("b1"), "/v1/bugs/b1/start")
         XCTAssertEqual(BugRequests.reopen("b1"), "/v1/bugs/b1/reopen")
     }
+
+    // MARK: Attach bug (filed on its own)
+
+    func testReportBodyNeedsTextAndProject() {
+        let body = BugRequests.report(description: "  Cart is wrong \n", repo: " web ")
+        XCTAssertEqual(body?["description"] as? String, "Cart is wrong")
+        XCTAssertEqual(body?["repo"] as? String, "web")
+        XCTAssertEqual(body?.count, 2)
+        XCTAssertNil(BugRequests.report(description: "", repo: "web"))
+        XCTAssertNil(BugRequests.report(description: " \n ", repo: "web"))
+        XCTAssertNil(BugRequests.report(description: "Cart is wrong", repo: ""))
+        XCTAssertNil(BugRequests.report(description: "Cart is wrong", repo: "  "))
+        XCTAssertEqual(BugRequests.all, "/v1/bugs")
+    }
+
+    func testLinkFieldsOfABugFiledInACommission() {
+        let b = bug()
+        XCTAssertEqual(b.workID, "w1")
+        XCTAssertEqual(b.sessionID, "")
+        XCTAssertEqual(b.linkState, "")
+        XCTAssertFalse(b.isLinking)
+        XCTAssertFalse(b.isUnlinked)
+        XCTAssertEqual(b.linkText, "", "nothing to say about a bug that was filed in its commission")
+    }
+
+    func testLinkTextForEveryState() {
+        let pending = bug(["work_id": "", "link_state": "pending"])
+        XCTAssertTrue(pending.isLinking)
+        XCTAssertTrue(pending.isUnlinked)
+        XCTAssertEqual(pending.linkText, "Looking for where it came from…")
+
+        let linked = bug(["link_state": "linked", "link_reason": " It changed the cart total. "])
+        XCTAssertFalse(linked.isLinking)
+        XCTAssertFalse(linked.isUnlinked)
+        XCTAssertEqual(linked.linkText, "It changed the cart total.")
+        XCTAssertEqual(bug(["link_state": "linked", "link_reason": " "]).linkText, "The assistant linked it to where it came from.")
+
+        let none = bug(["work_id": "", "link_state": "none", "link_reason": "Nothing matches"])
+        XCTAssertTrue(none.isUnlinked)
+        XCTAssertFalse(none.isLinking)
+        XCTAssertEqual(none.linkText, "Not linked. No commission or errand looked like the cause.")
+
+        let failed = bug(["work_id": "", "link_state": "failed"])
+        XCTAssertTrue(failed.isUnlinked)
+        XCTAssertEqual(failed.linkText, "Not linked. Couldn't check where it came from.")
+        for state in ["pending", "linked", "none", "failed"] {
+            let text = bug(["link_state": state]).linkText
+            XCTAssertFalse(text.lowercased().contains("failed"), "plain words, no jargon: \(text)")
+        }
+    }
+
+    func testErrandLinkedBugIsNotUnlinked() {
+        let b = bug(["work_id": "", "session_id": "s1", "link_state": "linked", "link_reason": "Same screen"])
+        XCTAssertEqual(b.sessionID, "s1")
+        XCTAssertFalse(b.isUnlinked)
+    }
+
+    // MARK: Grouping
+
+    private func list(_ rows: [JSON]) -> BugList {
+        BugList(bugs: rows.enumerated().map { i, extra in bug(["id": "b\(i)"].merging(extra) { _, new in new }) })
+    }
+
+    func testGroupsPutUnlinkedFirstThenCommissionsThenErrands() {
+        let l = list([
+            ["work_id": "w2"],
+            ["work_id": "", "session_id": "s1", "link_state": "linked"],
+            ["work_id": "", "link_state": "none"],
+            ["work_id": "w1"],
+            ["work_id": "w2"],
+            ["work_id": "", "link_state": "pending"],
+        ])
+        let groups = l.groups(commissions: ["w1": "Checkout", "w2": "Cart"], errands: ["s1": "Fix totals"])
+        XCTAssertEqual(groups.map(\.title), ["Not linked to anything", "Found in commission Cart", "Found in commission Checkout", "Found in errand Fix totals"])
+        XCTAssertEqual(groups.map(\.home), [.unlinked, .commission("w2"), .commission("w1"), .errand("s1")])
+        XCTAssertEqual(groups.map { $0.bugs.map(\.id) }, [["b2", "b5"], ["b0", "b4"], ["b3"], ["b1"]], "each group keeps the order the bugs came in")
+        XCTAssertEqual(Set(groups.map(\.id)).count, groups.count)
+    }
+
+    func testGroupsSkipEmptyOnesAndNameWhatIsUnknown() {
+        XCTAssertTrue(BugList().groups(commissions: [:], errands: [:]).isEmpty)
+        let l = list([["work_id": "w9"], ["work_id": "", "session_id": "s9"], ["work_id": "w8"]])
+        let groups = l.groups(commissions: ["w8": "  "], errands: [:])
+        XCTAssertEqual(groups.map(\.title), ["Found in a commission", "Found in a commission", "Found in an errand"])
+        XCTAssertEqual(groups.map(\.home), [.commission("w9"), .commission("w8"), .errand("s9")])
+        XCTAssertEqual(groups.count, 3)
+    }
 }
