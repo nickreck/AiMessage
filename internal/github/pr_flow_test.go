@@ -128,3 +128,16 @@ func TestMergeMethodsGHAndJSONErrors(t *testing.T) {
 		t.Error("want parse error")
 	}
 }
+
+func TestReadyAndAddLabelsRejectNoNumber(t *testing.T) {
+	log := stubGH(t, "")
+	if err := Ready(t.TempDir(), 0); err == nil {
+		t.Error("Ready: want an error for number 0")
+	}
+	if err := AddLabels(t.TempDir(), -1, []string{"x"}); err == nil {
+		t.Error("AddLabels: want an error for a negative number")
+	}
+	if _, err := os.Stat(log); err == nil {
+		t.Error("gh was invoked")
+	}
+}

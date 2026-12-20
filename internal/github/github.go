@@ -121,6 +121,9 @@ func Merge(dir string, number int, method string) error {
 
 // Ready marks a draft pull request ready for review.
 func Ready(dir string, number int) error {
+	if number <= 0 {
+		return fmt.Errorf("no pull request number; open or attach one first")
+	}
 	_, err := gh(dir, "pr", "ready", strconv.Itoa(number))
 	return err
 }
@@ -128,6 +131,9 @@ func Ready(dir string, number int) error {
 // AddLabels adds labels to a pull request in one call. An empty list does
 // nothing.
 func AddLabels(dir string, number int, labels []string) error {
+	if number <= 0 {
+		return fmt.Errorf("no pull request number; open or attach one first")
+	}
 	if len(labels) == 0 {
 		return nil
 	}
