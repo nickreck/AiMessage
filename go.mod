@@ -1,4 +1,4 @@
-module github.com/nickreck/aimessage
+module github.com/nickreck/guild
 
 go 1.26.0
 

@@ -1,6 +1,6 @@
 # Events
 
-Guild's hook command is what an agent calls to report what it is doing. `aimessage hook EVENT` reads the agent's JSON from stdin, never prints an error to the agent, and exits 0 when the daemon is not running.
+Guild's hook command is what an agent calls to report what it is doing. `guild hook EVENT` reads the agent's JSON from stdin, never prints an error to the agent, and exits 0 when the daemon is not running.
 
 ## Hook events
 
@@ -13,11 +13,11 @@ Guild's hook command is what an agent calls to report what it is doing. `aimessa
 | `cursor-stop`, `cursor-response` | Cursor `stop` and `afterAgentResponse` | Runs the **tokens enricher** on that generation's token counts. |
 | `session-start`, `context`, `capture` | memory | See [Memory](memory.md). |
 
-Claude's hook settings are written for each session by Guild. For Cursor, point its `stop` and `afterAgentResponse` hooks at `aimessage hook cursor-stop` and `aimessage hook cursor-response`, with `AIMESSAGE_SESSION` set if the generation belongs to a Guild session.
+Claude's hook settings are written for each session by Guild. For Cursor, point its `stop` and `afterAgentResponse` hooks at `guild hook cursor-stop` and `guild hook cursor-response`, with `GUILD_SESSION` set if the generation belongs to a Guild session.
 
 ## Token enrichment
 
-The tokens enricher adds real token usage and a list-price cost to a finished turn. It prints nothing, waits at most 8 seconds, and sends nothing when there is no real usage. Its errors go to `~/.aimessage/logs/hooks.log`, never to the agent.
+The tokens enricher adds real token usage and a list-price cost to a finished turn. It prints nothing, waits at most 8 seconds, and sends nothing when there is no real usage. Its errors go to `~/.guild/logs/hooks.log`, never to the agent.
 
 | Field | Meaning |
 |---|---|
@@ -37,7 +37,7 @@ The daemon revalidates what a hook sends (ids, ranges) and prices it again itsel
 
 ## Daemon events
 
-`GET /v1/events` streams session changes to the Mac app and `aimessage`. See [API](api.md).
+`GET /v1/events` streams session changes to the Mac app and `guild`. See [API](api.md).
 
 A `work` event, `{"id": WORK_ID}`, is published on every change to a [structured work item](work.md): refetch `GET /v1/work/{id}` and the ledger entries after your last cursor. Events can be dropped for a slow client, so a client also refetches when the stream reconnects. A new question, approval request (a plan, a plan revision or a budget approval to start the worker), stall, violation or completion also raises a `notify` event with `kind: "work"` and `entry` naming the ledger entry kind. A worker's consults, answers and idle notices are ledger entries and raise only the `work` event.
 

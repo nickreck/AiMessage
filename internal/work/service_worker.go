@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // DefaultConsultWait is how long consult_manager waits for an answer: under the 100 seconds that
@@ -184,7 +184,7 @@ func (s *Service) await(c store.WorkEntry, ch chan struct{}) any {
 
 // pendingText is what a consult returns when the daemon is going away: the same call made again
 // finds the same consult.
-const pendingText = "pending, retry: the aimessage daemon is stopping. Make the same call again in a moment; it will not be recorded twice."
+const pendingText = "pending, retry: the guild daemon is stopping. Make the same call again in a moment; it will not be recorded twice."
 
 // tryInband returns the in-band reply when the consult has an answer and this wait wins the claim.
 // When the claim is lost (the wait was already ended) the reply is "pending": the answer is a message.

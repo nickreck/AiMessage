@@ -11,8 +11,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/client"
-	"github.com/nickreck/aimessage/internal/daemon"
+	"github.com/nickreck/guild/internal/client"
+	"github.com/nickreck/guild/internal/daemon"
 )
 
 const (

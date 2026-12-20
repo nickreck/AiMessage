@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/pricing"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/pricing"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 func p64(v int64) *int64 { return &v }

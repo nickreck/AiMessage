@@ -3,8 +3,8 @@ package work
 import (
 	"fmt"
 
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // ToolSpec is one MCP tool of the work server.
@@ -286,4 +286,4 @@ func ToolAllowed(role, name string) bool {
 }
 
 // Instructions are what the work MCP server tells a session on initialize.
-const Instructions = "Tools of the aimessage work item you belong to. Anything that must reach the owner or the plan goes through these tools, not through chat text."
+const Instructions = "Tools of the guild work item you belong to. Anything that must reach the owner or the plan goes through these tools, not through chat text."

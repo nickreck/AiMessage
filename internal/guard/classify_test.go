@@ -74,9 +74,9 @@ func TestClassifyDenied(t *testing.T) {
 		"git -c core.pager=sh log", "git --git-dir=/x log", "git diff --output=out", "git log --output=out", "git grep -Osh foo",
 		"git commit", "git format-patch -1", "git am p", "git revert HEAD", "git bisect start", "git notes add -m x",
 		// daemon and CLI
-		"aimessage new foo", "aimessage", "/usr/local/bin/aimessage ls", "curl --unix-socket ~/.aimessage/aimessage.sock http://x/v1/sessions",
-		"curl http://x", "wget http://x", "ls ~/.aimessage/aimessage.sock", "cat /x/aimessage.sock", "echo $AIMESSAGE_SOCK",
-		"nc -U sock", "xargs aimessage", "bash -c 'aimessage ls'", "env aimessage ls", "time aimessage ls", "go test ./... && aimessage ls",
+		"guild new foo", "guild", "/usr/local/bin/guild ls", "curl --unix-socket ~/.guild/guild.sock http://x/v1/sessions",
+		"curl http://x", "wget http://x", "ls ~/.guild/guild.sock", "cat /x/guild.sock", "echo $GUILD_SOCK",
+		"nc -U sock", "xargs guild", "bash -c 'guild ls'", "env guild ls", "time guild ls", "go test ./... && guild ls",
 		// shells and interpreters
 		"sh -c 'rm x'", "bash -c 'echo hi > f'", "bash -c", "sh script.sh", "bash script.sh", "bash", "sh", "bash -s", "zsh -c 'git commit -m x'",
 		"eval 'rm x'", "eval \"$X\"", "python -c 'print(1)'", "python3 -c 'open(\"f\",\"w\")'", "python script.py", "python", "node -e '1'",
@@ -115,7 +115,7 @@ func TestClassifyReasonsName(t *testing.T) {
 		"rm x":                   "rm changes files",
 		"git commit":             "git commit",
 		"echo a > b":             "redirecting output",
-		"aimessage ls":           "aimessage",
+		"guild ls":               "guild",
 		"echo $(id)":             "substitution",
 		"python -c 'x'":          "python",
 		"npm install":            "npm install",

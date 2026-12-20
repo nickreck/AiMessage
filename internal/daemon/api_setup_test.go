@@ -1,15 +1,15 @@
 package daemon
 
 import (
-	"github.com/nickreck/aimessage/internal/memory"
+	"github.com/nickreck/guild/internal/memory"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/sessions"
 )
 
 func waitJob(t *testing.T, h *harness, id string) SetupJob {

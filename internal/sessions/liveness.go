@@ -3,7 +3,7 @@ package sessions
 import (
 	"fmt"
 
-	"github.com/nickreck/aimessage/internal/id"
+	"github.com/nickreck/guild/internal/id"
 )
 
 // Liveness is what the work orchestrator needs to know about a session right now.

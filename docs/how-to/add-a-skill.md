@@ -24,7 +24,7 @@ Give it a name, a description, its projects and whether it is read-only. To give
 Import instructions you already have:
 
 ```bash
-aimessage skill import ~/Downloads/pg-skill --id pg --project api --read-only
+guild skill import ~/Downloads/pg-skill --id pg --project api --read-only
 ```
 
 Or add a skill around a tool server. Write the server in Claude's `--mcp-config` shape, with a reference to the secret instead of the value:
@@ -34,7 +34,7 @@ Or add a skill around a tool server. Write the server in Claude's `--mcp-config`
 ```
 
 ```bash
-aimessage skill add prod-db "Production database (read replica)" \
+guild skill add prod-db "Production database (read replica)" \
   --description "Query the read replica with the pg tools." \
   --project api --read-only --mcp pg.json
 ```
@@ -42,8 +42,8 @@ aimessage skill add prod-db "Production database (read replica)" \
 Then store the secret. The value is read from standard input, so it never appears on a command line:
 
 ```bash
-echo -n 'the-password' | aimessage skill secret set prod-db replica-password
-aimessage skill list
+echo -n 'the-password' | guild skill secret set prod-db replica-password
+guild skill list
 ```
 
 A reference can also be `env:NAME`, which is read from the daemon's environment when a session starts.
@@ -62,7 +62,7 @@ Two things to know:
 Use the trash can in **Settings, Skills**, or:
 
 ```bash
-aimessage skill rm prod-db
+guild skill rm prod-db
 ```
 
 This also deletes the skill's files and its Keychain items. While an open session uses the skill, nothing is removed.

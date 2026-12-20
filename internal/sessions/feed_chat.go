@@ -1,8 +1,8 @@
 package sessions
 
 import (
-	"github.com/nickreck/aimessage/internal/chat"
-	"github.com/nickreck/aimessage/internal/status"
+	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/status"
 )
 
 // chatSource labels events that came from a conversation's own stream.

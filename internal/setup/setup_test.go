@@ -8,19 +8,19 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/store"
 )
 
 func run(t *testing.T, input string, opt Options) (string, []string) {
 	t.Helper()
-	t.Setenv("AIMESSAGE_HOME", t.TempDir())
+	t.Setenv("GUILD_HOME", t.TempDir())
 	t.Setenv("PATH", t.TempDir()) // no claude or grok anywhere
 	agents.ForgetCached()         // a cached lookup from an earlier test would still find them
 	t.Cleanup(agents.ForgetCached)
-	t.Setenv("AIMESSAGE_CLAUDE_BIN", "")
-	t.Setenv("AIMESSAGE_GROK_BIN", "")
+	t.Setenv("GUILD_CLAUDE_BIN", "")
+	t.Setenv("GUILD_GROK_BIN", "")
 	if err := paths.Ensure(); err != nil {
 		t.Fatal(err)
 	}
@@ -77,12 +77,12 @@ func TestPickModel(t *testing.T) {
 func TestSetupPortsCursorAgentToGrokBuild(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", t.TempDir())
-	t.Setenv("AIMESSAGE_GROK_BIN", "")
+	t.Setenv("GUILD_GROK_BIN", "")
 	cursor := filepath.Join(dir, "cursor-agent")
 	if err := os.WriteFile(cursor, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AIMESSAGE_CURSOR_BIN", cursor)
+	t.Setenv("GUILD_CURSOR_BIN", cursor)
 	grok := filepath.Join(dir, "grok")
 	agents.ForgetCached()
 	t.Cleanup(agents.ForgetCached)
@@ -108,8 +108,8 @@ func TestSetupInstallsGrokBuildWhenNoCursorAgent(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	t.Setenv("HOME", t.TempDir())
-	t.Setenv("AIMESSAGE_GROK_BIN", "")
-	t.Setenv("AIMESSAGE_CURSOR_BIN", "")
+	t.Setenv("GUILD_GROK_BIN", "")
+	t.Setenv("GUILD_CURSOR_BIN", "")
 	agents.ForgetCached()
 	t.Cleanup(agents.ForgetCached)
 	var installed []string

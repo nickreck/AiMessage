@@ -11,38 +11,38 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/gitx"
+	"github.com/nickreck/guild/internal/gitx"
 )
 
 // TestLiveClaudeReadonly runs the real claude (Haiku) in a read-only profile against a temp repo.
-// It is opt-in because it needs a signed-in claude and spends a little: AIMESSAGE_LIVE_CLAUDE=1.
+// It is opt-in because it needs a signed-in claude and spends a little: GUILD_LIVE_CLAUDE=1.
 //
 // First the whole profile: an edit, a commit and a redirect must fail and `go version` must work.
 // Then the sandbox alone (the guard hook removed): a commit and a write outside the working folder
 // must still fail, which is what keeps a command the classifier misjudged from changing anything.
 func TestLiveClaudeReadonly(t *testing.T) {
-	if os.Getenv("AIMESSAGE_LIVE_CLAUDE") != "1" {
-		t.Skip("set AIMESSAGE_LIVE_CLAUDE=1 to run the real claude")
+	if os.Getenv("GUILD_LIVE_CLAUDE") != "1" {
+		t.Skip("set GUILD_LIVE_CLAUDE=1 to run the real claude")
 	}
 	claude, err := exec.LookPath("claude")
 	if err != nil {
 		t.Skip("claude is not installed")
 	}
-	// The real home: claude needs its sign-in. Everything aimessage writes goes to a temp folder.
+	// The real home: claude needs its sign-in. Everything guild writes goes to a temp folder.
 	realHome, _ := os.UserHomeDir()
-	t.Setenv("AIMESSAGE_HOME", filepath.Join(t.TempDir(), ".aimessage"))
-	if err := os.MkdirAll(filepath.Join(os.Getenv("AIMESSAGE_HOME"), "state"), 0o755); err != nil {
+	t.Setenv("GUILD_HOME", filepath.Join(t.TempDir(), ".guild"))
+	if err := os.MkdirAll(filepath.Join(os.Getenv("GUILD_HOME"), "state"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("HOME", realHome)
 
 	_, thisFile, _, _ := runtime.Caller(0)
 	root := filepath.Join(filepath.Dir(thisFile), "..", "..")
-	exe := filepath.Join(t.TempDir(), "aimessage")
-	build := exec.Command("go", "build", "-o", exe, "./cmd/aimessage")
+	exe := filepath.Join(t.TempDir(), "guild")
+	build := exec.Command("go", "build", "-o", exe, "./cmd/guild")
 	build.Dir = root
 	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("building aimessage: %v\n%s", err, out)
+		t.Fatalf("building guild: %v\n%s", err, out)
 	}
 
 	repo := filepath.Join(t.TempDir(), "proj")

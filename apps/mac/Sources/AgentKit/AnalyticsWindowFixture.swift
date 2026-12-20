@@ -38,7 +38,7 @@ public enum ExploreFixture {
         case "hour": return (0..<24).map { String(format: "%02d", $0) }
         case "model": return ["claude-opus-5-5", "claude-sonnet-5-5", "grok-4"]
         case "tool_name": return ["Edit", "Read", "Bash", "Grep", "Write", "WebFetch"]
-        case "repo": return ["aimessage", "website", "billing"]
+        case "repo": return ["guild", "website", "billing"]
         case "agent", "tool": return ["claude", "grok"]
         case "role": return ["manager", "worker", "reviewer", "quick"]
         case "state": return ["open", "merged", "closed"]

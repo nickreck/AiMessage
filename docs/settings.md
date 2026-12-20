@@ -1,33 +1,33 @@
 # Settings
 
-Settings are one JSON document stored in `~/.aimessage/aimessage.db`. The Mac app (Settings, `cmd+,`) and the command line edit the same document.
+Settings are one JSON document stored in `~/.guild/guild.db`. The Mac app (Settings, `cmd+,`) and the command line edit the same document.
 
 ```bash
-aimessage config show                  # the whole document
-aimessage config get monthly_budget    # one key
-aimessage config set notify false
-aimessage config set repos_dir ~/src
-aimessage config edit                  # open as JSON in $VISUAL or $EDITOR; changed keys are saved
-aimessage config path                  # the database file that holds it
+guild config show                  # the whole document
+guild config get monthly_budget    # one key
+guild config set notify false
+guild config set repos_dir ~/src
+guild config edit                  # open as JSON in $VISUAL or $EDITOR; changed keys are saved
+guild config path                  # the database file that holds it
 ```
 
 ## Setting values
 
-`config set KEY VALUE` reads VALUE as JSON when it parses (`true`, `5`, `["a","b"]`, `{"claude":50}`) and as plain text otherwise. A text field keeps your text even if it looks like a number. The list fields `tools`, `worktree_copy`, `claude_args` and `grok_args` also accept comma separated text: `aimessage config set worktree_copy ".env,.env.*,*.local"`.
+`config set KEY VALUE` reads VALUE as JSON when it parses (`true`, `5`, `["a","b"]`, `{"claude":50}`) and as plain text otherwise. A text field keeps your text even if it looks like a number. The list fields `tools`, `worktree_copy`, `claude_args` and `grok_args` also accept comma separated text: `guild config set worktree_copy ".env,.env.*,*.local"`.
 
 **Dotted keys** change one entry of a map without touching the rest:
 
 ```bash
-aimessage config set monthly_budget.claude 50
-aimessage config set monthly_token_budget.all 8000000
-aimessage config set keymap.new '["n","cmd+n"]'
+guild config set monthly_budget.claude 50
+guild config set monthly_token_budget.all 8000000
+guild config set keymap.new '["n","cmd+n"]'
 ```
 
 Clear a dotted entry with an empty value or `null`:
 
 ```bash
-aimessage config set monthly_budget.claude ""
-aimessage config set keymap.new null      # back to the default binding
+guild config set monthly_budget.claude ""
+guild config set keymap.new null      # back to the default binding
 ```
 
 Only one level of dotted key is supported, and only on map settings (`monthly_budget`, `monthly_token_budget`, `window_budget`, `window_token_budget`, `keymap`, `timesheet_categories`). A value that fails validation is rejected and nothing is saved. `~` at the start of `repos_dir`, `claude_path` and `grok_path` expands to your home folder.
@@ -54,12 +54,12 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `worktree_copy` | list of patterns | `.env`, `.env.*`, `*.local` | Git-ignored files copied into new worktrees |
 | `readonly_write_paths` | list of paths | Go, Swift, npm and Cargo caches, `~/.cache` | Folders the Bash sandbox of a [read-only session](sessions.md#read-only-sessions) may write besides its own scratch checkout, so tests and builds can fill their caches. `~` and `$VARS` expand when the session launches; an unset variable is dropped. Must be absolute or start with `~` or `$`, may not be `/` or the home folder, and may not be inside a `.git` folder |
 | `readonly_allow_commands` | list of text | empty | Extra commands a read-only session may run, each a command prefix such as `make lint` or `./scripts/ci`, allowed with any arguments. An inspector and a master run read-only too, so a check that needs a script (an acceptance command such as `./scripts/demo-env.sh up`) comes back "could not check" in the review unless you allow that command here. The guard still refuses redirects, substitution and anything chained to a command that is not allowed |
-| `skills` | list of skills | empty | The [skill library](skills.md): each entry bundles a plugin folder, MCP servers and secret references (`keychain:NAME`, `env:NAME`; never a value) that a session can be given. Normally edited with `aimessage skill` or `/v1/skills`; a literal credential in `env` is refused |
+| `skills` | list of skills | empty | The [skill library](skills.md): each entry bundles a plugin folder, MCP servers and secret references (`keychain:NAME`, `env:NAME`; never a value) that a session can be given. Normally edited with `guild skill` or `/v1/skills`; a literal credential in `env` is refused |
 | `work_autonomy` | whole number 1 to 9 | `5` | The autonomy preset a new [work item](work.md) starts at: 1 Free rein to 9 Strict, 5 Balanced (see [Autonomy](work.md#autonomy)). Fine-tuned dials are per commission, not a setting. In the Mac app: Settings, General, Requests, where the slider saves as you move it (the master, journeyman, loop rounds and budget fields save with Save). The New request sheet starts from these values |
 | `work_loop_rounds` | whole number 0 to 1000 | `6` | How many manager and worker rounds in a row may leave the worker's branch unchanged before the [work](work.md#loop-guard) is paused and you are asked. `0` turns the guard off |
 | `work_max_builders` | whole number 1 to 8 | `3` | How many journeyman sessions of one [work item](factory.md#execution-parallel-journeymen) run at the same time. Journeymen that wait for the master's verification count too |
 | `work_consult_limit` | whole number 1 to 100 | `4` | How many consults one piece's journeyman may send the master before the piece is [escalated](factory.md#escalation) to a stronger journeyman. A commission can override it with its own `consult_limit` when it is created ([work.md](work.md#api)) |
-| `work_cost_cap_usd` | number of dollars, 0 to 1000000 | `0` | Default [cost cap](work.md#cost-cap) of a work item (the cost of its sessions together). `0` means no cap; an item can carry its own with `aimessage work cap` |
+| `work_cost_cap_usd` | number of dollars, 0 to 1000000 | `0` | Default [cost cap](work.md#cost-cap) of a work item (the cost of its sessions together). `0` means no cap; an item can carry its own with `guild work cap` |
 | `work_manager_model`, `work_worker_model` | text | empty | Model of a work item's manager and of its worker. Empty means the default model. Work agents are Claude. `work_manager_model` is the older name of the master default: it applies when `work_planner_model` is empty. The worker setting is used when the plan has no [graph](factory.md#execution-parallel-journeymen); with a graph each journeyman runs on its piece's routed model |
 | `work_planner_model`, `work_planner_effort` | text | empty | The master (the manager) a new request starts with, a Claude chat model; the effort is `low`, `medium`, `high`, `xhigh` or `max`. Empty falls back to `work_manager_model` and `work_manager_effort`. A request can choose its own (`planner_model`, `planner_effort`) |
 | `work_routing` | JSON | `null` (the shipped table) | Routing table of the [factory](factory.md#the-routing-table): tier `"1"` to `"5"` to an ordered list of `{model, effort, kinds?}`. Saved only if every tier has candidates, every model has a known price and every effort and kind is valid |
@@ -71,7 +71,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `work_reviewer_model`, `work_reviewer_effort` | text | `sonnet`, `medium` | Model and thinking effort of the independent [inspector](factory.md#review) of each piece. A Claude chat model |
 | `work_review_rounds` | whole number 1 to 10 | `3` | How many times the master may send a piece back after a review before it moves to a stronger journeyman. A commission can override it with its own `review_rounds` when it is created ([work.md](work.md#api)) |
 | `work_review_rubric` | JSON | `null` (the shipped items) | List of review items `{id, question, required?, when?}` the inspector must answer; `when` is `<category> >= N` with a category of the grading rubric. `null` restores the shipped list (a "Reset to defaults" in Settings, Rubrics) |
-| `rubric_library` | list | empty | The entries of the [rubric library](factory.md#your-own-rubrics-the-rubric-library): `{id, name, description, projects, created_at}`. The rules and checks are files under `$AIMESSAGE_HOME/rubrics/<id>`, so change this through `/v1/rubrics` or Settings, Rubrics, Your rubrics, not by editing the setting. Empty means none |
+| `rubric_library` | list | empty | The entries of the [rubric library](factory.md#your-own-rubrics-the-rubric-library): `{id, name, description, projects, created_at}`. The rules and checks are files under `$GUILD_HOME/rubrics/<id>`, so change this through `/v1/rubrics` or Settings, Rubrics, Your rubrics, not by editing the setting. Empty means none |
 | `work_token_estimates` | JSON | `null` (the shipped table) | Token estimates by grade, with kind, effort and context scales and the low and high factors of the [cost range](factory.md#estimates) |
 | `work_manager_effort`, `work_worker_effort` | text | empty | Thinking effort of the manager and the worker: `low`, `medium`, `high`, `xhigh` or `max`. Empty means Claude's default |
 | `claude_path`, `grok_path` | text | empty | Binary to use. Empty means find it by name |
@@ -88,7 +88,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `setup_complete` | bool | `false` | Set when setup has run |
 | `version` | whole number | `1` | Settings format version. Leave it alone |
 | `pr_summary` | bool | `true` | Ship drafts the pull request title and body with the session's agent. Off: the title is the first commit subject and the body lists the commit subjects |
-| `embedder` | `auto`, `hash`, `onnx` | `auto` | Memory embedder, applied at daemon start and when changed. `hash` never uses ONNX; `auto` and `onnx` use it when the runtime and model are available. `AIMESSAGE_EMBEDDER=hash` overrides it |
+| `embedder` | `auto`, `hash`, `onnx` | `auto` | Memory embedder, applied at daemon start and when changed. `hash` never uses ONNX; `auto` and `onnx` use it when the runtime and model are available. `GUILD_EMBEDDER=hash` overrides it |
 
 Validation: `tool` must be `auto`, `claude` or `grok`; `session_view` must be `chat` or `terminal`; `embedder` must be `auto`, `hash` or `onnx`; `tools` may only hold `claude` and `grok`; budgets and `timesheet_idle_min` cannot be negative. A budget of 0 means no limit.
 
@@ -96,7 +96,7 @@ Validation: `tool` must be `auto`, `claude` or `grok`; `session_view` must be `c
 
 A scheme has a name and six colors written `#RRGGBB`: `background`, `foreground`, `accent`, `warning`, `danger` and `muted`. The scheme colors the whole window (session list, panels, sheets) and the terminal. `system` follows the macOS light or dark appearance and cannot be edited or deleted.
 
-Built-in schemes: `system`, `day`, `night`, `auburn`, `falcons` (shown as "Atlanta Falcons") and `nordic`. The last three are dark. Built-ins appear for existing users after an update; your own schemes are kept after them. Built-ins cannot be deleted or overwritten: `POST /v1/schemes` with a built-in name returns 400, so save a copy under a new name. A custom scheme you saved earlier under a built-in's name keeps that name and replaces the built-in. Change the active scheme with `aimessage config set active_scheme nordic`, or in Settings, Appearance.
+Built-in schemes: `system`, `day`, `night`, `auburn`, `falcons` (shown as "Atlanta Falcons") and `nordic`. The last three are dark. Built-ins appear for existing users after an update; your own schemes are kept after them. Built-ins cannot be deleted or overwritten: `POST /v1/schemes` with a built-in name returns 400, so save a copy under a new name. A custom scheme you saved earlier under a built-in's name keeps that name and replaces the built-in. Change the active scheme with `guild config set active_scheme nordic`, or in Settings, Appearance.
 
 In Settings, Appearance you pick a scheme from swatch cards, then edit it with color pickers or hex fields (`#RGB` or `#RRGGBB`), save it under a new name, and delete your own schemes. Live badges show the contrast of text on the background and of the button label on the accent color, graded against WCAG: 4.5 to 1 is AA and 7 to 1 is AAA. The built-in schemes keep text at 7 to 1 or better. The label on accent-filled controls (the selected session row, prominent buttons) is white when it reaches 4.5 to 1 on the accent; otherwise it is the scheme background if that reaches 4.5 to 1, otherwise white or black, whichever contrasts more. This changes `night`, whose selected-row text is now `#16181D` instead of white. The Generate button asks Claude to propose a palette from a description such as "warm dusk"; it fills the editor and you save it yourself. These actions map to `POST /v1/schemes`, `DELETE /v1/schemes/{name}`, `POST /v1/schemes/check` and `POST /v1/schemes/describe`.
 
@@ -110,7 +110,7 @@ Everything in the Mac app can be reached without the mouse.
 
 ## Keymap
 
-The keymap maps an action to a list of bindings. A binding is a single key (`n`, `?`, `enter`, `\`), or modifiers joined with `+` and one key (`cmd+n`, `shift+cmd+g`, `ctrl+\`). Modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). Single keys work in the list of commissions and errands when no text box has focus; bindings with a modifier work everywhere in the app. A binding of two plain keys (`gg`) is a sequence: press them one after the other. Edit them in Settings, Keys (click a binding to record a new one), or with `aimessage config set keymap.ACTION '["key","key"]'`. Any action you have not changed keeps its default.
+The keymap maps an action to a list of bindings. A binding is a single key (`n`, `?`, `enter`, `\`), or modifiers joined with `+` and one key (`cmd+n`, `shift+cmd+g`, `ctrl+\`). Modifiers are `cmd`, `shift`, `ctrl` and `alt` (or `opt`). Single keys work in the list of commissions and errands when no text box has focus; bindings with a modifier work everywhere in the app. A binding of two plain keys (`gg`) is a sequence: press them one after the other. Edit them in Settings, Keys (click a binding to record a new one), or with `guild config set keymap.ACTION '["key","key"]'`. Any action you have not changed keeps its default.
 
 | Action | Default keys |
 | --- | --- |
@@ -150,7 +150,7 @@ The keymap maps an action to a list of bindings. A binding is a single key (`n`,
 | `command` | `:` |
 | `text_normal` | `esc`, `ctrl+[` |
 
-The command line reads one binding: `aimessage attach` detaches with the first `ctrl+KEY` binding of `back` (Ctrl-\ by default). The rest of the keymap is for the Mac app.
+The command line reads one binding: `guild attach` detaches with the first `ctrl+KEY` binding of `back` (Ctrl-\ by default). The rest of the keymap is for the Mac app.
 
 ## Rubrics pane
 
@@ -171,13 +171,13 @@ Settings, Skills lists the [skill library](skills.md#managing-skills-in-the-app)
 Settings, Tools shows each agent that Guild found, with its version, path and whether it is signed in. For each agent you can set the binary path, extra arguments (comma separated) and check it. The same page edits `worktree_copy`. If an agent is missing, onboarding offers its install command (Claude Code: the official install script; Grok: `brew install --cask grok-build`) and the sign-in command (`claude auth login`, `grok login`), run in a helper terminal. From the command line:
 
 ```bash
-aimessage tools                 # found, signed in or out, enabled
-aimessage tools check grok
-aimessage tools add grok        # enable
-aimessage tools remove grok     # stop using it; the program stays installed
-aimessage config set claude_path /opt/tools/claude
-aimessage config set claude_args "--verbose"
-aimessage config set claude_fallback sonnet
+guild tools                 # found, signed in or out, enabled
+guild tools check grok
+guild tools add grok        # enable
+guild tools remove grok     # stop using it; the program stays installed
+guild config set claude_path /opt/tools/claude
+guild config set claude_args "--verbose"
+guild config set claude_fallback sonnet
 ```
 
 ## Related

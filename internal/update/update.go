@@ -10,15 +10,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/version"
+	"github.com/nickreck/guild/internal/version"
 )
 
 const (
 	// caskRef is the cask in the Guild tap.
 	caskRef = "nickreck/guild/guild"
-	// legacyCaskRef is the same cask reached through the tap named before the
-	// rename (nickreck/aimessage), which installs made then still have.
-	legacyCaskRef = "nickreck/aimessage/guild"
 )
 
 // Info is what GET /v1/update returns.
@@ -133,9 +130,9 @@ func check() Info {
 	info.Available = info.Latest != "" && newer(info.Latest, info.Version)
 	switch {
 	case info.Available:
-		info.Message = "aimessage " + info.Latest + " is available."
+		info.Message = "guild " + info.Latest + " is available."
 	case info.Latest != "":
-		info.Message = "aimessage is up to date."
+		info.Message = "guild is up to date."
 	default:
 		info.Message = "Could not read the latest version from Homebrew."
 	}
@@ -147,33 +144,11 @@ var brewOutput = func(ctx context.Context, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, "brew", args...).Output()
 }
 
-// cask is the cask to read and upgrade. Installs made before the tap was
-// renamed only have nickreck/aimessage tapped, so they keep using that name
-// until they tap the new one.
-func cask() string {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	out, err := brewOutput(ctx, "tap")
-	if err != nil {
-		return caskRef
-	}
-	var legacy bool
-	for _, t := range strings.Fields(string(out)) {
-		switch strings.ToLower(t) {
-		case "nickreck/guild":
-			return caskRef
-		case "nickreck/aimessage":
-			legacy = true
-		}
-	}
-	if legacy {
-		return legacyCaskRef
-	}
-	return caskRef
-}
+// cask is the cask to read and upgrade.
+func cask() string { return caskRef }
 
 // Argv is the upgrade command. Guild ships as the cask only: the Mac app
-// bundle carries the command line (aimessage-cli, linked as "aimessage").
+// bundle carries the command line (guild-cli, linked as "guild").
 func Argv() []string {
 	return []string{"brew", "upgrade", "--cask", cask()}
 }

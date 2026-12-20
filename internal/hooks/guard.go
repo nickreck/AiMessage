@@ -7,12 +7,12 @@ import (
 	"os"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/guard"
+	"github.com/nickreck/guild/internal/guard"
 )
 
 // GuardEnv lists extra allowed command prefixes for the read-only guard, one per line. The daemon
 // sets it from the readonly_allow_commands setting in the environment of a read-only session.
-const GuardEnv = "AIMESSAGE_GUARD_ALLOW"
+const GuardEnv = "GUILD_GUARD_ALLOW"
 
 // GuardCommand is the hook command that guards a read-only session.
 const GuardCommand = "guard-readonly"
@@ -23,7 +23,7 @@ var guardedTools = map[string]bool{
 	"Edit": true, "Write": true, "MultiEdit": true, "NotebookEdit": true, "AskUserQuestion": true,
 }
 
-// GuardReadOnly is `aimessage hook guard-readonly`: a PreToolUse hook for read-only sessions. It
+// GuardReadOnly is `guild hook guard-readonly`: a PreToolUse hook for read-only sessions. It
 // reads the hook input from stdin and prints a deny decision for a write tool or a Bash command the
 // classifier does not recognise as read-only, a test, a build or a diagnostic. Unlike Run it fails
 // closed: bad input, a panic or an unreadable stdin all deny. It never calls the daemon, and the

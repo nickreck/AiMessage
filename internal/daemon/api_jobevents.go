@@ -7,9 +7,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/analytics"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/analytics"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 // Paging of GET /v1/work/events: the default and the largest page.

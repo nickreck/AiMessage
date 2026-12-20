@@ -2,7 +2,7 @@ import Foundation
 import XCTest
 @testable import AgentKit
 
-/// Builds the Go CLI once and runs a real daemon against a short temp AIMESSAGE_HOME.
+/// Builds the Go CLI once and runs a real daemon against a short temp GUILD_HOME.
 /// Unix socket paths top out near 104 bytes, so the home lives directly under /tmp.
 final class DaemonFixture: @unchecked Sendable {
     static let shared: Result<DaemonFixture, FixtureError> = {
@@ -59,11 +59,11 @@ final class DaemonFixture: @unchecked Sendable {
         let bin = dir + "/bin"
         try fm.createDirectory(atPath: bin, withIntermediateDirectories: true)
 
-        var cli = ProcessInfo.processInfo.environment["AIMESSAGE_TEST_CLI"] ?? ""
+        var cli = ProcessInfo.processInfo.environment["GUILD_TEST_CLI"] ?? ""
         if cli.isEmpty {
             guard let go = Self.findGo() else { throw FixtureError.skip("go is not installed") }
-            cli = bin + "/aimessage-cli"
-            let (code, out) = try Self.run(go, ["build", "-o", cli, "./cmd/aimessage"], cwd: Self.repoRoot())
+            cli = bin + "/guild-cli"
+            let (code, out) = try Self.run(go, ["build", "-o", cli, "./cmd/guild"], cwd: Self.repoRoot())
             guard code == 0 else { throw FixtureError.failed("go build failed:\n\(out)") }
         }
 
@@ -82,13 +82,13 @@ final class DaemonFixture: @unchecked Sendable {
         try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: claude)
 
         var env = ProcessInfo.processInfo.environment
-        env["AIMESSAGE_HOME"] = home
+        env["GUILD_HOME"] = home
         // Keep the daemon away from the real ~/.claude, ~/.claude.json and ~/.grok.
         let fakeHome = dir + "/home"
         try fm.createDirectory(atPath: fakeHome, withIntermediateDirectories: true)
         env["HOME"] = fakeHome
-        env["AIMESSAGE_EMBEDDER"] = "hash"
-        env["AIMESSAGE_CLAUDE_BIN"] = claude
+        env["GUILD_EMBEDDER"] = "hash"
+        env["GUILD_CLAUDE_BIN"] = claude
         env["PATH"] = bin + ":/usr/bin:/bin:/usr/sbin:/sbin"
         let p = Process()
         p.executableURL = URL(fileURLWithPath: cli)

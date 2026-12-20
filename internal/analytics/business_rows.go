@@ -3,8 +3,8 @@ package analytics
 import (
 	"time"
 
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/store"
 )
 
 var requestMeasures = []Measure{

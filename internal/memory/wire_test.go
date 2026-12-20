@@ -9,12 +9,12 @@ import (
 	"testing"
 )
 
-// fakeExe lets Wire accept /bin/aimessage, which does not exist, for the test.
+// fakeExe lets Wire accept /bin/guild, which does not exist, for the test.
 func fakeExe(t *testing.T) {
 	t.Helper()
 	old := statExe
 	statExe = func(p string) (os.FileInfo, error) {
-		if p == "/bin/aimessage" {
+		if p == "/bin/guild" {
 			return os.Stat("/bin/sh")
 		}
 		return old(p)
@@ -39,10 +39,10 @@ func TestMergeClaudeKeepsUserHooks(t *testing.T) {
 	home := t.TempDir()
 	dir := filepath.Join(home, ".claude")
 	_ = os.MkdirAll(dir, 0o700)
-	seed := `{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"},{"type":"command","command":"\"/old/bin/aimessage\" hook stop"}]},{"matcher":"x","hooks":[{"type":"command","command":"echo hi"}]}],"Custom":[{"hooks":[{"type":"command","command":"keep"}]}]}}`
+	seed := `{"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"},{"type":"command","command":"\"/old/bin/guild\" hook stop"}]},{"matcher":"x","hooks":[{"type":"command","command":"echo hi"}]}],"Custom":[{"hooks":[{"type":"command","command":"keep"}]}]}}`
 	_ = os.WriteFile(filepath.Join(dir, "settings.json"), []byte(seed), 0o600)
 	for i := 0; i < 3; i++ {
-		if err := mergeClaude(home, "/new/aimessage"); err != nil {
+		if err := mergeClaude(home, "/new/guild"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -70,7 +70,7 @@ func TestMergeClaudeKeepsUserHooks(t *testing.T) {
 		t.Fatal(err)
 	}
 	raw, _ = json.Marshal(readSettings(t, home))
-	if strings.Contains(string(raw), "aimessage") || !strings.Contains(string(raw), "say done") {
+	if strings.Contains(string(raw), "guild") || !strings.Contains(string(raw), "say done") {
 		t.Fatalf("unwire wrong: %s", raw)
 	}
 }
@@ -81,7 +81,7 @@ func TestMergeClaudeRefusesInvalidJSON(t *testing.T) {
 	_ = os.MkdirAll(dir, 0o700)
 	p := filepath.Join(dir, "settings.json")
 	_ = os.WriteFile(p, []byte("{broken"), 0o600)
-	if err := mergeClaude(home, "/x/aimessage"); err == nil {
+	if err := mergeClaude(home, "/x/guild"); err == nil {
 		t.Fatal("expected error")
 	}
 	if b, _ := os.ReadFile(p); string(b) != "{broken" {
@@ -91,10 +91,10 @@ func TestMergeClaudeRefusesInvalidJSON(t *testing.T) {
 
 func TestOurs(t *testing.T) {
 	for cmd, want := range map[string]bool{
-		`"/a b/aimessage" hook stop`: true,
-		`/usr/bin/aimessage hook x`:  true,
-		`say hook stop`:              false,
-		`"/a/aimessage" mcp`:         false,
+		`"/a b/guild" hook stop`: true,
+		`/usr/bin/guild hook x`:  true,
+		`say hook stop`:          false,
+		`"/a/guild" mcp`:         false,
 	} {
 		if ours(cmd) != want {
 			t.Errorf("%q: want %v", cmd, want)
@@ -157,9 +157,9 @@ func TestWireMCPMergesAndUnwireRemoves(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(home, ".grok"), 0o700)
 	grok := filepath.Join(home, ".grok", "mcp.json")
 	claude := filepath.Join(home, ".claude.json")
-	_ = os.WriteFile(grok, []byte(`{"extra":1,"mcpServers":{"other":{"command":"x"},"aimessage-memory":{"command":"old"}}}`), 0o600)
+	_ = os.WriteFile(grok, []byte(`{"extra":1,"mcpServers":{"other":{"command":"x"},"guild-memory":{"command":"old"}}}`), 0o600)
 	_ = os.WriteFile(claude, []byte(`{"projects":{"a":1},"mcpServers":{"keep":{"command":"y"}}}`), 0o600)
-	if err := Wire("/bin/aimessage"); err != nil {
+	if err := Wire("/bin/guild"); err != nil {
 		t.Fatal(err)
 	}
 	read := func(p string) map[string]any {
@@ -176,7 +176,7 @@ func TestWireMCPMergesAndUnwireRemoves(t *testing.T) {
 	for _, p := range []string{grok, claude} {
 		m := read(p)
 		srv := m["mcpServers"].(map[string]any)
-		if srv["aimessage-memory"].(map[string]any)["command"] != "/bin/aimessage" || len(srv) != 2 {
+		if srv["guild-memory"].(map[string]any)["command"] != "/bin/guild" || len(srv) != 2 {
 			t.Fatalf("%s: %v", p, srv)
 		}
 	}
@@ -188,7 +188,7 @@ func TestWireMCPMergesAndUnwireRemoves(t *testing.T) {
 	}
 	for _, p := range []string{grok, claude} {
 		srv := read(p)["mcpServers"].(map[string]any)
-		if _, ok := srv["aimessage-memory"]; ok || len(srv) != 1 {
+		if _, ok := srv["guild-memory"]; ok || len(srv) != 1 {
 			t.Fatalf("%s after unwire: %v", p, srv)
 		}
 	}
@@ -201,7 +201,7 @@ func TestWireRefusesInvalidMCPJSON(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(home, ".grok"), 0o700)
 	grok := filepath.Join(home, ".grok", "mcp.json")
 	_ = os.WriteFile(grok, []byte(`{not json`), 0o600)
-	if err := Wire("/bin/aimessage"); err == nil {
+	if err := Wire("/bin/guild"); err == nil {
 		t.Fatal("want error")
 	}
 	if b, _ := os.ReadFile(grok); string(b) != `{not json` {
@@ -211,18 +211,18 @@ func TestWireRefusesInvalidMCPJSON(t *testing.T) {
 
 func TestUnstable(t *testing.T) {
 	cases := map[string]bool{
-		"/tmp/ac-1/bin/aimessage-cli":                                                    true,
-		"/private/tmp/x/aimessage":                                                       true,
-		"/var/folders/ab/cd/T/go-build123/b001/daemon.test":                              true,
-		"/private/var/folders/ab/aimessage":                                              true,
-		"/Users/a/Library/AppTranslocation/X/AiMessage.app/Contents/MacOS/aimessage-cli": true,
-		"/Users/a/go/pkg/go-build9/aimessage":                                            true,
-		"/Users/a/src/daemon.test":                                                       true,
-		"":                                                                               true,
-		"/Applications/AiMessage.app/Contents/MacOS/aimessage-cli":                       false,
-		"/usr/local/bin/aimessage":                                                       false,
-		"/Users/a/go/bin/aimessage":                                                      false,
-		"/tmpfoo/aimessage":                                                              false,
+		"/tmp/ac-1/bin/guild-cli":                                                true,
+		"/private/tmp/x/guild":                                                   true,
+		"/var/folders/ab/cd/T/go-build123/b001/daemon.test":                      true,
+		"/private/var/folders/ab/guild":                                          true,
+		"/Users/a/Library/AppTranslocation/X/Guild.app/Contents/MacOS/guild-cli": true,
+		"/Users/a/go/pkg/go-build9/guild":                                        true,
+		"/Users/a/src/daemon.test":                                               true,
+		"":                                                                       true,
+		"/Applications/Guild.app/Contents/MacOS/guild-cli":                       false,
+		"/usr/local/bin/guild":                                                   false,
+		"/Users/a/go/bin/guild":                                                  false,
+		"/tmpfoo/guild":                                                          false,
 	}
 	for p, want := range cases {
 		if got := Unstable(p); got != want {
@@ -234,7 +234,7 @@ func TestUnstable(t *testing.T) {
 func TestWireRejectsUnstableExe(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	for _, exe := range []string{"/tmp/ac-1/bin/aimessage-cli", "/Users/a/daemon.test", "aimessage", "/nonexistent/aimessage"} {
+	for _, exe := range []string{"/tmp/ac-1/bin/guild-cli", "/Users/a/daemon.test", "guild", "/nonexistent/guild"} {
 		if err := Wire(exe); err == nil {
 			t.Errorf("Wire(%q) = nil, want error", exe)
 		}
@@ -247,12 +247,12 @@ func TestWireRejectsUnstableExe(t *testing.T) {
 func TestWireNoWireEnv(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("AIMESSAGE_NO_WIRE", "1")
+	t.Setenv("GUILD_NO_WIRE", "1")
 	if err := Wire("/usr/bin/true"); err != nil {
 		t.Fatal(err)
 	}
 	if entries, _ := os.ReadDir(home); len(entries) != 0 {
-		t.Errorf("AIMESSAGE_NO_WIRE wrote %d entries", len(entries))
+		t.Errorf("GUILD_NO_WIRE wrote %d entries", len(entries))
 	}
 }
 
@@ -260,7 +260,7 @@ func TestStaleHooksRemoved(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	fakeExe(t)
-	live := filepath.Join(home, "live-aimessage")
+	live := filepath.Join(home, "live-guild")
 	_ = os.WriteFile(live, []byte("x"), 0o755)
 	dir := filepath.Join(home, ".claude")
 	_ = os.MkdirAll(dir, 0o700)
@@ -269,9 +269,9 @@ func TestStaleHooksRemoved(t *testing.T) {
 	}
 	cfg := map[string]any{"hooks": map[string]any{"Stop": []any{
 		hook(`"/var/folders/x/go-build1/daemon.test" hook stop`),
-		hook(`"/tmp/gone/bin/aimessage-cli" hook stop`),
+		hook(`"/tmp/gone/bin/guild-cli" hook stop`),
 		hook(`"/usr/local/bin/mytool" hook stop`),
-		hook(`"` + home + `/missing-aimessage" hook stop`),
+		hook(`"` + home + `/missing-guild" hook stop`),
 		hook(`"` + home + `/missing-tool" hook stop`),
 		hook(`"` + live + `" hook stop`),
 		hook(`echo done`),
@@ -283,7 +283,7 @@ func TestStaleHooksRemoved(t *testing.T) {
 	}
 	b, _ := os.ReadFile(filepath.Join(dir, "settings.json"))
 	s := string(b)
-	for _, gone := range []string{"daemon.test", "/tmp/gone", "missing-aimessage"} {
+	for _, gone := range []string{"daemon.test", "/tmp/gone", "missing-guild"} {
 		if strings.Contains(s, gone) {
 			t.Errorf("stale hook %q kept", gone)
 		}
@@ -298,29 +298,29 @@ func TestStaleHooksRemoved(t *testing.T) {
 func TestWiredTracksWire(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	fakeExe(t)
-	if Wired("/bin/aimessage") {
+	if Wired("/bin/guild") {
 		t.Fatal("empty home reads as wired")
 	}
-	if err := Wire("/bin/aimessage"); err != nil {
+	if err := Wire("/bin/guild"); err != nil {
 		t.Fatal(err)
 	}
-	if !Wired("/bin/aimessage") {
+	if !Wired("/bin/guild") {
 		t.Fatal("not wired after Wire")
 	}
-	if Wired("/other/aimessage") {
+	if Wired("/other/guild") {
 		t.Fatal("a different binary reads as wired")
 	}
 	if err := Unwire(); err != nil {
 		t.Fatal(err)
 	}
-	if Wired("/bin/aimessage") {
+	if Wired("/bin/guild") {
 		t.Fatal("wired after Unwire")
 	}
 }
 
 func TestStableExeRefusesTestBinary(t *testing.T) {
 	// This process is a go test binary in a build dir: it must not fall back to
-	// an installed aimessage, or a test could wire the user's real install.
+	// an installed guild, or a test could wire the user's real install.
 	if exe, err := StableExe(); err == nil {
 		t.Fatalf("StableExe() = %q from a test binary, want error", exe)
 	}
@@ -340,10 +340,10 @@ func TestWireStatusLine(t *testing.T) {
 		_ = json.Unmarshal(b, &m)
 		return m["statusLine"]
 	}
-	if err := Wire("/bin/aimessage"); err != nil {
+	if err := Wire("/bin/guild"); err != nil {
 		t.Fatal(err)
 	}
-	if got := status().(map[string]any)["command"]; got != `"/bin/aimessage" statusline` {
+	if got := status().(map[string]any)["command"]; got != `"/bin/guild" statusline` {
 		t.Fatalf("statusLine = %v", got)
 	}
 	if err := Unwire(); err != nil {
@@ -354,7 +354,7 @@ func TestWireStatusLine(t *testing.T) {
 	}
 	// A status line the user set up is left alone, wired or unwired.
 	_ = os.WriteFile(settings, []byte(`{"statusLine":{"type":"command","command":"~/bar.sh"}}`), 0o600)
-	if err := Wire("/bin/aimessage"); err != nil {
+	if err := Wire("/bin/guild"); err != nil {
 		t.Fatal(err)
 	}
 	if err := Unwire(); err != nil {

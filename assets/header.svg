@@ -92,7 +92,7 @@
     </g>
 
     <!-- wordmark, drawn as carved angular letters -->
-    <text x="72" y="96" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="20" fill="#d9a441" letter-spacing="3">$ aimessage</text>
+    <text x="72" y="96" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="20" fill="#d9a441" letter-spacing="3">$ guild</text>
     <g transform="translate(66 112)" fill="none" stroke="url(#word)" stroke-width="14" stroke-linejoin="miter" stroke-linecap="butt" stroke-miterlimit="4">
       <path d="M66 20 L42 6 L14 22 V72 L42 90 L66 76 V52 H40"/>
       <path d="M98 6 V74 L122 90 L146 74 V6"/>

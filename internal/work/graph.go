@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/pricing"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/pricing"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // Ledger entry kinds the plan graph adds.

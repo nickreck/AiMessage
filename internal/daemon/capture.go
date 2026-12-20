@@ -3,9 +3,9 @@ package daemon
 import (
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/headless"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/headless"
 )
 
 // captureLoop turns queued session transcripts into memory records using a

@@ -8,14 +8,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/id"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/usage"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // WorkCreateRequest is POST /v1/work.
@@ -227,7 +227,7 @@ type WorkHandoffRequest struct {
 	ConfirmBudget bool   `json:"confirm_budget,omitempty"`
 }
 
-// WorkCallRequest is POST /v1/work/call, what `aimessage work-mcp` forwards for a session.
+// WorkCallRequest is POST /v1/work/call, what `guild work-mcp` forwards for a session.
 type WorkCallRequest struct {
 	Session   string         `json:"session"`
 	Token     string         `json:"token"`
@@ -1003,7 +1003,7 @@ func (s *Server) workCall(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, WorkCallReply{Result: out})
 }
 
-// WorkToolsRequest is POST /v1/work/tools, how `aimessage work-mcp` asks for its tool list.
+// WorkToolsRequest is POST /v1/work/tools, how `guild work-mcp` asks for its tool list.
 type WorkToolsRequest struct {
 	Session string `json:"session"`
 	Token   string `json:"token"`

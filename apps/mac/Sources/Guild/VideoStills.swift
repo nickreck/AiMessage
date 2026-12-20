@@ -21,7 +21,7 @@ enum VideoStills {
     /// Frames of a recording held in memory. AVFoundation reads from a file, so the bytes go to a
     /// temporary one for the length of the call.
     static func frames(of video: DraftAttachment) async -> [DraftAttachment] {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("aimessage-" + UUID().uuidString, isDirectory: true)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("guild-" + UUID().uuidString, isDirectory: true)
         let url = dir.appendingPathComponent((video.name as NSString).lastPathComponent)
         do {
             try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

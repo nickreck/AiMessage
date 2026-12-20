@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/chat"
-	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/status"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/status"
+	"github.com/nickreck/guild/internal/store"
 )
 
 func gitIn(t *testing.T, dir string, args ...string) string {
@@ -33,7 +33,7 @@ func TestFailedLaunchRemovesTheBranchItCreated(t *testing.T) {
 		t.Skip("git is not installed")
 	}
 	home := t.TempDir()
-	t.Setenv("AIMESSAGE_HOME", home)
+	t.Setenv("GUILD_HOME", home)
 	t.Setenv("HOME", home)
 	bin := t.TempDir() // only git is on the PATH: no claude, so the launch fails after the worktree exists
 	if err := os.Symlink(gitPath, filepath.Join(bin, "git")); err != nil {
@@ -78,7 +78,7 @@ func TestRelaunchOfABuilderWhoseBranchWasDeletedFails(t *testing.T) {
 		t.Skip("git is not installed")
 	}
 	home := t.TempDir()
-	t.Setenv("AIMESSAGE_HOME", home)
+	t.Setenv("GUILD_HOME", home)
 	t.Setenv("HOME", home)
 	bin := t.TempDir()
 	if err := os.Symlink(gitPath, filepath.Join(bin, "git")); err != nil {

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // checkInvariants looks for states that the transitions never produce on purpose but that a crash,

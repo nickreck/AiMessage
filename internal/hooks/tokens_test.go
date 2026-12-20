@@ -12,10 +12,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/capture/tokens"
-	"github.com/nickreck/aimessage/internal/ipc"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/capture/tokens"
+	"github.com/nickreck/guild/internal/ipc"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 type ingestDaemon struct {
@@ -32,9 +32,9 @@ func startIngestDaemon(t *testing.T) *ingestDaemon {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(home) })
-	t.Setenv("AIMESSAGE_HOME", home)
-	t.Setenv("AIMESSAGE_CAPTURE", "")
-	t.Setenv("AIMESSAGE_SESSION", "")
+	t.Setenv("GUILD_HOME", home)
+	t.Setenv("GUILD_CAPTURE", "")
+	t.Setenv("GUILD_SESSION", "")
 	if err := paths.Ensure(); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestClaudeStopAndSessionEndTriggerEnrichment(t *testing.T) {
 	if err := os.WriteFile(tr, []byte(line), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AIMESSAGE_SESSION", "sess1")
+	t.Setenv("GUILD_SESSION", "sess1")
 	for _, ev := range []string{"session-end", "stop"} {
 		_ = Run([]string{ev}, strings.NewReader(fmt.Sprintf(`{"session_id":"S","transcript_path":%q}`, tr)))
 	}
@@ -183,13 +183,13 @@ func TestStatuslineAddsSessionCostToLimits(t *testing.T) {
 	d.cost = usage.SessionCost{Events: 1, CostMicros: &v, Cost: "$2.50"}
 	body := `{"rate_limits":{"five_hour":{"used_percentage":42,"resets_at":4102444800},"seven_day":{"used_percentage":10,"resets_at":4102444800}}}`
 	var b bytes.Buffer
-	t.Setenv("AIMESSAGE_SESSION", "s1")
+	t.Setenv("GUILD_SESSION", "s1")
 	Statusline(strings.NewReader(body), &b)
 	if got := strings.TrimSpace(b.String()); got != "5h 58% left · week 90% left · $2.50" {
 		t.Errorf("%q", got)
 	}
 	b.Reset()
-	t.Setenv("AIMESSAGE_SESSION", "")
+	t.Setenv("GUILD_SESSION", "")
 	Statusline(strings.NewReader(body), &b)
 	if got := strings.TrimSpace(b.String()); got != "5h 58% left · week 90% left" {
 		t.Errorf("outside a session the cost is left out: %q", got)
@@ -197,7 +197,7 @@ func TestStatuslineAddsSessionCostToLimits(t *testing.T) {
 }
 
 func TestSettingsRegisterSessionEnd(t *testing.T) {
-	h := ClaudeSettings("aimessage")["hooks"].(map[string]any)
+	h := ClaudeSettings("guild")["hooks"].(map[string]any)
 	if _, ok := h["SessionEnd"]; !ok {
 		t.Error("SessionEnd hook missing")
 	}
@@ -242,7 +242,7 @@ func TestSessionSettingsCarryStatuslineUnlessTheUserHasOne(t *testing.T) {
 	}{
 		{"no settings file", "", true},
 		{"no status line", `{"model":"opus"}`, true},
-		{"aimessage's own", `{"statusLine":{"type":"command","command":"\"/Applications/AiMessage.app/Contents/MacOS/aimessage-cli\" statusline"}}`, true},
+		{"guild's own", `{"statusLine":{"type":"command","command":"\"/Applications/Guild.app/Contents/MacOS/guild-cli\" statusline"}}`, true},
 		{"the user's own", `{"statusLine":{"type":"command","command":"my-line"}}`, false},
 		{"a non-object status line", `{"statusLine":"x"}`, false},
 		{"unreadable settings", `{`, true},
@@ -252,11 +252,11 @@ func TestSessionSettingsCarryStatuslineUnlessTheUserHasOne(t *testing.T) {
 		if tc.settings != "" {
 			write(home, tc.settings)
 		}
-		sl, has := ClaudeSettings("/x/aimessage")["statusLine"].(map[string]any)
+		sl, has := ClaudeSettings("/x/guild")["statusLine"].(map[string]any)
 		if has != tc.want {
 			t.Errorf("%s: statusLine present = %v, want %v", tc.name, has, tc.want)
 		}
-		if has && sl["command"] != `"/x/aimessage" statusline` {
+		if has && sl["command"] != `"/x/guild" statusline` {
 			t.Errorf("%s: command %v", tc.name, sl["command"])
 		}
 	}

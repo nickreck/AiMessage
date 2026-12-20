@@ -79,9 +79,9 @@ public struct NotifyPrompt: Equatable, Sendable {
     /// A category id shared by every notice of the same fixed shape, or nil when the buttons depend on the options.
     public var fixedCategory: String? {
         switch kind {
-        case .chatApproval: return "aimessage.chat-approval"
-        case .planApproval: return "aimessage.plan-approval"
-        case .workQuestion: return options.isEmpty ? "aimessage.job-reply" : nil
+        case .chatApproval: return "guild.chat-approval"
+        case .planApproval: return "guild.plan-approval"
+        case .workQuestion: return options.isEmpty ? "guild.job-reply" : nil
         case .chatQuestion: return nil
         }
     }

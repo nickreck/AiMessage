@@ -12,7 +12,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/guild/internal/config"
 )
 
 // ErrNotSet is returned for a secret that has no value.
@@ -27,7 +27,10 @@ type Store interface {
 }
 
 // Service is the keychain service name of a skill's secrets.
-func Service(skill string) string { return "AiMessage skill " + skill }
+func Service(skill string) string { return "Guild skill " + skill }
+
+// legacyService is the keychain service the same secret had under the product's earlier name.
+func legacyService(skill string) string { return "AiMessage skill " + skill }
 
 // MemStore is an in-memory Store for tests; it never touches the Keychain.
 type MemStore struct {
@@ -84,7 +87,7 @@ func execRunner(stdin string, name string, args ...string) (string, error) {
 const securityBin = "/usr/bin/security"
 
 // Keychain is the Store backed by the macOS login Keychain: a generic password with service
-// "AiMessage skill <id>" and account <name>, through /usr/bin/security.
+// "Guild skill <id>" and account <name>, through /usr/bin/security.
 type Keychain struct {
 	run  Runner
 	real bool
@@ -106,12 +109,28 @@ func (k *Keychain) available() error {
 	return nil
 }
 
-// Get reads a secret. Exit status 44 of `security` means the item does not exist.
+// Get reads a secret. Exit status 44 of `security` means the item does not exist. A secret saved
+// under the product's earlier name is copied to the current name the first time it is read.
 func (k *Keychain) Get(skill, name string) (string, error) {
 	if err := k.available(); err != nil {
 		return "", err
 	}
-	out, err := k.run("", securityBin, "find-generic-password", "-s", Service(skill), "-a", name, "-w")
+	v, err := k.read(Service(skill), name)
+	if !errors.Is(err, ErrNotSet) {
+		return v, err
+	}
+	v, err = k.read(legacyService(skill), name)
+	if err != nil {
+		return "", err
+	}
+	if err := k.Set(skill, name, v); err != nil {
+		return "", err
+	}
+	return v, nil
+}
+
+func (k *Keychain) read(service, name string) (string, error) {
+	out, err := k.run("", securityBin, "find-generic-password", "-s", service, "-a", name, "-w")
 	if err != nil {
 		var ee *exec.ExitError
 		if errors.As(err, &ee) && ee.ExitCode() == 44 || strings.Contains(err.Error(), "could not be found") {
@@ -194,7 +213,7 @@ func (r Resolver) Resolve(skill, ref string) (string, error) {
 	}
 	v, err := r.Store.Get(skill, name)
 	if errors.Is(err, ErrNotSet) {
-		return "", fmt.Errorf("skill %s: secret %q is not set (aimessage skill secret set %s %s)", skill, name, skill, name)
+		return "", fmt.Errorf("skill %s: secret %q is not set (guild skill secret set %s %s)", skill, name, skill, name)
 	}
 	if err != nil {
 		return "", fmt.Errorf("skill %s: %w", skill, err)

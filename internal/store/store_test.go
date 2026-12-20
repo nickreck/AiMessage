@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/guild/internal/config"
 )
 
 func TestConfigRoundTrip(t *testing.T) {
@@ -163,7 +163,7 @@ func TestTodoTags(t *testing.T) {
 }
 
 func TestPutUsageReplacesAndKeepsCacheKinds(t *testing.T) {
-	s, err := Open(filepath.Join(t.TempDir(), "aimessage.db"))
+	s, err := Open(filepath.Join(t.TempDir(), "guild.db"))
 	if err != nil {
 		t.Fatal(err)
 	}

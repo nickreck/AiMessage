@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/factory"
+	"github.com/nickreck/guild/internal/factory"
 )
 
 // The text and schemas the planner sees are generated from the rubrics of its work item, so what it

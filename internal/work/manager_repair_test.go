@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // A work item that was saved but whose manager was never created (the daemon died in between) gets

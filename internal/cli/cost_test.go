@@ -7,10 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 func micros(v int64) *int64 { return &v }

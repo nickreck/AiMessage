@@ -14,22 +14,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/readonly"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/readonly"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // workAgent is the chat agent with two additions: it logs the work variables of its environment
 // and every user line it is sent, so a test can count what actually reached the agent.
 func workAgent(t *testing.T) string {
 	t.Helper()
-	s := strings.Replace(chatAgent, `echo "$@" >> "$AIMESSAGE_HOME/argv.log"`,
-		`printf "%s\n" "$*" > "$AIMESSAGE_HOME/argv.tmp.$$"; cat "$AIMESSAGE_HOME/argv.tmp.$$" >> "$AIMESSAGE_HOME/argv.log"; rm -f "$AIMESSAGE_HOME/argv.tmp.$$"; env | grep '^AIMESSAGE_WORK_' | sort >> "$AIMESSAGE_HOME/env.log"`, 1)
+	s := strings.Replace(chatAgent, `echo "$@" >> "$GUILD_HOME/argv.log"`,
+		`printf "%s\n" "$*" > "$GUILD_HOME/argv.tmp.$$"; cat "$GUILD_HOME/argv.tmp.$$" >> "$GUILD_HOME/argv.log"; rm -f "$GUILD_HOME/argv.tmp.$$"; env | grep '^GUILD_WORK_' | sort >> "$GUILD_HOME/env.log"`, 1)
 	s = strings.Replace(s, `case "$line" in *'"type":"user"'*) ;; *) continue;; esac`,
-		`case "$line" in *'"type":"user"'*) ;; *) continue;; esac; printf '%s\n' "$line" >> "$AIMESSAGE_HOME/msgs.log"`, 1)
+		`case "$line" in *'"type":"user"'*) ;; *) continue;; esac; printf '%s\n' "$line" >> "$GUILD_HOME/msgs.log"`, 1)
 	if !strings.Contains(s, "msgs.log") || !strings.Contains(s, "env.log") {
 		t.Fatal("the chat agent changed: update workAgent")
 	}
@@ -126,7 +126,7 @@ func (w *workHarness) detail(id string) WorkDetail {
 	return d
 }
 
-// tool plays the work MCP server: it calls the daemon the way `aimessage work-mcp` does.
+// tool plays the work MCP server: it calls the daemon the way `guild work-mcp` does.
 func (w *workHarness) tool(sessionID, name string, args map[string]any, idem string) (int, any) {
 	w.t.Helper()
 	tok, _ := os.ReadFile(filepath.Join(paths.StateDir(), "work-token-"+sessionID))
@@ -164,7 +164,7 @@ func wantManagerArgv(t *testing.T, label, argv string) {
 	for _, want := range []string{
 		"--permission-mode dontAsk", "--permission-prompts none",
 		"--disallowedTools Edit,Write,MultiEdit,NotebookEdit,AskUserQuestion",
-		"mcp__aimessage-memory__*,mcp__aimessage-work__*",
+		"mcp__guild-memory__*,mcp__guild-work__*",
 		"--append-system-prompt This session is read-only", "You are the manager of one piece of structured engineering work",
 		"Autonomy level 5 of 9 (Balanced)", "--mcp-config ", "--settings ",
 	} {
@@ -209,7 +209,7 @@ func TestWorkCreateLaunchesAReadOnlyManagerInAScratchTree(t *testing.T) {
 	tok, _ := os.ReadFile(tokFile)
 	waitFor(t, "env logged", func() bool { return len(w.logLines("env.log")) > 0 })
 	envLog := strings.Join(w.logLines("env.log"), "\n")
-	if !strings.Contains(envLog, "AIMESSAGE_WORK_TOKEN="+strings.TrimSpace(string(tok))) || !strings.Contains(envLog, "AIMESSAGE_WORK_ROLE=manager") {
+	if !strings.Contains(envLog, "GUILD_WORK_TOKEN="+strings.TrimSpace(string(tok))) || !strings.Contains(envLog, "GUILD_WORK_ROLE=manager") {
 		t.Fatalf("env: %s", envLog)
 	}
 	raw, err := os.ReadFile(filepath.Join(paths.StateDir(), "mcp-"+mgr+".json"))
@@ -226,8 +226,8 @@ func TestWorkCreateLaunchesAReadOnlyManagerInAScratchTree(t *testing.T) {
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		t.Fatal(err)
 	}
-	srv := cfg.MCPServers["aimessage-work"]
-	if srv.Command != "aimessage" || len(srv.Args) != 1 || srv.Args[0] != "work-mcp" || srv.Env["AIMESSAGE_SESSION"] != mgr || srv.Env["AIMESSAGE_WORK_TOKEN"] != strings.TrimSpace(string(tok)) {
+	srv := cfg.MCPServers["guild-work"]
+	if srv.Command != "guild" || len(srv.Args) != 1 || srv.Args[0] != "work-mcp" || srv.Env["GUILD_SESSION"] != mgr || srv.Env["GUILD_WORK_TOKEN"] != strings.TrimSpace(string(tok)) {
 		t.Fatalf("%s", raw)
 	}
 	if !strings.Contains(argv, "--mcp-config "+filepath.Join(paths.StateDir(), "mcp-"+mgr+".json")) {
@@ -662,7 +662,7 @@ func (w *workHarness) restart(t *testing.T, resumable ...string) {
 	}
 	bus := events.New()
 	next := &Server{store: old.store, bus: bus, mem: old.mem, quit: make(chan struct{}), loopDone: make(chan struct{}), stopped: make(chan struct{}),
-		sess: sessions.New(old.store, bus, "aimessage")}
+		sess: sessions.New(old.store, bus, "guild")}
 	next.sess.Profile = next.profileFor
 	if err := next.sess.Restore(); err != nil {
 		t.Fatal(err)

@@ -6,11 +6,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/factory"
+	"github.com/nickreck/guild/internal/factory"
 )
 
 func TestWriteReadRemove(t *testing.T) {
-	t.Setenv("AIMESSAGE_HOME", t.TempDir())
+	t.Setenv("GUILD_HOME", t.TempDir())
 	d := Doc{Markdown: "# Tone\nBe kind.", Checks: []factory.RubricCheck{{Name: "b-two", Script: "print(2)"}, {Name: "a_one", Script: "print(1)"}}}
 	if err := Write("tone", d); err != nil {
 		t.Fatal(err)
@@ -42,7 +42,7 @@ func TestWriteReadRemove(t *testing.T) {
 }
 
 func TestValidateLimits(t *testing.T) {
-	t.Setenv("AIMESSAGE_HOME", t.TempDir())
+	t.Setenv("GUILD_HOME", t.TempDir())
 	bad := map[string]Doc{
 		"big text":   {Markdown: strings.Repeat("a", MaxMarkdownBytes+1)},
 		"bad name":   {Checks: []factory.RubricCheck{{Name: "../x", Script: "1"}}},

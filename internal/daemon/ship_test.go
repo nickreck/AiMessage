@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/ship"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/ship"
 )
 
-// shortHarness is newHarness with a short AIMESSAGE_HOME under /tmp so the
+// shortHarness is newHarness with a short GUILD_HOME under /tmp so the
 // socket path stays below the sun_path limit, plus a stub gh on PATH.
 func shortHarness(t *testing.T) (*harness, string) {
 	t.Helper()

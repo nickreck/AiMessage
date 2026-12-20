@@ -8,7 +8,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/guild/internal/config"
 )
 
 // Resolved is what a session's skills add to its launch. It holds secret values (in MCPServers and

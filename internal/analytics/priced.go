@@ -1,8 +1,8 @@
 package analytics
 
 import (
-	"github.com/nickreck/aimessage/internal/pricing"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/pricing"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // breakdown reads a usage row's tokens by kind. ok is false when the row has

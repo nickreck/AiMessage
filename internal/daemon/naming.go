@@ -4,9 +4,9 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/naming"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/naming"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // nameTimeout bounds the call that names a commission or errand; the first-words name stays on failure.

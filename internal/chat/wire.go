@@ -153,7 +153,7 @@ func (w *acpWire) hello() []any {
 		"protocolVersion": 1,
 		// Naming ourselves makes the agent treat this as an interactive client, so it asks before
 		// running tools that need approval, instead of refusing them as a script would.
-		"clientInfo":         map[string]any{"name": "aimessage", "version": "1"},
+		"clientInfo":         map[string]any{"name": "guild", "version": "1"},
 		"clientCapabilities": map[string]any{"fs": map[string]any{"readTextFile": false, "writeTextFile": false}, "terminal": false},
 	})
 	w.initID = id

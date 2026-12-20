@@ -1,7 +1,7 @@
 // Package guard decides whether a shell command is safe to run in a read-only session: a read, a
 // search, a test, a build or a diagnostic, and nothing that writes to the repository, changes git
-// history, reaches the aimessage daemon or hides another command from the analysis. It is the
-// classifier behind `aimessage hook guard-readonly`. It fails closed: a command it cannot parse
+// history, reaches the guild daemon or hides another command from the analysis. It is the
+// classifier behind `guild hook guard-readonly`. It fails closed: a command it cannot parse
 // or does not recognise is denied.
 package guard
 
@@ -175,7 +175,7 @@ func (o Options) command(words []token, depth int) string {
 	}
 	for _, a := range args {
 		if mentionsDaemon(a) {
-			return "the aimessage daemon socket and CLI are off limits in a read-only session"
+			return "the guild daemon socket and CLI are off limits in a read-only session"
 		}
 	}
 	name := args[0]
@@ -185,8 +185,8 @@ func (o Options) command(words []token, depth int) string {
 			break
 		}
 	}
-	if path.Base(name) == "aimessage" {
-		return "the aimessage daemon socket and CLI are off limits in a read-only session"
+	if path.Base(name) == "guild" {
+		return "the guild daemon socket and CLI are off limits in a read-only session"
 	}
 	rest := args[1:]
 	for _, extra := range o.ExtraRunners {
@@ -233,7 +233,7 @@ func (o Options) command(words []token, depth int) string {
 // mentionsDaemon spots the daemon socket and the environment variable that names it.
 func mentionsDaemon(a string) bool {
 	l := strings.ToLower(a)
-	return strings.Contains(l, "aimessage.sock") || strings.Contains(l, "aimessage_sock") ||
+	return strings.Contains(l, "guild.sock") || strings.Contains(l, "guild_sock") ||
 		strings.HasSuffix(l, ".sock") || a == "--unix-socket" || strings.HasPrefix(a, "--unix-socket=")
 }
 

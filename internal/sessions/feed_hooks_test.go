@@ -4,7 +4,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/status"
+	"github.com/nickreck/guild/internal/status"
 )
 
 func TestHookEvents(t *testing.T) {

@@ -13,9 +13,9 @@ import (
 func isolateGuard(t *testing.T) {
 	t.Helper()
 	dir := t.TempDir()
-	t.Setenv("AIMESSAGE_HOME", dir)
-	t.Setenv("AIMESSAGE_SOCK", dir+"/nothing.sock")
-	t.Setenv("AIMESSAGE_SESSION", "s1")
+	t.Setenv("GUILD_HOME", dir)
+	t.Setenv("GUILD_SOCK", dir+"/nothing.sock")
+	t.Setenv("GUILD_SESSION", "s1")
 	t.Setenv(GuardEnv, "")
 }
 
@@ -64,7 +64,7 @@ func TestGuardBash(t *testing.T) {
 		"git log --oneline -5":   false,
 		"git commit -m x":        true,
 		"echo hi > f":            true,
-		"aimessage ls":           true,
+		"guild ls":               true,
 		"sed -i s/a/b/ f":        true,
 		"bash -c 'git add .'":    true,
 		"ls && rm -rf .":         true,
@@ -86,7 +86,7 @@ func TestGuardBash(t *testing.T) {
 
 func TestGuardAllowsReadTools(t *testing.T) {
 	isolateGuard(t)
-	for _, tool := range []string{"Read", "Grep", "Glob", "Agent", "WebFetch", "mcp__aimessage-memory__memory_search"} {
+	for _, tool := range []string{"Read", "Grep", "Glob", "Agent", "WebFetch", "mcp__guild-memory__memory_search"} {
 		if denied, reason := runGuard(t, `{"tool_name":"`+tool+`","tool_input":{}}`); denied {
 			t.Errorf("%s was denied: %s", tool, reason)
 		}
@@ -127,7 +127,7 @@ func TestGuardIgnoresCaptureEnv(t *testing.T) {
 	t.Setenv(CaptureEnv, "1")
 	denied, _ := runGuard(t, `{"tool_name":"Write","tool_input":{}}`)
 	if !denied {
-		t.Error("AIMESSAGE_CAPTURE must not switch the guard off")
+		t.Error("GUILD_CAPTURE must not switch the guard off")
 	}
 }
 

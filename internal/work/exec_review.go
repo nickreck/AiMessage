@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/id"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // The orchestrator's side of independent review: one reviewer session per piece, claimed

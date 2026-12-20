@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // Independent review. When a builder reports a piece done, the piece goes to `reviewing`: a

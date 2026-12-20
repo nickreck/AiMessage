@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // settled makes a started work item quiet: every message sent so far is acknowledged and nothing

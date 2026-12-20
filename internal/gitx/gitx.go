@@ -1,4 +1,4 @@
-// Package gitx wraps the git commands aimessage needs.
+// Package gitx wraps the git commands guild needs.
 package gitx
 
 import (

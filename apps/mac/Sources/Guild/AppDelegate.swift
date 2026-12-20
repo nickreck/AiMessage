@@ -29,7 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Snapshot.runIfAsked()
     }
 
-    /// Closing the last window always quits (asking first if sessions are running); AiMessage
+    /// Closing the last window always quits (asking first if sessions are running); Guild
     /// only stays in the background when the user picks "Quit When Finished".
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 

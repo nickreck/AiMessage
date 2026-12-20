@@ -4,7 +4,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/status"
+	"github.com/nickreck/guild/internal/status"
 )
 
 // idleAfter is how long a terminal's output must stay silent before it counts as quiet.

@@ -1,7 +1,7 @@
 import Foundation
 
 // The business-owner vocabulary of the v2 shell: friendly model names, plain-language activity,
-// decisions, deliverables and the New request form. Pure logic only; the views are in Sources/AiMessage.
+// decisions, deliverables and the New request form. Pure logic only; the views are in Sources/Guild.
 // Developer terms (session, worker, manager, worktree, branch, ledger) never appear in what these produce.
 
 // MARK: Model names

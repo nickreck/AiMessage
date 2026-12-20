@@ -110,7 +110,7 @@ final class SkillsAndRubricsTests: XCTestCase {
         XCTAssertNil(SkillRefs.nameProblem("DB_PASSWORD"))
         XCTAssertNotNil(SkillRefs.nameProblem("db password"))
         XCTAssertNotNil(SkillRefs.nameProblem("PATH"))
-        XCTAssertNotNil(SkillRefs.nameProblem("AIMESSAGE_X"))
+        XCTAssertNotNil(SkillRefs.nameProblem("GUILD_X"))
         XCTAssertNotNil(SkillRefs.nameProblem("1ABC"))
         XCTAssertNotNil(SkillRefs.nameProblem(" "))
         XCTAssertEqual(SkillRefs.keychainRef("X"), "keychain:X")

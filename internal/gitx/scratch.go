@@ -86,7 +86,7 @@ func TrackedChanges(dir string) ([]string, error) {
 }
 
 // ResetScratch puts a scratch worktree back to commit head: tracked files restored, HEAD moved
-// back, and untracked files removed. It is only for worktrees aimessage created for a read-only
+// back, and untracked files removed. It is only for worktrees guild created for a read-only
 // session; it discards everything in dir that is not committed at head.
 func ResetScratch(dir, head string) error {
 	if _, err := Run(dir, "reset", "--hard", head); err != nil {

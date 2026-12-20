@@ -33,7 +33,7 @@ cd apps/mac
 swift build && swift test
 ```
 
-Run a development daemon with `AIMESSAGE_HOME=/tmp/ac` so it never touches your real data. Changes to these docs are checked too: `go test ./internal/docsite` fails on a broken link or a page missing from the sidebar.
+Run a development daemon with `GUILD_HOME=/tmp/ac` so it never touches your real data. Changes to these docs are checked too: `go test ./internal/docsite` fails on a broken link or a page missing from the sidebar.
 
 ## How review works here
 

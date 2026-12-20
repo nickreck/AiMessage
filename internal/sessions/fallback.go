@@ -5,10 +5,10 @@ import (
 	"log/slog"
 	"regexp"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // limitText matches what Claude Code and Grok print when an account runs out

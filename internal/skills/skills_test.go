@@ -10,14 +10,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/guild/internal/config"
 )
 
 func isolate(t *testing.T) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	t.Setenv("AIMESSAGE_HOME", filepath.Join(home, ".aimessage"))
+	t.Setenv("GUILD_HOME", filepath.Join(home, ".guild"))
 }
 
 func write(t *testing.T, p, body string) {
@@ -208,7 +208,7 @@ func TestKeychainNeverPutsValueInArgs(t *testing.T) {
 			t.Errorf("secret in argv: %v", c)
 		}
 	}
-	if !strings.Contains(stdins[len(stdins)-1], `-s "AiMessage skill db" -a "pw"`) {
+	if !strings.Contains(stdins[len(stdins)-1], `-s "Guild skill db" -a "pw"`) {
 		t.Errorf("stdin %q", stdins[len(stdins)-1])
 	}
 	if v, err := k.Get("db", "pw"); err != nil || v != secret {
@@ -266,7 +266,7 @@ func TestResolveSecretsAndEnv(t *testing.T) {
 func TestMergeMCPConfigMode(t *testing.T) {
 	dir := t.TempDir()
 	existing := filepath.Join(dir, "mcp-s.json")
-	write(t, existing, `{"mcpServers":{"aimessage-work":{"command":"x"}}}`)
+	write(t, existing, `{"mcpServers":{"guild-work":{"command":"x"}}}`)
 	if err := os.Chmod(existing, 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -291,5 +291,35 @@ func TestMergeMCPConfigMode(t *testing.T) {
 	}
 	if got, _ := MergeMCPConfig("", filepath.Join(dir, "none.json"), nil); got != "" {
 		t.Error("nothing to add must not write a file")
+	}
+}
+
+func TestKeychainCopiesASecretFromTheEarlierServiceName(t *testing.T) {
+	items := map[string]string{"AiMessage skill db\x00pw": "old-value"}
+	k := NewKeychainWith(func(stdin, name string, args ...string) (string, error) {
+		switch {
+		case len(args) > 0 && args[0] == "-i":
+			f := strings.Fields(stdin) // add-generic-password -U -s "svc" -a "acct" -X hex
+			raw, _ := hex.DecodeString(f[len(f)-1])
+			service := strings.Trim(f[3]+" "+f[4]+" "+f[5], `"`)
+			items[service+"\x00pw"] = string(raw)
+			return "", nil
+		case args[0] == "find-generic-password":
+			if v, ok := items[args[2]+"\x00"+args[4]]; ok {
+				return v + "\n", nil
+			}
+			return "", errors.New("exit status 44: The specified item could not be found in the keychain.")
+		}
+		return "", nil
+	})
+	v, err := k.Get("db", "pw")
+	if err != nil || v != "old-value" {
+		t.Fatalf("get %q %v", v, err)
+	}
+	if items["Guild skill db\x00pw"] != "old-value" {
+		t.Errorf("the secret was not copied to the new service name: %v", items)
+	}
+	if _, err := k.Get("other", "pw"); !errors.Is(err, ErrNotSet) {
+		t.Errorf("a secret that exists nowhere: %v", err)
 	}
 }

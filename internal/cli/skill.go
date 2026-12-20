@@ -12,18 +12,18 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/nickreck/aimessage/internal/client"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/daemon"
+	"github.com/nickreck/guild/internal/client"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/daemon"
 )
 
 const skillUsage = `skill list
-       aimessage skill add ID NAME [--description TEXT] [--project REPO]... [--read-only]
+       guild skill add ID NAME [--description TEXT] [--project REPO]... [--read-only]
                                    [--env VAR=keychain:NAME|env:NAME]... [--mcp FILE] [--allow-command CMD]...
-       aimessage skill import PATH [--id ID] [--name NAME] [--description TEXT] [--project REPO]... [--read-only]
-       aimessage skill rm ID
-       aimessage skill secret set ID NAME   (reads the value from standard input)
-       aimessage skill secret rm ID NAME`
+       guild skill import PATH [--id ID] [--name NAME] [--description TEXT] [--project REPO]... [--read-only]
+       guild skill rm ID
+       guild skill secret set ID NAME   (reads the value from standard input)
+       guild skill secret rm ID NAME`
 
 // skillFlags is what the add and import commands accept after their positional arguments.
 type skillFlags struct {
@@ -149,7 +149,7 @@ func skillCmd(args []string) error {
 			return err
 		}
 		if len(list.Skills) == 0 {
-			fmt.Println("No skills. Use aimessage skill import PATH or skill add ID NAME.")
+			fmt.Println("No skills. Use guild skill import PATH or skill add ID NAME.")
 			return nil
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)

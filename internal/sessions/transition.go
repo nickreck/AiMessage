@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/status"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/status"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // This file is the only place a session's status fields are written. Every

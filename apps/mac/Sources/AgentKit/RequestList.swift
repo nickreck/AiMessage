@@ -2,7 +2,7 @@ import Foundation
 
 // The Factory view's request list (the left column, like Messages' conversation list): which requests it lists and in what
 // order, how far along each one is, what its status line says, and when it shows a dot, a Dock badge or a time.
-// Pure logic only; the views are in Sources/AiMessage.
+// Pure logic only; the views are in Sources/Guild.
 
 /// One request in the list.
 public struct RequestItem: Identifiable, Equatable, Sendable {

@@ -3,7 +3,7 @@ package work
 import (
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // The builder is told about a merge conflict before the piece goes back to it: if telling fails, the

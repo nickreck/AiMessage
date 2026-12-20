@@ -6,11 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/rubrics"
-	"github.com/nickreck/aimessage/internal/skills"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/rubrics"
+	"github.com/nickreck/guild/internal/skills"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // RubricCheckBody is one Python check of a rubric.

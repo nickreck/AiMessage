@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/github"
+	"github.com/nickreck/guild/internal/github"
 )
 
 // stubGHInPath puts a gh script first on the harness's PATH.

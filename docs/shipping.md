@@ -5,7 +5,7 @@ Shipping turns a session's work into a commit, a pushed branch and a pull reques
 ## From the command line
 
 ```bash
-aimessage ship SESSION [-m TITLE] [--base BRANCH] [--yes] [--merge [merge|squash|rebase]]
+guild ship SESSION [-m TITLE] [--base BRANCH] [--yes] [--merge [merge|squash|rebase]]
 ```
 
 | Form | What happens |
@@ -26,7 +26,7 @@ The steps, in order:
 
 The confirmation needs a terminal. Without one, `ship SESSION` without `-m` or `--yes` stops with an error that says to pass `-m TITLE` or `--yes`; it never silently does nothing. If the AI draft fails, or `pr_summary` is off, the title is the first commit subject on the branch (all subjects become a bulleted body); with no commits yet it is the first line of the diff and the body is the diff itself.
 
-Look at the changes first with `aimessage diff SESSION`.
+Look at the changes first with `guild diff SESSION`.
 
 ## In the Mac app
 
@@ -37,7 +37,7 @@ Editor and lazygit helper terminals in the session's worktree are in the session
 ## Issue reports
 
 ```bash
-aimessage issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
+guild issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
 ```
 
 Files a GitHub issue with `gh issue create` in the repo named by the `issue_repo` setting (default `nickreck/Guild`).
@@ -51,6 +51,6 @@ Files a GitHub issue with `gh issue create` in the repo named by the `issue_repo
 
 `--image FILE` can be repeated, up to 5 images of at most 10 MB each, PNG, JPEG, GIF or WebP (checked by content, not file name; SVG is refused). The Mac app's issue sheet can paste or choose images too.
 
-Images are only uploaded when you pass them. Each one is copied under `~/.aimessage/issues/`, then uploaded under a random name as an asset of a prerelease named `feedback-attachments` in the issue repo (created on first use), and embedded in the issue as a screenshot. Do not delete that release. If the upload fails, the issue is still filed, it lists the saved local paths instead, and a warning is printed.
+Images are only uploaded when you pass them. Each one is copied under `~/.guild/issues/`, then uploaded under a random name as an asset of a prerelease named `feedback-attachments` in the issue repo (created on first use), and embedded in the issue as a screenshot. Do not delete that release. If the upload fails, the issue is still filed, it lists the saved local paths instead, and a warning is printed.
 
 See also [Command line](command-line.md).

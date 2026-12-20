@@ -5,9 +5,9 @@ import (
 	"sort"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/pricing"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/pricing"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 // JobEventSchemaVersion is the version of JobEvent. Fields are only ever added within a version;

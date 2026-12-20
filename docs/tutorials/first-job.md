@@ -4,30 +4,30 @@ In this tutorial you hand Guild a small change as a **commission** and follow it
 
 You need a Mac with macOS 26 or later, a GitHub account, and a small git repository you know well. Pick a change you could describe in two sentences, such as "add a `--version` flag to the command line" or "make the date format on the settings page match the rest of the app".
 
-The app is called Guild; its command is still `aimessage`.
+The app is called Guild; its command is `guild`.
 
 ## 1. Install and set up
 
 ```bash
 brew tap nickreck/guild https://github.com/nickreck/Guild
 brew install --cask nickreck/guild/guild claude-code
-aimessage setup
-aimessage doctor
+guild setup
+guild doctor
 ```
 
-`aimessage setup` asks which agents to enable, offers to sign in, asks for the folder that holds your repositories and wires up memory. `aimessage doctor` prints one line per check. Commissions run on Claude, so make sure the `claude` line says it is signed in. See [Getting started](../getting-started.md#run-setup) for every option.
+`guild setup` asks which agents to enable, offers to sign in, asks for the folder that holds your repositories and wires up memory. `guild doctor` prints one line per check. Commissions run on Claude, so make sure the `claude` line says it is signed in. See [Getting started](../getting-started.md#run-setup) for every option.
 
 If your repository is not under the folder you gave setup, add it:
 
 ```bash
-aimessage repo add ~/work/api api
+guild repo add ~/work/api api
 ```
 
 In the Mac app the same list is **Settings > Projects**, where **Add a project** takes a folder or a web address.
 
 ## 2. Ask for the commission
 
-Open the app with `aimessage`. Choose **New**, then **New commission…** (or press `shift+cmd+j`; every key is in the [keyboard cheat sheet](../keyboard.md)). The sheet asks:
+Open the app with `guild`. Choose **New**, then **New commission…** (or press `shift+cmd+j`; every key is in the [keyboard cheat sheet](../keyboard.md)). The sheet asks:
 
 - **What do you want?** Describe the outcome, not the steps. Say what done looks like: "the command prints the version and exits 0; a test covers it".
 - **Which project.** Pick your repository.
@@ -82,12 +82,12 @@ Now it is your turn as the master. Read the pull request the way you would read 
 Everything above is also on the command line, if you prefer it:
 
 ```bash
-aimessage work new "add a --version flag that prints the version" -r api --autonomy 5 --cap 5
-aimessage work ls
-aimessage work show WORK        # phase, what needs you, sessions, cost
-aimessage work plan WORK        # the current plan
-aimessage work approve WORK
-aimessage work pieces WORK      # every piece: status, builder model, cost, branch
+guild work new "add a --version flag that prints the version" -r api --autonomy 5 --cap 5
+guild work ls
+guild work show WORK        # phase, what needs you, sessions, cost
+guild work plan WORK        # the current plan
+guild work approve WORK
+guild work pieces WORK      # every piece: status, builder model, cost, branch
 ```
 
 `WORK` is the commission's id, an id prefix or its title. See [Command line](../command-line.md).

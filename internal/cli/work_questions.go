@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/client"
-	"github.com/nickreck/aimessage/internal/daemon"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/client"
+	"github.com/nickreck/guild/internal/daemon"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // workQuestionsCmd is `work questions [WORK] [--limit N] [--json]`: the questions builders asked

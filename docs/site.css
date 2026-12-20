@@ -1,21 +1,22 @@
 /* Guild website. Hand-written, no framework, no web fonts: the serif display
-   face and the body face come from the reader's own system. Warm workshop
-   neutrals, light and dark from prefers-color-scheme. */
+   face and the body face come from the reader's own system. One theme, Nordic,
+   the same colors as the app's Nordic scheme (Nord's polar night and frost). */
 
 :root {
-  --paper: #f7f3ec;
-  --paper-2: #efe8dc;
-  --surface: #fffdf9;
-  --ink: #2b2420;
-  --ink-soft: #4a4039;
-  --muted: #74675c;
-  --rule: #e2d8c8;
-  --accent: #9a4f1c;
-  --accent-ink: #7d3e13;
-  --accent-soft: #f1e1d1;
-  --brass: #b8892f;
-  --code-bg: #efe7da;
-  --shadow: 0 1px 2px rgba(60, 40, 20, 0.06), 0 6px 20px rgba(60, 40, 20, 0.06);
+  color-scheme: dark;
+  --paper: #2e3440;
+  --paper-2: #3b4252;
+  --surface: #353c4a;
+  --ink: #eceff4;
+  --ink-soft: #d8dee9;
+  --muted: #a9b2c3;
+  --rule: #4c566a;
+  --accent: #88c0d0;
+  --accent-ink: #a6d4e0;
+  --accent-soft: #3a4b5c;
+  --brass: #ebcb8b;
+  --code-bg: #272c36;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 20px rgba(0, 0, 0, 0.25);
 
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Charter, "Bitstream Charter", Georgia, serif;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
@@ -23,24 +24,6 @@
 
   --measure: 72ch;
   --radius: 10px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #1b1714;
-    --paper-2: #231e1a;
-    --surface: #26201c;
-    --ink: #ede5d9;
-    --ink-soft: #d6ccbf;
-    --muted: #a99b8c;
-    --rule: #3a322b;
-    --accent: #e39a5f;
-    --accent-ink: #f0b383;
-    --accent-soft: #3a2a1e;
-    --brass: #d4aa55;
-    --code-bg: #2b2520;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 20px rgba(0, 0, 0, 0.25);
-  }
 }
 
 *, *::before, *::after { box-sizing: border-box; }

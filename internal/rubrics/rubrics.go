@@ -1,5 +1,5 @@
 // Package rubrics keeps the files of the owner's written rubrics: markdown the reviewer judges and
-// Python checks code runs. A rubric is a folder $AIMESSAGE_HOME/rubrics/<id> with RUBRIC.md and
+// Python checks code runs. A rubric is a folder $GUILD_HOME/rubrics/<id> with RUBRIC.md and
 // checks/<name>.py. The settings hold the entry (name, projects); this package holds the files.
 package rubrics
 
@@ -12,8 +12,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/paths"
 )
 
 // Limits of one rubric.
@@ -33,7 +33,7 @@ type Doc struct {
 	Checks   []factory.RubricCheck
 }
 
-// Dir is the folder of the rubric library: $AIMESSAGE_HOME/rubrics.
+// Dir is the folder of the rubric library: $GUILD_HOME/rubrics.
 func Dir() string { return filepath.Join(paths.Home(), "rubrics") }
 
 // RubricDir is the folder of one rubric.

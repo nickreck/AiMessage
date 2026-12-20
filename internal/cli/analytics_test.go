@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/analytics"
+	"github.com/nickreck/guild/internal/analytics"
 )
 
 func TestAnalyticsNewFlagsValidate(t *testing.T) {

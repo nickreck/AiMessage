@@ -3,7 +3,7 @@ package work
 import (
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // A graph stored before the fact rubric (no rubric_version, the five sub-scores, risk and context

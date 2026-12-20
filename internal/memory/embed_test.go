@@ -77,7 +77,7 @@ func modelDirForTests() string {
 		}
 	}
 	home, _ := os.UserHomeDir()
-	d := filepath.Join(home, ".aimessage", "memory", "models", onnxModelName)
+	d := filepath.Join(home, ".guild", "memory", "models", onnxModelName)
 	if modelPresent(d) {
 		return d
 	}
@@ -284,7 +284,7 @@ func TestReembedKeepsConcurrentEdit(t *testing.T) {
 
 func TestMigrationStampsExistingVectorsAsHash(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "memory.db")
-	t.Setenv("AIMESSAGE_EMBEDDER", "hash")
+	t.Setenv("GUILD_EMBEDDER", "hash")
 	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -311,7 +311,7 @@ func TestMigrationStampsExistingVectorsAsHash(t *testing.T) {
 }
 
 func TestStatusReportsWhyHash(t *testing.T) {
-	t.Setenv("AIMESSAGE_EMBEDDER", "")
+	t.Setenv("GUILD_EMBEDDER", "")
 	t.Setenv(runtimeEnv, "")
 	t.Setenv(modelDirEnv, t.TempDir())
 	s, err := Open(filepath.Join(t.TempDir(), "memory.db"))
@@ -422,7 +422,7 @@ func BenchmarkONNXEmbedParagraph(b *testing.B) {
 }
 
 func TestSetEmbedderModeSwitchesAtRuntime(t *testing.T) {
-	t.Setenv("AIMESSAGE_EMBEDDER", "")
+	t.Setenv("GUILD_EMBEDDER", "")
 	t.Setenv(modelDirEnv, t.TempDir())
 	t.Setenv(downloadOffEnv, "1")
 	s, err := Open(filepath.Join(t.TempDir(), "memory.db"))

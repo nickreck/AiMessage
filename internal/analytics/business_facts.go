@@ -5,8 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // Request states of the business report.

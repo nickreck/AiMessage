@@ -6,11 +6,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/readonly"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/readonly"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // tripwireEvery is the least time between two checks of one session's tree while it waits. A check

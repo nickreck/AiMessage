@@ -8,7 +8,7 @@ import (
 )
 
 func TestWriteDocCreatesAPluginWithFrontMatter(t *testing.T) {
-	t.Setenv("AIMESSAGE_HOME", t.TempDir())
+	t.Setenv("GUILD_HOME", t.TempDir())
 	if err := WriteDoc("dbtips", "query-style", "", "# How to query\nUse read replicas."); err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestWriteDocCreatesAPluginWithFrontMatter(t *testing.T) {
 }
 
 func TestWriteDocRefusesBadInput(t *testing.T) {
-	t.Setenv("AIMESSAGE_HOME", t.TempDir())
+	t.Setenv("GUILD_HOME", t.TempDir())
 	for name, args := range map[string][3]string{
 		"bad name":  {"s", "../x", "text"},
 		"upper":     {"s", "Name", "text"},

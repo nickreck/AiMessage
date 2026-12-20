@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // The owner writes to the planner, the planner answers with reply_owner, and the chat, the

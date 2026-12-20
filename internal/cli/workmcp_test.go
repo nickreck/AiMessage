@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/client"
+	"github.com/nickreck/guild/internal/client"
 )
 
 type fakeDaemon struct {
@@ -69,7 +69,7 @@ func TestWorkMCPListsTheManagerToolsAndForwardsWithTheToken(t *testing.T) {
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
 		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"ask_owner","arguments":{"questions":["q?"],"context":"c"}}}`)
-	if rs[0]["result"].(map[string]any)["serverInfo"].(map[string]any)["name"] != "aimessage-work" {
+	if rs[0]["result"].(map[string]any)["serverInfo"].(map[string]any)["name"] != "guild-work" {
 		t.Fatalf("%v", rs[0])
 	}
 	var names []string

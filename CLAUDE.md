@@ -1,6 +1,6 @@
 # Guild
 
-The app is called Guild. The code, the command and the data folder are still named `aimessage`.
+The app is called Guild, and so are the code, the command (`guild`) and the data folder (`~/.guild`).
 
 ## Commits and pull requests
 
@@ -21,8 +21,8 @@ The app is called Guild. The code, the command and the data folder are still nam
 
 Every test must be isolated: no shared state, no dependence on order, no race conditions, and nothing left behind.
 
-- A test builds everything it needs and removes it afterwards. Use `t.TempDir()` for files, `t.Setenv()` for environment (including `HOME`, `PATH` and `AIMESSAGE_HOME`), and `t.Cleanup()` for anything else it starts: stop daemons, servers and child processes, close databases and subscriptions.
-- Never touch the real `~/.aimessage`, `~/.claude`, `~/.grok` or the network, and don't share a file, port or socket between tests.
+- A test builds everything it needs and removes it afterwards. Use `t.TempDir()` for files, `t.Setenv()` for environment (including `HOME`, `PATH` and `GUILD_HOME`), and `t.Cleanup()` for anything else it starts: stop daemons, servers and child processes, close databases and subscriptions.
+- Never touch the real `~/.guild`, `~/.claude`, `~/.grok` or the network, and don't share a file, port or socket between tests.
 - Process-wide state is shared state. A package-level cache or variable a test can fill must be reset at the start of every test that depends on it, and again in cleanup. After changing `PATH` or the binary paths, call `agents.ForgetCached()`, as the daemon tests do through `isolateAgents`. Don't add new package-level mutable state without a reset function tests can call.
 - Don't assume timing. Never read a log or state once right after an async change, and never use a fixed `time.Sleep` to wait for something to happen: poll for the condition with a generous deadline (15s or more, since it costs nothing when the test passes). A short window is fine only for asserting that something does not happen.
 - Don't use `t.Parallel()` in a test that sets environment variables or touches a process-wide resource.
@@ -32,7 +32,7 @@ Every test must be isolated: no shared state, no dependence on order, no race co
 
 - Go: `go build ./...` and `go test` on the changed packages (for example `go test ./internal/analytics/`); keep `gofmt -l .` clean.
 - Mac app: `export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` first, then `swift build && swift test` in `apps/mac`.
-- After changing API types, regenerate `api/openapi.json` with `go run ./cmd/aimessage api-schema`.
+- After changing API types, regenerate `api/openapi.json` with `go run ./cmd/guild api-schema`.
 
 ## One view, two audiences
 

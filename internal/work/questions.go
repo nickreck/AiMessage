@@ -4,7 +4,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // QuestionRow is one question a builder or worker asked the planner, and what became of it. It is

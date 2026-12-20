@@ -11,7 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/gitx"
+	"github.com/nickreck/guild/internal/gitx"
 )
 
 // Prepare makes sure the integration branch exists, cut from base, and is checked out in the
@@ -120,7 +120,7 @@ func Merge(dir, branch, message string) (Result, error) {
 		res.SHA = containing(dir, tip)
 		return res, nil
 	}
-	_, mergeErr := gitx.Run(dir, "-c", "user.name=AiMessage", "-c", "user.email=aimessage@localhost", "merge", "--no-ff", "-m", message, tip)
+	_, mergeErr := gitx.Run(dir, "-c", "user.name=Guild", "-c", "user.email=guild@localhost", "merge", "--no-ff", "-m", message, tip)
 	if mergeErr == nil {
 		res.SHA, err = gitx.Head(dir)
 		return res, err

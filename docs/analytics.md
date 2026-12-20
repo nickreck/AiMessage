@@ -3,15 +3,15 @@
 Analytics answers "where did my time go, what did it cost, and what did it produce?" from four sources: activity Guild recorded live, history it imports from before Guild (including the tokens, tools and edits in Claude Code transcripts), the commits, pull requests and to-dos Guild tracks, and meetings you import. Anything it collects can be sliced by anything else with [Explore](#explore).
 
 ```bash
-aimessage analytics [--day|--week|--month|--quarter|--year] [-p|--previous N] [--from DATE --to DATE]
+guild analytics [--day|--week|--month|--quarter|--year] [-p|--previous N] [--from DATE --to DATE]
                    [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
                    [--no-history] [--refresh] [--detail] [--csv|--json]
-aimessage analytics import
-aimessage analytics explore [DATASET] --by DIM[,DIM] --measure M[,M] [--where DIM=A,B] ...
-aimessage analytics schema [DATASET]
-aimessage analytics report [--day|--week|--month|--quarter|--year] [-p N] [--csv|--json]
-aimessage analytics delivery [--day|--week|--month|--quarter|--year] [-p N] [--csv|--json]
-aimessage timesheet            # same as analytics --view time
+guild analytics import
+guild analytics explore [DATASET] --by DIM[,DIM] --measure M[,M] [--where DIM=A,B] ...
+guild analytics schema [DATASET]
+guild analytics report [--day|--week|--month|--quarter|--year] [-p N] [--csv|--json]
+guild analytics delivery [--day|--week|--month|--quarter|--year] [-p N] [--csv|--json]
+guild timesheet            # same as analytics --view time
 ```
 
 ## Flags
@@ -56,12 +56,12 @@ In the Mac app (`t`) the same data is in tabs: Overview, Time, Repos, Branches, 
 `analytics explore` answers any question the other views do not. Pick a dataset (the rows), group by any dimensions, and choose the measures to add up. The Mac app's Explore tab does the same with pickers and charts.
 
 ```bash
-aimessage analytics schema                       # every dataset, dimension and measure
-aimessage analytics explore activity --by model --measure cost,output_tokens --month
-aimessage analytics explore activity --by tool_name --measure tool_calls,tool_error_rate --sort -tool_calls
-aimessage analytics explore activity --by day,agent --measure cost --where repo=api --csv
-aimessage analytics explore sessions --by repo --measure sessions,waiting_sec,cost_per_session
-aimessage analytics explore prs --by labels --measure prs,avg_time_to_merge_sec,merge_rate
+guild analytics schema                       # every dataset, dimension and measure
+guild analytics explore activity --by model --measure cost,output_tokens --month
+guild analytics explore activity --by tool_name --measure tool_calls,tool_error_rate --sort -tool_calls
+guild analytics explore activity --by day,agent --measure cost --where repo=api --csv
+guild analytics explore sessions --by repo --measure sessions,waiting_sec,cost_per_session
+guild analytics explore prs --by labels --measure prs,avg_time_to_merge_sec,merge_rate
 ```
 
 `--by` takes any number of dimensions, `--where DIM=A,B` keeps only those values and `--where DIM!=A` drops them (repeat it to combine), `--sort KEY` or `--sort -KEY` orders by a measure or dimension in the table, and `--limit N` caps the groups. An empty dimension value is `(none)`. The window flags are the same as above. `--csv` and `--json` print the table for other tools.
@@ -79,7 +79,7 @@ aimessage analytics explore prs --by labels --measure prs,avg_time_to_merge_sec,
 Notes on the numbers:
 
 - Tokens, tool calls, prompts, thinking and edits come from Claude Code transcripts, so they cover every conversation in your known repos, not only ones Guild started, and need history on. A message is counted once, although Claude Code writes one transcript line per content block.
-- Spend is priced per message. A rate in `~/.aimessage/pricing.json` wins; for any model without one, Guild works out the rates (input, output, cache read, five-minute and one-hour cache writes) from the totals and costs Claude Code records in its own transcripts, which fit a price exactly. Spend worked out that way is listed in a note, and agrees with Claude Code's own figures to within a fraction of a percent. A model with neither is counted in tokens and listed in a note instead of costing nothing. Budgets still use only `pricing.json`.
+- Spend is priced per message. A rate in `~/.guild/pricing.json` wins; for any model without one, Guild works out the rates (input, output, cache read, five-minute and one-hour cache writes) from the totals and costs Claude Code records in its own transcripts, which fit a price exactly. Spend worked out that way is listed in a note, and agrees with Claude Code's own figures to within a fraction of a percent. A model with neither is counted in tokens and listed in a note instead of costing nothing. Budgets still use only `pricing.json`.
 - Sub-agents (the Agent tool) keep their own transcripts, which are read too; group by `subagent` to see how much of your tokens and spend they take.
 - Lines written and replaced are estimated from the Edit, MultiEdit and Write tool calls (the new text's lines and the old text's lines). They are not a diff.
 - Time per model is the model that produced the most output in that minute; minutes with no transcript show `(none)`.
@@ -88,7 +88,7 @@ Notes on the numbers:
 
 ## Business report
 
-For a business reader rather than a developer: units are requests, dollars and hours, and there are no tokens, sessions, models or branches in it. The Mac app shows it as the Report; `aimessage analytics report [--day|--week|--month|--quarter|--year] [-p N]` prints a short summary (`--json` the whole report, `--csv` the request list).
+For a business reader rather than a developer: units are requests, dollars and hours, and there are no tokens, sessions, models or branches in it. The Mac app shows it as the Report; `guild analytics report [--day|--week|--month|--quarter|--year] [-p N]` prints a short summary (`--json` the whole report, `--csv` the request list).
 
 `GET /v1/analytics/business?period=day|week|month|quarter|year&page=N[&format=csv]` (default `month`; page 0 is the current window, 1 the one before; quarters and years are calendar ones, in local time). Every number comes with `previous`, the same figure for the window before. `format=csv` returns the `requests` list as `text/csv` with the same columns as the JSON rows. The response is described in [`api/openapi.json`](https://github.com/nickreck/Guild/blob/master/api/openapi.json); the parts are:
 
@@ -106,12 +106,12 @@ A request's type is chosen by the master when it completes the work (`complete_w
 The `requests` dataset in Explore has one row per request, with the project, type, who chose the type, state and shape as dimensions, and the report's numbers (inside the window) as measures, so any figure in the report can be traced:
 
 ```bash
-aimessage analytics explore requests --by type --measure requests,delivered,spend,rework_spend,avg_lead_time_sec --month
+guild analytics explore requests --by type --measure requests,delivered,spend,rework_spend,avg_lead_time_sec --month
 ```
 
 ### Delivery report
 
-The same Report sheet has a second view for a project manager: "Delivery" (the default) next to "Costs" (the report above). It says what is in flight and whether it is on track, what is stuck and on whom, when things will land, where requests wait, how much the scope changes and how reliable delivery is, in plain words (requests and errands; no tokens, sessions, models or branches). `aimessage analytics delivery [--day|--week|--month|--quarter|--year] [-p N]` prints a summary (`--json` the whole report, `--csv` the in-flight list).
+The same Report sheet has a second view for a project manager: "Delivery" (the default) next to "Costs" (the report above). It says what is in flight and whether it is on track, what is stuck and on whom, when things will land, where requests wait, how much the scope changes and how reliable delivery is, in plain words (requests and errands; no tokens, sessions, models or branches). `guild analytics delivery [--day|--week|--month|--quarter|--year] [-p N]` prints a summary (`--json` the whole report, `--csv` the in-flight list).
 
 `GET /v1/analytics/delivery?period=day|week|month|quarter|year&page=N[&format=csv]` takes the same window as the business report and reuses its request facts and `StageTimeline`. Empty lists are `[]`. The parts:
 
@@ -127,7 +127,7 @@ The same Report sheet has a second view for a project manager: "Delivery" (the d
 
 Every commission (see [Work](work.md)) leaves one time-ordered stream of events: what the master, the journeymen and the inspectors did, what you were asked and how you answered, and every work tool call an agent made. It is meant to be exported and fed to predictive analytics or an eval engine, so it is generous and its format is stable. Nothing is written twice: the stream is read from the ledger, the session history, the tool-call log and the usage rows, and a deleted session keeps its model and role because the ledger records them.
 
-Read it with `GET /v1/work/events` (every commission, paged), `GET /v1/work/{id}/events` (one commission, whole) and `GET /v1/work/summaries` (one row per commission), or `aimessage work events` and `aimessage work summaries` ([Command line](command-line.md)). `since` is RFC3339 or a duration such as `30d`. `limit` is 1 to 5000 (default 1000); `next_cursor` is opaque, empty on the last page, and goes back as `cursor`. Message text is left out unless you ask for it (`text=1`, `--text`).
+Read it with `GET /v1/work/events` (every commission, paged), `GET /v1/work/{id}/events` (one commission, whole) and `GET /v1/work/summaries` (one row per commission), or `guild work events` and `guild work summaries` ([Command line](command-line.md)). `since` is RFC3339 or a duration such as `30d`. `limit` is 1 to 5000 (default 1000); `next_cursor` is opaque, empty on the last page, and goes back as `cursor`. Message text is left out unless you ask for it (`text=1`, `--text`).
 
 ### JobEvent
 
@@ -234,9 +234,9 @@ Import meetings from a JSON file, a list of objects (or `{"meetings":[...]}`) wi
 ```
 
 ```bash
-aimessage meetings import meetings.json
-aimessage meetings ls [--json]
-aimessage meetings clear
+guild meetings import meetings.json
+guild meetings ls [--json]
+guild meetings clear
 ```
 
 A meeting is counted once, as the meeting, for exactly the seconds it covers. Your typing or watching inside it is counted as overlap and removed from repo hours; agent time is not touched. A meeting with a `repo` is attributed to it; without one it appears under `(meetings)`. Importing the same `id` again updates it. A meeting without an `id` gets a stable one made from its start, end and title (title compared without case or surrounding spaces), so importing the same file again replaces those meetings instead of duplicating them. A repo change on re-import updates the existing meeting.
@@ -250,7 +250,7 @@ A block with `"kind": "ooo"` is its own category, `Out of office`. If you worked
 `categories` in the JSON (and the "timesheet category" table in the Activity view) groups time by category: `{category, work_sec, meeting_sec, ooo_sec, total_sec}`, largest first. Map repos to categories with the `timesheet_categories` setting:
 
 ```bash
-aimessage config set timesheet_categories.my-repo "Pricing (1006802)"
+guild config set timesheet_categories.my-repo "Pricing (1006802)"
 ```
 
 A repo with no entry is its own category. A meeting uses its own `category`, else its repo's category, else `Meetings (no category)`. A repo's work excludes its meeting time, which is counted under the meeting's category.

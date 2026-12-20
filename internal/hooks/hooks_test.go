@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/ipc"
-	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/guild/internal/ipc"
+	"github.com/nickreck/guild/internal/paths"
 )
 
 type fakeDaemon struct {
@@ -26,7 +26,7 @@ func (f *fakeDaemon) seen() []string {
 	return append([]string(nil), f.calls...)
 }
 
-// startDaemon serves the hook and state routes on a fresh AIMESSAGE_HOME.
+// startDaemon serves the hook and state routes on a fresh GUILD_HOME.
 func startDaemon(t *testing.T, block bool) *fakeDaemon {
 	t.Helper()
 	home, err := os.MkdirTemp("", "h")
@@ -34,9 +34,9 @@ func startDaemon(t *testing.T, block bool) *fakeDaemon {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(home) })
-	t.Setenv("AIMESSAGE_HOME", home)
-	t.Setenv("AIMESSAGE_CAPTURE", "")
-	t.Setenv("AIMESSAGE_SESSION", "")
+	t.Setenv("GUILD_HOME", home)
+	t.Setenv("GUILD_CAPTURE", "")
+	t.Setenv("GUILD_SESSION", "")
 	if err := paths.Ensure(); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +89,7 @@ func run(t *testing.T, event, stdin string) string {
 
 func TestPromptMarksWorkingAndFetchesContext(t *testing.T) {
 	f := startDaemon(t, false)
-	t.Setenv("AIMESSAGE_SESSION", "s1")
+	t.Setenv("GUILD_SESSION", "s1")
 	out := run(t, "prompt", `{"prompt":"fix the bug please","session_id":"c1"}`)
 	if !strings.Contains(out, "ctx") {
 		t.Fatalf("no context printed: %q", out)
@@ -102,7 +102,7 @@ func TestPromptMarksWorkingAndFetchesContext(t *testing.T) {
 
 func TestStopWaitsUnlessBlocked(t *testing.T) {
 	f := startDaemon(t, false)
-	t.Setenv("AIMESSAGE_SESSION", "s1")
+	t.Setenv("GUILD_SESSION", "s1")
 	run(t, "stop", `{}`)
 	if got := strings.Join(f.seen(), ","); got != "hook:stop,state:s1:waiting,inflight:s1:turn-end" {
 		t.Fatalf("calls: %s", got)
@@ -111,7 +111,7 @@ func TestStopWaitsUnlessBlocked(t *testing.T) {
 
 func TestBlockedStopStaysWorking(t *testing.T) {
 	f := startDaemon(t, true)
-	t.Setenv("AIMESSAGE_SESSION", "s2")
+	t.Setenv("GUILD_SESSION", "s2")
 	out := run(t, "stop", `{}`)
 	if !strings.Contains(out, `"decision":"block"`) {
 		t.Fatalf("expected block: %q", out)
@@ -132,8 +132,8 @@ func TestMemoryEventsRunWithoutSessionStateEventsDoNot(t *testing.T) {
 
 func TestCaptureEnvSkipsEverything(t *testing.T) {
 	f := startDaemon(t, false)
-	t.Setenv("AIMESSAGE_CAPTURE", "1")
-	t.Setenv("AIMESSAGE_SESSION", "s1")
+	t.Setenv("GUILD_CAPTURE", "1")
+	t.Setenv("GUILD_SESSION", "s1")
 	run(t, "stop", `{}`)
 	if len(f.seen()) != 0 {
 		t.Fatalf("calls: %v", f.seen())
@@ -156,9 +156,9 @@ func TestDedupeIsShortWindow(t *testing.T) {
 
 func TestFallsBackToDatabaseWithoutDaemon(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("AIMESSAGE_HOME", home)
-	t.Setenv("AIMESSAGE_CAPTURE", "")
-	t.Setenv("AIMESSAGE_SESSION", "")
+	t.Setenv("GUILD_HOME", home)
+	t.Setenv("GUILD_CAPTURE", "")
+	t.Setenv("GUILD_SESSION", "")
 	out := run(t, "stop", `{"session_id":"plain"}`)
 	if !strings.Contains(out, `"decision":"block"`) {
 		t.Fatalf("direct stop reminder missing: %q", out)

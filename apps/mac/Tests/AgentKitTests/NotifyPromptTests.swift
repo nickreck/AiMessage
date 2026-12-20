@@ -23,7 +23,7 @@ final class NotifyPromptTests: XCTestCase {
         XCTAssertEqual(p.answer(action: "allow"), .chatAllow(session: "s1", permission: "p1", allow: true))
         XCTAssertEqual(p.answer(action: "deny"), .chatAllow(session: "s1", permission: "p1", allow: false))
         XCTAssertNil(p.answer(action: "reply", text: "x"))
-        XCTAssertEqual(p.fixedCategory, "aimessage.chat-approval")
+        XCTAssertEqual(p.fixedCategory, "guild.chat-approval")
     }
 
     func testChatSingleQuestionOffersOptionsAndReply() throws {
@@ -86,7 +86,7 @@ final class NotifyPromptTests: XCTestCase {
         let q = entry(kind: "owner_question", data: ["kind": "consult", "questions": [question("What now?", options: [])]])
         let p = try XCTUnwrap(NotifyPrompt.work(workID: "w1", q))
         XCTAssertEqual(p.actions.map(\.label), ["Reply…", "You decide"])
-        XCTAssertEqual(p.fixedCategory, "aimessage.job-reply")
+        XCTAssertEqual(p.fixedCategory, "guild.job-reply")
     }
 
     func testJobQuestionOfOtherKindsStaysPlain() {
@@ -118,7 +118,7 @@ final class NotifyPromptTests: XCTestCase {
         XCTAssertEqual(p.answer(action: "sendback", text: " too big "), .sendBack(work: "w1", version: 3, reason: "too big"))
         XCTAssertNil(p.answer(action: "sendback", text: "  "))
         XCTAssertNil(p.answer(action: "sendback"))
-        XCTAssertEqual(p.fixedCategory, "aimessage.plan-approval")
+        XCTAssertEqual(p.fixedCategory, "guild.plan-approval")
     }
 
     func testPlanRevisionUsesChangeNote() throws {

@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/hooks"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/skills"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/hooks"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/skills"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // secretStore is where keychain: references are read and written. It is the macOS Keychain unless

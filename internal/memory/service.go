@@ -36,7 +36,7 @@ type dbq interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-var errSchemaNewer = errors.New("memory database was written by a newer aimessage")
+var errSchemaNewer = errors.New("memory database was written by a newer guild")
 
 // Service owns the memory database.
 type Service struct {
@@ -208,7 +208,7 @@ func (s *Service) tryRecover() bool {
 func describeOpenErr(err error) string {
 	switch {
 	case errors.Is(err, errSchemaNewer):
-		return err.Error() + "; update aimessage to write"
+		return err.Error() + "; update guild to write"
 	case isFullErr(err):
 		return "disk is full"
 	case isReadonlyErr(err):

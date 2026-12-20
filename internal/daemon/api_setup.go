@@ -9,10 +9,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/id"
-	"github.com/nickreck/aimessage/internal/memory"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/memory"
 )
 
 // SetupStatus is GET /v1/setup: everything the Mac app's welcome wizard shows.

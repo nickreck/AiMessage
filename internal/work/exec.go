@@ -8,10 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/id"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // The execution engine of a work item with a plan graph: instead of one worker, one builder per

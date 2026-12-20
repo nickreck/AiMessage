@@ -5,7 +5,7 @@ import (
 	"math/rand"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 var phaseRank = map[string]int{PhasePlanning: 0, PhaseAwaitingApproval: 1, PhaseReady: 2, PhaseImplementing: 3, PhaseVerifying: 4, PhaseDone: 5}

@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/readonly"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/readonly"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
 )
 
 type twRecorder struct {
@@ -42,7 +42,7 @@ func (r *twRecorder) counts() (int, int) {
 // twFixture is a repo with a scratch worktree, a saved baseline and a tripwire wired to a recorder.
 func twFixture(t *testing.T) (*tripwire, *twRecorder, store.Session, string) {
 	t.Helper()
-	h := newHarness(t) // an isolated AIMESSAGE_HOME and HOME
+	h := newHarness(t) // an isolated GUILD_HOME and HOME
 	repo := gitRepo(t)
 	dest := readonly.ScratchPath("proj", "tw1")
 	if err := readonly.CreateScratch(repo, dest, "main"); err != nil {

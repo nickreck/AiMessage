@@ -2,10 +2,10 @@
 import PackageDescription
 
 let package = Package(
-    name: "AiMessage",
+    name: "Guild",
     platforms: [.macOS(.v26)],
     products: [
-        .executable(name: "AiMessage", targets: ["AiMessage"])
+        .executable(name: "Guild", targets: ["Guild"])
     ],
     dependencies: [
         .package(url: "https://github.com/migueldeicaza/SwiftTerm", from: "1.5.0")
@@ -14,7 +14,7 @@ let package = Package(
         .target(name: "AgentKit"),
         .testTarget(name: "AgentKitTests", dependencies: ["AgentKit"]),
         .executableTarget(
-            name: "AiMessage",
+            name: "Guild",
             dependencies: [
                 "AgentKit",
                 .product(name: "SwiftTerm", package: "SwiftTerm"),

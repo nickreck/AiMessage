@@ -11,9 +11,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 // limitStore keeps the plan limits the agents last reported: Claude through
@@ -97,7 +97,7 @@ const planPollEvery = 2 * time.Minute
 // collectPlanLimits asks Grok Build for the plan's usage limit (`usage --json`) and records it.
 // It runs in the background and at most one poll is in flight.
 func (s *Server) collectPlanLimits() {
-	if os.Getenv("AIMESSAGE_NO_PLAN_POLL") == "1" {
+	if os.Getenv("GUILD_NO_PLAN_POLL") == "1" {
 		return
 	}
 	s.limits.pollMu.Lock()

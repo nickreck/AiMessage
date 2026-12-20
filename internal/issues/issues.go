@@ -13,11 +13,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/headless"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/version"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/headless"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/version"
 )
 
 // ImageData is an image sent inline (for example pasted into the Mac app).
@@ -30,7 +30,7 @@ type ImageData struct {
 //
 // Images entries are local file paths or data: URIs. ImageData carries raw
 // base64 with a file name. Every image is validated (PNG, JPEG, GIF or WebP,
-// at most 10 MB, at most 5 per issue), copied under ~/.aimessage/issues/, and
+// at most 10 MB, at most 5 per issue), copied under ~/.guild/issues/, and
 // uploaded as an asset of the repo's "feedback-attachments" prerelease so the
 // issue body can show it. Nothing is uploaded unless the caller files an issue
 // with images; if the upload fails the issue is still filed and lists the
@@ -94,7 +94,7 @@ func Create(repo string, cfg config.Config, req Request) (Result, error) {
 		return Result{}, fmt.Errorf("title is required")
 	}
 	if repo == "" {
-		repo = "nickreck/AiMessage"
+		repo = "nickreck/Guild"
 	}
 	body := strings.TrimSpace(req.Body)
 	if body == "" {
@@ -181,7 +181,7 @@ func upload(repo string, saved []string) ([]string, error) {
 			return nil, fmt.Errorf("%s", strings.TrimSpace(out))
 		}
 	}
-	tmp, err := os.MkdirTemp("", "aimessage-issue-")
+	tmp, err := os.MkdirTemp("", "guild-issue-")
 	if err != nil {
 		return nil, err
 	}
@@ -316,7 +316,7 @@ func decodeDataURI(uri string) ([]byte, string, error) {
 // with their paths and sign-in state. The home directory is redacted.
 func EnvBlock(cfg config.Config) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "aimessage: %s\nos: %s/%s\ngo: %s\n", version.Version, runtime.GOOS, runtime.GOARCH, runtime.Version())
+	fmt.Fprintf(&b, "guild: %s\nos: %s/%s\ngo: %s\n", version.Version, runtime.GOOS, runtime.GOARCH, runtime.Version())
 	if v := strings.TrimSpace(run("uname", "-sr")); v != "" {
 		fmt.Fprintf(&b, "kernel: %s\n", v)
 	}

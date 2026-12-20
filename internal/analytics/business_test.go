@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/store"
 )
 
 var bnow = time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)

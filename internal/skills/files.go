@@ -14,7 +14,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/guild/internal/paths"
 )
 
 // Limits of one import: the copied tree, and for a zip what it unpacks to.
@@ -23,7 +23,7 @@ const (
 	MaxImportFiles = 5000
 )
 
-// Dir is the folder of the skill library: $AIMESSAGE_HOME/skills.
+// Dir is the folder of the skill library: $GUILD_HOME/skills.
 func Dir() string { return filepath.Join(paths.Home(), "skills") }
 
 // SkillDir is the folder of one skill.
@@ -82,7 +82,7 @@ func Import(src, id, description string) (Imported, error) {
 		if !strings.EqualFold(filepath.Ext(src), ".zip") {
 			return Imported{}, errors.New("import a folder or a .zip file")
 		}
-		tmp, err := os.MkdirTemp("", "aimessage-skill-")
+		tmp, err := os.MkdirTemp("", "guild-skill-")
 		if err != nil {
 			return Imported{}, err
 		}

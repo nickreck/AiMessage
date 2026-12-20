@@ -7,8 +7,8 @@ import (
 	"os"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/analytics"
-	"github.com/nickreck/aimessage/internal/client"
+	"github.com/nickreck/guild/internal/analytics"
+	"github.com/nickreck/guild/internal/client"
 )
 
 const deliveryUsage = "analytics delivery [--day|--week|--month|--quarter|--year] [-p|--previous N] [--csv|--json]"

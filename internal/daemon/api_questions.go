@@ -4,7 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // QuestionsReply is GET /v1/work/{id}/questions (oldest first) and GET /v1/work/questions (newest

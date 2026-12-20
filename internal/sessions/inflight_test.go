@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/status"
+	"github.com/nickreck/guild/internal/status"
 )
 
 // countersOf reads a live session's in-flight counters under the lock.

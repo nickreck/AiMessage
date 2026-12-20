@@ -7,7 +7,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/pricing"
+	"github.com/nickreck/guild/internal/pricing"
 )
 
 // @mitigates unbounded-growth by capping sessions (20000) and snapshots per session (5000)

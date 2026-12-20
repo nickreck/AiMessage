@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // Chat item authors and kinds.

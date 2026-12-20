@@ -1,27 +1,27 @@
 #!/bin/sh
-# Builds dist/AiMessage.app (or dist/"AiMessage Preview".app). Environment:
+# Builds dist/Guild.app (or dist/"Guild Preview".app). Environment:
 #   VERSION             version to stamp into the CLI and the plist; default: internal/version/version.go.
 #                       May carry a suffix (1.2.3-pr7.45); the plist short version drops it.
 #   BUNDLE_VERSION      CFBundleShortVersionString; default: VERSION without a "-suffix"
 #   BUILD_NUMBER        CFBundleVersion; default: BUNDLE_VERSION
-#   AIMESSAGE_PREVIEW=1  a distinct app for testing a pull request: name "AiMessage Preview" (shown as "Guild Preview"), bundle id
-#                       ending in .preview, and its own data folder (~/.aimessage-preview)
-#   AIMESSAGE_CLI_BIN, AIMESSAGE_NO_ONNX, AIMESSAGE_REQUIRE_ONNX: see docs/development.md
+#   GUILD_PREVIEW=1  a distinct app for testing a pull request: name "Guild Preview" (shown as "Guild Preview"), bundle id
+#                       ending in .preview, and its own data folder (~/.guild-preview)
+#   GUILD_CLI_BIN, GUILD_NO_ONNX, GUILD_REQUIRE_ONNX: see docs/development.md
 set -eu
 root=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$root"
 VERSION=${VERSION:-$(sed -nE 's/^var Version = "([^"]+)".*/\1/p' internal/version/version.go)}
 BUNDLE_VERSION=${BUNDLE_VERSION:-${VERSION%%-*}}
 BUILD_NUMBER=${BUILD_NUMBER:-$BUNDLE_VERSION}
-if [ "${AIMESSAGE_PREVIEW:-0}" = "1" ]; then
-  app_name="AiMessage Preview"
+if [ "${GUILD_PREVIEW:-0}" = "1" ]; then
+  app_name="Guild Preview"
   display_name="Guild Preview"
-  bundle_id="com.nickreck.aimessage.preview"
-  home_entry='  <key>AiMessageHome</key><string>~/.aimessage-preview</string>'
+  bundle_id="com.nickreck.guild.preview"
+  home_entry='  <key>GuildHome</key><string>~/.guild-preview</string>'
 else
-  app_name="AiMessage"
+  app_name="Guild"
   display_name="Guild"
-  bundle_id="com.nickreck.aimessage"
+  bundle_id="com.nickreck.guild"
   home_entry=''
 fi
 case "$VERSION$BUNDLE_VERSION$BUILD_NUMBER" in *[!A-Za-z0-9._+-]*) echo "bad version string" >&2; exit 2 ;; esac
@@ -29,26 +29,26 @@ if [ -d /Applications/Xcode.app/Contents/Developer ]; then
   export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 fi
 swift build --package-path apps/mac -c release
-# AIMESSAGE_CLI_BIN lets a caller supply a prebuilt CLI instead of building one.
-if [ -n "${AIMESSAGE_CLI_BIN:-}" ]; then
-  cp "$AIMESSAGE_CLI_BIN" "$root/apps/mac/.build/release/aimessage-cli"
+# GUILD_CLI_BIN lets a caller supply a prebuilt CLI instead of building one.
+if [ -n "${GUILD_CLI_BIN:-}" ]; then
+  cp "$GUILD_CLI_BIN" "$root/apps/mac/.build/release/guild-cli"
 else
-  go build -ldflags "-X main.version=$VERSION" -o "$root/apps/mac/.build/release/aimessage-cli" ./cmd/aimessage
+  go build -ldflags "-X main.version=$VERSION" -o "$root/apps/mac/.build/release/guild-cli" ./cmd/guild
 fi
 app="$root/dist/$app_name.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS"
-# The volume is case-insensitive, so AiMessage and aimessage are one file.
+# The volume is case-insensitive, so Guild and guild are one file.
 # The CLI has to live under a different name or it replaces the app.
-cp "$root/apps/mac/.build/release/AiMessage" "$app/Contents/MacOS/AiMessage"
-cp "$root/apps/mac/.build/release/aimessage-cli" "$app/Contents/MacOS/aimessage-cli"
+cp "$root/apps/mac/.build/release/Guild" "$app/Contents/MacOS/Guild"
+cp "$root/apps/mac/.build/release/guild-cli" "$app/Contents/MacOS/guild-cli"
 # ONNX Runtime powers real memory embeddings. It is fetched (and signed) when the fetch script
-# exists. AIMESSAGE_NO_ONNX=1 skips it; AIMESSAGE_REQUIRE_ONNX=1 makes a failed fetch fatal.
-if [ -x "$root/scripts/fetch-onnxruntime.sh" ] && [ "${AIMESSAGE_NO_ONNX:-0}" != "1" ]; then
+# exists. GUILD_NO_ONNX=1 skips it; GUILD_REQUIRE_ONNX=1 makes a failed fetch fatal.
+if [ -x "$root/scripts/fetch-onnxruntime.sh" ] && [ "${GUILD_NO_ONNX:-0}" != "1" ]; then
   mkdir -p "$app/Contents/Frameworks"
   if "$root/scripts/fetch-onnxruntime.sh" "$app/Contents/Frameworks"; then
     codesign --force --sign - "$app/Contents/Frameworks/libonnxruntime.dylib"
-  elif [ "${AIMESSAGE_REQUIRE_ONNX:-0}" = "1" ]; then
+  elif [ "${GUILD_REQUIRE_ONNX:-0}" = "1" ]; then
     echo "could not fetch onnxruntime" >&2
     exit 1
   else
@@ -71,7 +71,7 @@ cat > "$app/Contents/Info.plist" <<EOF
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleExecutable</key><string>AiMessage</string>
+  <key>CFBundleExecutable</key><string>Guild</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIdentifier</key><string>$bundle_id</string>
   <key>CFBundleName</key><string>$display_name</string>
@@ -86,6 +86,6 @@ $home_entry
 </dict>
 </plist>
 EOF
-test -x "$app/Contents/MacOS/AiMessage" && test -x "$app/Contents/MacOS/aimessage-cli"
+test -x "$app/Contents/MacOS/Guild" && test -x "$app/Contents/MacOS/guild-cli"
 codesign --force --sign - "$app"
 echo "built $app"

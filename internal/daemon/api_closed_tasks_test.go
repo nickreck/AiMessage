@@ -5,10 +5,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/github"
-	"github.com/nickreck/aimessage/internal/recap"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/github"
+	"github.com/nickreck/guild/internal/recap"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // GET /v1/sessions?closed=1 lists closed tasks only: no work item, no work agent role, newest

@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/guild/internal/sessions"
 )
 
 func TestNewQuickMakesABackgroundQuickChatSession(t *testing.T) {

@@ -1,38 +1,38 @@
 ---
 name: release-master
 description: >-
-  Release AiMessage: push to origin master; CI bumps the version, builds the Mac
+  Release Guild: push to origin master; CI bumps the version, builds the Mac
   app, publishes the GitHub release and updates the Homebrew cask. Use when the
   user asks to version bump, release, ship, commit and push to master, or bump
   brew.
 ---
 
-# Release AiMessage
+# Release Guild
 
 Run only when the user explicitly asks to version bump, release, commit, and/or push. Do not release on your own after unrelated edits.
 
 ## What ships
 
-AiMessage is distributed as one Homebrew **cask** (the repository is the tap `nickreck/Guild`). There is no formula; a formula and a cask with the same name collide.
+Guild is distributed as one Homebrew **cask** (the repository is the tap `nickreck/Guild`). There is no formula; a formula and a cask with the same name collide.
 
-The cask installs `AiMessage.app`. The bundle holds:
+The cask installs `Guild.app`. The bundle holds:
 
 | Path in the bundle | What it is |
 |--------------------|------------|
-| `Contents/MacOS/AiMessage` | the SwiftUI app |
-| `Contents/MacOS/aimessage-cli` | the Go binary (CLI, daemon, `aimessage mcp`). The name differs from `AiMessage` because the volume is case-insensitive |
-| `Contents/Frameworks/libonnxruntime.dylib` | the ONNX runtime for the memory embedder, added and signed by `scripts/build-mac-app.sh`. Absent (fetch failed or `AIMESSAGE_NO_ONNX=1`) means memory falls back to hash embeddings |
+| `Contents/MacOS/Guild` | the SwiftUI app |
+| `Contents/MacOS/guild-cli` | the Go binary (CLI, daemon, `guild mcp`). The name differs from `Guild` because the volume is case-insensitive |
+| `Contents/Frameworks/libonnxruntime.dylib` | the ONNX runtime for the memory embedder, added and signed by `scripts/build-mac-app.sh`. Absent (fetch failed or `GUILD_NO_ONNX=1`) means memory falls back to hash embeddings |
 
-The cask links `Contents/MacOS/aimessage-cli` onto PATH with `binary "...", target: "aimessage"`, so `aimessage` in a terminal is the bundled CLI. Users upgrade with `brew upgrade --cask nickreck/guild/guild` (`aimessage update` runs it, then restarts the daemon).
+The cask links `Contents/MacOS/guild-cli` onto PATH with `binary "...", target: "guild"`, so `guild` in a terminal is the bundled CLI. Users upgrade with `brew upgrade --cask nickreck/guild/guild` (`guild update` runs it, then restarts the daemon).
 
-The app is ad-hoc signed and not notarized (no Developer ID). Brew-installed apps get `com.apple.quarantine`, so the cask clears it for AiMessage.app in `postflight_steps` (`run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/AiMessage.app"]`) and prints a caveat. Current Homebrew rejects legacy `postflight do` blocks in `brew style` and requires `postflight_steps`; relative args are not resolved against `base:` (only the command is), so use the `{{appdir}}` template in args. `brew style` must be run on the file path (`brew style` on a copy inside a tap (see the release workflow)); running it by token autocorrects the tap clone under `/opt/homebrew/Library/Taps`, not the repo.
+The app is ad-hoc signed and not notarized (no Developer ID). Brew-installed apps get `com.apple.quarantine`, so the cask clears it for Guild.app in `postflight_steps` (`run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{appdir}}/Guild.app"]`) and prints a caveat. Current Homebrew rejects legacy `postflight do` blocks in `brew style` and requires `postflight_steps`; relative args are not resolved against `base:` (only the command is), so use the `{{appdir}}` template in args. `brew style` must be run on the file path (`brew style` on a copy inside a tap (see the release workflow)); running it by token autocorrects the tap clone under `/opt/homebrew/Library/Taps`, not the repo.
 
 ## Version files (CI bumps them)
 
 | File | What changes |
 |------|----------------|
 | `internal/version/version.go` | `var Version = "x.y.z"` |
-| `cmd/aimessage/main.go` | `var version = "x.y.z"` (overrides the above at start-up) |
+| `cmd/guild/main.go` | `var version = "x.y.z"` (overrides the above at start-up) |
 
 The Info.plist is not a spot: `scripts/build-mac-app.sh` stamps it (and the CLI via `-ldflags`) from `VERSION`, so CI can build the bundle before the release commit exists.
 
@@ -65,7 +65,7 @@ Before commit:
 
 - Exclude secrets (`.env`, credentials).
 - `gofmt -l .` is empty, `go vet ./...`, `go test ./...`, and `swift test --package-path apps/mac`.
-- `go run ./cmd/aimessage api-schema | diff -u api/openapi.json -` is clean (regenerate `api/openapi.json` when routes or types changed).
+- `go run ./cmd/guild api-schema | diff -u api/openapi.json -` is clean (regenerate `api/openapi.json` when routes or types changed).
 - Update `README.md` / `docs/` when behavior changed; skip if the user asked for a version-only bump.
 
 ## Optional local bundle check
@@ -73,13 +73,13 @@ Before commit:
 CI builds and smoke tests the release bundle once and the release workflow reuses it; a local build is only a sanity check.
 
 ```bash
-AIMESSAGE_REQUIRE_ONNX=1 scripts/build-mac-app.sh   # writes dist/AiMessage.app (ad-hoc signed)
-scripts/smoke-test.sh dist/AiMessage.app            # daemon endpoints, doctor, GUI launch, in a temp home
-test -x dist/AiMessage.app/Contents/MacOS/aimessage-cli
-test -f dist/AiMessage.app/Contents/Frameworks/libonnxruntime.dylib
+GUILD_REQUIRE_ONNX=1 scripts/build-mac-app.sh   # writes dist/Guild.app (ad-hoc signed)
+scripts/smoke-test.sh dist/Guild.app            # daemon endpoints, doctor, GUI launch, in a temp home
+test -x dist/Guild.app/Contents/MacOS/guild-cli
+test -f dist/Guild.app/Contents/Frameworks/libonnxruntime.dylib
 ```
 
-The cask `url` is `https://github.com/nickreck/Guild/releases/download/v#{version}/AiMessage-#{version}.zip`, so the release asset must be named exactly that.
+The cask `url` is `https://github.com/nickreck/Guild/releases/download/v#{version}/Guild-#{version}.zip`, so the release asset must be named exactly that.
 
 ## Commit
 
@@ -109,21 +109,21 @@ Re-running is safe: `gh run rerun <id>` or `gh workflow run release.yml --ref ma
 
 ## PR previews
 
-A pull request gets an installable build from CI: **AiMessage Preview.app** with its own data in `~/.aimessage-preview`. The PR gets a sticky comment with the command; install with `scripts/install-preview.sh <PR number>` and remove with `scripts/install-preview.sh --uninstall`. Previews are never released and do not bump the version.
+A pull request gets an installable build from CI: **Guild Preview.app** with its own data in `~/.guild-preview`. The PR gets a sticky comment with the command; install with `scripts/install-preview.sh <PR number>` and remove with `scripts/install-preview.sh --uninstall`. Previews are never released and do not bump the version.
 
 ## Manual fallback (CI unavailable)
 
-Only when Actions cannot run. Build with `AIMESSAGE_REQUIRE_ONNX=1 scripts/build-mac-app.sh`, then:
+Only when Actions cannot run. Build with `GUILD_REQUIRE_ONNX=1 scripts/build-mac-app.sh`, then:
 
 ```bash
 V=x.y.z
-ditto -c -k --sequesterRsrc --keepParent dist/AiMessage.app "dist/AiMessage-$V.zip"
-SHA=$(shasum -a 256 "dist/AiMessage-$V.zip" | awk '{print $1}')
+ditto -c -k --sequesterRsrc --keepParent dist/Guild.app "dist/Guild-$V.zip"
+SHA=$(shasum -a 256 "dist/Guild-$V.zip" | awk '{print $1}')
 sed -i '' -E "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" Casks/guild.rb
 sed -i '' -E "s/^  version \".*\"/  version \"$V\"/" Casks/guild.rb
 git push origin master
 git tag "v$V" && git push origin "v$V"
-gh release create "v$V" "dist/AiMessage-$V.zip" --title "aimessage $V" --notes "<changes>"
+gh release create "v$V" "dist/Guild-$V.zip" --title "guild $V" --notes "<changes>"
 ```
 
 Upload the zip before anyone runs `brew upgrade`.
@@ -133,10 +133,10 @@ Upload the zip before anyone runs `brew upgrade`.
 ```bash
 brew update --force   # plain `brew update` can skip the pull right after a push
 brew upgrade --cask nickreck/guild/guild   # or brew install --cask on a clean machine
-aimessage version                                  # prints "aimessage x.y.z"
+guild version                                  # prints "guild x.y.z"
 ```
 
-If `aimessage version` is old, the cask `binary` link or the zip is stale: check that `command -v aimessage` resolves into `/Applications/AiMessage.app/Contents/MacOS/aimessage-cli`.
+If `guild version` is old, the cask `binary` link or the zip is stale: check that `command -v guild` resolves into `/Applications/Guild.app/Contents/MacOS/guild-cli`.
 
 ## Report back
 

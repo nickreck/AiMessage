@@ -40,7 +40,7 @@ func TestFindRejectsAgentName(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", dir)
-	t.Setenv("AIMESSAGE_GROK_BIN", path)
+	t.Setenv("GUILD_GROK_BIN", path)
 	if _, err := Find(Grok, ""); err == nil {
 		t.Fatal("bare agent binary must be rejected")
 	}
@@ -180,8 +180,8 @@ func fakeGrokCLI(t *testing.T, dir, name, models string) string {
 func TestGrokBuildIsTheOnlyGrokCLI(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", t.TempDir()) // no real grok or cursor-agent found by name
-	t.Setenv("AIMESSAGE_GROK_BIN", "")
-	t.Setenv("AIMESSAGE_CURSOR_BIN", "")
+	t.Setenv("GUILD_GROK_BIN", "")
+	t.Setenv("GUILD_CURSOR_BIN", "")
 	ForgetCached()
 	t.Cleanup(ForgetCached)
 	grok := fakeGrokCLI(t, dir, "grok", "  * grok-4.7 (default)\\n")
@@ -206,7 +206,7 @@ func TestGrokBuildIsTheOnlyGrokCLI(t *testing.T) {
 func TestMigrateCursorUpgradesThenFindsGrokBuild(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", t.TempDir())
-	t.Setenv("AIMESSAGE_GROK_BIN", "")
+	t.Setenv("GUILD_GROK_BIN", "")
 	grok := filepath.Join(dir, "grok")
 	// The fake cursor-agent installs grok when asked to upgrade.
 	cursor := filepath.Join(dir, "cursor-agent")
@@ -214,7 +214,7 @@ func TestMigrateCursorUpgradesThenFindsGrokBuild(t *testing.T) {
 	if err := os.WriteFile(cursor, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("AIMESSAGE_CURSOR_BIN", cursor)
+	t.Setenv("GUILD_CURSOR_BIN", cursor)
 	ForgetCached()
 	t.Cleanup(ForgetCached)
 	if got := CursorAgent(); got != cursor {
@@ -236,9 +236,9 @@ func TestMigrateCursorUpgradesThenFindsGrokBuild(t *testing.T) {
 func TestPickFollowsLiveModelLists(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("PATH", t.TempDir())
-	t.Setenv("AIMESSAGE_CLAUDE_BIN", "")
-	t.Setenv("AIMESSAGE_GROK_BIN", "")
-	t.Setenv("AIMESSAGE_CURSOR_BIN", "")
+	t.Setenv("GUILD_CLAUDE_BIN", "")
+	t.Setenv("GUILD_GROK_BIN", "")
+	t.Setenv("GUILD_CURSOR_BIN", "")
 	ForgetCached()
 	claude := filepath.Join(dir, "claude")
 	if err := os.WriteFile(claude, []byte("#!/bin/sh\necho 'claude 9.9'\n"), 0o755); err != nil {

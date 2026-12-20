@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // Shapes an objective can have. Empty means the manager judges.
@@ -91,7 +91,7 @@ When NOT to slice: a small change is ONE piece. Do not split work to look thorou
 
 Rules for the pieces:
 - One deliverable each, with a one-line title and a short id.
-- Disjoint scopes: every piece lists the paths it may touch (` + "`internal/store/**`" + `, ` + "`apps/mac/Sources/AiMessage/Rail.swift`" + `). Two pieces that touch overlapping paths must be ordered with depends_on or merged into one; the tool rejects the graph otherwise.
+- Disjoint scopes: every piece lists the paths it may touch (` + "`internal/store/**`" + `, ` + "`apps/mac/Sources/Guild/Rail.swift`" + `). Two pieces that touch overlapping paths must be ordered with depends_on or merged into one; the tool rejects the graph otherwise.
 - Explicit dependencies: depends_on names every piece that must be merged first (it must form a DAG, no cycles). A piece that needs another's interface or output depends on it.
 - Acceptance criteria that the builder itself can verify, as commands or observable behaviour ("go test ./internal/store passes with a new test for X", "GET /v1/foo returns ..."). At least one per piece. "Works well" is not a criterion. The reviewer works read-only and can run tests, builds, go test and read output, but the read-only guard refuses a command that runs a script. Write checks the reviewer can run read-only; a check that needs a script must name a command the owner allowed in readonly_allow_commands, otherwise expect that item to come back unverified.
 - Between 1 and 40 pieces; more than 6, or a piece that depends on 3 or more others, raises the plan's grade, so keep graphs flat and small.
@@ -194,7 +194,7 @@ type OpenItem struct {
 // ResumedMessage tells a live manager the daemon restarted and what is still open.
 func ResumedMessage(open []OpenItem, cutOff bool) string {
 	var b strings.Builder
-	b.WriteString("The aimessage daemon restarted and your session was resumed.")
+	b.WriteString("The guild daemon restarted and your session was resumed.")
 	if cutOff {
 		b.WriteString(" Your last turn was cut off; continue where you left off.")
 	}

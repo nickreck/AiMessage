@@ -7970,8 +7970,8 @@
     }
   },
   "info": {
-    "description": "Local daemon API over ~/.aimessage/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/api.md.",
-    "title": "aimessage",
+    "description": "Local daemon API over ~/.guild/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/api.md.",
+    "title": "guild",
     "version": "1"
   },
   "openapi": "3.1.0",
@@ -8340,7 +8340,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Import history that predates aimessage (Claude Code transcripts, grok prompt logs, git commits of known repos). Idempotent and incremental; also runs in the background."
+        "summary": "Import history that predates guild (Claude Code transcripts, grok prompt logs, git commits of known repos). Idempotent and incremental; also runs in the background."
       }
     },
     "/v1/analytics/schema": {
@@ -8519,7 +8519,7 @@
               }
             }
           },
-          "description": "kind is bug (default) or feature and becomes the gh label. A non-empty body is required unless template is bug or feature. images are local file paths or data: URIs; image_data carries raw base64 with a name. Images are validated (PNG, JPEG, GIF or WebP, at most 10 MB, at most 5), copied under ~/.aimessage/issues/, and uploaded as assets of the repository's feedback-attachments prerelease; the issue body shows the uploaded images. If the upload fails the issue is still filed, lists the local paths, and the result's warning says why.",
+          "description": "kind is bug (default) or feature and becomes the gh label. A non-empty body is required unless template is bug or feature. images are local file paths or data: URIs; image_data carries raw base64 with a name. Images are validated (PNG, JPEG, GIF or WebP, at most 10 MB, at most 5), copied under ~/.guild/issues/, and uploaded as assets of the repository's feedback-attachments prerelease; the issue body shows the uploaded images. If the upload fails the issue is still filed, lists the local paths, and the result's warning says why.",
           "required": true
         },
         "responses": {
@@ -10420,7 +10420,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Add a skill from a folder or .zip on this Mac: a Claude Code skill folder (with SKILL.md), a folder of skills, or a plugin folder. The files are copied into $AIMESSAGE_HOME/skills/ID/plugin. 400 for path traversal in a zip, a source over the size limit, or nothing to import; 409 when the id exists."
+        "summary": "Add a skill from a folder or .zip on this Mac: a Claude Code skill folder (with SKILL.md), a folder of skills, or a plugin folder. The files are copied into $GUILD_HOME/skills/ID/plugin. 400 for path traversal in a zip, a source over the size limit, or nothing to import; 409 when the id exists."
       }
     },
     "/v1/skills/{id}": {
@@ -11251,7 +11251,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "A tool call forwarded by `aimessage work-mcp` for a work session. Authenticated by session and per-launch token; tools are filtered by the session's role. Not for the app."
+        "summary": "A tool call forwarded by `guild work-mcp` for a work session. Authenticated by session and per-launch token; tools are filtered by the session's role. Not for the app."
       }
     },
     "/v1/work/events": {

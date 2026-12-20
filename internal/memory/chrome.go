@@ -6,7 +6,7 @@ import (
 )
 
 // chromeEnv is the setting Claude Code reads to start with Claude in Chrome on, in a terminal
-// as well as in AiMessage.
+// as well as in Guild.
 const chromeEnv = "CLAUDE_CODE_ENABLE_CFC"
 
 // ClaudeChrome reports whether ~/.claude/settings.json turns Claude in Chrome on for every

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/pricing"
+	"github.com/nickreck/guild/internal/pricing"
 )
 
 // Limits that keep a hostile or corrupt transcript from costing memory or

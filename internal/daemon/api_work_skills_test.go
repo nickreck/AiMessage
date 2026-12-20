@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // planSkill is a skill without servers: only an environment secret from the test's own variable.

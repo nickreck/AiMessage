@@ -13,22 +13,22 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/ipc"
-	"github.com/nickreck/aimessage/internal/memory"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/ipc"
+	"github.com/nickreck/guild/internal/memory"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // TestLiveClaudeWorkerConsultRoundTrip starts a real Claude (Haiku) as a work item's worker and plays
 // the manager itself: it writes the plan, waits for the worker's consult_manager call (through the real
-// `aimessage work-mcp` process and the daemon's socket), answers it with answer_worker and waits for the
+// `guild work-mcp` process and the daemon's socket), answers it with answer_worker and waits for the
 // worker's report_done to carry the answer. Opt-in, never run in CI, because it needs a signed-in claude
-// and spends a little: AIMESSAGE_LIVE_CLAUDE=1 go test ./internal/daemon -run LiveClaudeWorker.
+// and spends a little: GUILD_LIVE_CLAUDE=1 go test ./internal/daemon -run LiveClaudeWorker.
 func TestLiveClaudeWorkerConsultRoundTrip(t *testing.T) {
-	if os.Getenv("AIMESSAGE_LIVE_CLAUDE") != "1" {
-		t.Skip("set AIMESSAGE_LIVE_CLAUDE=1 to run the real claude")
+	if os.Getenv("GUILD_LIVE_CLAUDE") != "1" {
+		t.Skip("set GUILD_LIVE_CLAUDE=1 to run the real claude")
 	}
 	claude, err := exec.LookPath("claude")
 	if err != nil {
@@ -40,19 +40,19 @@ func TestLiveClaudeWorkerConsultRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(home) })
-	t.Setenv("AIMESSAGE_HOME", home)
-	t.Setenv("AIMESSAGE_EMBEDDER", "hash")
+	t.Setenv("GUILD_HOME", home)
+	t.Setenv("GUILD_EMBEDDER", "hash")
 	t.Setenv("HOME", realHome) // claude needs its sign-in
 	if err := paths.Ensure(); err != nil {
 		t.Fatal(err)
 	}
 	_, thisFile, _, _ := runtime.Caller(0)
 	root := filepath.Join(filepath.Dir(thisFile), "..", "..")
-	exe := filepath.Join(t.TempDir(), "aimessage")
-	build := exec.Command("go", "build", "-o", exe, "./cmd/aimessage")
+	exe := filepath.Join(t.TempDir(), "guild")
+	build := exec.Command("go", "build", "-o", exe, "./cmd/guild")
 	build.Dir = root
 	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("building aimessage: %v\n%s", err, out)
+		t.Fatalf("building guild: %v\n%s", err, out)
 	}
 	st, err := store.Open(paths.DB())
 	if err != nil {

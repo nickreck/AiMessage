@@ -6,8 +6,8 @@ import (
 	"sort"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // Metric is a number for the window and the same number for the window before it.

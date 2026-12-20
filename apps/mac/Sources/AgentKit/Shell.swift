@@ -1,7 +1,7 @@
 import Foundation
 
 // The business shell's selection ids, request kinds and the data behind the request cards and Settings > Projects.
-// Pure logic only; the views are in Sources/AiMessage.
+// Pure logic only; the views are in Sources/Guild.
 
 // MARK: Selection ids
 

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // The loop guard. A manager and a worker can keep each other busy without the worker's branch ever

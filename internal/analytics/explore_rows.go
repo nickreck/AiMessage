@@ -7,12 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
 )
 
-// sessionIndex finds the aimessage session behind a row.
+// sessionIndex finds the guild session behind a row.
 type sessionIndex struct {
 	byID       map[string]store.Session
 	byProvider map[string]store.Session
@@ -56,7 +56,7 @@ func (x *sessionIndex) find(id string) (store.Session, bool) {
 }
 
 // label names a session for display: its name and a short id, or the
-// conversation id for one aimessage never ran.
+// conversation id for one guild never ran.
 func (x *sessionIndex) label(id string) string {
 	if s, ok := x.find(id); ok {
 		return fmt.Sprintf("%s (%s)", s.Name, short(s.ID))

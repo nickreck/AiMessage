@@ -1,4 +1,4 @@
-// Package mcpserve is the stdio JSON-RPC loop of an MCP server, shared by aimessage's memory and
+// Package mcpserve is the stdio JSON-RPC loop of an MCP server, shared by guild's memory and
 // work servers. A server is a name, instructions, a tool list and a function that runs a call.
 package mcpserve
 

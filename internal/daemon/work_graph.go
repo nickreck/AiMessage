@@ -8,17 +8,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/github"
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/integrate"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/ship"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/usage"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/github"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/integrate"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/ship"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // The git side of work items that run a plan graph: the integration branch with the daemon's own
@@ -190,7 +190,7 @@ func (a workAgents) Salvage(sessionID string) (string, error) {
 	if err != nil || strings.TrimSpace(out) == "" {
 		return "", err
 	}
-	if err := gitx.Commit(rec.Worktree, "WIP: saved by aimessage before this builder was replaced or merged"); err != nil {
+	if err := gitx.Commit(rec.Worktree, "WIP: saved by guild before this builder was replaced or merged"); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("Uncommitted work in %s was committed to branch %s so nothing is lost.", rec.Worktree, rec.Branch), nil

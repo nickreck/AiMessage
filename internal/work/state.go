@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // PlanHash is a short fingerprint of a plan's text, so an agent can tell at a glance whether the
@@ -40,7 +40,7 @@ func WorkerStateText(w store.Work, plan *store.WorkPlan) string {
 
 // afterPause turns a "resumed after a restart" message into the one for a pause the owner ended.
 func afterPause(msg string) string {
-	return strings.Replace(msg, "The aimessage daemon restarted and your session was resumed.",
+	return strings.Replace(msg, "The guild daemon restarted and your session was resumed.",
 		"The owner paused this work and has now resumed it. Any turn you had in progress was interrupted.", 1)
 }
 

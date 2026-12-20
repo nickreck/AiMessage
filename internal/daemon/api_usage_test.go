@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/capture/tokens"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/capture/tokens"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 func i64(v int64) *int64 { return &v }

@@ -88,10 +88,10 @@ You can move the slider or a dial while a commission runs, from **How involved d
 ## From the command line
 
 ```bash
-aimessage work new "change how refunds are rounded" -r billing --autonomy 9 --dial code_review=5 --dial test_level=5
-aimessage work autonomy WORK 6                    # move a running job to Careful (resets the dials)
-aimessage work autonomy WORK --dial test_level=4  # fine-tune one dial
-aimessage config set work_autonomy 4              # the position new jobs start at
+guild work new "change how refunds are rounded" -r billing --autonomy 9 --dial code_review=5 --dial test_level=5
+guild work autonomy WORK 6                    # move a running job to Careful (resets the dials)
+guild work autonomy WORK --dial test_level=4  # fine-tune one dial
+guild config set work_autonomy 4              # the position new jobs start at
 ```
 
 The dial names are `discovery`, `requirements`, `planner_freedom`, `plan_detail`, `supervision`, `consult_rights`, `code_review` and `test_level`. In the app the default position is in **Settings, General, Requests**.

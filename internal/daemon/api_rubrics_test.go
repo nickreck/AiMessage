@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/work"
 )
 
 func customGrading() factory.GradingRubric {
@@ -125,7 +125,7 @@ func (w *workHarness) errText() string {
 
 func ptr[T any](v T) *T { return &v }
 
-// toolsOf asks the daemon for the tool list of a work session, as `aimessage work-mcp` does, and
+// toolsOf asks the daemon for the tool list of a work session, as `guild work-mcp` does, and
 // returns every tool as JSON text by name.
 func (w *workHarness) toolsOf(sessionID string) map[string]string {
 	w.t.Helper()

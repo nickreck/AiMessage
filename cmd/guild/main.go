@@ -3,9 +3,9 @@ package main
 import (
 	"os"
 
-	"github.com/nickreck/aimessage/internal/cli"
-	"github.com/nickreck/aimessage/internal/paths"
-	ver "github.com/nickreck/aimessage/internal/version"
+	"github.com/nickreck/guild/internal/cli"
+	"github.com/nickreck/guild/internal/paths"
+	ver "github.com/nickreck/guild/internal/version"
 )
 
 // version can be set by a release build with -X main.version=...

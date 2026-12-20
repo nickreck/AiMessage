@@ -6,7 +6,7 @@ public final class TerminalSession: @unchecked Sendable {
     private let fd: Int32
     private let pending: Data
     private let lock = NSLock()
-    private let writer = DispatchQueue(label: "aimessage.terminal.write", qos: .userInitiated)
+    private let writer = DispatchQueue(label: "guild.terminal.write", qos: .userInitiated)
     private var closed = false
 
     /// Connects and completes the upgrade handshake off the calling thread.
@@ -19,7 +19,7 @@ public final class TerminalSession: @unchecked Sendable {
     private init(socketPath: String, path: String) throws {
         let fd = try DaemonClient(socketPath: socketPath).connect()
         do {
-            let req = "GET \(path) HTTP/1.1\r\nHost: aimessage\r\nUpgrade: aimessage-terminal\r\nConnection: Upgrade\r\n\r\n"
+            let req = "GET \(path) HTTP/1.1\r\nHost: guild\r\nUpgrade: guild-terminal\r\nConnection: Upgrade\r\n\r\n"
             try writeAll(fd, Data(req.utf8))
             let separator = Data("\r\n\r\n".utf8)
             var buf = Data()

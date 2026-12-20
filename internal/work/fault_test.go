@@ -3,7 +3,7 @@ package work
 import (
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // failOn installs a SQLite trigger that aborts the statements it matches, so a test can make exactly

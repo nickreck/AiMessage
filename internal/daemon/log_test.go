@@ -5,11 +5,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/guild/internal/paths"
 )
 
 func TestStartLogWritesPrivateFile(t *testing.T) {
-	t.Setenv("AIMESSAGE_HOME", t.TempDir())
+	t.Setenv("GUILD_HOME", t.TempDir())
 	if err := paths.Ensure(); err != nil {
 		t.Fatal(err)
 	}

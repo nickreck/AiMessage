@@ -6,10 +6,10 @@ import (
 	"os/exec"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/memory"
-	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/memory"
+	"github.com/nickreck/guild/internal/paths"
 )
 
 // Report is a plain-text health check.
@@ -42,7 +42,7 @@ func Report(cfg config.Config, mem *memory.Service) string {
 	if gerr != nil {
 		gerr = fmt.Errorf("Grok Build not found (%s)", agents.InstallCommand(agents.Grok))
 		if agents.CursorAgent() != "" {
-			gerr = fmt.Errorf("Grok Build not found; Cursor Agent is installed, run `aimessage setup` to upgrade it")
+			gerr = fmt.Errorf("Grok Build not found; Cursor Agent is installed, run `guild setup` to upgrade it")
 		}
 	}
 	clis = append(clis, cli{agents.Grok, agents.Grok, grok, gerr})
@@ -76,7 +76,7 @@ func Report(cfg config.Config, mem *memory.Service) string {
 		wired := memory.Wired(exe)
 		detail := "hooks and MCP server installed"
 		if !wired {
-			detail = "hooks or MCP server missing; restart the daemon or run aimessage setup"
+			detail = "hooks or MCP server missing; restart the daemon or run guild setup"
 		}
 		line(wired, "memory wiring", detail)
 	}

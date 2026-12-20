@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/analytics"
+	"github.com/nickreck/guild/internal/analytics"
 )
 
 func TestParseShot(t *testing.T) {
@@ -29,9 +29,9 @@ func TestParseShot(t *testing.T) {
 
 func TestBundleContaining(t *testing.T) {
 	cases := map[string]string{
-		"/Applications/AiMessage.app/Contents/MacOS/aimessage-cli": "/Applications/AiMessage.app",
-		"/x/AiMessage.app/Contents/MacOS/AiMessage":                "/x/AiMessage.app",
-		"/opt/homebrew/bin/aimessage":                              "",
+		"/Applications/Guild.app/Contents/MacOS/guild-cli": "/Applications/Guild.app",
+		"/x/Guild.app/Contents/MacOS/Guild":                "/x/Guild.app",
+		"/opt/homebrew/bin/guild":                          "",
 	}
 	for in, want := range cases {
 		if got := bundleContaining(in); got != want {
@@ -53,7 +53,7 @@ func TestEveryCommandDispatches(t *testing.T) {
 
 func TestHelpTextListsTheWorkCommands(t *testing.T) {
 	for _, verb := range []string{"work new", "work ls", "work show", "work plan", "work answer", "work message", "work chat", "work autonomy", "work approve", "work pause", "work cap", "work cancel", "work restart", "work graph", "work pieces", "work piece retry", "work piece skip", "work pr retry", "work route simulate", "work route show", "work rubric show", "work rubric set", "work rubric reset"} {
-		if !strings.Contains(helpText, "aimessage "+verb) {
+		if !strings.Contains(helpText, "guild "+verb) {
 			t.Errorf("--help lacks %q", verb)
 		}
 	}
@@ -143,7 +143,7 @@ func TestDetachKeyFromKeymap(t *testing.T) {
 func TestWireGlobalSkipsPreview(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	wired, err := wireGlobal("/Applications/AiMessage Preview.app/Contents/MacOS/aimessage-cli")
+	wired, err := wireGlobal("/Applications/Guild Preview.app/Contents/MacOS/guild-cli")
 	if err != nil || wired {
 		t.Fatalf("preview: wired=%v err=%v", wired, err)
 	}
@@ -152,7 +152,7 @@ func TestWireGlobalSkipsPreview(t *testing.T) {
 	}
 	// A normal build is handed to Wire. Whether the binary exists depends on the
 	// machine, so only check that it was not skipped.
-	if wired, _ = wireGlobal("/Applications/AiMessage.app/Contents/MacOS/aimessage-cli"); !wired {
+	if wired, _ = wireGlobal("/Applications/Guild.app/Contents/MacOS/guild-cli"); !wired {
 		t.Fatal("a non-preview build was skipped")
 	}
 }
