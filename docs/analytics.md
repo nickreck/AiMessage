@@ -147,7 +147,7 @@ Read it with `GET /v1/work/events` (every commission, paged), `GET /v1/work/{id}
 
 ### Kinds
 
-- **Ledger** (`source: ledger`): the ledger kinds of [Work](work.md#the-ledger) as they are, among them `phase`, `session_started`, `session_relaunched`, `owner_question`, `owner_answer`, `approval_request`, `approval`, `consult`, `consult_answer`, `consult_held`, `directive`, `piece_started`, `piece_done`, `piece_merged`, `piece_failed`, `piece_escalated`, `review_requested`, `review_started`, `review` and `deliverable`.
+- **Ledger** (`source: ledger`): the ledger kinds of [Work](work.md#the-ledger) as they are, among them `phase`, `session_started`, `model_changed`, `session_relaunched`, `owner_question`, `owner_answer`, `approval_request`, `approval`, `consult`, `consult_answer`, `consult_held`, `directive`, `piece_started`, `piece_done`, `piece_merged`, `piece_failed`, `piece_escalated`, `review_requested`, `review_started`, `review` and `deliverable`.
 - **Session** (`source: session`): `session.prompt`, `session.status` and the other session history kinds, with `attrs.from`, `attrs.to` and `attrs.detail`.
 - **`tool_call`**: one per work tool call an agent made, allowed or refused: `attrs.name`, `attrs.args_bytes` (the size of the arguments, never their contents) and `attrs.error`. An agent's own Read, Bash and Edit calls are not events; they are counted per session in the summary.
 - **`usage`**: one per priced usage row of a commission's sessions, with `attrs.tool`, `attrs.scope` and `attrs.cost_source`.

@@ -102,6 +102,8 @@ func shapes() map[string]shape {
 		"POST /v1/tools/{tool}/set":                   {summary: "Change a tool's path, args or fallback model.", req: ToolSetRequest{}, res: config.Config{}},
 		"GET /v1/sessions/{id}/activity": {summary: "The commits and pull requests recorded for the session, each PR with its CI checks and comments, a one-line roll-up, and the last summary. With refresh=1 it first re-reads git and GitHub (gh); a failure to reach them is reported in error and recorded data is still returned.",
 			query: []string{"refresh"}, res: ActivityReply{}},
+		"POST /v1/sessions/{id}/model": {summary: "Restart a session on another model. The same tool resumes the conversation; another tool starts a new one, and with handoff summaries on the reply is 409 with a summary to confirm (send confirm true and the summary). A commission's planner may switch to another Claude model on its own conversation, and the switch is written to the commission's ledger as model_changed. 409 for a Grok model or any other tool change on a planner, a builder or reviewer, a planner of a closed commission, and a planner that was closed; 400 for an unknown session.",
+			req: ChangeModelRequest{}, res: sessions.Row{}},
 		"POST /v1/sessions/{id}/summary": {summary: "Sum the session up as cheaply as possible: refresh the record, then reuse the last summary when nothing changed (source cache), else ask the cheapest Claude model about a short digest (source model), else fall back to the free roll-up (source local).",
 			res: recap.Summary{}},
 		"POST /v1/sessions/{id}/ship": {summary: "Commit, push and open a pull request for the session.",

@@ -77,6 +77,27 @@ func (s *Service) SessionRelaunched(workID, session, role, how, reason string, f
 	s.changed(workID)
 }
 
+// ModelChanged records that the owner switched a session of a work item from one model to another
+// on its own conversation. An empty from means the session ran on the tool's default. Each switch is
+// its own entry. Best effort, like SessionStarted.
+func (s *Service) ModelChanged(workID, session, role, from, to string) {
+	w, err := s.Store.GetWork(workID)
+	if err != nil {
+		return
+	}
+	was := "the default"
+	if from != "" {
+		was = from
+	}
+	title := "The " + roleWord(w, role) + " now runs on " + to + " (was " + was + ")"
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindModelChanged, FromRole: RoleSystem, ToRole: RoleOwner, Title: title,
+		Data: map[string]any{"session": session, "role": role, "from": from, "to": to}}); err != nil {
+		slog.Warn("work: a ledger note could not be written", "work", w.ID, "kind", KindModelChanged, "err", err)
+		return
+	}
+	s.changed(workID)
+}
+
 // roleWord names a role in plain words for the owner.
 func roleWord(w store.Work, role string) string {
 	switch role {

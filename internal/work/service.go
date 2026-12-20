@@ -80,6 +80,9 @@ const (
 	// KindSessionRelaunched records one attempt to relaunch a session: on its own conversation
 	// (how "resume") or a fresh one (how "restart"), and why. From the system to the owner.
 	KindSessionRelaunched = "session_relaunched"
+	// KindModelChanged records that the owner switched a work session to another model on its own
+	// conversation: data.session, data.role, data.from, data.to. From the system to the owner.
+	KindModelChanged = "model_changed"
 )
 
 // ErrClosed is returned for a change to a work item that was cancelled or closed.

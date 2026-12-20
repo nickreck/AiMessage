@@ -164,8 +164,15 @@ func TestRoleValidationAndLockdown(t *testing.T) {
 	if code := h.call("POST", "/v1/sessions/"+m.ID+"/chrome", ChromeRequest{On: true}, nil); code == 200 {
 		t.Errorf("chrome allowed")
 	}
-	// a work agent's model is the work item's setting: no switching at all
-	h.want(409, "POST", "/v1/sessions/"+m.ID+"/model", map[string]any{"model": "sonnet"}, nil)
+	// a planner may switch model within Claude, on its own conversation
+	var switched sessions.Row
+	h.want(200, "POST", "/v1/sessions/"+m.ID+"/model", map[string]any{"model": "sonnet"}, &switched)
+	if switched.Model != "sonnet" || switched.Tool != "claude" || switched.ProviderSession != m.ProviderSession {
+		t.Errorf("a planner keeps its conversation: %+v", switched.Session)
+	}
+	// a builder's model is the routing's setting: no switching at all
+	wk := h.create(sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Role: "worker", Name: "w"})
+	h.want(409, "POST", "/v1/sessions/"+wk.ID+"/model", map[string]any{"model": "sonnet"}, nil)
 	// a read-only policy locks the same way, without a role
 	ro := h.create(sessions.CreateRequest{NoRepo: true, Tool: "claude", Model: "opus", Policy: "readonly", Name: "ro"})
 	if ro.Policy != "readonly" {

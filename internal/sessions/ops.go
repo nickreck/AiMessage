@@ -54,9 +54,11 @@ func (m *Manager) ChangeModel(id, model, tool string, confirm bool, summary stri
 	if err != nil {
 		return Row{}, err
 	}
-	if QuietRole(row.Session) {
-		// A work agent's model is chosen by the work item's settings; Retry, the rate-limit fallback
-		// and the work restart route keep working because they do not go through here.
+	if row.Role == RoleWorker || row.Role == RoleReviewer {
+		// A builder's and a reviewer's model is chosen by the work item's routing; Retry, the
+		// rate-limit fallback and the work restart route keep working because they do not go
+		// through here. A planner may switch model, but only within Claude: it is Restricted, so
+		// the tool check below refuses any model that resolves to another tool.
 		return Row{}, errRestricted("Changing the model")
 	}
 	cfg, err := m.store.LoadConfig()
