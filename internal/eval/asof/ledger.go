@@ -179,6 +179,31 @@ func piecesOf(entries []store.WorkEntry) []Piece {
 	return p.list()
 }
 
+func isHandoffRequest(e store.WorkEntry) bool {
+	return e.Kind == KindApprovalRequest && dataString(e, "kind") == approvalHandoff
+}
+
+// isHandoffApproval reports whether e approves a plan's handoff: it replies to one of the handoff
+// requests seen so far, or says it is one (the automatic approval replies to none).
+func isHandoffApproval(e store.WorkEntry, handoffs map[int64]bool) bool {
+	return e.Kind == KindApproval && (handoffs[e.ReplyTo] || dataString(e, "kind") == approvalHandoff)
+}
+
+// FirstHandoffApproval is when a plan was first approved for building, from ledger entries in
+// time order; zero when it never was.
+func FirstHandoffApproval(entries []store.WorkEntry) time.Time {
+	handoffs := map[int64]bool{}
+	for _, e := range entries {
+		if isHandoffRequest(e) {
+			handoffs[e.ID] = true
+		}
+		if isHandoffApproval(e, handoffs) {
+			return e.At
+		}
+	}
+	return time.Time{}
+}
+
 // Milestone is how far a request has come. Later milestones are larger.
 type Milestone int
 
@@ -230,10 +255,10 @@ func MilestoneTimes(created time.Time, entries []store.WorkEntry) Milestones {
 	for _, e := range entries {
 		pieces.add(e)
 		switch {
-		case e.Kind == KindApprovalRequest && dataString(e, "kind") == approvalHandoff:
+		case isHandoffRequest(e):
 			handoffs[e.ID] = true
 			reach(AwaitingApproval, e.At)
-		case e.Kind == KindApproval && (handoffs[e.ReplyTo] || dataString(e, "kind") == approvalHandoff):
+		case isHandoffApproval(e, handoffs):
 			reach(Building, e.At)
 		case phaseTo(e) == phaseImplementing:
 			reach(Building, e.At)

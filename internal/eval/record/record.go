@@ -97,10 +97,12 @@ var ErrNoRun = errors.New("no such run")
 // immutableMessage is what the database answers to an UPDATE or DELETE of a forecast.
 const immutableMessage = "forecasts are immutable"
 
-// migrations are applied in order; PRAGMA user_version counts how many have run.
+// migrations are applied in order; PRAGMA user_version counts how many have run. Forecast ids
+// are plain rowids, not AUTOINCREMENT: no row is ever deleted, so none is reused, and an ignored
+// duplicate (every capture repeats the ledger's estimates) does not use one up.
 var migrations = []string{
 	`CREATE TABLE forecasts (
-		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		id INTEGER PRIMARY KEY,
 		work_id TEXT NOT NULL,
 		piece_id TEXT NOT NULL,
 		target TEXT NOT NULL,

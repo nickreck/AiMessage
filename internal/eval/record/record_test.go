@@ -104,6 +104,17 @@ func TestAppendingTheSameForecastTwiceInsertsOnce(t *testing.T) {
 	}
 }
 
+func TestIgnoredDuplicatesUseNoIDs(t *testing.T) {
+	s, _ := openTemp(t)
+	mustAppend(t, s, sample(nil))
+	mustAppend(t, s, sample(nil), sample(nil))
+	mustAppend(t, s, sample(func(f *Forecast) { f.WorkID = "w2" }))
+	got, _ := s.List(Filter{})
+	if len(got) != 2 || got[0].ID != 1 || got[1].ID != 2 {
+		t.Errorf("ids %d and %d, want 1 and 2", got[0].ID, got[len(got)-1].ID)
+	}
+}
+
 func TestTheUniqueKeyTellsProvenanceRunAndTriggerApart(t *testing.T) {
 	s, _ := openTemp(t)
 	n := mustAppend(t, s,

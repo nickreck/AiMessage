@@ -298,34 +298,39 @@ class GoldenBundleTest(TempDirTest):
     def test_bundle_numbers_by_hand(self):
         report = json.loads(read(os.path.join(BUNDLE, "expected_report.json")))
         v1 = next(v for v in report["variants"] if v["variant"] == V1)["overall"]
-        # w1 forecasts (P50 as point): 10800, 7200, 3600 against 14400, 10800, 3600 ->
-        # errors -3600, -3600, 0, one vote split three ways: mean -2400.
-        # w2: 28800 against 43200 -> -14400. bias = (-2400 - 14400) / 2.
+        # Errors of the P50 (the point) in seconds. h4: 25200, 18000, 10800, 0, 0, 0 against
+        # 57600, 50400, 43200, 32400, 21600, 10800 -> four of -32400, -21600, -10800: one vote
+        # split six ways, mean -27000. w5: seven of -7200 and one of -3600, mean -6750.
+        # bias = (-27000 - 6750) / 2; every error is negative, so MAE is its size.
         f = v1["forecast"]
-        self.assertEqual((f["bias"], f["mae"], f["n_units"]), (-8400.0, 8400.0, 2))
-        # w3 is open: both its forecasts are known misses (lower bounds 345600 and
-        # 86400 exceed every quantile); w4 is cancelled and only counted.
-        self.assertEqual((v1["n_units"], v1["n_pending"], v1["n_excluded"]), (3, 2, 1))
+        self.assertEqual((f["bias"], f["mae"], f["n_units"]), (-16875.0, 16875.0, 2))
+        # w6 and w7 are open (two pending trials each); the cancelled c1 is not in the bundle.
+        self.assertEqual((v1["n_units"], v1["n_pending"], v1["n_excluded"]), (4, 4, 0))
         q50 = f["quantiles"][0]
-        self.assertEqual((q50["name"], q50["n_units"], q50["n_indeterminate"]), ("q50", 3, 0))
+        # w6 is already past every quantile it was given (a known miss); w7 is not (indeterminate).
+        self.assertEqual((q50["name"], q50["n_units"], q50["n_indeterminate"]), ("q50", 3, 1))
         self.assertIsNone(q50["observed_pct"])  # 3 units < min_units 10
-        # q50 pinball: w1 = (0.5*3600 + 0.5*3600 + 0) / 3 = 1200, w2 = 0.5 * 14400 = 7200
-        self.assertEqual(q50["pinball"], 4200.0)
+        # q50 pinball of an under-forecast is 0.5 * the miss: h4 13500, w5 3375.
+        self.assertEqual(q50["pinball"], 8437.5)
         v2 = next(v for v in report["variants"] if v["variant"] == V2)["overall"]
-        # w3's v2 forecast (P50 172800, P85 432000, at least 86400) is still open.
-        self.assertEqual(v2["forecast"]["quantiles"][0]["n_indeterminate"], 1)
+        # v2 said nothing for h4 at 16:00 (too few comparable requests), so it has one trial less.
+        self.assertEqual((v2["n_trials"], v1["n_trials"]), (17, 18))
+        self.assertEqual(v2["forecast"]["bias"], -12375.0)
         compare = report["comparisons"][0]
-        # Paired by trigger: v2 abs errors w1 = (1800 + 1800 + 900) / 3 = 1500, w2 = 7200.
-        self.assertEqual((compare["metric"], compare["mean_a"], compare["mean_b"]), ("abs_error", 8400.0, 4350.0))
-        self.assertEqual((compare["wins_b"], compare["n_units"], compare["n_pairs"]), (2, 2, 4))
+        # Paired by trigger, h4 at 16:00 has no pair. v1 abs errors: h4 (3 * 32400 + 21600 +
+        # 10800) / 5 = 25920, w5 6750 -> 16335. v2: h4 (32400 + 28800 + 25200 + 14400 + 7200) / 5
+        # = 21600, w5 (7200 + 7200 + 3600 * 3 + 0 * 3) / 8 = 3150 -> 12375.
+        self.assertEqual((compare["metric"], compare["mean_a"], compare["mean_b"]), ("abs_error", 16335.0, 12375.0))
+        self.assertEqual((compare["wins_b"], compare["n_units"], compare["n_pairs"]), (2, 2, 13))
         horizon = {r["key"]: r["n_trials"] for r in
                    next(v for v in report["variants"] if v["variant"] == V1)["by"]["horizon"]}
-        self.assertEqual(horizon, {"building": 2, "integrating": 1, "planning": 4})
+        self.assertEqual(horizon, {"awaiting_approval": 3, "building": 6, "building_late": 2, "integrating": 2,
+                                   "planning": 5})
 
     def test_bundle_validates(self):
         code, out, err = run_cli("validate", os.path.join(BUNDLE, "suite.json"))
         self.assertEqual(code, 0, err)
-        self.assertIn("4 tasks, 12 trials, 12 references", out)
+        self.assertIn("4 tasks, 35 trials, 35 references", out)
 
     def test_bundle_follows_its_wire_format(self):
         for name in ("suite.json", "tasks.jsonl", "trials.jsonl", "references.jsonl"):
