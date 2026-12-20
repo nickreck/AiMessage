@@ -163,6 +163,7 @@ final class ShellTests: XCTestCase {
             ent(47, "violation"),
             ent(48, "routing", data: ["model": "x"]),
             ent(49, "piece_status"),
+            ent(50, "overlap", data: ["overlap": ["title": "Fix login"]], title: "Overlapping work: Fix login"),
         ]
         for e in entries {
             let row = ActivityText.row(e, entries: entries)
