@@ -25,9 +25,9 @@ import (
 // repo) in a commission, or on its own in a project (bug_link.go: the cheap model links it to the
 // commission or errand it came from, or to nothing). The cheap model triages it, and the owner starts
 // its fix as an errand (a quick session, with the commission's work id when it has one) or as a new
-// commission. The fix's pull request merging marks it fixed; a
-// fix that ends any other way returns it to open. The bug's own tables hold its audit trail, and the
-// commission's ledger points at it.
+// commission. The fix's pull request merging marks it fixed; a fix that ends any other way returns it
+// to open. The bug's own tables hold its audit trail, and the commission's ledger (when it has one)
+// points at it.
 
 // Ledger kinds the daemon writes for bugs and the quality metrics.
 const (
