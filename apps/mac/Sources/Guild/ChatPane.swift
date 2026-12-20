@@ -363,6 +363,7 @@ struct ChatScreen: View {
             if state.exited {
                 exitedBar.transition(.opacity)
             } else {
+                if !suggestions.isEmpty { commandList.transition(.opacity) }
                 composer.transition(.opacity)
                 if let hint = WorkRole.composerHint(role: model.session(sessionID)?.role ?? "") {
                     Text(hint).font(AppFont.meta).foregroundStyle(theme.muted)
@@ -449,6 +450,40 @@ struct ChatScreen: View {
         }
         .animation(motion(ChatMotion.quick), value: state.working)
         .animation(motion(ChatMotion.quick), value: canSend)
+    }
+
+    private var suggestions: [ChatCommand] { ChatCommand.suggestions(state.commands, for: draft) }
+
+    /// The agent's commands that match what is typed after the slash; choosing one fills the composer.
+    private var commandList: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(suggestions) { c in
+                    Button { choose(c) } label: {
+                        HStack(spacing: AppSpacing.md) {
+                            Text("/" + c.name).font(AppFont.system(size: 13, weight: .semibold)).foregroundStyle(theme.text)
+                            Text(c.hint.isEmpty ? c.description : c.description.isEmpty ? c.hint : c.description + " (" + c.hint + ")")
+                                .font(AppFont.meta).foregroundStyle(theme.muted).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, AppSpacing.lg).padding(.vertical, 5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Command " + c.name)
+                }
+            }
+        }
+        .frame(maxHeight: 180)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .readableColumn(ComposerMetrics.maxWidth, fraction: 0.5, growth: 1.5, alignment: .leading)
+    }
+
+    private func choose(_ c: ChatCommand) {
+        draft = "/" + c.name + " "
+        composing = true
     }
 
     private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
