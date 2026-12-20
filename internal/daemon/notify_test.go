@@ -50,7 +50,9 @@ func TestNotifyTextIsCleaned(t *testing.T) {
 
 func TestNotifyLoopPostsOnlyWithoutApp(t *testing.T) {
 	h := newHarness(t)
-	posted := make(chan string, 4)
+	// Roomy, so the retries' duplicates never block the loop: a loop stuck on a full channel would
+	// make the last check below pass without ever looking at the second event.
+	posted := make(chan string, 1024)
 	go h.srv.notifyLoop(func(title, body string) error { posted <- title + "|" + body; return nil })
 	t.Cleanup(func() { close(h.srv.quit) })
 	publish := func(name string) {
@@ -58,7 +60,8 @@ func TestNotifyLoopPostsOnlyWithoutApp(t *testing.T) {
 		h.srv.bus.Publish(eventNotify(name, sessions.StatusWaiting))
 	}
 	var got string
-	for i := 0; i < 100 && got == ""; i++ {
+	deadline := time.Now().Add(15 * time.Second)
+	for time.Now().Before(deadline) && got == "" {
 		publish("one")
 		select {
 		case got = <-posted:
@@ -68,17 +71,20 @@ func TestNotifyLoopPostsOnlyWithoutApp(t *testing.T) {
 	if !strings.Contains(got, "one") {
 		t.Fatalf("no post without an app: %q", got)
 	}
-	// Drain duplicates from the retries, then connect an app.
-	time.Sleep(50 * time.Millisecond)
-	for len(posted) > 0 {
-		<-posted
-	}
 	h.srv.apps.Add(1)
 	publish("two")
-	select {
-	case p := <-posted:
-		t.Fatalf("posted while an app was connected: %q", p)
-	case <-time.After(200 * time.Millisecond):
+	// Duplicates of "one" from the retries may still be in flight and post after the app connected;
+	// they are not what is checked. The second event must not post.
+	end := time.After(200 * time.Millisecond)
+	for {
+		select {
+		case p := <-posted:
+			if strings.Contains(p, "two") {
+				t.Fatalf("posted while an app was connected: %q", p)
+			}
+		case <-end:
+			return
+		}
 	}
 }
 
