@@ -220,7 +220,12 @@ func (s *Server) observeWorkPR(wk store.Work, dir string, n int) (prPoll, bool, 
 		return got, false, err
 	}
 	if obs.AutoMend {
-		if _, err := s.startWorkMend(wk, detail, mendRequest{Model: configOf(s.store).WorkWorkerModel, Fix: work.MendFixCI, Auto: true}); err != nil {
+		auto := mendRequest{
+			Model: configOf(s.store).WorkWorkerModel,
+			Fix:   work.MendFixCI,
+			Auto:  true,
+		}
+		if _, err := s.startWorkMend(wk, detail, auto); err != nil {
 			slog.Warn("work: starting an automatic Mend run", "work", wk.ID, "err", err)
 		}
 	}
@@ -235,14 +240,29 @@ func (s *Server) observeWorkPR(wk store.Work, dir string, n int) (prPoll, bool, 
 
 // prSnapshot is what the work package reads of a pull request.
 func prSnapshot(d github.Detail) work.PRSnapshot {
-	snap := work.PRSnapshot{Number: d.Number, URL: d.URL, State: d.State, Draft: d.Draft, HeadSHA: d.HeadSHA, CI: d.CI, MergeState: d.MergeState}
+	snap := work.PRSnapshot{
+		Number:     d.Number,
+		URL:        d.URL,
+		State:      d.State,
+		Draft:      d.Draft,
+		HeadSHA:    d.HeadSHA,
+		CI:         d.CI,
+		MergeState: d.MergeState,
+	}
 	for _, c := range d.Checks {
 		if c.State == work.CIFailing {
 			snap.FailingChecks = append(snap.FailingChecks, c.Name)
 		}
 	}
 	for _, c := range d.Comments {
-		snap.Comments = append(snap.Comments, work.PRComment{ID: c.ID, Author: c.Author, Kind: c.Kind, Body: c.Body, Path: c.Path, URL: c.URL})
+		snap.Comments = append(snap.Comments, work.PRComment{
+			ID:     c.ID,
+			Author: c.Author,
+			Kind:   c.Kind,
+			Body:   c.Body,
+			Path:   c.Path,
+			URL:    c.URL,
+		})
 	}
 	return snap
 }
@@ -282,13 +302,27 @@ type mendRequest struct {
 // startMendSession starts the quick session of a Mend run on t's head branch; workID links it to a
 // commission ("" for the standalone panel).
 func (s *Server) startMendSession(repo, workID string, t mendTarget, req mendRequest) (sessions.Row, error) {
-	return s.startSession(sessions.CreateRequest{Name: mendName(t.Number, t.Title), Repo: repo, Branch: t.Head, Base: t.Base,
-		Model: req.Model, Role: sessions.RoleQuick, WorkID: workID, Prompt: mendPrompt(t, req.Fix, req.Note)})
+	return s.startSession(sessions.CreateRequest{
+		Name:   mendName(t.Number, t.Title),
+		Repo:   repo,
+		Branch: t.Head,
+		Base:   t.Base,
+		Model:  req.Model,
+		Role:   sessions.RoleQuick,
+		WorkID: workID,
+		Prompt: mendPrompt(t, req.Fix, req.Note),
+	})
 }
 
 // mendTargetOf is the pull request a read of GitHub describes.
 func mendTargetOf(d github.Detail) mendTarget {
-	return mendTarget{Number: d.Number, Title: d.Title, URL: d.URL, Head: d.Head, Base: d.Base}
+	return mendTarget{
+		Number: d.Number,
+		Title:  d.Title,
+		URL:    d.URL,
+		Head:   d.Head,
+		Base:   d.Base,
+	}
 }
 
 // startWorkMend starts a Mend run on the commission's open pull request d and records it with the
@@ -305,7 +339,14 @@ func (s *Server) startWorkMend(wk store.Work, d github.Detail, req mendRequest) 
 	if err != nil {
 		return row, err
 	}
-	run := work.MendRun{Session: row.ID, Auto: req.Auto, Fix: req.Fix, Model: row.Model, Note: req.Note, HeadSHA: d.HeadSHA}
+	run := work.MendRun{
+		Session: row.ID,
+		Auto:    req.Auto,
+		Fix:     req.Fix,
+		Model:   row.Model,
+		Note:    req.Note,
+		HeadSHA: d.HeadSHA,
+	}
 	if err := s.workSvc().MendStarted(wk.ID, run); err != nil {
 		_ = workAgents{m: s.sess, srv: s}.Close(row.ID)
 		return sessions.Row{}, err
@@ -426,7 +467,15 @@ func (s *Server) replyWorkPR(w http.ResponseWriter, workID string, got prPoll) {
 	}
 	svc := s.workSvc()
 	d := got.detail
-	reply := WorkPRReply{SessionPR: prRecord(d), Body: d.Body, HeadSHA: d.HeadSHA, MergeState: d.MergeState, Phase: wk.Phase, MendRuns: svc.MendRuns(workID), Error: got.err}
+	reply := WorkPRReply{
+		SessionPR:  prRecord(d),
+		Body:       d.Body,
+		HeadSHA:    d.HeadSHA,
+		MergeState: d.MergeState,
+		Phase:      wk.Phase,
+		MendRuns:   svc.MendRuns(workID),
+		Error:      got.err,
+	}
 	if del, ok := s.workPRDeliverable(workID); ok && reply.Number == 0 {
 		reply.Number, reply.URL, reply.Title, reply.State = del.Number, del.URL, del.Title, del.State
 	}
@@ -444,14 +493,45 @@ func (s *Server) replyWorkPR(w http.ResponseWriter, workID string, got prPoll) {
 
 // prRecord is a read pull request in the shape sessions' pull requests are shown in.
 func prRecord(d github.Detail) store.SessionPR {
-	pr := store.SessionPR{Number: d.Number, URL: d.URL, Title: d.Title, State: d.State, Base: d.Base, Head: d.Head, Draft: d.Draft, Review: d.Review, CI: d.CI,
-		Checks: []store.Check{}, Comments: []store.PRComment{}, CreatedAt: d.CreatedAt, MergedAt: d.MergedAt, ClosedAt: d.ClosedAt,
-		Additions: d.Additions, Deletions: d.Deletions, ChangedFiles: d.ChangedFiles, CommitCount: d.CommitCount, Author: d.Author, Labels: d.Labels}
+	pr := store.SessionPR{
+		Number:       d.Number,
+		URL:          d.URL,
+		Title:        d.Title,
+		State:        d.State,
+		Base:         d.Base,
+		Head:         d.Head,
+		Draft:        d.Draft,
+		Review:       d.Review,
+		CI:           d.CI,
+		Checks:       []store.Check{},
+		Comments:     []store.PRComment{},
+		CreatedAt:    d.CreatedAt,
+		MergedAt:     d.MergedAt,
+		ClosedAt:     d.ClosedAt,
+		Additions:    d.Additions,
+		Deletions:    d.Deletions,
+		ChangedFiles: d.ChangedFiles,
+		CommitCount:  d.CommitCount,
+		Author:       d.Author,
+		Labels:       d.Labels,
+	}
 	for _, c := range d.Checks {
-		pr.Checks = append(pr.Checks, store.Check{Name: c.Name, State: c.State, URL: c.URL})
+		pr.Checks = append(pr.Checks, store.Check{
+			Name:  c.Name,
+			State: c.State,
+			URL:   c.URL,
+		})
 	}
 	for _, c := range d.Comments {
-		pr.Comments = append(pr.Comments, store.PRComment{ID: c.ID, Author: c.Author, Kind: c.Kind, Body: c.Body, Path: c.Path, URL: c.URL, At: c.At})
+		pr.Comments = append(pr.Comments, store.PRComment{
+			ID:     c.ID,
+			Author: c.Author,
+			Kind:   c.Kind,
+			Body:   c.Body,
+			Path:   c.Path,
+			URL:    c.URL,
+			At:     c.At,
+		})
 	}
 	return pr
 }
@@ -548,7 +628,11 @@ func (s *Server) workMend(w http.ResponseWriter, r *http.Request) {
 	if s.budgetHeld(w, req.ConfirmBudget) {
 		return
 	}
-	row, err := s.mendWorkPR(wk, mendRequest{Model: req.Model, Fix: fix, Note: req.Note})
+	row, err := s.mendWorkPR(wk, mendRequest{
+		Model: req.Model,
+		Fix:   fix,
+		Note:  req.Note,
+	})
 	if err != nil {
 		workErr(w, err)
 		return
@@ -610,7 +694,11 @@ func (s *Server) mend(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, fmt.Sprintf("pull request #%d is %s; Mend works on an open one", req.PR, strings.ToLower(d.State)))
 		return
 	}
-	row, err := s.startMendSession(req.Repo, "", mendTargetOf(d), mendRequest{Model: req.Model, Fix: fix, Note: req.Note})
+	row, err := s.startMendSession(req.Repo, "", mendTargetOf(d), mendRequest{
+		Model: req.Model,
+		Fix:   fix,
+		Note:  req.Note,
+	})
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
@@ -670,7 +758,11 @@ func (s *Server) answerPRQuestion(id string, q store.WorkEntry, req WorkAnswerRe
 			return err
 		}
 	}
-	_, err := s.workSvc().AnswerQuestion(id, q.ID, work.Answer{Answers: req.Answers, Text: req.Text, YouDecide: req.YouDecide})
+	_, err := s.workSvc().AnswerQuestion(id, q.ID, work.Answer{
+		Answers:   req.Answers,
+		Text:      req.Text,
+		YouDecide: req.YouDecide,
+	})
 	return err
 }
 
