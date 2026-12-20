@@ -78,6 +78,29 @@ public enum WorkLedger {
     }
 }
 
+/// What a snapshot id such as "fixture:request:login:open" asks for: a page of the fixture commission, and
+/// whether every collapsible section is open.
+public struct FixturePageRequest: Equatable, Sendable {
+    public let page: WorkPage
+    public let open: Bool
+
+    /// nil when `id` is not a fixture request. The segment after "request" names the page: master, pr, or the id
+    /// of one of `pieceIDs`; a missing or unknown segment gives the overview. A trailing "open" opens every section.
+    public init?(_ id: String, pieceIDs: [String]) {
+        var parts = id.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
+        guard parts.count >= 2, parts[0] == "fixture", parts[1] == "request" else { return nil }
+        parts.removeFirst(2)
+        open = parts.last == "open"
+        if open { parts.removeLast() }
+        switch parts.first {
+        case "master": page = .master
+        case "pr": page = .pullRequest
+        case let piece? where pieceIDs.contains(piece): page = .piece(piece)
+        default: page = .overview
+        }
+    }
+}
+
 /// Turns a horizontal trackpad swipe into at most one page step per gesture. A swipe that is mostly vertical
 /// is a scroll and never steps.
 public struct PageSwipe: Sendable {

@@ -110,4 +110,45 @@ final class WorkPagesTests: XCTestCase {
         XCTAssertNil(swipe.feed(dx: 30, dy: 80, began: false, ended: false))
         XCTAssertNil(swipe.feed(dx: 30, dy: 80, began: false, ended: true))
     }
+
+    // MARK: Fixture ids
+
+    private let pieces = ["login", "ui"]
+
+    func testFixtureRequestIds() {
+        func ask(_ id: String) -> FixturePageRequest? { FixturePageRequest(id, pieceIDs: pieces) }
+        XCTAssertEqual(ask("fixture:request"), FixturePageRequest("fixture:request", pieceIDs: []))
+        XCTAssertEqual(ask("fixture:request")?.page, .overview)
+        XCTAssertEqual(ask("fixture:request")?.open, false)
+        XCTAssertEqual(ask("fixture:request:master")?.page, .master)
+        XCTAssertEqual(ask("fixture:request:pr")?.page, .pullRequest)
+        XCTAssertEqual(ask("fixture:request:login")?.page, .piece("login"))
+        XCTAssertEqual(ask("fixture:request:open")?.page, .overview)
+        XCTAssertEqual(ask("fixture:request:open")?.open, true)
+        for (suffix, page) in [("master", WorkPage.master), ("pr", .pullRequest), ("login", .piece("login"))] {
+            XCTAssertEqual(ask("fixture:request:\(suffix):open")?.page, page)
+            XCTAssertEqual(ask("fixture:request:\(suffix):open")?.open, true)
+        }
+    }
+
+    func testUnknownFixtureSegmentIsTheOverview() {
+        let r = FixturePageRequest("fixture:request:nonsense", pieceIDs: pieces)
+        XCTAssertEqual(r?.page, .overview, "never an empty piece page")
+        XCTAssertEqual(FixturePageRequest("fixture:request:nonsense:open", pieceIDs: pieces)?.page, .overview)
+        XCTAssertEqual(FixturePageRequest("fixture:request:", pieceIDs: pieces)?.page, .overview)
+    }
+
+    func testOtherIdsAreNotFixtureRequests() {
+        XCTAssertNil(FixturePageRequest("fixture:chat", pieceIDs: pieces))
+        XCTAssertNil(FixturePageRequest("settings:projects", pieceIDs: pieces))
+    }
+
+    func testRemovedPageResolvesToOverviewThenStaysThere() {
+        let before: [WorkPage] = [.overview, .master, .piece("a")]
+        let after: [WorkPage] = [.overview, .master]
+        XCTAssertEqual(WorkPages.resolve(.piece("a"), in: before), .piece("a"))
+        let gone = WorkPages.resolve(.piece("a"), in: after)
+        XCTAssertEqual(gone, .overview)
+        XCTAssertEqual(WorkPages.resolve(gone, in: before), .overview, "the piece coming back does not pull the page back")
+    }
 }

@@ -9,7 +9,8 @@ import SwiftUI
 /// With GUILD_SNAPSHOT_LIST=1 the request list is filled with fixture requests, quick fixes and projects. Its pages: "list" (nothing
 /// selected: the start box), "list:selected" (the fixture request open), "list:compose" (New request), "list:filtered" (one project),
 /// "list:search" (a search typed) and "list:more" (every finished request shown). "settings:projects" draws Settings > Projects.
-/// GUILD_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and GUILD_SNAPSHOT_APPEARANCE=dark
+/// GUILD_SNAPSHOT_AUDIENCE=domain_expert draws as a domain expert would see it (no key hints).
+/// GUILD_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and GUILD_SNAPSHOT_APPEARANCE=dark (or light)
 /// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request without a daemon and "fixture:request:open"
 /// the same with every collapsible section open ("fixture:request:master", ":login" and ":pr" draw the master, a journeyman and the pull request page; add ":open" last to open every section), "fixture:chat" the same with the planner chat panel open; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
 /// (the Routing pane) are drawn from fixed data too. These pages are drawn in an offscreen window of that size, so a long page
@@ -27,7 +28,12 @@ enum Snapshot {
             .split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
         let size = (env["GUILD_SNAPSHOT_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
         let want = size.count == 2 ? CGSize(width: size[0], height: size[1]) : nil
-        if env["GUILD_SNAPSHOT_APPEARANCE"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
+        if let a = env["GUILD_SNAPSHOT_AUDIENCE"] { AppModel.shared.setSnapshotAudience(UserAudience(setting: a)) }
+        switch env["GUILD_SNAPSHOT_APPEARANCE"] {
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        default: break
+        }
         if env["GUILD_SNAPSHOT_LIST"] == "1" {
             SnapshotFixture.shellWorks = SnapshotFixture.makeShellWorks()
             SnapshotFixture.shellFast = SnapshotFixture.makeShellFast()
@@ -171,7 +177,7 @@ enum Snapshot {
         SnapshotFixture.useFixtures = true
         SnapshotFixture.openAll = id.hasSuffix(":open") || id.hasPrefix("fixture:analytics") || id == "fixture:questions" || id == "settings:routing" || id == "settings:rubrics-open" || id == "settings:skill-sheet-edit"
         SnapshotFixture.openChat = id.hasPrefix("fixture:chat")
-        SnapshotFixture.page = fixturePage(id)
+        SnapshotFixture.page = FixturePageRequest(id, pieceIDs: SnapshotFixture.pieceIDs)?.page ?? .overview
         defer {
             SnapshotFixture.page = .overview
             SnapshotFixture.useFixtures = false
@@ -209,23 +215,11 @@ enum Snapshot {
         } else {
             let c = model.workController(for: SnapshotFixture.workID)
             SnapshotFixture.load(into: c)
+            c.page = SnapshotFixture.page
             let work = WorkView(controller: c).environmentObject(model)
             page = AnyView(work.frame(width: width, height: height, alignment: .top))
         }
         await writeOffscreen(AnyView(page.background(Color(nsColor: .windowBackgroundColor)).themed(model.theme)), to: url)
-    }
-
-    /// The page of the fixture request a "fixture:request:<page>[:open]" id draws: master, login (a piece's journeyman page),
-    /// pr; anything else is the overview.
-    static func fixturePage(_ id: String) -> WorkPage {
-        let parts = id.split(separator: ":").map(String.init)
-        guard parts.count >= 3, parts[0] == "fixture", parts[1] == "request" else { return .overview }
-        switch parts[2] {
-        case "master": return .master
-        case "pr": return .pullRequest
-        case "open": return .overview
-        default: return .piece(parts[2])
-        }
     }
 
     /// The Analytics window tab a fixture page draws: "fixture:analytics" (Overview, or "fixture:analytics:<tab>" for any tab),
@@ -248,7 +242,12 @@ enum Snapshot {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: size.width, height: size.height),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
-        window.appearance = NSApp.appearance
+        // The app's own appearance sync can reset NSApp.appearance once settings load, so the pictured window keeps what was asked for.
+        switch ProcessInfo.processInfo.environment["GUILD_SNAPSHOT_APPEARANCE"] {
+        case "dark": window.appearance = NSAppearance(named: .darkAqua)
+        case "light": window.appearance = NSAppearance(named: .aqua)
+        default: window.appearance = NSApp.appearance
+        }
         window.setFrameOrigin(NSPoint(x: -30000, y: -30000))
         window.orderBack(nil)
         try? await Task.sleep(for: .seconds(2))

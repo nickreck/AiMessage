@@ -72,6 +72,8 @@ final class WorkController: ObservableObject {
     @Published private(set) var chat = PlannerChat()
     /// Stalled and violation notices up to this entry id have been dismissed.
     @Published var dismissedNotice: Int64 = 0
+    /// The page of the commission page on show. It may name a page that has since gone; use `shownPage`.
+    @Published var page = SnapshotFixture.page
 
     let workID: String
     private let client: DaemonClient
@@ -83,6 +85,18 @@ final class WorkController: ObservableObject {
         self.workID = workID
         self.client = client
     }
+
+    /// The pages the commission has now, in strip order.
+    var pages: [WorkPage] {
+        guard let detail else { return [.overview, .master] }
+        let hasWorker = !detail.work.workerSession.isEmpty || detail.sessions.contains { $0.role == "worker" }
+        return WorkPages.list(board: detail.board, hasWorker: hasWorker, hasPullRequest: !detail.deliverables.isEmpty)
+    }
+
+    /// `page`, or the overview when that page is gone.
+    var shownPage: WorkPage { WorkPages.resolve(page, in: pages) }
+
+    func stepPage(_ delta: Int) { page = WorkPages.step(from: shownPage, by: delta, in: pages) }
 
     /// An `work` event: the item or its ledger changed. Events can be missed, so a fetch never relies on them.
     func receive() { Task { await refresh() } }

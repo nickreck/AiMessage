@@ -21,6 +21,8 @@ enum SnapshotFixture {
     static var openChat = false
     /// The page of the request the snapshot hook wants shown ("fixture:request:master", "fixture:request:login", "fixture:request:pr").
     static var page = WorkPage.overview
+    /// The pieces of the fixture request, for "fixture:request:<piece>".
+    static let pieceIDs = ["login", "ui", "docs", "old"]
 
     /// Preview snapshots of the whole window (GUILD_SNAPSHOT_LIST=1): requests, quick fixes and projects that stand in for the
     /// daemon's lists, so the request list has something to show. nil otherwise.

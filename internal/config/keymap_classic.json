@@ -36,5 +36,7 @@
   "todos": ["d", "shift+cmd+d"],
   "top": ["gg", "home"],
   "up": ["k", "up"],
-  "usage": ["u"]
+  "usage": ["u"],
+  "work_page_next": ["alt+cmd+]"],
+  "work_page_prev": ["alt+cmd+["]
 }

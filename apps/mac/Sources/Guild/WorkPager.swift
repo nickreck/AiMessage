@@ -9,7 +9,9 @@ struct WorkPagerStrip: View {
     @Environment(\.appTheme) private var theme
     let pages: [WorkPage]
     let board: PieceBoard?
-    @Binding var page: WorkPage
+    /// The page on show (already resolved against `pages`) and what to call when another is picked.
+    let selected: WorkPage
+    let select: (WorkPage) -> Void
 
     var body: some View {
         HStack(spacing: AppSpacing.sm) {
@@ -18,32 +20,33 @@ struct WorkPagerStrip: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: AppSpacing.sm) {
                         ForEach(pages, id: \.self) { p in
-                            Button { page = p } label: {
+                            Button { select(p) } label: {
                                 Label(p.title(board: board), systemImage: p.symbol)
                                     .font(AppFont.meta.weight(.medium)).lineLimit(1)
                                     .padding(.horizontal, AppSpacing.lg).padding(.vertical, 4)
-                                    .foregroundStyle(p == page ? Color.white : theme.text.opacity(0.75))
-                                    .background(p == page ? theme.accent : theme.text.opacity(0.08), in: Capsule())
+                                    .foregroundStyle(p == selected ? Color.white : theme.text.opacity(0.75))
+                                    .background(p == selected ? theme.accent : theme.text.opacity(0.08), in: Capsule())
                             }
                             .buttonStyle(.plain)
-                            .accessibilityAddTraits(p == page ? .isSelected : [])
+                            .accessibilityAddTraits(p == selected ? .isSelected : [])
                             .id(p)
                         }
                     }
                     .padding(.vertical, 2)
                 }
-                .onChange(of: page) { _, new in proxy.scrollTo(new) }
+                .onAppear { proxy.scrollTo(selected) }
+                .onChange(of: selected) { _, new in proxy.scrollTo(new) }
             }
             arrow("chevron.right", 1, help: "Next page")
         }
     }
 
     private func arrow(_ symbol: String, _ delta: Int, help: String) -> some View {
-        Button { page = WorkPages.step(from: page, by: delta, in: pages) } label: {
+        Button { select(WorkPages.step(from: selected, by: delta, in: pages)) } label: {
             Image(systemName: symbol).frame(width: 22, height: 22)
         }
         .buttonStyle(.borderless)
-        .disabled(WorkPages.step(from: page, by: delta, in: pages) == page)
+        .disabled(WorkPages.step(from: selected, by: delta, in: pages) == selected)
         .help(help)
         .accessibilityLabel(help)
     }

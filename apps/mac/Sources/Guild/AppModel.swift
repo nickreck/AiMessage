@@ -287,6 +287,19 @@ final class AppModel: ObservableObject {
         return works.first { $0.id == id }
     }
 
+    /// The commission whose page is on screen, if any.
+    var shownWorkID: String? {
+        if showingPage { return nil }
+        if let target = open { return target.workID }
+        return SidebarID.workID(selectedID)
+    }
+
+    /// Moves the commission on screen to its next or previous page.
+    func stepWorkPage(_ delta: Int) {
+        guard let id = shownWorkID else { return }
+        workController(for: id).stepPage(delta)
+    }
+
     func session(_ id: String) -> Session? { sessions.first { $0.id == id } }
     /// A closed task, as listed under Done.
     func closedTask(_ id: String) -> Session? { closedTasks.first { $0.id == id } }
@@ -300,7 +313,9 @@ final class AppModel: ObservableObject {
     var keyStyle: String { KeyPresets.style(settings.str("key_style")) }
 
     /// Who the user is, from the `audience` setting; missing means engineer.
-    var audience: UserAudience { UserAudience(setting: settings.str("audience")) }
+    /// Set only by the snapshot hook, which must keep its audience when settings load from the daemon.
+    private var snapshotAudience: UserAudience?
+    var audience: UserAudience { snapshotAudience ?? UserAudience(setting: settings.str("audience")) }
 
     /// Engineers see the key hints; domain experts don't (every key still works for them).
     var isEngineer: Bool { audience.showsKeys }
@@ -324,6 +339,9 @@ final class AppModel: ObservableObject {
     func tip(_ name: String, _ action: String? = nil) -> String {
         KeyHints.tip(name, keys: action.flatMap { keymap[$0] } ?? [], for: audience)
     }
+
+    /// For the snapshot hook: draws the pages as the given audience would see them.
+    func setSnapshotAudience(_ audience: UserAudience) { snapshotAudience = audience }
 
     var notifyEnabled: Bool { settings["notify"] == nil ? true : settings.bool("notify") }
 

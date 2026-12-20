@@ -52,6 +52,8 @@ public enum KeyPresets {
         "top": ["gg", "home"],
         "up": ["k", "up"],
         "usage": ["gu"],
+        "work_page_next": ["alt+cmd+]"],
+        "work_page_prev": ["alt+cmd+["],
     ]
 
     /// Classic: the single letters the app had before Vim became the default.
@@ -94,6 +96,8 @@ public enum KeyPresets {
         "top": ["gg", "home"],
         "up": ["k", "up"],
         "usage": ["u"],
+        "work_page_next": ["alt+cmd+]"],
+        "work_page_prev": ["alt+cmd+["],
     ]
 
     /// The preset of a key style: "classic" is Classic, anything else (empty included) is Vim, as in the daemon.

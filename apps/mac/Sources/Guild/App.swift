@@ -111,6 +111,9 @@ struct AppCommands: Commands {
             Divider()
             Button("Previous Item") { model.cycleOpen(-1) }.shortcut("prev", in: km)
             Button("Next Item") { model.cycleOpen(1) }.shortcut("next", in: km)
+            Divider()
+            Button("Previous Page") { model.stepWorkPage(-1) }.shortcut("work_page_prev", in: km).disabled(model.shownWorkID == nil)
+            Button("Next Page") { model.stepWorkPage(1) }.shortcut("work_page_next", in: km).disabled(model.shownWorkID == nil)
         }
         // The highlighted task. Moving between items is in the Go menu, so no two items share a shortcut.
         CommandMenu("Errand") {

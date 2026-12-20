@@ -11,7 +11,6 @@ struct WorkView: View {
     @Environment(\.appTheme) private var theme
     @Environment(\.colorScheme) private var scheme
 
-    @State private var page = SnapshotFixture.page
     @State private var chatOpen = SnapshotFixture.openChat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -45,13 +44,13 @@ struct WorkView: View {
     }
 
     private func loaded(_ detail: WorkDetail) -> some View {
-        let pages = WorkPages.list(board: detail.board, hasWorker: hasWorker(detail), hasPullRequest: !detail.deliverables.isEmpty)
-        let shown = WorkPages.resolve(page, in: pages)
+        let pages = controller.pages
+        let shown = controller.shownPage
         return VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 header(detail)
                 if detail.work.isReadOnly { ReadOnlyBanner(work: detail.work) }
-                WorkPagerStrip(pages: pages, board: detail.board, page: $page)
+                WorkPagerStrip(pages: pages, board: detail.board, selected: shown) { controller.page = $0 }
             }
             .padding(.horizontal, AppSpacing.wide).padding(.top, AppSpacing.wide).padding(.bottom, AppSpacing.lg)
             .readableColumn(760, fraction: 0.55, growth: 1.7)
@@ -64,11 +63,11 @@ struct WorkView: View {
                     .frame(maxWidth: .infinity, alignment: .top)
             }
             .background(PageSwipeCatcher { delta in
-                withAnimation(AppMotion.play(.easeInOut(duration: 0.2), reduce: reduceMotion)) {
-                    page = WorkPages.step(from: shown, by: delta, in: pages)
-                }
+                withAnimation(AppMotion.play(.easeInOut(duration: 0.2), reduce: reduceMotion)) { controller.stepPage(delta) }
             })
         }
+        // A page that went away (a piece removed from the plan) leaves the strip on the overview, and stays there.
+        .onChange(of: pages) { _, _ in controller.page = controller.shownPage }
     }
 
     @ViewBuilder
@@ -80,11 +79,6 @@ struct WorkView: View {
         case .worker: WorkJourneymanPage(controller: controller, detail: detail, pieceID: nil, openChat: { setChat(true) })
         case .pullRequest: WorkPullRequestPage(controller: controller, detail: detail)
         }
-    }
-
-    /// A journeyman exists, or did: the single builder of a commission without pieces.
-    private func hasWorker(_ detail: WorkDetail) -> Bool {
-        !detail.work.workerSession.isEmpty || detail.sessions.contains { $0.role == "worker" }
     }
 
     // MARK: Chat panel
