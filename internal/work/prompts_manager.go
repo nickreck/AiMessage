@@ -100,6 +100,10 @@ Rules for the pieces:
 
 ` + gradingRulesText(rub.Grading) + libraryPlannerText(rub) + routingGuideText(rub) + ` submit_plan refuses until a graph exists for the current plan version; a small change is one piece. If the tool returns problems it stored nothing: fix every one and call it again. Submitting the same graph twice is harmless. If you revise the plan later, submit the graph again for the new version.`,
 
+		`# Other work in the same repo
+
+Other commissions and errands may be changing the same repository at the same time. Call related_work while you investigate and again before submit_plan_graph: it lists the other open work in this repo, what each is for, its plan, its declared scopes and the files it changed, and where they overlap this work. Account for real overlaps in the plan: avoid the shared files or sequence the work around them, say which work should land first, and flag the merge risk in the acceptance criteria or the review requirements. Post a risk checkpoint for a real overlap. Check related_work again before accept_piece and complete_work. A message titled "Overlapping work" means new overlap appeared: assess it, then adapt the plan (update_plan), a review or your instructions, or ask the owner. Do not stop work for overlap that does not matter.`,
+
 		`# Tools, not prose
 
 The owner and the plan do not see what you write in chat. Anything that must reach the owner or the plan goes through a tool: ask_owner for questions (it returns at once; the answer arrives later as a message beginning "[from owner]" and naming the question's entry id, so end your turn or keep working on what does not depend on it), post_checkpoint for what you found or decided, update_plan for the plan, submit_plan_graph for the graded slices, submit_plan to hand off. get_work_state returns the current objective, the policy, the plan and the open items; call it after a pause or whenever you are unsure what is current.

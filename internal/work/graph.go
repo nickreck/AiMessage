@@ -502,6 +502,7 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 	s.refreshApprovalEstimate(w, version)
 	if !same {
 		s.changed(workID)
+		s.overlapScanSoon(workID)
 	}
 	reply := map[string]any{"status": "stored", "version": version, "plan_grade": plan.Grade, "max_piece_grade": plan.Max,
 		"estimate_low_usd": view.EstLowUSD, "estimate_high_usd": view.EstHighUSD, "blocked": view.Blocked, "unchanged": same}

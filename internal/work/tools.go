@@ -63,6 +63,11 @@ func ManagerToolsWith(r factory.Rubrics, skills []SkillInfo) []ToolSpec {
 			InputSchema: object(props{}),
 		},
 		{
+			Name:        "related_work",
+			Description: "Lists the other open commissions and running errands in the same repo: what each is for, its phase, an excerpt of its plan, its declared scopes and the files it changed (committed or not), and where they overlap this work item. Call it while planning, again before submit_plan_graph, and before accept_piece and complete_work. Read-only.",
+			InputSchema: object(props{}),
+		},
+		{
 			Name:        "post_checkpoint",
 			Description: "Tell the owner something worth their attention: a finding, hypothesis, risk or alternative, or record a decision. Not for narrating tool use. With kind \"decision\" (or \"direction\", for challenging the owner's solution) the result is \"proceed\" or \"ask\" according to the autonomy policy for the class: on \"ask\" the decision is put to the owner as a question and you must not act on it until the answer arrives. kind \"shape\" records what kind of objective this is (title: solution, outcome, experiment or exploratory).",
 			InputSchema: object(props{
