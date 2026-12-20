@@ -123,11 +123,3 @@ struct WorkJourneymanPage: View {
         }
     }
 }
-
-/// The pull request the commission delivered. Its own page follows with the PR lifecycle.
-struct WorkPullRequestPage: View {
-    @ObservedObject var controller: WorkController
-    let detail: WorkDetail
-
-    var body: some View { DeliverableCard(controller: controller, detail: detail) }
-}

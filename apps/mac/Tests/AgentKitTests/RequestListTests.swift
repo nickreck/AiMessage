@@ -21,8 +21,8 @@ final class RequestListTests: XCTestCase {
     }
 
     func testFinishedRequestsStayUnderEarlierNewestFirst() {
-        let all = items([work("a"), work("d1", phase: "done", updated: "2026-12-16T10:00:00Z"),
-                         work("c", phase: "planning", extra: ["closed": true]), work("d2", phase: "done", updated: "2026-12-17T12:00:00Z")])
+        let all = items([work("a"), work("d1", phase: "merged", updated: "2026-12-16T10:00:00Z"),
+                         work("c", phase: "planning", extra: ["closed": true]), work("d2", phase: "merged", updated: "2026-12-17T12:00:00Z")])
         let l = RequestList.layout(all)
         XCTAssertEqual(l.active.map(\.id), ["w:a"])
         XCTAssertEqual(l.earlier.map(\.id), ["w:d2", "w:c", "w:d1"], "newest first")
@@ -32,7 +32,7 @@ final class RequestListTests: XCTestCase {
     }
 
     func testEarlierIsCutAndShowMoreAddsAPage() {
-        let finished = (0..<25).map { work("d\($0)", phase: "done", updated: String(format: "2026-12-17T10:%02d:00Z", $0)) }
+        let finished = (0..<25).map { work("d\($0)", phase: "merged", updated: String(format: "2026-12-17T10:%02d:00Z", $0)) }
         let all = items(finished)
         let first = RequestList.layout(all)
         XCTAssertEqual(first.earlier.count, RequestList.earlierPage)
@@ -61,7 +61,7 @@ final class RequestListTests: XCTestCase {
     // MARK: Filter and search
 
     func testProjectFilter() {
-        let all = items([work("a", repo: "web"), work("b", repo: "api"), work("c", phase: "done", repo: "web")])
+        let all = items([work("a", repo: "web"), work("b", repo: "api"), work("c", phase: "merged", repo: "web")])
         let l = RequestList.layout(all, project: "web")
         XCTAssertEqual(l.ids, ["w:a", "w:c"])
         XCTAssertEqual(RequestList.layout(all, project: "").ids.count, 3, "empty means every project")
@@ -86,14 +86,14 @@ final class RequestListTests: XCTestCase {
         XCTAssertEqual(ask.needsYou, 3)
         XCTAssertEqual(ask.status, "Waiting for you")
         XCTAssertFalse(RequestList.item(work: work("a")).showsDot)
-        XCTAssertFalse(RequestList.item(work: work("a", phase: "done", needs: 2)).showsDot, "a delivered request waits on nobody")
+        XCTAssertFalse(RequestList.item(work: work("a", phase: "merged", needs: 2)).showsDot, "a delivered request waits on nobody")
         XCTAssertNil(RequestList.badge(0))
         XCTAssertEqual(RequestList.badge(4), "4")
         XCTAssertEqual(RequestList.badge(100), "99+")
     }
 
     func testDockBadgeCountsRequestsAndClearsAtZero() {
-        let all = items([work("a", needs: 3), work("b", needs: 1), work("c"), work("d", phase: "done", needs: 2)],
+        let all = items([work("a", needs: 3), work("b", needs: 1), work("c"), work("d", phase: "merged", needs: 2)],
                         fast: [FastLaneItem(id: "s", name: "Fix", project: "app", status: "approval", exited: false)])
         XCTAssertEqual(RequestList.waitingCount(all), 3)
         XCTAssertEqual(RequestList.dockBadge(waiting: 3), "3")
@@ -104,9 +104,12 @@ final class RequestListTests: XCTestCase {
     func testProgressFromPiecesElsePhase() {
         XCTAssertEqual(RequestList.fraction(phase: "implementing", pieces: PieceProgress(done: 2, total: 5)), 0.4)
         XCTAssertEqual(RequestList.fraction(phase: "implementing", pieces: PieceProgress(done: 9, total: 5)), 1)
-        XCTAssertEqual(RequestList.fraction(phase: "planning", pieces: nil)!, 1.0 / 6, accuracy: 1e-9)
-        XCTAssertEqual(RequestList.fraction(phase: "implementing", pieces: PieceProgress(done: 0, total: 0))!, 4.0 / 6, accuracy: 1e-9)
-        XCTAssertEqual(RequestList.fraction(phase: "done", pieces: nil), 1)
+        XCTAssertEqual(RequestList.fraction(phase: "planning", pieces: nil)!, 1.0 / 9, accuracy: 1e-9)
+        XCTAssertEqual(RequestList.fraction(phase: "implementing", pieces: PieceProgress(done: 0, total: 0))!, 4.0 / 9, accuracy: 1e-9)
+        XCTAssertEqual(RequestList.fraction(phase: "done", pieces: nil)!, 6.0 / 9, accuracy: 1e-9, "opening the pull request")
+        XCTAssertEqual(RequestList.fraction(phase: "done", pieces: nil, closed: true), 1, "a legacy delivery")
+        XCTAssertEqual(RequestList.fraction(phase: "merged", pieces: nil, closed: true), 1)
+        XCTAssertNil(RequestList.fraction(phase: "not_merged", pieces: nil, closed: true))
         XCTAssertNil(RequestList.fraction(phase: "cancelled", pieces: nil))
         XCTAssertNil(RequestList.fraction(phase: "something_new", pieces: nil))
     }

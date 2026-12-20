@@ -53,10 +53,17 @@ struct ErrorCard: View {
 struct ReadOnlyBanner: View {
     let work: WorkItem
 
+    private var text: String {
+        switch WorkPhase(rawValue: work.phase) {
+        case .cancelled: return "This commission was cancelled. You can read it, but not change it."
+        case .merged: return "This commission is finished: its pull request was merged. You can read it, but not change it."
+        case .notMerged: return "This commission is closed: its pull request was closed without being merged. You can read it, but not change it."
+        default: return "This commission is closed. You can read it, but not change it."
+        }
+    }
+
     var body: some View {
-        Label(work.isCancelled ? "This commission was cancelled. You can read it, but not change it."
-                               : "This commission is closed. You can read it, but not change it.",
-              systemImage: "lock")
+        Label(text, systemImage: "lock")
             .font(AppFont.body).foregroundStyle(.secondary)
             .padding(AppSpacing.xl)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -73,6 +80,9 @@ struct PhaseStepper: View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             if model.cancelled {
                 Label("Cancelled", systemImage: "xmark.octagon.fill").font(AppFont.label).foregroundStyle(theme.bad)
+            }
+            if model.notMerged {
+                Label("Closed, not merged", systemImage: "xmark.circle.fill").font(AppFont.label).foregroundStyle(theme.wait)
             }
             HStack(alignment: .top, spacing: 0) {
                 ForEach(Array(model.steps.enumerated()), id: \.offset) { i, step in
@@ -92,7 +102,7 @@ struct PhaseStepper: View {
                     .accessibilityLabel("\(step.label), \(step.state.rawValue)")
                 }
             }
-            .opacity(model.cancelled ? 0.4 : 1)
+            .opacity(model.cancelled || model.notMerged ? 0.4 : 1)
             if model.paused {
                 Label("Paused. The master and journeyman get nothing new until you resume.", systemImage: "pause.circle.fill")
                     .font(AppFont.body).foregroundStyle(theme.wait)
@@ -222,7 +232,7 @@ struct DeliverableCard: View {
                 }
                 if listed.isEmpty && links.isEmpty {
                     if !prFailed {
-                        Text(detail.work.phase == WorkPhase.done.rawValue ? "No link was recorded for this commission."
+                        Text(WorkPhase(rawValue: detail.work.phase)?.masterFinished == true ? "No link was recorded for this commission."
                              : "Nothing is ready to review yet. The link appears here when the journeymen have something to show.")
                             .font(AppFont.body).foregroundStyle(.secondary)
                     }

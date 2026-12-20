@@ -138,3 +138,45 @@ struct EffortPickList: View {
         }
     }
 }
+
+/// The models the daemon offers. A failed load is kept to be shown, not swallowed.
+@MainActor
+final class ModelCatalog: ObservableObject {
+    @Published private(set) var models: [JSON] = []
+    @Published private(set) var error = ""
+
+    func load(from model: AppModel) async {
+        do {
+            models = try await model.getJSON("/v1/models").list("models")
+            error = ""
+        } catch {
+            self.error = "Couldn't load the models: " + errorText(error)
+        }
+    }
+}
+
+/// A menu to pick the model of an agent; "Default" leaves it to the daemon's settings.
+struct ModelMenu: View {
+    @Binding var modelID: String
+    let models: [JSON]
+    /// Finishes the tooltip: "Model for <purpose>".
+    let purpose: String
+
+    private var chosenModel: JSON? { models.first { $0.str("id") == modelID } }
+    private var title: String { chosenModel.map { ModelChoice.label($0) } ?? (modelID.isEmpty ? "Default" : modelID) }
+
+    var body: some View {
+        Menu {
+            Picker("Model", selection: $modelID) {
+                Text("Default").tag("")
+                if !modelID.isEmpty && chosenModel == nil { Text(modelID).tag(modelID) }
+                ForEach(Array(ModelChoice.ordered(models).enumerated()), id: \.offset) { _, m in
+                    Text("\(ModelChoice.toolName(m.str("tool"))) · \(ModelChoice.label(m))").tag(m.str("id"))
+                }
+            }
+            .pickerStyle(.inline)
+        } label: { Text(title).lineLimit(1).truncationMode(.tail) }
+            .menuStyle(.button).controlSize(.small)
+            .help("Model for \(purpose)")
+    }
+}

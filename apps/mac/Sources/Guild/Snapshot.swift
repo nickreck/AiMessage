@@ -12,7 +12,7 @@ import SwiftUI
 /// GUILD_SNAPSHOT_AUDIENCE=domain_expert draws as a domain expert would see it (no key hints).
 /// GUILD_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and GUILD_SNAPSHOT_APPEARANCE=dark (or light)
 /// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request without a daemon and "fixture:request:open"
-/// the same with every collapsible section open ("fixture:request:master", ":login" and ":pr" draw the master, a journeyman and the pull request page; add ":open" last to open every section), "fixture:chat" the same with the planner chat panel open; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
+/// the same with every collapsible section open ("fixture:request:master", ":login" and ":pr" draw the master, a journeyman and the pull request page; add ":open" last to open every section), "fixture:chat" the same with the planner chat panel open; "fixture:request:pr:<state>" draws the pull request page in the state green (draft ready), review (in review, Merge offered), merge (a merge waiting) or stale (the last refresh failed); "fixture:session-pr" draws the pull request rows of a session's overview; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
 /// (the Routing pane) are drawn from fixed data too. These pages are drawn in an offscreen window of that size, so a long page
 /// is not cut off by the screen.
 /// GUILD_SNAPSHOT_WINDOW=WxH sets the live window's content size (820 is the narrowest it goes), and <dir>/toolbar.txt then says
@@ -177,7 +177,9 @@ enum Snapshot {
         SnapshotFixture.useFixtures = true
         SnapshotFixture.openAll = id.hasSuffix(":open") || id.hasPrefix("fixture:analytics") || id == "fixture:questions" || id == "settings:routing" || id == "settings:rubrics-open" || id == "settings:skill-sheet-edit"
         SnapshotFixture.openChat = id.hasPrefix("fixture:chat")
-        SnapshotFixture.page = FixturePageRequest(id, pieceIDs: SnapshotFixture.pieceIDs)?.page ?? .overview
+        let request = FixturePageRequest(id, pieceIDs: SnapshotFixture.pieceIDs)
+        SnapshotFixture.page = request?.page ?? .overview
+        SnapshotFixture.pullRequestVariant = request?.variant ?? ""
         defer {
             SnapshotFixture.page = .overview
             SnapshotFixture.useFixtures = false
@@ -210,6 +212,17 @@ enum Snapshot {
                 _ = BusinessReportExport.writePDF(report, theme: model.theme, to: url.deletingPathExtension().appendingPathExtension("pdf"))
             }
             page = AnyView(AnalyticsWindow(tab: tab, snapshot: true).environmentObject(model).frame(width: max(width, 1000)))
+        } else if id == "fixture:session-pr" {
+            // The pull request rows as a session's overview lists them: the shared row in its ordinary mode.
+            let rows = [SnapshotFixture.pullRequest(variant: "green"), SnapshotFixture.pullRequest(variant: "")]
+            page = AnyView(OverviewCard {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(rows.indices, id: \.self) { i in
+                        if i > 0 { Divider() }
+                        PRRow(pr: rows[i]).environmentObject(model).padding(AppSpacing.xl)
+                    }
+                }
+            }.padding(AppSpacing.section).frame(width: width, alignment: .top))
         } else if id == "fixture:questions" {
             page = AnyView(QuestionsPanel().padding(AppSpacing.section).environmentObject(model).frame(width: width, height: height, alignment: .top))
         } else {

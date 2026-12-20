@@ -103,9 +103,12 @@ public enum WorkLedger {
 public struct FixturePageRequest: Equatable, Sendable {
     public let page: WorkPage
     public let open: Bool
+    /// The state of the pull request the page draws ("fixture:request:pr:<variant>"); empty for the default one.
+    public let variant: String
 
     /// nil when `id` is not a fixture request. The segment after "request" names the page: master, pr, or the id
-    /// of one of `pieceIDs`; a missing or unknown segment gives the overview. A trailing "open" opens every section.
+    /// of one of `pieceIDs`; a missing or unknown segment gives the overview. After "pr" a second segment names a variant of
+    /// the pull request. A trailing "open" opens every section.
     public init?(_ id: String, pieceIDs: [String]) {
         var parts = id.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
         guard parts.count >= 2, parts[0] == "fixture", parts[1] == "request" else { return nil }
@@ -114,10 +117,14 @@ public struct FixturePageRequest: Equatable, Sendable {
         if open { parts.removeLast() }
         switch parts.first {
         case "master": page = .master
-        case "pr": page = .pullRequest
+        case "pr":
+            page = .pullRequest
+            variant = parts.count > 1 ? parts[1] : ""
+            return
         case let piece? where pieceIDs.contains(piece): page = .piece(piece)
         default: page = .overview
         }
+        variant = ""
     }
 }
 
