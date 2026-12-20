@@ -17,6 +17,11 @@ enum ModelChoice {
             .map(\.element)
     }
 
+    /// The models a role may pick: a planner only Claude's (`WorkRole.modelTool`), anyone else all of them.
+    static func forRole(_ role: String, models: [JSON]) -> [JSON] {
+        ordered(models, tool: WorkRole.modelTool(role: role))
+    }
+
     static func label(_ m: JSON) -> String { m.str("name").isEmpty ? m.str("id") : m.str("name") }
 
     static func toolName(_ tool: String) -> String {

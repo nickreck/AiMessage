@@ -82,7 +82,7 @@ struct WorkOverviewPage: View {
                 }
                 ForEach(Array(detail.sessions.enumerated()), id: \.offset) { i, row in
                     if i > 0 { Divider().padding(.leading, AppSpacing.xl) }
-                    if let s = model.session(row.id) ?? Session(row.json) { AgentRow(session: s) }
+                    if let s = model.session(row.id) ?? Session(row.json) { AgentRow(session: s, readOnly: detail.work.isReadOnly) }
                 }
             }
         }

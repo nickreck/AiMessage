@@ -951,9 +951,13 @@ public enum WorkRole {
         role == "manager" || role == "worker" || policy == "readonly"
     }
 
-    /// Whether the app offers to change a session's model. A manager or worker runs on the model its work
-    /// item was created with, so the control is hidden for them. Retry stays.
-    public static func canChangeModel(role: String) -> Bool { role != "manager" && role != "worker" }
+    /// Whether the app offers to change a session's model. A builder or reviewer runs on the model its
+    /// commission chose, so the control is hidden for them. The planner may switch, within Claude (see
+    /// `modelTool`). Retry stays.
+    public static func canChangeModel(role: String) -> Bool { role != "worker" && role != "reviewer" }
+
+    /// The only tool a role's model may come from: the planner stays on Claude. Nil means any tool.
+    public static func modelTool(role: String) -> String? { role == "manager" ? "claude" : nil }
 
     /// The line under a worker's composer: what you type there reaches the manager too.
     public static func composerHint(role: String) -> String? {
