@@ -39,7 +39,33 @@ public enum WorkPage: Hashable, Sendable {
     }
 }
 
+/// One tab on the strip: what to draw and say for a page.
+public struct WorkPageTab: Hashable, Sendable {
+    public let page: WorkPage
+    public let symbol: String
+    public let title: String
+    /// The piece's 1-based position among the piece pages; nil for every other page.
+    public let badge: String?
+    /// The tooltip and accessibility label: "Piece N: <title>" for a piece, the title otherwise.
+    public let help: String
+}
+
 public enum WorkPages {
+    /// The tabs for `pages`, in the same order. Pieces are numbered from 1 in strip order.
+    public static func tabs(_ pages: [WorkPage], board: PieceBoard?) -> [WorkPageTab] {
+        var count = 0
+        return pages.map { page in
+            let title = page.title(board: board)
+            var badge: String?
+            if case .piece = page {
+                count += 1
+                badge = String(count)
+            }
+            return WorkPageTab(page: page, symbol: page.symbol, title: title, badge: badge,
+                               help: badge.map { "Piece \($0): \(title)" } ?? title)
+        }
+    }
+
     /// The pages of a commission, in strip order: Overview, Master, one per piece (or the single builder
     /// when it has no pieces and one exists), then the pull request once there is one, and Bugs last.
     public static func list(board: PieceBoard?, hasWorker: Bool, hasPullRequest: Bool) -> [WorkPage] {
