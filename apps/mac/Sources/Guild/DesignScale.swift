@@ -235,6 +235,8 @@ enum AppMotion {
     static let select = Animation.easeOut(duration: 0.15)
     /// A disclosure group opening or closing, and popovers and panels appearing.
     static let expand = Animation.easeInOut(duration: 0.2)
+    /// The page strip's selection sliding from one tab to another, and the title opening.
+    static let tabSwitch = Animation.spring(response: 0.32, dampingFraction: 0.82)
 
     /// The animation to use now: nil when reduce motion is on, so the change happens at once.
     static func play(_ animation: Animation, reduce: Bool) -> Animation? { reduce ? nil : animation }
