@@ -364,15 +364,22 @@ struct AnalyticsNotesKey: PreferenceKey {
 }
 
 /// A tab's sections, one under the other. Each is built, and so starts loading, only as it scrolls near view; the notes of
-/// their answers show once at the bottom.
+/// their answers show once at the bottom. Snapshot pages draw from fixtures without a scroll view, where a lazy stack leaves
+/// its first sections undrawn in the offscreen picture, so they stack every section at once.
 struct AnalyticsSections<Content: View>: View {
     @ViewBuilder var content: Content
     @State private var notes: Set<String> = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
-            LazyVStack(alignment: .leading, spacing: 28) { content }
-                .onPreferenceChange(AnalyticsNotesKey.self) { notes = $0 }
+            Group {
+                if SnapshotFixture.useFixtures {
+                    VStack(alignment: .leading, spacing: 28) { content }
+                } else {
+                    LazyVStack(alignment: .leading, spacing: 28) { content }
+                }
+            }
+            .onPreferenceChange(AnalyticsNotesKey.self) { notes = $0 }
             if !notes.isEmpty { noteLines(notes) }
         }
     }
@@ -689,7 +696,8 @@ struct ExplorePanel: View {
     private func run() async {
         guard !schema.isEmpty, !(query.measures.first ?? "").isEmpty else { return }
         loading = true; error = ""; copied = false
-        defer { loading = false }
+        // A cancelled run is followed by the next one, which owns the spinner.
+        defer { if !Task.isCancelled { loading = false } }
         do {
             var q = effective
             q.wheres = query.wheres

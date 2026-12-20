@@ -30,7 +30,8 @@ struct QualityPanel: View {
     private func load() async {
         if SnapshotFixture.useFixtures { report = QualityReport(SnapshotFixture.qualityReport); return }
         loading = true; error = ""
-        defer { loading = false }
+        // A cancelled load is followed by the next one, which owns the spinner.
+        defer { if !Task.isCancelled { loading = false } }
         do { report = QualityReport(try await model.cachedJSON(AnalyticsPaths.quality(period, page: page), cache: cache)) }
         catch {
             if isCancellation(error) { return }

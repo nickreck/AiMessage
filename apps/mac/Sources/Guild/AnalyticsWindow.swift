@@ -92,7 +92,7 @@ struct AnalyticsWindow: View {
         let needsReport = AnalyticsPaths.fixed(tab, period, page: page).contains(reportPath)
         // A tab that does not read the hours report keeps one of this period; one of another period would be wrong later.
         if !needsReport && reportFor != key { report = [:]; reportFor = "" }
-        guard tab.followsPeriod else { error = ""; return }
+        guard tab.followsPeriod else { error = ""; loading = false; return }
         loading = true; error = ""
         defer { if !Task.isCancelled { loading = false } }
         let model = model, cache = cache, businessPath = AnalyticsPaths.business(period, page: page)

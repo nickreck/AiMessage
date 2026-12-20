@@ -39,7 +39,8 @@ struct DeliveryPanel: View {
     private func load() async {
         if SnapshotFixture.useFixtures { report = DeliveryReport(SnapshotFixture.deliveryReport); return }
         loading = true; error = ""
-        defer { loading = false }
+        // A cancelled load is followed by the next one, which owns the spinner.
+        defer { if !Task.isCancelled { loading = false } }
         do { report = DeliveryReport(try await model.cachedJSON(AnalyticsPaths.delivery(period, page: page), cache: cache)) }
         catch { if !isCancellation(error) { self.error = errorText(error) } }
     }
