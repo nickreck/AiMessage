@@ -18,7 +18,8 @@ import (
 
 // prHarness is a commission whose draft pull request #7 is open (phase pr_open), with a gh on the PATH
 // that answers from files the test writes: pr.json for `gh pr view`, inline.json for the inline
-// comments, repo.json for the merge methods, and ready.fail or merge.fail to make those refuse.
+// comments, repo.json for the merge methods, and view.fail, ready.fail or merge.fail to make those
+// refuse. merged.json, when present, replaces pr.json on `gh pr merge`, as GitHub merging it does.
 type prHarness struct {
 	*buildersHarness
 	state string
@@ -38,9 +39,9 @@ func newPRHarness(t *testing.T) *prHarness {
 	script := "#!/bin/sh\necho \"$@\" >> '" + w.ghLog + "'\nS='" + h.state + "'\n" +
 		"case \"$1 $2\" in\n" +
 		"\"pr create\") echo https://github.com/o/r/pull/7;;\n" +
-		"\"pr view\") cat \"$S/pr.json\";;\n" +
+		"\"pr view\") if [ -f \"$S/view.fail\" ]; then cat \"$S/view.fail\" >&2; exit 1; fi; cat \"$S/pr.json\";;\n" +
 		"\"pr ready\") if [ -f \"$S/ready.fail\" ]; then cat \"$S/ready.fail\" >&2; exit 1; fi;;\n" +
-		"\"pr merge\") if [ -f \"$S/merge.fail\" ]; then cat \"$S/merge.fail\" >&2; exit 1; fi;;\n" +
+		"\"pr merge\") if [ -f \"$S/merged.json\" ]; then cp \"$S/merged.json\" \"$S/pr.json\"; fi; if [ -f \"$S/merge.fail\" ]; then cat \"$S/merge.fail\" >&2; exit 1; fi;;\n" +
 		"\"repo view\") cat \"$S/repo.json\";;\n" +
 		"api*) cat \"$S/inline.json\";;\n" +
 		"esac\n"
@@ -90,6 +91,12 @@ type fakePR struct {
 
 func (h *prHarness) setPR(p fakePR) {
 	h.t.Helper()
+	h.write("pr.json", h.prJSON(p))
+}
+
+// prJSON is what `gh pr view` answers for p.
+func (h *prHarness) prJSON(p fakePR) string {
+	h.t.Helper()
 	checks := []map[string]any{}
 	switch p.CI {
 	case "passing":
@@ -115,7 +122,7 @@ func (h *prHarness) setPR(p fakePR) {
 	if err != nil {
 		h.t.Fatal(err)
 	}
-	h.write("pr.json", string(raw))
+	return string(raw)
 }
 
 func orEmpty(v []map[string]any) []map[string]any {
@@ -358,6 +365,48 @@ func TestMergeWaitsWhileBlockedThenSquashesWhenClean(t *testing.T) {
 	if d := h.detail(h.work); d.Work.Phase != work.PhaseMerged || !d.Work.Closed {
 		t.Fatalf("%+v", d.Work)
 	}
+	if n := h.mergesRemembered(); n != 1 {
+		t.Fatalf("the merge is remembered until a read settles it: %d", n)
+	}
+	h.poll()
+	if n := h.mergesRemembered(); n != 0 {
+		t.Fatalf("a settled merge is forgotten: %d remembered", n)
+	}
+}
+
+func (h *prHarness) mergesRemembered() int {
+	h.srv.prWatch.mu.Lock()
+	defer h.srv.prWatch.mu.Unlock()
+	return len(h.srv.prWatch.merged)
+}
+
+// After a restart the watcher has forgotten the merges it sent. When GitHub refuses a merge because the
+// pull request is merged already, a fresh read says so and the commission ends merged, with nothing
+// asked of the owner.
+func TestARefusedMergeOfAPullRequestMergedAlreadyEndsMerged(t *testing.T) {
+	h := newPRHarness(t)
+	h.toInReview("CLEAN")
+	h.write("merge.fail", "Pull request is already merged")
+	h.write("merged.json", h.prJSON(fakePR{State: "MERGED", SHA: "aaa111", CI: "passing", MergeState: "CLEAN"}))
+	h.srv.prWatch.mu.Lock()
+	h.srv.prWatch.merged = nil // a fresh watcher, as after a restart
+	h.srv.prWatch.mu.Unlock()
+	var r WorkPRReply
+	h.want(200, "POST", "/v1/work/"+h.work+"/pr/merge", nil, &r)
+	if h.ghCalls("pr merge 7 --squash") != 1 {
+		t.Fatalf("the merge was sent: %v", h.logLines("gh.log"))
+	}
+	if _, asked := h.openQuestion("merge_failed"); asked {
+		t.Fatal("a pull request merged already is not a failed merge")
+	}
+	for _, e := range h.entriesOf(h.work) {
+		if e.Kind == work.KindMergeFailed {
+			t.Fatalf("no merge_failed entry: %+v", e)
+		}
+	}
+	if d := h.detail(h.work); d.Work.Phase != work.PhaseMerged || !d.Work.Closed || r.State != "MERGED" {
+		t.Fatalf("the commission ends merged: %+v, reply state %s", d.Work, r.State)
+	}
 }
 
 func TestMergeUsesTheMethodTheRepositoryAllows(t *testing.T) {
@@ -572,6 +621,18 @@ func TestTheOwnersMendRunStartsOnTheHeadWithTheGoPrompt(t *testing.T) {
 	h.want(409, "POST", "/v1/work/"+h.work+"/mend", WorkMendRequest{}, nil) // one run at a time
 	if len(h.mendRuns()) != 1 {
 		t.Fatal("a refused run is not recorded")
+	}
+}
+
+func TestTheOwnersMendRunIs502WhenGitHubCannotBeRead(t *testing.T) {
+	h := newPRHarness(t)
+	h.write("view.fail", "HTTP 502: Bad Gateway")
+	h.want(502, "POST", "/v1/work/"+h.work+"/mend", WorkMendRequest{}, nil)
+	if !strings.Contains(h.lastBody, "reading the pull request on GitHub") {
+		t.Fatalf("the error says what failed: %s", h.lastBody)
+	}
+	if len(h.mendRuns()) != 0 || len(h.mendSessions()) != 0 || h.launched("Mend pull request") != 0 {
+		t.Fatal("no session starts and no run is recorded")
 	}
 }
 

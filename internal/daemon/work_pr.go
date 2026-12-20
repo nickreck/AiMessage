@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"strconv"
 	"strings"
@@ -37,6 +38,9 @@ const (
 // errNoWorkPR is a commission with no pull request recorded yet.
 var errNoWorkPR = errors.New("this commission has no pull request yet")
 
+// errGitHubRead wraps a failed read of a pull request on GitHub: the owner's actions answer it with 502.
+var errGitHubRead = errors.New("reading the pull request on GitHub")
+
 // prPoll is the latest read of a commission's pull request.
 type prPoll struct {
 	detail github.Detail
@@ -48,15 +52,18 @@ type prPoll struct {
 // prWatcher is the watcher's memory: the latest poll of each commission, the commissions on screen,
 // and the merges already sent to GitHub.
 type prWatcher struct {
-	// pollMu serializes polls, so a merge is never decided twice at once.
+	// pollMu serializes polls and the owner's actions that read and change the pull request (ready,
+	// Mend), so a merge is never decided twice at once and no read comes between a change and its record.
 	pollMu sync.Mutex
 
 	mu     sync.Mutex
 	polls  map[string]prPoll
 	viewed map[string]time.Time
-	// merged holds the merge requests (ledger entry ids) GitHub merged: a snapshot that still shows the
-	// pull request open must not merge it again.
-	merged map[int64]bool
+	// merged holds the merge requests (ledger entry ids) GitHub merged, with their commission: a
+	// snapshot that still shows the pull request open must not merge it again. It is memory only, so
+	// after a restart a merge can be sent twice; mergeWorkPR reads the pull request again when GitHub
+	// refuses one, which is what keeps that from being taken for a failure.
+	merged map[int64]string
 }
 
 func (p *prWatcher) poll(workID string) (prPoll, bool) {
@@ -103,19 +110,36 @@ func (p *prWatcher) onScreen(workID string, now time.Time) bool {
 	return now.Sub(p.viewed[workID]) < prViewedFor
 }
 
-func (p *prWatcher) markMerged(request int64) {
+func (p *prWatcher) markMerged(workID string, request int64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.merged == nil {
-		p.merged = map[int64]bool{}
+		p.merged = map[int64]string{}
 	}
-	p.merged[request] = true
+	p.merged[request] = workID
 }
 
 func (p *prWatcher) wasMerged(request int64) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.merged[request]
+	_, ok := p.merged[request]
+	return ok
+}
+
+// pruneMerged forgets the merges whose request no longer waits: the pull request was seen merged (or
+// the commission closed), so no snapshot can ask for them again. pending says whether a request of a
+// commission still waits.
+func (p *prWatcher) pruneMerged(pending func(workID string, request int64) bool) {
+	p.mu.Lock()
+	sent := maps.Clone(p.merged)
+	p.mu.Unlock()
+	for req, workID := range sent {
+		if !pending(workID, req) {
+			p.mu.Lock()
+			delete(p.merged, req)
+			p.mu.Unlock()
+		}
+	}
 }
 
 // prWatchLoop polls the pull requests that are due, until the daemon quits.
@@ -134,6 +158,10 @@ func (s *Server) prWatchLoop() {
 
 // pollDuePRs polls every watched pull request whose interval has passed at now.
 func (s *Server) pollDuePRs(now time.Time) {
+	s.prWatch.pruneMerged(func(workID string, request int64) bool {
+		req, waiting := s.workSvc().PendingMerge(workID)
+		return waiting && req.EntryID == request
+	})
 	items, err := s.store.ListWork(false)
 	if err != nil {
 		return
@@ -209,7 +237,7 @@ func (s *Server) pollWorkPRLocked(wk store.Work) (prPoll, error) {
 func (s *Server) observeWorkPR(wk store.Work, dir string, n int) (prPoll, bool, error) {
 	detail, err := github.ViewDetailRef(dir, strconv.Itoa(n))
 	if err != nil {
-		return s.prWatch.record(wk.ID, prPoll{at: time.Now(), err: err.Error()}), false, err
+		return s.prWatch.record(wk.ID, prPoll{at: time.Now(), err: err.Error()}), false, fmt.Errorf("%w: %w", errGitHubRead, err)
 	}
 	got := s.prWatch.record(wk.ID, prPoll{detail: detail, at: time.Now()})
 	if !watchesPR(wk) {
@@ -268,7 +296,10 @@ func prSnapshot(d github.Detail) work.PRSnapshot {
 }
 
 // mergeWorkPR merges pull request n for the owner's waiting merge, with the method the repository
-// prefers. A refusal is recorded with MergeFailed. It reports whether GitHub merged it.
+// prefers. It reports whether the pull request is merged now. A refusal is first checked against
+// GitHub: a pull request that is merged already (a merge sent before a restart, or a read that lagged
+// behind) counts as merged, and the next read hands it to ObservePR. Only one still open is recorded
+// with MergeFailed.
 func (s *Server) mergeWorkPR(workID, dir string, n int) bool {
 	req, waiting := s.workSvc().PendingMerge(workID)
 	if !waiting || s.prWatch.wasMerged(req.EntryID) {
@@ -279,12 +310,14 @@ func (s *Server) mergeWorkPR(workID, dir string, n int) bool {
 		err = github.Merge(dir, n, method)
 	}
 	if err != nil {
-		if ferr := s.workSvc().MergeFailed(workID, err); ferr != nil {
-			slog.Warn("work: recording a failed merge", "work", workID, "err", ferr)
+		if d, verr := github.ViewDetailRef(dir, strconv.Itoa(n)); verr != nil || !strings.EqualFold(d.State, work.PRStateMerged) {
+			if ferr := s.workSvc().MergeFailed(workID, err); ferr != nil {
+				slog.Warn("work: recording a failed merge", "work", workID, "err", ferr)
+			}
+			return false
 		}
-		return false
 	}
-	s.prWatch.markMerged(req.EntryID)
+	s.prWatch.markMerged(workID, req.EntryID)
 	return true
 }
 
@@ -543,6 +576,9 @@ func (s *Server) workPRReady(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// Under the poll lock, so no read of the pull request comes between GitHub's change and its record.
+	s.prWatch.pollMu.Lock()
+	defer s.prWatch.pollMu.Unlock()
 	svc := s.workSvc()
 	if err := svc.CheckReady(wk.ID); err != nil {
 		workErr(w, err)
@@ -560,7 +596,7 @@ func (s *Server) workPRReady(w http.ResponseWriter, r *http.Request) {
 		workErr(w, err)
 		return
 	}
-	got, _ := s.pollWorkPR(wk)
+	got, _ := s.pollWorkPRLocked(wk)
 	s.replyWorkPR(w, wk.ID, got)
 }
 
@@ -633,7 +669,11 @@ func (s *Server) workMend(w http.ResponseWriter, r *http.Request) {
 		Fix:   fix,
 		Note:  req.Note,
 	})
-	if err != nil {
+	switch {
+	case errors.Is(err, errGitHubRead):
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	case err != nil:
 		workErr(w, err)
 		return
 	}
@@ -649,8 +689,11 @@ func (s *Server) mendWorkPR(wk store.Work, req mendRequest) (sessions.Row, error
 	s.prWatch.pollMu.Lock()
 	defer s.prWatch.pollMu.Unlock()
 	got, err := s.pollWorkPRLocked(wk)
+	if errors.Is(err, errNoWorkPR) {
+		return sessions.Row{}, fmt.Errorf("%w: %w", work.ErrConflict, err)
+	}
 	if err != nil {
-		return sessions.Row{}, fmt.Errorf("reading the pull request on GitHub: %w", err)
+		return sessions.Row{}, err
 	}
 	for _, run := range s.workSvc().MendRuns(wk.ID) {
 		if run.FinishedAt == nil {
