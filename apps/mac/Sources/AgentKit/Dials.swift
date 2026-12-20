@@ -1,6 +1,7 @@
 import Foundation
 
-/// One of the eight job dials, as GET /v1/work/policy describes it. Every label and sentence comes from the daemon.
+/// One of the job dials the owner can change, as GET /v1/work/policy describes it (six: code review and testing are always
+/// at the strictest, so the daemon leaves them out). Every label and sentence comes from the daemon.
 public struct WorkDial: Equatable, Sendable, Identifiable {
     /// One position of the dial: 1 is the loosest, 5 the strictest.
     public struct Position: Equatable, Sendable {
@@ -28,13 +29,14 @@ public struct WorkDial: Equatable, Sendable, Identifiable {
     public func position(_ value: Int) -> Position? { positions.first { $0.level == value } }
 }
 
-/// The eight dial values of a job, each 1 to 5. A job that follows its preset has no dials of its own in the app.
+/// The eight dial values of a job, each 1 to 5, as the daemon stores them. A job that follows its preset has no dials of its
+/// own in the app. Code review and test level are among them, but the daemon keeps them at the strictest whatever is sent.
 public struct WorkDials: Equatable, Sendable {
     public static let ids = ["discovery", "requirements", "planner_freedom", "plan_detail",
                              "supervision", "consult_rights", "code_review", "test_level"]
     public static let minValue = 1
     public static let maxValue = 5
-    /// The middle position, which every preset uses for consult rights, code review and test level.
+    /// The middle position, which every preset uses for consult rights, and the value of a dial left out.
     public static let middle = 3
 
     private var values: [String: Int]

@@ -9,8 +9,8 @@ struct PlannerRowConfig {
     let picked: Binding<Bool>
 }
 
-/// How involved, kind of job, who plans (when `planner` is given) and the budget, as rows of one card in the style of
-/// System Settings. Used by both the New job sheet and the Home box.
+/// How involved, who plans (when `planner` is given) and the budget, as rows of one card in the style of System
+/// Settings. Used by both the New job sheet and the Home box.
 struct JobOptionsCard: View {
     @EnvironmentObject var model: AppModel
     @Binding var draft: RequestDraft
@@ -25,8 +25,6 @@ struct JobOptionsCard: View {
                     .padding(.horizontal, AppSpacing.xs)
             }
             .padding(AppSpacing.xl)
-            Divider()
-            JobKindRow(shape: $draft.shape)
             Divider()
             if let planner {
                 PlannerRow(draft: $draft, models: PlannerChoices.models(planner.models), picked: planner.picked)
@@ -87,27 +85,6 @@ private struct PlannerRow: View {
     /// Choosing a planner here stops the app's default from replacing it when settings load later.
     private var pickedBinding: Binding<String> {
         Binding(get: { draft.plannerModel }, set: { draft.plannerModel = $0; picked.wrappedValue = true })
-    }
-}
-
-/// "Kind of commission": how the planner should approach the job. The line under the label explains the chosen kind.
-struct JobKindRow: View {
-    @Binding var shape: String
-
-    var body: some View {
-        HStack(alignment: .center, spacing: AppSpacing.xl) {
-            VStack(alignment: .leading, spacing: AppSpacing.hairline) {
-                RequestOptionLabel(title: "Kind of commission", hint: "",
-                                   help: "Tells the master how to approach the commission. Leave it on Let the master decide when unsure.")
-                Text(JobKind.choice(shape).help).font(AppFont.meta).foregroundStyle(.secondary)
-            }
-            Spacer(minLength: AppSpacing.lg)
-            Picker("Kind of commission", selection: $shape) {
-                ForEach(JobKind.choices) { c in Text(c.label).tag(c.id) }
-            }
-            .labelsHidden().fixedSize()
-        }
-        .padding(AppSpacing.xl)
     }
 }
 

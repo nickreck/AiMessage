@@ -148,6 +148,7 @@ final class ShellTests: XCTestCase {
             ent(32, "phase", data: ["paused": false]),
             ent(33, "phase", title: "Implementing"),
             ent(34, "autonomy_changed", data: ["name": "Close"]),
+            ent(51, "autonomy_changed", title: "Code review and testing set to the strictest", from: "system"),
             ent(35, "progress", data: ["plan_version": 2, "branch": "agent/x"], title: "Worker started"),
             ent(36, "progress", data: ["handoff_session": "abc"], title: "Started a session from the plan"),
             ent(37, "progress", data: ["milestone": "tests pass", "summary": "ok"]),
@@ -195,6 +196,14 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(ActivityText.row(ent(11, "mystery_kind")).headline, "Update", "an unknown kind never shows its raw name")
         XCTAssertEqual(ActivityText.row(ent(12, "mystery_kind", title: "Piece 2 routed to Sonnet")).headline, "Piece 2 routed to Sonnet")
         XCTAssertEqual(ActivityText.row(ent(13, "worker_idle")).quiet, true)
+    }
+
+    func testAutonomyRowsSayWhoChangedIt() {
+        XCTAssertEqual(ActivityText.row(ent(1, "autonomy_changed", data: ["name": "Close"], from: "owner")).headline, "You chose to be involved: Close")
+        XCTAssertEqual(ActivityText.row(ent(2, "autonomy_changed", from: "owner")).headline, "Your involvement changed")
+        XCTAssertEqual(ActivityText.row(ent(3, "autonomy_changed", data: ["custom": false], title: "Code review and testing set to the strictest", from: "system")).headline,
+                       "Code review and testing set to the strictest", "a change Guild made is not put on the owner")
+        XCTAssertEqual(ActivityText.row(ent(4, "autonomy_changed", from: "system")).headline, "Your involvement changed", "no title: today's wording")
     }
 
     func testConsultStatesAndLastLine() {
@@ -548,44 +557,24 @@ final class ShellTests: XCTestCase {
         XCTAssertNil(plain["attachments"])
     }
 
-    func testJobKindGoesOnTheBodyOnlyWhenChosen() {
+    func testTheFormSendsNoKindOfCommissionNorLimits() {
         var d = RequestDraft()
         d.objective = "Do it"
         d.project = "app"
-        d.shape = "solution"
-        let set = d.workBody()
-        XCTAssertEqual(set.str("shape"), "solution")
-        XCTAssertNil(set["review_rounds"], "the form no longer sets the limits; Settings applies")
-        XCTAssertNil(set["consult_limit"])
-
-        var alone = RequestDraft()
-        alone.objective = "Do it"
-        alone.project = "app"
-        let body = alone.workBody()
-        XCTAssertEqual(body.str("shape"), "", "left alone the master judges the kind")
-        XCTAssertNil(body["review_rounds"], "0 leaves the Settings value to apply")
+        let body = d.workBody()
+        XCTAssertNil(body["shape"], "the master decides the kind of commission itself")
+        XCTAssertNil(body["review_rounds"], "the form no longer sets the limits; Settings applies")
         XCTAssertNil(body["consult_limit"], "0 leaves the Settings value to apply")
     }
 
-    func testWorkCreateBodySendsShapeAndLimits() {
-        let body = WorkCreateBody.make(repo: "app", objective: "x", shape: "outcome", autonomy: 3,
+    func testWorkCreateBodySendsLimits() {
+        let body = WorkCreateBody.make(repo: "app", objective: "x", autonomy: 3,
                                        reviewRounds: 1, consultLimit: 100)
-        XCTAssertEqual(body.str("shape"), "outcome")
+        XCTAssertNil(body["shape"])
         XCTAssertEqual(body.int("review_rounds"), 1)
         XCTAssertEqual(body.int("consult_limit"), 100)
         let zero = WorkCreateBody.make(repo: "app", objective: "x", autonomy: 3, reviewRounds: 0, consultLimit: 0)
         XCTAssertNil(zero["review_rounds"])
         XCTAssertNil(zero["consult_limit"])
-    }
-
-    func testJobKindChoicesAreUniqueAndPlain() {
-        let ids = JobKind.choices.map(\.id)
-        XCTAssertEqual(ids, ["", "solution", "outcome", "experiment", "exploratory"])
-        XCTAssertEqual(JobKind.choice("").label, "Let the master decide")
-        XCTAssertEqual(JobKind.choice("nonsense").id, "", "an unknown kind shows the master's choice")
-        for c in JobKind.choices {
-            assertPlain(c.label, "kind label")
-            assertPlain(c.help, "kind help")
-        }
     }
 }

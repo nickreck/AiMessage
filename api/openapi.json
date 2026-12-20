@@ -12666,7 +12666,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The nine autonomy presets and the eight job dials: each preset's resolved policy (its dial vector, decision class by disposition matrix and the planner texts) and its three display groups (decides alone, decides and tells you, asks first), then every dial with the label and description of its five levels. The app does not duplicate the matrix or the dial texts."
+        "summary": "The nine autonomy presets and the job dials the owner can fine-tune: each preset's resolved policy (its dial vector, decision class by disposition matrix and the planner texts) and its three display groups (decides alone, decides and tells you, asks first), then every dial the owner can fine-tune with the label and description of its five levels. Code review and test level are left out of the dial list: they are always at the strictest. The app does not duplicate the matrix or the dial texts."
       }
     },
     "/v1/work/questions": {
