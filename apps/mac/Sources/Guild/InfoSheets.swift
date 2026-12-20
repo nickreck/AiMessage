@@ -182,6 +182,12 @@ struct TodoSheet: View {
     @State private var budgetPrompt: (todo: JSON, warning: String)?
     @State private var expanded: Set<String> = []
     @State private var sel: String?
+    /// To-dos whose errand is being started; their run and plan actions are off until the call returns.
+    @State private var starting: Set<String> = []
+    /// The to-do the errand chooser is open on.
+    @State private var choosing: JSON?
+    /// The model the over-budget warning was raised for, kept so "Run Anyway" sends the same one.
+    @State private var budgetChoice: TodoRunChoice = .init()
 
     /// Completed to-dos shown before "Show all"; keeps a long history from swamping the list.
     private static let finishedLimit = 10
@@ -220,12 +226,13 @@ struct TodoSheet: View {
 
     private func canRun(_ t: JSON) -> Bool {
         let link = t.obj("link")
-        return TodoStyle.canRun(done: t.bool("done"), linkedTaskOpen: !link.isEmpty && model.session(link.str("session_id")) != nil)
+        return !starting.contains(t.todoID) && TodoStyle.canRun(done: t.bool("done"), linkedTaskOpen: !link.isEmpty && model.session(link.str("session_id")) != nil)
     }
 
     /// Run as task and Plan as job, each while it applies.
     private func actions(_ t: JSON) -> [TodoStyle.Action] {
         let link = t.obj("link")
+        if starting.contains(t.todoID) { return [] }
         return TodoStyle.actions(done: t.bool("done"), workID: t.str("work_id"),
                                  linkedTaskOpen: !link.isEmpty && model.session(link.str("session_id")) != nil)
     }
@@ -233,9 +240,15 @@ struct TodoSheet: View {
     /// Run as task sends the to-do to a background agent and the list stays open; Plan as job opens the new job wizard.
     private func perform(_ action: TodoStyle.Action, _ t: JSON) {
         switch action {
-        case .runAsTask: Task { await run(t, confirm: false) }
+        case .runAsTask: guard !starting.contains(t.todoID) else { return }; choosing = t
         case .planAsJob: planning = t
         }
+    }
+
+    /// The chooser is anchored to the row's start button.
+    private func chooserBinding(_ t: JSON, _ action: TodoStyle.Action) -> Binding<Bool> {
+        Binding(get: { action == .runAsTask && choosing?.todoID == t.todoID },
+                set: { if !$0, choosing?.todoID == t.todoID { choosing = nil } })
     }
 
     private func canPlan(_ t: JSON) -> Bool { TodoStyle.canPlanAsWork(done: t.bool("done"), workID: t.str("work_id")) }
@@ -364,7 +377,7 @@ struct TodoSheet: View {
             .environmentObject(model).themedSheet(theme)
         }
         .alert("Over budget", isPresented: Binding(get: { budgetPrompt != nil }, set: { if !$0 { budgetPrompt = nil } })) {
-            Button("Run Anyway") { if let t = budgetPrompt?.todo { Task { await run(t, confirm: true) } } }
+            Button("Run Anyway") { if let t = budgetPrompt?.todo { Task { await run(t, choice: budgetChoice, confirm: true) } } }
             Button("Cancel", role: .cancel) {}
         } message: { Text(budgetPrompt?.warning ?? "") }
     }
@@ -436,11 +449,23 @@ struct TodoSheet: View {
                 if !workLink.isEmpty { workLinkLine(workLink) }
             }
             Spacer()
+            if starting.contains(t.todoID) {
+                HStack(spacing: AppSpacing.sm) {
+                    ProgressView().controlSize(.small)
+                    Text("Starting…").font(AppFont.meta).foregroundStyle(.secondary)
+                }
+            }
             ForEach(actions(t), id: \.self) { action in
                 Button { perform(action, t) } label: { Image(systemName: action.symbol) }
                     .buttonStyle(.plain)
-                    .help("\(action.help) (\(action.key))")
+                    .help(model.tip(action.help))
                     .accessibilityLabel(action.title)
+                    .popover(isPresented: chooserBinding(t, action), arrowEdge: .bottom) {
+                        TodoRunPanel(todo: t) { choice in await run(t, choice: choice, confirm: false) }
+                            .environmentObject(model)
+                            .onAppear { KeyGate.textPopoverOpen = true }
+                            .onDisappear { KeyGate.textPopoverOpen = false }
+                    }
             }
             Button { editing = t } label: { Image(systemName: "pencil") }.buttonStyle(.plain).help("Edit")
             Button { Task { await remove(t) } } label: { Image(systemName: "trash") }.buttonStyle(.plain).help("Delete")
@@ -522,18 +547,31 @@ struct TodoSheet: View {
     }
 
     /// Starts a session on the to-do and links it. It runs in the background; the list stays open.
-    private func run(_ t: JSON, confirm: Bool) async {
+    /// Returns an error text for the chooser to show, or "" when it started or the budget alert took over.
+    @discardableResult
+    private func run(_ t: JSON, choice: TodoRunChoice, confirm: Bool) async -> String {
+        let id = t.todoID
+        starting.insert(id)
+        defer { starting.remove(id) }
         do {
-            _ = try await model.postJSON("/v1/todos/\(t.str("id"))/run", confirm ? ["confirm_budget": true] : [:])
+            _ = try await model.postJSON("/v1/todos/\(id)/run", TodoStyle.runBody(model: choice.model, tool: choice.tool, confirm: confirm))
+            UserDefaults.standard.set(choice.model, forKey: QuickStartMemory.modelKey)
+            choosing = nil
+            model.toast = "Errand started. It is in the work list."
             await model.reloadSessions()
             await load()
+            return ""
         } catch {
             let e = error as? DaemonError
             if e?.status == 409, let warning = e?.payload.str("budget_warning"), !warning.isEmpty, !confirm {
+                budgetChoice = choice
+                choosing = nil
                 budgetPrompt = (t, warning)
-            } else {
-                self.error = errorText(error)
+                return ""
             }
+            let text = errorText(error)
+            if choosing == nil { self.error = text }
+            return text
         }
     }
 }
@@ -856,7 +894,7 @@ struct PaletteSheet: View {
             Item(id: "new", group: "Start", icon: "plus", title: "New errand", subtitle: "One agent works on it straight away",
                  hint: m.keys("new")) { m.newTask() },
             Item(id: "bg", group: "Start", icon: "plus.square.on.square", title: "New errand in background", hint: m.keys("new_background")) { m.present(.newSession(background: true, compare: false)) },
-            Item(id: "quick", group: "Start", icon: "bolt.fill", title: "Quick errand", hint: m.keys("quick")) { m.sheet = nil; m.openQuick() },
+            Item(id: "quick", group: "Start", icon: "bolt", title: "Quick errand", hint: m.keys("quick")) { m.sheet = nil; m.openQuick() },
             Item(id: "mend", group: "Start", icon: "bandage", title: "Mend a PR",
                  subtitle: "Fix failing checks or review comments on an open pull request", hint: "") { m.sheet = nil; m.openMend() },
             Item(id: "compare", group: "Start", icon: "square.split.2x1", title: "Compare Claude and Grok", hint: m.keys("compare")) { m.present(.newSession(background: false, compare: true)) },

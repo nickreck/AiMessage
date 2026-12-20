@@ -33,6 +33,24 @@ final class TodoWorkTests: XCTestCase {
         XCTAssertFalse(TodoStyle.canRun(done: true, linkedTaskOpen: false))
     }
 
+    func testTodoIconsMatchStartButtons() {
+        XCTAssertEqual(TodoStyle.Action.runAsTask.symbol, StartMode.quick.symbol)
+        XCTAssertEqual(TodoStyle.Action.runAsTask.symbol, "bolt")
+        XCTAssertEqual(TodoStyle.Action.planAsJob.symbol, StartMode.plan.symbol)
+        XCTAssertEqual(TodoStyle.Action.planAsJob.symbol, "list.bullet.clipboard")
+    }
+
+    func testRunBody() {
+        XCTAssertTrue(TodoStyle.runBody(model: "", tool: "claude", confirm: false).isEmpty)
+        let chosen = TodoStyle.runBody(model: "m1", tool: "claude", confirm: false)
+        XCTAssertEqual(chosen["model"] as? String, "m1")
+        XCTAssertEqual(chosen["tool"] as? String, "claude")
+        XCTAssertNil(chosen["confirm_budget"])
+        let again = TodoStyle.runBody(model: "m1", tool: "", confirm: true)
+        XCTAssertEqual(again["confirm_budget"] as? Bool, true)
+        XCTAssertNil(again["tool"])
+    }
+
     func testTodoActionWords() {
         XCTAssertEqual(TodoStyle.Action.runAsTask.title, "Run as errand")
         XCTAssertEqual(TodoStyle.Action.planAsJob.title, "Plan as commission…")
