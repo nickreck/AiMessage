@@ -58,7 +58,6 @@ public struct PullRequestPage: @unchecked Sendable {
     /// The commission's phase.
     public let phase: String
     public let labels: [String]
-    public let commentCount: Int
     /// The waiting merge, if there is one.
     public let merge: PullRequestMerge?
     /// Oldest first.
@@ -81,7 +80,6 @@ public struct PullRequestPage: @unchecked Sendable {
         ci = j.str("ci")
         phase = j.str("phase")
         labels = j.strings("labels")
-        commentCount = j.list("comments").count
         merge = (j["merge"] as? JSON).map(PullRequestMerge.init)
         mendRuns = j.list("mend_runs").map(PullRequestMendRun.init)
         readError = j.str("error")
@@ -89,15 +87,6 @@ public struct PullRequestPage: @unchecked Sendable {
     }
 
     private var isOpen: Bool { state.uppercased() == "OPEN" || state.isEmpty }
-
-    /// "Draft", "Ready for review", "Merged" or "Closed".
-    public var stateWords: String {
-        switch state.uppercased() {
-        case "MERGED": return "Merged"
-        case "CLOSED": return "Closed"
-        default: return draft ? "Draft" : "Ready for review"
-        }
-    }
 
     // MARK: Ready for review
 

@@ -1,4 +1,5 @@
 import AgentKit
+import OSLog
 import SwiftUI
 
 // MARK: - Sidebar rows
@@ -80,6 +81,8 @@ final class WorkController: ObservableObject {
     /// The page of the commission page on show. It may name a page that has since gone; use `shownPage`.
     @Published var page = SnapshotFixture.page
 
+    private static let log = Logger(subsystem: "com.nickreck.guild", category: "work-pull-request")
+
     let workID: String
     private let client: DaemonClient
     private var refreshing = false
@@ -159,7 +162,7 @@ final class WorkController: ObservableObject {
             let obj = try await client.json("GET", "/v1/work/\(workID)/pr" + (force ? "?refresh=1" : "")) as? JSON ?? [:]
             show(pullRequest: obj)
         } catch {
-            if force { pullRequestError = errorText(error) }
+            if force { pullRequestError = errorText(error) } else { Self.log.debug("reading the pull request of \(self.workID, privacy: .public): \(error.localizedDescription, privacy: .public)") }
         }
     }
 

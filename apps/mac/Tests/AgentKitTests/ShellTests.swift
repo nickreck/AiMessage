@@ -342,7 +342,7 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(cancelled.stage, "Cancelled")
         let delivered = RequestSummaries.make(work: work("a", phase: "done", extra: ["closed": true]))
         XCTAssertEqual(delivered.stage, "Delivered")
-        XCTAssertEqual(delivered.stageIndex, 8)
+        XCTAssertEqual(delivered.stageIndex, 4, "the last step a legacy delivery reached")
         let reviewing = RequestSummaries.make(work: work("a", phase: "in_review"))
         XCTAssertEqual(reviewing.stage, "In review")
         XCTAssertEqual(reviewing.stageIndex, 7)

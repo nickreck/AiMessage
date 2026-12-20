@@ -29,7 +29,7 @@ struct MendPanel: View {
     @AppStorage(QuickStartMemory.repoKey) private var repo = ""
     @AppStorage(QuickStartMemory.modelKey) private var modelID = ""
     @State private var repos: [String] = []
-    @State private var models: [JSON] = []
+    @StateObject private var catalog = ModelCatalog()
     @State private var prs: [MendPR] = []
     @State private var loading = false
     @State private var loadError = ""
@@ -49,7 +49,8 @@ struct MendPanel: View {
             Text("Mend a PR").font(AppFont.section)
             Text("An agent fixes failing checks or review comments on the pull request's own branch.")
                 .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            ProjectModelPickers(repo: $repo, modelID: $modelID, repos: repos, models: models, purpose: "mending the pull request")
+            ProjectModelPickers(repo: $repo, modelID: $modelID, repos: repos, models: catalog.models, purpose: "mending the pull request")
+            ErrorLine(text: catalog.error)
             prList
             if picked != nil {
                 Picker("Fix", selection: $fix) {
@@ -145,7 +146,7 @@ struct MendPanel: View {
             repos = r.list("repos").map { $0.str("name") }.filter { !$0.isEmpty }
             if repo.isEmpty || !repos.contains(repo) { repo = repos.contains(r.str("active")) ? r.str("active") : (repos.first ?? "") }
         } catch { self.error = errorText(error) }
-        do { models = try await model.getJSON("/v1/models").list("models") } catch { self.error = errorText(error) }
+        await catalog.load(from: model)
     }
 
     private func loadPRs() async {

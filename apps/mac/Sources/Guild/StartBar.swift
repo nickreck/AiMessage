@@ -192,9 +192,6 @@ struct ProjectModelPickers: View {
     /// Finishes the tooltips: "Project for <purpose>", "Model for <purpose>".
     let purpose: String
 
-    private var chosenModel: JSON? { models.first { $0.str("id") == modelID } }
-    private var modelTitle: String { chosenModel.map { ModelChoice.label($0) } ?? (modelID.isEmpty ? "Default" : modelID) }
-
     var body: some View {
         HStack(spacing: AppSpacing.md) {
             Menu {
@@ -206,18 +203,7 @@ struct ProjectModelPickers: View {
             } label: { Text(repo.isEmpty ? "Project" : repo).lineLimit(1).truncationMode(.middle) }
                 .menuStyle(.button).controlSize(.small)
                 .help("Project for \(purpose)")
-            Menu {
-                Picker("Model", selection: $modelID) {
-                    Text("Default").tag("")
-                    if !modelID.isEmpty && chosenModel == nil { Text(modelID).tag(modelID) }
-                    ForEach(Array(ModelChoice.ordered(models).enumerated()), id: \.offset) { _, m in
-                        Text("\(ModelChoice.toolName(m.str("tool"))) · \(ModelChoice.label(m))").tag(m.str("id"))
-                    }
-                }
-                .pickerStyle(.inline)
-            } label: { Text(modelTitle).lineLimit(1).truncationMode(.tail) }
-                .menuStyle(.button).controlSize(.small)
-                .help("Model for \(purpose)")
+            ModelMenu(modelID: $modelID, models: models, purpose: purpose)
             Spacer(minLength: 0)
         }
     }

@@ -28,11 +28,15 @@ public enum WorkPhase: String, Sendable, CaseIterable {
     /// The phases the stepper shows, in order. Cancelled and not merged are not steps: they replace the stepper's progress.
     public static let steps: [WorkPhase] = [.planning, .awaitingApproval, .ready, .implementing, .verifying, .prOpen, .draftReady, .inReview, .merged]
 
-    /// Where the item sits among `steps`: an open `done` is at the pull request opening, a legacy closed one at the end.
-    /// Nil for cancelled, not merged and a phase this app does not know.
+    /// A legacy delivery: closed in `done`, from before the pull request flow. Nobody knows whether it was merged,
+    /// so the stepper stops at the last step it did reach (Reviewing).
+    public static func isLegacyDelivery(_ raw: String, closed: Bool) -> Bool { raw == done.rawValue && closed }
+
+    /// Where the item sits among `steps`: an open `done` is at the pull request opening.
+    /// Nil for cancelled, not merged, a legacy delivery and a phase this app does not know.
     public static func stepIndex(of raw: String, closed: Bool = false) -> Int? {
-        guard let phase = WorkPhase(rawValue: raw) else { return nil }
-        if phase == .done { return closed ? steps.count - 1 : steps.firstIndex(of: .prOpen) }
+        guard let phase = WorkPhase(rawValue: raw), !isLegacyDelivery(raw, closed: closed) else { return nil }
+        if phase == .done { return steps.firstIndex(of: .prOpen) }
         return steps.firstIndex(of: phase)
     }
 
@@ -106,13 +110,15 @@ public struct WorkStepper: Equatable, Sendable {
         let isNotMerged = current == .notMerged
         let stopped = isCancelled || isNotMerged
         let isPaused = paused && !stopped
-        let index = WorkPhase.stepIndex(of: phase, closed: closed)
+        // A legacy delivery has every step up to Reviewing behind it and none after.
+        let reached = WorkPhase.isLegacyDelivery(phase, closed: closed) ? WorkPhase.steps.firstIndex(of: .verifying).map { $0 + 1 } : nil
+        let index = WorkPhase.stepIndex(of: phase, closed: closed) ?? reached
         cancelled = isCancelled
         notMerged = isNotMerged
         self.paused = isPaused
         steps = WorkPhase.steps.enumerated().map { i, p in
             let state: WorkStep.State
-            if let index, !stopped { state = i < index ? .done : (i == index ? .current : .upcoming) } else { state = .upcoming }
+            if let index, !stopped { state = i < index ? .done : (i == index && reached == nil ? .current : .upcoming) } else { state = .upcoming }
             return WorkStep(phase: p, label: p.label, state: state)
         }
         caption = WorkPhase.label(phase, closed: closed) + (isPaused ? " · paused" : "")
@@ -183,7 +189,6 @@ public struct WorkItem: Identifiable, Equatable, Sendable {
 
     public var phaseLabel: String { WorkPhase.label(phase, closed: closed) }
     public var isCancelled: Bool { phase == WorkPhase.cancelled.rawValue }
-    public var isNotMerged: Bool { phase == WorkPhase.notMerged.rawValue }
     /// Closed and cancelled items accept no changes.
     public var isReadOnly: Bool { closed || isCancelled }
     public var phaseWithPause: String { paused && !isCancelled ? phaseLabel + " · paused" : phaseLabel }

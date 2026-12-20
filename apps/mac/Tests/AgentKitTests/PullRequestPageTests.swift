@@ -14,13 +14,11 @@ final class PullRequestPageTests: XCTestCase {
     private func page(_ extra: JSON = [:]) -> PullRequestPage { PullRequestPage(reply(extra))! }
 
     func testParsesTheReply() {
-        let p = page(["comments": [["id": "1", "author": "ann", "kind": "comment", "body": "hi"] as JSON],
-                      "review": "APPROVED"])
+        let p = page(["review": "APPROVED"])
         XCTAssertEqual(p.number, 42)
         XCTAssertEqual(p.title, "Add login")
         XCTAssertEqual(p.body, "Adds **login**.")
         XCTAssertEqual(p.labels, ["minor"])
-        XCTAssertEqual(p.commentCount, 1)
         XCTAssertNil(p.merge)
         XCTAssertNil(p.refreshNote)
     }
@@ -32,17 +30,9 @@ final class PullRequestPageTests: XCTestCase {
 
     func testEmptyCommentsAndLabels() {
         let p = PullRequestPage(["number": 7])!
-        XCTAssertEqual(p.commentCount, 0)
         XCTAssertEqual(p.labels, [])
         XCTAssertEqual(p.mendRuns, [])
         XCTAssertNil(p.merge)
-    }
-
-    func testStateWords() {
-        XCTAssertEqual(page().stateWords, "Draft")
-        XCTAssertEqual(page(["draft": false]).stateWords, "Ready for review")
-        XCTAssertEqual(page(["state": "MERGED", "draft": false]).stateWords, "Merged")
-        XCTAssertEqual(page(["state": "closed"]).stateWords, "Closed")
     }
 
     // MARK: Ready for review

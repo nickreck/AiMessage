@@ -128,7 +128,8 @@ public enum RequestSummaries {
     public static func make(work w: WorkItem, detail: WorkDetail? = nil, entries: [WorkEntry] = [], fallbackSpend: Double? = nil) -> RequestSummary {
         let item = detail?.work ?? w
         let stepper = WorkStepper(phase: item.phase, paused: item.paused, closed: item.closed)
-        let index = stepper.steps.firstIndex { $0.state == .current }
+        // A legacy delivery has no current step; its last reached one is the last done.
+        let index = stepper.steps.firstIndex { $0.state == .current } ?? (WorkPhase.isLegacyDelivery(item.phase, closed: item.closed) ? stepper.steps.lastIndex { $0.state == .done } : nil)
         let spend: Double? = detail?.costMicros.map { Double($0) / 1_000_000 } ?? fallbackSpend
         let budget = detail?.capUSD
         var line = ""

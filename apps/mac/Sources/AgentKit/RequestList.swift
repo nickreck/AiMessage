@@ -85,6 +85,7 @@ public enum RequestList {
     /// stepper (planning is one step of nine, merged all nine).
     public static func fraction(phase: String, pieces: PieceProgress?, closed: Bool = false) -> Double? {
         if let pieces, pieces.total > 0 { return clamp(Double(pieces.done) / Double(pieces.total)) }
+        if WorkPhase.isLegacyDelivery(phase, closed: closed) { return 1 }
         guard let index = WorkPhase.stepIndex(of: phase, closed: closed) else { return nil }
         return Double(index + 1) / Double(WorkPhase.steps.count)
     }

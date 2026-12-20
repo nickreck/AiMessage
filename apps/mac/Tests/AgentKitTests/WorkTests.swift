@@ -172,7 +172,9 @@ final class WorkTests: XCTestCase {
         XCTAssertEqual(opening.steps.firstIndex { $0.state == .current }, 5, "done sits at the pull request opening")
         XCTAssertEqual(opening.caption, "Opening PR")
         let legacy = WorkStepper(phase: "done", closed: true)
-        XCTAssertEqual(legacy.steps.last?.state, .current, "a legacy delivery shows every step reached")
+        XCTAssertEqual(legacy.steps.map(\.state), Array(repeating: .done, count: 5) + Array(repeating: .upcoming, count: 4),
+                       "a legacy delivery stops at Reviewing: nobody knows it was merged")
+        XCTAssertFalse(legacy.steps.contains { $0.state == .current })
         XCTAssertEqual(legacy.caption, "Delivered")
     }
 
@@ -183,6 +185,14 @@ final class WorkTests: XCTestCase {
         XCTAssertFalse(s.paused)
         XCTAssertTrue(s.steps.allSatisfy { $0.state == .upcoming })
         XCTAssertEqual(s.caption, "Closed, not merged")
+    }
+
+    func testALegacyDeliveryHasNoMergedStep() {
+        XCTAssertTrue(WorkPhase.isLegacyDelivery("done", closed: true))
+        XCTAssertFalse(WorkPhase.isLegacyDelivery("done", closed: false))
+        XCTAssertFalse(WorkPhase.isLegacyDelivery("merged", closed: true))
+        XCTAssertNil(WorkPhase.stepIndex(of: "done", closed: true))
+        XCTAssertEqual(WorkPhase.stepIndex(of: "done"), 5)
     }
 
     func testEndedPhases() {

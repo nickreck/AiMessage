@@ -181,7 +181,7 @@ private struct MendRunSheet: View {
     let workID: String
     let pr: PullRequestPage
     let close: () -> Void
-    @State private var models: [JSON] = []
+    @StateObject private var catalog = ModelCatalog()
     @State private var modelID = ""
     @State private var fix: MendFix
     @State private var note = ""
@@ -196,9 +196,6 @@ private struct MendRunSheet: View {
         _fix = State(initialValue: MendStatus.defaultFix(ci: pr.ci, review: pr.json.str("review")))
     }
 
-    private var chosenModel: JSON? { models.first { $0.str("id") == modelID } }
-    private var modelTitle: String { chosenModel.map { ModelChoice.label($0) } ?? (modelID.isEmpty ? "Default" : modelID) }
-
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Mend pull request #\(pr.number)").font(AppFont.title)
@@ -209,18 +206,12 @@ private struct MendRunSheet: View {
             }
             .pickerStyle(.segmented)
             .help("What the agent fixes")
-            Menu {
-                Picker("Model", selection: $modelID) {
-                    Text("Default").tag("")
-                    if !modelID.isEmpty && chosenModel == nil { Text(modelID).tag(modelID) }
-                    ForEach(Array(ModelChoice.ordered(models).enumerated()), id: \.offset) { _, m in
-                        Text("\(ModelChoice.toolName(m.str("tool"))) · \(ModelChoice.label(m))").tag(m.str("id"))
-                    }
-                }
-                .pickerStyle(.inline)
-            } label: { Text("Model: \(modelTitle)").lineLimit(1) }
-                .menuStyle(.button).controlSize(.small)
-                .help("Model for mending the pull request")
+            HStack {
+                Text("Model").font(AppFont.body).foregroundStyle(.secondary)
+                ModelMenu(modelID: $modelID, models: catalog.models, purpose: "mending the pull request")
+                Spacer(minLength: 0)
+            }
+            ErrorLine(text: catalog.error)
             TextField("Anything it should know", text: $note, axis: .vertical)
                 .lineLimit(1...4)
                 .textFieldStyle(.roundedBorder)
@@ -237,7 +228,7 @@ private struct MendRunSheet: View {
         }
         .padding(AppSpacing.section)
         .zoomedFrame(width: 440)
-        .task { models = (try? await model.getJSON("/v1/models").list("models")) ?? [] }
+        .task { await catalog.load(from: model) }
         .sheet(isPresented: Binding(get: { !budgetWarning.isEmpty }, set: { if !$0 { budgetWarning = "" } })) {
             BudgetConfirm(message: budgetWarning,
                           onConfirm: { budgetWarning = ""; Task { await start(confirmBudget: true) } },
