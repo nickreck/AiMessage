@@ -104,14 +104,52 @@ final class RequestListTests: XCTestCase {
     func testProgressFromPiecesElsePhase() {
         XCTAssertEqual(RequestList.fraction(phase: "implementing", pieces: PieceProgress(done: 2, total: 5)), 0.4)
         XCTAssertEqual(RequestList.fraction(phase: "implementing", pieces: PieceProgress(done: 9, total: 5)), 1)
-        XCTAssertEqual(RequestList.fraction(phase: "planning", pieces: nil)!, 1.0 / 9, accuracy: 1e-9)
-        XCTAssertEqual(RequestList.fraction(phase: "implementing", pieces: PieceProgress(done: 0, total: 0))!, 4.0 / 9, accuracy: 1e-9)
-        XCTAssertEqual(RequestList.fraction(phase: "done", pieces: nil)!, 6.0 / 9, accuracy: 1e-9, "opening the pull request")
+        XCTAssertEqual(RequestList.fraction(phase: "planning", pieces: nil)!, 1.0 / 5, accuracy: 1e-9)
+        XCTAssertEqual(RequestList.fraction(phase: "implementing", pieces: PieceProgress(done: 0, total: 0))!, 4.0 / 5, accuracy: 1e-9)
+        XCTAssertEqual(RequestList.fraction(phase: "done", pieces: nil), 1, "opening the pull request")
         XCTAssertEqual(RequestList.fraction(phase: "done", pieces: nil, closed: true), 1, "a legacy delivery")
         XCTAssertEqual(RequestList.fraction(phase: "merged", pieces: nil, closed: true), 1)
         XCTAssertNil(RequestList.fraction(phase: "not_merged", pieces: nil, closed: true))
         XCTAssertNil(RequestList.fraction(phase: "cancelled", pieces: nil))
         XCTAssertNil(RequestList.fraction(phase: "something_new", pieces: nil))
+    }
+
+    func testFractionFillsFromPullRequestOpening() {
+        let partial = PieceProgress(done: 1, total: 5)
+        for phase in ["done", "pr_open", "draft_ready", "in_review"] {
+            XCTAssertEqual(RequestList.fraction(phase: phase, pieces: partial), 1, phase)
+            XCTAssertEqual(RequestList.fraction(phase: phase, pieces: nil), 1, phase)
+        }
+        XCTAssertEqual(RequestList.fraction(phase: "verifying", pieces: partial), 0.2, "pieces count before the pull request")
+        let steps = ["planning", "awaiting_approval", "ready", "implementing", "verifying"]
+        for (i, phase) in steps.enumerated() {
+            XCTAssertEqual(RequestList.fraction(phase: phase, pieces: nil)!, Double(i + 1) / 5, accuracy: 1e-9, phase)
+        }
+        XCTAssertEqual(RequestList.fraction(phase: "done", pieces: partial, closed: true), 1, "a legacy delivery with pieces")
+        XCTAssertNil(RequestList.fraction(phase: "cancelled", pieces: partial))
+        XCTAssertNil(RequestList.fraction(phase: "not_merged", pieces: partial, closed: true))
+    }
+
+    func testRingStageForEveryPhase() {
+        let expected: [WorkPhase: RingStage] = [
+            .planning: .building, .awaitingApproval: .building, .ready: .building, .implementing: .building, .verifying: .building,
+            .done: .prOpen, .prOpen: .prOpen, .draftReady: .draftReady, .inReview: .readyToMerge,
+            .merged: .building, .notMerged: .building, .cancelled: .building,
+        ]
+        XCTAssertEqual(expected.count, WorkPhase.allCases.count)
+        for phase in WorkPhase.allCases {
+            XCTAssertEqual(RequestList.ringStage(phase: phase.rawValue), expected[phase], phase.rawValue)
+        }
+        XCTAssertEqual(RequestList.ringStage(phase: "something_new"), .building)
+        XCTAssertEqual(RequestList.ringStage(phase: ""), .building)
+    }
+
+    func testItemCarriesRingStage() {
+        XCTAssertEqual(RequestList.item(work: work("a", phase: "draft_ready")).ringStage, .draftReady)
+        XCTAssertEqual(RequestList.item(work: work("b", phase: "in_review")).ringStage, .readyToMerge)
+        XCTAssertEqual(RequestList.item(work: work("c", phase: "pr_open")).ringStage, .prOpen)
+        XCTAssertEqual(RequestList.item(work: work("d")).ringStage, .building)
+        XCTAssertEqual(RequestList.item(fast: FastLaneItem(id: "s", name: "Fix", project: "app", status: "working", exited: false)).ringStage, .building)
     }
 
     func testStatusAndMonogram() {
