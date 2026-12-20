@@ -646,8 +646,8 @@ func (s *Service) MendStarted(workID string, run MendRun) error {
 	}
 	n := s.prNumber(workID)
 	_, created, err := s.appendEntry(w, store.WorkEntry{Kind: KindMendStarted, FromRole: RoleSystem, ToRole: RoleManager, Title: title,
-		Body: fmt.Sprintf("A Mend run started by %s works on pull request #%d to fix %s (session %s).", by, n, mendFixText(run.Fix), run.Session),
-		Data: map[string]any{"session": run.Session, "auto": run.Auto, "fix": run.Fix, "model": run.Model, "note": run.Note, "sha": run.HeadSHA, "number": n},
+		Body:    fmt.Sprintf("A Mend run started by %s works on pull request #%d to fix %s (session %s).", by, n, mendFixText(run.Fix), run.Session),
+		Data:    map[string]any{"session": run.Session, "auto": run.Auto, "fix": run.Fix, "model": run.Model, "note": run.Note, "sha": run.HeadSHA, "number": n},
 		IdemKey: "mendstarted:" + run.Session})
 	if err == nil && created {
 		s.changed(workID)

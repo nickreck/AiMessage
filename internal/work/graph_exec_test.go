@@ -33,9 +33,9 @@ type fakeGraph struct {
 	labelErr    string
 	salvageNote string
 	salvageErr  error
-	costs      map[string]int64
-	removed    int
-	fkBranches int
+	costs       map[string]int64
+	removed     int
+	fkBranches  int
 	// crashAfterStart makes StartBuilder create the session and then panic, as a daemon dying before
 	// it could record the builder does; placed is where each session was put.
 	crashAfterStart bool
