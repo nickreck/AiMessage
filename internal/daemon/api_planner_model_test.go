@@ -184,3 +184,19 @@ func TestReviewerCannotSwitchModel(t *testing.T) {
 		t.Fatalf("no ledger entry: %+v", got)
 	}
 }
+
+// A session that cannot be read because the store fails is the daemon's error (500), not a bad
+// request: only a session that does not exist is the caller's.
+func TestChangingModelWhenTheStoreFailsIsAServerError(t *testing.T) {
+	h := newHarness(t)
+	if err := h.srv.store.Close(); err != nil { // closed again by the harness's cleanup, which tolerates it
+		t.Fatal(err)
+	}
+	var e struct {
+		Error string `json:"error"`
+	}
+	h.want(500, "POST", "/v1/sessions/some-session/model", ChangeModelRequest{Model: "sonnet"}, &e)
+	if e.Error == "" {
+		t.Fatal("the reply says why")
+	}
+}

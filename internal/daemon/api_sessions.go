@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"cmp"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -405,8 +406,13 @@ func (s *Server) changeModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	session := r.PathValue("id")
-	// An unknown session is left to ChangeModel, which reports it as it always has.
+	// An unknown session is left to ChangeModel, which reports it as it always has; any other
+	// failure to read the session is the daemon's, not the caller's.
 	before, getErr := s.sess.Get(session)
+	if getErr != nil && !errors.Is(getErr, sql.ErrNoRows) {
+		writeErr(w, http.StatusInternalServerError, getErr.Error())
+		return
+	}
 	planner := getErr == nil && before.WorkID != "" && before.Role == sessions.RoleManager
 	if planner {
 		if status, msg := s.plannerModelRefusal(before.WorkID, session); status != 0 {
