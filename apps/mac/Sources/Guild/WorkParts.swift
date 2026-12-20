@@ -132,6 +132,8 @@ struct AgentRow: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.appTheme) private var theme
     let session: Session
+    /// The commission is finished or cancelled, so its planner's model can no longer change.
+    var readOnly = false
 
     private var role: String { WorkRole.agentName(session.role) }
 
@@ -146,6 +148,10 @@ struct AgentRow: View {
             Spacer(minLength: 0)
             if let cost = model.stats[session.id]?.costUSD {
                 Text(Fmt.dollars(cost)).font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            if session.role == "manager" && !readOnly && !session.closed {
+                Button("Change model") { model.present(.changeModel(session.id)) }
+                    .buttonStyle(KeyButtonStyle(key: ""))
             }
             Button("Open session") { model.openSession(session.id) }
                 .buttonStyle(KeyButtonStyle(key: ""))

@@ -130,6 +130,8 @@ struct ChangeModelSheet: View {
     @State private var error = ""
 
     private var session: Session? { model.session(sessionID) }
+    private var isPlanner: Bool { session?.role == "manager" }
+    private var choices: [JSON] { ModelChoice.forRole(session?.role ?? "", models: models) }
 
     /// The model asked for: the picked row, or the typed id behind "Other…".
     private var choice: String { sel == ModelChoice.other ? typed.trimmingCharacters(in: .whitespaces) : (sel ?? "") }
@@ -152,7 +154,11 @@ struct ChangeModelSheet: View {
                 ModelOtherField(text: $typed) { Task { await change(confirm: false) } }
             } else {
                 Text("Which model should it use? Press / to search.").font(AppFont.body).foregroundStyle(.secondary)
-                ModelPickList(models: ModelChoice.ordered(models), current: session?.model ?? "",
+                if isPlanner {
+                    Text("The planner keeps its conversation; it can only run on Claude models.")
+                        .font(AppFont.meta).foregroundStyle(.secondary)
+                }
+                ModelPickList(models: choices, current: session?.model ?? "",
                               configured: model.settings.str("model"), selection: $sel) { id in
                     if id == ModelChoice.other { typing = true } else { Task { await change(confirm: false) } }
                 }
@@ -186,7 +192,7 @@ struct ChangeModelSheet: View {
         .task {
             do { models = try await model.getJSON("/v1/models").list("models") }
             catch { self.error = "Could not load models: \(errorText(error))" }
-            sel = ModelChoice.start(ModelChoice.ordered(models), prefer: session?.model ?? "", configured: "")
+            sel = ModelChoice.start(choices, prefer: session?.model ?? "", configured: "")
         }
     }
 
@@ -199,6 +205,7 @@ struct ChangeModelSheet: View {
         do {
             _ = try await model.postJSON("/v1/sessions/\(sessionID)/model", body)
             await model.reloadSessions()
+            if let workID = session?.workID, !workID.isEmpty { await model.reloadWorks() }
             dismiss()
         } catch let e as DaemonError where e.status == 409 && !confirm {
             summary = e.payload.str("summary")

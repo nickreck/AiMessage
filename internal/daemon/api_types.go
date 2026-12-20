@@ -80,6 +80,14 @@ type DefaultModelRequest struct {
 	Model string `json:"model"`
 }
 
+// ChangeModelRequest is POST /v1/sessions/{id}/model.
+type ChangeModelRequest struct {
+	Model   string `json:"model"`
+	Tool    string `json:"tool,omitempty"`
+	Confirm bool   `json:"confirm,omitempty"`
+	Summary string `json:"summary,omitempty"`
+}
+
 // ActiveRepoRequest is POST /v1/repos/active; an empty name clears it.
 type ActiveRepoRequest struct {
 	Name string `json:"name"`
