@@ -74,7 +74,7 @@ struct WorkView: View {
     private func content(_ shown: WorkPage, detail: WorkDetail) -> some View {
         switch shown {
         case .overview: WorkOverviewPage(controller: controller, detail: detail)
-        case .master: WorkMasterPage(controller: controller, detail: detail, openChat: { setChat(true) })
+        case .master: WorkMasterPage(controller: controller, detail: detail)
         case .piece(let id): WorkJourneymanPage(controller: controller, detail: detail, pieceID: id, openChat: { setChat(true) })
         case .worker: WorkJourneymanPage(controller: controller, detail: detail, pieceID: nil, openChat: { setChat(true) })
         case .pullRequest: WorkPullRequestPage(controller: controller, detail: detail)
