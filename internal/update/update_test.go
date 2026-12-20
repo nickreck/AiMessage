@@ -28,9 +28,36 @@ func TestNewer(t *testing.T) {
 	}
 }
 
+// tapList makes brew report the given taps and fail any other call.
+func tapList(t *testing.T, taps string) {
+	t.Helper()
+	old := brewOutput
+	t.Cleanup(func() { brewOutput = old })
+	brewOutput = func(_ context.Context, args ...string) ([]byte, error) {
+		if strings.Join(args, " ") != "tap" {
+			t.Errorf("unexpected brew call %v", args)
+		}
+		return []byte(taps), nil
+	}
+}
+
 func TestArgvIsCaskUpgrade(t *testing.T) {
-	if got := strings.Join(Argv(), " "); got != "brew upgrade --cask nickreck/aimessage/aimessage" {
-		t.Fatal(got)
+	for _, tc := range []struct{ name, taps, want string }{
+		{"guild tap", "homebrew/cask\nnickreck/guild\n", "brew upgrade --cask nickreck/guild/guild"},
+		{"no tap yet", "homebrew/cask\n", "brew upgrade --cask nickreck/guild/guild"},
+		{"legacy tap only", "homebrew/cask\nnickreck/aimessage\n", "brew upgrade --cask nickreck/aimessage/guild"},
+		{"both taps", "nickreck/aimessage\nnickreck/guild\n", "brew upgrade --cask nickreck/guild/guild"},
+	} {
+		tapList(t, tc.taps)
+		if got := strings.Join(Argv(), " "); got != tc.want {
+			t.Errorf("%s: %s", tc.name, got)
+		}
+	}
+	old := brewOutput
+	t.Cleanup(func() { brewOutput = old })
+	brewOutput = func(context.Context, ...string) ([]byte, error) { return nil, errors.New("offline") }
+	if got := strings.Join(Argv(), " "); got != "brew upgrade --cask nickreck/guild/guild" {
+		t.Errorf("brew failing: %s", got)
 	}
 }
 
@@ -41,7 +68,10 @@ func TestCheckReadsCaskVersion(t *testing.T) {
 	old := brewOutput
 	t.Cleanup(func() { brewOutput = old })
 	brewOutput = func(_ context.Context, args ...string) ([]byte, error) {
-		if strings.Join(args, " ") != "info --json=v2 --cask nickreck/aimessage/aimessage" {
+		if strings.Join(args, " ") == "tap" {
+			return []byte("nickreck/guild\n"), nil
+		}
+		if strings.Join(args, " ") != "info --json=v2 --cask nickreck/guild/guild" {
 			t.Errorf("unexpected brew call %v", args)
 		}
 		return []byte(`{"casks":[{"version":"99.0.0"}]}`), nil

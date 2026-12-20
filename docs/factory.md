@@ -397,7 +397,7 @@ See [Settings](settings.md). The routing settings are validated when saved: an u
 
 ## API
 
-All routes are in [`api/openapi.json`](https://github.com/nickreck/AiMessage/blob/master/api/openapi.json).
+All routes are in [`api/openapi.json`](https://github.com/nickreck/Guild/blob/master/api/openapi.json).
 
 | Route | Does |
 |---|---|

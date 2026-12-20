@@ -169,7 +169,7 @@ See [Shipping](shipping.md). `issue`, `feedback` and `bug` are the same command;
 
 ## Other
 
-`update` runs `brew upgrade --cask nickreck/aimessage/aimessage`, re-wires memory and restarts the daemon; `update --check` only reports. `quit` stops the daemon (open sessions are resumed on the next start). `quit --when-idle` waits until no session is working or waiting for approval; `quit --cancel` drops that scheduled quit. `app` also opens the app.
+`update` runs `brew upgrade --cask nickreck/guild/guild`, re-wires memory and restarts the daemon; `update --check` only reports. `quit` stops the daemon (open sessions are resumed on the next start). `quit --when-idle` waits until no session is working or waiting for approval; `quit --cancel` drops that scheduled quit. `app` also opens the app.
 
 Plumbing commands, not for daily use: `daemon` (run the daemon in the foreground), `mcp` (MCP server on stdio), `hook EVENT` (called by agent hooks), `api-schema` (print the OpenAPI document).
 

@@ -34,7 +34,7 @@ Jobs come first here, because a job is the careful way to work. A task, one agen
 
 ## I want to build on it or work on it
 
-New to the project? Read [CONTRIBUTING.md](https://github.com/nickreck/AiMessage/blob/master/CONTRIBUTING.md) first.
+New to the project? Read [CONTRIBUTING.md](https://github.com/nickreck/Guild/blob/master/CONTRIBUTING.md) first.
 
 | Read | When |
 | --- | --- |

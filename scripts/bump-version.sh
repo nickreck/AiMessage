@@ -5,7 +5,7 @@
 #   scripts/bump-version.sh 1.2.0
 #
 # Spots: internal/version/version.go and cmd/aimessage/main.go. The Info.plist is
-# stamped from the version when scripts/build-mac-app.sh runs. Never touches Casks/aimessage.rb (the release workflow owns it).
+# stamped from the version when scripts/build-mac-app.sh runs. Never touches Casks/guild.rb (the release workflow owns it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
