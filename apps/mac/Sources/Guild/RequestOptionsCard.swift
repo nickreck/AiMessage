@@ -21,7 +21,7 @@ struct JobOptionsCard: View {
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 RequestOptionLabel(title: "How involved", hint: "Change it any time while it works.",
                                    help: "You can change this at any time while it works. Questions already waiting stay open.")
-                JobDialsControl(level: $draft.level, dials: $draft.dials)
+                JobFormInvolvementControl(level: $draft.level, dials: $draft.dials)
                     .padding(.horizontal, AppSpacing.xs)
             }
             .padding(AppSpacing.xl)
