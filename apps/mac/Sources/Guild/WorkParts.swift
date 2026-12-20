@@ -149,7 +149,7 @@ struct AgentRow: View {
             if let cost = model.stats[session.id]?.costUSD {
                 Text(Fmt.dollars(cost)).font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
             }
-            if session.role == "manager" && !readOnly {
+            if session.role == "manager" && !readOnly && !session.closed {
                 Button("Change model") { model.present(.changeModel(session.id)) }
                     .buttonStyle(KeyButtonStyle(key: ""))
             }
