@@ -232,7 +232,6 @@ struct TodoSheet: View {
     /// Run as task and Plan as job, each while it applies.
     private func actions(_ t: JSON) -> [TodoStyle.Action] {
         let link = t.obj("link")
-        if starting.contains(t.todoID) { return [] }
         return TodoStyle.actions(done: t.bool("done"), workID: t.str("work_id"),
                                  linkedTaskOpen: !link.isEmpty && model.session(link.str("session_id")) != nil)
     }
@@ -458,6 +457,7 @@ struct TodoSheet: View {
             ForEach(actions(t), id: \.self) { action in
                 Button { perform(action, t) } label: { Image(systemName: action.symbol) }
                     .buttonStyle(.plain)
+                    .disabled(starting.contains(t.todoID))
                     .help(model.tip(action.help))
                     .accessibilityLabel(action.title)
                     .popover(isPresented: chooserBinding(t, action), arrowEdge: .bottom) {
