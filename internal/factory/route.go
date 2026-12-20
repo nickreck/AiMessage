@@ -202,6 +202,7 @@ type Considered struct {
 	Rejected      string `json:"rejected,omitempty"`
 	EstLowMicros  int64  `json:"est_low_micros,omitempty"`
 	EstHighMicros int64  `json:"est_high_micros,omitempty"`
+	EstBaseMicros int64  `json:"est_base_micros,omitempty"`
 	Chosen        bool   `json:"chosen,omitempty"`
 }
 
@@ -223,6 +224,7 @@ type Assignment struct {
 	TierSteps     []string `json:"tier_steps"`
 	EstLowMicros  int64    `json:"est_low_micros"`
 	EstHighMicros int64    `json:"est_high_micros"`
+	EstBaseMicros int64    `json:"est_base_micros,omitempty"`
 	Reason        string   `json:"reason"`
 	Overridden    bool     `json:"overridden,omitempty"`
 	// Preferred is the model the planner asked for; Honoured says whether routing used it.
@@ -308,11 +310,11 @@ func routeAt(r Request, tier int, steps []string, cfg Config, av Availability, p
 			case !ok:
 				con.Rejected = "no price is known for this model"
 			case b.Limited && rng.LowMicros > b.RemainingMicros:
-				con.EstLowMicros, con.EstHighMicros = rng.LowMicros, rng.HighMicros
+				con.EstLowMicros, con.EstHighMicros, con.EstBaseMicros = rng.LowMicros, rng.HighMicros, rng.BaseMicros
 				con.Rejected = fmt.Sprintf("the low estimate %s is over the remaining budget %s", usd(rng.LowMicros), usd(b.RemainingMicros))
 			default:
 				con.Eligible = true
-				con.EstLowMicros, con.EstHighMicros = rng.LowMicros, rng.HighMicros
+				con.EstLowMicros, con.EstHighMicros, con.EstBaseMicros = rng.LowMicros, rng.HighMicros, rng.BaseMicros
 				eligible = append(eligible, pick{i, c, rng})
 			}
 		}
@@ -345,7 +347,7 @@ func routeAt(r Request, tier int, steps []string, cfg Config, av Availability, p
 	a.Considered[win.idx].Chosen = true
 	a.Status = StatusAssigned
 	a.Model, a.Effort, a.Tool = win.cand.Model, win.cand.Effort, av.Tool(win.cand.Model)
-	a.EstLowMicros, a.EstHighMicros = win.rng.LowMicros, win.rng.HighMicros
+	a.EstLowMicros, a.EstHighMicros, a.EstBaseMicros = win.rng.LowMicros, win.rng.HighMicros, win.rng.BaseMicros
 	a.Reason = fmt.Sprintf("%s: %s/%s is the cheapest of %d eligible candidate(s), estimated %s to %s",
 		how, win.cand.Model, orDefault(win.cand.Effort, "default"), len(eligible), usd(a.EstLowMicros), usd(a.EstHighMicros))
 	return a
@@ -359,7 +361,7 @@ func Override(r Request, model, effort string, cfg Config, av Availability, pr P
 	a := Assignment{Status: StatusAssigned, Model: model, Effort: effort, Tool: av.Tool(model), Tier: tier, Request: r, TierSteps: steps,
 		Overridden: true, Considered: []Considered{}}
 	if rng, ok := EstimateCost(r, model, effort, cfg.Estimates, pr); ok {
-		a.EstLowMicros, a.EstHighMicros = rng.LowMicros, rng.HighMicros
+		a.EstLowMicros, a.EstHighMicros, a.EstBaseMicros = rng.LowMicros, rng.HighMicros, rng.BaseMicros
 	}
 	a.Reason = fmt.Sprintf("%s: the owner chose %s/%s", tierHow(tier, steps), model, orDefault(effort, "default"))
 	return a
@@ -373,7 +375,7 @@ func Escalate(prev Assignment, reason string, cfg Config, av Availability, pr Pr
 	out.Escalations = append(append([]Escalation(nil), prev.Escalations...), Escalation{FromTier: prev.Tier, ToTier: prev.Tier + 1, Reason: reason})
 	block := func(why string) Assignment {
 		out.Status, out.Model, out.Effort, out.Tool = StatusBlocked, "", "", ""
-		out.EstLowMicros, out.EstHighMicros, out.Overridden = 0, 0, false
+		out.EstLowMicros, out.EstHighMicros, out.EstBaseMicros, out.Overridden = 0, 0, 0, false
 		out.Escalations[len(out.Escalations)-1].ToTier = prev.Tier
 		out.Reason = why
 		return out

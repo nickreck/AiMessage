@@ -274,6 +274,9 @@
             },
             "type": "array"
           },
+          "est_base_micros": {
+            "type": "integer"
+          },
           "est_high_micros": {
             "type": "integer"
           },
@@ -1598,6 +1601,9 @@
           },
           "eligible": {
             "type": "boolean"
+          },
+          "est_base_micros": {
+            "type": "integer"
           },
           "est_high_micros": {
             "type": "integer"
