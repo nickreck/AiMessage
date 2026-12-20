@@ -196,19 +196,28 @@ func (a workAgents) Salvage(sessionID string) (string, error) {
 	return fmt.Sprintf("Uncommitted work in %s was committed to branch %s so nothing is lost.", rec.Worktree, rec.Branch), nil
 }
 
-// OpenPR pushes the integration branch and opens one draft pull request for it. It never rewrites
-// or force-pushes anything.
-func (a workAgents) OpenPR(w store.Work, title, body string) (work.PR, error) {
-	_, dir, err := a.srv.integrationDir(w)
-	if err != nil {
-		return work.PR{}, err
+// OpenPR pushes req.Branch from req.Dir and opens one draft pull request for it, then adds the
+// labels (a failure there is reported in LabelError, not as an error). It never rewrites or
+// force-pushes anything.
+func (a workAgents) OpenPR(w store.Work, req work.PRRequest) (work.PR, error) {
+	pr, err := openDraftPR(w, req)
+	if err != nil || len(req.Labels) == 0 {
+		return pr, err
 	}
-	// A pull request opened by an earlier attempt that died before it was recorded is adopted:
-	// creating a second one would fail ("already exists") and the work would never finish.
-	if pr, ok := findOpenPR(dir, w.IntegrationBranch); ok {
+	if err := github.AddLabels(req.Dir, pr.Number, req.Labels); err != nil {
+		pr.LabelError = err.Error()
+	}
+	return pr, nil
+}
+
+// openDraftPR opens the draft pull request of req.Branch, or adopts the open one an earlier attempt
+// made that died before it was recorded: creating a second one would fail ("already exists") and
+// the work would never finish.
+func openDraftPR(w store.Work, req work.PRRequest) (work.PR, error) {
+	if pr, ok := findOpenPR(req.Dir, req.Branch); ok {
 		return pr, nil
 	}
-	res, err := ship.Run(dir, w.IntegrationBranch, ship.Request{Push: true, OpenPR: true, Title: title, Body: body, Base: ship.ResolveBase(dir, "", w.Base), Draft: true})
+	res, err := ship.Run(req.Dir, req.Branch, ship.Request{Push: true, OpenPR: true, Title: req.Title, Body: req.Body, Base: ship.ResolveBase(req.Dir, "", w.Base), Draft: true})
 	if err != nil {
 		return work.PR{}, err
 	}

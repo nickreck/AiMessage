@@ -269,13 +269,24 @@ func (w *worker) poke() {
 	}
 }
 
-// sync starts a goroutine for each open work item and stops those whose item closed.
+// sync starts a goroutine for each open work item and stops those whose item closed, closing their
+// master if it is still open.
 func (o *Orchestrator) sync() {
+	for _, id := range o.syncWorkers() {
+		if w, err := o.o.Store.GetWork(id); err == nil && (w.Closed || w.Phase == PhaseCancelled) {
+			o.closeMaster(w)
+		}
+	}
+}
+
+// syncWorkers is sync's bookkeeping under the lock; it returns the items whose goroutine it stopped.
+func (o *Orchestrator) syncWorkers() []string {
 	items, err := o.o.Store.ListWork(false)
 	if err != nil {
-		return
+		return nil
 	}
 	open := map[string]bool{}
+	var ended []string
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	for _, w := range items {
@@ -304,8 +315,10 @@ func (o *Orchestrator) sync() {
 			close(wk.stop)
 			delete(o.workers, id)
 			delete(o.states, id)
+			ended = append(ended, id)
 		}
 	}
+	return ended
 }
 
 func (o *Orchestrator) stopAll() {
@@ -434,7 +447,11 @@ func KickoffKey(workID string) string { return "kickoff:" + workID }
 // whatever is still undone. Calling it twice in a row changes nothing the second time.
 func (o *Orchestrator) reconcile(workID string, st *runState) {
 	w, err := o.o.Store.GetWork(workID)
-	if err != nil || w.Closed || w.Phase == PhaseCancelled {
+	if err != nil {
+		return
+	}
+	if w.Closed || w.Phase == PhaseCancelled {
+		o.closeMaster(w)
 		return
 	}
 	if w.Phase == PhaseDone {
@@ -488,6 +505,9 @@ func (o *Orchestrator) reconcile(workID string, st *runState) {
 		}
 	}
 	o.deliver(w, RoleManager, w.ManagerSession, mgr, &st.mgr, "")
+	if PRPhase(w.Phase) {
+		return // the pull request is open: the master only talks to the owner; nothing is built
+	}
 	o.nudge(w, mgr)
 	o.consultNudge(w, mgr)
 	if !o.reconcileGraph(w, st) {
@@ -843,18 +863,20 @@ func (o *Orchestrator) sessionClosed(w store.Work, role, session string) {
 	}
 }
 
-// finish ends a completed work item: both sessions are closed by the normal close path (branch and
-// pull request are left for the owner) and the item is closed.
+// finish takes a completed work item to its open pull request: once the draft pull request is
+// recorded, the builders, the reviewers and the single worker are closed by the normal close path
+// (their branches stay), the integration worktree is removed and the phase moves to pr_open. The
+// master stays until the work closes (closeMaster).
 func (o *Orchestrator) finish(w store.Work) {
 	if !o.shipGate(w) {
 		return // the pull request is not open yet: the branch and the work stay until it is
 	}
-	for _, sid := range append(append([]string{w.ManagerSession, w.WorkerSession}, o.builderSessions(w)...), o.reviewerSessions(w)...) {
+	for _, sid := range append(append([]string{w.WorkerSession}, o.builderSessions(w)...), o.reviewerSessions(w)...) {
 		if sid == "" {
 			continue
 		}
 		if err := o.o.Agents.Close(sid); err != nil {
-			slog.Debug("work: closing a session of a finished item", "work", w.ID, "session", sid, "err", err)
+			slog.Debug("work: closing a session of a completed item", "work", w.ID, "session", sid, "err", err)
 		}
 	}
 	if w.IntegrationBranch != "" {
@@ -863,9 +885,24 @@ func (o *Orchestrator) finish(w store.Work) {
 		}
 	}
 	if o.o.Service != nil {
-		if _, err := o.o.Service.Finish(w.ID, false); err != nil {
-			slog.Debug("work: closing a finished item", "work", w.ID, "err", err)
+		if err := o.o.Service.PROpened(w.ID); err != nil {
+			slog.Debug("work: moving a completed item to its open pull request", "work", w.ID, "err", err)
 		}
+	}
+}
+
+// closeMaster closes the master of a closed work item if it is still open: it outlives done, so the
+// merge, a close without merging or a cancel ends it here (the daemon's cancel closes it too, and a
+// daemon restart sweeps the sessions of closed work).
+func (o *Orchestrator) closeMaster(w store.Work) {
+	if w.ManagerSession == "" {
+		return
+	}
+	if info := o.o.Agents.Info(w.ManagerSession); !info.Exists || info.Closed {
+		return
+	}
+	if err := o.o.Agents.Close(w.ManagerSession); err != nil {
+		slog.Warn("work: closing the master of a closed item", "work", w.ID, "session", w.ManagerSession, "err", err)
 	}
 }
 

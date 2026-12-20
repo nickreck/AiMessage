@@ -527,11 +527,11 @@ func TestReportDoneVerifyInstructBackAndComplete(t *testing.T) {
 	f.orch.Reconcile("w1")
 	f.orch.Reconcile("w1")
 	closed := fmt.Sprint(f.agents.closed)
-	if !strings.Contains(closed, "m1") || !strings.Contains(closed, wid) {
-		t.Fatalf("both sessions are closed: %v", f.agents.closed)
+	if strings.Contains(closed, "m1") || !strings.Contains(closed, wid) {
+		t.Fatalf("the worker is closed and the master stays: %v", f.agents.closed)
 	}
-	if w, _ := f.st.GetWork("w1"); !w.Closed {
-		t.Fatal("the item is closed")
+	if w, _ := f.st.GetWork("w1"); w.Closed || w.Phase != PhasePROpen {
+		t.Fatalf("the item waits on its pull request: %+v", w)
 	}
 }
 

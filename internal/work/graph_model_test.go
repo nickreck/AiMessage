@@ -8,7 +8,7 @@ import (
 	"github.com/nickreck/guild/internal/store"
 )
 
-var phaseRank = map[string]int{PhasePlanning: 0, PhaseAwaitingApproval: 1, PhaseReady: 2, PhaseImplementing: 3, PhaseVerifying: 4, PhaseDone: 5}
+var phaseRank = map[string]int{PhasePlanning: 0, PhaseAwaitingApproval: 1, PhaseReady: 2, PhaseImplementing: 3, PhaseVerifying: 4, PhaseDone: 5, PhasePROpen: 6}
 
 // TestRandomEventSequencesKeepTheInvariants plays random sequences of builder, planner, daemon and
 // restart events against random graphs and checks, after every step, what must always hold: a
@@ -181,6 +181,9 @@ func playModel(t *testing.T, seed int64) {
 	}
 	if len(f.agents.prs) != 1 {
 		t.Fatalf("exactly one pull request, got %d", len(f.agents.prs))
+	}
+	if w, _ := f.st.GetWork("w1"); w.Phase != PhasePROpen || w.Closed {
+		t.Fatalf("the work waits on its open pull request: phase %s closed %v", w.Phase, w.Closed)
 	}
 	for id, s := range f.statuses(t) {
 		if s != store.PieceStatusMerged {

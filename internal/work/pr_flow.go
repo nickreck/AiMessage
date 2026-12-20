@@ -1,0 +1,716 @@
+package work
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/nickreck/guild/internal/store"
+)
+
+// The pull request flow after done: the daemon watches the work item's pull request and hands each
+// snapshot to ObservePR, which moves the phase, writes the ledger (for the owner, the master and the
+// PR-flow metrics) and says what the daemon should do next (start a Mend run, merge).
+
+// CI states of a pull request, as internal/github's Rollup names them.
+const (
+	CIPassing = "passing"
+	CIFailing = "failing"
+	CIPending = "pending"
+	CINone    = "none"
+)
+
+// GitHub pull request states.
+const (
+	PRStateOpen   = "OPEN"
+	PRStateMerged = "MERGED"
+	PRStateClosed = "CLOSED"
+)
+
+// NoChecksGrace is how long a draft pull request with no CI check waits, after it was opened or last
+// pushed, before it counts as ready for the owner: checks can take a moment to be registered.
+const NoChecksGrace = 2 * time.Minute
+
+// MaxAutoMends is how many Mend runs red CI starts by itself for one work item. After that the owner
+// is offered one; the owner's own Mend runs have no limit.
+const MaxAutoMends = 2
+
+// Ledger kinds of the pull request flow.
+const (
+	// KindPRPushed is a new head commit of the pull request (data.sha); data.opening marks the first
+	// one seen, which the opening push made.
+	KindPRPushed = "pr_pushed"
+	// KindCIFailed and KindCIPassed are CI results of a head commit (data.sha), told to the master.
+	KindCIFailed = "ci_failed"
+	KindCIPassed = "ci_passed"
+	// KindPRComments are comments, reviews and inline comments new since the last snapshot (data.ids),
+	// told to the master.
+	KindPRComments = "pr_comments"
+	// KindPRReady is the owner marking the pull request ready for review (after GitHub accepted it).
+	KindPRReady = "pr_ready"
+	// KindMergeRequested is the owner's merge request: open (unresolved) while it waits.
+	KindMergeRequested = "merge_requested"
+	// KindMergeWaited is a waiting merge held by GitHub's merge state (data.state).
+	KindMergeWaited = "merge_waited"
+	// KindMergeBlocked is a merge that cannot happen: the branch conflicts (DIRTY).
+	KindMergeBlocked = "merge_blocked"
+	// KindMergeFailed is a merge GitHub refused.
+	KindMergeFailed = "merge_failed"
+	// KindMergeCancelled is a waiting merge withdrawn: by the owner, or because the pull request went
+	// back to draft.
+	KindMergeCancelled = "merge_cancelled"
+	// KindMendStarted and KindMendFinished bracket one Mend run (data.session), told to the master.
+	KindMendStarted  = "mend_started"
+	KindMendFinished = "mend_finished"
+)
+
+// Mend focuses: what a Mend run fixes.
+const (
+	MendFixBoth     = "both"
+	MendFixCI       = "ci"
+	MendFixComments = "comments"
+)
+
+// PRSnapshot is what the daemon read of a work item's pull request.
+type PRSnapshot struct {
+	Number int
+	URL    string
+	// State is OPEN, MERGED or CLOSED.
+	State string
+	Draft bool
+	// HeadSHA is the commit the pull request's branch points at.
+	HeadSHA string
+	// CI is passing, failing, pending or none.
+	CI string
+	// FailingChecks name the checks that failed.
+	FailingChecks []string
+	// MergeState is GitHub's mergeStateStatus: CLEAN, HAS_HOOKS, BLOCKED, BEHIND, UNSTABLE, DIRTY or
+	// UNKNOWN.
+	MergeState string
+	// Comments are the conversation comments, reviews and inline comments.
+	Comments []PRComment
+}
+
+// PRComment is one comment, review or inline comment of a pull request.
+type PRComment struct {
+	ID     string
+	Author string
+	// Kind is comment, review or inline.
+	Kind string
+	Body string
+	Path string
+	URL  string
+}
+
+// PRObservation is what ObservePR asks of the daemon.
+type PRObservation struct {
+	// AutoMend: CI just failed on this head commit and an automatic Mend run is allowed: start one and
+	// record it with MendStarted.
+	AutoMend bool
+	// Merge: a merge is waiting and GitHub's merge state allows it now. Record a failure with
+	// MergeFailed; the next snapshot sees a success.
+	Merge bool
+	// Ended: the pull request was merged or closed, so the work item is closed now. The orchestrator
+	// closes the master; the pull request needs no more watching.
+	Ended bool
+}
+
+// MergeRequest is the owner's waiting merge.
+type MergeRequest struct {
+	EntryID int64     `json:"entry_id"`
+	At      time.Time `json:"at"`
+	// State is the last merge state that held it ("" before the first snapshot).
+	State string `json:"state,omitempty"`
+}
+
+// MendRun is one Mend run on the work item's pull request.
+type MendRun struct {
+	Session string `json:"session"`
+	// Auto says red CI started it; else the owner did.
+	Auto bool `json:"auto"`
+	// Fix is both, ci or comments.
+	Fix        string     `json:"fix"`
+	Model      string     `json:"model,omitempty"`
+	Note       string     `json:"note,omitempty"`
+	HeadSHA    string     `json:"head_sha,omitempty"`
+	StartedAt  time.Time  `json:"started_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
+}
+
+// PROpened moves a completed work item whose draft pull request is recorded to pr_open, and tells the
+// master it stays to answer the owner. The message is written before the phase moves, so a retry
+// after a failure in between finishes the job.
+func (s *Service) PROpened(workID string) error {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil || w.Phase != PhaseDone {
+		return err
+	}
+	var d Deliverable
+	if ds := s.Deliverables(workID); len(ds) > 0 {
+		d = ds[0]
+	}
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleSystem, ToRole: RoleManager, Title: fmt.Sprintf("Draft pull request #%d is open", d.Number),
+		Body: fmt.Sprintf("The draft pull request #%d is open: %s. %s", d.Number, d.URL, afterDoneText),
+		Data: map[string]any{"number": d.Number, "url": d.URL}, IdemKey: "propened:" + workID}); err != nil {
+		return err
+	}
+	if err := s.setPhase(&w, PhasePROpen, fmt.Sprintf("draft pull request #%d opened", d.Number)); err != nil {
+		return err
+	}
+	s.changed(workID)
+	return nil
+}
+
+// ObservePR takes one snapshot of the work item's pull request. It acts only while the pull request
+// is open (pr_open, draft_ready, in_review): it records new head commits, CI results and comments,
+// moves the phase (in_review when not a draft; draft_ready when CI is green or there are no checks
+// NoChecksGrace after the last push; pr_open otherwise), decides about a waiting merge, and closes the
+// work item when the pull request was merged (merged) or closed (not_merged). The same snapshot twice
+// changes nothing the second time.
+func (s *Service) ObservePR(workID string, snap PRSnapshot) (PRObservation, error) {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return PRObservation{}, err
+	}
+	if !PRPhase(w.Phase) {
+		return PRObservation{}, nil // done: the orchestrator is still opening it; before done there is none
+	}
+	var obs PRObservation
+	switch strings.ToUpper(snap.State) {
+	case PRStateMerged:
+		err = s.endPR(&w, snap, PhaseMerged)
+		obs.Ended = err == nil
+	case PRStateClosed:
+		err = s.endPR(&w, snap, PhaseNotMerged)
+		obs.Ended = err == nil
+	default:
+		obs, err = s.observeOpenPR(&w, snap)
+	}
+	s.changed(workID)
+	if obs.Ended {
+		s.wake(workID) // the orchestrator closes the master
+	}
+	return obs, err
+}
+
+// observeOpenPR is ObservePR for an open pull request.
+func (s *Service) observeOpenPR(w *store.Work, snap PRSnapshot) (PRObservation, error) {
+	var obs PRObservation
+	if err := s.notePush(*w, snap); err != nil {
+		return obs, err
+	}
+	autoMend, err := s.noteCI(*w, snap)
+	if err != nil {
+		return obs, err
+	}
+	obs.AutoMend = autoMend
+	if err := s.noteComments(*w, snap); err != nil {
+		return obs, err
+	}
+	to := s.prPhaseFor(*w, snap)
+	if err := s.setPhase(w, to, prPhaseNote(to)); err != nil {
+		return obs, err
+	}
+	req, waiting := s.pendingMerge(w.ID)
+	if !waiting {
+		return obs, nil
+	}
+	if to != PhaseInReview {
+		return obs, s.withdrawMerge(*w, req, "The pull request went back to draft, so the waiting merge was withdrawn.")
+	}
+	state := strings.ToUpper(snap.MergeState)
+	switch state {
+	case "CLEAN", "HAS_HOOKS":
+		obs.Merge = true
+	case "DIRTY":
+		return obs, s.mergeBlocked(*w, req, snap)
+	default:
+		if state == "" {
+			state = "UNKNOWN"
+		}
+		_, _, err = s.appendEntry(*w, store.WorkEntry{Kind: KindMergeWaited, FromRole: RoleSystem, ToRole: RoleManager, ReplyTo: req.EntryID,
+			Title: "The merge is waiting: " + mergeStateText(state),
+			Body:  fmt.Sprintf("The owner's merge of pull request #%d waits: %s. It merges as soon as GitHub allows.", snap.Number, mergeStateText(state)),
+			Data:  map[string]any{"state": state, "request": req.EntryID, "number": snap.Number}, IdemKey: fmt.Sprintf("mergewait:%d:%s", req.EntryID, state)})
+	}
+	return obs, err
+}
+
+// prPhaseFor is the phase an open pull request puts the work item in.
+func (s *Service) prPhaseFor(w store.Work, snap PRSnapshot) string {
+	if !snap.Draft {
+		return PhaseInReview
+	}
+	switch snap.CI {
+	case CIPassing:
+		return PhaseDraftReady
+	case CINone, "":
+		if s.now().Sub(s.lastPush(w.ID)) >= NoChecksGrace {
+			return PhaseDraftReady
+		}
+	}
+	return PhasePROpen
+}
+
+func prPhaseNote(phase string) string {
+	switch phase {
+	case PhaseDraftReady:
+		return "the draft pull request is ready for the owner to look at"
+	case PhaseInReview:
+		return "the pull request is ready for review"
+	}
+	return "the draft pull request waits for CI"
+}
+
+// lastPush is when the pull request was opened or last pushed: the grace for checks counts from it.
+func (s *Service) lastPush(workID string) time.Time {
+	var at time.Time
+	if ds, _ := s.Store.EntriesOfKind(workID, KindDeliverable); len(ds) > 0 {
+		at = ds[0].At
+	}
+	pushes, _ := s.Store.EntriesOfKind(workID, KindPRPushed)
+	for _, p := range pushes {
+		if opening, _ := p.Data["opening"].(bool); !opening && p.At.After(at) {
+			at = p.At
+		}
+	}
+	return at
+}
+
+// notePush records a head commit not seen before.
+func (s *Service) notePush(w store.Work, snap PRSnapshot) error {
+	if snap.HeadSHA == "" {
+		return nil
+	}
+	k := fmt.Sprintf("prpush:%s:%s", w.ID, snap.HeadSHA)
+	if _, seen, _ := s.Store.EntryByIdem(k); seen {
+		return nil
+	}
+	earlier, _ := s.Store.EntriesOfKind(w.ID, KindPRPushed)
+	title := "New commits on the pull request"
+	if len(earlier) == 0 {
+		title = "The pull request's first commit"
+	}
+	_, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindPRPushed, FromRole: RoleSystem, ToRole: RoleOwner, Title: title,
+		Body: fmt.Sprintf("Pull request #%d is at %s.", snap.Number, shortSHA(snap.HeadSHA)),
+		Data: map[string]any{"sha": snap.HeadSHA, "number": snap.Number, "opening": len(earlier) == 0}, IdemKey: k})
+	return err
+}
+
+// noteCI records a CI result of the head commit (once per commit and result) and tells the master. A
+// new failure starts an automatic Mend run when the limit allows and none is open; at the limit the
+// owner is offered one. It reports whether to start one.
+func (s *Service) noteCI(w store.Work, snap PRSnapshot) (autoMend bool, err error) {
+	if snap.HeadSHA == "" || (snap.CI != CIFailing && snap.CI != CIPassing) {
+		return false, nil
+	}
+	sha := shortSHA(snap.HeadSHA)
+	if snap.CI == CIPassing {
+		_, _, err = s.appendEntry(w, store.WorkEntry{Kind: KindCIPassed, FromRole: RoleSystem, ToRole: RoleManager, Title: "CI passed on " + sha,
+			Body: fmt.Sprintf("CI passed on commit %s of pull request #%d.", sha, snap.Number),
+			Data: map[string]any{"sha": snap.HeadSHA, "number": snap.Number}, IdemKey: fmt.Sprintf("ci:%s:%s:passed", w.ID, snap.HeadSHA)})
+		return false, err
+	}
+	k := fmt.Sprintf("ci:%s:%s:failed", w.ID, snap.HeadSHA)
+	if _, seen, _ := s.Store.EntryByIdem(k); seen {
+		return false, nil
+	}
+	runs := s.MendRuns(w.ID)
+	auto, open := 0, false
+	for _, r := range runs {
+		if r.Auto {
+			auto++
+		}
+		open = open || r.FinishedAt == nil
+	}
+	next := "Guild starts a Mend run to fix it."
+	switch {
+	case open:
+		next = "A Mend run is already working on the pull request."
+	case auto >= MaxAutoMends:
+		next = fmt.Sprintf("Guild started %d Mend runs by itself already, so the owner was asked whether to start another.", auto)
+	default:
+		autoMend = true
+	}
+	checks := "the checks"
+	if len(snap.FailingChecks) > 0 {
+		checks = strings.Join(snap.FailingChecks, ", ")
+	}
+	if _, _, err = s.appendEntry(w, store.WorkEntry{Kind: KindCIFailed, FromRole: RoleSystem, ToRole: RoleManager, Title: "CI failed on " + sha,
+		Body: fmt.Sprintf("CI failed on commit %s of pull request #%d: %s. %s", sha, snap.Number, checks, next),
+		Data: map[string]any{"sha": snap.HeadSHA, "number": snap.Number, "checks": snap.FailingChecks, "auto_mend": autoMend}, IdemKey: k}); err != nil {
+		return false, err
+	}
+	if !open && !autoMend {
+		q := "CI failed on the pull request. Start a Mend run?"
+		err = s.pieceDecision(w, "mend_offer", "", q,
+			fmt.Sprintf("CI failed on commit %s of pull request #%d (%s). The %d automatic Mend runs are used up.", sha, snap.Number, checks, MaxAutoMends),
+			[]any{map[string]any{"label": "Start Mend", "description": "Start a Mend run that fixes the failing checks on the pull request."}},
+			fmt.Sprintf("mendoffer:%s:%s", w.ID, snap.HeadSHA))
+	}
+	return autoMend, err
+}
+
+// noteComments tells the master, in one entry, about the comments not seen in an earlier snapshot.
+func (s *Service) noteComments(w store.Work, snap PRSnapshot) error {
+	earlier, _ := s.Store.EntriesOfKind(w.ID, KindPRComments)
+	seen := map[string]bool{}
+	for _, e := range earlier {
+		for _, id := range stringsOf(e.Data["ids"]) {
+			seen[id] = true
+		}
+	}
+	var ids []string
+	var b strings.Builder
+	for _, c := range snap.Comments {
+		id := commentID(c)
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		ids = append(ids, id)
+		where := orDefault(c.Kind, "comment")
+		if c.Path != "" {
+			where += " on " + c.Path
+		}
+		fmt.Fprintf(&b, "- %s (%s): %s\n", orDefault(c.Author, "someone"), where, store.Excerpt(strings.TrimSpace(c.Body), 300))
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	sorted := append([]string(nil), ids...)
+	sort.Strings(sorted)
+	sum := sha256.Sum256([]byte(strings.Join(sorted, "\n")))
+	title := fmt.Sprintf("%d new comments on the pull request", len(ids))
+	if len(ids) == 1 {
+		title = "A new comment on the pull request"
+	}
+	_, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindPRComments, FromRole: RoleSystem, ToRole: RoleManager, Title: title,
+		Body: fmt.Sprintf("New on pull request #%d:\n%s", snap.Number, strings.TrimRight(b.String(), "\n")),
+		Data: map[string]any{"ids": ids, "count": len(ids), "number": snap.Number}, IdemKey: "prcomments:" + w.ID + ":" + hex.EncodeToString(sum[:8])})
+	return err
+}
+
+// commentID names a comment for telling new ones from seen ones: GitHub's id, else its link, else
+// its content.
+func commentID(c PRComment) string {
+	if c.ID != "" {
+		return c.ID
+	}
+	if c.URL != "" {
+		return c.URL
+	}
+	sum := sha256.Sum256([]byte(c.Kind + "\n" + c.Author + "\n" + c.Path + "\n" + c.Body))
+	return "h:" + hex.EncodeToString(sum[:8])
+}
+
+// endPR closes the work item whose pull request was merged (phase merged) or closed without merging
+// (not_merged): the deliverable's final state is a new entry, a waiting merge is settled and what
+// still waited on the owner is withdrawn.
+func (s *Service) endPR(w *store.Work, snap PRSnapshot, phase string) error {
+	state, note := PRStateMerged, fmt.Sprintf("pull request #%d was merged", snap.Number)
+	if phase == PhaseNotMerged {
+		state, note = PRStateClosed, fmt.Sprintf("pull request #%d was closed without merging", snap.Number)
+	}
+	if _, _, err := s.appendEntry(*w, store.WorkEntry{Kind: KindDeliverableState, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Pull request " + strings.ToLower(state),
+		Body: snap.URL, Data: map[string]any{"kind": "pr", "number": snap.Number, "url": snap.URL, "state": state, "sha": snap.HeadSHA},
+		IdemKey: fmt.Sprintf("deliverablestate:%s:%d:%s", w.ID, snap.Number, state)}); err != nil {
+		return err
+	}
+	if req, waiting := s.pendingMerge(w.ID); waiting {
+		_, _ = s.Store.ResolveEntry(req.EntryID, s.now())
+	}
+	if err := s.setPhaseWith(w, phase, note, func(x *store.Work) { x.Closed = true }); err != nil {
+		return err
+	}
+	s.withdrawOwnerItems(w.ID)
+	return nil
+}
+
+// withdrawOwnerItems resolves everything that still waits on the owner: it is moot once the work closed.
+func (s *Service) withdrawOwnerItems(workID string) {
+	items, _ := s.Store.OwnerItems(workID)
+	for _, it := range items {
+		_, _ = s.Store.ResolveEntry(it.ID, s.now())
+	}
+}
+
+// mergeStateText says in plain words why GitHub holds a merge.
+func mergeStateText(state string) string {
+	switch state {
+	case "BLOCKED":
+		return "required reviews or checks are missing"
+	case "BEHIND":
+		return "the branch is behind the base branch"
+	case "UNSTABLE":
+		return "some checks are failing or still running"
+	case "UNKNOWN":
+		return "GitHub is still working out whether it can be merged"
+	case "DRAFT":
+		return "the pull request is a draft"
+	}
+	return "GitHub reports " + strings.ToLower(state)
+}
+
+// --- the owner's merge ---
+
+// RequestMerge records the owner's merge of a pull request that is ready for review. The merge
+// happens when a snapshot shows GitHub allows it (ObservePR's Merge). Asking again while one waits
+// returns that one.
+func (s *Service) RequestMerge(workID string) (MergeRequest, error) {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return MergeRequest{}, err
+	}
+	if w.Phase != PhaseInReview {
+		return MergeRequest{}, conflict("a pull request is merged once it is ready for review (phase in_review); the phase is %s", w.Phase)
+	}
+	if req, waiting := s.pendingMerge(workID); waiting {
+		return req, nil
+	}
+	n := s.prNumber(workID)
+	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindMergeRequested, FromRole: RoleOwner, ToRole: RoleManager, Title: "The owner asked to merge the pull request",
+		Body: fmt.Sprintf("The owner asked to merge pull request #%d. It merges as soon as GitHub allows.", n), Data: map[string]any{"number": n}})
+	if err != nil {
+		return MergeRequest{}, err
+	}
+	s.changed(workID)
+	return MergeRequest{EntryID: e.ID, At: e.At}, nil
+}
+
+// CancelMerge withdraws the owner's waiting merge.
+func (s *Service) CancelMerge(workID string) error {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return err
+	}
+	req, waiting := s.pendingMerge(workID)
+	if !waiting {
+		return conflict("no merge is waiting")
+	}
+	if err := s.withdrawMerge(w, req, "The owner cancelled the merge."); err != nil {
+		return err
+	}
+	s.changed(workID)
+	return nil
+}
+
+// PendingMerge is the owner's waiting merge, if any.
+func (s *Service) PendingMerge(workID string) (MergeRequest, bool) {
+	return s.pendingMerge(workID)
+}
+
+// MergeFailed records that GitHub refused the merge: the waiting merge is withdrawn, the master is
+// told and the owner is asked. Once per merge request.
+func (s *Service) MergeFailed(workID string, cause error) error {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return err
+	}
+	req, waiting := s.pendingMerge(workID)
+	if !waiting {
+		return nil // settled already
+	}
+	n, why := s.prNumber(workID), store.Excerpt(cause.Error(), 400)
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindMergeFailed, FromRole: RoleSystem, ToRole: RoleManager, ReplyTo: req.EntryID, Title: "The merge failed",
+		Body: fmt.Sprintf("Merging pull request #%d failed: %s", n, why), Data: map[string]any{"request": req.EntryID, "number": n, "error": why},
+		IdemKey: fmt.Sprintf("mergefailed:%d", req.EntryID)}); err != nil {
+		return err
+	}
+	if _, err := s.Store.ResolveEntry(req.EntryID, s.now()); err != nil {
+		return err
+	}
+	q := "The pull request could not be merged. What now?"
+	if err := s.pieceDecision(w, "merge_failed", "", q, fmt.Sprintf("GitHub refused to merge pull request #%d: %s\nFix the cause on GitHub, then merge again.", n, why), nil,
+		fmt.Sprintf("mergefailedq:%d", req.EntryID)); err != nil {
+		return err
+	}
+	s.changed(workID)
+	return nil
+}
+
+// pendingMerge is the newest merge request that is still open.
+func (s *Service) pendingMerge(workID string) (MergeRequest, bool) {
+	reqs, _ := s.Store.EntriesOfKind(workID, KindMergeRequested)
+	if len(reqs) == 0 || reqs[len(reqs)-1].ResolvedAt != nil {
+		return MergeRequest{}, false
+	}
+	e := reqs[len(reqs)-1]
+	req := MergeRequest{EntryID: e.ID, At: e.At}
+	waits, _ := s.Store.EntriesOfKind(workID, KindMergeWaited)
+	for _, x := range waits {
+		if r, _ := x.Data["request"].(float64); int64(r) == e.ID {
+			req.State, _ = x.Data["state"].(string)
+		}
+	}
+	return req, true
+}
+
+// withdrawMerge settles a waiting merge without merging, telling the master why.
+func (s *Service) withdrawMerge(w store.Work, req MergeRequest, why string) error {
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindMergeCancelled, FromRole: RoleSystem, ToRole: RoleManager, ReplyTo: req.EntryID, Title: "The merge was withdrawn",
+		Body: why, Data: map[string]any{"request": req.EntryID}, IdemKey: fmt.Sprintf("mergecancel:%d", req.EntryID)}); err != nil {
+		return err
+	}
+	_, err := s.Store.ResolveEntry(req.EntryID, s.now())
+	return err
+}
+
+// mergeBlocked settles a waiting merge whose branch conflicts: the master is told and the owner asked.
+func (s *Service) mergeBlocked(w store.Work, req MergeRequest, snap PRSnapshot) error {
+	body := fmt.Sprintf("Pull request #%d conflicts with its base branch, so it cannot be merged. The waiting merge was withdrawn. Resolve the conflicts (a Mend run can), then merge again.", snap.Number)
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindMergeBlocked, FromRole: RoleSystem, ToRole: RoleManager, ReplyTo: req.EntryID, Title: "The merge is blocked by conflicts",
+		Body: body, Data: map[string]any{"request": req.EntryID, "number": snap.Number, "state": "DIRTY"}, IdemKey: fmt.Sprintf("mergeblocked:%d", req.EntryID)}); err != nil {
+		return err
+	}
+	if _, err := s.Store.ResolveEntry(req.EntryID, s.now()); err != nil {
+		return err
+	}
+	return s.pieceDecision(w, "merge_conflict", "", "The pull request conflicts with its base branch. What now?", body,
+		[]any{map[string]any{"label": "Start Mend", "description": "Start a Mend run that resolves the conflicts."}}, fmt.Sprintf("mergeconflict:%d", req.EntryID))
+}
+
+// prNumber is the number of the work item's pull request (0 when none is recorded).
+func (s *Service) prNumber(workID string) int {
+	for _, d := range s.Deliverables(workID) {
+		if d.Kind == "pr" && d.Number > 0 {
+			return d.Number
+		}
+	}
+	return 0
+}
+
+// --- ready for review ---
+
+// CheckReady says whether the owner may mark the pull request ready for review now: only while it
+// is a draft (pr_open or draft_ready).
+func (s *Service) CheckReady(workID string) error {
+	w, err := s.open(workID)
+	if err != nil {
+		return err
+	}
+	if w.Phase != PhasePROpen && w.Phase != PhaseDraftReady {
+		return conflict("only a draft pull request can be marked ready for review (phase pr_open or draft_ready); the phase is %s", w.Phase)
+	}
+	return nil
+}
+
+// RecordReady records that the owner marked the pull request ready for review, once GitHub accepted
+// it. The phase follows on the next snapshot.
+func (s *Service) RecordReady(workID string) error {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return err
+	}
+	n := s.prNumber(workID)
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindPRReady, FromRole: RoleOwner, ToRole: RoleManager, Title: "The owner marked the pull request ready for review",
+		Body: fmt.Sprintf("The owner marked pull request #%d ready for review.", n), Data: map[string]any{"number": n, "from_phase": w.Phase}}); err != nil {
+		return err
+	}
+	s.changed(workID)
+	return nil
+}
+
+// --- Mend runs ---
+
+// MendStarted records a Mend run the daemon started on the work item's pull request (automatic, or
+// the owner's) and tells the master. Recording the same session again changes nothing.
+func (s *Service) MendStarted(workID string, run MendRun) error {
+	defer s.lock(workID)()
+	w, err := s.open(workID)
+	if err != nil {
+		return err
+	}
+	if !PRPhase(w.Phase) {
+		return conflict("Mend runs work on an open pull request; the phase is %s", w.Phase)
+	}
+	run.Session, run.Fix = strings.TrimSpace(run.Session), orDefault(strings.TrimSpace(run.Fix), MendFixBoth)
+	if run.Session == "" {
+		return fmt.Errorf("%w: a Mend run needs its session", ErrBadRequest)
+	}
+	if run.Fix != MendFixBoth && run.Fix != MendFixCI && run.Fix != MendFixComments {
+		return fmt.Errorf("%w: fix must be %s, %s or %s", ErrBadRequest, MendFixBoth, MendFixCI, MendFixComments)
+	}
+	title, by := "The owner started a Mend run", "the owner"
+	if run.Auto {
+		title, by = "Guild started a Mend run because CI failed", "Guild, because CI failed"
+	}
+	n := s.prNumber(workID)
+	_, created, err := s.appendEntry(w, store.WorkEntry{Kind: KindMendStarted, FromRole: RoleSystem, ToRole: RoleManager, Title: title,
+		Body: fmt.Sprintf("A Mend run started by %s works on pull request #%d to fix %s (session %s).", by, n, mendFixText(run.Fix), run.Session),
+		Data: map[string]any{"session": run.Session, "auto": run.Auto, "fix": run.Fix, "model": run.Model, "note": run.Note, "sha": run.HeadSHA, "number": n},
+		IdemKey: "mendstarted:" + run.Session})
+	if err == nil && created {
+		s.changed(workID)
+	}
+	return err
+}
+
+// MendFinished records that a Mend run's session ended and tells the master. It is recorded on a
+// closed work item too, for the audit; once per run.
+func (s *Service) MendFinished(workID, session string) error {
+	defer s.lock(workID)()
+	w, err := s.Store.GetWork(workID)
+	if err != nil {
+		return err
+	}
+	if _, ok, _ := s.Store.EntryByIdem("mendstarted:" + session); !ok {
+		return conflict("session %s is not a Mend run of this work item", session)
+	}
+	to := RoleManager
+	if w.Closed || w.Phase == PhaseCancelled {
+		to = RoleOwner // the master is gone
+	}
+	_, created, err := s.appendEntry(w, store.WorkEntry{Kind: KindMendFinished, FromRole: RoleSystem, ToRole: to, Title: "A Mend run finished",
+		Body: fmt.Sprintf("The Mend run in session %s finished.", session), Data: map[string]any{"session": session}, IdemKey: "mendfinished:" + session})
+	if err == nil && created {
+		s.changed(workID)
+	}
+	return err
+}
+
+// MendRuns are the work item's Mend runs, oldest first.
+func (s *Service) MendRuns(workID string) []MendRun {
+	started, _ := s.Store.EntriesOfKind(workID, KindMendStarted)
+	finished, _ := s.Store.EntriesOfKind(workID, KindMendFinished)
+	done := map[string]time.Time{}
+	for _, e := range finished {
+		if sid, _ := e.Data["session"].(string); sid != "" {
+			done[sid] = e.At
+		}
+	}
+	out := []MendRun{}
+	for _, e := range started {
+		r := MendRun{StartedAt: e.At}
+		r.Session, _ = e.Data["session"].(string)
+		r.Auto, _ = e.Data["auto"].(bool)
+		r.Fix, _ = e.Data["fix"].(string)
+		r.Model, _ = e.Data["model"].(string)
+		r.Note, _ = e.Data["note"].(string)
+		r.HeadSHA, _ = e.Data["sha"].(string)
+		if at, ok := done[r.Session]; ok {
+			r.FinishedAt = &at
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+func mendFixText(fix string) string {
+	switch fix {
+	case MendFixCI:
+		return "the failing checks"
+	case MendFixComments:
+		return "the review comments"
+	}
+	return "the failing checks and the review comments"
+}
