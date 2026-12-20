@@ -399,9 +399,13 @@ func TestGrokRunsAsAChatOverACP(t *testing.T) {
 	if row.Mode != "chat" {
 		t.Fatalf("%+v", row)
 	}
-	waitFor(t, "first answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: hello" })
-	snap := h.chatSnapshot(row.ID)
-	if snap.Messages[0].Role != chat.RoleUser || snap.Messages[0].Parts[0].Text != "hello" || snap.Usage.Output != 5 || snap.CostUSD != 0.001 {
+	// the reply text streams in before the turn's usage, so wait for both
+	var snap chat.Snapshot
+	waitFor(t, "first answer with its usage", func() bool {
+		snap = h.chatSnapshot(row.ID)
+		return lastAssistantText(snap) == "pong: hello" && snap.Usage.Output == 5
+	})
+	if snap.Messages[0].Role != chat.RoleUser || snap.Messages[0].Parts[0].Text != "hello" || snap.CostUSD != 0.001 {
 		t.Fatalf("%+v", snap)
 	}
 	// it is `agent stdio`, with the model; the prompt went over the protocol
