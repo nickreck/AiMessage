@@ -545,7 +545,8 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	title := strings.TrimSpace(req.Title)
-	if title == "" {
+	untitled := title == ""
+	if untitled {
 		title = firstWordsOf(objective, 8)
 	}
 	base := firstNonEmptyStr(req.Base, req.Branch)
@@ -592,6 +593,9 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 	}
 	s.workChanged(workID)
 	s.wakeWork(workID)
+	if untitled {
+		go s.nameWork(workID, title, objective)
+	}
 	got, _ := s.store.GetWork(workID)
 	writeJSON(w, http.StatusOK, s.workDetail(got))
 }

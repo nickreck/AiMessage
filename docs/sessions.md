@@ -18,7 +18,7 @@ aimessage new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto
 | `--base REF` | Branch the new branch from this ref. Default: the repo's default branch |
 | `-m`, `--model` | Model for the session |
 | `-t`, `--tool` | `claude`, `grok` or `auto` (pick from the model, else the first enabled agent) |
-| `-n`, `--name` | Display name. Default: the first six words of the prompt |
+| `-n`, `--name` | Display name. Default: the first six words of the prompt, replaced moments later by a short name the cheapest Claude model (haiku) writes from the prompt, unless you rename it first |
 | `--no-repo` | Run in `~/.aimessage/chat`, with no repo, branch or worktree |
 | `--no-worktree` | Run in the repo checkout itself |
 | `--compare` | Start the same prompt on Claude and on Grok, see below |

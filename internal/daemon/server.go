@@ -82,6 +82,9 @@ type Server struct {
 	rubricsMu sync.Mutex
 	// checkTimeout overrides how long a rubric check may run; tests set it.
 	checkTimeout time.Duration
+	// namer names a commission or errand from its prompt, "" when it cannot; nil leaves the
+	// first-words name in place (tests that do not set it).
+	namer func(prompt string) string
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -109,6 +112,7 @@ func Run() error {
 		loopDone: make(chan struct{}), stopped: make(chan struct{}),
 		sess: sessions.New(st, bus, exe),
 	}
+	srv.namer = srv.nameWithClaude
 	srv.sess.OnRateLimit = srv.reportRateLimitEvent
 	srv.sess.Profile = srv.profileFor // before Restore, which relaunches through it
 	srv.watchTripwire()               // before the tick loop, which reads srv.tw

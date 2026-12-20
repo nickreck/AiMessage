@@ -83,10 +83,14 @@ func (s *Server) createSession(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "budget warning: " + warning, "budget_warning": warning})
 		return
 	}
+	unnamed := strings.TrimSpace(req.Name) == "" && req.WorkID == ""
 	row, err := s.startSession(req)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if unnamed {
+		go s.nameSession(row.ID, row.Name, req.Prompt)
 	}
 	writeJSON(w, http.StatusOK, row)
 }
