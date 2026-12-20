@@ -301,12 +301,10 @@ public struct ChatState: Equatable, Sendable {
         case "status":
             working = event.str("status") == "working"
             // The daemon sends the running totals with the change that ends a turn.
-            if let totals = event["totals"] as? JSON {
-                costUSD = totals.double("cost_usd") ?? costUSD
-                usage = ChatUsage(totals.obj("usage"))
-                context = totals.int("context") ?? context
-                contextWindow = totals.int("context_window") ?? contextWindow
-            }
+            if let totals = event["totals"] as? JSON { applyTotals(totals) }
+        case "totals":
+            // Sent while a turn runs, so the cost moves before the turn ends.
+            if let totals = event["totals"] as? JSON { applyTotals(totals) }
         case "info":
             if !event.str("model").isEmpty { model = event.str("model") }
             if !event.str("permission_mode").isEmpty { permissionMode = event.str("permission_mode") }
@@ -328,6 +326,13 @@ public struct ChatState: Equatable, Sendable {
             break
         }
         return .applied
+    }
+
+    private mutating func applyTotals(_ totals: JSON) {
+        costUSD = totals.double("cost_usd") ?? costUSD
+        usage = ChatUsage(totals.obj("usage"))
+        context = totals.int("context") ?? context
+        contextWindow = totals.int("context_window") ?? contextWindow
     }
 
     /// Forgets the thread, for a session that is about to be reloaded.

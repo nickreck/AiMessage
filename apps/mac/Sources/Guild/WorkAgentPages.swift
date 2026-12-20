@@ -1,18 +1,17 @@
 import AgentKit
 import SwiftUI
 
-/// The master's page: the plan as it takes shape, what the master is thinking right now, the pieces it made,
-/// its questions and the ledger entries it sent or received.
+/// The master's page: the plan as it takes shape, the pieces it made, its questions and the ledger entries it
+/// sent or received. It shows no stream of the master's thinking; whether the master is working shows as typing
+/// dots in the chat drawer.
 struct WorkMasterPage: View {
     @ObservedObject var controller: WorkController
     let detail: WorkDetail
-    let openChat: () -> Void
 
     private var readOnly: Bool { detail.work.isReadOnly }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 28) {
-            LiveBox(controller: controller, detail: detail, openPlannerChat: openChat, only: detail.work.managerSession)
             PlanCard(controller: controller, detail: detail, readOnly: readOnly)
             if let board = detail.board { PiecesCard(controller: controller, board: board, readOnly: readOnly) }
             WholeChangeReviewCard(controller: controller)

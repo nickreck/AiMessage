@@ -90,6 +90,12 @@ struct PlannerDrawer: View {
         return WorkRole.agentStatusWords(role: "manager", status: s.status)
     }
 
+    /// Whether the master is working right now, shown as typing dots under the last line.
+    private var plannerWorking: Bool {
+        guard let s = model.session(work?.managerSession ?? "") else { return SnapshotFixture.useFixtures }
+        return !s.exited && s.status == "working"
+    }
+
     // MARK: Thread
 
     private var thread: some View {
@@ -106,8 +112,16 @@ struct PlannerDrawer: View {
                     .transition(row.item.isMine ? PopTransition(anchor: .bottomTrailing, scale: 0.5, rise: 48)
                                                 : PopTransition(anchor: .bottomLeading, scale: 0.8, rise: 10))
                 }
+                if plannerWorking {
+                    // The master is working, like the other person typing in Messages.
+                    TypingBubble().padding(.top, AppSpacing.lg)
+                        .transition(PopTransition(anchor: .bottomLeading, scale: 0.2))
+                        .accessibilityElement()
+                        .accessibilityLabel("The master is working")
+                }
             }
             .animation(animated ? ChatMotion.play(ChatMotion.pop, reduceMotion) : nil, value: rows.map(\.id))
+            .animation(animated ? ChatMotion.play(ChatMotion.pop, reduceMotion) : nil, value: plannerWorking)
             .padding(.horizontal, AppSpacing.page)
             .padding(.vertical, AppSpacing.xl)
         }

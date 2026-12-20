@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/nickreck/guild/internal/pricing"
 )
 
 // convo is the state built up from Claude's stream-json output. It does no
@@ -16,9 +18,12 @@ type convo struct {
 	model    string
 	// What was used before this run of the agent (from saved history), and what this run has
 	// used so far: Claude reports running totals for the run, not per turn.
-	base            Totals
-	procCost        float64
-	procUsage       Usage
+	base      Totals
+	procCost  float64
+	procUsage Usage
+	// live prices each reply of the turn under way from its own usage, by message ID, so the
+	// cost moves while a long turn runs. Claude's result line replaces it with the real figure.
+	live            map[string]liveReply
 	context, window int64
 	permMode        string
 	// commands are the slash commands the agent offers.
@@ -47,7 +52,7 @@ type convo struct {
 }
 
 func newConvo() *convo {
-	return &convo{byID: map[string]int{}, permInput: map[string]json.RawMessage{}, seen: map[string]int{}, status: StatusIdle, partial: map[int]*strings.Builder{}, now: time.Now}
+	return &convo{byID: map[string]int{}, live: map[string]liveReply{}, permInput: map[string]json.RawMessage{}, seen: map[string]int{}, status: StatusIdle, partial: map[int]*strings.Builder{}, now: time.Now}
 }
 
 func (c *convo) snapshot() Snapshot {
@@ -90,10 +95,40 @@ func (c *convo) load(msgs []Message, t Totals) {
 	c.restored = len(msgs) > 0
 }
 
-// totals is everything used so far: the saved base plus this run.
+// totals is everything used so far: the saved base, this run, and the turn under way.
 func (c *convo) totals() Totals {
-	return Totals{CostUSD: c.base.CostUSD + c.procCost, Usage: c.base.Usage.plus(c.procUsage),
-		Context: c.context, ContextWindow: c.window}
+	cost, usage := c.base.CostUSD+c.procCost, c.base.Usage.plus(c.procUsage)
+	for _, r := range c.live {
+		cost += r.cost
+		usage = usage.plus(r.usage)
+	}
+	return Totals{CostUSD: cost, Usage: usage, Context: c.context, ContextWindow: c.window}
+}
+
+// liveReply is one reply of the turn under way: its tokens and what they cost at list prices.
+type liveReply struct {
+	usage Usage
+	cost  float64
+}
+
+// liveUsage records a reply's usage while its turn runs and sends the new totals when they
+// changed. Claude repeats a reply's usage on each of its lines, so the latest one counts.
+func (c *convo) liveUsage(id, model string, u Usage) []Event {
+	if u.Total() == 0 || c.live[id].usage == u {
+		return nil
+	}
+	r := liveReply{usage: u}
+	if est, ok := pricing.MustDefault().EstimateUsageCostBreakdown(model, pricing.PlanAPI, pricing.UsageBreakdown{
+		Input:           u.Input,
+		Output:          u.Output,
+		CacheReadInput:  u.CacheRead,
+		CacheCreation5m: u.CacheCreate,
+	}); ok {
+		r.cost = est.CostUSD
+	}
+	c.live[id] = r
+	t := c.totals()
+	return []Event{{Type: EventTotals, Totals: &t}}
 }
 
 func (c *convo) put(m Message) {
@@ -212,6 +247,7 @@ type apiMessage struct {
 	Content []apiBlock `json:"content"`
 	Usage   struct {
 		Input       int64 `json:"input_tokens"`
+		Output      int64 `json:"output_tokens"`
 		CacheRead   int64 `json:"cache_read_input_tokens"`
 		CacheCreate int64 `json:"cache_creation_input_tokens"`
 	} `json:"usage"`
@@ -285,6 +321,7 @@ func (c *convo) apply(line []byte) []Event {
 			turn = l.CostUSD
 		}
 		c.procCost = l.CostUSD
+		clear(c.live) // the run's total now includes this turn
 		var used Usage
 		for _, mu := range l.ModelUsage {
 			used = used.plus(Usage{mu.InputTokens, mu.OutputTokens, mu.CacheReadInputTokens, mu.CacheCreationInputTokens})
@@ -517,7 +554,12 @@ func (c *convo) assistant(raw json.RawMessage) []Event {
 		next++
 	}
 	c.seen[a.ID] = next
-	return append(append(info, c.delivered()...), c.msg(m))
+	model := a.Model
+	if model == "" || strings.HasPrefix(model, "<") {
+		model = c.model
+	}
+	used := c.liveUsage(a.ID, model, Usage{a.Usage.Input, a.Usage.Output, a.Usage.CacheRead, a.Usage.CacheCreate})
+	return append(append(append(info, c.delivered()...), c.msg(m)), used...)
 }
 
 // toolResults attaches a tool's output to the call it answers. Other user

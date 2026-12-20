@@ -69,14 +69,20 @@ final class ChatTests: XCTestCase {
         XCTAssertEqual(s.messages.map(\.id), ["u1", "a1", "a2"])
         XCTAssertEqual(s.messages[2].text, "pong")
         XCTAssertFalse(s.messages[2].streaming)
-        XCTAssertEqual(s.apply(event(8, "status", #""status":"idle","result":{"cost_usd":0.25},"totals":{"cost_usd":0.75,"usage":{"input":3,"output":40,"cache_read":900,"cache_create":10},"context":953,"context_window":200000}"#)), .applied)
+        // the cost moves while the turn runs
+        XCTAssertEqual(s.apply(event(8, "totals", #""totals":{"cost_usd":0.6,"usage":{"output":20},"context":900}"#)), .applied)
+        XCTAssertTrue(s.working)
+        XCTAssertEqual(s.costUSD, 0.6)
+        XCTAssertEqual(s.usage.output, 20)
+        XCTAssertEqual(s.context, 900)
+        XCTAssertEqual(s.apply(event(9, "status", #""status":"idle","result":{"cost_usd":0.25},"totals":{"cost_usd":0.75,"usage":{"input":3,"output":40,"cache_read":900,"cache_create":10},"context":953,"context_window":200000}"#)), .applied)
         XCTAssertFalse(s.working)
         XCTAssertEqual(s.costUSD, 0.75, "the totals replace the cost, they are not added to it")
         XCTAssertEqual(s.usage.total, 953)
         XCTAssertEqual(s.usage.output, 40)
         XCTAssertEqual(s.context, 953)
         XCTAssertEqual(s.contextWindow, 200000)
-        XCTAssertEqual(s.seq, 8)
+        XCTAssertEqual(s.seq, 9)
     }
 
     func testChangesAlreadyInTheSnapshotAreSkippedAndEarlyOnesWait() {
