@@ -44,10 +44,10 @@ struct UserAudienceTests {
     @Test func hintBarShowsTheListKeysOfTheKeyStyle() {
         let vim = HintBarItems.items(.list, keymap: KeyPresets.vim, audience: .engineer)
         #expect(vim.contains(.init(keys: ["j", "k"], word: "move")))
-        #expect(vim.contains(.init(keys: ["o"], word: "new task")))
-        #expect(vim.contains(.init(keys: ["O"], word: "new job")))
+        #expect(vim.contains(.init(keys: ["o"], word: "new errand")))
+        #expect(vim.contains(.init(keys: ["O"], word: "new commission")))
         let classic = HintBarItems.items(.list, keymap: KeyPresets.classic, audience: .engineer)
-        #expect(classic.contains(.init(keys: ["n"], word: "new task")))
+        #expect(classic.contains(.init(keys: ["n"], word: "new errand")))
         // A page open: moving between items uses the ⌘ keys, which work there.
         let session = HintBarItems.items(.session, keymap: KeyPresets.vim, audience: .engineer)
         #expect(session.contains(.init(keys: ["⌘[", "⌘]"], word: "previous · next")))

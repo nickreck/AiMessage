@@ -22,7 +22,7 @@ final class PiecesTests: XCTestCase {
         XCTAssertEqual(PieceText.status("planned", waitingOn: ["Api", "Tests"]), "Waiting on Api and Tests")
         XCTAssertEqual(PieceText.status("ready"), "Ready to build")
         XCTAssertEqual(PieceText.status("building"), "Building")
-        XCTAssertEqual(PieceText.status("verifying"), "Planner is deciding")
+        XCTAssertEqual(PieceText.status("verifying"), "Master is deciding")
         XCTAssertEqual(PieceText.status("reviewing"), "Being reviewed")
         XCTAssertEqual(PieceText.tone("reviewing"), .wait)
         XCTAssertEqual(PieceText.status("merged"), "Merged")
@@ -45,7 +45,7 @@ final class PiecesTests: XCTestCase {
     func testBuilderInPlainWords() {
         XCTAssertEqual(PieceText.builder(model: "claude-opus-5-5", effort: "xhigh"), "Opus 5.5, extra careful")
         XCTAssertEqual(PieceText.builder(model: "sonnet", effort: ""), "Sonnet")
-        XCTAssertEqual(PieceText.builder(model: "", effort: "high"), "No builder yet")
+        XCTAssertEqual(PieceText.builder(model: "", effort: "high"), "No journeyman yet")
     }
 
     func testBoardReadsPiecesAndWordsThem() throws {
@@ -65,7 +65,7 @@ final class PiecesTests: XCTestCase {
         XCTAssertEqual(ui.gradeText, "Grade 3")
         XCTAssertEqual(ui.costText, "Estimated $0.40 to $1.32 · spent $0.21")
         XCTAssertEqual(board.piece("docs")?.costText, "Estimated $0.40 to $1.32 · spent $0.21")
-        XCTAssertEqual(board.summary, "3 tasks: 1 merged, 1 building, 1 waiting")
+        XCTAssertEqual(board.summary, "3 pieces: 1 merged, 1 building, 1 waiting")
         XCTAssertEqual(board.dependents(of: "api"), ["Ui"])
         XCTAssertEqual(board.dependents(of: "docs"), ["Ui"])
     }
@@ -79,7 +79,7 @@ final class PiecesTests: XCTestCase {
         let a = board.pieces[0]
         XCTAssertEqual(a.title, "a")
         XCTAssertEqual(a.statusText, "Waiting on others")
-        XCTAssertEqual(a.builderText, "No builder yet")
+        XCTAssertEqual(a.builderText, "No journeyman yet")
         XCTAssertEqual(a.costText, "")
         XCTAssertEqual(a.gradeText, "")
         XCTAssertFalse(a.canRetry)
@@ -102,7 +102,7 @@ final class PiecesTests: XCTestCase {
         let blocked = try XCTUnwrap(PieceRow(piece("a", status: "blocked", extra: ["blocked_reason": "no builder", "assignment": ["considered": considered] as JSON])))
         XCTAssertTrue(blocked.canRetry && blocked.canSkip && blocked.canReroute)
         XCTAssertEqual(blocked.problem, "no builder")
-        XCTAssertEqual(blocked.choices.count, 2, "the same builder is listed once")
+        XCTAssertEqual(blocked.choices.count, 2, "the same journeyman is listed once")
         XCTAssertEqual(blocked.choices[0].label, "Sonnet, careful (about $0.40 to $1.32)")
         XCTAssertEqual(blocked.choices[1].label, "Opus, steady (cannot run now: rate limited)")
         let building = try XCTUnwrap(PieceRow(piece("b", status: "building", extra: ["assignment": ["considered": considered] as JSON])))
@@ -122,7 +122,7 @@ final class PiecesTests: XCTestCase {
 
     func testBudgetLine() {
         XCTAssertEqual(WorkBudgetText.line(spentMicros: 1_200_000, capMicros: 5_000_000, estLowMicros: 3_100_000, estHighMicros: 9_400_000),
-                       "Spent $1.20 of your $5.00 budget. Expected cost of all the tasks: $3.10 to $9.40. The high estimate is above the budget.")
+                       "Spent $1.20 of your $5.00 budget. Expected cost of all the pieces: $3.10 to $9.40. The high estimate is above the budget.")
         XCTAssertEqual(WorkBudgetText.line(spentMicros: 1_200_000, capMicros: nil, estLowMicros: 0, estHighMicros: 0), "Spent $1.20.")
         XCTAssertEqual(WorkBudgetText.line(spentMicros: nil, capMicros: nil, estLowMicros: 0, estHighMicros: 0), "")
     }
@@ -146,7 +146,7 @@ final class PiecesTests: XCTestCase {
             WorkEntry(["id": 7, "kind": "owner_question", "title": "Piece \"api\" cannot ...",
                        "data": ["kind": kind, "piece": piece, "questions": [["question": "Piece \"api\" cannot ...", "options": []]]] as JSON])!
         }
-        XCTAssertEqual(PieceDecisions.headline(entry("piece_blocked"), pieceTitle: "Add search API"), "No builder can take \u{201C}Add search API\u{201D} right now. What now?")
+        XCTAssertEqual(PieceDecisions.headline(entry("piece_blocked"), pieceTitle: "Add search API"), "No journeyman can take \u{201C}Add search API\u{201D} right now. What now?")
         XCTAssertEqual(PieceDecisions.headline(entry("piece_failed"), pieceTitle: "Add search API"), "\u{201C}Add search API\u{201D} did not work out. Try again or skip it?")
         XCTAssertEqual(PieceDecisions.headline(entry("merge_conflict")), "\u{201C}api\u{201D} clashes with other work. Try again or skip it?")
         XCTAssertEqual(PieceDecisions.headline(entry("pr_failed", piece: "")), "The pull request could not be opened. Try again?")
@@ -155,14 +155,14 @@ final class PiecesTests: XCTestCase {
         XCTAssertFalse(PieceDecisions.isPieceDecision(entry("loop_guard")))
         // Home and Needs you list the same plain headline.
         XCTAssertEqual(DecisionText.headline(entry("pr_failed", piece: "")), "The pull request could not be opened. Try again?")
-        XCTAssertEqual(DecisionText.kindLabel(entry("piece_blocked")), "Task")
+        XCTAssertEqual(DecisionText.kindLabel(entry("piece_blocked")), "Piece")
         XCTAssertEqual(DecisionText.kindLabel(entry("pr_failed", piece: "")), "Delivery")
         XCTAssertEqual(ActivityText.row(entry("piece_failed")).headline, "\u{201C}api\u{201D} did not work out. Try again or skip it?")
     }
 
     func testFactoryLedgerEntriesHavePlainSentences() throws {
         let merged = try XCTUnwrap(WorkEntry(["id": 1, "kind": "piece_merged", "title": "Add search", "data": ["piece": "api"] as JSON]))
-        XCTAssertEqual(ActivityText.row(merged).headline, "A task was merged: Add search")
+        XCTAssertEqual(ActivityText.row(merged).headline, "A piece was merged: Add search")
         let pr = try XCTUnwrap(WorkEntry(["id": 2, "kind": "deliverable", "data": [:] as JSON]))
         XCTAssertEqual(ActivityText.row(pr).headline, "Pull request opened")
         let unknown = try XCTUnwrap(WorkEntry(["id": 3, "kind": "brand_new", "title": "Something"]))
@@ -181,5 +181,12 @@ final class PiecesTests: XCTestCase {
         let bare = try XCTUnwrap(WorkDetail(["work": ["id": "w2"] as JSON]))
         XCTAssertNil(bare.board)
         XCTAssertTrue(bare.deliverables.isEmpty)
+    }
+
+    /// A commission's plan is cut into pieces; "errand" is only for a standalone one-agent session.
+    func testPieceProgressAndStatusSayPieces() {
+        XCTAssertEqual(PieceProgress(done: 1, total: 1).text, "1 of 1 piece")
+        XCTAssertEqual(PieceProgress(done: 2, total: 5).text, "2 of 5 pieces")
+        XCTAssertEqual(DeliveryFormat.tasks(done: 0, total: 0), "No pieces yet")
     }
 }

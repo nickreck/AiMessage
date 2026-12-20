@@ -27,11 +27,11 @@ public enum AnalyticsTab: String, CaseIterable, Identifiable, Sendable {
         switch self {
         case .overview: return "What was delivered, what it cost and where your time went."
         case .delivery: return "What is in flight, what waits on you and how reliably work lands."
-        case .costs: return "Where the money went: by project, type of work, stage, agent and task."
+        case .costs: return "Where the money went: by project, type of work, stage, agent and errand."
         case .agents: return "How the agents worked: tokens, models, tools and sessions."
         case .code: return "Commits, pull requests, branches, reviews and issues."
         case .memory: return "What agents recalled, looked up and saved."
-        case .questions: return "Questions builders and reviewers asked the planner. The latest, whatever the period."
+        case .questions: return "Questions journeymen and inspectors asked the master. The latest, whatever the period."
         case .explore: return "Ask your own question of any data set."
         }
     }

@@ -2,7 +2,7 @@
 
 ## AiMessage is now called Guild
 
-The app was called AiMessage and is now called **Guild**. There is nothing to migrate. The command is still `aimessage`, the data folder is still `~/.aimessage`, the environment variables are still `AIMESSAGE_*`, and the app is still `AiMessage.app`. Your sessions, jobs, settings, memory and Keychain secrets stay where they are. Update as usual with `aimessage update`.
+The app was called AiMessage and is now called **Guild**. There is nothing to migrate. The command is still `aimessage`, the data folder is still `~/.aimessage`, the environment variables are still `AIMESSAGE_*`, and the app is still `AiMessage.app`. Your sessions, commissions, settings, memory and Keychain secrets stay where they are. Update as usual with `aimessage update`.
 
 ## Upgrading from agentctl
 

@@ -109,7 +109,7 @@ struct RoutingPane: View {
             if let config = editor.config {
                 Form {
                     Section {
-                        Text("Each task of a job is graded from 1 to 5 on yes or no facts about it (see the Rubrics tab), and the grade picks a level. The cheapest builder listed for that level that can run right now takes the task.")
+                        Text("Each piece of a commission is graded from 1 to 5 on yes or no facts about it (see the Rubrics tab), and the grade picks a level. The cheapest journeyman listed for that level that can run right now takes the piece.")
                             .font(AppFont.body).foregroundStyle(.secondary)
                     }
                     ForEach(RoutingDraft.tiers, id: \.self) { tier in tierSection(tier, config) }
@@ -131,11 +131,11 @@ struct RoutingPane: View {
             }
         }
         .task { await editor.load(model) }
-        .confirmationDialog("Go back to the builders and numbers that ship with Guild?", isPresented: $confirmReset, titleVisibility: .visible) {
+        .confirmationDialog("Go back to the journeymen and numbers that ship with Guild?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Reset to defaults", role: .destructive) { Task { await editor.reset(model) } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This replaces your builders, weights and cost numbers. Jobs already planned keep the builders they were given.")
+            Text("This replaces your journeymen, weights and cost numbers. Commissions already planned keep the journeymen they were given.")
         }
     }
 
@@ -156,22 +156,22 @@ struct RoutingPane: View {
     // MARK: Builders by level
 
     private func tierName(_ tier: Int) -> String {
-        ["Level 1: simplest tasks", "Level 2: easy tasks", "Level 3: ordinary tasks", "Level 4: demanding tasks", "Level 5: hardest tasks"][tier - 1]
+        ["Level 1: simplest pieces", "Level 2: easy pieces", "Level 3: ordinary pieces", "Level 4: demanding pieces", "Level 5: hardest pieces"][tier - 1]
     }
 
     private func tierSection(_ tier: Int, _ config: RoutingConfig) -> some View {
         let list = editor.draft.table[tier] ?? []
         return Section {
-            if list.isEmpty { Text("No builder. Add one below.").foregroundStyle(.secondary) }
+            if list.isEmpty { Text("No journeyman. Add one below.").foregroundStyle(.secondary) }
             ForEach(list) { c in candidateRow(tier: tier, candidate: c, count: list.count, config: config) }
-            Menu("Add a builder") {
+            Menu("Add a journeyman") {
                 ForEach(config.modelChoices(including: "")) { m in
                     Button(m.label) { editor.draft.add(tier: tier, model: m.model, effort: "") }
                 }
             }
             .menuStyle(.borderlessButton).fixedSize()
         } header: { Text(tierName(tier)) } footer: {
-            if tier == 1 { Text("When more than one builder is listed, the one that costs least takes the task. A tie goes to the one listed first.") }
+            if tier == 1 { Text("When more than one journeyman is listed, the one that costs least takes the piece. A tie goes to the one listed first.") }
         }
     }
 
@@ -183,7 +183,7 @@ struct RoutingPane: View {
                 editor.draft.table[tier]?[i] = new
             })
         return HStack(spacing: AppSpacing.md) {
-            Picker("Builder", selection: bind.model) {
+            Picker("Journeyman", selection: bind.model) {
                 ForEach(config.modelChoices(including: c.model)) { m in Text(m.label).tag(m.model) }
             }
             .labelsHidden().frame(maxWidth: 210)
@@ -192,8 +192,8 @@ struct RoutingPane: View {
                 ForEach(config.efforts, id: \.self) { e in Text(PieceText.effort(e).capitalized).tag(e) }
             }
             .labelsHidden().frame(maxWidth: 130)
-            Menu(c.kinds.isEmpty ? "Any task" : "\(c.kinds.count) kind\(c.kinds.count == 1 ? "" : "s")") {
-                Button("Any task") { bind.wrappedValue.kinds = [] }
+            Menu(c.kinds.isEmpty ? "Any piece" : "\(c.kinds.count) kind\(c.kinds.count == 1 ? "" : "s")") {
+                Button("Any piece") { bind.wrappedValue.kinds = [] }
                 Divider()
                 ForEach(config.kinds, id: \.self) { k in
                     Toggle(PieceText.kind(k), isOn: Binding(
@@ -206,7 +206,7 @@ struct RoutingPane: View {
                 }
             }
             .menuStyle(.borderlessButton).fixedSize()
-            .help("Limit this builder to some kinds of task")
+            .help("Limit this journeyman to some kinds of piece")
             Spacer(minLength: 0)
             Button { editor.draft.move(tier: tier, uid: c.uid, by: -1) } label: { Image(systemName: "chevron.up") }
                 .disabled(editor.draft.table[tier]?.first?.uid == c.uid)
@@ -215,7 +215,7 @@ struct RoutingPane: View {
                 .disabled(editor.draft.table[tier]?.last?.uid == c.uid)
                 .help("List it later")
             Button { editor.draft.remove(tier: tier, uid: c.uid) } label: { Image(systemName: "minus.circle") }
-                .help("Remove this builder")
+                .help("Remove this journeyman")
         }
         .buttonStyle(.borderless)
     }
@@ -235,7 +235,7 @@ struct RoutingPane: View {
             }
             .buttonStyle(.borderless)
         } header: { Text("Sensitive paths") } footer: {
-            Text(verbatim: "When a task may touch a file matching a pattern, the fact beside it counts as yes, whatever the planner said. Patterns look like **/auth/** or internal/store/schema.go.")
+            Text(verbatim: "When a piece may touch a file matching a pattern, the fact beside it counts as yes, whatever the master said. Patterns look like **/auth/** or internal/store/schema.go.")
         }
     }
 
@@ -268,14 +268,14 @@ struct RoutingPane: View {
 
     private func reviewSection(_ config: RoutingConfig) -> some View {
         Section {
-            ClaudeModelPicker(label: "Reviewer", selection: $editor.review.model, models: editor.models, emptyLabel: "Sonnet (the default)")
-            ClaudeEffortPicker(label: "Reviewer effort", selection: $editor.review.effort)
+            ClaudeModelPicker(label: "Inspector", selection: $editor.review.model, models: editor.models, emptyLabel: "Sonnet (the default)")
+            ClaudeEffortPicker(label: "Inspector effort", selection: $editor.review.effort)
             LabeledContent("Review rounds") {
                 TextField("", text: $editor.review.rounds).frame(width: 60).multilineTextAlignment(.trailing)
             }
             if let problem = editor.review.roundsError { Text(problem).font(AppFont.meta).foregroundStyle(.red) }
         } header: { Text("Review") } footer: {
-            Text("When a builder says a task is done, a separate reviewer checks it and the planner then sends it back or accepts it. After this many send-backs a task moves to a stronger builder. What the reviewer checks is in the Rubrics tab.")
+            Text("When a journeyman says a piece is done, a separate inspector checks it and the master then sends it back or accepts it. After this many send-backs a piece moves to a stronger journeyman. What the inspector checks is in the Rubrics tab.")
         }
     }
 
@@ -283,7 +283,7 @@ struct RoutingPane: View {
 
     private var estimatesSection: some View {
         Section {
-            DisclosureGroup("How much work a task is expected to be", isExpanded: $openEstimates) {
+            DisclosureGroup("How much work a piece is expected to be", isExpanded: $openEstimates) {
                 ForEach(RoutingDraft.tiers, id: \.self) { grade in
                     VStack(alignment: .leading, spacing: AppSpacing.xs) {
                         Text("Grade \(grade)").font(AppFont.label)
@@ -295,8 +295,8 @@ struct RoutingPane: View {
                         }
                     }
                 }
-                scaleGroup("By kind of task", \.kindScale, order: editor.config?.kinds ?? [], name: PieceText.kind)
-                scaleGroup("By how hard the builder thinks", \.effortScale, order: editor.config?.efforts ?? [], name: { PieceText.effort($0).capitalized })
+                scaleGroup("By kind of piece", \.kindScale, order: editor.config?.kinds ?? [], name: PieceText.kind)
+                scaleGroup("By how hard the journeyman thinks", \.effortScale, order: editor.config?.efforts ?? [], name: { PieceText.effort($0).capitalized })
                 scaleGroup("By how much there is to read", \.contextScale, order: editor.config?.contexts ?? [], name: RoutingSimulationRequest.contextText)
                 HStack(spacing: AppSpacing.md) {
                     numberField("Low guess (times)", Binding(get: { editor.draft.lowFactor }, set: { editor.draft.lowFactor = $0 }))
@@ -304,7 +304,7 @@ struct RoutingPane: View {
                 }
             }
         } header: { Text("Cost estimates") } footer: {
-            Text("Used for the cost range you see before approving a plan. Reads, writes and re-reads are tokens (the small units models count); steps is how many times the builder asks the model.")
+            Text("Used for the cost range you see before approving a plan. Reads, writes and re-reads are tokens (the small units models count); steps is how many times the journeyman asks the model.")
         }
     }
 
@@ -336,10 +336,10 @@ struct RoutingPane: View {
 
     private func simulateSection(_ config: RoutingConfig) -> some View {
         Section {
-            Picker("Kind of task", selection: $simKind) {
+            Picker("Kind of piece", selection: $simKind) {
                 ForEach(config.kinds, id: \.self) { Text(PieceText.kind($0)).tag($0) }
             }
-            DisclosureGroup("Facts that are true for this task (\(simFacts.count))", isExpanded: $openSim) {
+            DisclosureGroup("Facts that are true for this piece (\(simFacts.count))", isExpanded: $openSim) {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
                     ForEach(config.rubric) { c in
                         VStack(alignment: .leading, spacing: AppSpacing.xs) {
@@ -366,7 +366,7 @@ struct RoutingPane: View {
             ErrorLine(text: editor.simulationError)
             if let sim = editor.simulation { simulationResult(sim) }
         } header: { Text("Try it") } footer: {
-            Text("Tick the facts that are true for a task and see how it grades and who would build it right now. Every fact you leave unticked counts as no.")
+            Text("Tick the facts that are true for a piece and see how it grades and who would build it right now. Every fact you leave unticked counts as no.")
         }
     }
 

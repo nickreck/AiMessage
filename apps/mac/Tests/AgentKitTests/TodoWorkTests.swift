@@ -13,10 +13,10 @@ final class TodoWorkTests: XCTestCase {
     }
 
     func testWorkLink() {
-        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "implementing", closed: false), "Job: Search · building")
-        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "implementing", closed: true), "Job: Search · closed")
-        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "done", closed: true), "Job: Search · delivered")
-        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "new_phase", closed: false), "Job: Search · new phase")
+        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "implementing", closed: false), "Commission: Search · building")
+        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "implementing", closed: true), "Commission: Search · closed")
+        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "done", closed: true), "Commission: Search · delivered")
+        XCTAssertEqual(TodoStyle.workLinkSummary(title: "Search", phase: "new_phase", closed: false), "Commission: Search · new phase")
         XCTAssertTrue(TodoStyle.canPlanAsWork(done: false, workID: ""))
         XCTAssertFalse(TodoStyle.canPlanAsWork(done: false, workID: "w1"))
         XCTAssertFalse(TodoStyle.canPlanAsWork(done: true, workID: ""))
@@ -34,12 +34,12 @@ final class TodoWorkTests: XCTestCase {
     }
 
     func testTodoActionWords() {
-        XCTAssertEqual(TodoStyle.Action.runAsTask.title, "Run as task")
-        XCTAssertEqual(TodoStyle.Action.planAsJob.title, "Plan as job…")
+        XCTAssertEqual(TodoStyle.Action.runAsTask.title, "Run as errand")
+        XCTAssertEqual(TodoStyle.Action.planAsJob.title, "Plan as commission…")
         XCTAssertEqual(TodoStyle.Action.runAsTask.key, "⏎")
         XCTAssertEqual(TodoStyle.Action.planAsJob.key, "w")
-        XCTAssertTrue(TodoStyle.subtitle.contains("as a task"))
-        XCTAssertTrue(TodoStyle.subtitle.contains("as a job"))
+        XCTAssertTrue(TodoStyle.subtitle.contains("as an errand"))
+        XCTAssertTrue(TodoStyle.subtitle.contains("as a commission"))
     }
 }
 

@@ -39,7 +39,7 @@ enum ModelChoice {
     static func efforts(tool: String) -> [(id: String, label: String, detail: String)] {
         var rows = [
             (defaultEffort, "Default", "The agent picks"),
-            ("low", "Low", "Quickest and cheapest; fine for small, clear tasks"),
+            ("low", "Low", "Quickest and cheapest; fine for small, clear errands"),
             ("medium", "Medium", "A balance for everyday work"),
             ("high", "High", "Thinks harder; good for tricky changes"),
         ]

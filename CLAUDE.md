@@ -36,12 +36,12 @@ Every test must be isolated: no shared state, no dependence on order, no race co
 
 ## One view, two audiences
 
-The Mac app has one view. Jobs (a planner plans, builders build, reviewers check) and tasks (one agent, straight away) are listed together and started from the same New menu. There is no second view to keep in step.
+The Mac app has one view. Commissions (a master plans, journeymen build, inspectors check) and errands (one agent, straight away) are listed together and started from the same New menu. There is no second view to keep in step.
 
 The setting `audience` (asked in the setup wizard, changeable in Settings, General) changes how much technical detail the user sees:
 
-- **Engineer** (the default, also when `audience` is empty): sees the key hints everywhere (hint bar, tooltips, menus, palette, the Keys tab and the keyboard help), and the planner raises architecture, testing and design decisions with technical detail.
-- **Domain expert**: every key hint is hidden, but every key still works. The planner asks only business and domain questions and tells them about technical consequences in plain words.
+- **Engineer** (the default, also when `audience` is empty): sees the key hints everywhere (hint bar, tooltips, menus, palette, the Keys tab and the keyboard help), and the master raises architecture, testing and design decisions with technical detail.
+- **Domain expert**: every key hint is hidden, but every key still works. The master asks only business and domain questions and tells them about technical consequences in plain words.
 
 When you change the UI:
 

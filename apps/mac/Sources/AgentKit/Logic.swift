@@ -224,17 +224,17 @@ public enum QuitPolicy {
     }
 
     public static func title(names: [String]) -> String {
-        names.count == 1 ? "\u{2018}\(names[0])\u{2019} is still working" : "\(names.count) tasks are still running"
+        names.count == 1 ? "\u{2018}\(names[0])\u{2019} is still working" : "\(names.count) errands are still running"
     }
 
     public static func detail(items: [(name: String, status: String)]) -> String {
         var lines = items.prefix(3).map { "\($0.name) (\($0.status == "approval" ? "needs approval" : "working"))" }
         if items.count > 3 { lines.append("and \(items.count - 3) more") }
         var text = lines.joined(separator: "\n")
-        text += "\n\nQuit When Finished closes the window now and stops aimessage once every task is done or waiting for you. "
+        text += "\n\nQuit When Finished closes the window now and stops aimessage once every errand is done or waiting for you. "
         text += "Quit Now stops them; aimessage reopens them next time, but the step in progress is interrupted."
         if items.contains(where: { $0.status == "approval" }) {
-            text += "\n\nA task waiting for approval keeps aimessage running until you answer it."
+            text += "\n\nAn errand waiting for approval keeps aimessage running until you answer it."
         }
         return text
     }
@@ -320,7 +320,7 @@ public enum TodoStyle {
     /// One line about the work item a to-do was planned as: its title and where it stands.
     public static func workLinkSummary(title: String, phase: String, closed: Bool) -> String {
         let state = (closed && phase != "cancelled" && phase != "done") ? "closed" : WorkPhase.label(phase).lowercased()
-        return "Job: \(title) · \(state)"
+        return "Commission: \(title) · \(state)"
     }
 
     /// Whether a to-do can still be planned as work: open, and not already linked to a work item.
@@ -336,12 +336,12 @@ public enum TodoStyle {
         /// The new job wizard, filled in from it; a planner plans it first.
         case planAsJob
 
-        public var title: String { self == .runAsTask ? "Run as task" : "Plan as job…" }
+        public var title: String { self == .runAsTask ? "Run as errand" : "Plan as commission…" }
         public var symbol: String { self == .runAsTask ? "play.fill" : "list.bullet.clipboard" }
         /// The key in the to-do list: Return runs it, w plans it.
         public var key: String { self == .runAsTask ? "⏎" : "w" }
         public var help: String {
-            self == .runAsTask ? "Run as task: an agent works on it in the background" : "Plan as job: a planner plans it, then it is built and reviewed"
+            self == .runAsTask ? "Run as errand: an agent works on it in the background" : "Plan as commission: a master plans it, then it is built and reviewed"
         }
     }
 
@@ -354,8 +354,8 @@ public enum TodoStyle {
     }
 
     /// The to-do list's subtitle: both ways, in plain words.
-    public static let subtitle = "Run one as a task and an agent works on it; merging its pull request finishes it. Or plan it as a job: "
-        + "a planner plans it and delivering the job finishes it. To-dos stay local until you pull GitHub issues."
+    public static let subtitle = "Run one as an errand and an agent works on it; merging its pull request finishes it. Or plan it as a commission: "
+        + "a master plans it and delivering the commission finishes it. To-dos stay local until you pull GitHub issues."
 }
 
 /// A one-shot request to a view that may not be on screen yet (the Quick task panel under the New menu): the view takes it

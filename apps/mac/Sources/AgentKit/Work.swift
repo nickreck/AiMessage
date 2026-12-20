@@ -270,11 +270,11 @@ public enum WorkReport {
 
 /// Words on the work menu. Resume also reopens a session closed by hand.
 public enum WorkMenuText {
-    public static func pauseTitle(paused: Bool) -> String { paused ? "Resume Job" : "Pause Job" }
-    public static let resumeHelp = "Resume also reopens a planner or builder that was closed by hand."
+    public static func pauseTitle(paused: Bool) -> String { paused ? "Resume Commission" : "Pause Commission" }
+    public static let resumeHelp = "Resume also reopens a master or journeyman that was closed by hand."
     /// The roles that can be restarted: the manager always, the worker once one has been started.
     public static func restartRoles(workerSession: String) -> [String] { workerSession.isEmpty ? ["manager"] : ["manager", "worker"] }
-    public static func restartTitle(_ role: String) -> String { "Restart " + (role == "worker" ? "Builder" : "Planner") }
+    public static func restartTitle(_ role: String) -> String { "Restart " + (role == "worker" ? "Journeyman" : "Master") }
 }
 
 // MARK: Detail
@@ -434,7 +434,7 @@ public enum WorkNeeds {
         case "owner_question": return "Needs your decision"
         case "approval_request": return "Plan ready for your approval"
         case "stalled", "violation": return "Needs your attention"
-        case "checkpoint": return "Update on your job"
+        case "checkpoint": return "Update on your commission"
         default: return "Needs you"
         }
     }
@@ -776,13 +776,13 @@ public enum WorkFeedView {
             return Row(symbol: "flag.checkered", headline: "Work complete" + (e.title.isEmpty ? "" : ": " + e.title), detail: e.body)
         case "consult":
             let reply = WorkConsult.answer(to: e, in: entries)
-            return Row(symbol: "bubble.left.and.bubble.right", headline: "Worker asked: " + e.consultQuestion,
-                       detail: reply.map { "Manager answered: " + $0.body } ?? e.data.str("context"),
+            return Row(symbol: "bubble.left.and.bubble.right", headline: "Journeyman asked: " + e.consultQuestion,
+                       detail: reply.map { "Master answered: " + $0.body } ?? e.data.str("context"),
                        chip: WorkConsult.kindLabel(e.consultKind), state: reply == nil ? "Waiting" : "Answered")
         case "consult_answer":
-            return Row(symbol: "arrowshape.turn.up.left", headline: "Manager answered the worker", detail: e.body)
+            return Row(symbol: "arrowshape.turn.up.left", headline: "Master answered the journeyman", detail: e.body)
         case "worker_idle":
-            return Row(symbol: "moon.zzz", headline: "Worker ended a turn without reporting", detail: "", quiet: true)
+            return Row(symbol: "moon.zzz", headline: "Journeyman ended a turn without reporting", detail: "", quiet: true)
         case "checkpoint":
             let kind = d.str("checkpoint_kind")
             let spaced = kind.replacingOccurrences(of: "_", with: " ")
@@ -806,7 +806,7 @@ public enum WorkFeedView {
             let first = e.questions.first?.question ?? e.title
             return Row(symbol: "questionmark.bubble", headline: "Asked you: " + first, detail: e.context)
         case "owner_answer":
-            if d.bool("you_decide") { return Row(symbol: "person.fill.checkmark", headline: "You left the decision to the manager", detail: "") }
+            if d.bool("you_decide") { return Row(symbol: "person.fill.checkmark", headline: "You left the decision to the master", detail: "") }
             return Row(symbol: "arrowshape.turn.up.left", headline: "You answered", detail: e.body)
         case "plan_revised":
             let v = e.version
@@ -815,7 +815,7 @@ public enum WorkFeedView {
         case "approval_request":
             if e.isBudgetRequest {
                 let detail = [e.budgetWarning, WorkSupervision.capText(e) ?? ""].filter { !$0.isEmpty }.joined(separator: "\n")
-                return Row(symbol: "dollarsign.circle", headline: e.isCostCapRequest ? "The cost cap was reached" : "Asked you to approve starting the worker", detail: detail)
+                return Row(symbol: "dollarsign.circle", headline: e.isCostCapRequest ? "The cost cap was reached" : "Asked you to approve starting the journeyman", detail: detail)
             }
             let what = e.approvalKind == "plan_revision" ? "a plan revision" : "the plan"
             return Row(symbol: "hand.raised", headline: "Asked you to approve \(what) (v\(e.version))", detail: "")
@@ -835,9 +835,9 @@ public enum WorkFeedView {
         case "directive" where e.isMirroredOwnerMessage:
             let prefix = "The owner told the worker:"
             let text = e.body.hasPrefix(prefix) ? String(e.body.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines) : e.body
-            return Row(symbol: "arrow.turn.up.right", headline: "You told the worker, and the manager was told", detail: text)
+            return Row(symbol: "arrow.turn.up.right", headline: "You told the journeyman, and the master was told", detail: text)
         case "directive":
-            let from = e.fromRole == "owner" ? "You to the manager" : (e.title.isEmpty ? "Message to the manager" : e.title)
+            let from = e.fromRole == "owner" ? "You to the master" : (e.title.isEmpty ? "Message to the master" : e.title)
             return Row(symbol: "text.bubble", headline: from, detail: e.body)
         case "stalled":
             let rounds = WorkSupervision.loopRounds(e)
@@ -847,19 +847,19 @@ public enum WorkFeedView {
             return Row(symbol: "lock.trianglebadge.exclamationmark", headline: e.title.isEmpty ? "Read-only violation" : e.title, detail: e.body)
         case "progress" where e.isRefresh:
             let sha = String(d.str("sha").prefix(7))
-            return Row(symbol: "arrow.triangle.2.circlepath", headline: sha.isEmpty ? "Manager refreshed its checkout" : "Manager refreshed its checkout to " + sha,
+            return Row(symbol: "arrow.triangle.2.circlepath", headline: sha.isEmpty ? "Master refreshed its checkout" : "Master refreshed its checkout to " + sha,
                        detail: d.str("ref"))
         case "progress":
-            if d.bool("pr_ended") { return Row(symbol: "arrow.triangle.merge", headline: "The worker's pull request ended", detail: e.body) }
+            if d.bool("pr_ended") { return Row(symbol: "arrow.triangle.merge", headline: "The journeyman's pull request ended", detail: e.body) }
             if d.bool("done") {
                 let detail = [d.str("summary"), d.str("verification")].filter { !$0.isEmpty }.joined(separator: "\n")
-                return Row(symbol: "checkmark.circle", headline: "Worker reports done", detail: detail)
+                return Row(symbol: "checkmark.circle", headline: "Journeyman reports done", detail: detail)
             }
-            if !d.str("milestone").isEmpty { return Row(symbol: "target", headline: "Worker milestone: " + d.str("milestone"), detail: d.str("summary")) }
+            if !d.str("milestone").isEmpty { return Row(symbol: "target", headline: "Journeyman milestone: " + d.str("milestone"), detail: d.str("summary")) }
             if e.title == "Worker started" {
                 let v = d.int("plan_version") ?? 0
                 let on = d.str("branch").isEmpty ? "" : " on " + d.str("branch")
-                return Row(symbol: "play.circle", headline: "Worker started", detail: (v > 0 ? "Plan v\(v)" : "The plan") + on)
+                return Row(symbol: "play.circle", headline: "Journeyman started", detail: (v > 0 ? "Plan v\(v)" : "The plan") + on)
             }
             if e.title.hasSuffix(" restarted") { return Row(symbol: "arrow.clockwise.circle", headline: e.title, detail: e.body) }
             return Row(symbol: "info.circle", headline: e.title.isEmpty ? "Progress" : e.title, detail: e.body)
@@ -903,15 +903,25 @@ public enum WorkRole {
 
     /// The line under a worker's composer: what you type there reaches the manager too.
     public static func composerHint(role: String) -> String? {
-        role == "worker" ? "Messages you send here are also passed to the manager." : nil
+        role == "worker" ? "Messages you send here are also passed to the master." : nil
     }
 
     public static func chip(_ role: String) -> String? {
         switch role {
-        case "manager": return "Manager"
-        case "worker": return "Worker"
-        case "quick": return "Quick"
+        case "manager": return "Master"
+        case "worker": return "Journeyman"
+        case "quick": return "Errand"
         default: return nil
+        }
+    }
+
+    /// How a role value reads as a row of an analytics table. The values themselves stay as the daemon
+    /// sends them; any other value (such as "ordinary") is shown as it is.
+    public static func analyticsLabel(_ value: String) -> String {
+        switch value {
+        case "manager", "worker", "quick": return chip(value) ?? value
+        case "reviewer": return agentName(value)
+        default: return value
         }
     }
 
@@ -937,9 +947,9 @@ public enum WorkRole {
     /// The name of an agent on the request page.
     public static func agentName(_ role: String) -> String {
         switch role {
-        case "manager": return "Planner"
-        case "worker": return "Builder"
-        case "reviewer": return "Reviewer"
+        case "manager": return "Master"
+        case "worker": return "Journeyman"
+        case "reviewer": return "Inspector"
         default: return "Helper"
         }
     }
@@ -947,9 +957,9 @@ public enum WorkRole {
     public static func sourceLabel(_ source: String) -> String? {
         switch source {
         case "", "owner": return nil
-        case "manager": return "From manager"
-        case "worker": return "From worker"
-        case "reviewer": return "From reviewer"
+        case "manager": return "From master"
+        case "worker": return "From journeyman"
+        case "reviewer": return "From inspector"
         case "system": return "System"
         default: return "From " + source
         }
@@ -985,8 +995,8 @@ public enum WorkCostSplit {
 
     /// "Planner $1.20 · Builder $3.40 (74%)"; the builder part is left out until there is a worker.
     public static func text(_ split: Split, hasWorker: Bool) -> String {
-        var out = "Planner " + Money.usd(split.manager)
-        if hasWorker { out += " · Builder " + Money.usd(split.worker) + " (\(split.workerShare)%)" }
+        var out = "Master " + Money.usd(split.manager)
+        if hasWorker { out += " · Journeyman " + Money.usd(split.worker) + " (\(split.workerShare)%)" }
         return out
     }
 }

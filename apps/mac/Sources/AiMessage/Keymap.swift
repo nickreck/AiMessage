@@ -8,41 +8,29 @@ enum Keymap {
     /// The Vim preset: the keys of a new install.
     static let defaults: [String: [String]] = KeyPresets.vim
 
-    static let titles: [String: String] = [
-        "new": "New task", "new_job": "New job", "new_background": "New task in background",
-        "quick": "Quick task", "compare": "Compare Claude and Grok",
-        "open": "Open", "ship": "Ship", "model": "Change model", "rename": "Rename", "close": "Close",
-        "history": "History", "retry": "Retry", "budget": "Budget", "usage": "Usage", "analytics": "Analytics",
-        "settings": "Settings", "refresh": "Refresh", "help": "Help", "quit": "Quit", "feedback": "Report issue",
-        "memory": "Memory", "todos": "To-dos", "doctor": "Doctor", "palette": "Command palette",
-        "sidebar": "Back to the list", "back": "Task overview", "next": "Next item", "prev": "Previous item",
-        "search": "Search", "search_next": "Next match", "search_prev": "Previous match", "insert": "Start typing",
-        "down": "Move down", "up": "Move up", "top": "Jump to top", "bottom": "Jump to bottom",
-        "half_down": "Half page down", "half_up": "Half page up", "hints": "Show key hints",
-        "command": "Command palette (Vim style)", "text_normal": "Leave typing mode",
-    ]
+    static let titles = KeyTitles.byAction
 
     /// One line under each action in Settings.
     static let details: [String: String] = [
-        "new": "Start a task in a project: one agent works on it straight away.",
-        "new_job": "Describe a job. A planner makes the plan, you approve it, then it is built, reviewed and tested.",
-        "new_background": "Start a task without opening it.",
+        "new": "Start an errand in a project: one agent works on it straight away.",
+        "new_job": "Describe a commission. A master makes the plan, you approve it, then it is built, reviewed and tested.",
+        "new_background": "Start an errand without opening it.",
         "quick": "Describe a problem, attach screenshots or a recording, and let an agent solve it in the background.",
         "compare": "Run Claude and Grok on the same prompt.", "open": "Open the highlighted row.",
-        "ship": "Commit, push and open a pull request.", "model": "Switch the model of the highlighted task.",
-        "rename": "Rename the highlighted task.", "close": "Close the highlighted task.",
-        "history": "Past and closed tasks.", "retry": "Restart a stopped task.",
+        "ship": "Commit, push and open a pull request.", "model": "Switch the model of the highlighted errand.",
+        "rename": "Rename the highlighted errand.", "close": "Close the highlighted errand.",
+        "history": "Past and closed errands.", "retry": "Restart a stopped errand.",
         "budget": "Open spend and limits.", "usage": "Open usage.", "analytics": "Spend, usage and hours.",
         "settings": "Open Settings.", "refresh": "Reload everything from the daemon.", "help": "List the keys.",
         "quit": "Quit Guild. :q is typed like in Vim.", "feedback": "Report an issue.", "memory": "Search shared memory.",
         "todos": "Open the to-do list.", "doctor": "Check the setup.", "palette": "Go to or do anything.",
-        "sidebar": "Back out of a page to the Work page, with every job and task.",
-        "back": "Switch between a task's chat or terminal and its overview. Also detaches the CLI.",
-        "next": "Open the next job or task.", "prev": "Open the previous job or task.",
+        "sidebar": "Back out of a page to the Work page, with every commission and errand.",
+        "back": "Switch between an errand's chat or terminal and its overview. Also detaches the CLI.",
+        "next": "Open the next commission or errand.", "prev": "Open the previous commission or errand.",
         "search": "Search the list you are in.",
         "search_next": "Go to the next row that matches the search.",
         "search_prev": "Go to the previous row that matches the search.",
-        "insert": "Put the cursor in the box to type a new job or task.",
+        "insert": "Put the cursor in the box to type a new commission or errand.",
         "down": "Next row, or scroll down.",
         "up": "Previous row, or scroll up.", "top": "First row, or scroll to the top.",
         "bottom": "Last row, or scroll to the bottom.", "half_down": "Half a page down.",

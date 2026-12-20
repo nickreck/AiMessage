@@ -1,7 +1,7 @@
 ---
 layout: home
 title: Guild
-description: A guild of AI craftsmen for your codebase. A planner plans, builders build in their own worktrees, reviewers inspect every piece, and you stay the master who approves.
+description: A guild of AI craftsmen for your codebase. A master plans, journeymen build in their own worktrees, inspectors inspect every piece, and you stay the master who approves.
 ---
 <section class="hero">
   <div class="wrap">
@@ -9,7 +9,7 @@ description: A guild of AI craftsmen for your codebase. A planner plans, builder
       <p class="eyebrow">A guild of AI craftsmen for your codebase</p>
       <h1 class="wordmark">GUILD</h1>
       <p class="tagline">Careful work, in small pieces, checked before it counts.</p>
-      <p class="lead">A planner studies your repository and writes the plan. Builders each make one piece in their own git worktree. An independent reviewer inspects every piece. You stay the master: you decide how involved to be, approve the plan and review the finished work as one pull request.</p>
+      <p class="lead">A master studies your repository and writes the plan. Journeymen each make one piece in their own git worktree. An independent inspector inspects every piece. You stay the master: you decide how involved to be, approve the plan and review the finished work as one pull request.</p>
       <div class="actions">
         <a class="button primary" href="{{ '/getting-started.html' | relative_url }}">Get started</a>
         <a class="button" href="{{ '/work.html' | relative_url }}">Read the docs</a>
@@ -31,18 +31,18 @@ aimessage           # open the app</code></pre>
   <div class="wrap">
     <p class="eyebrow">How the guild works</p>
     <h2>Plan, slice, build, review, deliver</h2>
-    <p class="lead">A <strong>job</strong> is the careful way to hand over work. You describe what you want and choose how involved to be. The guild does the rest, in the open, and stops for you where it should.</p>
+    <p class="lead">A <strong>commission</strong> is the careful way to hand over work. You describe what you want and choose how involved to be. The guild does the rest, in the open, and stops for you where it should.</p>
     <ol class="steps">
-      <li><h3>Plan</h3><p>A read-only planner investigates your repository, asks only what it has to, and writes a plan with acceptance criteria.</p></li>
+      <li><h3>Plan</h3><p>A read-only master investigates your repository, asks only what it has to, and writes a plan with acceptance criteria.</p></li>
       <li><h3>Slice</h3><p>The plan is graded and cut into pieces, each with its own scope. Code routes each piece to the cheapest model that fits and estimates the cost.</p></li>
-      <li><h3>Build</h3><p>One builder makes each piece in its own branch and worktree, so several work at once without colliding.</p></li>
-      <li><h3>Review</h3><p>An independent reviewer checks every piece against its criteria. A piece that fails goes back to its builder.</p></li>
+      <li><h3>Build</h3><p>One journeyman makes each piece in its own branch and worktree, so several work at once without colliding.</p></li>
+      <li><h3>Review</h3><p>An independent inspector checks every piece against its criteria. A piece that fails goes back to its journeyman.</p></li>
       <li><h3>Deliver</h3><p>The pieces are merged into one integration branch and delivered as one draft pull request for you to review.</p></li>
     </ol>
     <div class="roles">
-      <div class="role"><p class="title">The master</p><h3>Planner</h3><p>Plans the work, answers the builders' questions and decides whether each piece is accepted. It cannot change your code.</p></div>
-      <div class="role"><p class="title">Journeymen</p><h3>Builders</h3><p>Each one makes a single piece, touches only the paths in its scope, runs the tests and reports what it did.</p></div>
-      <div class="role"><p class="title">Inspectors</p><h3>Reviewers</h3><p>Read-only and independent. They check every piece, item by item, and code computes the verdict from what they found.</p></div>
+      <div class="role"><p class="title">The master</p><h3>Master</h3><p>Plans the work, answers the journeymen's questions and decides whether each piece is accepted. It cannot change your code.</p></div>
+      <div class="role"><p class="title">Journeymen</p><h3>Journeymen</h3><p>Each one makes a single piece, touches only the paths in its scope, runs the tests and reports what it did.</p></div>
+      <div class="role"><p class="title">Inspectors</p><h3>Inspectors</h3><p>Read-only and independent. They check every piece, item by item, and code computes the verdict from what they found.</p></div>
       <div class="role"><p class="title">In charge</p><h3>You</h3><p>Set how involved to be, answer the questions that matter, approve the plan and the budget, and merge the result.</p></div>
     </div>
   </div>
@@ -56,22 +56,22 @@ aimessage           # open the app</code></pre>
     <div class="principles">
       <div class="principle">
         <h3>Every piece is reviewed</h3>
-        <p>An independent reviewer checks each piece before the planner may accept it, and the whole change once more at the end. Nothing is accepted on the builder's word, and an override is recorded and shown to you.</p>
+        <p>An independent inspector checks each piece before the master may accept it, and the whole change once more at the end. Nothing is accepted on the journeyman's word, and an override is recorded and shown to you.</p>
         <a href="{{ '/factory.html#review' | relative_url }}">How review works</a>
       </div>
       <div class="principle">
         <h3>Work happens in isolated worktrees</h3>
-        <p>Every builder and every task gets its own branch and git worktree. Only the daemon writes to the integration branch, and history is never rewritten.</p>
-        <a href="{{ '/factory.html#execution-parallel-builders' | relative_url }}">Parallel builders</a>
+        <p>Every journeyman and every errand gets its own branch and git worktree. Only the daemon writes to the integration branch, and history is never rewritten.</p>
+        <a href="{{ '/factory.html#execution-parallel-journeymen' | relative_url }}">Parallel journeymen</a>
       </div>
       <div class="principle">
         <h3>You choose how involved to be</h3>
-        <p>The How involved slider runs from Free rein to Strict. It sets what the planner may decide alone, how strict review is and how much testing the builders must add. Risky decisions always come to you.</p>
+        <p>The How involved slider runs from Free rein to Strict. It sets what the master may decide alone, how strict review is and how much testing the journeymen must add. Risky decisions always come to you.</p>
         <a href="{{ '/tutorials/choosing-autonomy.html' | relative_url }}">Choosing how involved to be</a>
       </div>
       <div class="principle">
         <h3>Costs are estimated before you approve</h3>
-        <p>The plan arrives with an estimated cost range. A job can carry its own budget, and monthly dollar and token budgets cap the spend across everything.</p>
+        <p>The plan arrives with an estimated cost range. A commission can carry its own budget, and monthly dollar and token budgets cap the spend across everything.</p>
         <a href="{{ '/how-to/set-a-budget.html' | relative_url }}">Set a budget</a>
       </div>
       <div class="principle">
@@ -91,28 +91,28 @@ aimessage           # open the app</code></pre>
 <section id="jobs-and-tasks">
   <div class="wrap">
     <p class="eyebrow">Two ways to work</p>
-    <h2>Jobs for careful work, tasks for quick things</h2>
-    <p class="lead">Jobs and tasks sit in one window and start from the same New menu.</p>
+    <h2>Commissions for careful work, errands for quick things</h2>
+    <p class="lead">Commissions and errands sit in one window and start from the same New menu.</p>
     <div class="split">
       <div class="card">
-        <h3>A job: planned, built and reviewed</h3>
+        <h3>A commission: planned, built and reviewed</h3>
         <ul>
-          <li>A planner investigates and writes a versioned plan.</li>
+          <li>A master investigates and writes a versioned plan.</li>
           <li>You see the pieces and the estimated cost before you approve.</li>
-          <li>Builders work in parallel; reviewers inspect every piece.</li>
+          <li>Journeymen work in parallel; inspectors inspect every piece.</li>
           <li>One draft pull request at the end.</li>
         </ul>
-        <a href="{{ '/tutorials/first-job.html' | relative_url }}">Tutorial: your first job</a>
+        <a href="{{ '/tutorials/first-job.html' | relative_url }}">Tutorial: your first commission</a>
       </div>
       <div class="card">
-        <h3>A task: one agent, straight away</h3>
+        <h3>An errand: one agent, straight away</h3>
         <ul>
           <li>Claude Code or Grok in its own branch and worktree.</li>
           <li>Talk to it as a chat, or flip to its real terminal.</li>
           <li>Show the diff, then ship it as a pull request.</li>
           <li>Sessions survive closing the window or losing SSH.</li>
         </ul>
-        <a href="{{ '/tutorials/first-task.html' | relative_url }}">Tutorial: your first task</a>
+        <a href="{{ '/tutorials/first-task.html' | relative_url }}">Tutorial: your first errand</a>
       </div>
     </div>
   </div>
@@ -124,7 +124,7 @@ aimessage           # open the app</code></pre>
     <h2>See it at work</h2>
     <div class="gallery">
       <figure>
-        <img src="https://raw.githubusercontent.com/nickreck/AiMessage/master/assets/chat.gif" alt="A task open as a chat, with the agent's replies and tool calls" loading="lazy">
+        <img src="https://raw.githubusercontent.com/nickreck/AiMessage/master/assets/chat.gif" alt="An errand open as a chat, with the agent's replies and tool calls" loading="lazy">
         <figcaption>Talk to an agent as a conversation, with tool calls you can expand.</figcaption>
       </figure>
       <figure>
@@ -149,8 +149,8 @@ aimessage           # open the app</code></pre>
         <h3>Tutorials</h3>
         <p>Step by step, from install to a merged pull request.</p>
         <ul>
-          <li><a href="{{ '/tutorials/first-job.html' | relative_url }}">Your first job</a></li>
-          <li><a href="{{ '/tutorials/first-task.html' | relative_url }}">Your first task</a></li>
+          <li><a href="{{ '/tutorials/first-job.html' | relative_url }}">Your first commission</a></li>
+          <li><a href="{{ '/tutorials/first-task.html' | relative_url }}">Your first errand</a></li>
           <li><a href="{{ '/tutorials/choosing-autonomy.html' | relative_url }}">Choosing how involved to be</a></li>
         </ul>
       </div>
@@ -168,7 +168,7 @@ aimessage           # open the app</code></pre>
         <h3>Concepts and reference</h3>
         <p>How it works, every command and every setting.</p>
         <ul>
-          <li><a href="{{ '/work.html' | relative_url }}">Jobs (structured work)</a></li>
+          <li><a href="{{ '/work.html' | relative_url }}">Commissions (structured work)</a></li>
           <li><a href="{{ '/factory.html' | relative_url }}">The factory</a></li>
           <li><a href="{{ '/command-line.html' | relative_url }}">Command line</a></li>
           <li><a href="{{ '/settings.html' | relative_url }}">Settings</a></li>
@@ -196,7 +196,7 @@ aimessage           # open the app</code></pre>
         <li>Pick a small, clear issue: docs fixes, error messages and tests are good first pieces.</li>
         <li>Say you are taking it, so two people do not build the same thing.</li>
         <li>Build and test on a branch, then open a draft pull request with a release label.</li>
-        <li>A reviewer reads it. Fixes you are asked for are part of the craft.</li>
+        <li>An inspector reads it. Fixes you are asked for are part of the craft.</li>
       </ol>
       <a href="https://github.com/nickreck/AiMessage/blob/master/CONTRIBUTING.md">Read CONTRIBUTING.md</a>
     </div>

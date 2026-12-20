@@ -1,6 +1,6 @@
 # Getting started
 
-Guild is a guild of AI craftsmen for your codebase. You ask for a **job**. A planner studies the repository and writes a plan, builders each make one piece in their own git worktree, reviewers inspect every piece, and you approve the result as one pull request. For smaller things you start a **task**: one agent, straight away. A Mac app and a command line sit over one local daemon that runs Claude Code and Grok, gives them shared memory, tracks spend against budgets, and ships their work as pull requests. This page takes you from install to your first job and your first task.
+Guild is a guild of AI craftsmen for your codebase. You ask for a **commission**. A master studies the repository and writes a plan, journeymen each make one piece in their own git worktree, inspectors inspect every piece, and you approve the result as one pull request. For smaller things you start a **errand**: one agent, straight away. A Mac app and a command line sit over one local daemon that runs Claude Code and Grok, gives them shared memory, tracks spend against budgets, and ships their work as pull requests. This page takes you from install to your first commission and your first errand.
 
 **The app is called Guild; its command is still `aimessage`.** The command, the `~/.aimessage` data folder, the environment variables and `AiMessage.app` keep their old names. Guild was formerly AiMessage, and nothing needs to move. See [Upgrading](upgrading.md).
 
@@ -24,7 +24,7 @@ For each tool it tries, in order: the path in settings (`claude_path` or `grok_p
 
 ## Run setup
 
-The first time you run any Guild command in a terminal, it offers to run setup (once; say no and it won't ask again). The Mac app shows a welcome wizard on first launch instead, with no terminal: panes for agents (install and sign in with buttons; progress and any sign-in link show in the pane), your repositories folder, default model, how to track spend (money or tokens), memory, and optional steps to write [rubrics](factory.md#your-own-rubrics-the-rubric-library) and [skills](skills.md#managing-skills-in-the-app) of your own. Under the hood it uses `GET /v1/setup`, background jobs on `/v1/setup/jobs` and `POST /v1/setup/finish`.
+The first time you run any Guild command in a terminal, it offers to run setup (once; say no and it won't ask again). The Mac app shows a welcome wizard on first launch instead, with no terminal: panes for agents (install and sign in with buttons; progress and any sign-in link show in the pane), your repositories folder, default model, how to track spend (money or tokens), memory, and optional steps to write [rubrics](factory.md#your-own-rubrics-the-rubric-library) and [skills](skills.md#managing-skills-in-the-app) of your own. Under the hood it uses `GET /v1/setup`, background commissions on `/v1/setup/jobs` and `POST /v1/setup/finish`.
 
 Every daemon start checks the memory wiring and repairs it: if the hooks or the MCP server are missing, or point at an old binary after a move or upgrade, it reinstalls them (unless memory is turned off). Opening the app or running any command starts the daemon, so memory works after the first launch even before you run setup. Setup is still where you pick agents and sign in.
 
@@ -63,15 +63,15 @@ aimessage repo use api        # the current repo for one shots and new sessions
 
 `repo clone` clones into `repos_dir` (or `~/src` when it is empty).
 
-## Start your first job
+## Start your first commission
 
-A job is the way to hand over work that needs thinking first. In the Mac app, choose **New**, then **New job…**, describe what you want, and pick how involved you want to be with the **How involved** slider. The planner reads your repository (it cannot change anything), asks only what it has to, and shows you a plan with an estimated cost. You approve it. Builders then make the pieces in their own worktrees, reviewers inspect each piece, and you review one deliverable.
+A commission is the way to hand over work that needs thinking first. In the Mac app, choose **New**, then **New commission…**, describe what you want, and pick how involved you want to be with the **How involved** slider. The master reads your repository (it cannot change anything), asks only what it has to, and shows you a plan with an estimated cost. You approve it. Journeymen then make the pieces in their own worktrees, inspectors inspect each piece, and you review one deliverable.
 
 Start with a small, clear change in a repository you know, and leave the slider in the middle. Read the plan before you approve it. [Structured work](work.md) explains every step and [The factory](factory.md) explains how the plan is sliced and priced.
 
-## Start your first task
+## Start your first errand
 
-A task is one agent, straight away. Use it for a small fix or a question where a plan would be more work than the change.
+An errand is one agent, straight away. Use it for a small fix or a question where a plan would be more work than the change.
 
 ```bash
 cd ~/work/api
@@ -110,7 +110,7 @@ Under its earlier name, agentctl, this lived in `~/.agentctl`. The first start o
 
 ## Next
 
-- [Structured work](work.md) for how jobs plan, build, review and deliver.
-- [Sessions](sessions.md) for task statuses, worktrees and model changes.
+- [Structured work](work.md) for how commissions plan, build, review and deliver.
+- [Sessions](sessions.md) for errand statuses, worktrees and model changes.
 - [Models and budget](models-and-budget.md) to set monthly limits.
 - [Memory](memory.md) to see what is remembered between sessions.

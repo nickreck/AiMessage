@@ -51,4 +51,4 @@ Closing moves the session to history and keeps its branch and worktree, in case 
 
 ## When to compare
 
-Compare is useful when you are deciding which agent to trust with a kind of work, or when a problem is hard enough that a second attempt is cheap insurance. For work that needs planning and review, start a [job](../tutorials/first-job.md) instead: jobs run on Claude models, routed piece by piece.
+Compare is useful when you are deciding which agent to trust with a kind of work, or when a problem is hard enough that a second attempt is cheap insurance. For work that needs planning and review, start a [commission](../tutorials/first-job.md) instead: commissions run on Claude models, routed piece by piece.

@@ -114,7 +114,7 @@ final class RequestListTests: XCTestCase {
     func testStatusAndMonogram() {
         let item = RequestList.item(work: work("a", extra: ["pieces_total": 5, "pieces_done": 2, "title": "fix the login"]))
         XCTAssertEqual(item.monogram, "F")
-        XCTAssertEqual(item.status, "Building · 2 of 5 tasks")
+        XCTAssertEqual(item.status, "Building · 2 of 5 pieces")
         XCTAssertEqual(RequestList.item(work: work("b", phase: "planning")).status, "Planning")
         XCTAssertEqual(RequestList.item(work: work("b", extra: ["paused": true])).status, "Building · paused")
         XCTAssertEqual(RequestList.monogram("  ...  "), "•")

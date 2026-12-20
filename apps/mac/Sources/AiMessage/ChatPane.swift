@@ -1009,7 +1009,7 @@ struct QuestionCard: View {
                 if let decide {
                     Button("You decide", action: decide)
                         .buttonStyle(.bordered)
-                        .help("Leave this one to the manager")
+                        .help("Leave this one to the master")
                 }
                 Button("Send answers") { submit(answers.reply(for: questions)) }
                     .buttonStyle(.borderedProminent)

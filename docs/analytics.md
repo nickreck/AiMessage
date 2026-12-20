@@ -94,14 +94,14 @@ For a business reader rather than a developer: units are requests, dollars and h
 
 - `headline`: requests `delivered`, `cancelled` and `in_progress` (open at the end of the window), `spend_usd`, `cost_per_delivered_usd` (what the requests delivered in the window cost over their whole life, divided by how many), `avg_lead_time_sec`, `owner_sec` (your time), `agent_sec`, `agent_hours_per_owner_hour` and `waiting_on_you_sec` (open questions plus approvals waiting for you).
 - `budget`: this calendar month's spend on requests, projected linearly to month end, and the month budget (the total of the `monthly_budget` setting, `null` when none is set).
-- `spend_by_project`, `spend_by_type` and `spend_by_stage`. Stages are planning (the planner's session), building (builders), checking (reviewers) and redoing work. Redoing work is what builders and reviewers spent after a piece's first attempt (a retry or an escalation) and on fix rounds after a review asked for changes; it comes out of building and checking, so the four add up to the total. `rework` gives its dollars and share of the spend.
+- `spend_by_project`, `spend_by_type` and `spend_by_stage`. Stages are planning (the master's session), building (journeymen), checking (inspectors) and redoing work. Redoing work is what journeymen and inspectors spent after a piece's first attempt (a retry or an escalation) and on fix rounds after a review asked for changes; it comes out of building and checking, so the four add up to the total. `rework` gives its dollars and share of the spend.
 - `time_by_type`: for the requests delivered in the window, average lead time and where it went. Lead time is split so that each moment is in exactly one stage, in this priority: waiting on you (an open owner question), awaiting approval (an approval request not yet answered), checking (a review running, or the request being verified), building, planning. The parts add up to the lead time. This is `StageTimeline` in `internal/analytics`.
 - `weekly` (Monday weeks inside the window), `predictability` and `notes`. Predictability: how many delivered requests had an estimate and whether their spend landed within it, over it or under it; `first_try_pct` is the share of accepted pieces with no rejection, retry or escalation; `merged_pct` the share of delivered pull requests that are merged.
 - `requests`: every request that was created, delivered or cancelled in the window or was in progress during it. Spend, your time and agent time on a row are over the whole life of the request, and so can be larger than its share of the window. `state` is `delivered`, `cancelled` or `in_progress`.
 
-Your time is the typed and viewed time on the request's sessions (planner, builders, reviewers) plus the time its page was on screen in the Mac app (the app sends `work_ids` to `POST /v1/viewing` for that). Within a minute it is the larger of typed and viewed across those, never more than 60 seconds.
+Your time is the typed and viewed time on the request's sessions (master, journeymen, inspectors) plus the time its page was on screen in the Mac app (the app sends `work_ids` to `POST /v1/viewing` for that). Within a minute it is the larger of typed and viewed across those, never more than 60 seconds.
 
-A request's type is chosen by the planner when it completes the work (`complete_work`, see [the factory](factory.md#request-type)). Work that ended without one (cancelled, or older than the tag) is guessed in the report from its piece kinds and shown with `type_source` `guessed`; the guess is not stored. Open untagged work reads "Not tagged yet". Time by stage is only known for requests run since the request log recorded phases.
+A request's type is chosen by the master when it completes the work (`complete_work`, see [the factory](factory.md#request-type)). Work that ended without one (cancelled, or older than the tag) is guessed in the report from its piece kinds and shown with `type_source` `guessed`; the guess is not stored. Open untagged work reads "Not tagged yet". Time by stage is only known for requests run since the request log recorded phases.
 
 The `requests` dataset in Explore has one row per request, with the project, type, who chose the type, state and shape as dimensions, and the report's numbers (inside the window) as measures, so any figure in the report can be traced:
 
@@ -111,23 +111,23 @@ aimessage analytics explore requests --by type --measure requests,delivered,spen
 
 ### Delivery report
 
-The same Report sheet has a second view for a project manager: "Delivery" (the default) next to "Costs" (the report above). It says what is in flight and whether it is on track, what is stuck and on whom, when things will land, where requests wait, how much the scope changes and how reliable delivery is, in plain words (requests and tasks; no tokens, sessions, models or branches). `aimessage analytics delivery [--day|--week|--month|--quarter|--year] [-p N]` prints a summary (`--json` the whole report, `--csv` the in-flight list).
+The same Report sheet has a second view for a project manager: "Delivery" (the default) next to "Costs" (the report above). It says what is in flight and whether it is on track, what is stuck and on whom, when things will land, where requests wait, how much the scope changes and how reliable delivery is, in plain words (requests and errands; no tokens, sessions, models or branches). `aimessage analytics delivery [--day|--week|--month|--quarter|--year] [-p N]` prints a summary (`--json` the whole report, `--csv` the in-flight list).
 
 `GET /v1/analytics/delivery?period=day|week|month|quarter|year&page=N[&format=csv]` takes the same window as the business report and reuses its request facts and `StageTimeline`. Empty lists are `[]`. The parts:
 
 - `now` is as of now, not tied to the window. `in_flight` has one row per open request: `stage` (`planning`, `awaiting_approval`, `building`, `checking` or `waiting_on_you`, with `stage_label` in words), `age_sec`, `tasks_total` and `tasks_done` (merged or skipped), `expected_finish_p50` and `expected_finish_p85` and `health` with `health_reasons`. `waiting_on_you` is `{count, oldest_sec, items: [{id, title, project, kind: approval|question, since, wait_sec}]}`. `projects` has per project the open, blocked, at-risk and waiting counts, requests delivered in the window, their average time to finish and the worst health of its open requests.
 - Expected finish is now plus what is left of the p50 and p85 time to finish (created to delivered) of delivered requests of the same type, or of all types when the type has fewer than 3, less the request's age and never earlier than now, as local `YYYY-MM-DD` dates. Both are `null` with fewer than 3 delivered requests to learn from. Percentiles are nearest-rank.
-- Health: `blocked` when a task is blocked or failed, or an open owner question is of kind `piece_blocked`, `piece_failed`, `merge_conflict` or `pr_failed`. Otherwise `at_risk` when the oldest approval or question has waited more than 24 hours, a `stalled` entry was written in the last 24 hours, the request is older than the p85 of similar requests, or its spend is above its estimate's high end. Otherwise `on_track`. `health_reasons` says why in plain sentences.
+- Health: `blocked` when an errand is blocked or failed, or an open owner question is of kind `piece_blocked`, `piece_failed`, `merge_conflict` or `pr_failed`. Otherwise `at_risk` when the oldest approval or question has waited more than 24 hours, a `stalled` entry was written in the last 24 hours, the request is older than the p85 of similar requests, or its spend is above its estimate's high end. Otherwise `on_track`. `health_reasons` says why in plain sentences.
 - `headline` (each with `previous`): `started`, `finished`, `throughput_per_week`, `cycle_time_p50_sec`, `cycle_time_p85_sec`, `avg_approval_response_sec` and `avg_answer_response_sec` (for approvals and questions asked in the window and since answered), `plan_changes_after_approval` (requests in the window whose plan was revised after its first approval), `first_try_pct` and `delivered_not_merged` (requests delivered in the window whose pull request is not merged).
 - `flow.weekly` is requests started and finished per Monday week; `flow.wip_daily` is how many requests were in each stage at the end of each day (planning, waiting on you, building, checking, from `StageTimeline`).
-- `cycle_by_type`: delivered count, p50 and p85 time to finish per type. `bottlenecks`: for requests delivered in the window, each stage's average time and share of the time to finish (planning, waiting for your approval, building, checking, waiting on your answers); `blocked_task_sec` is the time tasks sat blocked on an open `piece_blocked` question.
-- `scope_quality`: average tasks per request, tasks added after approval (tasks in the latest plan that were not in the plan version first approved), review rounds per task, and the window's merge conflicts, failed tasks, escalated tasks and plan revisions (version 2 onwards).
+- `cycle_by_type`: delivered count, p50 and p85 time to finish per type. `bottlenecks`: for requests delivered in the window, each stage's average time and share of the time to finish (planning, waiting for your approval, building, checking, waiting on your answers); `blocked_task_sec` is the time errands sat blocked on an open `piece_blocked` question.
+- `scope_quality`: average errands per request, errands added after approval (errands in the latest plan that were not in the plan version first approved), review rounds per errand, and the window's merge conflicts, failed errands, escalated errands and plan revisions (version 2 onwards).
 
-## Job events
+## Commission events
 
-Every job (see [Work](work.md)) leaves one time-ordered stream of events: what the planner, the builders and the reviewers did, what you were asked and how you answered, and every work tool call an agent made. It is meant to be exported and fed to predictive analytics or an eval engine, so it is generous and its format is stable. Nothing is written twice: the stream is read from the ledger, the session history, the tool-call log and the usage rows, and a deleted session keeps its model and role because the ledger records them.
+Every commission (see [Work](work.md)) leaves one time-ordered stream of events: what the master, the journeymen and the inspectors did, what you were asked and how you answered, and every work tool call an agent made. It is meant to be exported and fed to predictive analytics or an eval engine, so it is generous and its format is stable. Nothing is written twice: the stream is read from the ledger, the session history, the tool-call log and the usage rows, and a deleted session keeps its model and role because the ledger records them.
 
-Read it with `GET /v1/work/events` (every job, paged), `GET /v1/work/{id}/events` (one job, whole) and `GET /v1/work/summaries` (one row per job), or `aimessage work events` and `aimessage work summaries` ([Command line](command-line.md)). `since` is RFC3339 or a duration such as `30d`. `limit` is 1 to 5000 (default 1000); `next_cursor` is opaque, empty on the last page, and goes back as `cursor`. Message text is left out unless you ask for it (`text=1`, `--text`).
+Read it with `GET /v1/work/events` (every commission, paged), `GET /v1/work/{id}/events` (one commission, whole) and `GET /v1/work/summaries` (one row per commission), or `aimessage work events` and `aimessage work summaries` ([Command line](command-line.md)). `since` is RFC3339 or a duration such as `30d`. `limit` is 1 to 5000 (default 1000); `next_cursor` is opaque, empty on the last page, and goes back as `cursor`. Message text is left out unless you ask for it (`text=1`, `--text`).
 
 ### JobEvent
 
@@ -135,9 +135,9 @@ Read it with `GET /v1/work/events` (every job, paged), `GET /v1/work/{id}/events
 | --- | --- |
 | `schema_version` | `1` |
 | `id` | Stable: `ledger:<id>`, `session:<session>:<n>`, `tool:<id>` or `usage:<key>` |
-| `work_id`, `at` | The job and when it happened (UTC, millisecond) |
+| `work_id`, `at` | The commission and when it happened (UTC, millisecond) |
 | `kind`, `source` | What happened (below); `ledger`, `session`, `tool_call` or `usage` |
-| `actor_role` | `manager` (the planner), `worker`, `reviewer`, `owner` or `system` |
+| `actor_role` | `manager` (the master), `worker`, `reviewer`, `owner` or `system` |
 | `session_id`, `piece_id`, `plan_version`, `round` | Where it belongs, when known |
 | `model`, `effort` | Of the session; from the ledger first, then the session row |
 | `duration_ms` | On the closing event of a pair (below); 0 when it does not apply |
@@ -150,7 +150,7 @@ Read it with `GET /v1/work/events` (every job, paged), `GET /v1/work/{id}/events
 - **Ledger** (`source: ledger`): the ledger kinds of [Work](work.md#the-ledger) as they are, among them `phase`, `session_started`, `session_relaunched`, `owner_question`, `owner_answer`, `approval_request`, `approval`, `consult`, `consult_answer`, `consult_held`, `directive`, `piece_started`, `piece_done`, `piece_merged`, `piece_failed`, `piece_escalated`, `review_requested`, `review_started`, `review` and `deliverable`.
 - **Session** (`source: session`): `session.prompt`, `session.status` and the other session history kinds, with `attrs.from`, `attrs.to` and `attrs.detail`.
 - **`tool_call`**: one per work tool call an agent made, allowed or refused: `attrs.name`, `attrs.args_bytes` (the size of the arguments, never their contents) and `attrs.error`. An agent's own Read, Bash and Edit calls are not events; they are counted per session in the summary.
-- **`usage`**: one per priced usage row of a job's sessions, with `attrs.tool`, `attrs.scope` and `attrs.cost_source`.
+- **`usage`**: one per priced usage row of a commission's sessions, with `attrs.tool`, `attrs.scope` and `attrs.cost_source`.
 
 ### How durations are paired
 
@@ -173,15 +173,15 @@ Spend in the stream and in the summaries is the stored cost of a usage row when 
 
 ### JobSummary
 
-One row per job, oldest first: `work_id`, `title`, `repo`, `shape`, `type`, `autonomy`, `review_rounds_setting`, `created_at`, `ended_at`, `final_phase`; the times `lead_time_sec` and its stages `planning_sec`, `awaiting_approval_sec`, `building_sec`, `checking_sec`, `waiting_on_you_sec` (they add up to the lead time); `plan_versions`, `plan_grade`, `pieces`, `est_low_usd`, `est_high_usd`, `spend_usd`, `rework_spend_usd`; the counts `review_rounds_total`, `review_rounds_max_per_piece`, `reviews_changes_requested`, `consults`, `consults_held`, `directives_to_builders`, `owner_questions`, `owner_answers`, `median_owner_wait_sec`, `approvals`, `rejections`, `escalations`, `merge_conflicts`, `relaunches`, `tool_calls`, `tool_call_errors`, `agent_turns` (prompts sent to a session); and `models_by_role`, `input_tokens` and `output_tokens`.
+One row per commission, oldest first: `work_id`, `title`, `repo`, `shape`, `type`, `autonomy`, `review_rounds_setting`, `created_at`, `ended_at`, `final_phase`; the times `lead_time_sec` and its stages `planning_sec`, `awaiting_approval_sec`, `building_sec`, `checking_sec`, `waiting_on_you_sec` (they add up to the lead time); `plan_versions`, `plan_grade`, `pieces`, `est_low_usd`, `est_high_usd`, `spend_usd`, `rework_spend_usd`; the counts `review_rounds_total`, `review_rounds_max_per_piece`, `reviews_changes_requested`, `consults`, `consults_held`, `directives_to_builders`, `owner_questions`, `owner_answers`, `median_owner_wait_sec`, `approvals`, `rejections`, `escalations`, `merge_conflicts`, `relaunches`, `tool_calls`, `tool_call_errors`, `agent_turns` (prompts sent to a session); and `models_by_role`, `input_tokens` and `output_tokens`.
 
 ### Stability
 
 Within `schema_version` 1 fields are only ever added. Removing or renaming a field, or changing what it means, is `schema_version` 2. Event kinds and `attrs` keys can be added too, so read what you know and ignore the rest.
 
-### Job steps in Explore
+### Commission steps in Explore
 
-The Explore dataset **Job steps** has one row per event. Group by `job`, `project`, `kind`, `role`, `model`, `effort`, `piece`, `source` or `ok`; measures include `steps`, `duration_sec`, `cost`, `input_tokens`, `output_tokens`, `tool_calls`, `tool_errors`, `review_rounds`, `consults` and `relaunches`.
+The Explore dataset **Commission steps** has one row per event. Group by `job`, `project`, `kind`, `role`, `model`, `effort`, `piece`, `source` or `ok`; measures include `steps`, `duration_sec`, `cost`, `input_tokens`, `output_tokens`, `tool_calls`, `tool_errors`, `review_rounds`, `consults` and `relaunches`.
 
 ## What is collected
 

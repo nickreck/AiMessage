@@ -36,7 +36,7 @@ struct JobsPage: View {
                             ForEach(layout.groups) { group in section(group) }
                         }
                     }
-                    Button("Past tasks…") { model.present(.history) }.buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
+                    Button("Past errands…") { model.present(.history) }.buttonStyle(.plain).font(AppFont.meta).foregroundStyle(.secondary)
                 }
                 .padding(AppSpacing.wide)
                 .readableColumn(1100, fraction: 0.85, growth: 1.8)
@@ -115,8 +115,8 @@ struct JobsPage: View {
         if model.unfilteredCount == 0 {
             EmptyState(symbol: "list.bullet.clipboard",
                        title: "Nothing here yet",
-                       message: "Start a job or a task and it shows up here.") {
-                Button("New job or task") { model.startNew() }.buttonStyle(.borderedProminent)
+                       message: "Start a commission or an errand and it shows up here.") {
+                Button("New commission or errand") { model.startNew() }.buttonStyle(.borderedProminent)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, AppSpacing.section)

@@ -1,7 +1,7 @@
 import AgentKit
 import SwiftUI
 
-/// The planner choices the New job sheet offers in its card. The Home box leaves this out: its model chip picks the planner.
+/// The master choices the New commission sheet offers in its card. The Home box leaves this out: its model chip picks the master.
 struct PlannerRowConfig {
     /// The planner choices (from GET /v1/models).
     let models: [JSON]
@@ -34,7 +34,7 @@ struct JobOptionsCard: View {
             }
             HStack(alignment: .center, spacing: AppSpacing.xl) {
                 RequestOptionLabel(title: "Budget", hint: "Asks before spending more.",
-                                   help: "The job pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
+                                   help: "The commission pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
                 Spacer(minLength: AppSpacing.lg)
                 Text("$").foregroundStyle(.secondary)
                 TextField("", text: $draft.budgetText, prompt: Text(RequestBudget.prompt(model.settings)))
@@ -57,13 +57,13 @@ private struct PlannerRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: AppSpacing.xl) {
             VStack(alignment: .leading, spacing: AppSpacing.hairline) {
-                RequestOptionLabel(title: "Planner", hint: "Reads your project and writes the plan.",
-                                   help: "The planner reads your project, writes the plan and splits the work. It cannot change anything until you approve.")
+                RequestOptionLabel(title: "Master", hint: "Reads your project and writes the plan.",
+                                   help: "The master reads your project, writes the plan and splits the work. It cannot change anything until you approve.")
                 let hint = ModelNames.costHint(draft.plannerModel)
                 if !hint.isEmpty { Text(hint).font(AppFont.meta).foregroundStyle(.secondary) }
             }
             Spacer(minLength: AppSpacing.lg)
-            Picker("Planner", selection: pickedBinding) {
+            Picker("Master", selection: pickedBinding) {
                 if draft.plannerModel.isEmpty { Text("Default").tag("") }
                 if !draft.plannerModel.isEmpty && !models.contains(where: { $0.str("id") == draft.plannerModel }) {
                     Text(ModelNames.friendly(draft.plannerModel)).tag(draft.plannerModel)
@@ -79,7 +79,7 @@ private struct PlannerRow: View {
                 }
             }
             .labelsHidden().fixedSize()
-            .help("How much care the planner takes")
+            .help("How much care the master takes")
         }
         .padding(AppSpacing.xl)
     }
@@ -90,19 +90,19 @@ private struct PlannerRow: View {
     }
 }
 
-/// "Kind of job": how the planner should approach the job. The line under the label explains the chosen kind.
+/// "Kind of commission": how the planner should approach the job. The line under the label explains the chosen kind.
 struct JobKindRow: View {
     @Binding var shape: String
 
     var body: some View {
         HStack(alignment: .center, spacing: AppSpacing.xl) {
             VStack(alignment: .leading, spacing: AppSpacing.hairline) {
-                RequestOptionLabel(title: "Kind of job", hint: "",
-                                   help: "Tells the planner how to approach the job. Leave it on Let the planner decide when unsure.")
+                RequestOptionLabel(title: "Kind of commission", hint: "",
+                                   help: "Tells the master how to approach the commission. Leave it on Let the master decide when unsure.")
                 Text(JobKind.choice(shape).help).font(AppFont.meta).foregroundStyle(.secondary)
             }
             Spacer(minLength: AppSpacing.lg)
-            Picker("Kind of job", selection: $shape) {
+            Picker("Kind of commission", selection: $shape) {
                 ForEach(JobKind.choices) { c in Text(c.label).tag(c.id) }
             }
             .labelsHidden().fixedSize()

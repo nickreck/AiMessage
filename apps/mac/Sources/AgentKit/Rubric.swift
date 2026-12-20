@@ -28,7 +28,7 @@ public enum RubricText {
     }
 
     /// Who set a true fact, in plain words.
-    public static func setBy(_ raw: String) -> String { raw == "code" ? "Set by the app" : "Set by the planner" }
+    public static func setBy(_ raw: String) -> String { raw == "code" ? "Set by the app" : "Set by the master" }
 
     public static func risk(_ raw: String) -> String {
         switch raw {

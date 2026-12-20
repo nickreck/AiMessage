@@ -6,7 +6,7 @@ A skill gives agents something beyond the code: how to query your database, or h
 
 Decide two things:
 
-- **Read-only or not.** A read-only skill promises its tools cannot change anything outside the session. Only read-only skills can be given to the planner and the reviewers. Guild cannot check the promise for you, so give a read-only skill a read-only credential (a database user that can only read).
+- **Read-only or not.** A read-only skill promises its tools cannot change anything outside the session. Only read-only skills can be given to the master and the inspectors. Guild cannot check the promise for you, so give a read-only skill a read-only credential (a database user that can only read).
 - **Which projects.** A skill is available to every project or only to the repositories you name.
 
 ## In the Mac app
@@ -48,14 +48,14 @@ aimessage skill list
 
 A reference can also be `env:NAME`, which is read from the daemon's environment when a session starts.
 
-## Let the planner use it
+## Let the master use it
 
-In a job, the planner chooses which skills each piece needs, from the ones the project allows. Only that piece's builder gets them, and its reviewer gets the read-only ones among them. Request pages show the skills each task uses as small chips, with a lock on read-only ones.
+In a commission, the master chooses which skills each piece needs, from the ones the project allows. Only that piece's journeyman gets them, and its inspector gets the read-only ones among them. Request pages show the skills each errand uses as small chips, with a lock on read-only ones.
 
 Two things to know:
 
-- **A write skill needs your approval.** A plan in which any piece uses a skill that is not read-only always asks you before building starts, whatever the How involved position. The approval reads "This plan gives builders access to:" and names the skills.
-- **A skill can raise a piece's grade.** In the app pick the facts of the grading rubric the skill can reach or change (stored as `risk`), so a piece that uses it is routed to a stronger builder. For example, a production database with write access deserves `changes_stored_data_or_schema`. The table of [recommended risk facts](../skills.md#recommended-risk-facts) covers the common cases.
+- **A write skill needs your approval.** A plan in which any piece uses a skill that is not read-only always asks you before building starts, whatever the How involved position. The approval reads "This plan gives journeymen access to:" and names the skills.
+- **A skill can raise a piece's grade.** In the app pick the facts of the grading rubric the skill can reach or change (stored as `risk`), so a piece that uses it is routed to a stronger journeyman. For example, a production database with write access deserves `changes_stored_data_or_schema`. The table of [recommended risk facts](../skills.md#recommended-risk-facts) covers the common cases.
 
 ## Remove a skill
 

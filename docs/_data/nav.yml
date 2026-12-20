@@ -17,9 +17,9 @@
 
 - title: Tutorials
   pages:
-    - title: Your first job
+    - title: Your first commission
       page: tutorials/first-job.md
-    - title: Your first task
+    - title: Your first errand
       page: tutorials/first-task.md
     - title: Choosing how involved to be
       page: tutorials/choosing-autonomy.md
@@ -41,7 +41,7 @@
 
 - title: Concepts
   pages:
-    - title: Jobs (structured work)
+    - title: Commissions (structured work)
       page: work.md
     - title: The factory
       page: factory.md
@@ -49,7 +49,7 @@
       page: memory.md
     - title: Skills
       page: skills.md
-    - title: Sessions and tasks
+    - title: Sessions and errands
       page: sessions.md
     - title: Models and budget
       page: models-and-budget.md

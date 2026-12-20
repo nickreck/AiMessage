@@ -23,7 +23,7 @@ struct DeliveryPanel: View {
             HStack {
                 Spacer()
                 if loading { ProgressView().controlSize(.small) }
-                Button("Export CSV") { Task { await exportCSV() } }.disabled(report == nil).help("The list of open jobs")
+                Button("Export CSV") { Task { await exportCSV() } }.disabled(report == nil).help("The list of open commissions")
             }
             ErrorLine(text: error)
             if let report {
@@ -47,7 +47,7 @@ struct DeliveryPanel: View {
         do {
             let data = try await model.client.get(AnalyticsPaths.delivery(period, page: page, csv: true))
             let panel = NSSavePanel()
-            panel.nameFieldStringValue = "Open jobs \(BusinessFormat.fileStem(period: period.rawValue, from: report?.from ?? "")).csv"
+            panel.nameFieldStringValue = "Open commissions \(BusinessFormat.fileStem(period: period.rawValue, from: report?.from ?? "")).csv"
             panel.allowedContentTypes = [.commaSeparatedText]
             if panel.runModal() == .OK, let url = panel.url { try data.write(to: url) }
         } catch { self.error = errorText(error) }
@@ -87,7 +87,7 @@ struct CostsPanel: View {
             ErrorLine(text: error)
             if let business {
                 if business.isEmpty {
-                    Text("No jobs were started, delivered or paid for between \(business.rangeText). Spend on tasks is below.")
+                    Text("No commissions were started, delivered or paid for between \(business.rangeText). Spend on errands is below.")
                         .font(AppFont.body).foregroundStyle(.secondary)
                 } else {
                     BusinessReportBody(report: business, layout: .costs)
@@ -96,19 +96,19 @@ struct CostsPanel: View {
             agentSpend
             Loader(queries: Self.queries, period: period.rawValue, page: page) { a in
                 HStack(alignment: .top, spacing: AppSpacing.xl) {
-                    ReportSection("All spend by task", note: "The ten costliest tasks and job agents.") { AnswerBars(answer: a[0], measure: "cost", limit: 10) }
-                    ReportSection("All spend by project", note: "Tasks and jobs together.") { AnswerBars(answer: a[1], measure: "cost", limit: 10) }
+                    ReportSection("All spend by errand", note: "The ten costliest errands and commission agents.") { AnswerBars(answer: a[0], measure: "cost", limit: 10) }
+                    ReportSection("All spend by project", note: "Errands and commissions together.") { AnswerBars(answer: a[1], measure: "cost", limit: 10) }
                 }
                 if !a[2].groups.isEmpty || !a[3].groups.isEmpty {
                     HStack(alignment: .top, spacing: AppSpacing.xl) {
-                        ReportSection("Spend by job", note: "Each job's planner, builders and reviewers together.") { AnswerBars(answer: a[3], measure: "cost", limit: 15) }
-                        ReportSection("Spend by role", note: "Quick tasks, planners, builders and reviewers.") { AnswerTable(answer: a[4], dimLabels: ["role": "Role"]) }
+                        ReportSection("Spend by commission", note: "Each commission's master, journeymen and inspectors together.") { AnswerBars(answer: a[3], measure: "cost", limit: 15) }
+                        ReportSection("Spend by role", note: "Errands, masters, journeymen and inspectors.") { AnswerTable(answer: a[4], dimLabels: ["role": "Role"]) }
                     }
-                    ReportSection("Each job's agents", note: "Spend, sessions and time of each job's agents. Waiting is time an agent sat idle until you answered.") {
-                        AnswerTable(answer: a[2], dimLabels: ["work": "Job"])
+                    ReportSection("Each commission's agents", note: "Spend, sessions and time of each commission's agents. Waiting is time an agent sat idle until you answered.") {
+                        AnswerTable(answer: a[2], dimLabels: ["work": "Commission"])
                     }
                 } else if !a[4].groups.isEmpty {
-                    ReportSection("Spend by role", note: "Quick tasks, planners, builders and reviewers.") { AnswerTable(answer: a[4], dimLabels: ["role": "Role"]) }
+                    ReportSection("Spend by role", note: "Errands, masters, journeymen and inspectors.") { AnswerTable(answer: a[4], dimLabels: ["role": "Role"]) }
                 }
                 noteLines(a)
             }
@@ -371,10 +371,10 @@ struct CodePanel: View {
             ReportFigure(label: "Lines changed", value: formatMeasure("count", t.total("additions") + t.total("deletions")),
                          note: "+\(formatMeasure("count", t.total("additions"))) / -\(formatMeasure("count", t.total("deletions"))), from git")
             ReportFigure(label: "Pull requests opened", value: formatMeasure("count", t.total("prs_opened")),
-                         note: "\(formatMeasure("count", p.total("prs"))) from tasks and jobs")
+                         note: "\(formatMeasure("count", p.total("prs"))) from errands and commissions")
             ReportFigure(label: "Pull requests merged", value: formatMeasure("count", t.total("prs_merged")),
                          note: "\(formatMeasure("count", t.total("prs_closed"))) closed unmerged")
-            ReportFigure(label: "Merge rate", value: formatMeasure("pct", p.total("merge_rate")), note: "of pull requests from tasks and jobs")
+            ReportFigure(label: "Merge rate", value: formatMeasure("pct", p.total("merge_rate")), note: "of pull requests from errands and commissions")
             ReportFigure(label: "Time to merge", value: formatMeasure("sec", p.total("avg_time_to_merge_sec")), note: "average")
             ReportFigure(label: "Pull request size", value: formatMeasure("count", p.total("avg_size")), note: "lines changed, average")
             ReportFigure(label: "CI failures", value: formatMeasure("count", p.total("ci_failing")), note: "\(formatMeasure("count", p.total("failing_checks"))) failing checks")

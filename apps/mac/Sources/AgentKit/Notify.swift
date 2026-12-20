@@ -17,7 +17,7 @@ public enum NotifyKind: Equatable, Sendable { case needsMe, finished }
 /// The plain words of a notice, one place for the in-app alert and the system notification.
 public enum NotifyText {
     /// The title of a notice whose item has no name: a work item is a job, anything else a task.
-    public static func fallbackTitle(isWork: Bool) -> String { isWork ? "Job" : "Task" }
+    public static func fallbackTitle(isWork: Bool) -> String { isWork ? "Commission" : "Errand" }
 
     /// A task: waiting, needing approval, finished (ready for the owner to review) or stopped.
     public static func session(status: String) -> (kind: NotifyKind, body: String) {

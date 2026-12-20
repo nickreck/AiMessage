@@ -32,7 +32,7 @@ final class PlannerChatTests: XCTestCase {
         XCTAssertEqual(c.items[3].kind, .question)
         XCTAssertTrue(c.items[3].open)
         XCTAssertEqual(c.items[5].kind, .update, "an unknown kind reads as an update")
-        XCTAssertEqual(c.items[5].from, "planner", "an unknown sender is the planner")
+        XCTAssertEqual(c.items[5].from, "planner", "an unknown sender is the master")
         XCTAssertNil(c.items[5].date)
     }
 
@@ -71,14 +71,14 @@ final class PlannerChatTests: XCTestCase {
     }
 
     func testPlannerLabelUsesTheFriendlyModel() {
-        XCTAssertEqual(PlannerChat.plannerLabel(model: "opusplan"), "Planner · Opus Plan")
-        XCTAssertEqual(PlannerChat.plannerLabel(model: ""), "Planner")
+        XCTAssertEqual(PlannerChat.plannerLabel(model: "opusplan"), "Master · Opus Plan")
+        XCTAssertEqual(PlannerChat.plannerLabel(model: ""), "Master")
     }
 
     func testPlannerReplyReadsInTheFeed() {
         let e = WorkEntry(["id": 3, "kind": "planner_reply", "from_role": "manager", "title": "", "body": "I added the lockout.", "data": [:] as JSON] as JSON)!
         let row = ActivityText.row(e)
-        XCTAssertEqual(row.headline, "The planner replied: I added the lockout.")
+        XCTAssertEqual(row.headline, "The master replied: I added the lockout.")
         XCTAssertEqual(WorkFeedFilter.of("planner_reply"), .messages)
     }
 
@@ -168,7 +168,7 @@ final class PlannerChatTests: XCTestCase {
         ]
         let chips = LiveAgent.chips(sessions: sessions, board: board, plannerSession: "")
         XCTAssertEqual(chips.map(\.id), ["m1", "w1", "r1"])
-        XCTAssertEqual(chips.map(\.label), ["Planner", "Builder: Login endpoint", "Reviewer: Login screen"])
+        XCTAssertEqual(chips.map(\.label), ["Master", "Journeyman: Login endpoint", "Inspector: Login screen"])
         XCTAssertEqual(LiveAgent.chips(sessions: [], board: nil, plannerSession: "m9").map(\.id), ["m9"])
         XCTAssertTrue(LiveAgent.chips(sessions: [], board: nil, plannerSession: "").isEmpty)
     }

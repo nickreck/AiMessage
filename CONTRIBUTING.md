@@ -61,7 +61,7 @@ Don't commit secrets or local settings such as `.env` or `.claude/settings.local
 
 ## One view, two audiences
 
-The Mac app has one view. Jobs and tasks are listed together and started from the same New menu. There is no second view to keep in step.
+The Mac app has one view. Commissions and errands are listed together and started from the same New menu. There is no second view to keep in step.
 
 The `audience` setting changes how much technical detail a person sees. An **engineer** (the default) sees key hints everywhere. A **domain expert** sees none, but every key still works. So, when you change the UI:
 
@@ -71,7 +71,7 @@ The `audience` setting changes how much technical detail a person sees. An **eng
 
 ## How review works here
 
-Every piece of work is inspected before it counts, and that includes yours. A reviewer will read the diff and ask whether it does what the PR says, whether it is tested, and whether it stays inside its scope. Fixes you are asked for are a normal part of the craft, not a verdict on you.
+Every piece of work is inspected before it counts, and that includes yours. An inspector will read the diff and ask whether it does what the PR says, whether it is tested, and whether it stays inside its scope. Fixes you are asked for are a normal part of the craft, not a verdict on you.
 
 ## Questions
 

@@ -24,8 +24,8 @@ final class WorkSupervisionTests: XCTestCase {
         XCTAssertTrue(WorkSupervision.isLoop(e))
         XCTAssertEqual(WorkSupervision.loopLast(e).count, 8)
         XCTAssertEqual(WorkSupervision.loopLast(e).first?.entry, 41)
-        XCTAssertEqual(WorkSupervision.loopRounds(e).first, "Manager answered the worker: answer 4")
-        XCTAssertEqual(WorkSupervision.loopRounds(e).last, "Manager answered the worker: answer 8")
+        XCTAssertEqual(WorkSupervision.loopRounds(e).first, "Master answered the journeyman: answer 4")
+        XCTAssertEqual(WorkSupervision.loopRounds(e).last, "Master answered the journeyman: answer 8")
         XCTAssertEqual(WorkSupervision.loopRounds(e, limit: 2).count, 2)
         XCTAssertEqual(WorkSupervision.loopRoundCount(e), 8)
     }
@@ -33,8 +33,8 @@ final class WorkSupervisionTests: XCTestCase {
     func testRoundKindsReadAsWords() {
         let e = loop(last: [round(1, "consult_answer", "Yes"), round(2, "worker_idle", ""), round(3, "worker_done", "Tests pass"), round(4, "something_new", "x")])
         XCTAssertEqual(WorkSupervision.loopRounds(e), [
-            "Manager answered the worker: Yes", "Worker stopped without reporting",
-            "Worker reported done: Tests pass", "Something new: x",
+            "Master answered the journeyman: Yes", "Journeyman stopped without reporting",
+            "Journeyman reported done: Tests pass", "Something new: x",
         ])
     }
 
@@ -52,8 +52,8 @@ final class WorkSupervisionTests: XCTestCase {
     func testStalledLoopFeedRowListsTheRounds() {
         let e = loop(last: [round(1, "consult_answer", "a"), round(2, "worker_idle", "")])
         let row = WorkFeedView.row(e)
-        XCTAssertEqual(row.headline, "Stalled: The manager and the worker are going back and forth")
-        XCTAssertEqual(row.detail, "6 rounds in a row\nManager answered the worker: a\nWorker stopped without reporting")
+        XCTAssertEqual(row.headline, "Stalled: The manager and the worker are going back and forth", "the daemon's own title is shown as it is")
+        XCTAssertEqual(row.detail, "6 rounds in a row\nMaster answered the journeyman: a\nJourneyman stopped without reporting")
         XCTAssertEqual(WorkFeedView.row(entry("stalled", [:], body: "Stuck")).detail, "Stuck")
     }
 
@@ -92,7 +92,7 @@ final class WorkSupervisionTests: XCTestCase {
         // A budget approval that is not the cost cap keeps its own headline.
         let monthly = entry("approval_request", ["kind": "budget", "warning": "Over the monthly budget"])
         XCTAssertFalse(monthly.isCostCapRequest)
-        XCTAssertEqual(WorkFeedView.row(monthly).headline, "Asked you to approve starting the worker")
+        XCTAssertEqual(WorkFeedView.row(monthly).headline, "Asked you to approve starting the journeyman")
 
         let warn = entry("checkpoint", ["checkpoint_kind": "cost_cap", "notify": true, "cap_micros": 5_000_000, "cap_usd": 5.0,
                                         "cost_micros": 4_000_000, "cost_usd": 4.0], body: "80% of the cap", title: "80% of the cost cap")
@@ -153,21 +153,21 @@ final class WorkSupervisionTests: XCTestCase {
                            "data": ["mirrored": true, "worker_session": "s-w"] as JSON])!
         XCTAssertTrue(e.isMirroredOwnerMessage)
         let row = WorkFeedView.row(e)
-        XCTAssertEqual(row.headline, "You told the worker, and the manager was told")
+        XCTAssertEqual(row.headline, "You told the journeyman, and the master was told")
         XCTAssertEqual(row.detail, "use the v2 endpoint")
         // An ordinary directive from the owner is unchanged.
         let plain = WorkEntry(["id": 10, "kind": "directive", "from_role": "owner", "body": "hi", "data": [:] as JSON])!
         XCTAssertFalse(plain.isMirroredOwnerMessage)
-        XCTAssertEqual(WorkFeedView.row(plain).headline, "You to the manager")
+        XCTAssertEqual(WorkFeedView.row(plain).headline, "You to the master")
     }
 
     func testRefreshRow() {
         let e = entry("progress", ["refreshed": true, "sha": "0123456789abcdef", "ref": "agent/work-x"], title: "Refreshed")
         XCTAssertTrue(e.isRefresh)
         let row = WorkFeedView.row(e)
-        XCTAssertEqual(row.headline, "Manager refreshed its checkout to 0123456")
+        XCTAssertEqual(row.headline, "Master refreshed its checkout to 0123456")
         XCTAssertEqual(row.detail, "agent/work-x")
-        XCTAssertEqual(WorkFeedView.row(entry("progress", ["refreshed": true])).headline, "Manager refreshed its checkout")
+        XCTAssertEqual(WorkFeedView.row(entry("progress", ["refreshed": true])).headline, "Master refreshed its checkout")
     }
 
     // MARK: Health

@@ -14,7 +14,7 @@ public enum PieceText {
         case "ready": return "Ready to build"
         case "building": return "Building"
         case "reviewing": return "Being reviewed"
-        case "verifying": return "Planner is deciding"
+        case "verifying": return "Master is deciding"
         case "merged": return "Merged"
         case "blocked": return "Blocked"
         case "failed": return "Failed"
@@ -65,7 +65,7 @@ public enum PieceText {
 
     /// "Sonnet 4.5, careful"; just the name without an effort; "No builder yet" without a model.
     public static func builder(model: String, effort: String) -> String {
-        if model.isEmpty { return "No builder yet" }
+        if model.isEmpty { return "No journeyman yet" }
         let name = ModelNames.friendly(model)
         return effort.isEmpty ? name : name + ", " + self.effort(effort)
     }
@@ -283,7 +283,7 @@ public struct PieceBoard: Equatable, Sendable {
             return n == 0 ? nil : "\(n) " + PieceText.status(s).lowercased().replacingOccurrences(of: "waiting on others", with: "waiting")
                 .replacingOccurrences(of: "ready to build", with: "ready")
         }
-        return "\(pieces.count) task\(pieces.count == 1 ? "" : "s")" + (parts.isEmpty ? "" : ": " + parts.joined(separator: ", "))
+        return "\(pieces.count) piece\(pieces.count == 1 ? "" : "s")" + (parts.isEmpty ? "" : ": " + parts.joined(separator: ", "))
     }
 
     /// How many pieces need a decision from the owner (blocked or failed).
@@ -301,7 +301,7 @@ public enum WorkBudgetText {
                 ?? "Spent \(PieceText.money(spent)).")
         }
         let range = PieceText.costRange(lowMicros: estLowMicros, highMicros: estHighMicros)
-        if !range.isEmpty { out.append("Expected cost of all the tasks: \(range).") }
+        if !range.isEmpty { out.append("Expected cost of all the pieces: \(range).") }
         if let cap = capMicros, cap > 0, estHighMicros > cap { out.append("The high estimate is above the budget.") }
         return out.filter { !$0.isEmpty }.joined(separator: " ")
     }
@@ -353,9 +353,9 @@ public enum PieceDecisions {
     /// What the decision asks. `pieceTitle` is the title of the piece when known.
     public static func headline(_ e: WorkEntry, pieceTitle: String = "") -> String? {
         guard e.kind == "owner_question" else { return nil }
-        let name = pieceTitle.isEmpty ? (e.data.str("piece").isEmpty ? "a task" : "\u{201C}\(e.data.str("piece"))\u{201D}") : "\u{201C}\(pieceTitle)\u{201D}"
+        let name = pieceTitle.isEmpty ? (e.data.str("piece").isEmpty ? "a piece" : "\u{201C}\(e.data.str("piece"))\u{201D}") : "\u{201C}\(pieceTitle)\u{201D}"
         switch e.data.str("kind") {
-        case "piece_blocked": return "No builder can take \(name) right now. What now?"
+        case "piece_blocked": return "No journeyman can take \(name) right now. What now?"
         case "piece_failed": return "\(name.prefix(1).uppercased() + name.dropFirst()) did not work out. Try again or skip it?"
         case "merge_conflict": return "\(name.prefix(1).uppercased() + name.dropFirst()) clashes with other work. Try again or skip it?"
         case "pr_failed": return "The pull request could not be opened. Try again?"
@@ -365,7 +365,7 @@ public enum PieceDecisions {
 
     public static func kindLabel(_ e: WorkEntry) -> String? {
         switch e.data.str("kind") {
-        case "piece_blocked", "piece_failed", "merge_conflict": return "Task"
+        case "piece_blocked", "piece_failed", "merge_conflict": return "Piece"
         case "pr_failed": return "Delivery"
         default: return nil
         }
@@ -377,21 +377,21 @@ public enum PieceDecisions {
         let t = e.title.isEmpty ? d.str("piece") : e.title
         func with(_ s: String) -> String { t.isEmpty ? s : s + ": " + t }
         switch e.kind {
-        case "routing": return ("arrow.triangle.branch", with("Chose a builder"), e.body)
+        case "routing": return ("arrow.triangle.branch", with("Chose a journeyman"), e.body)
         case "plan_graded": return ("chart.bar", e.title.isEmpty ? "The plan was graded" : e.title, "")
-        case "piece_started": return ("play.circle", with("A builder started a task"), "")
-        case "piece_done": return ("checkmark.circle", with("A builder finished a task"), d.str("summary"))
+        case "piece_started": return ("play.circle", with("A journeyman started a piece"), "")
+        case "piece_done": return ("checkmark.circle", with("A journeyman finished a piece"), d.str("summary"))
         case "piece_accepted":
             let why = d.str("waive_reason")
             return d.bool("waived") ? ("checkmark.seal", why.isEmpty ? with("Accepted anyway") : "Accepted anyway: " + why, "")
-                : ("checkmark.seal", with("A task passed review"), d.str("note"))
+                : ("checkmark.seal", with("A piece passed review"), d.str("note"))
         case "review":
             let verdict = ReviewText.verdict(d.str("verdict")).lowercased()
-            return ("text.magnifyingglass", d.bool("integration") ? "The whole change was reviewed: \(verdict)" : with("A task was reviewed: \(verdict)"), d.str("summary"))
-        case "piece_merged": return ("arrow.triangle.merge", with("A task was merged"), "")
-        case "piece_escalated": return ("arrow.up.circle", with("A task moved to a stronger builder"), d.str("reason"))
-        case "piece_failed": return ("exclamationmark.triangle", with("A task failed"), d.str("reason"))
-        case "merge_conflict": return ("exclamationmark.arrow.triangle.2.circlepath", with("A task clashed with other work"), "")
+            return ("text.magnifyingglass", d.bool("integration") ? "The whole change was reviewed: \(verdict)" : with("A piece was reviewed: \(verdict)"), d.str("summary"))
+        case "piece_merged": return ("arrow.triangle.merge", with("A piece was merged"), "")
+        case "piece_escalated": return ("arrow.up.circle", with("A piece moved to a stronger journeyman"), d.str("reason"))
+        case "piece_failed": return ("exclamationmark.triangle", with("A piece failed"), d.str("reason"))
+        case "merge_conflict": return ("exclamationmark.arrow.triangle.2.circlepath", with("A piece clashed with other work"), "")
         case "deliverable": return ("arrow.up.right.square", with("Pull request opened"), "")
         default: return nil
         }

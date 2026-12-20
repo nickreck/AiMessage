@@ -212,7 +212,7 @@ public enum DeliveryFormat {
 
     /// "3 of 5 tasks", "0 of 1 task", "No tasks yet".
     public static func tasks(done: Int, total: Int) -> String {
-        total == 0 ? "No tasks yet" : "\(done) of \(total) task\(total == 1 ? "" : "s")"
+        total == 0 ? "No pieces yet" : "\(done) of \(total) piece\(total == 1 ? "" : "s")"
     }
 
     /// "waiting 26 hrs" style phrase for how long something has waited on you.

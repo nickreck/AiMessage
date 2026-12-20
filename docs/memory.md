@@ -68,7 +68,7 @@ aimessage memory projects [--json]
 | `supersede` | **`old_id`**, **`new_id`**, `reason` |
 | `flag_incorrect` | **`node_id`**, `note` |
 
-Entity types are `system`, `team`, `person`, `technology`. Confidence is 0 to 1, default 0.9. Preferences, facts, questions and relations are global by default; decisions, lessons, problem-solutions and ideas belong to the project. Writes through MCP are queued as jobs and applied by a writer; the call answers `queued` with a job id. `memory_search` and `memory_context` remind the agent to save new knowledge with `record_batch`.
+Entity types are `system`, `team`, `person`, `technology`. Confidence is 0 to 1, default 0.9. Preferences, facts, questions and relations are global by default; decisions, lessons, problem-solutions and ideas belong to the project. Writes through MCP are queued as commissions and applied by a writer; the call answers `queued` with a commission id. `memory_search` and `memory_context` remind the agent to save new knowledge with `record_batch`.
 
 ## How search ranks
 

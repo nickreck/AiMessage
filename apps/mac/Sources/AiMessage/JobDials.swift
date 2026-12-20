@@ -44,7 +44,7 @@ struct JobDialsControl: View {
                         }
                     }
                 }
-                .help(model.tip("Adjust each part of how the job runs"))
+                .help(model.tip("Adjust each part of how the commission runs"))
             }
         }
         .opacity(enabled ? 1 : 0.5)

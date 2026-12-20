@@ -29,7 +29,7 @@ struct ActivitySection: View {
                     VStack(spacing: AppSpacing.sm) {
                         Image(systemName: "arrow.triangle.pull").font(AppFont.style(.title2)).foregroundStyle(.tertiary)
                         Text("No pull requests or commits yet").font(AppFont.label)
-                        Text("They appear here as the task commits and opens PRs.")
+                        Text("They appear here as the errand commits and opens PRs.")
                             .font(AppFont.meta).foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity)
@@ -63,7 +63,7 @@ struct ActivitySection: View {
                 }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .help("Sum the task up with the cheapest model; free when nothing changed")
+                    .help("Sum the errand up with the cheapest model; free when nothing changed")
                     .disabled(summarizing)
             }
             if !(prs.isEmpty && commits.isEmpty) {

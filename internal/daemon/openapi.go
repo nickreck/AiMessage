@@ -78,6 +78,7 @@ func shapes() map[string]shape {
 		"DELETE /v1/skills/{id}/docs/{name}":          {summary: "Remove one skill's folder from the plugin. 404 when it is not there."},
 		"PUT /v1/skills/{id}/secrets/{name}":          {summary: "Set a keychain secret the skill refers to (keychain:NAME). Write-only: the value is stored in the macOS login Keychain and never returned. 404 when the skill has no such reference.", req: SecretRequest{}, res: SecretStatus{}},
 		"DELETE /v1/skills/{id}/secrets/{name}":       {summary: "Remove a keychain secret of the skill.", res: SecretStatus{}},
+		"GET /v1/repos/{name}/prs":                    {summary: "The repo's open pull requests, newest first, each with ci (failing, pending, passing or none), review (gh's reviewDecision: CHANGES_REQUESTED, APPROVED, REVIEW_REQUIRED or empty) and draft. When GitHub cannot be asked (no remote, gh not signed in) the reply is still 200 with prs empty and error saying why.", res: RepoPRList{}},
 		"POST /v1/repos/active":                       {summary: "Set the active repo (must exist); empty name clears it.", req: ActiveRepoRequest{}},
 		"POST /v1/todos/{id}":                         {summary: "Change fields of a todo. priority is 0 (none) to 3 (high); session_id links a session.", req: TodoChange{}},
 		"GET /v1/todos/tags":                          {summary: "Every to-do tag in use with its count, most used first. Pick from these or send new names in a to-do's tags.", res: TagList{}},
