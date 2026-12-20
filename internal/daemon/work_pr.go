@@ -239,6 +239,16 @@ func (s *Server) observeWorkPR(wk store.Work, dir string, n int) (prPoll, bool, 
 	if err != nil {
 		return s.prWatch.record(wk.ID, prPoll{at: time.Now(), err: err.Error()}), false, fmt.Errorf("%w: %w", errGitHubRead, err)
 	}
+	if detail.HeadSHA != "" && (detail.CI == "passing" || detail.CI == "none") {
+		// Jobs that wait on others are not in the rollup yet, so green is only believed once no run is left.
+		active, err := github.ActiveRuns(dir, detail.HeadSHA)
+		switch {
+		case err != nil:
+			slog.Warn("work: listing the Actions runs of a pull request", "work", wk.ID, "err", err)
+		case active > 0:
+			detail.CI = "pending"
+		}
+	}
 	got := s.prWatch.record(wk.ID, prPoll{detail: detail, at: time.Now()})
 	if !watchesPR(wk) {
 		return got, false, nil

@@ -588,3 +588,26 @@ func ParsePRURL(s string) (repo string, number int, url string, ok bool) {
 	}
 	return m[1], n, m[0], true
 }
+
+// ActiveRuns is how many Actions runs for commit sha have not finished. The checks rollup lists only
+// the jobs created so far, and a job that waits on another (needs:) is missing until it starts, so a
+// green rollup alone can come while CI is still going.
+func ActiveRuns(dir, sha string) (int, error) {
+	out, err := gh(dir, "run", "list", "--commit", sha, "--json", "status", "--limit", "100")
+	if err != nil {
+		return 0, err
+	}
+	var runs []struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal([]byte(out), &runs); err != nil {
+		return 0, fmt.Errorf("gh run list: %w", err)
+	}
+	n := 0
+	for _, r := range runs {
+		if r.Status != "completed" {
+			n++
+		}
+	}
+	return n, nil
+}
