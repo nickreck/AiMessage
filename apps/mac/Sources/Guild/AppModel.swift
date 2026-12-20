@@ -1119,6 +1119,13 @@ final class AppModel: ObservableObject {
         try await client.json("GET", path) as? JSON ?? [:]
     }
 
+    /// An Analytics answer: from the window's cache when there is one (the current period stays fresh for a minute), else
+    /// straight from the daemon.
+    func cachedJSON(_ path: String, cache: AnalyticsCache?) async throws -> JSON {
+        guard let cache else { return try await getJSON(path) }
+        return try await cache.json(path, live: AnalyticsPaths.isLive(path: path), fetch: getJSON)
+    }
+
     func postJSON(_ path: String, _ body: sending JSON = [:]) async throws -> JSON {
         try await client.json("POST", path, body) as? JSON ?? [:]
     }

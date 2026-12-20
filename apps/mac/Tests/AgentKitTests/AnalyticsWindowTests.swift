@@ -43,6 +43,28 @@ struct AnalyticsWindowTests {
         #expect(AnalyticsPaths.fixed(.overview, .year, page: 1) == ["/v1/analytics?period=year&page=1", "/v1/analytics/business?period=year&page=1"])
     }
 
+    /// The window fetches the hours report only for the tabs that read it, the business report for every tab that follows the
+    /// period, and nothing for Questions.
+    @Test func windowReportsOnlyWhereTheTabNeedsThem() {
+        for period in AnalyticsPeriod.allCases {
+            for tab in AnalyticsTab.allCases {
+                let r = AnalyticsPaths.windowReports(tab, period, page: 2)
+                switch tab {
+                case .overview, .costs, .agents, .code:
+                    #expect(r.report == AnalyticsPaths.report(period, page: 2), "\(tab) \(period)")
+                    #expect(r.business == AnalyticsPaths.business(period, page: 2), "\(tab) \(period)")
+                case .delivery, .quality, .memory, .explore:
+                    #expect(r.report == nil, "\(tab) \(period)")
+                    #expect(r.business == AnalyticsPaths.business(period, page: 2), "\(tab) \(period)")
+                case .questions:
+                    #expect(r.report == nil)
+                    #expect(r.business == nil)
+                }
+            }
+        }
+        #expect(AnalyticsPaths.windowReports(.agents, .week, page: 0) == (report: "/v1/analytics?period=week&page=0", business: "/v1/analytics/business?period=week&page=0"))
+    }
+
     @Test func pathsNeverAskForANegativePage() {
         #expect(AnalyticsPaths.report(.day, page: -4) == "/v1/analytics?period=day&page=0")
         #expect(ExploreQuery().path(.day, page: -1).contains("page=0"))
