@@ -70,7 +70,7 @@ func (m *Manager) commit(rec store.Session, tr status.Transition, viewed bool) {
 	} else {
 		m.event(rec.ID, "status", tr.From.Public(), tr.To.Public(), rec.StatusSource)
 	}
-	_ = m.store.SaveSession(rec)
+	_ = m.saveCurrent(rec)
 	m.publish(rec, tr.Notify && !viewed)
 }
 

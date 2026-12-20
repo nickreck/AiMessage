@@ -31,6 +31,18 @@ func TestDaemonSession(t *testing.T) {
 	t.Setenv("GUILD_EMBEDDER", "hash")
 	errc := make(chan error, 1)
 	go func() { errc <- Run() }()
+	exited := false
+	t.Cleanup(func() { // a test that failed before the quit below must not leave the daemon running
+		if exited {
+			return
+		}
+		_ = client.Do(http.MethodPost, "/v1/quit", map[string]any{}, nil)
+		select {
+		case <-errc:
+		case <-time.After(20 * time.Second):
+			t.Error("the daemon did not stop")
+		}
+	})
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) && !client.Healthy() {
 		time.Sleep(50 * time.Millisecond)
@@ -67,9 +79,7 @@ func TestDaemonSession(t *testing.T) {
 	case <-time.After(20 * time.Second):
 		t.Fatal("daemon did not exit")
 	case <-errc:
-	}
-	if _, err := os.Stat(paths.Socket()); err == nil {
-		// socket may linger until unlink; the process should have stopped
+		exited = true
 	}
 }
 

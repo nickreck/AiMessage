@@ -76,7 +76,9 @@ func TestRubricCheckTimeoutAndMissingPython(t *testing.T) {
 	}
 	start := time.Now()
 	ok, out := runCheck(t.TempDir(), script, os.Environ(), 300*time.Millisecond)
-	if ok || !strings.Contains(out, "stopped after") || !strings.Contains(out, "started") || time.Since(start) > 20*time.Second {
+	// The script's own child (sleep) must die with it: while it lived it held the output pipe and the
+	// check waited out the 5 second WaitDelay.
+	if ok || !strings.Contains(out, "stopped after") || !strings.Contains(out, "started") || time.Since(start) > 3*time.Second {
 		t.Fatalf("timeout: %v %q after %s", ok, out, time.Since(start))
 	}
 	t.Setenv("PATH", t.TempDir())

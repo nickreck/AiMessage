@@ -127,6 +127,9 @@ type Manager struct {
 	// SetClock swaps it while the daemon's tick loop may be reading it.
 	now      func() time.Time
 	stopping bool
+	// saveMu serialises saveCurrent, so saves of one session reach the store in the order the
+	// live record changed.
+	saveMu sync.Mutex
 	// OnRateLimit, when set, is given every rate_limit_event line a Claude
 	// chat prints. Set it before sessions start.
 	OnRateLimit func(line []byte)
@@ -1233,11 +1236,32 @@ func (m *Manager) update(id string, fn func(*store.Session)) error {
 		}
 		fn(&rec)
 	}
-	if err := m.store.SaveSession(rec); err != nil {
+	if err := m.saveCurrent(rec); err != nil {
 		return err
 	}
 	m.publish(rec, false)
 	return nil
+}
+
+// saveCurrent stores a session record. Callers copy the live record under mu and save after
+// releasing it, so two of them (a status change, a rename, Close) can reach the store out of order
+// and an older copy would overwrite a newer one. This saves what the live record holds at the
+// moment of the save, and never lets a copy taken before Close reopen the closed row.
+func (m *Manager) saveCurrent(rec store.Session) error {
+	m.saveMu.Lock()
+	defer m.saveMu.Unlock()
+	m.mu.Lock()
+	lv := m.live[rec.ID]
+	if lv != nil {
+		rec = lv.rec
+	}
+	m.mu.Unlock()
+	if lv == nil && !rec.Closed {
+		if cur, err := m.store.GetSession(rec.ID); err == nil && cur.Closed {
+			return nil
+		}
+	}
+	return m.store.SaveSession(rec)
 }
 
 // Restore relaunches sessions that were still open when the daemon last quit.

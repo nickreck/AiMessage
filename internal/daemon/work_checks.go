@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/nickreck/guild/internal/factory"
@@ -115,7 +116,11 @@ func runCheck(dir, script string, env []string, timeout time.Duration) (bool, st
 	cmd.Dir, cmd.Env = dir, env
 	tail := &tailWriter{max: checkOutputBytes}
 	cmd.Stdout, cmd.Stderr = tail, tail
-	cmd.WaitDelay = 5 * time.Second // a child that keeps the pipe open must not hold the check forever
+	// Stop the whole process group on timeout: a script's own children would otherwise keep the pipe
+	// open, so every timed-out check waited out WaitDelay and left them running.
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = 5 * time.Second // a child that escaped the group must not hold the check forever
 	err = cmd.Run()
 	switch {
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):

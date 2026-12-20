@@ -101,19 +101,19 @@ func TestRelaunchOfABuilderWhoseBranchWasDeletedFails(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	m := New(st, events.New(), "")
+	// A builder whose branch is gone is refused for that reason. An ordinary session is not: it gets
+	// past the branch check and fails only at the launch, since this PATH has no agent.
 	for _, tc := range []struct {
-		role, work string
-		wantErr    bool
-	}{{RoleWorker, "w1", true}, {RoleQuick, "", false}} {
+		role, work, wantErr string
+	}{{RoleWorker, "w1", "no longer exists"}, {RoleQuick, "", "claude not found"}} {
 		rec := store.Session{ID: "s-" + tc.role, Name: "b", Tool: agents.Claude, Role: tc.role, WorkID: tc.work, RepoPath: repo, Branch: "agent/gone",
 			Worktree: filepath.Join(t.TempDir(), "gone"), BaseBranch: "main", Status: StatusWaiting, StartedAt: time.Now(), StateAt: time.Now()}
 		if err := st.SaveSession(rec); err != nil {
 			t.Fatal(err)
 		}
 		_, err := m.relaunch(rec, "", true)
-		got := err != nil && strings.Contains(err.Error(), "no longer exists")
-		if got != tc.wantErr {
-			t.Fatalf("role %q: error %v", tc.role, err)
+		if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+			t.Fatalf("role %q: error %v, want one containing %q", tc.role, err, tc.wantErr)
 		}
 	}
 }
