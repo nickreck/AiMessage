@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 
@@ -407,8 +408,11 @@ func (s *Service) PieceStarted(workID, pieceID, sessionID, worktree, branch stri
 	data := map[string]any{"piece": pieceID, "session": sessionID, "worktree": worktree, "branch": branch, "model": row.Model, "effort": row.Effort,
 		"tier": row.Tier, "attempt": row.Attempts, "plan_version": w.ApprovedVersion}
 	var claimed factory.Assignment
-	_ = json.Unmarshal([]byte(row.AssignmentJSON), &claimed) // an unreadable assignment leaves the base at zero
-	addEstimate(data, row.EstLowMicros, row.EstHighMicros, claimed.EstBaseMicros)
+	if err := json.Unmarshal([]byte(row.AssignmentJSON), &claimed); err != nil {
+		slog.Warn("work: the claimed assignment of a piece could not be read, so its estimate has no base", "work", w.ID, "piece", pieceID, "err", err)
+		claimed = factory.Assignment{EstLowMicros: row.EstLowMicros, EstHighMicros: row.EstHighMicros}
+	}
+	addEstimate(data, claimed.EstLowMicros, claimed.EstHighMicros, claimed.EstBaseMicros)
 	// The ledger entries are what the piece's cost is attributed through; a failure is returned so the
 	// next reconcile (which repairs a builder with no piece_started entry) writes them again.
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindPieceStarted, FromRole: RoleSystem, ToRole: RoleOwner, Title: fmt.Sprintf("Builder started: %s", piece.Title),
@@ -425,9 +429,14 @@ func (s *Service) PieceStarted(workID, pieceID, sessionID, worktree, branch stri
 }
 
 // addEstimate puts a piece's cost estimate, in micro-dollars, into a ledger entry's data so the
-// ledger holds every estimate the system made, with the point the range is built around.
+// ledger holds every estimate the system made, with the point the range is built around. A base of
+// zero means it is not known (the assignment predates it or could not be read), so the key is left
+// out rather than written as a point estimate of nothing.
 func addEstimate(data map[string]any, low, high, base int64) {
-	data["est_low_micros"], data["est_high_micros"], data["est_base_micros"] = low, high, base
+	data["est_low_micros"], data["est_high_micros"] = low, high
+	if base > 0 {
+		data["est_base_micros"] = base
+	}
 }
 
 // DependencySummaries are what a piece's dependencies' builders reported.

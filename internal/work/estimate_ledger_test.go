@@ -110,3 +110,56 @@ func TestPieceEscalatedCarriesTheNewEstimate(t *testing.T) {
 		t.Errorf("the escalated estimate %d should differ from the first builder's", next.EstBaseMicros)
 	}
 }
+
+// A base the ledger cannot know is left out, never written as zero: the evaluation reads a present
+// base as the point estimate.
+func TestPieceStartedWithoutAReadableAssignmentHasNoBase(t *testing.T) {
+	for name, stored := range map[string]string{"corrupt": "{not json", "empty": ""} {
+		t.Run(name, func(t *testing.T) {
+			f := newOrch(t)
+			f.graphWork(t, pieceSpec{"a", 2, nil})
+			f.orch.Reconcile("w1")
+			session := "replacement-session"
+			if _, _, err := f.st.ChangePiece("w1", 1, "a", nil, func(p *store.WorkPiece) bool {
+				p.SessionID, p.AssignmentJSON = session, stored
+				return true
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if err := f.svc.PieceStarted("w1", "a", session, "worktree", "branch"); err != nil {
+				t.Fatal(err)
+			}
+			row := f.piece(t, "a")
+			var got *store.WorkEntry
+			for _, e := range f.entriesOfKind(KindPieceStarted) {
+				if e.Data["session"] == session {
+					got = &e
+				}
+			}
+			if got == nil {
+				t.Fatal("no piece_started entry for the replacement session")
+			}
+			if low, _ := got.Data["est_low_micros"].(float64); int64(low) != row.EstLowMicros || row.EstLowMicros == 0 {
+				t.Errorf("est_low_micros %v, want the row's %d", got.Data["est_low_micros"], row.EstLowMicros)
+			}
+			if high, _ := got.Data["est_high_micros"].(float64); int64(high) != row.EstHighMicros {
+				t.Errorf("est_high_micros %v, want the row's %d", got.Data["est_high_micros"], row.EstHighMicros)
+			}
+			if base, present := got.Data["est_base_micros"]; present {
+				t.Errorf("est_base_micros = %v, want the key left out", base)
+			}
+		})
+	}
+}
+
+func TestAddEstimateLeavesOutAnUnknownBase(t *testing.T) {
+	known, unknown := map[string]any{}, map[string]any{}
+	addEstimate(known, 1, 3, 2)
+	addEstimate(unknown, 1, 3, 0)
+	if known["est_base_micros"] != int64(2) {
+		t.Errorf("known base: %v", known)
+	}
+	if _, present := unknown["est_base_micros"]; present || unknown["est_low_micros"] != int64(1) || unknown["est_high_micros"] != int64(3) {
+		t.Errorf("unknown base: %v", unknown)
+	}
+}
