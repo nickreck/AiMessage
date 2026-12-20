@@ -402,7 +402,7 @@ func (s *Service) callSession(workID, role, session, name string, args map[strin
 
 // prPhaseTools are the tools that still work while the pull request is open: the master reads and
 // talks to the owner; nothing is planned, built or completed again.
-var prPhaseTools = map[string]bool{"get_plan": true, "get_work_state": true, "post_checkpoint": true, "ask_owner": true, "reply_owner": true}
+var prPhaseTools = map[string]bool{"get_work_state": true, "post_checkpoint": true, "ask_owner": true, "reply_owner": true}
 
 // prPhaseGuard refuses the tools that would change the work once its pull request is open.
 func (s *Service) prPhaseGuard(workID, name string) error {

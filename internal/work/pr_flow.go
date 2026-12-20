@@ -180,6 +180,7 @@ func (s *Service) ObservePR(workID string, snap PRSnapshot) (PRObservation, erro
 	if !PRPhase(w.Phase) {
 		return PRObservation{}, nil // done: the orchestrator is still opening it; before done there is none
 	}
+	before := s.lastEntryID(workID)
 	var obs PRObservation
 	switch strings.ToUpper(snap.State) {
 	case PRStateMerged:
@@ -191,11 +192,22 @@ func (s *Service) ObservePR(workID string, snap PRSnapshot) (PRObservation, erro
 	default:
 		obs, err = s.observeOpenPR(&w, snap)
 	}
-	s.changed(workID)
+	if s.lastEntryID(workID) != before { // every change it makes is written to the ledger
+		s.changed(workID)
+	}
 	if obs.Ended {
 		s.wake(workID) // the orchestrator closes the master
 	}
 	return obs, err
+}
+
+// lastEntryID is the id of the work item's newest ledger entry (0 when it has none).
+func (s *Service) lastEntryID(workID string) int64 {
+	es, _ := s.Store.LastEntries(workID, 1)
+	if len(es) == 0 {
+		return 0
+	}
+	return es[len(es)-1].ID
 }
 
 // observeOpenPR is ObservePR for an open pull request.

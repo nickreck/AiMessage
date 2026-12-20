@@ -334,11 +334,19 @@ func TestThreePieceGraphBuildsInParallelMergesAndOpensOnePR(t *testing.T) {
 	}
 	w.mustTool(mgr, "complete_work", map[string]any{"type": "feature", "report": "Everything verified on the integrated branch."}, "")
 	w.pump("the pull request is open", func() bool { return len(w.detail(id).Deliverables) == 1 })
-	w.pump("work closed", func() bool { return w.detail(id).Work.Closed })
+	w.pump("the work waits on its pull request", func() bool { d := w.detail(id); return d.Work.Phase == "pr_open" && !d.Work.Closed })
 	for i := 0; i < 3; i++ {
 		w.pump("tick", func() bool { return true })
 	}
 	d = w.detail(id)
+	if d.Work.Phase != "pr_open" || d.Work.Closed {
+		t.Fatalf("the work stays open until its pull request ends: %+v", d.Work)
+	}
+	for _, r := range d.Sessions {
+		if (r.ID == mgr) == r.Closed {
+			t.Fatalf("only the master stays open: session %s (%s) closed=%v", r.ID, r.Role, r.Closed)
+		}
+	}
 	if len(d.Deliverables) != 1 || d.Deliverables[0].Kind != "pr" || d.Deliverables[0].Number != 7 || !strings.HasSuffix(d.Deliverables[0].URL, "/pull/7") {
 		t.Fatalf("%+v", d.Deliverables)
 	}
