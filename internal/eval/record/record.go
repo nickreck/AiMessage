@@ -312,19 +312,20 @@ func nullable(v sql.NullFloat64) *float64 {
 // SaveRun records a run. Saving the same run again is a no-op; a different run under an id that
 // is taken is an error. CreatedAt is when the run was first saved and is not compared.
 func (s *Store) SaveRun(r Run) error {
-	old, err := s.Run(r.ID)
-	switch {
-	case err == nil:
-		if old.Kind != r.Kind || old.ParamsJSON != r.ParamsJSON || old.InputDigest != r.InputDigest || old.ResultJSON != r.ResultJSON {
-			return fmt.Errorf("run %s is already saved with different content", r.ID)
-		}
-		return nil
-	case !errors.Is(err, ErrNoRun):
+	// One statement inserts or leaves the stored run alone, so concurrent saves of the same run
+	// cannot race between a read and an insert; the stored run is then compared.
+	if _, err := s.db.Exec(`INSERT INTO runs(id, kind, created_at, params_json, input_digest, result_json) VALUES(?,?,?,?,?,?)
+		ON CONFLICT(id) DO NOTHING`, r.ID, r.Kind, r.CreatedAt.UnixMilli(), r.ParamsJSON, r.InputDigest, r.ResultJSON); err != nil {
 		return err
 	}
-	_, err = s.db.Exec(`INSERT INTO runs(id, kind, created_at, params_json, input_digest, result_json) VALUES(?,?,?,?,?,?)`,
-		r.ID, r.Kind, r.CreatedAt.UnixMilli(), r.ParamsJSON, r.InputDigest, r.ResultJSON)
-	return err
+	old, err := s.Run(r.ID)
+	if err != nil {
+		return err
+	}
+	if old.Kind != r.Kind || old.ParamsJSON != r.ParamsJSON || old.InputDigest != r.InputDigest || old.ResultJSON != r.ResultJSON {
+		return fmt.Errorf("run %s is already saved with different content", r.ID)
+	}
+	return nil
 }
 
 const runCols = `id, kind, created_at, params_json, input_digest, result_json`

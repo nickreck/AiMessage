@@ -144,3 +144,17 @@ func TestTypeIsThePlannersTagElseAGuess(t *testing.T) {
 		t.Errorf("view time %v", o.View().Time())
 	}
 }
+
+func TestThePlannersTagCountsOnlyOnceTheRequestIsDelivered(t *testing.T) {
+	e := asoftest.New(t)
+	e.Work("w", at(12, 2, 9, 0))
+	e.Plan("w", at(12, 2, 9, 0), 1, 1, asoftest.Piece{ID: "d", Kind: "docs", Grade: 1, Model: "haiku", Low: 1, High: 2})
+	e.Deliver("w", at(12, 4, 9, 0), "fix")
+	src := load(t, e)
+	if got := src.Outcomes(at(12, 3, 0, 0)).Type("w"); got != "maintenance" {
+		t.Errorf("open at the outcomes' time: %q, want the guess then (maintenance), not the later tag", got)
+	}
+	if got := src.Outcomes(at(12, 4, 9, 0)).Type("w"); got != "fix" {
+		t.Errorf("delivered by the outcomes' time: %q, want the planner's tag", got)
+	}
+}

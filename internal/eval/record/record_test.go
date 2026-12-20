@@ -2,10 +2,12 @@ package record
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -247,6 +249,65 @@ func TestSaveRunIsIdempotentAndRefusesDifferentContent(t *testing.T) {
 	runs, err := s.Runs()
 	if err != nil || len(runs) != 2 || runs[0].ID != "def" || runs[1].ID != "abc" {
 		t.Errorf("Runs = %+v, %v; want newest first", runs, err)
+	}
+}
+
+// saveAtOnce saves the runs from one goroutine each, released together, and returns their errors.
+func saveAtOnce(s *Store, runs []Run) []error {
+	errs := make([]error, len(runs))
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i, r := range runs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			errs[i] = s.SaveRun(r)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	return errs
+}
+
+func TestSavingTheSameRunAtOnceIsANoOp(t *testing.T) {
+	s, _ := openTemp(t)
+	r := Run{ID: "same", Kind: "backtest", CreatedAt: t0, ParamsJSON: "{}", ResultJSON: "{}"}
+	runs := make([]Run, 8)
+	for i := range runs {
+		runs[i] = r
+		runs[i].CreatedAt = t0.Add(time.Duration(i) * time.Second)
+	}
+	for i, err := range saveAtOnce(s, runs) {
+		if err != nil {
+			t.Errorf("save %d: %v", i, err)
+		}
+	}
+	if got, err := s.Runs(); err != nil || len(got) != 1 {
+		t.Errorf("runs %+v, %v; want one", got, err)
+	}
+}
+
+func TestSavingDifferentRunsUnderOneIDAtOnceLetsOneWin(t *testing.T) {
+	s, _ := openTemp(t)
+	runs := make([]Run, 8)
+	for i := range runs {
+		runs[i] = Run{ID: "contested", Kind: "backtest", CreatedAt: t0, ParamsJSON: "{}", ResultJSON: fmt.Sprintf(`{"forecasts":%d}`, i)}
+	}
+	ok := 0
+	for _, err := range saveAtOnce(s, runs) {
+		switch {
+		case err == nil:
+			ok++
+		case !strings.Contains(err.Error(), "run contested is already saved with different content"):
+			t.Errorf("unexpected error %v", err)
+		}
+	}
+	if ok != 1 {
+		t.Errorf("%d saves succeeded, want exactly 1", ok)
+	}
+	if got, err := s.Runs(); err != nil || len(got) != 1 {
+		t.Errorf("runs %+v, %v; want one", got, err)
 	}
 }
 

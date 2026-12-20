@@ -72,11 +72,14 @@ func (o Outcomes) State(id string) (string, time.Time) {
 	return ending(entries)
 }
 
-// Type is the request's type: the planner's tag, else a guess from its pieces at the outcomes'
-// time.
+// Type is the request's type at the outcomes' time: the planner's tag when the request was
+// delivered by then (complete_work tags it as it delivers), else a guess from its pieces then. A tag
+// written after the outcomes' time is never used.
 func (o Outcomes) Type(id string) string {
 	if r, ok := o.View().known(id); ok && r.finalType != "" {
-		return r.finalType
+		if state, _ := o.State(id); state == StateDelivered {
+			return r.finalType
+		}
 	}
 	return o.View().GuessedType(id)
 }
