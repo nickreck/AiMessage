@@ -76,16 +76,16 @@ func TestBugRoundTripsEveryField(t *testing.T) {
 		FeaturePRNumber: 7, FeaturePRURL: "https://github.com/o/r/pull/7", FeatureChangedLines: &lines, FeatureCostMicros: &cost,
 		TriageKind: BugFixErrand, TriageReason: "one file", TriageModel: "haiku"}
 	fileBug(t, s, in)
-	got, err := s.UpdateBug("b1", []BugNote{{Kind: BugEventFixStarted, Data: map[string]any{"session_id": "s1"}}}, func(b *Bug) error {
+	got, err := s.UpdateBug("b1", func(b *Bug) ([]BugNote, error) {
 		b.Status, b.FixKind, b.FixSessionID, b.FixingAt = BugFixing, BugFixErrand, "s1", &fixing
-		return nil
+		return []BugNote{{Kind: BugEventFixStarted, Data: map[string]any{"session_id": "s1"}}}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UpdateBug("b1", []BugNote{{Kind: BugEventFixed}}, func(b *Bug) error {
+	if _, err := s.UpdateBug("b1", func(b *Bug) ([]BugNote, error) {
 		b.Status, b.FixedAt, b.ClosedAt, b.FixPRNumber, b.FixPRURL = BugFixed, &fixed, &fixed, 9, "https://github.com/o/r/pull/9"
-		return nil
+		return []BugNote{{Kind: BugEventFixed}}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -140,7 +140,7 @@ func TestGetBugMissing(t *testing.T) {
 	if _, err := s.GetBug("nope"); !errors.Is(err, ErrNoBug) {
 		t.Fatalf("err = %v", err)
 	}
-	if _, err := s.UpdateBug("nope", []BugNote{{Kind: BugEventWontFix}}, func(*Bug) error { return nil }); !errors.Is(err, ErrNoBug) {
+	if _, err := s.UpdateBug("nope", func(*Bug) ([]BugNote, error) { return []BugNote{{Kind: BugEventWontFix}}, nil }); !errors.Is(err, ErrNoBug) {
 		t.Fatalf("update err = %v", err)
 	}
 	if _, err := s.BugByIssue("o/r", 0); !errors.Is(err, ErrNoBug) {
@@ -154,9 +154,9 @@ func TestListBugsFilters(t *testing.T) {
 	fileBug(t, s, Bug{ID: "a", WorkID: "w1", Repo: "o/r", FoundAt: base})
 	fileBug(t, s, Bug{ID: "b", WorkID: "w1", Repo: "o/r", FoundAt: base.Add(time.Minute)})
 	fileBug(t, s, Bug{ID: "c", WorkID: "w2", Repo: "o/other", FoundAt: base.Add(2 * time.Minute)})
-	if _, err := s.UpdateBug("b", []BugNote{{Kind: BugEventFixStarted}}, func(b *Bug) error {
+	if _, err := s.UpdateBug("b", func(b *Bug) ([]BugNote, error) {
 		b.Status, b.FixSessionID = BugFixing, "s1"
-		return nil
+		return []BugNote{{Kind: BugEventFixStarted}}, nil
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -223,9 +223,9 @@ func TestEveryStatusChangeWritesAnEvent(t *testing.T) {
 		{BugEventDuplicate, BugDuplicate},
 	}
 	for _, st := range steps {
-		if _, err := s.UpdateBug("b", []BugNote{{Kind: st.kind, Data: map[string]any{"step": st.kind}}}, func(b *Bug) error {
+		if _, err := s.UpdateBug("b", func(b *Bug) ([]BugNote, error) {
 			b.Status = st.to
-			return nil
+			return []BugNote{{Kind: st.kind, Data: map[string]any{"step": st.kind}}}, nil
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -250,11 +250,11 @@ func TestEveryStatusChangeWritesAnEvent(t *testing.T) {
 func TestAStatusChangeWithoutAnEventIsRefused(t *testing.T) {
 	s := openTest(t)
 	fileBug(t, s, Bug{ID: "b", WorkID: "w", Repo: "o/r"})
-	if _, err := s.UpdateBug("b", nil, func(b *Bug) error { b.Status = BugWontFix; return nil }); err == nil {
+	if _, err := s.UpdateBug("b", func(b *Bug) ([]BugNote, error) { b.Status = BugWontFix; return nil, nil }); err == nil {
 		t.Fatal("a status change without an event was written")
 	}
 	// A change that keeps the status needs none, and writes none.
-	if _, err := s.UpdateBug("b", nil, func(b *Bug) error { b.Title = "Renamed"; return nil }); err != nil {
+	if _, err := s.UpdateBug("b", func(b *Bug) ([]BugNote, error) { b.Title = "Renamed"; return nil, nil }); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := s.GetBug("b")
@@ -269,12 +269,13 @@ func TestAStatusChangeWithoutAnEventIsRefused(t *testing.T) {
 func TestUpdateBugRefusesBadChanges(t *testing.T) {
 	s := openTest(t)
 	fileBug(t, s, Bug{ID: "b", WorkID: "w", Repo: "o/r", Title: "kept"})
-	for name, fn := range map[string]func(*Bug) error{
-		"fn error":       func(b *Bug) error { b.Title = "lost"; return errors.New("no") },
-		"unknown status": func(b *Bug) error { b.Status = "gone"; return nil },
-		"new id":         func(b *Bug) error { b.ID = "other"; return nil },
+	wontFix := []BugNote{{Kind: BugEventWontFix}}
+	for name, fn := range map[string]func(*Bug) ([]BugNote, error){
+		"fn error":       func(b *Bug) ([]BugNote, error) { b.Title = "lost"; return wontFix, errors.New("no") },
+		"unknown status": func(b *Bug) ([]BugNote, error) { b.Status = "gone"; return wontFix, nil },
+		"new id":         func(b *Bug) ([]BugNote, error) { b.ID = "other"; return wontFix, nil },
 	} {
-		if _, err := s.UpdateBug("b", []BugNote{{Kind: BugEventWontFix}}, fn); err == nil {
+		if _, err := s.UpdateBug("b", fn); err == nil {
 			t.Fatalf("%s: accepted", name)
 		}
 	}
@@ -303,9 +304,9 @@ func TestBugEventsOfSeveralBugs(t *testing.T) {
 func TestOneChangeWritesSeveralEventsInOrder(t *testing.T) {
 	s := openTest(t)
 	fileBug(t, s, Bug{ID: "b", WorkID: "w", Repo: "o/r", Severity: SeverityHigh})
-	got, err := s.UpdateBug("b", []BugNote{{Kind: BugEventSeverityChanged, Data: map[string]any{"to": "low"}}, {Kind: BugEventWontFix}}, func(b *Bug) error {
+	got, err := s.UpdateBug("b", func(b *Bug) ([]BugNote, error) {
 		b.Severity, b.Status = SeverityLow, BugWontFix
-		return nil
+		return []BugNote{{Kind: BugEventSeverityChanged, Data: map[string]any{"to": "low"}}, {Kind: BugEventWontFix}}, nil
 	})
 	if err != nil || got.Status != BugWontFix || got.Severity != SeverityLow {
 		t.Fatalf("bug = %+v, %v", got, err)
@@ -322,7 +323,10 @@ func TestOneChangeWritesSeveralEventsInOrder(t *testing.T) {
 		t.Fatalf("the last event carries the status change: %+v", end)
 	}
 	// A note without a kind refuses the whole change.
-	if _, err := s.UpdateBug("b", []BugNote{{Kind: BugEventReopened}, {}}, func(b *Bug) error { b.Status = BugOpen; return nil }); err == nil {
+	if _, err := s.UpdateBug("b", func(b *Bug) ([]BugNote, error) {
+		b.Status = BugOpen
+		return []BugNote{{Kind: BugEventReopened}, {}}, nil
+	}); err == nil {
 		t.Fatal("a note without a kind was written")
 	}
 	if after, _ := s.GetBug("b"); after.Status != BugWontFix || len(bugEvents(t, s, "b")) != 3 {
@@ -344,9 +348,9 @@ func TestTheTriageStateFollowsTheTriageFields(t *testing.T) {
 		t.Fatalf("a new bug is %s", got)
 	}
 	set := func(failed bool) {
-		if _, err := s.UpdateBug("b", []BugNote{{Kind: BugEventTriaged}}, func(b *Bug) error {
+		if _, err := s.UpdateBug("b", func(b *Bug) ([]BugNote, error) {
 			b.TriageModel, b.TriageFailed = "haiku", failed
-			return nil
+			return []BugNote{{Kind: BugEventTriaged}}, nil
 		}); err != nil {
 			t.Fatal(err)
 		}

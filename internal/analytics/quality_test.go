@@ -134,7 +134,7 @@ func qualityFixture(t *testing.T) *bizEnv {
 			t.Fatal(err)
 		}
 		for _, e := range x.events {
-			_, err := b.st.UpdateBug(x.bug.ID, []store.BugNote{{Kind: e.kind, Data: e.data}}, func(bg *store.Bug) error {
+			_, err := b.st.UpdateBug(x.bug.ID, func(bg *store.Bug) ([]store.BugNote, error) {
 				bg.Status = e.to
 				switch e.kind {
 				case "fix_started":
@@ -148,7 +148,7 @@ func qualityFixture(t *testing.T) *bizEnv {
 				case "reopened":
 					bg.ReopenCount++
 				}
-				return nil
+				return []store.BugNote{{Kind: e.kind, Data: e.data}}, nil
 			})
 			if err != nil {
 				t.Fatal(err)

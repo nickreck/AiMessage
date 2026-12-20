@@ -381,14 +381,15 @@ func (s *Server) triageBug(ctx context.Context, b store.Bug, objective string) {
 	} else {
 		data["kind"], data["severity"] = t.Kind, t.Severity
 	}
-	got, err := s.store.UpdateBug(b.ID, []store.BugNote{{Kind: store.BugEventTriaged, Data: data}}, func(x *store.Bug) error {
+	triaged := []store.BugNote{{Kind: store.BugEventTriaged, Data: data}}
+	got, err := s.store.UpdateBug(b.ID, func(x *store.Bug) ([]store.BugNote, error) {
 		if x.TriageState != store.TriageStatePending {
-			return errBugConflict // triaged meanwhile
+			return nil, errBugConflict // triaged meanwhile
 		}
 		x.TriageModel = naming.CheapModel
 		if terr != nil {
 			x.TriageFailed = true
-			return nil
+			return triaged, nil
 		}
 		x.TriageKind, x.TriageReason, x.SuggestedSeverity = t.Kind, t.Reason, t.Severity
 		if x.SeveritySource != store.SeverityByOwner {
@@ -397,7 +398,7 @@ func (s *Server) triageBug(ctx context.Context, b store.Bug, objective string) {
 		if x.Source == store.BugSourceOwner && x.Title == bugPlaceholder(x.Description) {
 			x.Title = t.Title
 		}
-		return nil
+		return triaged, nil
 	})
 	if errors.Is(err, errBugConflict) {
 		return
@@ -491,8 +492,7 @@ func (s *Server) patchBug(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	notes := patchNotes(req)
-	b, err = s.store.UpdateBug(b.ID, notes, func(x *store.Bug) error { return applyBugPatch(x, req, notes) })
+	b, err = s.store.UpdateBug(b.ID, func(x *store.Bug) ([]store.BugNote, error) { return applyBugPatch(x, req) })
 	if err != nil {
 		bugErr(w, err)
 		return
@@ -538,44 +538,32 @@ func (s *Server) checkBugPatch(b store.Bug, req BugPatchRequest) string {
 	return ""
 }
 
-// patchNotes are the events of a patch: a severity change, then the status change. The severity
-// event's "from" is filled in by applyBugPatch, which sees the severity inside the transaction.
-func patchNotes(req BugPatchRequest) []store.BugNote {
-	var notes []store.BugNote
-	if req.Severity != nil {
-		notes = append(notes, store.BugNote{Kind: store.BugEventSeverityChanged, Data: map[string]any{"to": *req.Severity}})
-	}
-	switch {
-	case req.Status == nil:
-	case *req.Status == store.BugDuplicate:
-		notes = append(notes, store.BugNote{Kind: store.BugEventDuplicate, Data: map[string]any{"duplicate_of": *req.DuplicateOf}})
-	default:
-		notes = append(notes, store.BugNote{Kind: store.BugEventWontFix})
-	}
-	return notes
-}
-
-// applyBugPatch makes a checked patch's changes to x. Ending a bug that is no longer open or being
-// fixed is a conflict, and changes nothing.
-func applyBugPatch(x *store.Bug, req BugPatchRequest, notes []store.BugNote) error {
+// applyBugPatch makes a checked patch's changes to x, the bug as loaded in the change's transaction,
+// and returns its events: a severity change (from x's severity), then the status change. Ending a
+// bug that is no longer open or being fixed is a conflict, and changes nothing.
+func applyBugPatch(x *store.Bug, req BugPatchRequest) ([]store.BugNote, error) {
 	if req.Status != nil && !endable(x.Status) {
-		return bugConflict("the bug is %s; reopen it first", x.Status)
+		return nil, bugConflict("the bug is %s; reopen it first", x.Status)
 	}
+	var notes []store.BugNote
 	if req.Title != nil {
 		x.Title = strings.TrimSpace(*req.Title)
 	}
 	if req.Severity != nil {
-		notes[0].Data["from"] = x.Severity
+		notes = append(notes, store.BugNote{Kind: store.BugEventSeverityChanged, Data: map[string]any{"from": x.Severity, "to": *req.Severity}})
 		x.Severity, x.SeveritySource = *req.Severity, store.SeverityByOwner
 	}
 	if req.Status != nil {
 		now := time.Now()
 		x.Status, x.ClosedAt = *req.Status, &now
-		if req.DuplicateOf != nil {
+		if *req.Status == store.BugDuplicate {
 			x.DuplicateOf = *req.DuplicateOf
+			notes = append(notes, store.BugNote{Kind: store.BugEventDuplicate, Data: map[string]any{"duplicate_of": x.DuplicateOf}})
+		} else {
+			notes = append(notes, store.BugNote{Kind: store.BugEventWontFix})
 		}
 	}
-	return nil
+	return notes, nil
 }
 
 // endable reports whether a bug in status may end as won't fix or a duplicate: it is open or being fixed.
@@ -583,13 +571,13 @@ func endable(status string) bool { return status == store.BugOpen || status == s
 
 // reopenBug opens a bug that was fixed, won't be fixed or was a duplicate again, and counts it.
 func (s *Server) reopenBug(w http.ResponseWriter, r *http.Request) {
-	b, err := s.store.UpdateBug(r.PathValue("id"), []store.BugNote{{Kind: store.BugEventReopened}}, func(x *store.Bug) error {
+	b, err := s.store.UpdateBug(r.PathValue("id"), func(x *store.Bug) ([]store.BugNote, error) {
 		if endable(x.Status) {
-			return bugConflict("the bug is %s already", x.Status)
+			return nil, bugConflict("the bug is %s already", x.Status)
 		}
 		x.Status, x.ReopenCount, x.ClosedAt, x.DuplicateOf = store.BugOpen, x.ReopenCount+1, nil, ""
 		x.FixSessionID, x.FixWorkID, x.FixPRNumber, x.FixPRURL = "", "", 0, ""
-		return nil
+		return []store.BugNote{{Kind: store.BugEventReopened}}, nil
 	})
 	if err != nil {
 		bugErr(w, err)
@@ -656,16 +644,16 @@ func (s *Server) fixStarted(b store.Bug, as, sessionID, workID, model string) (s
 	if workID != "" {
 		data["work_id"] = workID
 	}
-	return s.store.UpdateBug(b.ID, []store.BugNote{{Kind: store.BugEventFixStarted, Data: data}}, func(x *store.Bug) error {
+	return s.store.UpdateBug(b.ID, func(x *store.Bug) ([]store.BugNote, error) {
 		if x.Status != store.BugOpen {
-			return bugConflict("only an open bug's fix can start; the bug is %s", x.Status)
+			return nil, bugConflict("only an open bug's fix can start; the bug is %s", x.Status)
 		}
 		x.Status, x.FixKind, x.FixSessionID, x.FixWorkID = store.BugFixing, as, sessionID, workID
 		if x.FixingAt == nil {
 			now := time.Now()
 			x.FixingAt = &now
 		}
-		return nil
+		return []store.BugNote{{Kind: store.BugEventFixStarted, Data: data}}, nil
 	})
 }
 
@@ -777,17 +765,18 @@ func (s *Server) settleFix(b store.Bug, pr *fixedBy) {
 	if pr != nil {
 		kind, data["pr_number"], data["pr_url"] = store.BugEventFixed, pr.number, pr.url
 	}
-	got, err := s.store.UpdateBug(b.ID, []store.BugNote{{Kind: kind, Data: data}}, func(x *store.Bug) error {
+	notes := []store.BugNote{{Kind: kind, Data: data}}
+	got, err := s.store.UpdateBug(b.ID, func(x *store.Bug) ([]store.BugNote, error) {
 		if x.Status != store.BugFixing || x.FixSessionID != b.FixSessionID || x.FixWorkID != b.FixWorkID {
-			return errBugConflict
+			return nil, errBugConflict
 		}
 		if pr == nil {
 			x.Status, x.FixSessionID, x.FixWorkID = store.BugOpen, "", ""
-			return nil
+			return notes, nil
 		}
 		now := time.Now()
 		x.Status, x.FixedAt, x.ClosedAt, x.FixPRNumber, x.FixPRURL = store.BugFixed, &now, &now, pr.number, pr.url
-		return nil
+		return notes, nil
 	})
 	if errors.Is(err, errBugConflict) {
 		return

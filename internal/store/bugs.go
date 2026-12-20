@@ -282,12 +282,12 @@ type BugNote struct {
 	Data map[string]any
 }
 
-// UpdateBug reads a bug, lets fn change it and writes it back with one event per note, in order and
-// in one transaction, and returns it as stored. The last note carries the status change (from the
-// status before to the status after); the ones before it keep the status before. notes may be empty
-// only for a change that keeps the status, which then writes no event: every status change is in the
-// audit trail. An error from fn leaves the bug alone.
-func (s *Store) UpdateBug(id string, notes []BugNote, fn func(*Bug) error) (Bug, error) {
+// UpdateBug reads a bug, lets fn change it and say what changed, and writes it back with one event per
+// note fn returns, in order and in one transaction; it returns the bug as stored. The last note
+// carries the status change (from the status before to the status after); the ones before it keep
+// the status before. fn may return no notes only for a change that keeps the status, which then
+// writes no event: every status change is in the audit trail. An error from fn leaves the bug alone.
+func (s *Store) UpdateBug(id string, fn func(*Bug) ([]BugNote, error)) (Bug, error) {
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return Bug{}, err
@@ -298,7 +298,8 @@ func (s *Store) UpdateBug(id string, notes []BugNote, fn func(*Bug) error) (Bug,
 		return Bug{}, err
 	}
 	from := b.Status
-	if err := fn(&b); err != nil {
+	notes, err := fn(&b)
+	if err != nil {
 		return Bug{}, err
 	}
 	switch {

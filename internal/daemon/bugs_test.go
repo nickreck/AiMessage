@@ -549,9 +549,9 @@ func TestAnotherSessionOfTheCommissionSettlesNothing(t *testing.T) {
 func (h *bugHarness) linkFix() BugView {
 	h.t.Helper()
 	b := h.file(h.feature, BugFileRequest{Description: "Search is slow again"})
-	if _, err := h.srv.store.UpdateBug(b.ID, []store.BugNote{{Kind: store.BugEventFixStarted, Data: map[string]any{"as": store.BugFixCommission, "work_id": h.work}}}, func(x *store.Bug) error {
+	if _, err := h.srv.store.UpdateBug(b.ID, func(x *store.Bug) ([]store.BugNote, error) {
 		x.Status, x.FixKind, x.FixWorkID = store.BugFixing, store.BugFixCommission, h.work
-		return nil
+		return []store.BugNote{{Kind: store.BugEventFixStarted, Data: map[string]any{"as": store.BugFixCommission, "work_id": h.work}}}, nil
 	}); err != nil {
 		h.t.Fatal(err)
 	}
