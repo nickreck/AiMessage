@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "evalkit/trial.json",
+  "title": "Trial",
+  "description": "One attempt at a task by one variant. output is what was produced; outcome the final state of the environment when that differs; transcript a path in the artifact store; error is set when the attempt failed to produce an output.",
+  "schema_version": 1,
+  "type": "object",
+  "required": ["id", "task_id", "variant", "attempt"],
+  "properties": {
+    "id": {"type": "string", "minLength": 1},
+    "task_id": {"type": "string", "minLength": 1},
+    "variant": {"type": "string", "minLength": 1},
+    "attempt": {"type": "integer", "minimum": 1},
+    "output": {},
+    "outcome": {},
+    "transcript": {"type": "string"},
+    "metrics": {"type": "object", "additionalProperties": {"type": "number"}},
+    "at": {"type": "string"},
+    "tags": {"type": "object", "additionalProperties": {"type": "string"}},
+    "error": {"type": "string"}
+  }
+}

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "evalkit/task.json",
+  "title": "Task",
+  "description": "One thing to attempt. unit is what gets one vote in aggregation (default: the task id). reference is a static expected value, treated as a final reference.",
+  "schema_version": 1,
+  "type": "object",
+  "required": ["id", "input"],
+  "properties": {
+    "id": {"type": "string", "minLength": 1},
+    "unit": {"type": "string", "minLength": 1},
+    "input": {},
+    "reference": {},
+    "tags": {"type": "object", "additionalProperties": {"type": "string"}}
+  }
+}
