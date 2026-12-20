@@ -13,7 +13,13 @@ import (
 	"github.com/nickreck/aimessage/internal/version"
 )
 
-const tap = "nickreck/aimessage/aimessage"
+const (
+	// caskRef is the cask in the Guild tap.
+	caskRef = "nickreck/guild/guild"
+	// legacyCaskRef is the same cask reached through the tap named before the
+	// rename (nickreck/aimessage), which installs made then still have.
+	legacyCaskRef = "nickreck/aimessage/guild"
+)
 
 // Info is what GET /v1/update returns.
 type Info struct {
@@ -113,7 +119,7 @@ func check() Info {
 	info.Command = strings.Join(Argv(), " ")
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
-	out, err := brewOutput(ctx, "info", "--json=v2", "--cask", tap)
+	out, err := brewOutput(ctx, "info", "--json=v2", "--cask", cask())
 	if err == nil {
 		var body struct {
 			Casks []struct {
@@ -141,10 +147,35 @@ var brewOutput = func(ctx context.Context, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, "brew", args...).Output()
 }
 
-// Argv is the upgrade command. aimessage ships as the cask only: the Mac app
+// cask is the cask to read and upgrade. Installs made before the tap was
+// renamed only have nickreck/aimessage tapped, so they keep using that name
+// until they tap the new one.
+func cask() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := brewOutput(ctx, "tap")
+	if err != nil {
+		return caskRef
+	}
+	var legacy bool
+	for _, t := range strings.Fields(string(out)) {
+		switch strings.ToLower(t) {
+		case "nickreck/guild":
+			return caskRef
+		case "nickreck/aimessage":
+			legacy = true
+		}
+	}
+	if legacy {
+		return legacyCaskRef
+	}
+	return caskRef
+}
+
+// Argv is the upgrade command. Guild ships as the cask only: the Mac app
 // bundle carries the command line (aimessage-cli, linked as "aimessage").
 func Argv() []string {
-	return []string{"brew", "upgrade", "--cask", tap}
+	return []string{"brew", "upgrade", "--cask", cask()}
 }
 
 func newer(a, b string) bool {

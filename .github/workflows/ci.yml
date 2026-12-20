@@ -23,6 +23,23 @@ jobs:
       - name: Version files agree
         run: scripts/check-versions.sh --cask
 
+  # The release job runs brew style on the cask after a merge; a style error
+  # there blocks the release, so catch it on the pull request.
+  cask:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Cask style
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: |
+          # Same as the release job: style the cask from inside a tap.
+          brew tap-new --no-git local/ci
+          dir="$(brew --repository local/ci)/Casks"
+          mkdir -p "$dir"
+          cp Casks/guild.rb "$dir/guild.rb"
+          brew style "$dir/guild.rb"
+
   vuln:
     runs-on: ubuntu-latest
     steps:

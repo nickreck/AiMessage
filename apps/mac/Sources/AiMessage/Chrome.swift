@@ -302,7 +302,7 @@ private struct GitHubLink: View {
     }()
 
     var body: some View {
-        Link(destination: URL(string: "https://github.com/nickreck/AiMessage")!) {
+        Link(destination: URL(string: "https://github.com/nickreck/Guild")!) {
             if let mark = Self.mark {
                 Image(nsImage: mark).renderingMode(.template).resizable().frame(width: 13, height: 13)
             } else {

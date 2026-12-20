@@ -4,7 +4,7 @@ Releases are automated. The authoritative steps are in [`.cursor/skills/release-
 
 ## What ships
 
-One Homebrew cask. The repository is the tap `nickreck/AiMessage`; there is no formula, because a formula and a cask with the same name collide. The cask installs `AiMessage.app` and links `Contents/MacOS/aimessage-cli` as `aimessage`. The bundle holds the SwiftUI app, the Go CLI and daemon, and `libonnxruntime.dylib` in `Contents/Frameworks`.
+One Homebrew cask. The repository is the tap `nickreck/Guild`; there is no formula, because a formula and a cask with the same name collide. The cask installs `AiMessage.app` and links `Contents/MacOS/aimessage-cli` as `aimessage`. The bundle holds the SwiftUI app, the Go CLI and daemon, and `libonnxruntime.dylib` in `Contents/Frameworks`.
 
 ## Version files
 
@@ -17,7 +17,7 @@ Two spots hold the version; `scripts/check-versions.sh` fails when they disagree
 
 The Info.plist has no version of its own: `scripts/build-mac-app.sh` stamps it, and the Go binary (`-ldflags -X main.version`), from the `VERSION` environment variable (default: `version.go`). That is what lets CI build the bundle for the next version before the bump commit exists.
 
-You normally do not edit them: the release workflow bumps the version itself (below). Never edit `version` or `sha256` in `Casks/aimessage.rb`. The release workflow writes them in the release commit, after the cask is validated. The cask may trail the code; CI fails if it is ahead of `internal/version/version.go`.
+You normally do not edit them: the release workflow bumps the version itself (below). Never edit `version` or `sha256` in `Casks/guild.rb`. The release workflow writes them in the release commit, after the cask is validated. The cask may trail the code; CI fails if it is ahead of `internal/version/version.go`.
 
 ## Automatic version bumps
 
@@ -59,7 +59,7 @@ It needs `gh` signed in. The preview never installs global hooks: `setup`, `memo
 ## Verify
 
 ```bash
-brew update --force && brew upgrade --cask nickreck/aimessage/aimessage
+brew update --force && brew upgrade --cask nickreck/guild/guild
 aimessage version
 ```
 

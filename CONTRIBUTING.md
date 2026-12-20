@@ -6,7 +6,7 @@ The app is called Guild. The code, the command and the data folder are still nam
 
 ## Pick something to work on
 
-1. Open the [issues](https://github.com/nickreck/AiMessage/issues) and look for one that is small and clear. Docs fixes, error messages and tests are good first pieces.
+1. Open the [issues](https://github.com/nickreck/Guild/issues) and look for one that is small and clear. Docs fixes, error messages and tests are good first pieces.
 2. Say you are taking it, in a comment, so two people do not build the same thing.
 3. If you have an idea that is bigger than an issue, open an issue first and describe the problem. It is easier to agree on the plan before the code exists.
 
@@ -75,4 +75,4 @@ Every piece of work is inspected before it counts, and that includes yours. An i
 
 ## Questions
 
-Open an issue on [GitHub](https://github.com/nickreck/AiMessage/issues). Welcome to the guild.
+Open an issue on [GitHub](https://github.com/nickreck/Guild/issues). Welcome to the guild.

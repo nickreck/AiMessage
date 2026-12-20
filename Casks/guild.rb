@@ -1,11 +1,11 @@
-cask "aimessage" do
+cask "guild" do
   version "2.6.1"
   sha256 "f65a8ecbe68d589df26f377b49f76960fb2202b867e43644455d08e76cbe668b"
 
-  url "https://github.com/nickreck/AiMessage/releases/download/v#{version}/AiMessage-#{version}.zip"
+  url "https://github.com/nickreck/Guild/releases/download/v#{version}/AiMessage-#{version}.zip"
   name "Guild"
-  desc "A guild of AI craftsmen: plan, build and review work in Claude and Grok"
-  homepage "https://github.com/nickreck/AiMessage"
+  desc "Plan, build and review work with Claude and Grok agents"
+  homepage "https://github.com/nickreck/Guild"
 
   livecheck do
     url :url

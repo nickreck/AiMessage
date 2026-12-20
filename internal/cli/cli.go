@@ -235,7 +235,7 @@ func openApp() int {
 			}
 		}
 	}
-	fmt.Fprintln(os.Stderr, "Guild (AiMessage.app) is not installed. Use aimessage setup, or brew install --cask nickreck/aimessage/aimessage.")
+	fmt.Fprintln(os.Stderr, "Guild (AiMessage.app) is not installed. Use aimessage setup, or brew install --cask nickreck/guild/guild.")
 	return 1
 }
 

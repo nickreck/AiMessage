@@ -7,6 +7,7 @@ description: A guild of AI craftsmen for your codebase. A master plans, journeym
   <div class="wrap">
     <div>
       <p class="eyebrow">A guild of AI craftsmen for your codebase</p>
+      <img class="hero-mark" src="{{ '/site/logo.svg' | relative_url }}" alt="" width="112" height="112">
       <h1 class="wordmark">GUILD</h1>
       <p class="tagline">Careful work, in small pieces, checked before it counts.</p>
       <p class="lead">A master studies your repository and writes the plan. Journeymen each make one piece in their own git worktree. An independent inspector inspects every piece. You stay the master: you decide how involved to be, approve the plan and review the finished work as one pull request.</p>
@@ -18,8 +19,8 @@ description: A guild of AI craftsmen for your codebase. A master plans, journeym
     </div>
     <div class="install">
       <h2>Install</h2>
-<pre><code>brew tap nickreck/aimessage https://github.com/nickreck/AiMessage
-brew install --cask nickreck/aimessage/aimessage claude-code
+<pre><code>brew tap nickreck/guild https://github.com/nickreck/Guild
+brew install --cask nickreck/guild/guild claude-code
 aimessage setup     # sign in, pick a model, wire memory
 aimessage           # open the app</code></pre>
       <p>Needs macOS 26 or later. Add <code>grok-build</code> to the install line if you use Grok, and check everything with <code>aimessage doctor</code>. The app is called Guild; its command is still <code>aimessage</code>.</p>

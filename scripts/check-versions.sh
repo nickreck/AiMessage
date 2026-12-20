@@ -4,7 +4,7 @@
 #
 #   scripts/check-versions.sh            version.go and main.go must agree
 #   scripts/check-versions.sh --release  ...and the version must be x.y.z
-#   scripts/check-versions.sh --cask     ...and Casks/aimessage.rb must not be ahead
+#   scripts/check-versions.sh --cask     ...and Casks/guild.rb must not be ahead
 #
 # The Info.plist is stamped from the version at build time (scripts/build-mac-app.sh),
 # so it is not a separate spot to keep in sync.
@@ -30,11 +30,11 @@ if [ "$release" = 1 ] || [ "$cask" = 1 ]; then
   printf '%s' "$v" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "::error::Version '$v' is not x.y.z" >&2; exit 1; }
 fi
 if [ "$cask" = 1 ]; then
-  c=$(sed -nE 's/^ *version "([^"]+)".*/\1/p' Casks/aimessage.rb | head -1)
+  c=$(sed -nE 's/^ *version "([^"]+)".*/\1/p' Casks/guild.rb | head -1)
   echo "version.go=$v main.go=$m cask=$c" >&2
   # The release workflow writes the cask after publishing, so it may trail but never lead.
   if [ "$(printf '%s\n%s\n' "$c" "$v" | sort -V | tail -1)" != "$v" ]; then
-    echo "::error::Casks/aimessage.rb version $c is ahead of $v" >&2
+    echo "::error::Casks/guild.rb version $c is ahead of $v" >&2
     exit 1
   fi
 fi

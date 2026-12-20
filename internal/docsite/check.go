@@ -50,7 +50,7 @@ var (
 	// Inline code spans, removed before looking for links.
 	codeSpan = regexp.MustCompile("``[^`]*``|`[^`]*`")
 	// Files of this repository on GitHub, on the default branch.
-	repoFile = regexp.MustCompile(`(?i)https://(?:github\.com/nickreck/(?:Guild|AiMessage)/(?:blob|tree)/master|raw\.githubusercontent\.com/nickreck/(?:Guild|AiMessage)/master)/([^)\s"'<>#?]+)`)
+	repoFile = regexp.MustCompile(`(?i)https://(?:github\.com/nickreck/Guild/(?:blob|tree)/master|raw\.githubusercontent\.com/nickreck/Guild/master)/([^)\s"'<>#?]+)`)
 	// '/path' | relative_url in templates.
 	relativeURLArg = regexp.MustCompile(`'([^']*)'\s*\|\s*relative_url`)
 	// A {% raw %} ... {% endraw %} block, where Liquid markers are allowed.

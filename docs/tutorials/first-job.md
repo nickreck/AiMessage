@@ -9,8 +9,8 @@ The app is called Guild; its command is still `aimessage`.
 ## 1. Install and set up
 
 ```bash
-brew tap nickreck/aimessage https://github.com/nickreck/AiMessage
-brew install --cask nickreck/aimessage/aimessage claude-code
+brew tap nickreck/guild https://github.com/nickreck/Guild
+brew install --cask nickreck/guild/guild claude-code
 aimessage setup
 aimessage doctor
 ```
