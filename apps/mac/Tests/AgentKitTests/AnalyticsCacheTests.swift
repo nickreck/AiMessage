@@ -12,16 +12,24 @@ private final class Clock {
 private final class Fetcher {
     var calls: [String] = []
     var fail = false
-    var gate: CheckedContinuation<Void, Never>?
+    var gates: [CheckedContinuation<Void, Never>] = []
     var hold = false
 
     func fetch(_ path: String) async throws -> JSON {
         calls.append(path)
-        if hold { await withCheckedContinuation { gate = $0 } }
+        if hold { await withCheckedContinuation { gates.append($0) } }
         if fail { throw URLError(.badServerResponse) }
         return ["path": path, "n": calls.count]
     }
-    func release() { gate?.resume(); gate = nil; hold = false }
+    /// Lets the oldest held fetch finish; later fetches stay held.
+    func releaseFirst() { gates.removeFirst().resume() }
+    func release() {
+        hold = false
+        let all = gates
+        gates = []
+        all.forEach { $0.resume() }
+    }
+    func waitForGates(_ n: Int) async { while gates.count < n { await Task.yield() } }
 }
 
 @MainActor
@@ -48,13 +56,16 @@ struct AnalyticsCacheTests {
         clock.advance(59)
         _ = try await c.json("/live", live: true, fetch: f.fetch)
         #expect(f.calls == ["/live", "/past"])
-        clock.advance(2)
+        clock.advance(1)  // exactly 60 s old
+        _ = try await c.json("/live", live: true, fetch: f.fetch)
+        #expect(f.calls == ["/live", "/past", "/live"])
+        clock.advance(61)
         _ = try await c.json("/live", live: true, fetch: f.fetch)
         _ = try await c.json("/past", live: false, fetch: f.fetch)
-        #expect(f.calls == ["/live", "/past", "/live"])
+        #expect(f.calls == ["/live", "/past", "/live", "/live"])
         clock.advance(100_000)
         _ = try await c.json("/past", live: false, fetch: f.fetch)
-        #expect(f.calls.count == 3)
+        #expect(f.calls.count == 4)
     }
 
     @Test func fullCacheEvictsTheLeastRecentlyUsedAndAHitCountsAsUse() async throws {
@@ -79,7 +90,7 @@ struct AnalyticsCacheTests {
         let two = Task { @MainActor () async throws -> String in
             try await c.json("/a", live: false, fetch: f.fetch)["path"] as? String ?? ""
         }
-        while f.gate == nil { await Task.yield() }
+        await f.waitForGates(1)
         f.release()
         #expect(try await one.value == "/a")
         #expect(try await two.value == "/a")
@@ -97,19 +108,75 @@ struct AnalyticsCacheTests {
         #expect(f.calls == ["/a", "/a"])
     }
 
-    @Test func cancelledCallerThrowsButTheFetchStillFillsTheCache() async throws {
+    @Test func cancelledCallerStopsWaitingAtOnceAndTheFetchStillFillsTheCache() async throws {
         let f = Fetcher(), c = cache(Clock())
         f.hold = true
         let caller = Task { @MainActor () async throws -> Int in
             try await c.json("/a", live: false, fetch: f.fetch).count
         }
-        while f.gate == nil { await Task.yield() }
+        await f.waitForGates(1)
         caller.cancel()
+        await #expect(throws: CancellationError.self) { try await caller.value }  // the fetch is still held
+        #expect(c.count == 0)
         f.release()
-        await #expect(throws: CancellationError.self) { try await caller.value }
         while c.count == 0 { await Task.yield() }
         _ = try await c.json("/a", live: false, fetch: f.fetch)
         #expect(f.calls == ["/a"])
+    }
+
+    @Test func callerCancelledBeforeItStartsThrowsWithoutWaiting() async throws {
+        let f = Fetcher(), c = cache(Clock())
+        f.hold = true
+        let caller = Task { @MainActor () async throws -> Int in
+            while !Task.isCancelled { await Task.yield() }
+            return try await c.json("/a", live: false, fetch: f.fetch).count
+        }
+        caller.cancel()
+        await #expect(throws: CancellationError.self) { try await caller.value }
+        await f.waitForGates(1)
+        f.release()
+        while c.count == 0 { await Task.yield() }
+        #expect(f.calls == ["/a"])
+    }
+
+    @Test func removeAllDuringAFetchStoresNothingWhenItFinishes() async throws {
+        let f = Fetcher(), c = cache(Clock())
+        f.hold = true
+        let caller = Task { @MainActor () async throws -> Int in
+            try await c.json("/a", live: false, fetch: f.fetch).count
+        }
+        await f.waitForGates(1)
+        c.removeAll()
+        f.release()
+        _ = try await caller.value
+        #expect(c.count == 0)
+    }
+
+    @Test func aFetchStartedAfterRemoveAllIsNotWipedByTheOldOneFinishing() async throws {
+        let f = Fetcher(), c = cache(Clock())
+        f.hold = true
+        let old = Task { @MainActor () async throws -> Int in
+            try await c.json("/a", live: false, fetch: f.fetch).count
+        }
+        await f.waitForGates(1)
+        c.removeAll()
+        let fresh = Task { @MainActor () async throws -> Int in
+            try await c.json("/a", live: false, fetch: f.fetch).count
+        }
+        await f.waitForGates(2)
+        #expect(f.calls == ["/a", "/a"])
+        f.releaseFirst()  // the old fetch ends while the new one runs
+        _ = try await old.value
+        #expect(c.count == 0)
+        let third = Task { @MainActor () async throws -> Int in
+            try await c.json("/a", live: false, fetch: f.fetch).count
+        }
+        await Task.yield()  // the third caller runs up to its first wait, joining the new fetch
+        f.release()
+        _ = try await fresh.value
+        _ = try await third.value
+        #expect(f.calls == ["/a", "/a"])
+        #expect(c.count == 1)
     }
 
     @Test func removeAllEmptiesTheCache() async throws {

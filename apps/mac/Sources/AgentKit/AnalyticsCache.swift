@@ -13,11 +13,56 @@ import Foundation
     /// A JSON answer crossing the task boundary. It is only ever created, stored and read on the main actor.
     private struct Answer: @unchecked Sendable { let json: JSON }
 
+    /// One running fetch. Its identity lets a finishing fetch clear only its own entry.
+    private final class Flight {
+        var task: Task<Answer, Error>?
+    }
+
+    /// Resumes one waiting caller exactly once: with the fetch's result, or with `CancellationError` if the caller is cancelled first.
+    private final class Waiter: @unchecked Sendable {
+        private let lock = NSLock()
+        private var continuation: CheckedContinuation<Answer, Error>?
+        private var finished = false
+        private var cancelled = false
+
+        func install(_ c: CheckedContinuation<Answer, Error>) {
+            lock.lock()
+            if cancelled {
+                finished = true
+                lock.unlock()
+                c.resume(throwing: CancellationError())
+            } else {
+                continuation = c
+                lock.unlock()
+            }
+        }
+
+        func finish(_ result: Result<Answer, Error>) {
+            lock.lock()
+            guard !finished, let c = continuation else { lock.unlock(); return }
+            finished = true
+            continuation = nil
+            lock.unlock()
+            c.resume(with: result)
+        }
+
+        func cancel() {
+            lock.lock()
+            cancelled = true
+            guard !finished, let c = continuation else { lock.unlock(); return }
+            finished = true
+            continuation = nil
+            lock.unlock()
+            c.resume(throwing: CancellationError())
+        }
+    }
+
     private let capacity: Int
     private let freshFor: TimeInterval
     private let now: @MainActor () -> Date
     private var entries: [String: Entry] = [:]
-    private var inFlight: [String: Task<Answer, Error>] = [:]
+    private var inFlight: [String: Flight] = [:]
+    private var generation = 0
     private var tick = 0
 
     public init(capacity: Int = 256, freshFor: TimeInterval = 60, now: @escaping @MainActor () -> Date = { Date() }) {
@@ -28,7 +73,12 @@ import Foundation
 
     public var count: Int { entries.count }
 
-    public func removeAll() { entries.removeAll() }
+    /// Forgets every answer and every running fetch; a fetch that finishes afterwards stores nothing.
+    public func removeAll() {
+        generation += 1
+        entries.removeAll()
+        inFlight.removeAll()
+    }
 
     /// The cached answer for `path`, or the result of `fetch` (shared by every caller asking for the same path while it runs).
     /// A cancelled caller throws `CancellationError`; the shared fetch keeps running and still fills the cache.
@@ -43,21 +93,35 @@ import Foundation
                 return hit.value
             }
         }
-        let task: Task<Answer, Error>
+        let flight: Flight
         if let running = inFlight[path] {
-            task = running
+            flight = running
         } else {
-            task = Task { @MainActor in
-                defer { self.inFlight[path] = nil }
+            let started = generation
+            let fresh = Flight()
+            fresh.task = Task { @MainActor in
+                defer { if self.inFlight[path] === fresh { self.inFlight[path] = nil } }
                 let value = try await fetch(path)
-                self.store(path, value, live: live)
+                if self.generation == started { self.store(path, value, live: live) }
                 return Answer(json: value)
             }
-            inFlight[path] = task
+            inFlight[path] = fresh
+            flight = fresh
         }
-        let answer = try await task.value
-        try Task.checkCancellation()
-        return answer.json
+        guard let task = flight.task else { throw CancellationError() }
+        return try await wait(for: task).json
+    }
+
+    private func wait(for task: Task<Answer, Error>) async throws -> Answer {
+        let waiter = Waiter()
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Answer, Error>) in
+                waiter.install(c)
+                Task { waiter.finish(await task.result) }
+            }
+        } onCancel: {
+            waiter.cancel()
+        }
     }
 
     private func store(_ path: String, _ value: JSON, live: Bool) {
