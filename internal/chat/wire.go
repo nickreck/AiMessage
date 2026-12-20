@@ -421,7 +421,14 @@ type acpUpdate struct {
 	Status     string          `json:"status"`
 	RawInput   json.RawMessage `json:"rawInput"`
 	RawOutput  json.RawMessage `json:"rawOutput"`
-	Meta       struct {
+	Commands   []struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+		Input       struct {
+			Hint string `json:"hint"`
+		} `json:"input"`
+	} `json:"availableCommands"`
+	Meta struct {
 		Tool struct {
 			Name  string `json:"name"`
 			Label string `json:"label"`
@@ -442,6 +449,15 @@ func (w *acpWire) update(c *convo, raw json.RawMessage) []Event {
 	u := p.Update
 	if p.Meta.TotalTokens > 0 {
 		c.context = p.Meta.TotalTokens
+	}
+	if u.Kind == "available_commands_update" {
+		cmds := make([]Command, 0, len(u.Commands))
+		for _, a := range u.Commands {
+			if n := strings.TrimPrefix(strings.TrimSpace(a.Name), "/"); n != "" {
+				cmds = append(cmds, Command{Name: n, Description: strings.TrimSpace(a.Description), Hint: strings.TrimSpace(a.Input.Hint)})
+			}
+		}
+		return c.setCommands(cmds)
 	}
 	if w.replay {
 		if c.restored {

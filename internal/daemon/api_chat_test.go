@@ -29,8 +29,13 @@ case "$1" in
 auth) echo '{"loggedIn":true}'; exit 0;;
 esac
 echo "$@" >> "$GUILD_HOME/argv.log"
+announced=
 while IFS= read -r line; do
   case "$line" in *'"type":"user"'*) ;; *) continue;; esac
+  if [ -z "$announced" ]; then
+    announced=1
+    echo '{"type":"system","subtype":"init","slash_commands":["compact","cost","ship-it"]}'
+  fi
   text=${line#*\"content\":\"}; text=${text%%\"*}
   echo '{"type":"system","subtype":"status","status":"requesting"}'
   case "$text" in *ASK*)
@@ -124,6 +129,11 @@ func TestChatSessionConversation(t *testing.T) {
 	snap := h.chatSnapshot(row.ID)
 	if snap.Messages[0].Role != chat.RoleUser || snap.Messages[0].Parts[0].Text != "hello" || snap.CostUSD != 0.01 {
 		t.Fatalf("%+v", snap)
+	}
+	// the slash commands the agent announced are part of the snapshot
+	waitFor(t, "slash commands", func() bool { return len(h.chatSnapshot(row.ID).Commands) == 3 })
+	if cmds := h.chatSnapshot(row.ID).Commands; cmds[0].Name != "compact" || cmds[0].Description == "" || cmds[2].Name != "ship-it" {
+		t.Errorf("commands %+v", cmds)
 	}
 	// the agent was started in its structured mode, with the permission hook-up and no prompt argument
 	argv := h.argvLog()

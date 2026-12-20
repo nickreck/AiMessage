@@ -21,6 +21,8 @@ type convo struct {
 	procUsage       Usage
 	context, window int64
 	permMode        string
+	// commands are the slash commands the agent offers.
+	commands []Command
 	// autoPlan is set for opusplan: in Auto mode each new task is planned by Opus in plan mode
 	// behind the scenes and carried out by Sonnet once Claude leaves plan mode. hiddenPlan is
 	// set while Claude is in that hidden plan mode; the user still sees Auto.
@@ -51,12 +53,30 @@ func newConvo() *convo {
 func (c *convo) snapshot() Snapshot {
 	t := c.totals()
 	s := Snapshot{Status: c.status, Model: c.model, CostUSD: t.CostUSD, Usage: t.Usage, Context: t.Context,
-		ContextWindow: t.ContextWindow, PermissionMode: c.permMode,
+		ContextWindow: t.ContextWindow, PermissionMode: c.permMode, Commands: append([]Command(nil), c.commands...),
 		Messages: make([]Message, len(c.messages)), Permissions: append([]Permission{}, c.perms...)}
 	for i, m := range c.messages {
 		s.Messages[i] = m.clone()
 	}
 	return s
+}
+
+// setCommands replaces the agent's command list and says so, unless nothing changed.
+func (c *convo) setCommands(cmds []Command) []Event {
+	if len(cmds) == len(c.commands) {
+		same := true
+		for i := range cmds {
+			if cmds[i] != c.commands[i] {
+				same = false
+				break
+			}
+		}
+		if same {
+			return nil
+		}
+	}
+	c.commands = cmds
+	return []Event{{Type: EventCommands, Commands: append([]Command(nil), cmds...)}}
 }
 
 // load restores saved history. Anything that was mid-write is finished.
@@ -161,6 +181,7 @@ type streamLine struct {
 	Model   string `json:"model"`
 	// system init
 	PermissionMode string          `json:"permissionMode"`
+	SlashCommands  []string        `json:"slash_commands"`
 	Event          json.RawMessage `json:"event"`
 	Message        json.RawMessage `json:"message"`
 	// result
@@ -225,7 +246,11 @@ func (c *convo) apply(line []byte) []Event {
 			if l.PermissionMode != "" && !(c.hiddenPlan && l.PermissionMode == "plan") {
 				c.permMode = l.PermissionMode
 			}
-			return []Event{{Type: EventInfo, Model: c.model, PermissionMode: c.permMode}}
+			evs := []Event{{Type: EventInfo, Model: c.model, PermissionMode: c.permMode}}
+			if l.SlashCommands != nil {
+				evs = append(evs, c.setCommands(claudeCommands(l.SlashCommands))...)
+			}
+			return evs
 		case "status":
 			// Claude changes its own mode too: approving its plan (ExitPlanMode) takes it out of
 			// plan mode, and opusplan then answers with Sonnet. Status lines carry the new mode.
@@ -507,7 +532,7 @@ func (c *convo) toolResults(raw json.RawMessage) []Event {
 	var out []Event
 	var plain string
 	if json.Unmarshal(u.Content, &plain) == nil {
-		return c.finishBackground(plain)
+		return append(c.localOutput(plain), c.finishBackground(plain)...)
 	}
 	var blocks []apiBlock
 	if json.Unmarshal(u.Content, &blocks) != nil {
@@ -515,6 +540,7 @@ func (c *convo) toolResults(raw json.RawMessage) []Event {
 	}
 	for _, b := range blocks {
 		if b.Type == "text" {
+			out = append(out, c.localOutput(b.Text)...)
 			out = append(out, c.finishBackground(b.Text)...)
 		}
 		if b.Type != "tool_result" || b.ToolUseID == "" {
@@ -533,6 +559,76 @@ func (c *convo) toolResults(raw json.RawMessage) []Event {
 		}
 	}
 	return out
+}
+
+// localOutput shows what a slash command printed. Claude Code runs commands such as /cost or
+// /context itself and reports their output as a user turn wrapped in <local-command-stdout>
+// (or -stderr); it belongs in the thread as a notice, since no assistant reply carries it.
+func (c *convo) localOutput(text string) []Event {
+	out := localCommandOutput(text)
+	if out == "" {
+		return nil
+	}
+	c.n++
+	return []Event{c.msg(Message{ID: fmt.Sprintf("lc-%d", c.n), Role: RoleSystem,
+		Parts: []Part{{Type: PartText, Text: out}}, At: c.now()})}
+}
+
+// localCommandOutput is the text inside the <local-command-stdout> and <local-command-stderr>
+// tags of a line, or "" when it has none.
+func localCommandOutput(s string) string {
+	var parts []string
+	for _, tag := range []string{"local-command-stdout", "local-command-stderr"} {
+		open, end := "<"+tag+">", "</"+tag+">"
+		i := strings.Index(s, open)
+		if i < 0 {
+			continue
+		}
+		body := s[i+len(open):]
+		if j := strings.Index(body, end); j >= 0 {
+			body = body[:j]
+		}
+		if body = strings.TrimSpace(body); body != "" {
+			parts = append(parts, body)
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+// claudeCommands turns the names Claude lists at start-up into commands, with a description for
+// the built-in ones it is known to run.
+func claudeCommands(names []string) []Command {
+	out := make([]Command, 0, len(names))
+	seen := map[string]bool{}
+	for _, n := range names {
+		n = strings.TrimPrefix(strings.TrimSpace(n), "/")
+		if n == "" || seen[n] {
+			continue
+		}
+		seen[n] = true
+		out = append(out, Command{Name: n, Description: claudeBuiltin[n]})
+	}
+	return out
+}
+
+// claudeBuiltin describes the commands Claude Code ships with. Its start-up line gives names
+// only, so custom commands and skills show without a description.
+var claudeBuiltin = map[string]string{
+	"clear":           "Start a new conversation",
+	"compact":         "Summarize the conversation to free up space",
+	"context":         "Show how full the conversation is",
+	"cost":            "Show what this session has cost",
+	"help":            "Show what Claude can do",
+	"init":            "Create a CLAUDE.md file for this project",
+	"review":          "Review a pull request",
+	"security-review": "Check the pending changes for security problems",
+	"memory":          "Edit Claude's memory files",
+	"model":           "Change the model",
+	"mcp":             "Show connected tools and servers",
+	"permissions":     "Show what Claude may do without asking",
+	"status":          "Show the version, model and account",
+	"todos":           "Show the to-do list",
+	"usage":           "Show plan usage and limits",
 }
 
 // finishBackground marks the commands a task notification says have ended. Claude tells the agent

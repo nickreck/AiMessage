@@ -142,6 +142,14 @@ type Totals struct {
 	ContextWindow int64 `json:"context_window,omitempty"`
 }
 
+// Command is a slash command an agent offers. Name has no leading slash; Hint says what
+// argument it takes, when the agent says.
+type Command struct {
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Hint        string `json:"hint,omitempty"`
+}
+
 // Result is what a finished turn cost.
 type Result struct {
 	CostUSD    float64 `json:"cost_usd,omitempty"`
@@ -157,6 +165,7 @@ const (
 	EventResolved   = "resolved"   // that permission was answered or withdrawn
 	EventExit       = "exit"       // the agent process ended
 	EventInfo       = "info"       // the agent told us its model or permission mode
+	EventCommands   = "commands"   // the agent's slash commands: this list replaces the one before
 )
 
 // Event is one change to a conversation.
@@ -175,6 +184,9 @@ type Event struct {
 	Model          string      `json:"model,omitempty"`
 	PermissionMode string      `json:"permission_mode,omitempty"`
 	Permission     *Permission `json:"permission,omitempty"`
+	// Commands comes with an EventCommands event and is the whole list, so a client replaces
+	// what it had; an event without any means the agent offers none.
+	Commands []Command `json:"commands,omitempty"`
 	// ID names the permission an EventResolved is about.
 	ID   string `json:"id,omitempty"`
 	Code int    `json:"code,omitempty"`
@@ -198,6 +210,8 @@ type Snapshot struct {
 	ContextWindow int64   `json:"context_window,omitempty"`
 	// PermissionMode is how the agent decides whether to ask before a tool runs.
 	PermissionMode string `json:"permission_mode,omitempty"`
+	// Commands are the slash commands the agent offers, as it last told us.
+	Commands []Command `json:"commands,omitempty"`
 	// HasOlder is set on a windowed snapshot (see Windowed) when messages came before the first one.
 	HasOlder bool `json:"has_older,omitempty"`
 	// Active holds messages before a windowed snapshot's first one that a client still needs
