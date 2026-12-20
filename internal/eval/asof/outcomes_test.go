@@ -37,7 +37,7 @@ func spendFixture(e *asoftest.Env) {
 	e.Spend("b2a", at(12, 4, 9, 0), 4)  // after the rejection: a fix round
 	e.Spend("b2b", at(12, 4, 10, 0), 3) // a second builder
 	e.Spend("r2", at(12, 3, 14, 0), 2)
-	e.Spend("r2", at(12, 4, 11, 0), 1.5) // reviewing the fixes
+	e.Spend("r2", at(12, 4, 11, 0), 1.5)  // reviewing the fixes
 	e.Spend("b1", at(12, 6, 10, 0), 0.75) // after delivery
 }
 

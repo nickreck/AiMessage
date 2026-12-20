@@ -33,7 +33,8 @@ func find(entries []store.WorkEntry, id int64) (store.WorkEntry, bool) {
 func TestAViewClearsTimesStampedAfterIt(t *testing.T) {
 	e := asoftest.New(t)
 	e.Work("w1", at(11, 2, 9, 0))
-	q := e.Question("w1", at(11, 2, 10, 0), at(11, 2, 12, 0))
+	q := e.Question("w1", at(11, 2, 10, 0))
+	e.Answer("w1", q, at(11, 2, 12, 0))
 	src := load(t, e)
 
 	before, _ := find(src.At(at(11, 2, 11, 0)).Entries("w1"), q.ID)

@@ -209,16 +209,20 @@ func (e *Env) Review(workID, piece, verdict string, at time.Time) store.WorkEntr
 	return e.Entry(workID, "review", at, map[string]any{"piece": piece, "verdict": verdict})
 }
 
-// Question asks the owner a question, answered at answered (zero: never).
-func (e *Env) Question(workID string, at, answered time.Time) store.WorkEntry {
+// Question asks the owner a question.
+func (e *Env) Question(workID string, at time.Time) store.WorkEntry {
+	return e.Entry(workID, "owner_question", at, map[string]any{"kind": "decision"})
+}
+
+// Answer answers a question: it is resolved and the owner's answer logged.
+func (e *Env) Answer(workID string, q store.WorkEntry, at time.Time) {
 	e.t.Helper()
-	q := e.Entry(workID, "owner_question", at, map[string]any{"kind": "decision"})
-	if q.ID != 0 && !answered.IsZero() && e.keep(answered) {
-		_, err := e.Store.ResolveEntry(q.ID, answered)
-		e.must(err)
-		e.entry(store.WorkEntry{WorkID: workID, Kind: "owner_answer", At: answered, ReplyTo: q.ID})
+	if q.ID == 0 || !e.keep(at) {
+		return
 	}
-	return q
+	_, err := e.Store.ResolveEntry(q.ID, at)
+	e.must(err)
+	e.entry(store.WorkEntry{WorkID: workID, Kind: "owner_answer", At: at, ReplyTo: q.ID})
 }
 
 // Deliver records the pull request and the done phase, and tags the request's type, as
@@ -254,4 +258,101 @@ func (e *Env) addUsage(session string, at time.Time, micros *int64) {
 	in := int64(1000)
 	e.must(e.Store.AddUsage(store.Usage{SessionID: session, Tool: "claude", Model: "sonnet", InputTokens: &in, CostMicros: micros, At: at,
 		DedupeKey: fmt.Sprintf("%s-%d", session, e.usage), Source: "test"}))
+}
+
+// HistoryAsOf is when History's story is told up to: Nov 12 at 12:00.
+var HistoryAsOf = T(11, 12, 12, 0)
+
+// History scripts eight requests in November 2026, in time order, on whole hours. Lead times of
+// the delivered ones: h1 5h, h2 9h, h3 7h, h4 16h, w5 9h.
+//
+//	h1  Nov 2 09:00  one piece; approved 11:00; merged 13:00; delivered 14:00 (fix)
+//	h2  Nov 3 09:00  two pieces; approved 12:00; a review asks for changes; delivered 18:00 (feature)
+//	h3  Nov 4 09:00  one docs piece; a question 11:00 answered 13:00; delivered 16:00 (maintenance)
+//	h4  Nov 5 09:00  three pieces merged 16:00, 19:00, 22:00; delivered Nov 6 01:00 (feature)
+//	c1  Nov 6 09:00  graded 10:00; cancelled 12:00
+//	w5  Nov 9 09:00  two pieces; approved 12:00; plan revised 13:00 with a third piece; p2
+//	                 escalated 14:00; merged 15:00, 16:00, 17:00; delivered 18:00 (feature)
+//	w6  Nov 10 09:00 graded and put to the owner 10:00; still waiting at HistoryAsOf
+//	w7  Nov 12 08:00 graded 09:00; open at HistoryAsOf
+func History(e *Env) {
+	backend := func(id string, grade int) Piece {
+		return Piece{ID: id, Kind: "backend", Grade: grade, Model: "sonnet", Effort: "medium", Low: 600_000, High: 2_000_000, Base: 1_000_000}
+	}
+	ui := Piece{ID: "p2", Kind: "ui", Grade: 2, Model: "sonnet", Effort: "low", Low: 300_000, High: 1_000_000, Base: 500_000}
+
+	e.Work("h1", T(11, 2, 9, 0))
+	e.Spend(ManagerSession("h1"), T(11, 2, 9, 30), 1)
+	e.Plan("h1", T(11, 2, 10, 0), 1, 2, backend("p1", 2))
+	r := e.AskApproval("h1", T(11, 2, 10, 0), 1)
+	e.Approve("h1", T(11, 2, 11, 0), r)
+	e.StartPiece("h1", "p1", "b-h1", T(11, 2, 11, 0), 600_000, 2_000_000, 1_000_000)
+	e.Spend("b-h1", T(11, 2, 12, 0), 2)
+	e.MergePiece("h1", "p1", T(11, 2, 13, 0))
+	e.Deliver("h1", T(11, 2, 14, 0), "fix")
+
+	e.Work("h2", T(11, 3, 9, 0))
+	e.Plan("h2", T(11, 3, 10, 0), 1, 3, backend("p1", 3), ui)
+	r = e.AskApproval("h2", T(11, 3, 10, 0), 1)
+	e.Approve("h2", T(11, 3, 12, 0), r)
+	e.StartPiece("h2", "p1", "b-h2a", T(11, 3, 12, 0), 600_000, 2_000_000, 1_000_000)
+	e.StartPiece("h2", "p2", "b-h2b", T(11, 3, 12, 0), 300_000, 1_000_000, 500_000)
+	e.Spend("b-h2a", T(11, 3, 14, 0), 3)
+	e.MergePiece("h2", "p1", T(11, 3, 15, 0))
+	e.StartReview("h2", "p2", "r-h2", T(11, 3, 15, 0))
+	e.Review("h2", "p2", "changes_requested", T(11, 3, 16, 0))
+	e.Spend("b-h2b", T(11, 3, 16, 30), 1.5)
+	e.MergePiece("h2", "p2", T(11, 3, 17, 0))
+	e.Deliver("h2", T(11, 3, 18, 0), "feature")
+
+	e.Work("h3", T(11, 4, 9, 0))
+	e.Plan("h3", T(11, 4, 10, 0), 1, 2, Piece{ID: "p1", Kind: "docs", Grade: 2, Model: "haiku", Low: 60_000, High: 200_000})
+	r = e.AskApproval("h3", T(11, 4, 10, 0), 1)
+	q := e.Question("h3", T(11, 4, 11, 0))
+	e.Approve("h3", T(11, 4, 11, 0), r)
+	e.StartPiece("h3", "p1", "b-h3", T(11, 4, 11, 0), 60_000, 200_000, 0)
+	e.Answer("h3", q, T(11, 4, 13, 0))
+	e.MergePiece("h3", "p1", T(11, 4, 14, 0))
+	e.Deliver("h3", T(11, 4, 16, 0), "maintenance")
+
+	e.Work("h4", T(11, 5, 9, 0))
+	e.Plan("h4", T(11, 5, 11, 0), 1, 4, backend("p1", 4), backend("p2", 3), backend("p3", 3))
+	r = e.AskApproval("h4", T(11, 5, 11, 0), 1)
+	e.Approve("h4", T(11, 5, 13, 0), r)
+	for _, p := range []string{"p1", "p2", "p3"} {
+		e.StartPiece("h4", p, "b-h4"+p, T(11, 5, 13, 0), 600_000, 2_000_000, 1_000_000)
+	}
+	e.MergePiece("h4", "p1", T(11, 5, 16, 0))
+	e.MergePiece("h4", "p2", T(11, 5, 19, 0))
+	e.MergePiece("h4", "p3", T(11, 5, 22, 0))
+	e.Deliver("h4", T(11, 6, 1, 0), "feature")
+
+	e.Work("c1", T(11, 6, 9, 0))
+	e.Plan("c1", T(11, 6, 10, 0), 1, 1, backend("p1", 1))
+	e.Cancel("c1", T(11, 6, 12, 0))
+
+	e.Work("w5", T(11, 9, 9, 0))
+	e.Plan("w5", T(11, 9, 10, 0), 1, 3, backend("p1", 3), ui)
+	r = e.AskApproval("w5", T(11, 9, 10, 0), 1)
+	e.Approve("w5", T(11, 9, 12, 0), r)
+	e.StartPiece("w5", "p1", "b-w5a", T(11, 9, 12, 0), 600_000, 2_000_000, 1_000_000)
+	e.StartPiece("w5", "p2", "b-w5b", T(11, 9, 12, 0), 300_000, 1_000_000, 500_000)
+	e.Plan("w5", T(11, 9, 13, 0), 2, 3, backend("p1", 3), ui, Piece{ID: "p3", Kind: "test", Grade: 1, Model: "haiku", Low: 60_000, High: 200_000})
+	e.Entry("w5", "piece_escalated", T(11, 9, 14, 0), map[string]any{"piece": "p2", "to_tier": 3, "model": "opus",
+		"est_low_micros": 900_000, "est_high_micros": 3_000_000, "est_base_micros": 1_500_000})
+	e.StartPiece("w5", "p2", "b-w5c", T(11, 9, 14, 0), 900_000, 3_000_000, 1_500_000)
+	e.StartPiece("w5", "p3", "b-w5d", T(11, 9, 14, 0), 60_000, 200_000, 100_000)
+	e.Spend("b-w5a", T(11, 9, 14, 30), 2.25)
+	e.MergePiece("w5", "p1", T(11, 9, 15, 0))
+	e.MergePiece("w5", "p3", T(11, 9, 16, 0))
+	e.Spend("b-w5c", T(11, 9, 16, 30), 4)
+	e.MergePiece("w5", "p2", T(11, 9, 17, 0))
+	e.Deliver("w5", T(11, 9, 18, 0), "feature")
+
+	e.Work("w6", T(11, 10, 9, 0))
+	e.Plan("w6", T(11, 10, 10, 0), 1, 2, backend("p1", 2))
+	e.AskApproval("w6", T(11, 10, 10, 0), 1)
+
+	e.Work("w7", T(11, 12, 8, 0))
+	e.Plan("w7", T(11, 12, 9, 0), 1, 2, backend("p1", 2))
 }

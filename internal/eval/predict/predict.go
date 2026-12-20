@@ -54,7 +54,9 @@ type TimePredictor interface {
 }
 
 // TimePredictors are the finish forecasts captured for every open request.
-func TimePredictors() []TimePredictor { return []TimePredictor{ExpectedFinishPredictor{}, RemainingPredictor{}} }
+func TimePredictors() []TimePredictor {
+	return []TimePredictor{ExpectedFinishPredictor{}, RemainingPredictor{}}
+}
 
 // TimePredictorNamed finds a finish predictor by name.
 func TimePredictorNamed(name string) (TimePredictor, bool) {
