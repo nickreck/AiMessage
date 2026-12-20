@@ -130,36 +130,80 @@ final class RequestListTests: XCTestCase {
         XCTAssertNil(RequestList.fraction(phase: "not_merged", pieces: partial, closed: true))
     }
 
-    func testRingStageForEveryPhase() {
-        let expected: [WorkPhase: RingStage] = [
-            .planning: .building, .awaitingApproval: .building, .ready: .building, .implementing: .building, .verifying: .building,
-            .done: .prOpen, .prOpen: .prOpen, .draftReady: .draftReady, .inReview: .readyToMerge,
-            .merged: .building, .notMerged: .building, .cancelled: .building,
+    private let master = WorkPage.master.symbol, builder = WorkPage.worker.symbol, pull = WorkPage.pullRequest.symbol
+
+    /// Every state the circle can show, with the mark the plan gives it.
+    private func allMarks() -> [(String, RingMark)] {
+        [("planning", RequestList.mark(phase: "planning", closed: false)),
+         ("awaiting_approval", RequestList.mark(phase: "awaiting_approval", closed: false)),
+         ("ready", RequestList.mark(phase: "ready", closed: false)),
+         ("implementing", RequestList.mark(phase: "implementing", closed: false)),
+         ("verifying", RequestList.mark(phase: "verifying", closed: false)),
+         ("done", RequestList.mark(phase: "done", closed: false)),
+         ("pr_open", RequestList.mark(phase: "pr_open", closed: false)),
+         ("draft_ready", RequestList.mark(phase: "draft_ready", closed: false)),
+         ("in_review", RequestList.mark(phase: "in_review", closed: false)),
+         ("merged", RequestList.mark(phase: "merged", closed: true)),
+         ("done closed", RequestList.mark(phase: "done", closed: true)),
+         ("not_merged", RequestList.mark(phase: "not_merged", closed: true)),
+         ("cancelled", RequestList.mark(phase: "cancelled", closed: true)),
+         ("unknown", RequestList.mark(phase: "something_new", closed: false)),
+         ("errand", RequestList.mark(fastFinished: false)),
+         ("errand finished", RequestList.mark(fastFinished: true))]
+    }
+
+    func testMarkForEveryState() {
+        let expected: [String: RingMark] = [
+            "planning": RingMark(symbol: master, ring: .progress),
+            "awaiting_approval": RingMark(symbol: master, ring: .full(.wait)),
+            "ready": RingMark(symbol: master, ring: .full(.accent)),
+            "implementing": RingMark(symbol: builder, ring: .progress),
+            "verifying": RingMark(symbol: builder, ring: .dashed(.accent)),
+            "done": RingMark(symbol: pull, ring: .dashed(.muted)),
+            "pr_open": RingMark(symbol: pull, ring: .dashed(.accent)),
+            "draft_ready": RingMark(symbol: pull, ring: .full(.accent)),
+            "in_review": RingMark(symbol: pull, ring: .full(.good)),
+            "merged": RingMark(symbol: pull, ring: .full(.muted), dimmed: true),
+            "done closed": RingMark(symbol: "flag.checkered", ring: .full(.muted), dimmed: true),
+            "not_merged": RingMark(symbol: pull, ring: .empty, dimmed: true),
+            "cancelled": RingMark(symbol: "xmark.octagon", ring: .empty, dimmed: true),
+            "unknown": RingMark(symbol: "circle.dotted", ring: .empty),
+            "errand": RingMark(symbol: "bolt.fill", ring: .empty),
+            "errand finished": RingMark(symbol: "bolt.fill", ring: .full(.muted), dimmed: true),
         ]
-        XCTAssertEqual(expected.count, WorkPhase.allCases.count)
+        let marks = allMarks()
+        XCTAssertEqual(marks.count, expected.count)
+        for (name, mark) in marks { XCTAssertEqual(mark, expected[name], name) }
+    }
+
+    func testNoTwoStatesShareAnIconAndRing() {
+        struct Look: Hashable { let symbol: String; let ring: RingStyle }
+        let marks = allMarks().map(\.1)
+        XCTAssertEqual(Set(marks.map { Look(symbol: $0.symbol, ring: $0.ring) }).count, marks.count)
+        XCTAssertEqual(Set(marks).count, marks.count)
+    }
+
+    func testEveryKnownPhaseHasAMark() {
         for phase in WorkPhase.allCases {
-            XCTAssertEqual(RequestList.ringStage(phase: phase.rawValue), expected[phase], phase.rawValue)
+            XCTAssertNotEqual(RequestList.mark(phase: phase.rawValue, closed: false).symbol, "circle.dotted", phase.rawValue)
         }
-        XCTAssertEqual(RequestList.ringStage(phase: "something_new"), .building)
-        XCTAssertEqual(RequestList.ringStage(phase: ""), .building)
+        XCTAssertEqual(RequestList.mark(phase: "", closed: false).symbol, "circle.dotted")
     }
 
-    func testItemCarriesRingStage() {
-        XCTAssertEqual(RequestList.item(work: work("a", phase: "draft_ready")).ringStage, .draftReady)
-        XCTAssertEqual(RequestList.item(work: work("b", phase: "in_review")).ringStage, .readyToMerge)
-        XCTAssertEqual(RequestList.item(work: work("c", phase: "pr_open")).ringStage, .prOpen)
-        XCTAssertEqual(RequestList.item(work: work("d")).ringStage, .building)
-        XCTAssertEqual(RequestList.item(fast: FastLaneItem(id: "s", name: "Fix", project: "app", status: "working", exited: false)).ringStage, .building)
+    func testItemCarriesTheMark() {
+        XCTAssertEqual(RequestList.item(work: work("a", phase: "draft_ready")).mark, RingMark(symbol: pull, ring: .full(.accent)))
+        XCTAssertEqual(RequestList.item(work: work("b", phase: "in_review")).mark, RingMark(symbol: pull, ring: .full(.good)))
+        XCTAssertEqual(RequestList.item(work: work("c", phase: "pr_open")).mark, RingMark(symbol: pull, ring: .dashed(.accent)))
+        XCTAssertEqual(RequestList.item(work: work("d")).mark, RingMark(symbol: builder, ring: .progress))
+        XCTAssertEqual(RequestList.item(fast: FastLaneItem(id: "s", name: "Fix", project: "app", status: "working", exited: false)).mark,
+                       RingMark(symbol: "bolt.fill", ring: .empty))
     }
 
-    func testStatusAndMonogram() {
+    func testStatus() {
         let item = RequestList.item(work: work("a", extra: ["pieces_total": 5, "pieces_done": 2, "title": "fix the login"]))
-        XCTAssertEqual(item.monogram, "F")
         XCTAssertEqual(item.status, "Building · 2 of 5 pieces")
         XCTAssertEqual(RequestList.item(work: work("b", phase: "planning")).status, "Planning")
         XCTAssertEqual(RequestList.item(work: work("b", extra: ["paused": true])).status, "Building · paused")
-        XCTAssertEqual(RequestList.monogram("  ...  "), "•")
-        XCTAssertEqual(RequestList.monogram("  3 things"), "3")
     }
 
     // MARK: Times

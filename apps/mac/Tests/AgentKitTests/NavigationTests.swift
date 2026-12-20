@@ -66,7 +66,7 @@ final class NavigationTests: XCTestCase {
     }
 
     func testRequestEntryCarriesTheRequest() {
-        let item = RequestItem(id: "w:1", title: "Add login", project: "api", status: "Building", monogram: "A", progress: 0.5,
+        let item = RequestItem(id: "w:1", title: "Add login", project: "api", status: "Building", progress: 0.5,
                                needsYou: 1, isFast: false, isFinished: false, updatedAt: nil)
         let e = NavEntry(request: item, projectTitle: "API")
         XCTAssertEqual([e.id, e.title, e.subtitle, e.status], ["w:1", "Add login", "API", "Building"])
@@ -265,7 +265,7 @@ final class NavigationTests: XCTestCase {
     }
 
     func testFastRequestIsATask() {
-        let fast = RequestItem(id: "s1", title: "Fix typo", project: "api", status: "", monogram: "F", progress: nil, needsYou: 0,
+        let fast = RequestItem(id: "s1", title: "Fix typo", project: "api", status: "", progress: nil, needsYou: 0,
                                isFast: true, isFinished: false, updatedAt: nil, isDelivered: false)
         XCTAssertEqual(NavEntry(request: fast, projectTitle: "API").kind, .task)
     }
