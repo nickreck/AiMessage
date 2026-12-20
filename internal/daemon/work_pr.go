@@ -259,6 +259,9 @@ func (s *Server) observeWorkPR(wk store.Work, dir string, n int) (prPoll, bool, 
 	}
 	// ObservePR closes the commission when the pull request ended and wakes the orchestrator, which
 	// closes the master.
+	if obs.Ended && strings.EqualFold(detail.State, work.PRStateMerged) {
+		s.recordPRSize(wk.ID, detail)
+	}
 	merged := false
 	if obs.Merge {
 		merged = s.mergeWorkPR(wk.ID, dir, n)

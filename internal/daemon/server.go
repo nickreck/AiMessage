@@ -87,6 +87,8 @@ type Server struct {
 	// namer names a commission or errand from its prompt, "" when it cannot; nil leaves the
 	// first-words name in place (tests that do not set it).
 	namer func(prompt string) string
+	// triages runs bug triage in the background; shutdown stops it.
+	triages bgTasks
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -138,6 +140,7 @@ func Run() error {
 	go srv.notifyLoop(osascriptNotify)
 	go srv.historyLoop()
 	go srv.usageBackfillLoop()
+	srv.retriagePending()
 	go srv.prLoop(prPollEvery)
 	go srv.prWatchLoop()
 	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
@@ -214,6 +217,7 @@ func (s *Server) shutdown() {
 		// daemon; the events handler drains this before it exits.
 		s.bus.Publish(events.Event{Type: "quit"})
 		close(s.quit)
+		s.triages.stop() // a triage cut short leaves its bug pending, triaged again at the next start
 		<-s.loopDone
 		if o := s.orch.Load(); o != nil {
 			o.Wait() // quit is closed, so its goroutines are finishing
@@ -334,6 +338,7 @@ func (s *Server) routeTable() []route {
 		{"GET /v1/analytics/explore", s.analyticsExplore},
 		{"GET /v1/analytics/business", s.analyticsBusiness},
 		{"GET /v1/analytics/delivery", s.analyticsDelivery},
+		{"GET /v1/analytics/quality", s.analyticsQuality},
 		{"POST /v1/analytics/import", s.analyticsImport},
 		{"GET /v1/meetings", s.meetings},
 		{"POST /v1/meetings", s.importMeetings},
@@ -396,6 +401,12 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/{id}/pr/merge/cancel", s.workPRMergeCancel},
 		{"POST /v1/work/{id}/mend", s.workMend},
 		{"POST /v1/mend", s.mend},
+		{"GET /v1/work/{id}/bugs", s.workBugs},
+		{"POST /v1/work/{id}/bugs", s.fileBug},
+		{"GET /v1/bugs", s.listBugs},
+		{"PATCH /v1/bugs/{id}", s.patchBug},
+		{"POST /v1/bugs/{id}/start", s.startBugFix},
+		{"POST /v1/bugs/{id}/reopen", s.reopenBug},
 		{"GET /v1/work/{id}", s.getWork},
 		{"GET /v1/work/{id}/entries", s.workEntries},
 		{"GET /v1/work/{id}/chat", s.workChat},

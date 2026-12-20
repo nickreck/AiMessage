@@ -19,13 +19,18 @@ func Run(tool, bin, prompt string, timeout time.Duration) (string, error) {
 
 // RunModel is Run on a chosen model; an empty model uses the tool's default.
 func RunModel(tool, bin, model, prompt string, timeout time.Duration) (string, error) {
+	return RunModelContext(context.Background(), tool, bin, model, prompt, timeout)
+}
+
+// RunModelContext is RunModel that also stops, killing the child, when ctx is cancelled.
+func RunModelContext(parent context.Context, tool, bin, model, prompt string, timeout time.Duration) (string, error) {
 	if bin == "" {
 		return "", fmt.Errorf("%s is not available", tool)
 	}
 	if timeout <= 0 {
 		timeout = 45 * time.Second
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	var cmd *exec.Cmd
 	switch tool {
@@ -44,7 +49,7 @@ func RunModel(tool, bin, model, prompt string, timeout time.Duration) (string, e
 	default:
 		return "", fmt.Errorf("unknown tool %q", tool)
 	}
-	// Kill the whole process group on timeout: an agent that spawned helpers
+	// Kill the whole process group on timeout or cancel: an agent that spawned helpers
 	// would otherwise keep the output pipes open and Run would not return.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }

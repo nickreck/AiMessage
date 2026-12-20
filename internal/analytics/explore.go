@@ -310,6 +310,7 @@ func DatasetSchema() Schema {
 			Dims: dims(Dim{"repo", "Repo", false}, Dim{"session", "Session", false}, Dim{"kind", "Kind", false}, Dim{"source", "Hook or agent", false},
 				Dim{"event", "Hook event or tool", false}, Dim{"result", "Found something", false}, Dim{"query", "Query", false}),
 			Measures: memoryMeasures},
+		bugDataset(),
 	}}
 }
 
@@ -374,6 +375,10 @@ func derive(dataset string, m map[string]float64) {
 		m["avg_meeting_sec"] = ratio(m["meeting_sec"], m["meetings"])
 	case "job_steps":
 		m["avg_duration_sec"] = ratio(m["duration_sec"], m["timed_steps"])
+	case "bugs":
+		m["fix_rate"] = 100 * ratio(m["fixed"], m["bugs"])
+		m["avg_found_to_fixed_sec"] = ratio(m["found_to_fixed_sec"], m["fixed"])
+		m["fix_cost_per_bug"] = ratio(m["fix_cost"], m["bugs"])
 	case "memory":
 		looked := m["recalls"] + m["searches"]
 		m["hit_rate"] = 100 * ratio(looked-m["empty"], looked)
