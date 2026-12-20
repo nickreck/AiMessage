@@ -1,7 +1,7 @@
 import Foundation
 
 // A commission's bugs: what GET /v1/work/{id}/bugs sends and the bodies the Bugs page posts. Pure logic only; the
-// views are in Sources/Guild (WorkBugsPage.swift).
+// views are in Sources/Guild (WorkBugs.swift).
 
 /// How bad a bug is. The daemon's own words, lowest first.
 public enum BugSeverity: String, CaseIterable, Identifiable, Sendable {
@@ -69,6 +69,14 @@ public enum BugFix: Equatable, Sendable {
     case errand(session: String)
     /// A commission of its own.
     case commission(work: String)
+
+    /// How it is being fixed.
+    public var kind: BugFixKind {
+        switch self {
+        case .errand: return .errand
+        case .commission: return .commission
+        }
+    }
 }
 
 /// The cheap model's suggestion for a bug.
@@ -158,7 +166,7 @@ public struct BugItem: Identifiable, Equatable, Sendable {
     /// "Medium", or "Not rated yet" while triage has not rated it.
     public var severityText: String { severity?.label ?? (isSorting ? "Rating…" : "Not rated") }
 
-    /// "Rated by you" or "Suggested by the assistant"; empty when there is no severity.
+    /// "Set by you" or "Suggested by the assistant"; empty when there is no severity.
     public var severityNote: String {
         guard severity != nil else { return "" }
         return severitySource == "owner" ? "Set by you" : "Suggested by the assistant"
@@ -190,12 +198,7 @@ public struct BugItem: Identifiable, Equatable, Sendable {
     /// "Fixed by an errand", "Being fixed by a commission"; empty when no fix has started.
     public var fixText: String {
         guard let fix else { return "" }
-        let how: BugFixKind
-        switch fix {
-        case .errand: how = .errand
-        case .commission: how = .commission
-        }
-        return (status == .fixed ? "Fixed by " : "Being fixed by ") + how.withArticle
+        return (status == .fixed ? "Fixed by " : "Being fixed by ") + fix.kind.withArticle
     }
 
     // MARK: What the owner may do
@@ -203,8 +206,8 @@ public struct BugItem: Identifiable, Equatable, Sendable {
     /// Start a fix: only while open.
     public var canStart: Bool { status == .open }
     public var canChangeSeverity: Bool { status != .duplicate }
-    /// Won't fix and Duplicate of…: only while open.
-    public var canClose: Bool { status == .open }
+    /// Won't fix and Duplicate of…: while open or being fixed (the daemon ends either).
+    public var canClose: Bool { status == .open || status == .fixing }
     public var canReopen: Bool { status == .fixed || status == .wontFix || status == .duplicate }
 }
 

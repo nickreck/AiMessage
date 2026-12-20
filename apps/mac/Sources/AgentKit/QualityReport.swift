@@ -230,7 +230,7 @@ public enum QualityFormat {
     /// "$12.40", or "No data" (a median over no fixes).
     public static func money(_ v: Double?) -> String { v.map { BusinessFormat.money($0) } ?? noData }
 
-    /// A breakdown value in plain words: "github_issue" is "GitHub issue", "wont_fix" is "Wont fix", an empty one "Not set".
+    /// A breakdown value in plain words: "owner" is "Described by you", "github_issue" is "GitHub issue", an empty one "Not set"; any other gets its underscores turned to spaces and a capital.
     public static func groupLabel(_ value: String) -> String {
         switch value {
         case "": return "Not set"

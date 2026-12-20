@@ -132,7 +132,7 @@ final class BugsTests: XCTestCase {
         let open = bug(), fixing = bug(["status": "fixing"]), fixed = bug(["status": "fixed"])
         let wont = bug(["status": "wont_fix"]), dup = bug(["status": "duplicate", "duplicate_of": "b2"])
         XCTAssertEqual([open, fixing, fixed, wont, dup].map(\.canStart), [true, false, false, false, false])
-        XCTAssertEqual([open, fixing, fixed, wont, dup].map(\.canClose), [true, false, false, false, false])
+        XCTAssertEqual([open, fixing, fixed, wont, dup].map(\.canClose), [true, true, false, false, false])
         XCTAssertEqual([open, fixing, fixed, wont, dup].map(\.canReopen), [false, false, true, true, true])
         XCTAssertEqual([open, fixing, fixed, wont, dup].map(\.canChangeSeverity), [true, true, true, true, false])
     }

@@ -77,20 +77,7 @@ struct QualityReportBody: View {
             ("From found to fixed", t.foundToFixed),
         ] + t.inStatus.map { ("Time spent \($0.label.lowercased())", $0.spread) }
         return ReportSection("How long things take", note: "Typical is the middle case. Nine in ten are quicker than the slow end.") {
-            Grid(alignment: .leading, horizontalSpacing: AppSpacing.page, verticalSpacing: AppSpacing.md) {
-                GridRow {
-                    ForEach(["", "Bugs", "Typical", "Slow end"], id: \.self) { Text($0).font(AppFont.meta).foregroundStyle(.secondary) }
-                }
-                Divider().gridCellUnsizedAxes(.horizontal)
-                ForEach(rows, id: \.0) { name, spread in
-                    GridRow {
-                        Text(name).font(AppFont.body).lineLimit(1)
-                        Text("\(spread.count)").font(AppFont.body).monospacedDigit()
-                        figure(QualityFormat.typical(spread), missing: spread.medianSec == nil)
-                        figure(QualityFormat.slowEnd(spread), missing: spread.p90Sec == nil)
-                    }
-                }
-            }
+            SpreadTable(unit: "Bugs", rows: rows)
         }
     }
 
@@ -100,7 +87,7 @@ struct QualityReportBody: View {
         let c = report.cost, g = report.triage, n = report.counts
         return ReportSection("What fixing costs, and how well bugs are sorted", note: "Fix cost is what the agents spent on the fixes.") {
             VStack(alignment: .leading, spacing: AppSpacing.xxl) {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), alignment: .topLeading)], alignment: .leading, spacing: AppSpacing.xxl) {
+                StatGrid {
                     ReportStat(label: "Spent on fixes", value: BusinessFormat.money(c.totalUSD), detail: "\(c.bugsWithFix) bug\(c.bugsWithFix == 1 ? "" : "s") fixed with an agent.")
                     ReportStat(label: "Typical cost of a fix", value: QualityFormat.money(c.medianUSD), detail: "The middle case.")
                     ReportStat(label: "Fix cost against the feature", value: QualityFormat.percent(c.fixSharePct), detail: "Of what the same commissions cost to build.")
@@ -110,7 +97,7 @@ struct QualityReportBody: View {
                                detail: "\(n.reopenedBugs) reopened after a fix, \(n.reopens) time\(n.reopens == 1 ? "" : "s") in all.")
                 }
                 Divider()
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), alignment: .topLeading)], alignment: .leading, spacing: AppSpacing.xxl) {
+                StatGrid {
                     ReportStat(label: "Suggested fix kept", value: QualityFormat.percent(g.kindAgreementPct),
                                detail: "You started the way the assistant suggested (\(g.kindCompared) compared).")
                     ReportStat(label: "Suggested severity kept", value: QualityFormat.percent(g.severityAgreementPct),
@@ -240,21 +227,8 @@ struct QualityReportBody: View {
                 if f.isEmpty {
                     Text("No pull request has been followed in this period.").font(AppFont.body).foregroundStyle(.secondary)
                 }
-                Grid(alignment: .leading, horizontalSpacing: AppSpacing.page, verticalSpacing: AppSpacing.md) {
-                    GridRow {
-                        ForEach(["", "Pull requests", "Typical", "Slow end"], id: \.self) { Text($0).font(AppFont.meta).foregroundStyle(.secondary) }
-                    }
-                    Divider().gridCellUnsizedAxes(.horizontal)
-                    ForEach(rows, id: \.0) { name, spread in
-                        GridRow {
-                            Text(name).font(AppFont.body).lineLimit(1)
-                            Text("\(spread.count)").font(AppFont.body).monospacedDigit()
-                            figure(QualityFormat.typical(spread), missing: spread.medianSec == nil)
-                            figure(QualityFormat.slowEnd(spread), missing: spread.p90Sec == nil)
-                        }
-                    }
-                }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), alignment: .topLeading)], alignment: .leading, spacing: AppSpacing.xxl) {
+                SpreadTable(unit: "Pull requests", rows: rows)
+                StatGrid {
                     ReportStat(label: "Failed checks per commission", value: QualityFormat.average(f.ciFailuresPerCommission),
                                detail: "\(f.ciFailures) failed run\(f.ciFailures == 1 ? "" : "s") over \(f.commissionsWithCI) commission\(f.commissionsWithCI == 1 ? "" : "s").")
                     ReportStat(label: "Fixes Mend started by itself", value: "\(f.autoMend.runs)", detail: QualityFormat.mend(f.autoMend))
@@ -276,9 +250,40 @@ struct QualityReportBody: View {
             }
         }
     }
+}
 
-    /// A time; "No data" is quiet so it does not read as a figure.
-    private func figure(_ text: String, missing: Bool) -> some View {
+/// Stats in rows that wrap with the window.
+private struct StatGrid<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), alignment: .topLeading)], alignment: .leading, spacing: AppSpacing.xxl) { content }
+    }
+}
+
+/// Rows of "how long": how many cases, the typical time and the slow end. A time with nothing behind it says "No data" quietly.
+private struct SpreadTable: View {
+    /// What the count column counts: "Bugs" or "Pull requests".
+    let unit: String
+    let rows: [(String, QualityReport.Spread)]
+
+    var body: some View {
+        Grid(alignment: .leading, horizontalSpacing: AppSpacing.page, verticalSpacing: AppSpacing.md) {
+            GridRow {
+                ForEach(["", unit, "Typical", "Slow end"], id: \.self) { Text($0).font(AppFont.meta).foregroundStyle(.secondary) }
+            }
+            Divider().gridCellUnsizedAxes(.horizontal)
+            ForEach(rows, id: \.0) { name, spread in
+                GridRow {
+                    Text(name).font(AppFont.body).lineLimit(1)
+                    Text("\(spread.count)").font(AppFont.body).monospacedDigit()
+                    time(QualityFormat.typical(spread), missing: spread.medianSec == nil)
+                    time(QualityFormat.slowEnd(spread), missing: spread.p90Sec == nil)
+                }
+            }
+        }
+    }
+
+    private func time(_ text: String, missing: Bool) -> some View {
         Text(text).font(AppFont.body).monospacedDigit().foregroundStyle(missing ? .tertiary : .primary)
     }
 }

@@ -101,7 +101,7 @@ private struct AttachBugForm: View {
     @State private var busy = false
     @State private var error = ""
 
-    private var body_: JSON? { source == .words ? BugRequests.file(description: text) : BugRequests.file(issue: issue) }
+    private var request: JSON? { source == .words ? BugRequests.file(description: text) : BugRequests.file(issue: issue) }
 
     var body: some View {
         WorkSection(title: "Attach a bug") {
@@ -125,7 +125,7 @@ private struct AttachBugForm: View {
                 HStack {
                     if busy { ProgressView().controlSize(.small) }
                     Spacer()
-                    Button("Attach") { attach() }.buttonStyle(.borderedProminent).disabled(busy || body_ == nil)
+                    Button("Attach") { attach() }.buttonStyle(.borderedProminent).disabled(busy || request == nil)
                 }
             }
             .padding(AppSpacing.xl)
@@ -133,7 +133,7 @@ private struct AttachBugForm: View {
     }
 
     private func attach() {
-        guard let body = body_ else { return }
+        guard let body = request else { return }
         busy = true
         error = ""
         Task {
