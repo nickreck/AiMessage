@@ -343,6 +343,7 @@ struct TodoSheet: View {
             await load()
         }
         .task(id: tagFilter) { await load() }
+        .onChange(of: model.todosRevision) { _, _ in Task { await load() } }
         .sheet(isPresented: $wizard) {
             TodoWizard(repos: repos, knownTags: knownTags, repo: scope.isEmpty ? model.settings.str("active_repo") : scope,
                        tag: tagFilter) {
@@ -537,7 +538,7 @@ struct TodoSheet: View {
     }
 }
 
-/// Edits a to-do's title, prompt, notes, priority and linked session.
+/// Edits a to-do's description, priority, project, tags and linked session; the daemon names it.
 struct TodoEditor: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -547,8 +548,6 @@ struct TodoEditor: View {
     let saved: () async -> Void
     @State private var tags: [String] = []
     @State private var repo = ""
-    @State private var title = ""
-    @State private var prompt = ""
     @State private var notes = ""
     @State private var priority = 0
     @State private var sessionID = ""
@@ -556,14 +555,11 @@ struct TodoEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            SheetHeader(title: "Edit to-do")
-            TextField("Title", text: $title)
-            Text("Prompt").font(AppFont.meta).foregroundStyle(.secondary)
-            NoteEditor(text: $prompt, minHeight: 90)
-            Text("What Run sends to the agent. Leave empty to send the title and notes.")
+            SheetHeader(title: "Edit to-do", subtitle: todo.str("title"))
+            Text("What needs doing?").font(AppFont.meta).foregroundStyle(.secondary)
+            NoteEditor(text: $notes, minHeight: 160)
+            Text("Run sends this to an agent. Changing it names the to-do again.")
                 .font(AppFont.meta).foregroundStyle(.secondary)
-            Text("Notes").font(AppFont.meta).foregroundStyle(.secondary)
-            NoteEditor(text: $notes, minHeight: 60)
             Picker("Priority", selection: $priority) {
                 ForEach(TodoStyle.priorities.indices, id: \.self) { Text(TodoStyle.priorities[$0]).tag($0) }
             }
@@ -583,16 +579,14 @@ struct TodoEditor: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save") { Task { await save() } }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(!TodoStyle.canSave(original: todo.str("notes"), description: notes))
             }
         }
         .padding(AppSpacing.section)
-        .zoomedFrame(width: 520, height: 600)
+        .zoomedFrame(width: 520, height: 620)
         .onAppear {
-            title = todo.str("title")
             repo = todo.str("repo")
             tags = todo.strings("tags")
-            prompt = todo.str("prompt")
             notes = todo.str("notes")
             priority = Int(todo.int("priority") ?? 0)
             sessionID = todo.str("session_id")
@@ -601,10 +595,9 @@ struct TodoEditor: View {
 
     private func save() async {
         do {
-            _ = try await model.postJSON("/v1/todos/\(todo.str("id"))", [
-                "title": title.trimmingCharacters(in: .whitespaces), "prompt": prompt, "notes": notes,
-                "priority": priority, "session_id": sessionID, "repo": repo, "tags": tags,
-            ])
+            var body: JSON = ["priority": priority, "session_id": sessionID, "repo": repo, "tags": tags]
+            for (key, value) in TodoStyle.editFields(original: todo.str("notes"), description: notes) { body[key] = value }
+            _ = try await model.postJSON("/v1/todos/\(todo.str("id"))", body)
             await saved()
             dismiss()
         } catch { self.error = errorText(error) }
@@ -723,7 +716,6 @@ struct TodoWizard: View {
     let knownTags: [String]
     let created: () async -> Void
     @State private var step = 0
-    @State private var title = ""
     @State private var notes = ""
     @State private var repo: String
     @State private var priority = 0
@@ -769,14 +761,13 @@ struct TodoWizard: View {
         .zoomedFrame(width: 520, height: 520)
     }
 
-    private var canAdvance: Bool { step > 0 || !title.trimmingCharacters(in: .whitespaces).isEmpty }
+    private var canAdvance: Bool { step > 0 || !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     private var what: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            TextField("What needs doing?", text: $title)
-            Text("Description").font(AppFont.meta).foregroundStyle(.secondary)
-            NoteEditor(text: $notes, minHeight: 140)
-            Text("Run sends the title and this description to an agent, so say what it should do.")
+            Text("What needs doing?").font(AppFont.meta).foregroundStyle(.secondary)
+            NoteEditor(text: $notes, minHeight: 200)
+            Text("Describe it the way you would to a colleague. It is named for you, and Run sends this to an agent.")
                 .font(AppFont.meta).foregroundStyle(.secondary)
         }
     }
@@ -798,8 +789,7 @@ struct TodoWizard: View {
 
     private var review: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text(title).font(AppFont.section)
-            if !notes.isEmpty { Text(notes).foregroundStyle(.secondary).lineLimit(4) }
+            Text(notes).lineLimit(6)
             Label(repo.isEmpty ? "No repository" : repo, systemImage: "folder").font(AppFont.body)
             Label(TodoStyle.priorities[priority] + " priority", systemImage: "exclamationmark.circle").font(AppFont.body)
             if tags.isEmpty {
@@ -815,8 +805,7 @@ struct TodoWizard: View {
         defer { busy = false }
         do {
             let body: JSON = [
-                "title": title.trimmingCharacters(in: .whitespaces), "notes": notes,
-                "repo": repo, "priority": priority, "tags": tags,
+                "notes": notes, "repo": repo, "priority": priority, "tags": tags,
             ]
             _ = try await model.postJSON("/v1/todos", body)
             dismiss()

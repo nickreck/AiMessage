@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/aimessage/internal/store"
 )
 
 // fakeNamer stands in for the cheap model: it records the prompts it was given and answers
@@ -116,4 +117,107 @@ func TestTitledCommissionKeepsItsTitle(t *testing.T) {
 	if got := w.detail(d.Work.ID).Work.Title; got != "Speed up search" {
 		t.Fatalf("title = %q", got)
 	}
+}
+
+func (h *harness) todoTitle(id string) string {
+	h.t.Helper()
+	td, ok, err := h.srv.findTodo(id)
+	if err != nil || !ok {
+		h.t.Fatalf("todo %s: %v %v", id, ok, err)
+	}
+	return td.Title
+}
+
+func TestUntitledTodoIsNamedFromItsDescription(t *testing.T) {
+	h := newHarness(t)
+	f := &fakeNamer{name: "Dark mode toggle"}
+	h.srv.namer = f.fn
+	evs, unsub := h.srv.bus.Subscribe()
+	t.Cleanup(unsub)
+	var td store.Todo
+	notes := "add a toggle in settings so people can switch the app to a dark theme"
+	h.want(200, "POST", "/v1/todos", store.Todo{Notes: notes}, &td)
+	if td.Title != "add a toggle in settings so" {
+		t.Fatalf("placeholder title = %q", td.Title)
+	}
+	waitFor(t, "the to-do to be named", func() bool { return h.todoTitle(td.ID) == "Dark mode toggle" })
+	if got := f.calls(); len(got) != 1 || got[0] != notes {
+		t.Fatalf("namer prompts = %q", got)
+	}
+	deadline := time.After(15 * time.Second)
+	for {
+		select {
+		case ev := <-evs:
+			if ev.Type == "todos" {
+				return
+			}
+		case <-deadline:
+			t.Fatal("no todos event after naming")
+		}
+	}
+}
+
+func TestTodoPromptWinsOverNotesForNaming(t *testing.T) {
+	h := newHarness(t)
+	f := &fakeNamer{name: "Named"}
+	h.srv.namer = f.fn
+	var td store.Todo
+	h.want(200, "POST", "/v1/todos", store.Todo{Prompt: "the prompt", Notes: "the notes"}, &td)
+	waitFor(t, "the to-do to be named", func() bool { return h.todoTitle(td.ID) == "Named" })
+	if got := f.calls(); len(got) != 1 || got[0] != "the prompt" {
+		t.Fatalf("namer prompts = %q", got)
+	}
+}
+
+func TestTitledTodoKeepsItsTitle(t *testing.T) {
+	h := newHarness(t)
+	f := &fakeNamer{name: "Model name"}
+	h.srv.namer = f.fn
+	var td store.Todo
+	h.want(200, "POST", "/v1/todos", store.Todo{Title: "Mine", Notes: "some description"}, &td)
+	h.want(200, "POST", "/v1/todos/"+td.ID, map[string]any{"notes": "a new description"}, nil)
+	time.Sleep(200 * time.Millisecond)
+	if got := f.calls(); len(got) != 0 {
+		t.Fatalf("namer was called for a titled to-do: %q", got)
+	}
+	if got := h.todoTitle(td.ID); got != "Mine" {
+		t.Fatalf("title = %q", got)
+	}
+}
+
+func TestClearingATodoTitleRenamesItFromTheDescription(t *testing.T) {
+	h := newHarness(t)
+	f := &fakeNamer{name: "Faster search"}
+	h.srv.namer = f.fn
+	var td store.Todo
+	h.want(200, "POST", "/v1/todos", store.Todo{Title: "Old", Notes: "old", Prompt: "old prompt"}, &td)
+	// What the app's edit sheet sends when the description changes.
+	h.want(200, "POST", "/v1/todos/"+td.ID, map[string]any{"title": "", "prompt": "", "notes": "make search faster"}, nil)
+	waitFor(t, "the to-do to be renamed", func() bool { return h.todoTitle(td.ID) == "Faster search" })
+	if got := f.calls(); len(got) != 1 || got[0] != "make search faster" {
+		t.Fatalf("namer prompts = %q", got)
+	}
+}
+
+func TestOwnerTodoTitleWinsOverModelName(t *testing.T) {
+	h := newHarness(t)
+	f := &fakeNamer{name: "Model name", release: make(chan struct{})}
+	h.srv.namer = f.fn
+	var td store.Todo
+	h.want(200, "POST", "/v1/todos", store.Todo{Notes: "do a thing"}, &td)
+	waitFor(t, "the namer to be asked", func() bool { return len(f.calls()) == 1 })
+	h.want(200, "POST", "/v1/todos/"+td.ID, map[string]any{"title": "Mine"}, nil)
+	close(f.release)
+	time.Sleep(200 * time.Millisecond)
+	if got := h.todoTitle(td.ID); got != "Mine" {
+		t.Fatalf("title = %q, want the owner's Mine", got)
+	}
+}
+
+func TestTodoNeedsATitleOrADescription(t *testing.T) {
+	h := newHarness(t)
+	h.want(400, "POST", "/v1/todos", store.Todo{}, nil)
+	var td store.Todo
+	h.want(200, "POST", "/v1/todos", store.Todo{Title: "x"}, &td)
+	h.want(400, "POST", "/v1/todos/"+td.ID, map[string]any{"title": " "}, nil)
 }

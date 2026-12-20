@@ -31,9 +31,13 @@ Finished to-dos sink into a **Completed** group at the bottom. To-dos are local.
 
 `n` opens a three-step wizard.
 
-1. **What.** A title, optional notes, and an optional prompt. **Run** sends the prompt to the agent. With no prompt, it sends the title and notes.
+1. **What.** Describe what needs doing. There is no title to write: the to-do starts with the first words of the description, and a moment later the cheapest Claude model (haiku) names it. **Run** sends the description to the agent.
 2. **Organize.** A repo, a priority, and tags. Pick an existing tag or type a new one.
-3. **Review.** Check the summary, then **Create** to save it, or **Create & Run** to save it and start a session on it.
+3. **Review.** Check the summary, then **Create** to save it.
+
+Editing a to-do (`e`) shows the same description with the priority, repo, tags and linked session. Changing the description names the to-do again and drops any prompt set from the CLI or API, so **Run** sends what you see.
+
+Through the API, `POST /v1/todos` and `POST /v1/todos/{id}` accept an empty `title` when there is a `prompt` or `notes`: the to-do is named from the prompt, else the notes. A to-do with neither a title nor a description is a `400`. A title you set before the name arrives is kept.
 
 ## Running a to-do as an errand
 

@@ -278,6 +278,21 @@ public enum SessionOrder {
 public enum TodoStyle {
     public static let priorities = ["None", "Low", "Medium", "High"]
 
+    /// Whether a to-do's description can be saved: it needs one, unless it was already empty and
+    /// is unchanged (an old to-do that only ever had a title).
+    public static func canSave(original: String, description: String) -> Bool {
+        !trimmed(description).isEmpty || trimmed(original) == trimmed(description)
+    }
+
+    /// The text fields an edit sends. A changed description clears the title, so the daemon names
+    /// the to-do again from it, and clears any old prompt, so Run sends what the owner sees.
+    public static func editFields(original: String, description: String) -> [String: String] {
+        if trimmed(original) == trimmed(description) { return ["notes": description] }
+        return ["notes": description, "title": "", "prompt": ""]
+    }
+
+    private static func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
+
     /// "!", "!!" or "!!!" for priority 1-3; empty for none.
     public static func marks(_ priority: Int) -> String {
         String(repeating: "!", count: max(0, min(priority, 3)))

@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -146,11 +147,35 @@ func (s *Server) saveTodo(w http.ResponseWriter, r *http.Request) {
 	if td.CreatedAt.IsZero() {
 		td.CreatedAt = time.Now()
 	}
+	describe, err := placeholderTitle(&td)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := s.store.SaveTodo(td); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if describe != "" {
+		go s.nameTodo(td.ID, td.Title, describe)
+	}
 	writeJSON(w, http.StatusOK, td)
+}
+
+// placeholderTitle gives a to-do with no title the first words of its description (the prompt,
+// else the notes) and returns that description for the model to name it from. It returns "" when
+// the to-do has a title, and an error when it has neither a title nor a description.
+func placeholderTitle(td *store.Todo) (string, error) {
+	td.Title = strings.TrimSpace(td.Title)
+	if td.Title != "" {
+		return "", nil
+	}
+	describe := strings.TrimSpace(firstNonEmptyStr(strings.TrimSpace(td.Prompt), td.Notes))
+	if describe == "" {
+		return "", errors.New("a to-do needs a title or a description")
+	}
+	td.Title = firstWordsOf(describe, 6)
+	return describe, nil
 }
 
 func (s *Server) deleteTodo(w http.ResponseWriter, r *http.Request) {
@@ -233,9 +258,19 @@ func (s *Server) updateTodo(w http.ResponseWriter, r *http.Request) {
 		}
 		td.Done = *body.Done
 	}
+	describe := ""
+	if body.Title != nil {
+		if describe, err = placeholderTitle(&td); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	if err := s.store.SaveTodo(td); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if describe != "" {
+		go s.nameTodo(td.ID, td.Title, describe)
 	}
 	writeJSON(w, http.StatusOK, td)
 }

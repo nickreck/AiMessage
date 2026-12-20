@@ -4,6 +4,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/nickreck/aimessage/internal/events"
 	"github.com/nickreck/aimessage/internal/naming"
 	"github.com/nickreck/aimessage/internal/store"
 )
@@ -55,4 +56,20 @@ func (s *Server) nameWork(workID, placeholder, objective string) {
 		_, _ = s.sess.RenameFrom(wk.ManagerSession, "Plan: "+placeholder, "Plan: "+title)
 	}
 	s.workChanged(workID)
+}
+
+// nameTodo gives a to-do saved without a title one made from its description, and tells the app
+// to reload its to-dos. placeholder is the first-words title it was saved with.
+func (s *Server) nameTodo(id, placeholder, describe string) {
+	if s.namer == nil {
+		return
+	}
+	title := s.namer(describe)
+	if title == "" || title == placeholder {
+		return
+	}
+	if changed, err := s.store.RenameTodoFrom(id, placeholder, title); err != nil || !changed {
+		return
+	}
+	s.bus.Publish(events.Event{Type: "todos", Data: map[string]string{"id": id}})
 }

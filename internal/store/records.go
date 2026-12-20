@@ -369,6 +369,17 @@ func (s *Store) SaveTodo(td Todo) error {
 	return err
 }
 
+// RenameTodoFrom changes a to-do's title only while it is still from, so a title the owner typed
+// in the meantime is kept. It reports whether the title changed.
+func (s *Store) RenameTodoFrom(id, from, to string) (bool, error) {
+	res, err := s.DB.Exec(`UPDATE todos SET title=? WHERE id=? AND title=?`, to, id, from)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // ListTodos returns todos in the order to work on them: open ones first (highest
 // priority, then oldest), finished ones last (most recently finished first).
 // An empty repo returns every todo.
