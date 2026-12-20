@@ -458,3 +458,106 @@ func TestValidateRejectsUnknownPreferredModel(t *testing.T) {
 		t.Fatal("ValidPlannerModel")
 	}
 }
+
+// requireOrderedEstimate checks that an assignment carries a point estimate inside its range.
+func requireOrderedEstimate(t *testing.T, what string, a Assignment) {
+	t.Helper()
+	if a.EstBaseMicros <= 0 || a.EstLowMicros > a.EstBaseMicros || a.EstBaseMicros > a.EstHighMicros {
+		t.Errorf("%s: low %d, base %d, high %d", what, a.EstLowMicros, a.EstBaseMicros, a.EstHighMicros)
+	}
+}
+
+func TestAssignmentsCarryTheBaseEstimate(t *testing.T) {
+	cfg := DefaultConfig()
+	r := req(KindBackend, 4, RiskLow, ContextMedium)
+	pr := CatalogPrices{}
+
+	routed := Route(r, cfg, allAvail(), pr, Budget{})
+	requireOrderedEstimate(t, "Route", routed)
+	rng, ok := EstimateCost(r, routed.Model, routed.Effort, cfg.Estimates, pr)
+	if !ok || routed.EstBaseMicros != rng.BaseMicros {
+		t.Errorf("Route base %d, want the estimate's %d", routed.EstBaseMicros, rng.BaseMicros)
+	}
+	chosen := 0
+	for _, c := range routed.Considered {
+		if !c.Eligible {
+			continue
+		}
+		if c.EstBaseMicros <= 0 || c.EstLowMicros > c.EstBaseMicros || c.EstBaseMicros > c.EstHighMicros {
+			t.Errorf("considered %s: low %d, base %d, high %d", c.Model, c.EstLowMicros, c.EstBaseMicros, c.EstHighMicros)
+		}
+		if c.Chosen {
+			chosen++
+			if c.EstBaseMicros != routed.EstBaseMicros {
+				t.Errorf("the chosen candidate's base %d differs from the assignment's %d", c.EstBaseMicros, routed.EstBaseMicros)
+			}
+		}
+	}
+	if chosen != 1 {
+		t.Errorf("%d chosen candidates", chosen)
+	}
+
+	preferred := RoutePreferred(r, "opus", cfg, allAvail(), pr, Budget{})
+	if preferred.Model != "opus" {
+		t.Fatalf("setup: %+v", preferred)
+	}
+	requireOrderedEstimate(t, "RoutePreferred", preferred)
+
+	overridden := Override(r, "opus", "high", cfg, allAvail(), pr)
+	requireOrderedEstimate(t, "Override", overridden)
+	if unpriced := Override(r, "unpriced-model", "", cfg, allAvail(), pr); unpriced.EstBaseMicros != 0 || unpriced.EstLowMicros != 0 {
+		t.Errorf("Override of a model with no price must carry no estimate: %+v", unpriced)
+	}
+
+	escalated := Escalate(routed, "verification failed", cfg, allAvail(), pr, Budget{})
+	if escalated.Blocked() {
+		t.Fatalf("setup: %+v", escalated)
+	}
+	requireOrderedEstimate(t, "Escalate", escalated)
+	if escalated.EstBaseMicros == routed.EstBaseMicros {
+		t.Errorf("the escalated base %d must be the new route's, not the old %d", escalated.EstBaseMicros, routed.EstBaseMicros)
+	}
+	if routed.EstBaseMicros <= 0 {
+		t.Error("Escalate changed its input")
+	}
+}
+
+func TestBlockedAssignmentsHaveNoBaseEstimate(t *testing.T) {
+	cfg := DefaultConfig()
+	r := req(KindBackend, 4, RiskLow, ContextMedium)
+	pr := CatalogPrices{}
+
+	over := Route(r, cfg, allAvail(), pr, Budget{Limited: true})
+	if !over.Blocked() || over.EstBaseMicros != 0 {
+		t.Errorf("Route over budget: %+v", over)
+	}
+	// Candidates rejected for the budget keep their range, and the base with it.
+	for _, c := range over.Considered {
+		if c.Rejected != "" && c.EstLowMicros > 0 && c.EstBaseMicros <= 0 {
+			t.Errorf("considered %s has a range but no base", c.Model)
+		}
+	}
+	none := Route(r, cfg, fakeAvail{missing: map[string]bool{"sonnet": true, "opus": true}}, pr, Budget{})
+	if !none.Blocked() || none.EstBaseMicros != 0 {
+		t.Errorf("Route with nothing installed: %+v", none)
+	}
+
+	// An escalation that blocks drops the estimate of the assignment it started from.
+	start := Route(r, cfg, allAvail(), pr, Budget{})
+	if start.EstBaseMicros <= 0 {
+		t.Fatalf("setup: %+v", start)
+	}
+	blocked := Escalate(start, "x", cfg, fakeAvail{missing: map[string]bool{"opus": true, "fable": true, "sonnet": true}}, pr, Budget{})
+	if !blocked.Blocked() || blocked.EstBaseMicros != 0 || blocked.EstLowMicros != 0 || blocked.EstHighMicros != 0 {
+		t.Errorf("Escalate to nothing: %+v", blocked)
+	}
+	tooMany := start
+	tooMany.Escalations = make([]Escalation, MaxEscalations)
+	if e := Escalate(tooMany, "x", cfg, allAvail(), pr, Budget{}); !e.Blocked() || e.EstBaseMicros != 0 {
+		t.Errorf("Escalate past the limit: %+v", e)
+	}
+	top := Route(req(KindBackend, 5, RiskLow, ContextMedium), cfg, allAvail(), pr, Budget{})
+	if e := Escalate(top, "x", cfg, allAvail(), pr, Budget{}); !e.Blocked() || e.EstBaseMicros != 0 {
+		t.Errorf("Escalate from the top tier: %+v", e)
+	}
+}

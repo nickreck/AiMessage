@@ -406,6 +406,9 @@ func (s *Service) PieceStarted(workID, pieceID, sessionID, worktree, branch stri
 	piece, _ := gx.Graph.Piece(pieceID)
 	data := map[string]any{"piece": pieceID, "session": sessionID, "worktree": worktree, "branch": branch, "model": row.Model, "effort": row.Effort,
 		"tier": row.Tier, "attempt": row.Attempts, "plan_version": w.ApprovedVersion}
+	var claimed factory.Assignment
+	_ = json.Unmarshal([]byte(row.AssignmentJSON), &claimed) // an unreadable assignment leaves the base at zero
+	addEstimate(data, row.EstLowMicros, row.EstHighMicros, claimed.EstBaseMicros)
 	// The ledger entries are what the piece's cost is attributed through; a failure is returned so the
 	// next reconcile (which repairs a builder with no piece_started entry) writes them again.
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindPieceStarted, FromRole: RoleSystem, ToRole: RoleOwner, Title: fmt.Sprintf("Builder started: %s", piece.Title),
@@ -419,6 +422,12 @@ func (s *Service) PieceStarted(workID, pieceID, sessionID, worktree, branch stri
 	}
 	s.changed(workID)
 	return nil
+}
+
+// addEstimate puts a piece's cost estimate, in micro-dollars, into a ledger entry's data so the
+// ledger holds every estimate the system made, with the point the range is built around.
+func addEstimate(data map[string]any, low, high, base int64) {
+	data["est_low_micros"], data["est_high_micros"], data["est_base_micros"] = low, high, base
 }
 
 // DependencySummaries are what a piece's dependencies' builders reported.
@@ -895,10 +904,12 @@ func (s *Service) EscalatePiece(workID, pieceID, reason string) (EscalateResult,
 		}
 	}
 	piece, _ := gx.Graph.Piece(pieceID)
+	escalatedData := map[string]any{"piece": pieceID, "reason": reason, "from_tier": prev.Tier, "to_tier": next.Tier, "model": next.Model, "effort": next.Effort,
+		"old_session": res.OldSession, "escalations": row.Escalations + 1}
+	addEstimate(escalatedData, next.EstLowMicros, next.EstHighMicros, next.EstBaseMicros)
 	s.note(w, store.WorkEntry{Kind: KindPieceEscalated, FromRole: RoleSystem, ToRole: RoleOwner, Title: fmt.Sprintf("Piece %s moves to a stronger builder", pieceID),
-		Body: fmt.Sprintf("%s (%s): %s. It continues on tier %d with %s/%s.", pieceID, piece.Title, reason, next.Tier, next.Model, orDefault(next.Effort, "default")),
-		Data: map[string]any{"piece": pieceID, "reason": reason, "from_tier": prev.Tier, "to_tier": next.Tier, "model": next.Model, "effort": next.Effort,
-			"old_session": res.OldSession, "escalations": row.Escalations + 1},
+		Body:    fmt.Sprintf("%s (%s): %s. It continues on tier %d with %s/%s.", pieceID, piece.Title, reason, next.Tier, next.Model, orDefault(next.Effort, "default")),
+		Data:    escalatedData,
 		IdemKey: fmt.Sprintf("pieceescalated:%s:%s:%d", w.ID, pieceID, row.Escalations+1)})
 	s.changed(workID)
 	s.wake(workID)
