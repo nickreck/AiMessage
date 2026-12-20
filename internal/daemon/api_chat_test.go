@@ -11,12 +11,15 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/events"
 	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/status"
 )
 
 // chatAgent replaces the harness's fake claude with one that speaks
@@ -146,9 +149,13 @@ func TestChatSessionConversation(t *testing.T) {
 		t.Errorf("the prompt must be sent as a message, not an argument: %q", argv)
 	}
 
-	// a conversation that is not working is waiting for the user
+	// a conversation that is not working is waiting for the user, once it has stayed quiet for
+	// status.SettleAfter: the clock runs that long on every poll rather than the test waiting it out
+	var skew atomic.Int64
+	h.srv.sess.SetClock(func() time.Time { return time.Now().Add(time.Duration(skew.Load())) })
 	waitFor(t, "waiting status", func() bool {
 		h.srv.sess.Tick()
+		skew.Add(int64(status.SettleAfter))
 		var got sessions.Row
 		h.want(200, "GET", "/v1/sessions/"+row.ID, nil, &got)
 		return got.Status == sessions.StatusWaiting
@@ -484,6 +491,11 @@ func lastLine(s string) string {
 	return lines[len(lines)-1]
 }
 
+// pastedImageBytes is an image whose base64 form (about 2.2 MB) is just over the 2 MB default body
+// limit. The fake chat agent is a bash loop that reads a line a byte at a time, so a bigger image
+// only makes the test slow without testing anything more.
+const pastedImageBytes = 1700000
+
 // A pasted screenshot travels as base64 inside the send body. A body past the 2 MB default
 // used to be cut short and rejected; chat sends must accept a few max-size attachments.
 func TestChatSendAcceptsALargeAttachment(t *testing.T) {
@@ -492,7 +504,7 @@ func TestChatSendAcceptsALargeAttachment(t *testing.T) {
 	row := h.newChat("hello")
 	waitFor(t, "first answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: hello" })
 
-	png := bytes.Repeat([]byte{0x89}, 3<<20) // about 4 MB once base64 encoded
+	png := bytes.Repeat([]byte{0x89}, pastedImageBytes)
 	body := ChatSendRequest{Text: "look", Attachments: []ChatAttachment{{Name: "shot.png", MediaType: "image/png", Data: base64.StdEncoding.EncodeToString(png)}}}
 	h.want(200, "POST", "/v1/sessions/"+row.ID+"/chat/send", body, nil)
 	// the whole image arrives intact: it is saved under the session's attachments folder

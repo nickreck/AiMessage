@@ -6,9 +6,12 @@ import (
 	"testing"
 )
 
-// TestMain points HOME at a throwaway dir so no test can write the real
+// TestMain runs the tests as parallel processes when it can, and otherwise points HOME at a throwaway dir so no test can write the real
 // ~/.claude, ~/.claude.json or ~/.grok config.
 func TestMain(m *testing.M) {
+	if code, ok := runSharded(); ok { // see shard_test.go
+		os.Exit(code)
+	}
 	home, err := os.MkdirTemp("", "guild-test-home")
 	if err != nil {
 		panic(err)

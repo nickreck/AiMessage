@@ -33,6 +33,11 @@ func buildGuild(t testing.TB) string {
 	if testing.Short() {
 		t.Skip("latency test builds and runs the CLI")
 	}
+	// It builds the CLI, starts a real daemon twice and times hook calls: 15 to 20 seconds. CI runs
+	// it; locally it is opt-in, so a routine go test of the repo stays quick.
+	if os.Getenv("CI") == "" && os.Getenv("GUILD_LATENCY_TEST") == "" {
+		t.Skip("latency budgets run on CI; set GUILD_LATENCY_TEST=1 to run them here")
+	}
 	out := filepath.Join(t.TempDir(), "guild")
 	cmd := exec.Command("go", "build", "-o", out, "github.com/nickreck/guild/cmd/guild")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0")
