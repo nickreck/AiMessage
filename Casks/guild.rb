@@ -1,6 +1,6 @@
 cask "guild" do
-  version "2.6.1"
-  sha256 "f65a8ecbe68d589df26f377b49f76960fb2202b867e43644455d08e76cbe668b"
+  version "2.7.0"
+  sha256 "568caba4439d7f1651e9641cb852917ce91ab62e593eb80effd60b12d1b68422"
 
   url "https://github.com/nickreck/Guild/releases/download/v#{version}/AiMessage-#{version}.zip"
   name "Guild"
