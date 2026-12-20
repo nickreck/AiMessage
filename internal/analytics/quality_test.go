@@ -134,7 +134,7 @@ func qualityFixture(t *testing.T) *bizEnv {
 			t.Fatal(err)
 		}
 		for _, e := range x.events {
-			_, err := b.st.UpdateBug(x.bug.ID, e.kind, e.data, func(bg *store.Bug) error {
+			_, err := b.st.UpdateBug(x.bug.ID, []store.BugNote{{Kind: e.kind, Data: e.data}}, func(bg *store.Bug) error {
 				bg.Status = e.to
 				switch e.kind {
 				case "fix_started":

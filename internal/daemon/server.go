@@ -87,6 +87,8 @@ type Server struct {
 	// namer names a commission or errand from its prompt, "" when it cannot; nil leaves the
 	// first-words name in place (tests that do not set it).
 	namer func(prompt string) string
+	// triages runs bug triage in the background; shutdown stops it.
+	triages bgTasks
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -138,6 +140,7 @@ func Run() error {
 	go srv.notifyLoop(osascriptNotify)
 	go srv.historyLoop()
 	go srv.usageBackfillLoop()
+	srv.retriagePending()
 	go srv.prLoop(prPollEvery)
 	go srv.prWatchLoop()
 	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
@@ -214,6 +217,7 @@ func (s *Server) shutdown() {
 		// daemon; the events handler drains this before it exits.
 		s.bus.Publish(events.Event{Type: "quit"})
 		close(s.quit)
+		s.triages.stop() // a triage cut short leaves its bug pending, triaged again at the next start
 		<-s.loopDone
 		if o := s.orch.Load(); o != nil {
 			o.Wait() // quit is closed, so its goroutines are finishing

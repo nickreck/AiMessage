@@ -1,12 +1,14 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/nickreck/guild/internal/agents"
@@ -35,7 +37,7 @@ const (
 	kindPRSize = "pr_size"
 )
 
-// triageTimeout bounds the cheap model's triage of a bug; filing waits for it.
+// triageTimeout bounds the cheap model's triage of a bug, which runs after filing replies.
 const triageTimeout = 45 * time.Second
 
 // maxBugText caps a bug's description, so a pasted log cannot swell every reply, and maxBugTitle its
@@ -177,7 +179,7 @@ func (s *Server) listBugs(w http.ResponseWriter, r *http.Request) {
 }
 
 // fileBug records a bug in a commission (open or closed), points the commission's ledger at it and
-// triages it.
+// replies at once; triage runs in the background and publishes the bugs event when it is done.
 func (s *Server) fileBug(w http.ResponseWriter, r *http.Request) {
 	wk, ok := s.getWorkOr404(w, r)
 	if !ok {
@@ -200,8 +202,7 @@ func (s *Server) fileBug(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("the description is longer than %d characters", maxBugText))
 		return
 	}
-	b := store.Bug{ID: id.New(), WorkID: wk.ID, Repo: wk.Repo, Description: desc, Title: firstWordsOf(desc, 8), Source: store.BugSourceOwner}
-	report := desc
+	b := store.Bug{ID: id.New(), WorkID: wk.ID, Repo: wk.Repo, Description: desc, Title: bugPlaceholder(desc), Source: store.BugSourceOwner}
 	if req.IssueNumber > 0 {
 		issue, code, err := s.repoIssue(wk, req.IssueNumber)
 		if err != nil {
@@ -210,9 +211,11 @@ func (s *Server) fileBug(w http.ResponseWriter, r *http.Request) {
 		}
 		b.Source, b.IssueNumber, b.IssueURL = store.BugSourceIssue, issue.Number, issue.URL
 		b.Title, b.Description = issue.Title, issue.Body
-		report = strings.TrimSpace(issue.Title + "\n\n" + issue.Body)
 	}
-	s.copyFeature(wk, &b)
+	if err := s.copyFeature(wk, &b); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	b, err := s.store.FileBug(b)
 	if errors.Is(err, store.ErrIssueFiled) {
 		if other, gerr := s.store.BugByIssue(wk.Repo, req.IssueNumber); gerr == nil {
@@ -224,7 +227,7 @@ func (s *Server) fileBug(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.pointLedgerAt(b, store.BugEventFiled, "A bug was filed: "+b.Title, store.Excerpt(b.Description, 500), nil)
-	b = s.triageBug(b, wk, report)
+	s.triages.run(func(ctx context.Context) { s.triageBug(ctx, b, wk.Objective) })
 	s.bugsChanged(b)
 	s.replyBug(w, b)
 }
@@ -248,58 +251,77 @@ func (s *Server) repoIssue(wk store.Work, n int) (github.Issue, int, error) {
 }
 
 // copyFeature copies onto a new bug what the feature was when it was filed: when its pull request was
-// merged, the pull request, its size and the commission's cost. What is not known stays absent.
-func (s *Server) copyFeature(wk store.Work, b *store.Bug) {
-	if at, ok := s.mergedAt(wk); ok {
+// merged, the pull request, its size and the commission's cost. What is not known stays absent; a
+// ledger that cannot be read is an error.
+func (s *Server) copyFeature(wk store.Work, b *store.Bug) error {
+	at, merged, err := s.mergedAt(wk)
+	if err != nil {
+		return err
+	}
+	if merged {
 		b.FeatureMergedAt = &at
 	}
 	if d, ok := s.workPRDeliverable(wk.ID); ok {
 		b.FeaturePRNumber, b.FeaturePRURL = d.Number, d.URL
-		b.FeatureChangedLines = s.prLines(wk, d.Number)
+		if b.FeatureChangedLines, err = s.prLines(wk, d.Number); err != nil {
+			return err
+		}
 	}
 	b.FeatureCostMicros = s.workCost(s.workSessions(wk.ID)).CostMicros
+	return nil
 }
 
 // mergedAt is when the commission's pull request was merged, from its ledger.
-func (s *Server) mergedAt(wk store.Work) (time.Time, bool) {
-	ends, _ := s.store.EntriesOfKind(wk.ID, work.KindDeliverableState)
-	merged, _ := s.store.EntriesOfKind(wk.ID, work.KindPRMerged)
-	for _, e := range append(ends, merged...) {
+func (s *Server) mergedAt(wk store.Work) (time.Time, bool, error) {
+	var es []store.WorkEntry
+	for _, kind := range []string{work.KindDeliverableState, work.KindPRMerged} {
+		got, err := s.store.EntriesOfKind(wk.ID, kind)
+		if err != nil {
+			return time.Time{}, false, fmt.Errorf("reading the commission's ledger: %w", err)
+		}
+		es = append(es, got...)
+	}
+	for _, e := range es {
 		if state, _ := e.Data["state"].(string); e.Kind == work.KindPRMerged || strings.EqualFold(state, work.PRStateMerged) {
-			return e.At, true
+			return e.At, true, nil
 		}
 	}
 	if wk.Phase == work.PhaseMerged {
-		return wk.UpdatedAt, true
+		return wk.UpdatedAt, true, nil
 	}
-	return time.Time{}, false
+	return time.Time{}, false, nil
 }
 
 // prLines is the size (additions plus deletions) of the commission's pull request n: as recorded when
-// it was merged, else as last read, else as GitHub says now. nil when none of them knows.
-func (s *Server) prLines(wk store.Work, n int) *int {
-	if es, _ := s.store.EntriesOfKind(wk.ID, kindPRSize); len(es) > 0 {
+// it was merged, else as last read, else as GitHub says now. nil when none of them knows; an error
+// only when the ledger cannot be read.
+func (s *Server) prLines(wk store.Work, n int) (*int, error) {
+	es, err := s.store.EntriesOfKind(wk.ID, kindPRSize)
+	if err != nil {
+		return nil, fmt.Errorf("reading the commission's ledger: %w", err)
+	}
+	if len(es) > 0 {
 		add, _ := es[len(es)-1].Data["additions"].(float64)
 		del, _ := es[len(es)-1].Data["deletions"].(float64)
 		lines := int(add + del)
-		return &lines
+		return &lines, nil
 	}
 	last, _ := s.prWatch.poll(wk.ID)
 	d := last.detail
 	if d.Number != n {
 		dir, err := s.workRepoPath(wk)
 		if err != nil {
-			return nil
+			return nil, nil
 		}
 		if d, err = github.ViewDetailRef(dir, strconv.Itoa(n)); err != nil {
-			return nil
+			return nil, nil // GitHub cannot say now: the size stays unknown
 		}
 	}
 	if d.Additions+d.Deletions == 0 {
-		return nil // GitHub did not say
+		return nil, nil // GitHub did not say
 	}
 	lines := d.Additions + d.Deletions
-	return &lines
+	return &lines, nil
 }
 
 // recordPRSize notes the size of a commission's pull request GitHub just reported merged.
@@ -333,41 +355,127 @@ func (s *Server) pointLedgerAt(b store.Bug, event, title, body string, data map[
 	}
 }
 
-// triageBug asks the cheap model how to fix the bug and how bad it is, and records the suggestion,
-// or that triage failed. The owner's severity and an issue's title are kept.
-func (s *Server) triageBug(b store.Bug, wk store.Work, report string) store.Bug {
-	t, terr := naming.TriageBug(s.bin("claude"), naming.BugReport{Report: report, Feature: wk.Objective}, triageTimeout)
+// bugPlaceholder is the title a described bug has until triage names it: its first words.
+func bugPlaceholder(description string) string { return firstWordsOf(description, 8) }
+
+// triageReport is what triage reads of a bug: the owner's words, or the issue's title and body.
+func triageReport(b store.Bug) string {
+	if b.Source == store.BugSourceIssue {
+		return strings.TrimSpace(b.Title + "\n\n" + b.Description)
+	}
+	return b.Description
+}
+
+// triageBug asks the cheap model how to fix the bug and how bad it is, and records the suggestion, or
+// that triage failed, with a triaged event; then it tells the app. The owner's severity, a title the
+// owner gave and an issue's title are kept. A triage cut short by ctx (the daemon quits) writes
+// nothing: the bug stays pending and is triaged when the daemon starts again.
+func (s *Server) triageBug(ctx context.Context, b store.Bug, objective string) {
+	t, terr := naming.TriageBug(ctx, s.bin("claude"), naming.BugReport{Report: triageReport(b), Feature: objective}, triageTimeout)
+	if ctx.Err() != nil {
+		return
+	}
 	data := map[string]any{"model": naming.CheapModel}
 	if terr != nil {
 		data["failed"], data["error"] = true, terr.Error()
 	} else {
 		data["kind"], data["severity"] = t.Kind, t.Severity
 	}
-	got, err := s.store.UpdateBug(b.ID, store.BugEventTriaged, data, func(x *store.Bug) error {
+	got, err := s.store.UpdateBug(b.ID, []store.BugNote{{Kind: store.BugEventTriaged, Data: data}}, func(x *store.Bug) error {
+		if x.TriageState != store.TriageStatePending {
+			return errBugConflict // triaged meanwhile
+		}
 		x.TriageModel = naming.CheapModel
 		if terr != nil {
 			x.TriageFailed = true
 			return nil
 		}
-		x.TriageFailed = false
 		x.TriageKind, x.TriageReason, x.SuggestedSeverity = t.Kind, t.Reason, t.Severity
 		if x.SeveritySource != store.SeverityByOwner {
 			x.Severity, x.SeveritySource = t.Severity, store.SeverityByTriage
 		}
-		if x.Source == store.BugSourceOwner && x.Title == b.Title {
+		if x.Source == store.BugSourceOwner && x.Title == bugPlaceholder(x.Description) {
 			x.Title = t.Title
 		}
 		return nil
 	})
+	if errors.Is(err, errBugConflict) {
+		return
+	}
 	if err != nil {
 		slog.Warn("bugs: recording triage", "bug", b.ID, "err", err)
-		return b
+		return
 	}
-	return got
+	s.bugsChanged(got)
+}
+
+// retriagePending triages, one after another in the background, the bugs whose triage a quit cut
+// short. The daemon runs it once when it starts.
+func (s *Server) retriagePending() {
+	s.triages.run(func(ctx context.Context) {
+		bugs, err := s.store.ListBugs(store.BugQuery{})
+		if err != nil {
+			slog.Warn("bugs: finding bugs waiting for triage", "err", err)
+			return
+		}
+		for _, b := range bugs {
+			if ctx.Err() != nil {
+				return
+			}
+			if b.TriageState != store.TriageStatePending {
+				continue
+			}
+			wk, err := s.store.GetWork(b.WorkID)
+			if err != nil {
+				slog.Warn("bugs: the commission of a bug waiting for triage", "bug", b.ID, "err", err)
+				continue
+			}
+			s.triageBug(ctx, b, wk.Objective)
+		}
+	})
+}
+
+// bgTasks runs background work that stops when the daemon quits: stop cancels every task's context
+// and waits for them to end, and no task starts after it.
+type bgTasks struct {
+	mu      sync.Mutex
+	ctx     context.Context
+	cancel  context.CancelFunc
+	stopped bool
+	wg      sync.WaitGroup
+}
+
+// run starts f, unless stop was called; it reports whether f started.
+func (b *bgTasks) run(f func(ctx context.Context)) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stopped {
+		return false
+	}
+	if b.ctx == nil {
+		b.ctx, b.cancel = context.WithCancel(context.Background())
+	}
+	b.wg.Add(1)
+	go func() {
+		defer b.wg.Done()
+		f(b.ctx)
+	}()
+	return true
+}
+
+// stop cancels the tasks and waits for them to end. Stopping twice is fine.
+func (b *bgTasks) stop() {
+	b.mu.Lock()
+	b.stopped = true
+	if b.cancel != nil {
+		b.cancel()
+	}
+	b.mu.Unlock()
+	b.wg.Wait()
 }
 
 // patchBug renames a bug, sets its severity (the owner's from then on), or ends it as won't fix or a
-// duplicate. Every field is checked before anything changes.
+// duplicate, all in one change: every field is checked first, and a refusal changes nothing.
 func (s *Server) patchBug(w http.ResponseWriter, r *http.Request) {
 	b, err := s.store.GetBug(r.PathValue("id"))
 	if err != nil {
@@ -383,31 +491,11 @@ func (s *Server) patchBug(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, msg)
 		return
 	}
-	if req.Status != nil && !endable(b.Status) {
-		bugErr(w, bugConflict("the bug is %s; reopen it first", b.Status))
+	notes := patchNotes(req)
+	b, err = s.store.UpdateBug(b.ID, notes, func(x *store.Bug) error { return applyBugPatch(x, req, notes) })
+	if err != nil {
+		bugErr(w, err)
 		return
-	}
-	if req.Title != nil {
-		title := strings.TrimSpace(*req.Title)
-		if b, err = s.store.UpdateBug(b.ID, "", nil, func(x *store.Bug) error { x.Title = title; return nil }); err != nil {
-			bugErr(w, err)
-			return
-		}
-	}
-	if req.Severity != nil {
-		if b, err = s.store.UpdateBug(b.ID, store.BugEventSeverityChanged, map[string]any{"from": b.Severity, "to": *req.Severity}, func(x *store.Bug) error {
-			x.Severity, x.SeveritySource = *req.Severity, store.SeverityByOwner
-			return nil
-		}); err != nil {
-			bugErr(w, err)
-			return
-		}
-	}
-	if req.Status != nil {
-		if b, err = s.endBug(b, *req.Status, req.DuplicateOf); err != nil {
-			bugErr(w, err)
-			return
-		}
 	}
 	s.bugsChanged(b)
 	s.replyBug(w, b)
@@ -439,30 +527,55 @@ func (s *Server) checkBugPatch(b store.Bug, req BugPatchRequest) string {
 		return "a bug cannot duplicate itself"
 	}
 	if dup {
-		if _, err := s.store.GetBug(*req.DuplicateOf); err != nil {
+		target, err := s.store.GetBug(*req.DuplicateOf)
+		if err != nil {
 			return fmt.Sprintf("duplicate_of: there is no bug %q", *req.DuplicateOf)
+		}
+		if target.Status == store.BugDuplicate { // so a chain never forms a cycle
+			return fmt.Sprintf("duplicate_of: bug %s is itself a duplicate of %s; mark this one a duplicate of %s", target.ID, target.DuplicateOf, target.DuplicateOf)
 		}
 	}
 	return ""
 }
 
-// endBug closes an open (or fixing) bug as won't fix or a duplicate of another bug.
-func (s *Server) endBug(b store.Bug, status string, duplicateOf *string) (store.Bug, error) {
-	kind, data := store.BugEventWontFix, map[string]any{}
-	if status == store.BugDuplicate {
-		kind, data["duplicate_of"] = store.BugEventDuplicate, *duplicateOf
+// patchNotes are the events of a patch: a severity change, then the status change. The severity
+// event's "from" is filled in by applyBugPatch, which sees the severity inside the transaction.
+func patchNotes(req BugPatchRequest) []store.BugNote {
+	var notes []store.BugNote
+	if req.Severity != nil {
+		notes = append(notes, store.BugNote{Kind: store.BugEventSeverityChanged, Data: map[string]any{"to": *req.Severity}})
 	}
-	return s.store.UpdateBug(b.ID, kind, data, func(x *store.Bug) error {
-		if !endable(x.Status) {
-			return bugConflict("the bug is %s; reopen it first", x.Status)
-		}
+	switch {
+	case req.Status == nil:
+	case *req.Status == store.BugDuplicate:
+		notes = append(notes, store.BugNote{Kind: store.BugEventDuplicate, Data: map[string]any{"duplicate_of": *req.DuplicateOf}})
+	default:
+		notes = append(notes, store.BugNote{Kind: store.BugEventWontFix})
+	}
+	return notes
+}
+
+// applyBugPatch makes a checked patch's changes to x. Ending a bug that is no longer open or being
+// fixed is a conflict, and changes nothing.
+func applyBugPatch(x *store.Bug, req BugPatchRequest, notes []store.BugNote) error {
+	if req.Status != nil && !endable(x.Status) {
+		return bugConflict("the bug is %s; reopen it first", x.Status)
+	}
+	if req.Title != nil {
+		x.Title = strings.TrimSpace(*req.Title)
+	}
+	if req.Severity != nil {
+		notes[0].Data["from"] = x.Severity
+		x.Severity, x.SeveritySource = *req.Severity, store.SeverityByOwner
+	}
+	if req.Status != nil {
 		now := time.Now()
-		x.Status, x.ClosedAt = status, &now
-		if duplicateOf != nil {
-			x.DuplicateOf = *duplicateOf
+		x.Status, x.ClosedAt = *req.Status, &now
+		if req.DuplicateOf != nil {
+			x.DuplicateOf = *req.DuplicateOf
 		}
-		return nil
-	})
+	}
+	return nil
 }
 
 // endable reports whether a bug in status may end as won't fix or a duplicate: it is open or being fixed.
@@ -470,7 +583,7 @@ func endable(status string) bool { return status == store.BugOpen || status == s
 
 // reopenBug opens a bug that was fixed, won't be fixed or was a duplicate again, and counts it.
 func (s *Server) reopenBug(w http.ResponseWriter, r *http.Request) {
-	b, err := s.store.UpdateBug(r.PathValue("id"), store.BugEventReopened, nil, func(x *store.Bug) error {
+	b, err := s.store.UpdateBug(r.PathValue("id"), []store.BugNote{{Kind: store.BugEventReopened}}, func(x *store.Bug) error {
 		if endable(x.Status) {
 			return bugConflict("the bug is %s already", x.Status)
 		}
@@ -543,7 +656,7 @@ func (s *Server) fixStarted(b store.Bug, as, sessionID, workID, model string) (s
 	if workID != "" {
 		data["work_id"] = workID
 	}
-	return s.store.UpdateBug(b.ID, store.BugEventFixStarted, data, func(x *store.Bug) error {
+	return s.store.UpdateBug(b.ID, []store.BugNote{{Kind: store.BugEventFixStarted, Data: data}}, func(x *store.Bug) error {
 		if x.Status != store.BugOpen {
 			return bugConflict("only an open bug's fix can start; the bug is %s", x.Status)
 		}
@@ -664,7 +777,7 @@ func (s *Server) settleFix(b store.Bug, pr *fixedBy) {
 	if pr != nil {
 		kind, data["pr_number"], data["pr_url"] = store.BugEventFixed, pr.number, pr.url
 	}
-	got, err := s.store.UpdateBug(b.ID, kind, data, func(x *store.Bug) error {
+	got, err := s.store.UpdateBug(b.ID, []store.BugNote{{Kind: kind, Data: data}}, func(x *store.Bug) error {
 		if x.Status != store.BugFixing || x.FixSessionID != b.FixSessionID || x.FixWorkID != b.FixWorkID {
 			return errBugConflict
 		}
@@ -731,8 +844,13 @@ func (s *Server) settleCommissionBugs(workID string) {
 	if err != nil || len(bugs) == 0 {
 		return
 	}
+	_, merged, err := s.mergedAt(wk)
+	if err != nil {
+		slog.Warn("bugs: settling the fixes of a closed commission", "work", workID, "err", err)
+		return
+	}
 	var pr *fixedBy
-	if _, merged := s.mergedAt(wk); merged {
+	if merged {
 		pr = &fixedBy{}
 		if d, ok := s.workPRDeliverable(workID); ok {
 			pr.number, pr.url = d.Number, d.URL

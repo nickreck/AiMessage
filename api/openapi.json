@@ -577,6 +577,9 @@
           "triage_reason": {
             "type": "string"
           },
+          "triage_state": {
+            "type": "string"
+          },
           "updated_at": {
             "format": "date-time",
             "type": "string"
@@ -596,6 +599,7 @@
           "source",
           "status",
           "title",
+          "triage_state",
           "updated_at",
           "work_id"
         ],
@@ -9411,7 +9415,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Change a bug: title; severity (it becomes the owner's, severity_source owner); status wont_fix, or duplicate with duplicate_of another bug's id. Each change but the title is an event. 400 for an empty patch, an unknown severity or status, or a duplicate_of that is missing, the bug itself or without status duplicate; 409 when the bug is no longer open or being fixed."
+        "summary": "Change a bug, all fields in one change: title; severity (it becomes the owner's, severity_source owner); status wont_fix, or duplicate with duplicate_of another bug's id that is not itself a duplicate. Each change but the title is an event. 400 for an empty patch, an unknown severity or status, or a duplicate_of that is missing, the bug itself, a duplicate (the message names its original) or without status duplicate; 409, with nothing changed, when the bug is no longer open or being fixed."
       }
     },
     "/v1/bugs/{id}/reopen": {
@@ -12964,7 +12968,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "File a bug in a commission (open or closed): described by the owner, or the repository's GitHub issue issue_number. It is recorded at once with what the feature was (merge time, pull request, changed lines, cost), the commission's ledger points at it, and the cheap model triages it before the reply: a suggested way to fix it (triage_kind errand or commission), a severity and a title (an issue keeps its own). When triage gives nothing usable the bug is still recorded with triage_failed. 400 for both or neither field; 404 for an issue the repository does not have; 409 when the issue is already a bug; 502 when GitHub cannot be read."
+        "summary": "File a bug in a commission (open or closed): described by the owner, or the repository's GitHub issue issue_number. It is recorded with what the feature was (merge time, pull request, changed lines, cost), the commission's ledger points at it, and the reply comes at once with triage_state pending. The cheap model then triages it in the background: a suggested way to fix it (triage_kind errand or commission), a severity and a title (an issue, or a title the owner set, is kept), recorded with a triaged event and announced by the bugs event; triage_state becomes done, or failed (triage_failed, no suggestion) when triage gives nothing usable. A triage the daemon's quit cuts short leaves the bug pending, and it is triaged once when the daemon starts again. A fix can start while triage is pending. 400 for both or neither field; 404 for an issue the repository does not have; 409 when the issue is already a bug; 500 when the commission's ledger cannot be read (nothing is written); 502 when GitHub cannot be read."
       }
     },
     "/v1/work/{id}/cancel": {

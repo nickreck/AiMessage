@@ -65,6 +65,14 @@ const (
 	BugEventDuplicate       = "duplicate"
 )
 
+// Triage states of a bug, derived from its triage fields: pending until triage recorded its model,
+// then done (a suggestion) or failed (none).
+const (
+	TriageStatePending = "pending"
+	TriageStateDone    = "done"
+	TriageStateFailed  = "failed"
+)
+
 // ErrNoBug is returned for a bug id that does not exist.
 var ErrNoBug = errors.New("no such bug")
 
@@ -104,6 +112,9 @@ type Bug struct {
 	TriageReason string `json:"triage_reason,omitempty"`
 	TriageModel  string `json:"triage_model,omitempty"`
 	TriageFailed bool   `json:"triage_failed,omitempty"`
+	// TriageState is pending (triage runs after filing), done or failed. It is derived, never stored:
+	// pending while TriageModel is empty.
+	TriageState string `json:"triage_state"`
 	// FixKind is how the owner chose to fix it (errand or commission), with the fix's session (an
 	// errand) or work item (a commission). They name the fix in progress or the one that fixed it;
 	// an abandoned fix is cleared, and its ids stay in the fix_abandoned event.
@@ -180,6 +191,14 @@ func scanBug(sc rowScanner) (Bug, error) {
 	}
 	b.FoundAt, b.CreatedAt, b.UpdatedAt = time.UnixMilli(found), time.UnixMilli(created), time.UnixMilli(updated)
 	b.TriageFailed = triageFailed != 0
+	switch {
+	case b.TriageModel == "":
+		b.TriageState = TriageStatePending
+	case b.TriageFailed:
+		b.TriageState = TriageStateFailed
+	default:
+		b.TriageState = TriageStateDone
+	}
 	b.FeatureMergedAt, b.FixingAt, b.FixedAt, b.ClosedAt = msTime(mergedAt), msTime(fixingAt), msTime(fixedAt), msTime(closedAt)
 	b.FeatureCostMicros = ptrNull(cost)
 	if lines.Valid {
@@ -257,11 +276,18 @@ func (s *Store) FileBug(b Bug) (Bug, error) {
 	return commitBug(tx, b.ID)
 }
 
-// UpdateBug reads a bug, lets fn change it and writes it back with one event of kind (from the status
-// before to the status after, with data) in one transaction, and returns it as stored. kind may be empty only for a change
-// that keeps the status, which then writes no event: every status change is in the audit trail. An
-// error from fn leaves the bug alone.
-func (s *Store) UpdateBug(id, kind string, data map[string]any, fn func(*Bug) error) (Bug, error) {
+// BugNote is one event a change of a bug writes: its kind and what changed.
+type BugNote struct {
+	Kind string
+	Data map[string]any
+}
+
+// UpdateBug reads a bug, lets fn change it and writes it back with one event per note, in order and
+// in one transaction, and returns it as stored. The last note carries the status change (from the
+// status before to the status after); the ones before it keep the status before. notes may be empty
+// only for a change that keeps the status, which then writes no event: every status change is in the
+// audit trail. An error from fn leaves the bug alone.
+func (s *Store) UpdateBug(id string, notes []BugNote, fn func(*Bug) error) (Bug, error) {
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return Bug{}, err
@@ -280,15 +306,22 @@ func (s *Store) UpdateBug(id, kind string, data map[string]any, fn func(*Bug) er
 		return Bug{}, errors.New("a bug's id cannot change")
 	case !ValidBugStatus(b.Status):
 		return Bug{}, fmt.Errorf("unknown bug status %q", b.Status)
-	case b.Status != from && kind == "":
+	case b.Status != from && len(notes) == 0:
 		return Bug{}, fmt.Errorf("the change from %s to %s needs an event", from, b.Status)
 	}
 	b.UpdatedAt = time.Now()
 	if _, err := tx.Exec(bugUpdate, append(bugArgs(b)[1:], id)...); err != nil {
 		return Bug{}, err
 	}
-	if kind != "" {
-		if err := addBugEvent(tx, BugEvent{BugID: id, At: b.UpdatedAt, Kind: kind, FromStatus: from, ToStatus: b.Status, Data: data}); err != nil {
+	for i, n := range notes {
+		if n.Kind == "" {
+			return Bug{}, errors.New("a bug event needs a kind")
+		}
+		to := from
+		if i == len(notes)-1 {
+			to = b.Status
+		}
+		if err := addBugEvent(tx, BugEvent{BugID: id, At: b.UpdatedAt, Kind: n.Kind, FromStatus: from, ToStatus: to, Data: n.Data}); err != nil {
 			return Bug{}, err
 		}
 	}

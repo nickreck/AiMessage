@@ -82,6 +82,7 @@ type QualityTimes struct {
 	// FoundToFixed is from found to fixed (bugs fixed now).
 	FoundToFixed Spread `json:"found_to_fixed"`
 	// InStatus is the time a bug spent waiting (open) and being fixed (fixing), over every time it was.
+	// Only these two: fixed, wont_fix and duplicate are ends, whose time only grows until a reopen.
 	InStatus []StatusTime `json:"in_status"`
 }
 

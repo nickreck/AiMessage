@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -17,8 +18,8 @@ import (
 
 // bugHarness is the pull request harness (its commission h.work is open in pr_open, with draft pull
 // request #7) plus a feature: a closed commission whose pull request #3 of 120 lines was merged. Its
-// claude answers `claude -p` (triage) from triage.reply in GUILD_HOME, and fails when there is none;
-// every other launch is the work agent.
+// claude answers `claude -p` (triage) from triage.reply in GUILD_HOME, and fails when there is none
+// (after 30 seconds while triage.slow exists); every other launch is the work agent.
 type bugHarness struct {
 	*prHarness
 	feature string
@@ -37,6 +38,7 @@ func newBugHarness(t *testing.T) *bugHarness {
 	}
 	wrapper := "#!/bin/sh\nif [ \"$1\" = \"-p\" ]; then\n" +
 		"  printf '%s\\n' \"$2\" >> \"$GUILD_HOME/triage.log\"\n" +
+		"  if [ -f \"$GUILD_HOME/triage.slow\" ]; then sleep 30; fi\n" +
 		"  if [ -f \"$GUILD_HOME/triage.reply\" ]; then cat \"$GUILD_HOME/triage.reply\"; exit 0; fi\n" +
 		"  echo 'no triage today' >&2; exit 1\nfi\n" +
 		"exec \"$(dirname \"$0\")/claude-agent\" \"$@\"\n"
@@ -79,10 +81,28 @@ func (h *bugHarness) triageReplies(reply string) {
 	}
 }
 
-func (h *bugHarness) file(workID string, req BugFileRequest) BugView {
+// fileNow files a bug and returns the reply, given before triage is done.
+func (h *bugHarness) fileNow(workID string, req BugFileRequest) BugView {
 	h.t.Helper()
 	var b BugView
 	h.want(200, "POST", "/v1/work/"+workID+"/bugs", req, &b)
+	return b
+}
+
+// file files a bug and waits for its triage, so the events after it come in order.
+func (h *bugHarness) file(workID string, req BugFileRequest) BugView {
+	h.t.Helper()
+	return h.triaged(h.fileNow(workID, req).ID)
+}
+
+// triaged waits until the bug's triage is done or failed.
+func (h *bugHarness) triaged(id string) BugView {
+	h.t.Helper()
+	var b BugView
+	waitFor(h.t, "bug "+id+" to be triaged", func() bool {
+		b = h.bug(id)
+		return b.TriageState != store.TriageStatePending
+	})
 	return b
 }
 
@@ -119,7 +139,11 @@ func (h *bugHarness) bugEntries(workID string) []store.WorkEntry {
 func TestFilingADescribedBugTriagesIt(t *testing.T) {
 	h := newBugHarness(t)
 	h.triageReplies(goodTriage)
-	b := h.file(h.feature, BugFileRequest{Description: "  Searching with an empty box shows an error page instead of nothing  "})
+	filed := h.fileNow(h.feature, BugFileRequest{Description: "  Searching with an empty box shows an error page instead of nothing  "})
+	if filed.TriageState != store.TriageStatePending || filed.Title != "Searching with an empty box shows an error" || eventKinds(filed) != "filed" {
+		t.Fatalf("the reply comes before triage: %+v", filed.Bug)
+	}
+	b := h.triaged(filed.ID)
 	switch {
 	case b.Status != store.BugOpen || b.Source != store.BugSourceOwner || b.WorkID != h.feature || b.Repo != h.repo:
 		t.Fatalf("bug = %+v", b.Bug)
@@ -127,7 +151,7 @@ func TestFilingADescribedBugTriagesIt(t *testing.T) {
 		t.Fatalf("description = %q", b.Description)
 	case b.Title != "Search fails on empty input" || b.TriageKind != store.BugFixErrand || b.TriageReason != "One handler misses a check.":
 		t.Fatalf("triage = %+v", b.Bug)
-	case b.Severity != store.SeverityHigh || b.SuggestedSeverity != store.SeverityHigh || b.SeveritySource != store.SeverityByTriage || b.TriageModel != "haiku" || b.TriageFailed:
+	case b.Severity != store.SeverityHigh || b.SuggestedSeverity != store.SeverityHigh || b.SeveritySource != store.SeverityByTriage || b.TriageModel != "haiku" || b.TriageFailed || b.TriageState != store.TriageStateDone:
 		t.Fatalf("severity = %+v", b.Bug)
 	case eventKinds(b) != "filed,triaged":
 		t.Fatalf("events = %s", eventKinds(b))
@@ -167,7 +191,7 @@ func TestATriageFailureStillRecordsTheBug(t *testing.T) {
 				h.triageReplies(reply)
 			}
 			b := h.file(h.feature, BugFileRequest{Description: "The export button does nothing on Safari when clicked"})
-			if !b.TriageFailed || b.TriageKind != "" || b.SuggestedSeverity != "" || b.Severity != "" || b.SeveritySource != "" {
+			if !b.TriageFailed || b.TriageState != store.TriageStateFailed || b.TriageKind != "" || b.SuggestedSeverity != "" || b.Severity != "" || b.SeveritySource != "" {
 				t.Fatalf("a failed triage left a suggestion: %+v", b.Bug)
 			}
 			if b.Title != "The export button does nothing on Safari when" || b.Status != store.BugOpen {
@@ -304,11 +328,12 @@ func TestChangingABug(t *testing.T) {
 	if got.Status != store.BugDuplicate || got.DuplicateOf != other.ID || got.ClosedAt == nil || got.Events[len(got.Events)-1].Data["duplicate_of"] != other.ID {
 		t.Fatalf("as a duplicate: %+v", got)
 	}
-	if code := h.call("PATCH", "/v1/bugs/"+b.ID, BugPatchRequest{Status: ptr(store.BugWontFix), Severity: ptr(store.SeverityCritical)}, nil); code != 409 {
+	before := h.bug(b.ID)
+	if code := h.call("PATCH", "/v1/bugs/"+b.ID, BugPatchRequest{Status: ptr(store.BugWontFix), Severity: ptr(store.SeverityCritical), Title: ptr("Lost")}, nil); code != 409 {
 		t.Fatalf("ending an ended bug: %d %s", code, h.lastBody)
 	}
-	if after := h.bug(b.ID); after.Severity != store.SeverityLow || after.Status != store.BugDuplicate {
-		t.Fatalf("a refused patch changed the bug: %+v", after.Bug)
+	if after := h.bug(b.ID); after.Severity != store.SeverityLow || after.Title != "Empty search errors" || after.Status != store.BugDuplicate || len(after.Events) != len(before.Events) {
+		t.Fatalf("a refused patch changed the bug: %+v", after)
 	}
 	h.want(200, "PATCH", "/v1/bugs/"+other.ID, BugPatchRequest{Status: ptr(store.BugWontFix)}, &got)
 	if got.Status != store.BugWontFix || got.ClosedAt == nil {
@@ -524,7 +549,7 @@ func TestAnotherSessionOfTheCommissionSettlesNothing(t *testing.T) {
 func (h *bugHarness) linkFix() BugView {
 	h.t.Helper()
 	b := h.file(h.feature, BugFileRequest{Description: "Search is slow again"})
-	if _, err := h.srv.store.UpdateBug(b.ID, store.BugEventFixStarted, map[string]any{"as": store.BugFixCommission, "work_id": h.work}, func(x *store.Bug) error {
+	if _, err := h.srv.store.UpdateBug(b.ID, []store.BugNote{{Kind: store.BugEventFixStarted, Data: map[string]any{"as": store.BugFixCommission, "work_id": h.work}}}, func(x *store.Bug) error {
 		x.Status, x.FixKind, x.FixWorkID = store.BugFixing, store.BugFixCommission, h.work
 		return nil
 	}); err != nil {
@@ -547,8 +572,8 @@ func TestAFixCommissionMergedFixesTheBug(t *testing.T) {
 	if got.Status != store.BugFixed || got.FixPRNumber != 7 || got.FixPRURL != "https://github.com/o/r/pull/7" || got.FixedAt == nil || got.FixWorkID != h.work {
 		t.Fatalf("bug = %+v", got.Bug)
 	}
-	if lines := h.srv.prLines(h.detail(h.work).Work, 7); lines == nil || *lines != 42 {
-		t.Fatalf("the merged pull request's size = %v, want 42", lines)
+	if lines, err := h.srv.prLines(h.detail(h.work).Work, 7); err != nil || lines == nil || *lines != 42 {
+		t.Fatalf("the merged pull request's size = %v (%v), want 42", lines, err)
 	}
 }
 
@@ -598,5 +623,124 @@ func TestTheQualityReportEndpoint(t *testing.T) {
 		if code := h.call("GET", "/v1/analytics/quality"+q, nil, nil); code != 400 {
 			t.Fatalf("%s: %d", q, code)
 		}
+	}
+}
+
+func TestOnePatchChangesSeverityAndStatusTogether(t *testing.T) {
+	h := newBugHarness(t)
+	h.triageReplies(goodTriage)
+	b := h.file(h.feature, BugFileRequest{Description: "Search breaks on empty input"})
+	var got BugView
+	h.want(200, "PATCH", "/v1/bugs/"+b.ID, BugPatchRequest{Severity: ptr(store.SeverityLow), Status: ptr(store.BugWontFix), Title: ptr("Not worth it")}, &got)
+	if got.Severity != store.SeverityLow || got.SeveritySource != store.SeverityByOwner || got.Status != store.BugWontFix || got.Title != "Not worth it" {
+		t.Fatalf("bug = %+v", got.Bug)
+	}
+	if eventKinds(got) != "filed,triaged,severity_changed,wont_fix" {
+		t.Fatalf("events = %s", eventKinds(got))
+	}
+	sev, end := got.Events[2], got.Events[3]
+	if sev.FromStatus != store.BugOpen || sev.ToStatus != store.BugOpen || sev.Data["from"] != "high" || sev.Data["to"] != "low" {
+		t.Fatalf("severity event = %+v", sev)
+	}
+	if end.FromStatus != store.BugOpen || end.ToStatus != store.BugWontFix || !end.At.Equal(sev.At) {
+		t.Fatalf("status event = %+v (written apart from %+v)", end, sev)
+	}
+}
+
+func TestADuplicateCannotPointAtADuplicate(t *testing.T) {
+	h := newBugHarness(t)
+	a := h.file(h.feature, BugFileRequest{Description: "first report of it"})
+	b := h.file(h.feature, BugFileRequest{Description: "second report of it"})
+	c := h.file(h.feature, BugFileRequest{Description: "third report of it"})
+	h.want(200, "PATCH", "/v1/bugs/"+a.ID, BugPatchRequest{Status: ptr(store.BugDuplicate), DuplicateOf: ptr(b.ID)}, nil)
+	for _, from := range []BugView{b, c} { // B→A would close a cycle; C→A would start a chain
+		code := h.call("PATCH", "/v1/bugs/"+from.ID, BugPatchRequest{Status: ptr(store.BugDuplicate), DuplicateOf: ptr(a.ID)}, nil)
+		if code != 400 || !strings.Contains(h.lastBody, "a duplicate of "+b.ID) {
+			t.Fatalf("%s as a duplicate of the duplicate %s: %d %s", from.ID, a.ID, code, h.lastBody)
+		}
+		if got := h.bug(from.ID); got.Status != store.BugOpen {
+			t.Fatalf("a refused duplicate changed %s: %+v", from.ID, got.Bug)
+		}
+	}
+	h.want(200, "PATCH", "/v1/bugs/"+c.ID, BugPatchRequest{Status: ptr(store.BugDuplicate), DuplicateOf: ptr(b.ID)}, nil)
+}
+
+// A ledger that cannot be read fails the filing before anything is written.
+func TestFilingFailsWhenTheLedgerCannotBeRead(t *testing.T) {
+	h := newHarness(t)
+	if err := h.srv.store.SaveWork(store.Work{ID: "w", Title: "t", Repo: "o/r", Phase: work.PhaseMerged, Closed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.srv.store.DB.Exec(`ALTER TABLE work_entries RENAME TO work_entries_away`); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = h.srv.store.DB.Exec(`ALTER TABLE work_entries_away RENAME TO work_entries`) })
+	if code := h.call("POST", "/v1/work/w/bugs", BugFileRequest{Description: "it breaks"}, nil); code != 500 || !strings.Contains(h.lastBody, "ledger") {
+		t.Fatalf("filing with an unreadable ledger: %d %s", code, h.lastBody)
+	}
+	if bugs, err := h.srv.store.ListBugs(store.BugQuery{}); err != nil || len(bugs) != 0 {
+		t.Fatalf("bugs = %+v, %v; want none written", bugs, err)
+	}
+}
+
+// Quitting cuts a running triage short without writing anything: the bug stays pending, and starting
+// its fix is allowed meanwhile.
+func TestQuitLeavesATriageInProgressPending(t *testing.T) {
+	h := newBugHarness(t)
+	if err := os.WriteFile(filepath.Join(h.home, "triage.slow"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	b := h.fileNow(h.feature, BugFileRequest{Description: "Totals are off by one"})
+	waitFor(t, "triage to ask the model", func() bool {
+		raw, _ := os.ReadFile(filepath.Join(h.home, "triage.log"))
+		return strings.Contains(string(raw), "Totals are off by one")
+	})
+	started, _ := h.startErrand(b.ID)
+	if started.Status != store.BugFixing || started.TriageState != store.TriageStatePending {
+		t.Fatalf("a fix while triage is pending: %+v", started.Bug)
+	}
+	stopped := make(chan struct{})
+	go func() {
+		h.srv.triages.stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(15 * time.Second):
+		t.Fatal("stopping did not end the running triage")
+	}
+	got, err := h.srv.store.GetBug(b.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TriageState != store.TriageStatePending || got.TriageFailed || got.TriageModel != "" {
+		t.Fatalf("a triage cut short wrote a result: %+v", got)
+	}
+	if h.srv.triages.run(func(context.Context) { t.Error("a task ran after stop") }) {
+		t.Fatal("a task started after stop")
+	}
+}
+
+// When the daemon starts, a bug left pending is triaged once.
+func TestStartingTheDaemonTriagesPendingBugs(t *testing.T) {
+	h := newBugHarness(t)
+	h.triageReplies(goodTriage)
+	pending, err := h.srv.store.FileBug(store.Bug{ID: "left", WorkID: h.feature, Repo: h.repo, Description: "Totals are off by one", Title: bugPlaceholder("Totals are off by one")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := h.file(h.feature, BugFileRequest{Description: "Already triaged"})
+	h.srv.retriagePending()
+	got := h.triaged(pending.ID)
+	if got.TriageState != store.TriageStateDone || got.Title != "Search fails on empty input" || eventKinds(got) != "filed,triaged" {
+		t.Fatalf("the pending bug after start: %+v", got)
+	}
+	h.srv.triages.stop() // wait for the run to finish
+	if again := h.bug(done.ID); len(again.Events) != len(done.Events) {
+		t.Fatalf("a triaged bug was triaged again: %+v", again.Events)
+	}
+	raw, _ := os.ReadFile(filepath.Join(h.home, "triage.log"))
+	if n := strings.Count(string(raw), "Totals are off by one"); n != 1 {
+		t.Fatalf("the pending bug was triaged %d times", n)
 	}
 }

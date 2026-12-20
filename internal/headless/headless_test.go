@@ -1,6 +1,7 @@
 package headless
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -94,5 +95,24 @@ func TestRunDefaultTimeoutApplies(t *testing.T) {
 	bin := stub(t, "claude", `echo ok`)
 	if out, err := Run("claude", bin, "x", 0); err != nil || out != "ok" {
 		t.Fatalf("%q %v", out, err)
+	}
+}
+
+func TestRunModelContextCancelKillsChild(t *testing.T) {
+	bin := stub(t, "claude", `sleep 30`)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := RunModelContext(ctx, "claude", bin, "haiku", "x", time.Minute)
+		done <- err
+	}()
+	cancel()
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a cancelled run returned no error")
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatal("cancelling did not end the child")
 	}
 }

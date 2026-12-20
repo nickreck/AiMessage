@@ -2,6 +2,7 @@ package naming
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -74,12 +75,18 @@ func TriageBrief(r BugReport) string {
 		reportOpen + "\n" + clip(fenced(r.Report), reportRunes) + "\n" + reportClose
 }
 
-// fenced is data for the brief: trimmed, without the markers.
+// fenced is data for the brief: trimmed, without the markers. Removing one marker can join the text
+// around it into another ("<<<FE<<<FEATUREATURE"), so it repeats until none is left.
 func fenced(s string) string {
-	for _, m := range []string{featureOpen, featureClose, reportOpen, reportClose} {
-		s = strings.ReplaceAll(s, m, "")
+	for {
+		before := s
+		for _, m := range []string{featureOpen, featureClose, reportOpen, reportClose} {
+			s = strings.ReplaceAll(s, m, "")
+		}
+		if s == before {
+			return strings.TrimSpace(s)
+		}
 	}
-	return strings.TrimSpace(s)
 }
 
 // ParseTriage reads the model's reply strictly: one JSON object (a ```json fence around it is
@@ -120,12 +127,12 @@ func ParseTriage(out string) (Triage, error) {
 }
 
 // TriageBug asks claudeBin's cheapest model (CheapModel) to triage a bug. It fails when Claude is
-// missing, fails, or replies with anything ParseTriage refuses.
-func TriageBug(claudeBin string, r BugReport, timeout time.Duration) (Triage, error) {
+// missing, fails, replies with anything ParseTriage refuses, or ctx is cancelled first.
+func TriageBug(ctx context.Context, claudeBin string, r BugReport, timeout time.Duration) (Triage, error) {
 	if strings.TrimSpace(r.Report) == "" {
 		return Triage{}, errors.New("the bug report is empty")
 	}
-	out, err := headless.RunModel("claude", claudeBin, CheapModel, TriageBrief(r), timeout)
+	out, err := headless.RunModelContext(ctx, "claude", claudeBin, CheapModel, TriageBrief(r), timeout)
 	if err != nil {
 		return Triage{}, err
 	}
