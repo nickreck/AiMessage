@@ -15,6 +15,41 @@ final class ChatTests: XCTestCase {
         json(#"{"seq":\#(seq),"epoch":"e1","type":"\#(type)"\#(rest.isEmpty ? "" : "," + rest)}"#)
     }
 
+    func testCommandPickerMovesClampsResetsAndDismisses() {
+        var p = CommandPicker()
+        let list = [ChatCommand(name: "a"), ChatCommand(name: "b"), ChatCommand(name: "c")]
+        XCTAssertEqual(p.highlighted(in: list)?.name, "a")
+        p.move(-1, count: 3)
+        XCTAssertEqual(p.index, 0)
+        p.move(1, count: 3); p.move(1, count: 3); p.move(1, count: 3)
+        XCTAssertEqual(p.index, 2)
+        XCTAssertEqual(p.highlighted(in: Array(list.prefix(2)))?.name, "b")
+        p.dismiss("/")
+        XCTAssertFalse(p.showing("/", count: 3))
+        XCTAssertTrue(p.showing("/a", count: 3))
+        p.textChanged()
+        XCTAssertEqual(p.index, 0)
+        XCTAssertTrue(p.showing("/", count: 3))
+        XCTAssertFalse(p.showing("/", count: 0))
+        XCTAssertNil(p.highlighted(in: []))
+    }
+
+    func testSlashCommandsLoadReplaceAndFilter() {
+        var s = ChatState()
+        s.load(json(#"{"seq":0,"epoch":"e1","commands":[{"name":"cost","description":"Show cost"},{"name":"compact"},{"name":"context"},{"name":"help"}]}"#))
+        XCTAssertEqual(s.commands.map(\.name), ["cost", "compact", "context", "help"])
+        XCTAssertEqual(ChatCommand.suggestions(s.commands, for: "/co").map(\.name), ["cost", "compact", "context"])
+        XCTAssertEqual(ChatCommand.suggestions(s.commands, for: "/").count, 4)
+        XCTAssertEqual(ChatCommand.suggestions(s.commands, for: "/elp").map(\.name), ["help"])
+        XCTAssertTrue(ChatCommand.suggestions(s.commands, for: "co").isEmpty)
+        XCTAssertTrue(ChatCommand.suggestions(s.commands, for: "/cost now").isEmpty)
+        XCTAssertTrue(ChatCommand.suggestions(s.commands, for: "/cost ").isEmpty)
+        s.apply(event(1, "commands", #""commands":[{"name":"plan","hint":"what to plan"}]"#))
+        XCTAssertEqual(s.commands, [ChatCommand(name: "plan", hint: "what to plan")])
+        s.apply(event(2, "commands"))
+        XCTAssertTrue(s.commands.isEmpty)
+    }
+
     func testSnapshotThenChangesBuildTheThread() {
         var s = ChatState()
         XCTAssertFalse(s.loaded)

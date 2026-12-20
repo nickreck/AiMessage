@@ -969,6 +969,23 @@
         ],
         "type": "object"
       },
+      "Command": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
       "Config": {
         "properties": {
           "active_repo": {
@@ -6304,6 +6321,12 @@
           },
           "code": {
             "type": "integer"
+          },
+          "commands": {
+            "items": {
+              "$ref": "#/components/schemas/Command"
+            },
+            "type": "array"
           },
           "context": {
             "type": "integer"
