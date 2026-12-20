@@ -19,7 +19,7 @@ import (
 // prHarness is a commission whose draft pull request #7 is open (phase pr_open), with a gh on the PATH
 // that answers from files the test writes: pr.json for `gh pr view`, inline.json for the inline
 // comments, repo.json for the merge methods, issues.json for `gh issue list`, and view.fail,
-// ready.fail, merge.fail or issues.fail to make those refuse. merged.json, when present, replaces pr.json on `gh pr merge`, as GitHub merging it does.
+// ready.fail, merge.fail, runs.fail or issues.fail to make those refuse. merged.json, when present, replaces pr.json on `gh pr merge`, as GitHub merging it does.
 type prHarness struct {
 	*buildersHarness
 	state string
@@ -44,6 +44,7 @@ func newPRHarness(t *testing.T) *prHarness {
 		"\"pr merge\") if [ -f \"$S/merged.json\" ]; then cp \"$S/merged.json\" \"$S/pr.json\"; fi; if [ -f \"$S/merge.fail\" ]; then cat \"$S/merge.fail\" >&2; exit 1; fi;;\n" +
 		"\"repo view\") cat \"$S/repo.json\";;\n" +
 		"\"issue list\") if [ -f \"$S/issues.fail\" ]; then cat \"$S/issues.fail\" >&2; exit 1; fi; cat \"$S/issues.json\";;\n" +
+		"\"run list\") if [ -f \"$S/runs.fail\" ]; then cat \"$S/runs.fail\" >&2; exit 1; fi; if [ -f \"$S/runs.json\" ]; then cat \"$S/runs.json\"; else echo '[]'; fi;;\n" +
 		"api*) cat \"$S/inline.json\";;\n" +
 		"esac\n"
 	if err := os.WriteFile(filepath.Join(w.home, "bin", "gh"), []byte(script), 0o755); err != nil {
@@ -244,6 +245,43 @@ func TestTheWatcherDrivesAPullRequestFromDraftToMerged(t *testing.T) {
 	}
 	if !merged {
 		t.Fatalf("the business report counts the pull request merged: %+v", rep.Requests)
+	}
+}
+
+func TestAnUnfinishedActionsRunHoldsDraftReady(t *testing.T) {
+	h := newPRHarness(t)
+	h.setPR(fakePR{State: "OPEN", Draft: true, SHA: "aaa111", CI: "passing"})
+	h.write("runs.json", `[{"status":"completed"},{"status":"in_progress"}]`)
+	h.poll()
+	if p := h.phase(); p != work.PhasePROpen {
+		t.Fatalf("a run still going keeps pr_open, got %s", p)
+	}
+	if ci := h.pr().CI; ci != "pending" {
+		t.Fatalf("the pull request page agrees CI is pending, got %q", ci)
+	}
+	h.write("runs.json", `[{"status":"completed"},{"status":"completed"}]`)
+	h.poll()
+	if p := h.phase(); p != work.PhaseDraftReady {
+		t.Fatalf("every run finished is draft_ready, got %s", p)
+	}
+}
+
+func TestAFailingRunListFallsBackToTheRollup(t *testing.T) {
+	h := newPRHarness(t)
+	h.setPR(fakePR{State: "OPEN", Draft: true, SHA: "aaa111", CI: "passing"})
+	h.write("runs.fail", "actions are disabled")
+	h.poll()
+	if p := h.phase(); p != work.PhaseDraftReady {
+		t.Fatalf("an unreadable run list must not block draft_ready, got %s", p)
+	}
+}
+
+func TestFailingCIDoesNotListRuns(t *testing.T) {
+	h := newPRHarness(t)
+	h.setPR(fakePR{State: "OPEN", Draft: true, SHA: "aaa111", CI: "failing"})
+	h.poll()
+	if n := h.ghCalls("run list"); n != 0 {
+		t.Fatalf("failing CI listed runs %d times", n)
 	}
 }
 
