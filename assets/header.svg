@@ -1,87 +1,118 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 420" width="1280" height="420" role="img" aria-labelledby="t d">
   <title id="t">GUILD</title>
-  <desc id="d">A guild of AI craftsmen for your codebase: a planner plans, builders each make one piece in their own worktree, reviewers inspect every piece, and you approve.</desc>
+  <desc id="d">Guild: a guild of AI craftsmen for your codebase. A master plans, journeymen each make one piece in their own worktree, inspectors check every piece, and you approve. A viking shield with crossed axes, and a longship under the northern lights.</desc>
   <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1c1713"/><stop offset="0.55" stop-color="#17120f"/><stop offset="1" stop-color="#211812"/>
+    <linearGradient id="night" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b1520"/><stop offset="0.6" stop-color="#12233a"/><stop offset="1" stop-color="#1a3250"/>
     </linearGradient>
-    <linearGradient id="brand" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#f3c77a"/><stop offset="0.5" stop-color="#e0944a"/><stop offset="1" stop-color="#c2603a"/>
+    <linearGradient id="word" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="380" y2="96">
+      <stop offset="0" stop-color="#f4cf7a"/><stop offset="0.55" stop-color="#d9a441"/><stop offset="1" stop-color="#b5562c"/>
     </linearGradient>
-    <linearGradient id="wire" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0" stop-color="#f3c77a" stop-opacity="0.9"/><stop offset="1" stop-color="#c2603a" stop-opacity="0.9"/>
+    <linearGradient id="aurora" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3fe0b0" stop-opacity="0"/><stop offset="0.35" stop-color="#3fe0b0" stop-opacity="0.32"/>
+      <stop offset="0.7" stop-color="#7aa8ff" stop-opacity="0.28"/><stop offset="1" stop-color="#7aa8ff" stop-opacity="0"/>
     </linearGradient>
     <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
-      <stop offset="0" stop-color="#e0944a" stop-opacity="0.32"/><stop offset="1" stop-color="#e0944a" stop-opacity="0"/>
+      <stop offset="0" stop-color="#d9a441" stop-opacity="0.28"/><stop offset="1" stop-color="#d9a441" stop-opacity="0"/>
     </radialGradient>
-    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
-      <path d="M32 0H0V32" fill="none" stroke="#e8c48f" stroke-opacity="0.06"/>
-    </pattern>
+    <linearGradient id="fade" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#0f1d2f"/><stop offset="1" stop-color="#0f1d2f" stop-opacity="0"/></linearGradient>
     <clipPath id="card"><rect width="1280" height="420" rx="28"/></clipPath>
-    <g id="bench">
-      <rect width="140" height="96" rx="12" fill="#241c15" stroke="#6b5136" stroke-width="1.5"/>
-      <path d="M0 24h140" stroke="#6b5136" stroke-opacity="0.6"/>
-      <circle cx="14" cy="12" r="3.5" fill="#ff5f57"/><circle cx="26" cy="12" r="3.5" fill="#febc2e"/><circle cx="38" cy="12" r="3.5" fill="#28c840"/>
-      <rect x="14" y="62" width="70" height="6" rx="3" fill="#4a3825"/>
-      <rect x="14" y="76" width="104" height="6" rx="3" fill="#4a3825"/>
+    <linearGradient id="bronze" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f0c264"/><stop offset="0.55" stop-color="#c8923a"/><stop offset="1" stop-color="#8f6420"/>
+    </linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f1f5f8"/><stop offset="1" stop-color="#9aa8b4"/>
+    </linearGradient>
+    <linearGradient id="iron" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b97a3"/><stop offset="1" stop-color="#434d58"/>
+    </linearGradient>
+    <g id="axe">
+      <rect x="-9" y="-200" width="18" height="400" rx="9" fill="#6b4524"/>
+      <rect x="-9" y="-200" width="7" height="400" rx="3.500" fill="#8a5c33"/>
+      <path d="M6 -198 C40 -218 80 -214 100 -198 C86 -170 86 -130 100 -102 C78 -86 40 -92 6 -118 Z" fill="url(#steel)" stroke="#5d6975" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M22 -190 C48 -200 70 -198 84 -190" fill="none" stroke="#ffffff" stroke-opacity="0.7" stroke-width="3" stroke-linecap="round"/>
+      <rect x="-12" y="-122" width="24" height="12" rx="4" fill="url(#bronze)"/>
+      <circle cy="196" r="13" fill="url(#bronze)"/>
     </g>
+  
   </defs>
 
   <g clip-path="url(#card)">
-    <rect width="1280" height="420" fill="url(#bg)"/>
-    <rect width="1280" height="420" fill="url(#grid)"/>
-    <circle cx="1000" cy="210" r="260" fill="url(#glow)"/>
-
-    <!-- wordmark -->
-    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
-      <text x="72" y="128" font-size="22" fill="#f3c77a" letter-spacing="3">$ aimessage</text>
+    <rect width="1280" height="420" fill="url(#night)"/>
+    <!-- stars -->
+    <g fill="#e8eef3">
+      <circle cx="640" cy="40" r="1.500" opacity="0.7"/><circle cx="720" cy="78" r="1.200" opacity="0.5"/><circle cx="830" cy="30" r="1.600" opacity="0.8"/>
+      <circle cx="1180" cy="52" r="1.500" opacity="0.7"/><circle cx="1240" cy="110" r="1.200" opacity="0.5"/><circle cx="1110" cy="24" r="1.200" opacity="0.6"/>
+      <circle cx="560" cy="90" r="1.200" opacity="0.4"/><circle cx="1050" cy="86" r="1" opacity="0.5"/>
     </g>
-    <g font-family="Georgia, 'Iowan Old Style', 'Times New Roman', serif">
-      <text x="68" y="214" font-size="104" font-weight="700" fill="url(#brand)" letter-spacing="8">GUILD</text>
-    </g>
-    <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
-      <text x="72" y="268" font-size="30" font-weight="600" fill="#f4ead9">A guild of AI craftsmen for your codebase.</text>
-      <text x="72" y="306" font-size="18" fill="#c4b49a">Plan it. Build it in small pieces. Inspect every piece.</text>
-      <text x="72" y="332" font-size="18" fill="#c4b49a">You stay the master who approves.</text>
-    </g>
-    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14">
-      <rect x="72" y="354" width="112" height="32" rx="16" fill="#f3c77a" fill-opacity="0.12" stroke="#f3c77a" stroke-opacity="0.5"/>
-      <text x="128" y="375" text-anchor="middle" fill="#f3c77a">macOS app</text>
-      <rect x="196" y="354" width="72" height="32" rx="16" fill="#e0944a" fill-opacity="0.12" stroke="#e0944a" stroke-opacity="0.5"/>
-      <text x="232" y="375" text-anchor="middle" fill="#eaa764">CLI</text>
-      <rect x="280" y="354" width="132" height="32" rx="16" fill="#c2603a" fill-opacity="0.14" stroke="#c2603a" stroke-opacity="0.55"/>
-      <text x="346" y="375" text-anchor="middle" fill="#e08a64">local-first</text>
+    <!-- northern lights -->
+    <path d="M560 150 C700 60 820 190 960 110 C1090 40 1190 120 1280 70 V170 C1180 210 1090 140 960 220 C820 300 700 180 560 260 Z" fill="url(#aurora)"/>
+    <circle cx="960" cy="200" r="250" fill="url(#glow)"/>
+    <!-- mountains and fjord -->
+    <path d="M600 420 V330 L690 250 L740 296 L830 214 L900 290 L990 236 L1080 312 L1160 250 L1280 336 V420 Z" fill="#1b3350"/>
+    <path d="M640 420 V362 L730 300 L800 350 L890 288 L980 352 L1070 300 L1160 356 L1230 316 L1280 346 V420 Z" fill="#12233a"/>
+    <path d="M830 214 L806 238 L822 232 L838 244 L852 230 L864 238 Z M990 236 L968 258 L984 252 L998 262 L1012 250 L1020 256 Z" fill="#e8eef3" fill-opacity="0.8"/>
+    <rect x="600" y="372" width="680" height="48" fill="#0c1826"/>
+    <g stroke="#7aa8ff" stroke-opacity="0.22" stroke-width="2" stroke-linecap="round">
+      <path d="M640 392 h40 M700 400 h60 M800 392 h50 M900 402 h70 M1000 392 h40 M1100 400 h50 M1190 392 h60"/>
     </g>
 
-    <!-- diagram: four builders -> the master -->
-    <g fill="none" stroke="url(#wire)" stroke-width="3" stroke-linecap="round">
-      <path d="M830 118 H866 Q886 118 886 138 V190 H902"/>
-      <path d="M830 302 H866 Q886 302 886 282 V230 H902"/>
-      <path d="M1110 118 H1074 Q1054 118 1054 138 V190 H1038"/>
-      <path d="M1110 302 H1074 Q1054 302 1054 282 V230 H1038"/>
-    </g>
-    <g transform="translate(690 70)"><use href="#bench"/></g>
-    <g transform="translate(690 254)"><use href="#bench"/></g>
-    <g transform="translate(1110 70)"><use href="#bench"/></g>
-    <g transform="translate(1110 254)"><use href="#bench"/></g>
-
-    <!-- the master: a shield with a checkmark -->
-    <g transform="translate(970 210)">
-      <circle r="120" fill="url(#glow)"/>
-      <path d="M0 -78 L68 -39 V39 L0 78 L-68 39 V-39 Z" fill="#17120f" stroke="url(#brand)" stroke-width="7" stroke-linejoin="round"/>
-      <path d="M-28 4 L-8 24 L30 -22" fill="none" stroke="#f4ead9" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+    <rect x="560" y="200" width="260" height="220" fill="url(#fade)"/>
+    <!-- longship -->
+    <g transform="translate(1175 384) scale(0.85)">
+      <path d="M0 -92 V-18" stroke="#6b4524" stroke-width="4"/>
+      <path d="M-44 -86 H44 L38 -30 H-38 Z" fill="#ebdfc6"/>
+      <path d="M-44 -86 H-30 L-26 -30 H-38 Z M-16 -86 H-2 V-30 H-14 Z M12 -86 H26 L24 -30 H12 Z M40 -86 H44 L38 -30 H34 Z" fill="#b5562c"/>
+      <path d="M-84 -34 Q-80 -50 -70 -52 Q-76 -40 -70 -28 Q-60 -10 -38 -4 H38 Q60 -10 70 -28 Q76 -40 70 -52 Q80 -50 84 -34 Q80 -14 56 0 H-56 Q-80 -14 -84 -34 Z" fill="#3a2a1e" stroke="#c8923a" stroke-width="3" stroke-linejoin="round"/>
+      <g fill="#c8923a"><circle cx="-40" cy="-12" r="6"/><circle cx="-20" cy="-12" r="6"/><circle cx="0" cy="-12" r="6"/><circle cx="20" cy="-12" r="6"/><circle cx="40" cy="-12" r="6"/></g>
     </g>
 
-    <!-- piece labels: one worktree per piece -->
-    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12">
-      <circle cx="710" cy="114" r="4" fill="#f3c77a"/><text x="722" y="118" fill="#e6d8c0">piece: api</text>
-      <circle cx="710" cy="298" r="4" fill="#e0944a"/><text x="722" y="302" fill="#e6d8c0">piece: tests</text>
-      <circle cx="1130" cy="114" r="4" fill="#f3c77a"/><text x="1142" y="118" fill="#e6d8c0">piece: ui</text>
-      <circle cx="1130" cy="298" r="4" fill="#e0944a"/><text x="1142" y="302" fill="#e6d8c0">piece: docs</text>
+    <!-- the mark -->
+    <g transform="translate(830 20) scale(0.7)">
+      <g transform="translate(256 256)">
+    <use href="#axe" transform="rotate(45)"/>
+    <use href="#axe" transform="scale(-1 1) rotate(45)"/>
+    <g transform="scale(0.78)">
+    <circle r="152" fill="#1a110a" opacity="0.3" transform="translate(0 6)"/>
+    <circle r="150" fill="url(#bronze)"/>
+    <circle r="134" fill="#4a2f12"/>
+    <g>
+      <path d="M0 0 L0 -130 A130 130 0 0 1 130 0 Z" fill="#b5562c"/>
+      <path d="M0 0 L130 0 A130 130 0 0 1 0 130 Z" fill="#ebdfc6"/>
+      <path d="M0 0 L0 130 A130 130 0 0 1 -130 0 Z" fill="#b5562c"/>
+      <path d="M0 0 L-130 0 A130 130 0 0 1 0 -130 Z" fill="#ebdfc6"/>
     </g>
-    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="12" fill="#a8977c" text-anchor="middle">
-      <text x="970" y="372">plan · build · review · approve</text>
+    <path d="M0 -130 V130 M-130 0 H130" stroke="#2a1a0c" stroke-opacity="0.45" stroke-width="3"/>
+    <circle r="130" fill="none" stroke="#2a1a0c" stroke-opacity="0.5" stroke-width="4"/>
+    <circle r="40" fill="url(#bronze)"/>
+    <circle r="31" fill="url(#iron)"/>
+    <circle cx="-9" cy="-10" r="9" fill="#ffffff" fill-opacity="0.35"/>
     </g>
   </g>
-  <rect x="1" y="1" width="1278" height="418" rx="27" fill="none" stroke="#6b5136" stroke-opacity="0.6"/>
+    </g>
+
+    <!-- wordmark, drawn as carved angular letters -->
+    <text x="72" y="96" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="20" fill="#d9a441" letter-spacing="3">$ aimessage</text>
+    <g transform="translate(66 112)" fill="none" stroke="url(#word)" stroke-width="14" stroke-linejoin="miter" stroke-linecap="butt" stroke-miterlimit="4">
+      <path d="M66 20 L42 6 L14 22 V72 L42 90 L66 76 V52 H40"/>
+      <path d="M98 6 V74 L122 90 L146 74 V6"/>
+      <path d="M184 6 V90"/>
+      <path d="M224 6 V90 H272"/>
+      <path d="M298 6 V90 H324 L348 68 V28 L324 6 Z"/>
+    </g>
+    <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
+      <text x="72" y="256" font-size="30" font-weight="600" fill="#f4ead9">A guild of AI craftsmen for your codebase.</text>
+      <text x="72" y="296" font-size="18" fill="#b9c6d2">A master plans. Journeymen build in small pieces. Inspectors check every one.</text>
+      <text x="72" y="322" font-size="18" fill="#b9c6d2">You stay the master who approves.</text>
+    </g>
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace" font-size="14">
+      <rect x="72" y="346" width="112" height="32" rx="16" fill="#d9a441" fill-opacity="0.12" stroke="#d9a441" stroke-opacity="0.55"/>
+      <text x="128" y="367" text-anchor="middle" fill="#f0c264">macOS app</text>
+      <rect x="196" y="346" width="72" height="32" rx="16" fill="#7aa8ff" fill-opacity="0.12" stroke="#7aa8ff" stroke-opacity="0.5"/>
+      <text x="232" y="367" text-anchor="middle" fill="#a9c4ff">CLI</text>
+      <rect x="280" y="346" width="132" height="32" rx="16" fill="#b5562c" fill-opacity="0.16" stroke="#b5562c" stroke-opacity="0.65"/>
+      <text x="346" y="367" text-anchor="middle" fill="#e58a60">local-first</text>
+    </g>
+    <rect x="10" y="10" width="1260" height="400" rx="20" fill="none" stroke="#d9a441" stroke-opacity="0.3" stroke-width="1.500"/>
+  </g>
 </svg>
