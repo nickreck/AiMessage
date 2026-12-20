@@ -98,7 +98,7 @@
       <path d="M98 6 V74 L122 90 L146 74 V6"/>
       <path d="M184 6 V90"/>
       <path d="M224 6 V90 H272"/>
-      <path d="M312 6 V90 H338 L362 68 V28 L338 6 Z"/>
+      <path d="M298 6 V90 H324 L348 68 V28 L324 6 Z"/>
     </g>
     <g font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
       <text x="72" y="256" font-size="30" font-weight="600" fill="#f4ead9">A guild of AI craftsmen for your codebase.</text>
