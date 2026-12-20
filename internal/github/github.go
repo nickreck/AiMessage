@@ -4,6 +4,7 @@ package github
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os/exec"
 	"regexp"
@@ -22,6 +23,9 @@ type PR struct {
 	Base   string `json:"base"`
 	Head   string `json:"head"`
 }
+
+// errNoPRNumber is returned when a call needs a PR number and got none.
+var errNoPRNumber = errors.New("no pull request number; open or attach one first")
 
 // ghBin is the gh executable; tests point it at a stub.
 var ghBin = "gh"
@@ -103,7 +107,7 @@ func Find(dir, branch string) (PR, bool, error) {
 // Merge merges a pull request. method is merge, squash, or rebase.
 func Merge(dir string, number int, method string) error {
 	if number <= 0 {
-		return fmt.Errorf("no pull request number; open or attach one first")
+		return errNoPRNumber
 	}
 	flag := "--merge"
 	switch method {
@@ -122,7 +126,7 @@ func Merge(dir string, number int, method string) error {
 // Ready marks a draft pull request ready for review.
 func Ready(dir string, number int) error {
 	if number <= 0 {
-		return fmt.Errorf("no pull request number; open or attach one first")
+		return errNoPRNumber
 	}
 	_, err := gh(dir, "pr", "ready", strconv.Itoa(number))
 	return err
@@ -132,7 +136,7 @@ func Ready(dir string, number int) error {
 // nothing.
 func AddLabels(dir string, number int, labels []string) error {
 	if number <= 0 {
-		return fmt.Errorf("no pull request number; open or attach one first")
+		return errNoPRNumber
 	}
 	if len(labels) == 0 {
 		return nil
@@ -383,11 +387,13 @@ func ViewDetailRef(dir, ref string) (Detail, error) {
 		return Detail{}, err
 	}
 	d := Detail{
-		PR:    PR{Number: raw.Number, URL: raw.URL, State: raw.State, Title: raw.Title, Base: raw.Base, Head: raw.Head},
-		Draft: raw.IsDraft,
-		Body:  raw.Body, MergeState: raw.MergeState, HeadSHA: raw.HeadSHA,
-		Review:    raw.ReviewDecision,
-		CreatedAt: raw.CreatedAt, MergedAt: raw.MergedAt, ClosedAt: raw.ClosedAt,
+		PR:         PR{Number: raw.Number, URL: raw.URL, State: raw.State, Title: raw.Title, Base: raw.Base, Head: raw.Head},
+		Draft:      raw.IsDraft,
+		Body:       raw.Body,
+		MergeState: raw.MergeState,
+		HeadSHA:    raw.HeadSHA,
+		Review:     raw.ReviewDecision,
+		CreatedAt:  raw.CreatedAt, MergedAt: raw.MergedAt, ClosedAt: raw.ClosedAt,
 		Additions: raw.Additions, Deletions: raw.Deletions, ChangedFiles: raw.ChangedFiles,
 		CommitCount: len(raw.Commits), Author: raw.Author.Login,
 	}
