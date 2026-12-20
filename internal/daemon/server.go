@@ -407,6 +407,7 @@ func (s *Server) routeTable() []route {
 		{"GET /v1/work/{id}/bugs", s.workBugs},
 		{"POST /v1/work/{id}/bugs", s.fileBug},
 		{"GET /v1/bugs", s.listBugs},
+		{"POST /v1/bugs", s.reportBug},
 		{"PATCH /v1/bugs/{id}", s.patchBug},
 		{"POST /v1/bugs/{id}/start", s.startBugFix},
 		{"POST /v1/bugs/{id}/reopen", s.reopenBug},
