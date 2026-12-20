@@ -51,6 +51,9 @@ func bugRows(st *store.Store, cfg config.Config, q Query) ([]frow, []string, err
 		}
 		r.d["status"] = b.Status
 		r.d["commission"] = b.WorkID
+		if b.WorkID == "" {
+			r.d["commission"] = labelNoCommission
+		}
 		if bf.feature != nil {
 			r.d["commission"] = bf.feature.w.Title
 		}

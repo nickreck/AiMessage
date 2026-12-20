@@ -1,6 +1,7 @@
 package store
 
 import (
+	"database/sql"
 	"errors"
 	"fmt"
 	"testing"
@@ -126,12 +127,73 @@ func TestBugUnknownNumbersStayAbsent(t *testing.T) {
 	}
 }
 
-func TestFileBugNeedsItsCommissionAndRepo(t *testing.T) {
+func TestFileBugNeedsAnIDAndARepo(t *testing.T) {
 	s := openTest(t)
-	for _, b := range []Bug{{WorkID: "w", Repo: "r"}, {ID: "b", Repo: "r"}, {ID: "b", WorkID: "w"}} {
+	for _, b := range []Bug{{WorkID: "w", Repo: "r"}, {ID: "b", WorkID: "w"}, {ID: "b"}, {Repo: "r"},
+		{ID: "b", Repo: "r", WorkID: "w", SessionID: "s"}} {
 		if _, err := s.FileBug(b); err == nil {
 			t.Fatalf("filed %+v", b)
 		}
+	}
+	if list, err := s.ListBugs(BugQuery{}); err != nil || len(list) != 0 {
+		t.Fatalf("a refused bug was written: %+v, %v", list, err)
+	}
+}
+
+// A bug filed on its own has no commission and no errand; the link fields round trip.
+func TestABugWithoutACommission(t *testing.T) {
+	s := openTest(t)
+	got := fileBug(t, s, Bug{ID: "b", Repo: "o/r", Title: "t", LinkState: LinkStatePending})
+	if got.WorkID != "" || got.SessionID != "" || got.LinkState != LinkStatePending || got.Status != BugOpen {
+		t.Fatalf("bug = %+v", got)
+	}
+	got, err := s.UpdateBug("b", func(b *Bug) ([]BugNote, error) {
+		b.SessionID, b.LinkState, b.LinkReason, b.LinkModel = "s1", LinkStateLinked, "The errand changed export", "haiku"
+		return []BugNote{{Kind: BugEventLinked, Data: map[string]any{"session_id": "s1"}}}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := s.GetBug("b"); again.SessionID != "s1" || again.LinkState != LinkStateLinked || again.LinkReason != "The errand changed export" || again.LinkModel != "haiku" || again != got {
+		t.Fatalf("after linking = %+v", again)
+	}
+	if evs := bugEvents(t, s, "b"); len(evs) != 2 || evs[1].Kind != BugEventLinked || evs[1].ToStatus != BugOpen {
+		t.Fatalf("events = %+v", evs)
+	}
+	fileBug(t, s, Bug{ID: "e", Repo: "o/r", SessionID: "s2"})
+	if got, _ := s.GetBug("e"); got.SessionID != "s2" || got.LinkState != "" {
+		t.Fatalf("a bug filed in an errand = %+v", got)
+	}
+}
+
+// A database from before the link columns opens, its bugs read back with them empty, and new values
+// round trip.
+func TestBugLinkColumnsMigrate(t *testing.T) {
+	path := seedDB(t, migrations[:migrationIndex(t, "ADD COLUMN link_state")])
+	raw, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO bugs(id, work_id, repo, found_at, created_at, updated_at) VALUES ('old', 'w', 'o/r', 1, 1, 1)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = raw.Close()
+	for i := range 2 {
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if old, err := s.GetBug("old"); err != nil || old.WorkID != "w" || old.SessionID != "" || old.LinkState != "" || old.LinkReason != "" || old.LinkModel != "" {
+			t.Fatalf("open %d: the old bug = %+v, %v", i, old, err)
+		}
+		if i == 0 {
+			fileBug(t, s, Bug{ID: "linked", Repo: "o/r", SessionID: "s1", LinkState: LinkStateLinked, LinkReason: "r", LinkModel: "haiku"})
+		}
+		got, err := s.GetBug("linked")
+		if err != nil || got.SessionID != "s1" || got.LinkState != LinkStateLinked || got.LinkReason != "r" || got.LinkModel != "haiku" {
+			t.Fatalf("open %d: %+v, %v", i, got, err)
+		}
+		_ = s.Close()
 	}
 }
 
@@ -154,6 +216,7 @@ func TestListBugsFilters(t *testing.T) {
 	fileBug(t, s, Bug{ID: "a", WorkID: "w1", Repo: "o/r", FoundAt: base})
 	fileBug(t, s, Bug{ID: "b", WorkID: "w1", Repo: "o/r", FoundAt: base.Add(time.Minute)})
 	fileBug(t, s, Bug{ID: "c", WorkID: "w2", Repo: "o/other", FoundAt: base.Add(2 * time.Minute)})
+	fileBug(t, s, Bug{ID: "d", SessionID: "e1", Repo: "o/r", FoundAt: base.Add(-time.Minute)})
 	if _, err := s.UpdateBug("b", func(b *Bug) ([]BugNote, error) {
 		b.Status, b.FixSessionID = BugFixing, "s1"
 		return []BugNote{{Kind: BugEventFixStarted}}, nil
@@ -175,11 +238,13 @@ func TestListBugsFilters(t *testing.T) {
 		q    BugQuery
 		want string
 	}{
-		{BugQuery{}, "cba"},
+		{BugQuery{}, "cbad"},
 		{BugQuery{WorkID: "w1"}, "ba"},
 		{BugQuery{Repo: "o/other"}, "c"},
-		{BugQuery{Status: BugOpen}, "ca"},
+		{BugQuery{Status: BugOpen}, "cad"},
 		{BugQuery{FixSessionID: "s1"}, "b"},
+		{BugQuery{SessionID: "e1"}, "d"},
+		{BugQuery{SessionID: "e1", Repo: "o/other"}, ""},
 		{BugQuery{FixWorkID: "none"}, ""},
 		{BugQuery{WorkID: "w1", Status: BugFixing}, "b"},
 	} {

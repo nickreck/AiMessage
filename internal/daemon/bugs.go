@@ -22,10 +22,12 @@ import (
 )
 
 // Bugs found in a delivered commission. The owner files one (described, or a GitHub issue of the
-// repo), the cheap model triages it, and the owner starts its fix as an errand (a quick session with
-// the commission's work id) or as a new commission. The fix's pull request merging marks it fixed; a
-// fix that ends any other way returns it to open. The bug's own tables hold its audit trail, and the
-// commission's ledger points at it.
+// repo) in a commission, or on its own in a project (bug_link.go: the cheap model links it to the
+// commission or errand it came from, or to nothing). The cheap model triages it, and the owner starts
+// its fix as an errand (a quick session, with the commission's work id when it has one) or as a new
+// commission. The fix's pull request merging marks it fixed; a fix that ends any other way returns it
+// to open. The bug's own tables hold its audit trail, and the commission's ledger (when it has one)
+// points at it.
 
 // Ledger kinds the daemon writes for bugs and the quality metrics.
 const (
@@ -104,9 +106,10 @@ func bugErr(w http.ResponseWriter, err error) {
 	}
 }
 
-// bugsChanged tells the app to reload a commission's bugs.
+// bugsChanged tells the app to reload the bugs: the commission's or errand's the bug was found in
+// (both empty for a bug on its own).
 func (s *Server) bugsChanged(b store.Bug) {
-	s.bus.Publish(events.Event{Type: "bugs", Data: map[string]string{"id": b.ID, "work_id": b.WorkID}})
+	s.bus.Publish(events.Event{Type: "bugs", Data: map[string]string{"id": b.ID, "work_id": b.WorkID, "session_id": b.SessionID}})
 }
 
 // bugViews are the bugs with their events.
@@ -339,8 +342,12 @@ func (s *Server) recordPRSize(workID string, d github.Detail) {
 }
 
 // pointLedgerAt writes the commission's ledger entry for an event of one of its bugs, for the audit:
-// from the owner, or from the system for a fix that ended.
+// from the owner, or from the system for a fix that ended. A bug of no commission has no ledger to
+// point at.
 func (s *Server) pointLedgerAt(b store.Bug, event, title, body string, data map[string]any) {
+	if b.WorkID == "" {
+		return
+	}
 	from := work.RoleOwner
 	if event == store.BugEventFixed || event == store.BugEventFixAbandoned {
 		from = work.RoleSystem
@@ -410,8 +417,8 @@ func (s *Server) triageBug(ctx context.Context, b store.Bug, objective string) {
 	s.bugsChanged(got)
 }
 
-// retriagePending triages, one after another in the background, the bugs whose triage a quit cut
-// short. The daemon runs it once when it starts.
+// retriagePending links and triages, one after another in the background, the bugs whose linking or
+// triage a quit cut short. The daemon runs it once when it starts.
 func (s *Server) retriagePending() {
 	s.triages.run(func(ctx context.Context) {
 		bugs, err := s.store.ListBugs(store.BugQuery{})
@@ -423,15 +430,19 @@ func (s *Server) retriagePending() {
 			if ctx.Err() != nil {
 				return
 			}
+			if b.LinkState == store.LinkStatePending {
+				s.linkAndTriage(ctx, b)
+				continue
+			}
 			if b.TriageState != store.TriageStatePending {
 				continue
 			}
-			wk, err := s.store.GetWork(b.WorkID)
+			feature, err := s.bugFeature(b)
 			if err != nil {
-				slog.Warn("bugs: the commission of a bug waiting for triage", "bug", b.ID, "err", err)
+				slog.Warn("bugs: the work of a bug waiting for triage", "bug", b.ID, "err", err)
 				continue
 			}
-			s.triageBug(ctx, b, wk.Objective)
+			s.triageBug(ctx, b, feature)
 		}
 	})
 }
@@ -611,16 +622,16 @@ func (s *Server) startBugFix(w http.ResponseWriter, r *http.Request) {
 	if s.budgetHeld(w, req.ConfirmBudget) {
 		return
 	}
-	wk, err := s.store.GetWork(b.WorkID)
+	o, err := s.bugOrigin(b)
 	if err != nil {
 		workErr(w, err)
 		return
 	}
-	brief := s.bugFixBrief(b, wk)
+	brief := s.bugFixBrief(b, o)
 	if req.As == store.BugFixErrand {
-		b, err = s.startFixErrand(b, wk, brief, req.Model)
+		b, err = s.startFixErrand(b, o, brief, req.Model)
 	} else {
-		b, err = s.startFixCommission(b, wk, brief, req.Model)
+		b, err = s.startFixCommission(b, o, brief, req.Model)
 	}
 	if err != nil {
 		code := http.StatusBadRequest // the session or commission could not start
@@ -657,11 +668,11 @@ func (s *Server) fixStarted(b store.Bug, as, sessionID, workID, model string) (s
 	})
 }
 
-// startFixErrand starts a quick session in the commission's repo (work id set, so its cost counts
-// with the commission) whose prompt is the fix's brief.
-func (s *Server) startFixErrand(b store.Bug, wk store.Work, brief, model string) (store.Bug, error) {
-	row, err := s.startSession(sessions.CreateRequest{Name: "Fix: " + b.Title, Repo: wk.Repo, Base: wk.Base, Tool: agents.Claude,
-		Model: firstNonEmptyStr(model, configOf(s.store).WorkWorkerModel), Role: sessions.RoleQuick, WorkID: wk.ID, Prompt: brief})
+// startFixErrand starts a quick session in the bug's repo whose prompt is the fix's brief. A bug of a
+// commission gives it the commission's work id, so its cost counts with the commission.
+func (s *Server) startFixErrand(b store.Bug, o bugOrigin, brief, model string) (store.Bug, error) {
+	row, err := s.startSession(sessions.CreateRequest{Name: "Fix: " + b.Title, Repo: o.repo, Base: o.base, Tool: agents.Claude,
+		Model: firstNonEmptyStr(model, configOf(s.store).WorkWorkerModel), Role: sessions.RoleQuick, WorkID: b.WorkID, Prompt: brief})
 	if err != nil {
 		return b, err
 	}
@@ -675,10 +686,10 @@ func (s *Server) startFixErrand(b store.Bug, wk store.Work, brief, model string)
 	return got, nil
 }
 
-// startFixCommission creates a new commission whose objective is the fix's brief, and links the two
-// commissions in their ledgers.
-func (s *Server) startFixCommission(b store.Bug, wk store.Work, brief, model string) (store.Bug, error) {
-	fix, err := s.newWork(WorkCreateRequest{Title: "Fix: " + b.Title, Repo: wk.Repo, Base: wk.Base, Objective: brief, PlannerModel: model}, "")
+// startFixCommission creates a new commission whose objective is the fix's brief. Its ledger points at
+// the bug, and for a bug of a commission the two commissions are linked in their ledgers.
+func (s *Server) startFixCommission(b store.Bug, o bugOrigin, brief, model string) (store.Bug, error) {
+	fix, err := s.newWork(WorkCreateRequest{Title: "Fix: " + b.Title, Repo: o.repo, Base: o.base, Objective: brief, PlannerModel: model}, "")
 	if err != nil {
 		return b, err
 	}
@@ -691,9 +702,15 @@ func (s *Server) startFixCommission(b store.Bug, wk store.Work, brief, model str
 	}
 	s.pointLedgerAt(got, store.BugEventFixStarted, "A commission started fixing a bug: "+got.Title,
 		fmt.Sprintf("Commission %q fixes the bug.", fix.Title), map[string]any{"fix_work_id": fix.ID})
+	body, data := "The bug was not linked to a commission or errand.", map[string]any{"bug_id": got.ID, "event": store.BugEventFixStarted}
+	switch {
+	case o.work != nil:
+		body, data["fixes_work_id"] = fmt.Sprintf("The bug was found in commission %q.", o.work.Title), o.work.ID
+	case o.errand != nil:
+		body, data["fixes_session_id"] = fmt.Sprintf("The bug was found in errand %q.", o.errand.Name), o.errand.ID
+	}
 	if _, _, err := s.workSvc().Record(fix.ID, store.WorkEntry{Kind: kindBug, FromRole: work.RoleOwner, ToRole: work.RoleOwner,
-		Title: "This commission fixes a bug: " + got.Title, Body: fmt.Sprintf("The bug was found in commission %q.", wk.Title),
-		Data: map[string]any{"bug_id": got.ID, "event": store.BugEventFixStarted, "fixes_work_id": wk.ID}}); err != nil {
+		Title: "This commission fixes a bug: " + got.Title, Body: body, Data: data}); err != nil {
 		slog.Warn("bugs: linking a fix commission to its bug", "work", fix.ID, "bug", got.ID, "err", err)
 	}
 	s.workChanged(fix.ID)
@@ -701,30 +718,51 @@ func (s *Server) startFixCommission(b store.Bug, wk store.Work, brief, model str
 }
 
 // bugFixBrief is what the fix is asked to do: the errand's prompt, or the fix commission's objective.
-// It carries the bug, the feature's objective, its pull request and branch, and for a GitHub issue the
-// words that close the issue when the fix merges.
-func (s *Server) bugFixBrief(b store.Bug, wk store.Work) string {
+// It carries the bug; what the commission or errand it was found in was asked to do, with its pull
+// request and branch; and for a GitHub issue the words that close the issue when the fix merges.
+func (s *Server) bugFixBrief(b store.Bug, o bugOrigin) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "Fix a bug found in a feature that was already built.\n\nThe bug: %s\n", b.Title)
+	if o.work != nil || o.errand != nil {
+		sb.WriteString("Fix a bug found in a feature that was already built.")
+	} else {
+		sb.WriteString("Fix a bug found in the project.")
+	}
+	fmt.Fprintf(&sb, "\n\nThe bug: %s\n", b.Title)
 	if b.Severity != "" {
 		fmt.Fprintf(&sb, "Severity: %s.\n", b.Severity)
 	}
 	if desc := strings.TrimSpace(b.Description); desc != "" {
 		fmt.Fprintf(&sb, "\n%s\n", desc)
 	}
-	fmt.Fprintf(&sb, "\nThe feature it was found in, %q, had this objective:\n%s\n", wk.Title, store.Excerpt(wk.Objective, 3000))
-	if b.FeaturePRURL != "" {
-		fmt.Fprintf(&sb, "\nThe feature's pull request: #%d %s", b.FeaturePRNumber, b.FeaturePRURL)
-		if branch := s.featureBranch(wk); branch != "" {
-			fmt.Fprintf(&sb, " (branch %s)", branch)
+	switch {
+	case o.work != nil:
+		fmt.Fprintf(&sb, "\nThe feature it was found in, %q, had this objective:\n%s\n", o.work.Title, store.Excerpt(o.work.Objective, 3000))
+		if b.FeaturePRURL != "" {
+			writeFeaturePR(&sb, b, s.featureBranch(*o.work))
 		}
-		sb.WriteString(".\n")
+	case o.errand != nil:
+		fmt.Fprintf(&sb, "\nIt was found in what the errand %q changed. The errand was asked:\n%s\n", o.errand.Name, store.Excerpt(o.errand.Prompt, 3000))
+		branch := firstNonEmptyStr(o.errand.PRHead, o.errand.Branch)
+		if b.FeaturePRURL != "" {
+			writeFeaturePR(&sb, b, branch)
+		} else if branch != "" {
+			fmt.Fprintf(&sb, "\nThe errand worked on branch %s.\n", branch)
+		}
 	}
 	sb.WriteString("\nFind the cause, fix it, and add a test that fails without the fix. Then commit, push your branch and open a pull request for the fix.")
 	if b.IssueNumber > 0 {
 		fmt.Fprintf(&sb, " The bug is GitHub issue #%d (%s): end the pull request's description with \"Fixes #%d\", so GitHub closes the issue when the fix is merged.", b.IssueNumber, b.IssueURL, b.IssueNumber)
 	}
 	return sb.String()
+}
+
+// writeFeaturePR adds the feature's pull request, with its branch when known, to a fix's brief.
+func writeFeaturePR(sb *strings.Builder, b store.Bug, branch string) {
+	fmt.Fprintf(sb, "\nThe feature's pull request: #%d %s", b.FeaturePRNumber, b.FeaturePRURL)
+	if branch != "" {
+		fmt.Fprintf(sb, " (branch %s)", branch)
+	}
+	sb.WriteString(".\n")
 }
 
 // featureBranch is the branch of the commission's pull request: as GitHub last reported it, else the

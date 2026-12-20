@@ -503,3 +503,75 @@ func TestTheBugsDatasetReturnsRows(t *testing.T) {
 		t.Fatal("the schema does not list the bugs dataset")
 	}
 }
+
+// A bug found in an errand and a bug linked to nothing count as bugs, but for no commission: not in
+// the merged commissions' numbers, the feature cost or the commissions with the most bugs, whatever
+// feature numbers they carry.
+func TestQualityWithBugsOfNoCommission(t *testing.T) {
+	b := qualityFixture(t)
+	b.session("E9", "", "quick")
+	b.session("S2", "", "quick")
+	b.spend("S2", bt(12, 9, 12, 0), 1)
+	lines, cost := 400, int64(50e6)
+	for _, x := range []struct {
+		bug  store.Bug
+		note *store.BugNote
+	}{
+		{store.Bug{ID: "U1", Repo: "api", FoundAt: bt(12, 9, 10, 0), LinkState: store.LinkStateNone, LinkModel: "haiku",
+			FeatureChangedLines: &lines, FeatureCostMicros: &cost}, nil},
+		{store.Bug{ID: "U2", SessionID: "E9", Repo: "api", FoundAt: bt(12, 9, 11, 0), LinkState: store.LinkStateLinked, LinkModel: "haiku",
+			FeaturePRNumber: 11, FeatureChangedLines: &lines, FeatureCostMicros: &cost, FixKind: store.BugFixErrand},
+			&store.BugNote{Kind: store.BugEventFixStarted, Data: map[string]any{"session_id": "S2"}}},
+	} {
+		if _, err := b.st.FileBug(x.bug); err != nil {
+			t.Fatal(err)
+		}
+		if x.note != nil {
+			if _, err := b.st.UpdateBug(x.bug.ID, func(bg *store.Bug) ([]store.BugNote, error) {
+				bg.Status = store.BugFixing
+				return []store.BugNote{*x.note}, nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	rep, err := Quality(b.st, b.cfg, "month", 0, bnow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := rep.Counts
+	if c.Found != 6 || c.Open != 1 || c.Fixing != 2 || c.MergedCommissions != 2 || c.CommissionsWithBugs != 1 || c.BugsInMerged != 3 || c.ChangedLines != 1500 {
+		t.Fatalf("counts = %+v", c)
+	}
+	if !same(c.BugsPerThousandLines, f(2)) || !same(c.BugsPerMergedCommission, f(1.5)) {
+		t.Fatalf("rates = %s per 1k lines, %s per merged", show(c.BugsPerThousandLines), show(c.BugsPerMergedCommission))
+	}
+	if cs := rep.Cost; cs.TotalUSD != 7 || cs.BugsWithFix != 3 || cs.FeatureCostUSD != 10 {
+		t.Fatalf("cost = %+v", cs)
+	}
+	top := rep.TopCommissions
+	if len(top) != 2 || top[0].WorkID != "F1" || top[1].WorkID != "F4" {
+		t.Fatalf("top commissions = %+v", top)
+	}
+
+	from, to, _ := BusinessRange("month", 0, bnow)
+	res, err := Explore(b.st, b.cfg, usage.Table{}, Query{Dataset: "bugs", By: []string{"commission"}, Measures: []string{"bugs", "open", "fix_cost"}, From: from, To: to})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Totals["bugs"] != 6 || res.Totals["open"] != 3 || res.Totals["fix_cost"] != 7 {
+		t.Fatalf("totals = %v", res.Totals)
+	}
+	var none *Group
+	for i, g := range res.Groups {
+		if g.Keys["commission"] == "" {
+			t.Fatalf("a group with no commission name: %+v", res.Groups)
+		}
+		if g.Keys["commission"] == labelNoCommission {
+			none = &res.Groups[i]
+		}
+	}
+	if none == nil || none.Values["bugs"] != 2 || none.Values["fix_cost"] != 1 {
+		t.Fatalf("the bugs of no commission = %+v (all %+v)", none, res.Groups)
+	}
+}

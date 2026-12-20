@@ -157,6 +157,7 @@ struct RootView: View {
         case .palette: PaletteSheet()
         case .switcher: SwitcherSheet()
         case .history: HistorySheet()
+        case .bugs: BugsSheet()
         case .doctor: DoctorSheet()
         case .help: HelpSheet()
         case .issue: IssueSheet()

@@ -450,6 +450,21 @@
         },
         "type": "object"
       },
+      "BugReportRequest": {
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "description",
+          "repo"
+        ],
+        "type": "object"
+      },
       "BugStartRequest": {
         "properties": {
           "as": {
@@ -541,10 +556,22 @@
           "issue_url": {
             "type": "string"
           },
+          "link_model": {
+            "type": "string"
+          },
+          "link_reason": {
+            "type": "string"
+          },
+          "link_state": {
+            "type": "string"
+          },
           "reopen_count": {
             "type": "integer"
           },
           "repo": {
+            "type": "string"
+          },
+          "session_id": {
             "type": "string"
           },
           "severity": {
@@ -594,8 +621,10 @@
           "events",
           "found_at",
           "id",
+          "link_state",
           "reopen_count",
           "repo",
+          "session_id",
           "source",
           "status",
           "title",
@@ -9454,7 +9483,42 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Every bug, newest first, with its audit trail; repo and status (open, fixing, fixed, wont_fix, duplicate) narrow the list."
+        "summary": "Every bug, newest first, with its audit trail; repo and status (open, fixing, fixed, wont_fix, duplicate) narrow the list. It includes bugs filed on their own (POST /v1/bugs): work_id names the commission a bug was found in and session_id the errand, both empty for a bug linked to nothing; link_state is empty for a bug filed in a commission, else pending, linked, none or failed, with link_reason and link_model."
+      },
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BugReportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BugView"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "File a bug the owner describes in a project (repo, a known repository's name or path), without saying where it came from. The reply comes at once with link_state pending; the bugs event announces each change. In the background the cheap model reads it against the project's recent commissions and errands (sessions of no commission that are not a commission's agents), at most 25 of each, newest first, and links it to the one it is a result of: link_state linked with work_id (and what the feature was, and the commission's ledger points at it) or session_id (and the errand's pull request). When nothing clearly fits it links it to nothing (link_state none) and the bug stays on its own, fully usable; when the model cannot tell, link_state failed. A linked event records the answer. Then the bug is triaged as in POST /v1/work/{id}/bugs, against the commission's objective, the errand's prompt or nothing. A quit during either leaves the bug pending, finished when the daemon starts again. 400 for an empty or too long description, or a missing or unknown repo."
       }
     },
     "/v1/bugs/{id}": {
@@ -9585,7 +9649,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Start an open bug's fix as the owner chose (as errand or commission): an errand is a quick session in the commission's repository with its work_id, whose prompt is the fix; a commission is a new work item whose objective carries the bug, the feature's objective, its pull request and branch, linked to the original in both ledgers. An issue's fix is asked to write Fixes #N in its pull request. The bug becomes fixing, and fixed when the fix's pull request is merged; a fix that ends any other way returns it to open. 400 for another as; 409 unless the bug is open, or with budget_warning when over budget (resend with confirm_budget true)."
+        "summary": "Start an open bug's fix as the owner chose (as errand or commission): an errand is a quick session in the bug's repository (with the commission's work_id for a bug of a commission), whose prompt is the fix; a commission is a new work item whose objective carries the bug, the feature's objective, its pull request and branch, linked to the original in both ledgers. A bug of an errand starts from the errand's base branch and its fix is told what the errand was asked and its pull request or branch; a bug linked to nothing starts from the default branch. An issue's fix is asked to write Fixes #N in its pull request. The bug becomes fixing, and fixed when the fix's pull request is merged; a fix that ends any other way returns it to open. 400 for another as; 409 unless the bug is open, or with budget_warning when over budget (resend with confirm_budget true)."
       }
     },
     "/v1/cost": {

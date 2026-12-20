@@ -1,14 +1,15 @@
 import AgentKit
 import SwiftUI
 
-/// The three ways to start, on the page and in the bar: New commission, Quick errand and Mend a PR. The page shows them as
-/// three buttons; the bar, short of room, as one icon menu with the same three items. Quick errand opens a prompt panel
-/// and Mend a PR a pull request picker, both under the button, with the project and model they will use remembered
-/// between launches.
+/// The four ways to start, on the page and in the bar: New commission, Quick errand, Mend a PR and Attach bug. The page
+/// shows them as four buttons; the bar, short of room, as one icon menu with the same four items. Quick errand opens a
+/// prompt panel, Mend a PR a pull request picker and Attach bug a description field, all under the button, with the
+/// project and model they will use remembered between launches.
 struct StartBar: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject private var mendRequest = MendRequest.shared
-    /// The page's three buttons; the bar has just the icon menu.
+    @ObservedObject private var attachRequest = AttachBugRequest.shared
+    /// The page's four buttons; the bar has just the icon menu.
     var prominent = false
     @AppStorage(QuickStartMemory.repoKey) private var repo = ""
     @AppStorage(QuickStartMemory.modelKey) private var modelID = ""
@@ -16,6 +17,7 @@ struct StartBar: View {
     @State private var models: [JSON] = []
     @State private var open = false
     @State private var mendOpen = false
+    @State private var attachOpen = false
     @State private var prompt = ""
     @State private var attachments: [DraftAttachment] = []
     @State private var dropTargeted = false
@@ -44,6 +46,10 @@ struct StartBar: View {
                         .buttonStyle(.bordered)
                         .help("Fix failing checks or review comments on an open pull request")
                         .popover(isPresented: $mendOpen, arrowEdge: .bottom) { mendPanel }
+                    Button { attachOpen = true } label: { Label("Attach bug", systemImage: "ladybug") }
+                        .buttonStyle(.bordered)
+                        .help("Describe a bug; an assistant looks for the commission or errand it came from")
+                        .popover(isPresented: $attachOpen, arrowEdge: .bottom) { attachPanel }
                 }
                 .controlSize(.large)
                 .fixedSize()
@@ -52,30 +58,43 @@ struct StartBar: View {
                     Button { model.newRequest() } label: { Label("New commission…", systemImage: "list.bullet.clipboard") }
                     Button { open = true } label: { Label("Quick errand…", systemImage: "bolt") }
                     Button { mendOpen = true } label: { Label("Mend a PR…", systemImage: "bandage") }
+                    Button { attachOpen = true } label: { Label("Attach bug…", systemImage: "ladybug") }
                 } label: {
                     Image(systemName: "square.and.pencil").font(AppFont.system(size: 15)).frame(width: 28, height: 26).contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("Start a commission, an errand or mend a PR")
+                .help("Start a commission or an errand, mend a PR or attach a bug")
                 .accessibilityLabel("Start")
                 .popover(isPresented: $open, arrowEdge: .bottom) { promptPanel }
                 .background(Color.clear.popover(isPresented: $mendOpen, arrowEdge: .bottom) { mendPanel })
+                .background(Color.clear.popover(isPresented: $attachOpen, arrowEdge: .bottom) { attachPanel })
             }
         }
         .task { await load() }
-        .onAppear { takeQuickRequest(); takeMendRequest() }
+        .onAppear { takeQuickRequest(); takeMendRequest(); takeAttachRequest() }
         .onChange(of: model.quickRequest) { _, _ in takeQuickRequest() }
         .onChange(of: mendRequest.pending) { _, _ in takeMendRequest() }
+        .onChange(of: attachRequest.pending) { _, _ in takeAttachRequest() }
         .onChange(of: open) { _, on in
-            KeyGate.textPopoverOpen = on || mendOpen
+            KeyGate.textPopoverOpen = on || mendOpen || attachOpen
             if on { error = ""; Task { await load() } }
         }
-        .onChange(of: mendOpen) { _, on in KeyGate.textPopoverOpen = on || open }
+        .onChange(of: mendOpen) { _, on in KeyGate.textPopoverOpen = on || open || attachOpen }
+        .onChange(of: attachOpen) { _, on in KeyGate.textPopoverOpen = on || open || mendOpen }
         .onDisappear { KeyGate.textPopoverOpen = false }
     }
 
     private var mendPanel: some View {
         MendPanel { mendOpen = false }.environmentObject(model)
+    }
+
+    private var attachPanel: some View {
+        AttachBugPanel { attachOpen = false }.environmentObject(model)
+    }
+
+    /// Attach bug asked for from the menu or the palette: open its panel.
+    private func takeAttachRequest() {
+        if attachRequest.pending.take() { attachOpen = true }
     }
 
     /// Quick errand asked for from a key, a menu or the palette: open the panel.
@@ -183,6 +202,26 @@ struct StartBar: View {
     }
 }
 
+/// The project menu Quick errand, Mend a PR and Attach bug share.
+struct RepoMenu: View {
+    @Binding var repo: String
+    let repos: [String]
+    /// Finishes the tooltip: "Project for <purpose>".
+    let purpose: String
+
+    var body: some View {
+        Menu {
+            Picker("Project", selection: $repo) {
+                if !repo.isEmpty && !repos.contains(repo) { Text(repo).tag(repo) }
+                ForEach(repos, id: \.self) { Text($0).tag($0) }
+            }
+            .pickerStyle(.inline)
+        } label: { Text(repo.isEmpty ? "Project" : repo).lineLimit(1).truncationMode(.middle) }
+            .menuStyle(.button).controlSize(.small)
+            .help("Project for \(purpose)")
+    }
+}
+
 /// The project and model menus Quick errand and Mend a PR share.
 struct ProjectModelPickers: View {
     @Binding var repo: String
@@ -194,15 +233,7 @@ struct ProjectModelPickers: View {
 
     var body: some View {
         HStack(spacing: AppSpacing.md) {
-            Menu {
-                Picker("Project", selection: $repo) {
-                    if !repo.isEmpty && !repos.contains(repo) { Text(repo).tag(repo) }
-                    ForEach(repos, id: \.self) { Text($0).tag($0) }
-                }
-                .pickerStyle(.inline)
-            } label: { Text(repo.isEmpty ? "Project" : repo).lineLimit(1).truncationMode(.middle) }
-                .menuStyle(.button).controlSize(.small)
-                .help("Project for \(purpose)")
+            RepoMenu(repo: $repo, repos: repos, purpose: purpose)
             ModelMenu(modelID: $modelID, models: models, purpose: purpose)
             Spacer(minLength: 0)
         }

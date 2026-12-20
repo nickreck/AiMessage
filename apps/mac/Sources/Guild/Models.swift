@@ -197,6 +197,8 @@ enum SheetKind: Identifiable, Hashable {
     /// The quick switcher: every job or session as a tile.
     case switcher
     case history
+    /// Every bug, grouped by the commission or errand it was found in.
+    case bugs
     case doctor
     case help
     case issue

@@ -663,13 +663,17 @@ func (m *Manager) launchChat(sess store.Session, l agents.Launch, dir string, en
 	if err != nil {
 		return nil, err
 	}
+	// Follow the conversation before the first prompt goes in, so its message and the
+	// agent's first reply reach the bus instead of falling into an unread snapshot.
+	_, stream, unsub := ch.Attach()
 	if (prompt != "" || len(atts) > 0) && !resume {
 		if err := ch.SendAttached(prompt, atts); err != nil {
+			unsub()
 			_ = ch.Kill()
 			return nil, err
 		}
 	}
-	go m.pumpChat(sess.ID, ch)
+	go m.pumpChat(sess.ID, ch, stream, unsub)
 	return ch, nil
 }
 
@@ -707,8 +711,7 @@ func chatHistoryPath(id string) string {
 
 // pumpChat publishes a conversation's changes on the event bus, where every
 // connected app picks them up.
-func (m *Manager) pumpChat(id string, ch *chat.Chat) {
-	_, stream, unsub := ch.Attach()
+func (m *Manager) pumpChat(id string, ch *chat.Chat, stream <-chan chat.Event, unsub func()) {
 	defer unsub()
 	defer func() {
 		m.mu.Lock()
