@@ -469,6 +469,7 @@ final class AppModel: ObservableObject {
             if pruned != workPair { workPair = pruned }
         }
         updateBadge()
+        reclassifyAlerts()
     }
 
     /// Closed tasks, newest first, as GET /v1/sessions?closed=1 lists them (the newest 200). A task is listed as Done once closed.
@@ -480,6 +481,7 @@ final class AppModel: ObservableObject {
         closedTasksLoaded = true
         if next != closedTasks { closedTasks = next }
         updateBadge()
+        reclassifyAlerts()
     }
 
     func reloadBudget() async {
@@ -759,15 +761,18 @@ final class AppModel: ObservableObject {
             // it says more than its kind (a budget approval is not a plan approval, the closing report is a delivery). A task's
             // text comes from its status.
             let known = isWork ? fetched.entry ?? workControllers[id]?.feed.entries.first { String($0.id) == data.str("entry_id") } : nil
-            let text = NotifyText.text(isWork: isWork, status: status, entry: known, entryKind: data.str("entry"))
-            let body = fetched.prompt?.body ?? fetched.plainBody ?? text.body
+            let text = NotifyText.text(isWork: isWork, status: status, entry: known, entryKind: data.str("entry"),
+                                       closed: isNoticeTargetClosed(workID: isWork ? id : "", sessionID: isWork ? "" : id))
+            // A closed item cannot be answered, so it keeps no buttons.
+            let prompt = text.kind == .closed ? nil : fetched.prompt
+            let body = text.kind == .closed ? text.body : prompt?.body ?? fetched.plainBody ?? text.body
             switch route {
             case .none: return
             case .inApp:
                 postAlert(AppAlert(id: (isWork ? "work-" : "session-") + id, title: name, body: body, kind: text.kind,
-                                   workID: isWork ? id : "", sessionID: isWork ? "" : id, prompt: fetched.prompt))
+                                   workID: isWork ? id : "", sessionID: isWork ? "" : id, prompt: prompt))
             case .system:
-                postSystemNotification(data, id: id, isWork: isWork, title: name, body: body, prompt: fetched.prompt)
+                postSystemNotification(data, id: id, isWork: isWork, title: name, body: body, prompt: prompt)
             }
         }
     }
@@ -786,9 +791,14 @@ final class AppModel: ObservableObject {
             alerts.append(alert)
             if alerts.count > 3 { alertTimers[alerts[0].id]?.cancel(); alerts.removeFirst(alerts.count - 3) }
         }
+        armAlertTimer(alert)
+    }
+
+    private func armAlertTimer(_ alert: AppAlert) {
         // An alert that can be answered stays until it is answered, dismissed or opened.
         guard alert.prompt == nil else { return }
         let seconds: Double = alert.kind == .needsMe ? 12 : 8
+        alertTimers[alert.id]?.cancel()
         alertTimers[alert.id] = Task { [weak self] in
             try? await Task.sleep(for: .seconds(seconds))
             guard !Task.isCancelled else { return }
@@ -804,10 +814,46 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// A click on an alert: open what it is about.
+    /// Whether what a notice is about is closed: a task that left the open list (once the lists have loaded), or a commission
+    /// closed or cancelled without a delivery (`orGone`: also one that is no longer listed at all). A delivered commission is not closed here: its page shows the deliverable.
+    func isNoticeTargetClosed(workID: String, sessionID: String, orGone: Bool = false) -> Bool {
+        if !workID.isEmpty {
+            guard let item = workItem(workID) else { return false }
+            return NotifyText.isClosedUndelivered(closed: item.closed, phase: item.phase)
+        }
+        if !sessionID.isEmpty {
+            if let s = session(sessionID) { return s.closed }
+            return closedTask(sessionID) != nil || (orGone && loaded)
+        }
+        return false
+    }
+
+    /// After sessions, closed tasks or commissions reload: an alert on screen whose item has closed becomes a closed notice,
+    /// without buttons, and goes away on its own.
+    func reclassifyAlerts() {
+        for alert in alerts where alert.kind != .closed && isNoticeTargetClosed(workID: alert.workID, sessionID: alert.sessionID) {
+            guard let index = alerts.firstIndex(where: { $0.id == alert.id }) else { continue }
+            alerts[index].kind = .closed
+            alerts[index].body = "Closed"
+            alerts[index].prompt = nil
+            armAlertTimer(alerts[index])
+        }
+    }
+
+    /// A click on an alert: open what it is about. A closed item has nothing to open: the notice just goes away.
     func openAlert(_ alert: AppAlert) {
         dismissAlert(alert.id)
-        if !alert.workID.isEmpty { openWork(alert.workID) } else if !alert.sessionID.isEmpty { openSession(alert.sessionID) }
+        guard alert.kind.opensOnClick else { return }
+        openNoticeTarget(workID: alert.workID, sessionID: alert.sessionID)
+    }
+
+    /// Opens the item a notice is about, or says it is closed and opens nothing.
+    func openNoticeTarget(workID: String, sessionID: String) {
+        if isNoticeTargetClosed(workID: workID, sessionID: sessionID, orGone: true) {
+            toast = workID.isEmpty ? "This errand is closed." : "This commission is closed."
+            return
+        }
+        if !workID.isEmpty { openWork(workID) } else if !sessionID.isEmpty { openSession(sessionID) }
     }
 
     private func postSystemNotification(_ data: JSON, id: String, isWork: Bool, title: String, body: String, prompt: NotifyPrompt?) {

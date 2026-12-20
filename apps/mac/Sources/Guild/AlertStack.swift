@@ -31,8 +31,15 @@ private struct AlertCard: View {
     @State private var sending = false
     @FocusState private var fieldFocused: Bool
 
-    private var tint: Color { alert.kind == .needsMe ? theme.wait : theme.good }
-    private var symbol: String { alert.kind == .needsMe ? "bell.badge.fill" : "checkmark.circle.fill" }
+    private var tint: Color {
+        switch alert.kind {
+        case .done: return theme.good
+        case .needsMe: return theme.wait
+        case .update: return theme.accent
+        case .closed: return theme.muted
+        }
+    }
+    private var symbol: String { alert.kind.symbol }
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
@@ -52,7 +59,7 @@ private struct AlertCard: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(alert.title), \(alert.body)")
             .accessibilityAddTraits(.isButton)
-            .accessibilityHint("Opens it")
+            .accessibilityHint(alert.kind.opensOnClick ? "Opens it" : "Dismisses it")
             if let prompt = alert.prompt { answers(prompt) }
         }
         .padding(AppSpacing.xl)

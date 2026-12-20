@@ -108,8 +108,10 @@ enum Snapshot {
                     if parts.count > 2, parts[2] == "alerts" {
                         model.postAlert(AppAlert(id: "a1", title: "Add a login page with lockout", body: "Needs your decision", kind: .needsMe,
                                                  workID: SnapshotFixture.workID, sessionID: ""))
-                        model.postAlert(AppAlert(id: "a2", title: "Fix the broken footer link", body: "Delivered", kind: .finished,
+                        model.postAlert(AppAlert(id: "a2", title: "Fix the broken footer link", body: "Delivered", kind: .done,
                                                  workID: "", sessionID: "x"))
+                        model.postAlert(AppAlert(id: "a3", title: "Rename the settings page", body: "Closed", kind: .closed,
+                                                 workID: "", sessionID: "y"))
                     }
                     if parts.count > 2, parts[2] == "switcher" {
                         model.present(.switcher)

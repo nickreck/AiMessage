@@ -193,6 +193,7 @@ extension AppModel {
         if let id = SidebarID.workID(selectedID), !next.contains(where: { $0.id == id }) { selectedID = nil }
         if let id = open?.workID, !next.contains(where: { $0.id == id }) { open = nil }
         updateBadge()
+        reclassifyAlerts()
     }
 
     func loadWorkPolicy() async {
