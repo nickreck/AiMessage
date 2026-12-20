@@ -3,12 +3,16 @@ package hooks
 import "fmt"
 
 // GuardSettings is what a read-only session adds to its settings: the guard as a PreToolUse hook
-// for every tool, subagents included.
-func GuardSettings(exe string) map[string]any {
+// for every tool, subagents included. verify picks the reviewer's guard (GuardVerifyCommand).
+func GuardSettings(exe string, verify bool) map[string]any {
+	command := GuardCommand
+	if verify {
+		command = GuardVerifyCommand
+	}
 	return map[string]any{"hooks": map[string]any{
 		"PreToolUse": []any{map[string]any{
 			"matcher": "*",
-			"hooks":   []any{map[string]any{"type": "command", "command": fmt.Sprintf("%q hook %s", exe, GuardCommand)}},
+			"hooks":   []any{map[string]any{"type": "command", "command": fmt.Sprintf("%q hook %s", exe, command)}},
 		}},
 	}}
 }

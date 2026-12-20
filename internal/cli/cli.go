@@ -551,6 +551,10 @@ func hook(args []string) int {
 		hooks.GuardReadOnly(os.Stdin, os.Stdout)
 		return 0
 	}
+	if len(args) > 0 && args[0] == hooks.GuardVerifyCommand {
+		hooks.GuardVerify(os.Stdin, os.Stdout)
+		return 0
+	}
 	if err := hooks.Run(args, os.Stdin); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

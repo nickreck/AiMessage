@@ -64,7 +64,7 @@ After approval the status moves to **Building**. Guild creates an integration br
 The **Errands** section shows each piece, who builds it, where it stands and what it cost. A piece goes through these states:
 
 1. **Building**: the builder works inside the piece's scope, runs the tests and reports what it did.
-2. **Being reviewed**: an independent, read-only reviewer checks the piece against its acceptance criteria and the review checklist. The verdict is computed from what it found.
+2. **Being reviewed**: an independent reviewer, who cannot change the code, runs the tests and checks the piece against its acceptance criteria and the review checklist. The verdict is computed from what it found.
 3. **Accepted and merged**: the master reads the review and either accepts the piece, which merges it into the integration branch, or sends the same builder back with the findings it agrees with.
 
 You do not have to watch. If a builder asks the master something it may not answer alone, or a piece gets stuck, it shows up as a decision for you, and the Dock icon counts it. Open **Agents** to see which model runs each role, and **Open session** to read an agent's chat.

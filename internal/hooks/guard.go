@@ -17,6 +17,10 @@ const GuardEnv = "GUILD_GUARD_ALLOW"
 // GuardCommand is the hook command that guards a read-only session.
 const GuardCommand = "guard-readonly"
 
+// GuardVerifyCommand is the hook command that guards a reviewer: the read-only guard in verify
+// mode, which lets tests, builds, scripts and preview environments run (see guard.Options.Verify).
+const GuardVerifyCommand = "guard-verify"
+
 // guardedTools are the tools that change files, or ask the person a question nobody is there to
 // answer. A read-only session may use none of them.
 var guardedTools = map[string]bool{
@@ -28,8 +32,14 @@ var guardedTools = map[string]bool{
 // classifier does not recognise as read-only, a test, a build or a diagnostic. Unlike Run it fails
 // closed: bad input, a panic or an unreadable stdin all deny. It never calls the daemon, and the
 // capture variable does not switch it off. It always exits 0; the decision is in the output.
-func GuardReadOnly(stdin io.Reader, stdout io.Writer) {
-	reason := guardReason(stdin)
+func GuardReadOnly(stdin io.Reader, stdout io.Writer) { guardHook(stdin, stdout, false) }
+
+// GuardVerify is `guild hook guard-verify`: GuardReadOnly in verify mode, for reviewers. The write
+// tools stay refused; Bash is refused only what verify mode refuses. It fails closed the same way.
+func GuardVerify(stdin io.Reader, stdout io.Writer) { guardHook(stdin, stdout, true) }
+
+func guardHook(stdin io.Reader, stdout io.Writer, verify bool) {
+	reason := guardReason(stdin, verify)
 	if reason == "" {
 		return
 	}
@@ -42,7 +52,7 @@ func GuardReadOnly(stdin io.Reader, stdout io.Writer) {
 }
 
 // guardReason returns why the call is refused, or "" to let it through.
-func guardReason(stdin io.Reader) (reason string) {
+func guardReason(stdin io.Reader, verify bool) (reason string) {
 	agent := "main agent"
 	defer func() {
 		if r := recover(); r != nil {
@@ -76,9 +86,12 @@ func guardReason(stdin io.Reader) (reason string) {
 	if err := json.Unmarshal(in.ToolInput, &tool); err != nil || strings.TrimSpace(tool.Command) == "" {
 		return fmt.Sprintf("read-only guard could not read the Bash command (%s); refusing it", agent)
 	}
-	d := guard.Options{ExtraRunners: guardExtra()}.Classify(tool.Command)
+	d := guard.Options{ExtraRunners: guardExtra(), Verify: verify}.Classify(tool.Command)
 	if d.Allow {
 		return ""
+	}
+	if verify {
+		return fmt.Sprintf("Reviewer (%s): %s. Tests, builds, scripts and preview environments may run; changing git history, branches, GitHub or anything outside your checkout may not.", agent, d.Reason)
 	}
 	return fmt.Sprintf("Read-only session (%s): %s. Only reads, searches, tests, builds and diagnostics may run here; describe the change you would make instead.", agent, d.Reason)
 }

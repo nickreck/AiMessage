@@ -8,8 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nickreck/guild/internal/config"
 	"github.com/nickreck/guild/internal/events"
 	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/hooks"
 	"github.com/nickreck/guild/internal/paths"
 	"github.com/nickreck/guild/internal/readonly"
 	"github.com/nickreck/guild/internal/recap"
@@ -368,5 +370,24 @@ func TestReadonlyRefusesToStartWithoutGitDirs(t *testing.T) {
 	p := h.srv.profileFor(sess)
 	if p.Err == nil {
 		t.Fatal("expected an error for a repo whose git directories cannot be found")
+	}
+}
+
+func TestOnlyReviewersGetTheVerifyGuard(t *testing.T) {
+	_, repo := readonlyHarness(t)
+	for role, want := range map[string]string{
+		sessions.RoleReviewer: hooks.GuardVerifyCommand,
+		sessions.RoleManager:  hooks.GuardCommand,
+		"":                    hooks.GuardCommand,
+	} {
+		sess := store.Session{ID: "s-" + role, Role: role, Policy: sessions.PolicyReadOnly, RepoPath: repo, Worktree: repo}
+		p := readonlyProfile(sess, config.Default(), "/opt/guild")
+		if p.Err != nil {
+			t.Fatalf("%q: %v", role, p.Err)
+		}
+		raw, _ := json.Marshal(p.SettingsExtra)
+		if !strings.Contains(string(raw), "hook "+want+`"`) {
+			t.Errorf("role %q: want the %s hook, got %s", role, want, raw)
+		}
 	}
 }

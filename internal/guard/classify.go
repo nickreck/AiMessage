@@ -23,6 +23,10 @@ type Options struct {
 	// ExtraRunners are more commands to allow, each a command prefix such as "make lint" or
 	// "./scripts/ci" (words separated by spaces). They are allowed with any further arguments.
 	ExtraRunners []string
+	// Verify is the reviewer's mode: anything may run except what changes git history, branches
+	// or a remote, reaches the guild daemon, or starts something outside the sandbox. The OS
+	// sandbox bounds what it can write. See verify.go.
+	Verify bool
 }
 
 // Classify judges command with the default rules.
@@ -47,6 +51,9 @@ func (o Options) check(command string, depth int) string {
 		return "empty command"
 	}
 	toks, err := tokenize(command)
+	if err != nil && o.Verify {
+		return verifyUnparsed(command)
+	}
 	if err != nil {
 		return fmt.Sprintf("%v: it is not allowed in a read-only session", err)
 	}
@@ -72,7 +79,7 @@ func (o Options) check(command string, depth int) string {
 			if i+1 >= len(toks) || toks[i+1].kind != tokWord {
 				return "a redirection with no target"
 			}
-			if reason := redirect(t.text, toks[i+1]); reason != "" {
+			if reason := redirect(t.text, toks[i+1]); reason != "" && !o.Verify {
 				return reason
 			}
 			i++ // the target is not a command word
@@ -153,12 +160,15 @@ func (o Options) simple(words []token, depth int) string {
 		if m == nil {
 			break
 		}
-		if !safeEnv[m[1]] || words[0].dollar {
+		if !o.Verify && (!safeEnv[m[1]] || words[0].dollar) {
 			return fmt.Sprintf("setting %s in front of a command is not allowed in a read-only session", m[1])
 		}
 		words = words[1:]
 	}
 	if len(words) == 0 {
+		if o.Verify {
+			return ""
+		}
 		return "a bare variable assignment is not allowed in a read-only session"
 	}
 	return o.command(words, depth)
@@ -189,6 +199,9 @@ func (o Options) command(words []token, depth int) string {
 		return "the guild daemon socket and CLI are off limits in a read-only session"
 	}
 	rest := args[1:]
+	if o.Verify {
+		return o.verifyCommand(name, rest, depth)
+	}
 	for _, extra := range o.ExtraRunners {
 		if p := strings.Fields(extra); len(p) > 0 && hasPrefix(append([]string{name}, rest...), p) {
 			return ""

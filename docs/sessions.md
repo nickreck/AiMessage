@@ -90,6 +90,8 @@ A user `claude_args` cannot loosen any of this: `--permission-mode`, `--dangerou
 
 The worker of a [structured work item](work.md) is an ordinary Claude chat session with `role: "worker"` and `work_id`, in its own worktree and branch, started by the work item (not by hand). It is locked like the manager (no terminal, no other agent, no permission-mode change) and has no question tool. A pull request that merges does not auto-close it, and closing it by hand pauses the work item (see [Structured work](work.md#restarts-exits-and-closed-sessions)).
 
+A reviewer of a [structured work item](work.md) (role `reviewer`) is a read-only session with a looser guard, `guild hook guard-verify`, because it has to check the work end to end: it may run scripts, `go run`, set environment variables and start preview environments that listen on `localhost`, while the tools, the sandbox, git and `gh` stay as above. See [What a reviewer may run](factory.md#review).
+
 The manager of a [structured work item](work.md) is a read-only session with the `manager` role and a `work_id`. It also gets the work MCP server and the manager prompt, and its messages from you, the plan and the daemon go through the work item rather than through this chat.
 
 In the Mac app a work item is a row in the sidebar and its sessions are listed under it, not again in the flat list. Opening the manager shows its chat with a Manager chip, a fixed "Read-only" label in place of the permission-mode menu, and a button carrying the work's title that goes back to the work page. A manager or worker has no Change Model entry (menu, palette or key `c`); Retry stays. The worker's composer says that messages you send there are also passed to the manager.

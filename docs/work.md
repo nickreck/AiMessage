@@ -1,6 +1,6 @@
 # Structured work
 
-A job is a small guild at work, and this is the page about how it runs. A planner (the master) investigates and writes the plan. Builders (the builders) each make one scoped piece in their own worktree. Independent reviewers (the reviewers) check every piece before it counts. You stay in charge: you set how involved to be, and you approve the plan and the finished work. The care is the point: plan first, keep each piece small, review everything, test what you build.
+A job is a small guild at work, and this is the page about how it runs. A planner (the master) investigates and writes the plan. Builders each make one scoped piece in their own worktree. Independent reviewers check every piece before it counts. You stay in charge: you set how involved to be, and you approve the plan and the finished work. The care is the point: plan first, keep each piece small, review everything, test what you build.
 
 A **work item** (a job) is how you hand an agent a piece of engineering that needs thinking before doing. You give an objective and set an **autonomy** slider. A read-only **manager** agent investigates the repository, keeps a living, versioned **plan**, and asks you only what it has to. When the plan is ready it is handed off. Everything that happens is written to the work item's **ledger**, which is what the app shows live and what survives a restart.
 

@@ -250,3 +250,53 @@ func TestBaselineWithPreexistingChange(t *testing.T) {
 		t.Fatalf("a change that was there at launch is not a violation: %q", v)
 	}
 }
+
+func TestVerifyProfileOpensLocalhostAndUsesTheVerifyGuard(t *testing.T) {
+	isolate(t)
+	_, scratch := repoWithScratch(t)
+	p := Profile(Options{Exe: "/opt/guild", Workdir: scratch, RequireGit: true, Verify: true})
+	if p.Err != nil {
+		t.Fatal(p.Err)
+	}
+	if p.PermissionMode != "dontAsk" || p.PermissionPrompts != "none" || !reflect.DeepEqual(p.DisallowedTools, WriteTools) {
+		t.Errorf("a reviewer keeps the read-only tool surface: %+v", p)
+	}
+	if p.AppendSystemPrompt != VerifyPrompt || !strings.Contains(p.AppendSystemPrompt, "preview environments") {
+		t.Errorf("prompt %q", p.AppendSystemPrompt)
+	}
+	raw, _ := json.Marshal(p.SettingsExtra)
+	var got struct {
+		Sandbox struct {
+			Enabled    bool
+			Filesystem struct{ DenyWrite []string }
+			Network    struct {
+				AllowLocalBinding   bool
+				AllowedDomains      []string
+				AllowUnixSockets    []string
+				AllowAllUnixSockets bool
+			}
+		} `json:"sandbox"`
+		Hooks map[string][]struct{ Hooks []struct{ Command string } } `json:"hooks"`
+	}
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.Sandbox.Enabled || len(got.Sandbox.Filesystem.DenyWrite) == 0 {
+		t.Errorf("the sandbox and git's unwritable directories stay: %s", raw)
+	}
+	n := got.Sandbox.Network
+	if !n.AllowLocalBinding || !reflect.DeepEqual(n.AllowedDomains, []string{"localhost", "127.0.0.1"}) || n.AllowAllUnixSockets || len(n.AllowUnixSockets) > 0 {
+		t.Errorf("network %+v", n)
+	}
+	pre := got.Hooks["PreToolUse"]
+	if len(pre) != 1 || !strings.HasSuffix(pre[0].Hooks[0].Command, "hook "+hooks.GuardVerifyCommand) {
+		t.Errorf("guard hook: %s", raw)
+	}
+
+	// A read-only session that is not a reviewer gets none of it.
+	plain := Profile(Options{Exe: "/opt/guild", Workdir: scratch, RequireGit: true})
+	raw, _ = json.Marshal(plain.SettingsExtra)
+	if strings.Contains(string(raw), "allowLocalBinding") || strings.Contains(string(raw), hooks.GuardVerifyCommand) || plain.AppendSystemPrompt != Prompt {
+		t.Errorf("read-only settings widened: %s", raw)
+	}
+}
