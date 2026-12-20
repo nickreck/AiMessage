@@ -784,6 +784,7 @@ func (s *Service) PieceMerged(workID, pieceID, sha string) error {
 		IdemKey: fmt.Sprintf("piecemerged:%s:%s", w.ID, pieceID)})
 	s.changed(workID)
 	s.wake(workID)
+	s.overlapScanSoon(workID)
 	return nil
 }
 

@@ -133,6 +133,13 @@ type Service struct {
 	// RunChecks runs the owner's rubric checks (Python scripts) on a branch or commit and says
 	// which passed. Nil makes every check fail with a note, so nothing passes unchecked.
 	RunChecks func(w store.Work, t ChecksTarget, checks []factory.RubricCheck) []factory.CheckResult
+	// Activity gathers the work item's own activity and the other live work in its repo (open
+	// commissions and running errands); the daemon runs the git commands. Nil makes related_work
+	// unavailable and overlap scans do nothing.
+	Activity func(w store.Work) (self Activity, others []Activity, err error)
+	// OverlapScanSoon asks the daemon to rescan overlaps in the work item's repo soon (debounced).
+	// Nil is a no-op.
+	OverlapScanSoon func(workID string)
 
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
@@ -187,6 +194,14 @@ func (s *Service) Lock(workID string) func() { return s.lock(workID) }
 func (s *Service) changed(id string) {
 	if s.Changed != nil {
 		s.Changed(id)
+	}
+}
+
+// overlapScanSoon asks for an overlap scan of the work item soon. It never scans here: a scan of
+// other items must not nest inside this item's lock.
+func (s *Service) overlapScanSoon(id string) {
+	if s.OverlapScanSoon != nil {
+		s.OverlapScanSoon(id)
 	}
 }
 
@@ -387,6 +402,8 @@ func (s *Service) callSession(workID, role, session, name string, args map[strin
 		return s.refreshWorkspace(workID, args, idem)
 	case "get_work_state":
 		return s.getWorkState(workID)
+	case "related_work":
+		return s.relatedWork(workID)
 	case "post_checkpoint":
 		return s.postCheckpoint(workID, args, idem)
 	case "ask_owner":
@@ -405,7 +422,7 @@ func (s *Service) callSession(workID, role, session, name string, args map[strin
 
 // prPhaseTools are the tools that still work while the pull request is open: the master reads and
 // talks to the owner; nothing is planned, built or completed again.
-var prPhaseTools = map[string]bool{"get_work_state": true, "post_checkpoint": true, "ask_owner": true, "reply_owner": true}
+var prPhaseTools = map[string]bool{"get_work_state": true, "related_work": true, "post_checkpoint": true, "ask_owner": true, "reply_owner": true}
 
 // prPhaseGuard refuses the tools that would change the work once its pull request is open.
 func (s *Service) prPhaseGuard(workID, name string) error {

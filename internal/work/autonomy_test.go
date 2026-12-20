@@ -159,6 +159,7 @@ func TestManagerPromptHasEverySectionAndThePolicy(t *testing.T) {
 			"manager", "read-only", "Investigate before you ask", "challenge", "once", "direction",
 			"experiment", "Exploratory", "Checkpoints", "never narrate", "free-form", "another AI agent",
 			"subagents", "accountable", "ask_owner", "post_checkpoint", "update_plan", "submit_plan", "get_work_state",
+			"related_work", "Other work in the same repo", "Overlapping work", "risk checkpoint",
 			p.Name, p.Discovery, p.Supervision,
 		} {
 			if !strings.Contains(strings.ToLower(prompt), strings.ToLower(want)) {
