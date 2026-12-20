@@ -68,6 +68,7 @@ struct WorkBuilderPage: View {
             VStack(alignment: .leading, spacing: AppSpacing.lg) {
                 HStack(spacing: AppSpacing.sm) {
                     TonePill(text: board.statusText(piece), tone: PieceText.tone(piece.status))
+                        .help(board.waitingHelp(piece))
                     TonePill(text: piece.kindText, tone: .quiet)
                     Text(piece.builderText).font(AppFont.meta).foregroundStyle(.secondary)
                 }
@@ -75,7 +76,7 @@ struct WorkBuilderPage: View {
                     Text(piece.costText).font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
                 }
                 let needs = board.dependsText(piece)
-                if !needs.isEmpty && !piece.isFinished { Text(needs).font(AppFont.meta).foregroundStyle(.tertiary) }
+                if !needs.isEmpty && !piece.isFinished { Text(needs).font(AppFont.meta).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true) }
                 list("Criteria it has to meet", piece.acceptance, symbol: "checkmark.circle")
                 list("Where it may work", piece.scope, symbol: "folder", mono: true)
                 if !piece.problem.isEmpty {
