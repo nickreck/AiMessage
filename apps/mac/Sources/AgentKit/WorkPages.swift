@@ -59,6 +59,26 @@ public enum WorkPages {
     }
 }
 
+/// What the app has open in the main area, as far as choosing a commission page goes.
+public enum OpenedTarget: Equatable, Sendable {
+    case work(String)
+    /// A session, a helper or anything else that is not a commission.
+    case other
+}
+
+extension WorkPages {
+    /// The commission whose page is on screen: nothing while the list page is up; otherwise what is open if it
+    /// is a commission (a session open means none), or, with nothing open, the commission selected in the sidebar.
+    public static func shownWorkID(showingPage: Bool, open: OpenedTarget?, selection: String?) -> String? {
+        if showingPage { return nil }
+        switch open {
+        case .work(let id): return id
+        case .other: return nil
+        case nil: return SidebarID.workID(selection)
+        }
+    }
+}
+
 /// Which ledger entries belong on an agent's page.
 public enum WorkLedger {
     /// What the master sent or received.

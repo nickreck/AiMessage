@@ -289,9 +289,7 @@ final class AppModel: ObservableObject {
 
     /// The commission whose page is on screen, if any.
     var shownWorkID: String? {
-        if showingPage { return nil }
-        if let target = open { return target.workID }
-        return SidebarID.workID(selectedID)
+        WorkPages.shownWorkID(showingPage: showingPage, open: open.map { $0.workID.map(OpenedTarget.work) ?? .other }, selection: selectedID)
     }
 
     /// Moves the commission on screen to its next or previous page.

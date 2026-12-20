@@ -151,4 +151,16 @@ final class WorkPagesTests: XCTestCase {
         XCTAssertEqual(gone, .overview)
         XCTAssertEqual(WorkPages.resolve(gone, in: before), .overview, "the piece coming back does not pull the page back")
     }
+
+    // MARK: Which commission is shown
+
+    func testShownCommission() {
+        let shown = { WorkPages.shownWorkID(showingPage: $0, open: $1, selection: $2) }
+        XCTAssertEqual(shown(false, .work("a"), "w:b"), "a", "an open commission wins over the selection")
+        XCTAssertEqual(shown(false, nil, "w:b"), "b", "selected only: the page follows the selection")
+        XCTAssertNil(shown(false, .other, "w:b"), "a session is open on top of the selected commission")
+        XCTAssertNil(shown(false, nil, nil), "nothing selected")
+        XCTAssertNil(shown(false, nil, "session-1"), "a selected session is not a commission")
+        XCTAssertNil(shown(true, .work("a"), "w:a"), "the list page hides the commission")
+    }
 }

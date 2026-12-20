@@ -242,7 +242,7 @@ enum Snapshot {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: size.width, height: size.height),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
-        // The app's own appearance sync can reset NSApp.appearance once settings load, so the pictured window keeps what was asked for.
+        // Only when GUILD_SNAPSHOT_APPEARANCE is set (the snapshot hook): the app's own appearance sync can reset NSApp.appearance once settings load, so the pictured window keeps what was asked for.
         switch ProcessInfo.processInfo.environment["GUILD_SNAPSHOT_APPEARANCE"] {
         case "dark": window.appearance = NSAppearance(named: .darkAqua)
         case "light": window.appearance = NSAppearance(named: .aqua)
