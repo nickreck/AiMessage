@@ -97,6 +97,14 @@ public enum AnalyticsPaths {
         return q.split(separator: "&").contains("page=0")
     }
 
+    /// The window-level reports a tab needs: the hours report only for the tabs that read it (those whose fixed requests list
+    /// it), the business report, whose range heads the window, for every tab that follows the period, and neither for Questions.
+    public static func windowReports(_ tab: AnalyticsTab, _ period: AnalyticsPeriod, page: Int) -> (report: String?, business: String?) {
+        guard tab.followsPeriod else { return (nil, nil) }
+        let hours = report(period, page: page)
+        return (fixed(tab, period, page: page).contains(hours) ? hours : nil, business(period, page: page))
+    }
+
     /// The fixed requests a tab makes for a period (Explore queries come on top, from ExploreQuery.path).
     public static func fixed(_ tab: AnalyticsTab, _ period: AnalyticsPeriod, page: Int) -> [String] {
         switch tab {

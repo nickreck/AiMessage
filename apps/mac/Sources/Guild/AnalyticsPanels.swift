@@ -87,7 +87,7 @@ struct CostsPanel: View {
                 Button("Export PDF") { exportPDF() }.disabled(business == nil || business?.isEmpty == true)
             }
             ErrorLine(text: error)
-            AnalyticsSections {
+            AnalyticsSections(period: period.rawValue, page: page) {
                 if let business {
                     if business.isEmpty {
                         Text("No commissions were started, delivered or paid for between \(business.rangeText). Spend on errands is below.")
@@ -198,7 +198,7 @@ struct AgentsPanel: View {
     ]
 
     var body: some View {
-        AnalyticsSections {
+        AnalyticsSections(period: period, page: page) {
             // Query 0 is asked by two sections; the window's cache answers the second.
             Loader(queries: pick([0, 3]), period: period, page: page) { a in tokens(totals: a[0], perDay: a[1]) }
             Loader(queries: pick([1, 2]), period: period, page: page) { a in models(byModel: a[0], perDay: a[1]) }
@@ -337,7 +337,7 @@ struct CodePanel: View {
     ]
 
     var body: some View {
-        AnalyticsSections {
+        AnalyticsSections(period: period, page: page) {
             Loader(queries: [Self.queries[0], Self.queries[7]], period: period, page: page) { a in figures(git: a[0], prs: a[1]) }
             Loader(queries: [Self.queries[1]], period: period, page: page) { a in
                 ReportSection("Git activity per day", note: "Commits, pull request steps, comments and issues.") { AnswerChart(answer: a[0], measure: "events", height: 170) }

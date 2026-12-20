@@ -299,6 +299,9 @@ struct Loader<Content: View>: View {
     let page: Int
     @ViewBuilder var content: ([Answer]) -> Content
     @State private var answers: [Answer] = []
+    /// The period and page `answers` belong to. While another period loads, the old answers stay on screen but their notes are
+    /// not handed up, so the tab's notes start again with the new period.
+    @State private var answersFor = ""
     @State private var error = ""
     @State private var loaded = false
 
@@ -313,7 +316,7 @@ struct Loader<Content: View>: View {
                     .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
             }
         }
-        .preference(key: AnalyticsNotesKey.self, value: loaded ? Set(answers.flatMap { $0.notes }) : [])
+        .preference(key: AnalyticsNotesKey.self, value: loaded && answersFor == "\(period)-\(page)" ? Set(answers.flatMap { $0.notes }) : [])
         .task(id: "\(period)-\(page)-\((queries + previous).map { $0.path(period: period, page: page) }.joined())") { await load() }
     }
 
@@ -321,6 +324,7 @@ struct Loader<Content: View>: View {
         error = ""
         if SnapshotFixture.useFixtures {
             answers = (queries + previous).map { Answer(raw: ExploreFixture.answer($0)) }
+            answersFor = "\(period)-\(page)"
             loaded = true
             return
         }
@@ -338,6 +342,7 @@ struct Loader<Content: View>: View {
                 return out
             }
             answers = out
+            answersFor = "\(period)-\(page)"
             loaded = true
         } catch {
             if isCancellation(error) { return }
@@ -364,9 +369,12 @@ struct AnalyticsNotesKey: PreferenceKey {
 }
 
 /// A tab's sections, one under the other. Each is built, and so starts loading, only as it scrolls near view; the notes of
-/// their answers show once at the bottom. Snapshot pages draw from fixtures without a scroll view, where a lazy stack leaves
+/// their answers show once at the bottom. The notes only grow while the period and page stay, so a note does not go when its
+/// section scrolls away; a new period or page starts them again. Snapshot pages draw from fixtures without a scroll view, where a lazy stack leaves
 /// its first sections undrawn in the offscreen picture, so they stack every section at once.
 struct AnalyticsSections<Content: View>: View {
+    let period: String
+    let page: Int
     @ViewBuilder var content: Content
     @State private var notes: Set<String> = []
 
@@ -379,9 +387,10 @@ struct AnalyticsSections<Content: View>: View {
                     LazyVStack(alignment: .leading, spacing: 28) { content }
                 }
             }
-            .onPreferenceChange(AnalyticsNotesKey.self) { notes = $0 }
+            .onPreferenceChange(AnalyticsNotesKey.self) { notes.formUnion($0) }
             if !notes.isEmpty { noteLines(notes) }
         }
+        .onChange(of: "\(period)-\(page)") { _, _ in notes = [] }
     }
 }
 
@@ -440,7 +449,7 @@ struct MemoryPanel: View {
     ]
 
     var body: some View {
-        AnalyticsSections {
+        AnalyticsSections(period: period, page: page) {
             Loader(queries: [Self.queries[0]], period: period, page: page) { a in
                 let t = a[0]
                 ReportGrid {

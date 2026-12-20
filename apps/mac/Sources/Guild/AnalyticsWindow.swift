@@ -88,16 +88,15 @@ struct AnalyticsWindow: View {
             return
         }
         let key = "\(period.rawValue)-\(page)"
-        let reportPath = AnalyticsPaths.report(period, page: page)
-        let needsReport = AnalyticsPaths.fixed(tab, period, page: page).contains(reportPath)
+        let needs = AnalyticsPaths.windowReports(tab, period, page: page)
         // A tab that does not read the hours report keeps one of this period; one of another period would be wrong later.
-        if !needsReport && reportFor != key { report = [:]; reportFor = "" }
-        guard tab.followsPeriod else { error = ""; loading = false; return }
+        if needs.report == nil && reportFor != key { report = [:]; reportFor = "" }
+        guard needs.business != nil || needs.report != nil else { error = ""; loading = false; return }
         loading = true; error = ""
         defer { if !Task.isCancelled { loading = false } }
-        let model = model, cache = cache, businessPath = AnalyticsPaths.business(period, page: page)
-        async let hours = Self.fetch(needsReport ? reportPath : nil, model: model, cache: cache)
-        async let money = Self.fetch(businessPath, model: model, cache: cache)
+        let model = model, cache = cache
+        async let hours = Self.fetch(needs.report, model: model, cache: cache)
+        async let money = Self.fetch(needs.business, model: model, cache: cache)
         let (h, m) = await (hours, money)
         if Task.isCancelled { return }
         var problems: [String] = []
@@ -179,7 +178,7 @@ struct OverviewPanel: View {
     private static let heat = ExploreQuery(dataset: "activity", by: ["weekday", "hour"], measures: ["active_sec"], limit: 500)
 
     var body: some View {
-        AnalyticsSections {
+        AnalyticsSections(period: period, page: page) {
             Loader(queries: [Self.totals], previous: [Self.totals], period: period, page: page) { a in
                 let all = BusinessReport.Metric(value: a[0].total("cost"), previous: a[1].total("cost"))
                 let allSpend = ReportTileItem(label: "All spend", value: BusinessFormat.money(all.value), metric: all, better: .neither)
