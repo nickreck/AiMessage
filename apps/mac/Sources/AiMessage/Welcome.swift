@@ -154,7 +154,7 @@ struct OnboardingSheet: View {
     private var audiencePane: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("How do you work?").font(AppFont.title)
-            Text("This sets how much technical detail you see and what the planner asks you. You can change it any time in Settings under General.")
+            Text("This sets how much technical detail you see and what the master asks you. You can change it any time in Settings under General.")
                 .font(AppFont.body).foregroundStyle(.secondary)
             ForEach(UserAudience.allCases, id: \.self) { choice in audienceCard(choice) }
         }

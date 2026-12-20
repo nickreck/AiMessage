@@ -10,7 +10,7 @@ final class WorkRoleHeaderTests: XCTestCase {
     }
 
     func testOnlyTheWorkerComposerCarriesTheMirrorHint() {
-        XCTAssertEqual(WorkRole.composerHint(role: "worker"), "Messages you send here are also passed to the manager.")
+        XCTAssertEqual(WorkRole.composerHint(role: "worker"), "Messages you send here are also passed to the master.")
         XCTAssertNil(WorkRole.composerHint(role: "manager"))
         XCTAssertNil(WorkRole.composerHint(role: ""))
     }

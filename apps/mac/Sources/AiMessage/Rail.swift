@@ -18,7 +18,7 @@ struct WorkMenu: View {
         if !work.isReadOnly {
             Divider()
             Button("Cancel Commission…") {
-                if confirmAction("Cancel \u{201C}\(work.title)\u{201D}?", "The planner stops and its scratch copy is removed. The activity and plan stay readable.", "Cancel Commission") {
+                if confirmAction("Cancel \u{201C}\(work.title)\u{201D}?", "The master stops and its scratch copy is removed. The activity and plan stay readable.", "Cancel Commission") {
                     Task { await model.cancelWork(work.id) }
                 }
             }
@@ -37,12 +37,12 @@ struct WorkMenu: View {
         let pair = model.workPair(for: work.id)
         Menu("Open session") {
             if !work.managerSession.isEmpty {
-                Button("Planner chat") { model.openSession(work.managerSession) }
+                Button("Master chat") { model.openSession(work.managerSession) }
             }
             if !work.workerSession.isEmpty {
-                Button("Builder chat") { model.openSession(work.workerSession) }
+                Button("Journeyman chat") { model.openSession(work.workerSession) }
             }
-            Button("Planner and builder side by side") { model.openWorkSideBySide(work.id) }
+            Button("Master and journeyman side by side") { model.openWorkSideBySide(work.id) }
                 .disabled(pair == nil)
         }
         if !work.isReadOnly {

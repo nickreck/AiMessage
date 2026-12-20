@@ -99,7 +99,7 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(PlannerChoices.defaultPlanner([], settings: [:]), "")
         let withPlan = all + [["id": "opusplan", "tool": "claude"]]
         XCTAssertEqual(PlannerChoices.defaultPlanner(withPlan, settings: ["model": "opusplan"]), "opusplan", "the app's model before the daemon's flag")
-        XCTAssertEqual(PlannerChoices.defaultPlanner(all, settings: ["model": "grok-4"]), "claude-sonnet-4-5", "the planner must be a Claude model")
+        XCTAssertEqual(PlannerChoices.defaultPlanner(all, settings: ["model": "grok-4"]), "claude-sonnet-4-5", "the master must be a Claude model")
         XCTAssertEqual(PlannerChoices.appModel(withPlan, settings: ["model": "opusplan"]), "opusplan")
         XCTAssertEqual(PlannerChoices.appModel(all, settings: [:]), "claude-sonnet-4-5", "before settings load: Claude's default, not grok's")
         XCTAssertEqual(PlannerChoices.appModel([["id": "grok-4", "tool": "grok", "default": true], ["id": "claude-haiku-4-5", "tool": "claude"]], settings: [:]), "claude-haiku-4-5")
@@ -172,6 +172,14 @@ final class ShellTests: XCTestCase {
         }
     }
 
+    func testPlainSwapsTheDeveloperRoleWordsForTheGuildOnes() {
+        XCTAssertEqual(ActivityText.plain("The worker asked the manager"), "The journeyman asked the master")
+        XCTAssertEqual(ActivityText.plain("Workers and Managers"), "Journeymen and Masters")
+        XCTAssertEqual(ActivityText.plain("Worker: done; Manager: ok"), "Journeyman: done; Master: ok")
+        XCTAssertEqual(ActivityText.plain("nothing to swap"), "nothing to swap")
+        XCTAssertEqual(ActivityText.plain(""), "")
+    }
+
     func testActivityTextSentences() {
         XCTAssertEqual(ActivityText.row(ent(1, "checkpoint", data: ["completion": true], title: "Login fixed")).headline, "Delivered: Login fixed")
         XCTAssertEqual(ActivityText.row(ent(2, "approval", data: ["approved": true, "version": 2])).headline, "You approved the plan (version 2)")
@@ -179,10 +187,10 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(ActivityText.row(ent(4, "phase", title: "Implementing")).headline, "Now: Building")
         XCTAssertEqual(ActivityText.row(ent(5, "phase", title: "Awaiting approval")).headline, "Now: Waiting for your approval")
         XCTAssertEqual(ActivityText.row(ent(6, "owner_question", data: ["questions": [["question": "Which way?"]]])).headline, "Asked you: Which way?")
-        XCTAssertEqual(ActivityText.row(ent(7, "directive", from: "owner")).headline, "You messaged the planner")
-        XCTAssertEqual(ActivityText.row(ent(8, "directive", title: "Kickoff", from: "system")).headline, "Commission sent to the planner")
-        XCTAssertEqual(ActivityText.row(ent(9, "progress", title: "Worker restarted")).headline, "The builder was restarted")
-        XCTAssertEqual(ActivityText.row(ent(10, "progress", title: "Manager restarted")).headline, "The planner was restarted")
+        XCTAssertEqual(ActivityText.row(ent(7, "directive", from: "owner")).headline, "You messaged the master")
+        XCTAssertEqual(ActivityText.row(ent(8, "directive", title: "Kickoff", from: "system")).headline, "Commission sent to the master")
+        XCTAssertEqual(ActivityText.row(ent(9, "progress", title: "Worker restarted")).headline, "The journeyman was restarted")
+        XCTAssertEqual(ActivityText.row(ent(10, "progress", title: "Manager restarted")).headline, "The master was restarted")
         XCTAssertEqual(ActivityText.row(ent(11, "mystery_kind")).headline, "Update", "an unknown kind never shows its raw name")
         XCTAssertEqual(ActivityText.row(ent(12, "mystery_kind", title: "Piece 2 routed to Sonnet")).headline, "Piece 2 routed to Sonnet")
         XCTAssertEqual(ActivityText.row(ent(13, "worker_idle")).quiet, true)
@@ -193,11 +201,11 @@ final class ShellTests: XCTestCase {
         let reply = WorkEntry(["id": 2, "kind": "consult_answer", "reply_to": 1, "body": "v2", "data": [:]] as JSON)!
         XCTAssertEqual(ActivityText.row(ask, entries: [ask]).state, "Waiting")
         XCTAssertEqual(ActivityText.row(ask, entries: [ask, reply]).state, "Answered")
-        XCTAssertTrue(ActivityText.row(ask, entries: [ask, reply]).detail.contains("Planner answered"))
+        XCTAssertTrue(ActivityText.row(ask, entries: [ask, reply]).detail.contains("Master answered"))
         // The newest entry that is news, skipping quiet bookkeeping.
         let idle = ent(3, "worker_idle")
         let decided = ent(4, "decision", data: ["disposition": "decide"])
-        XCTAssertEqual(ActivityText.lastLine([ask, reply, idle, decided]), "The planner answered the builder")
+        XCTAssertEqual(ActivityText.lastLine([ask, reply, idle, decided]), "The master answered the journeyman")
         XCTAssertNil(ActivityText.lastLine([]))
         XCTAssertNil(ActivityText.lastLine([idle]))
     }
@@ -454,8 +462,8 @@ final class ShellTests: XCTestCase {
 
     func testFeedFilterWordsAreBusinessWords() {
         for f in WorkFeedFilter.allCases { assertPlain(f.label, "filter") }
-        XCTAssertEqual(WorkMenuText.restartTitle("manager"), "Restart Planner")
-        XCTAssertEqual(WorkMenuText.restartTitle("worker"), "Restart Builder")
+        XCTAssertEqual(WorkMenuText.restartTitle("manager"), "Restart Master")
+        XCTAssertEqual(WorkMenuText.restartTitle("worker"), "Restart Journeyman")
         XCTAssertEqual(WorkMenuText.pauseTitle(paused: true), "Resume Commission")
         assertPlain(WorkMenuText.resumeHelp, "help")
     }
@@ -541,7 +549,7 @@ final class ShellTests: XCTestCase {
         alone.objective = "Do it"
         alone.project = "app"
         let body = alone.workBody()
-        XCTAssertEqual(body.str("shape"), "", "left alone the planner judges the kind")
+        XCTAssertEqual(body.str("shape"), "", "left alone the master judges the kind")
         XCTAssertNil(body["review_rounds"], "0 leaves the Settings value to apply")
         XCTAssertNil(body["consult_limit"], "0 leaves the Settings value to apply")
     }
@@ -569,8 +577,8 @@ final class ShellTests: XCTestCase {
     func testJobKindChoicesAreUniqueAndPlain() {
         let ids = JobKind.choices.map(\.id)
         XCTAssertEqual(ids, ["", "solution", "outcome", "experiment", "exploratory"])
-        XCTAssertEqual(JobKind.choice("").label, "Let the planner decide")
-        XCTAssertEqual(JobKind.choice("nonsense").id, "", "an unknown kind shows the planner's choice")
+        XCTAssertEqual(JobKind.choice("").label, "Let the master decide")
+        XCTAssertEqual(JobKind.choice("nonsense").id, "", "an unknown kind shows the master's choice")
         for c in JobKind.choices {
             assertPlain(c.label, "kind label")
             assertPlain(c.help, "kind help")

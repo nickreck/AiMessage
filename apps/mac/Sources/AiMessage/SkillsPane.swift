@@ -170,7 +170,7 @@ struct SkillsPane: View {
                 }
             } footer: {
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                    Text("Read-only skills can also be used by the planner and reviewer. Mark a skill read-only only when it cannot change anything outside the errand, and give it a read-only credential.")
+                    Text("Read-only skills can also be used by the master and inspector. Mark a skill read-only only when it cannot change anything outside the errand, and give it a read-only credential.")
                     Text("Credentials are kept in your Mac's Keychain. AiMessage never shows them again.")
                 }
             }
@@ -301,7 +301,7 @@ struct SkillFormSheet: View {
                 Section {
                     Toggle("Read-only", isOn: $draft.readOnly)
                 } footer: {
-                    Text("Read-only skills can also be used by the planner and reviewer. Turn it on only if nothing it does can change anything outside the errand.")
+                    Text("Read-only skills can also be used by the master and inspector. Turn it on only if nothing it does can change anything outside the errand.")
                 }
                 riskSection
                 serversSection
@@ -416,7 +416,7 @@ struct SkillFormSheet: View {
                 .padding(.top, AppSpacing.sm)
             }
         } footer: {
-            Text("Tick the facts that are true when a piece uses this skill. The planner takes them into account when it picks skills for a piece.")
+            Text("Tick the facts that are true when a piece uses this skill. The master takes them into account when it picks skills for a piece.")
         }
     }
 

@@ -323,7 +323,7 @@ final class WorkTests: XCTestCase {
         XCTAssertEqual(WorkFeedView.row(entry(5, "approval", data: ["approved": true, "version": 2, "auto": true])).headline, "Plan v2 approved by the policy")
         XCTAssertEqual(WorkFeedView.row(entry(6, "autonomy_changed", data: ["name": "Strict"])).headline, "Autonomy set to Strict")
         XCTAssertEqual(WorkFeedView.row(entry(7, "phase", data: ["paused": true])).headline, "Paused")
-        XCTAssertEqual(WorkFeedView.row(entry(8, "owner_answer", data: ["you_decide": true])).headline, "You left the decision to the manager")
+        XCTAssertEqual(WorkFeedView.row(entry(8, "owner_answer", data: ["you_decide": true])).headline, "You left the decision to the master")
         XCTAssertEqual(WorkFeedView.row(entry(9, "phase", title: "awaiting_approval")).headline, "Phase: Waiting for your approval")
     }
 
@@ -344,15 +344,15 @@ final class WorkTests: XCTestCase {
     func testConsultRowsShowKindAndAnsweredState() {
         let consult = entry(10, "consult", data: ["question": "Which table?", "kind": "plan_gap", "context": "see schema"], from: "worker")
         let waiting = WorkFeedView.row(consult, entries: [consult])
-        XCTAssertEqual(waiting.headline, "Worker asked: Which table?")
+        XCTAssertEqual(waiting.headline, "Journeyman asked: Which table?")
         XCTAssertEqual(waiting.chip, "Plan gap")
         XCTAssertEqual(waiting.state, "Waiting")
         XCTAssertEqual(waiting.detail, "see schema")
         let reply = WorkEntry(["id": 11, "kind": "consult_answer", "reply_to": 10, "body": "Use users"] as JSON)!
         let answered = WorkFeedView.row(consult, entries: [consult, reply])
         XCTAssertEqual(answered.state, "Answered")
-        XCTAssertEqual(answered.detail, "Manager answered: Use users")
-        XCTAssertEqual(WorkFeedView.row(reply).headline, "Manager answered the worker")
+        XCTAssertEqual(answered.detail, "Master answered: Use users")
+        XCTAssertEqual(WorkFeedView.row(reply).headline, "Master answered the journeyman")
         for (raw, label) in [("ambiguity", "Ambiguity"), ("wrong_assumption", "Wrong assumption"), ("plan_gap", "Plan gap"),
                              ("improvement", "Improvement"), ("blocker", "Blocker"), ("approach_change", "Approach change"), ("", "")] {
             XCTAssertEqual(WorkConsult.kindLabel(raw), label)
@@ -369,11 +369,11 @@ final class WorkTests: XCTestCase {
     }
 
     func testProgressRowsForTheWorker() {
-        XCTAssertEqual(WorkFeedView.row(entry(1, "progress", data: ["milestone": "Schema done", "summary": "3 files"], title: "Schema done")).headline, "Worker milestone: Schema done")
+        XCTAssertEqual(WorkFeedView.row(entry(1, "progress", data: ["milestone": "Schema done", "summary": "3 files"], title: "Schema done")).headline, "Journeyman milestone: Schema done")
         let done = WorkFeedView.row(entry(2, "progress", data: ["done": true, "summary": "All in", "verification": "tests pass"]))
-        XCTAssertEqual(done.headline, "Worker reports done")
+        XCTAssertEqual(done.headline, "Journeyman reports done")
         XCTAssertEqual(done.detail, "All in\ntests pass")
-        XCTAssertEqual(WorkFeedView.row(entry(3, "progress", data: ["pr_ended": true], body: "merged")).headline, "The worker's pull request ended")
+        XCTAssertEqual(WorkFeedView.row(entry(3, "progress", data: ["pr_ended": true], body: "merged")).headline, "The journeyman's pull request ended")
         let started = WorkFeedView.row(entry(4, "progress", data: ["plan_version": 2, "branch": "work/x"], title: "Worker started"))
         XCTAssertEqual(started.detail, "Plan v2 on work/x")
         XCTAssertEqual(WorkFeedView.row(entry(5, "progress", title: "Worker restarted", body: "fresh")).symbol, "arrow.clockwise.circle")
@@ -437,7 +437,7 @@ final class WorkTests: XCTestCase {
         XCTAssertTrue(WorkMenuText.resumeHelp.contains("closed by hand"))
         XCTAssertEqual(WorkMenuText.restartRoles(workerSession: ""), ["manager"])
         XCTAssertEqual(WorkMenuText.restartRoles(workerSession: "s2"), ["manager", "worker"])
-        XCTAssertEqual(WorkMenuText.restartTitle("worker"), "Restart Builder")
+        XCTAssertEqual(WorkMenuText.restartTitle("worker"), "Restart Journeyman")
     }
 
     func testSeparateSessionOnlyBeforeAWorkerExists() {
@@ -466,22 +466,31 @@ final class WorkTests: XCTestCase {
     // MARK: Roles
 
     func testRoleChipsAndSourceLabels() {
-        XCTAssertEqual(WorkRole.chip("manager"), "Manager")
-        XCTAssertEqual(WorkRole.chip("worker"), "Worker")
-        XCTAssertEqual(WorkRole.chip("quick"), "Quick")
-        XCTAssertNil(WorkRole.chip(""))
+        XCTAssertEqual(WorkRole.chip("manager"), "Master")
+        XCTAssertEqual(WorkRole.chip("worker"), "Journeyman")
+        XCTAssertEqual(WorkRole.chip("quick"), "Errand")
+        for other in ["", "reviewer", "owner", "Manager", "planner"] {
+            XCTAssertNil(WorkRole.chip(other), "\"\(other)\" has no chip")
+        }
         XCTAssertNil(WorkRole.sourceLabel(""))
         XCTAssertNil(WorkRole.sourceLabel("owner"))
-        XCTAssertEqual(WorkRole.sourceLabel("manager"), "From manager")
-        XCTAssertEqual(WorkRole.sourceLabel("worker"), "From worker")
+        XCTAssertEqual(WorkRole.sourceLabel("manager"), "From master")
+        XCTAssertEqual(WorkRole.sourceLabel("worker"), "From journeyman")
         XCTAssertEqual(WorkRole.sourceLabel("system"), "System")
     }
 
+    func testAnalyticsRoleRowsReadInGuildWordsAndKeepOtherValues() {
+        XCTAssertEqual(["manager", "worker", "reviewer", "quick"].map(WorkRole.analyticsLabel), ["Master", "Journeyman", "Inspector", "Errand"])
+        for other in ["ordinary", "request page", "", "Manager"] {
+            XCTAssertEqual(WorkRole.analyticsLabel(other), other, "an unknown role value is shown as it is")
+        }
+    }
+
     func testRequestPageAgentRowsUsePlainWords() {
-        XCTAssertEqual(WorkRole.sourceLabel("reviewer"), "From reviewer")
-        XCTAssertEqual(WorkRole.agentName("reviewer"), "Reviewer")
-        XCTAssertEqual(WorkRole.agentName("manager"), "Planner")
-        XCTAssertEqual(WorkRole.agentName("worker"), "Builder")
+        XCTAssertEqual(WorkRole.sourceLabel("reviewer"), "From inspector")
+        XCTAssertEqual(WorkRole.agentName("reviewer"), "Inspector")
+        XCTAssertEqual(WorkRole.agentName("manager"), "Master")
+        XCTAssertEqual(WorkRole.agentName("worker"), "Journeyman")
         for role in ["manager", "worker", "reviewer"] {
             XCTAssertEqual(WorkRole.agentStatusWords(role: role, status: "waiting"), "Idle")
             XCTAssertEqual(WorkRole.agentStatusWords(role: role, status: "approval"), "Needs approval")

@@ -13,7 +13,7 @@ enum Keymap {
     /// One line under each action in Settings.
     static let details: [String: String] = [
         "new": "Start an errand in a project: one agent works on it straight away.",
-        "new_job": "Describe a commission. A planner makes the plan, you approve it, then it is built, reviewed and tested.",
+        "new_job": "Describe a commission. A master makes the plan, you approve it, then it is built, reviewed and tested.",
         "new_background": "Start an errand without opening it.",
         "quick": "Describe a problem, attach screenshots or a recording, and let an agent solve it in the background.",
         "compare": "Run Claude and Grok on the same prompt.", "open": "Open the highlighted row.",

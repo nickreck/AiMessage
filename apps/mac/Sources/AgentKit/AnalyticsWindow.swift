@@ -31,7 +31,7 @@ public enum AnalyticsTab: String, CaseIterable, Identifiable, Sendable {
         case .agents: return "How the agents worked: tokens, models, tools and sessions."
         case .code: return "Commits, pull requests, branches, reviews and issues."
         case .memory: return "What agents recalled, looked up and saved."
-        case .questions: return "Questions builders and reviewers asked the planner. The latest, whatever the period."
+        case .questions: return "Questions journeymen and inspectors asked the master. The latest, whatever the period."
         case .explore: return "Ask your own question of any data set."
         }
     }

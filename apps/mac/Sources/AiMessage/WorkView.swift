@@ -83,7 +83,7 @@ struct WorkView: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Behind the scenes").font(AppFont.section)
-                Text("The plan, the pieces and what the planner and builders are doing.").font(AppFont.meta).foregroundStyle(.secondary)
+                Text("The plan, the pieces and what the master and journeymen are doing.").font(AppFont.meta).foregroundStyle(.secondary)
             }
         }
     }
@@ -131,7 +131,7 @@ struct WorkView: View {
                     }
                     if let pieces = summary.pieces { TonePill(text: pieces.text, tone: .quiet) }
                 }
-                Text(["Project: " + model.projectTitle(w.repo), w.typeLabel, w.plannerModel.isEmpty && summary.planner == "the default model" ? "" : "Planner: " + summary.planner]
+                Text(["Project: " + model.projectTitle(w.repo), w.typeLabel, w.plannerModel.isEmpty && summary.planner == "the default model" ? "" : "Master: " + summary.planner]
                     .filter { $0 != "Project: " && !$0.isEmpty }.joined(separator: " · "))
                     .font(AppFont.body).foregroundStyle(.secondary).lineLimit(1).textSelection(.enabled)
             }
@@ -147,7 +147,7 @@ struct WorkView: View {
 
     private func chatButton(unread: Int) -> some View {
         Button { setChat(!chatOpen) } label: {
-            Label("Chat with the planner", systemImage: "bubble.left.and.bubble.right")
+            Label("Chat with the master", systemImage: "bubble.left.and.bubble.right")
         }
         .buttonStyle(.bordered)
         .overlay(alignment: .topTrailing) {
@@ -160,8 +160,8 @@ struct WorkView: View {
                     .accessibilityLabel("\(unread) unread")
             }
         }
-        .help("Chat with the planner")
-        .accessibilityLabel(unread > 0 ? "Chat with the planner, \(unread) unread" : "Chat with the planner")
+        .help("Chat with the master")
+        .accessibilityLabel(unread > 0 ? "Chat with the master, \(unread) unread" : "Chat with the master")
     }
 
     // MARK: Decisions
@@ -170,7 +170,7 @@ struct WorkView: View {
     private var notices: some View {
         ForEach(WorkNeeds.notices(controller.feed.entries, after: controller.dismissedNotice), id: \.id) { e in
             let violation = e.kind == "violation"
-            let cause = violation ? "The planner tried to change files and was stopped" : WorkNeeds.noticeTitle(e)
+            let cause = violation ? "The master tried to change files and was stopped" : WorkNeeds.noticeTitle(e)
             HStack(alignment: .top, spacing: AppSpacing.lg) {
                 Image(systemName: violation ? "lock.trianglebadge.exclamationmark" : "exclamationmark.triangle.fill")
                     .foregroundStyle(violation ? theme.bad : theme.wait)
@@ -181,7 +181,7 @@ struct WorkView: View {
                     loopRounds(e)
                     HStack {
                         if !(controller.detail?.work.managerSession ?? "").isEmpty {
-                            Button("Open planner chat") { model.openSession(controller.detail?.work.managerSession ?? "") }
+                            Button("Open master chat") { model.openSession(controller.detail?.work.managerSession ?? "") }
                         }
                         Button("Dismiss") { controller.dismissedNotice = max(controller.dismissedNotice, e.id) }
                     }
@@ -272,7 +272,7 @@ struct WorkView: View {
     private func waitingOnPlanner(_ detail: WorkDetail) -> some View {
         if !readOnly && !detail.openConsults.isEmpty {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
-                Label("The builder is waiting on the planner", systemImage: "bubble.left.and.bubble.right").font(AppFont.label)
+                Label("The journeyman is waiting on the master", systemImage: "bubble.left.and.bubble.right").font(AppFont.label)
                 ForEach(detail.openConsults, id: \.id) { c in
                     HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
                         let kind = WorkConsult.kindLabel(c.consultKind)
@@ -433,7 +433,7 @@ private struct PhaseStepper: View {
             }
             .opacity(model.cancelled ? 0.4 : 1)
             if model.paused {
-                Label("Paused. The planner and builder get nothing new until you resume.", systemImage: "pause.circle.fill")
+                Label("Paused. The master and journeyman get nothing new until you resume.", systemImage: "pause.circle.fill")
                     .font(AppFont.body).foregroundStyle(theme.wait)
             }
         }
@@ -520,7 +520,7 @@ private struct SpendCard: View {
                 if let split = WorkCostSplit.split(detail.sessions.map { ($0.role, model.stats[$0.id]?.costUSD) }) {
                     Text(WorkCostSplit.text(split, hasWorker: detail.sessions.contains { $0.role == "worker" }))
                         .font(AppFont.meta.monospacedDigit()).foregroundStyle(.secondary)
-                        .help("What the planner and the builder have each cost at list prices")
+                        .help("What the master and the journeyman have each cost at list prices")
                 }
             }
             .padding(AppSpacing.xl)
@@ -562,7 +562,7 @@ private struct DeliverableCard: View {
                 if listed.isEmpty && links.isEmpty {
                     if !prFailed {
                         Text(detail.work.phase == WorkPhase.done.rawValue ? "No link was recorded for this commission."
-                             : "Nothing is ready to review yet. The link appears here when the builders have something to show.")
+                             : "Nothing is ready to review yet. The link appears here when the journeymen have something to show.")
                             .font(AppFont.body).foregroundStyle(.secondary)
                     }
                 } else {
@@ -607,7 +607,7 @@ struct DecisionCard: View {
         } else if entry.isLoopGuard {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 OwnerQuestionCard(workID: controller.workID, entry: entry)
-                Text("To redirect, type the new direction under \u{201C}Something else\u{201D}. The planner receives it as your instruction.")
+                Text("To redirect, type the new direction under \u{201C}Something else\u{201D}. The master receives it as your instruction.")
                     .font(AppFont.meta).foregroundStyle(.secondary)
             }
         } else if PieceDecisions.isPieceDecision(entry) {
@@ -702,11 +702,11 @@ struct ApprovalCard: View {
             if let title = controller.detail?.work.title, !title.isEmpty {
                 Text(title).font(AppFont.meta).foregroundStyle(.secondary)
             }
-            Text(revision ? "The current plan stays in force until you approve this. The planner described the change as \(target?.changeClass.isEmpty == false ? target!.changeClass : "a revision"), but check the differences yourself."
+            Text(revision ? "The current plan stays in force until you approve this. The master described the change as \(target?.changeClass.isEmpty == false ? target!.changeClass : "a revision"), but check the differences yourself."
                           : "Approving starts the work. Until then nothing is built.")
                 .font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if !entry.approvalSkills.isEmpty {
-                Label("This plan gives builders access to: " + entry.approvalSkills.map { $0.name + ($0.readOnly ? " (read-only)" : "") }.joined(separator: ", "),
+                Label("This plan gives journeymen access to: " + entry.approvalSkills.map { $0.name + ($0.readOnly ? " (read-only)" : "") }.joined(separator: ", "),
                       systemImage: "puzzlepiece.extension")
                     .font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -739,7 +739,7 @@ struct ApprovalCard: View {
                 Text("Loading the plan…").font(AppFont.meta).foregroundStyle(.secondary)
             }
             if rejecting {
-                TextField("What should change? The planner reads this.", text: $reason, axis: .vertical)
+                TextField("What should change? The master reads this.", text: $reason, axis: .vertical)
                     .textFieldStyle(.roundedBorder).lineLimit(2...5)
             }
             HStack {
@@ -935,7 +935,7 @@ private struct PlanCard: View {
             } else {
                 HStack(spacing: AppSpacing.md) {
                     Text("Plan").font(AppFont.section)
-                    Text("The planner has not written a plan yet. It appears here as it takes shape.")
+                    Text("The master has not written a plan yet. It appears here as it takes shape.")
                         .font(AppFont.meta).foregroundStyle(.secondary)
                     Spacer(minLength: 0)
                 }
@@ -987,7 +987,7 @@ private struct FeedCard: View {
                 if !controller.loaded {
                     ProgressView().frame(maxWidth: .infinity).padding(AppSpacing.xl)
                 } else if controller.feed.entries.isEmpty {
-                    Text("Nothing yet. Findings, questions and plan versions appear here as the planner looks into your commission.")
+                    Text("Nothing yet. Findings, questions and plan versions appear here as the master looks into your commission.")
                         .font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
                 } else if rows.isEmpty {
                     Text("Nothing matches the filters.").font(AppFont.body).foregroundStyle(.secondary).padding(AppSpacing.xl)
@@ -1018,7 +1018,7 @@ private struct FeedCard: View {
                     set: { on in if on { filters.insert(f) } else { filters.remove(f) } }))
             }
             Divider()
-            Toggle("Decisions the planner made alone", isOn: $showQuiet)
+            Toggle("Decisions the master made alone", isOn: $showQuiet)
         } label: {
             Label(filters.count == WorkFeedFilter.allCases.count && !showQuiet ? "All" : "Filtered", systemImage: "line.3.horizontal.decrease.circle")
         }

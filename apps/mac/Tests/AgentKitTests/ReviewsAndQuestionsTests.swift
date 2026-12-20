@@ -30,7 +30,7 @@ final class ReviewsAndQuestionsTests: XCTestCase {
         XCTAssertEqual(b.categories.map(\.name), ["Security", "How much it touches", "Cost"])
         XCTAssertEqual(b.categories.map(\.score), [5, 3, 1])
         XCTAssertEqual(b.facts.map(\.text), ["Handles secrets or credentials", "Touches shared code"])
-        XCTAssertEqual(RubricText.setBy(b.facts[0].setBy), "Set by the planner")
+        XCTAssertEqual(RubricText.setBy(b.facts[0].setBy), "Set by the master")
         XCTAssertEqual(b.facts[0].because, "reads the token in auth.go")
         XCTAssertEqual(RubricText.setBy(b.facts[1].setBy), "Set by the app")
         XCTAssertEqual(b.facts[1].because, "scope reaches 6 files", "a code-set fact shows its reason, not evidence")
@@ -170,9 +170,9 @@ final class ReviewsAndQuestionsTests: XCTestCase {
     }
 
     func testQuestionAskersAndWords() throws {
-        XCTAssertEqual(QuestionItem(question())?.askerLine, "Builder (Sonnet 4.5)")
-        XCTAssertEqual(QuestionItem(question(["asker_role": "reviewer", "asker_model": ""]))?.askerLine, "Reviewer")
-        XCTAssertEqual(QuestionItem(question(["asker_role": "worker"]))?.askerText, "Builder")
+        XCTAssertEqual(QuestionItem(question())?.askerLine, "Journeyman (Sonnet 4.5)")
+        XCTAssertEqual(QuestionItem(question(["asker_role": "reviewer", "asker_model": ""]))?.askerLine, "Inspector")
+        XCTAssertEqual(QuestionItem(question(["asker_role": "worker"]))?.askerText, "Journeyman")
         XCTAssertNil(QuestionItem(["question": "no id"]))
         let words = ["Answered", "Answered and told you", "Asked you", "Waiting"]
         for w in words { for jargon in ["consult", "disposition", "ledger", "held"] { XCTAssertFalse(w.lowercased().contains(jargon)) } }

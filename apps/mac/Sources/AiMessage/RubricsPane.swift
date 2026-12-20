@@ -4,7 +4,7 @@ import SwiftUI
 enum RubricSection: String, CaseIterable, Identifiable {
     case grading = "Grading"
     case review = "Review checks"
-    case questions = "Questions to the planner"
+    case questions = "Questions to the master"
     var id: String { rawValue }
 }
 
@@ -238,7 +238,7 @@ struct RubricsPane: View {
     @ViewBuilder
     private func gradingForm(_ config: RubricConfig) -> some View {
         Section {
-            Text("Each piece is graded from 1 to 5. The planner answers yes or no to every fact below. A category scores as high as its highest fact that is yes, and 1 when none is. The grade is the weighted average of the categories.")
+            Text("Each piece is graded from 1 to 5. The master answers yes or no to every fact below. A category scores as high as its highest fact that is yes, and 1 when none is. The grade is the weighted average of the categories.")
                 .font(AppFont.body).foregroundStyle(.secondary)
         }
         Section {
@@ -284,7 +284,7 @@ struct RubricsPane: View {
                 arrows({ editor.grading.moveCategory(uid: uid, by: -1) }, { editor.grading.moveCategory(uid: uid, by: 1) },
                        { editor.grading.removeCategory(uid: uid) }, noun: "this category")
             }
-            wordsField("What a high score means (the planner reads this)", c.description)
+            wordsField("What a high score means (the master reads this)", c.description)
             Text("Facts").font(AppFont.label)
             ForEach(c.facts) { $f in
                 HStack(alignment: .firstTextBaseline) {
@@ -345,7 +345,7 @@ struct RubricsPane: View {
             rules("High risk when any of these is true", \.riskHigh)
             rules("Some risk when any of these is true", \.riskMedium)
         } header: { Text("Risk") } footer: {
-            Text("Otherwise the piece is low risk. Risk helps pick a builder and is shown on each piece.")
+            Text("Otherwise the piece is low risk. Risk helps pick a journeyman and is shown on each piece.")
         }
     }
 
@@ -376,7 +376,7 @@ struct RubricsPane: View {
             codeFactRow("It covers several areas of the code", $editor.grading.codeFacts.spansLayers, tail: ("at least", $editor.grading.codeFacts.layerAreas, "areas"))
             codeFactRow("It is cross-cutting", $editor.grading.codeFacts.crossCutting, tail: ("the whole repository, or at least", $editor.grading.codeFacts.crossCuttingAreas, "areas"))
         } header: { Text("Facts the app answers itself") } footer: {
-            Text("The app looks at the piece's files and answers these without asking the planner. Each one can only raise a score. Pick the fact it counts as, or Off.")
+            Text("The app looks at the piece's files and answers these without asking the master. Each one can only raise a score. Pick the fact it counts as, or Off.")
         }
     }
 
@@ -412,14 +412,14 @@ struct RubricsPane: View {
     @ViewBuilder
     private func reviewForm(_ config: RubricConfig) -> some View {
         Section {
-            Text("When a builder says a piece is done, a separate reviewer checks it against this list and the planner's own requirements. A check marked Must pass blocks the piece until it does.")
+            Text("When a journeyman says a piece is done, a separate inspector checks it against this list and the master's own requirements. A check marked Must pass blocks the piece until it does.")
                 .font(AppFont.body).foregroundStyle(.secondary)
         }
         Section {
             ForEach($editor.review.checks) { $item in
                 VStack(alignment: .leading, spacing: AppSpacing.sm) {
                     HStack(alignment: .firstTextBaseline) {
-                        wordsField("What the reviewer checks", $item.question)
+                        wordsField("What the inspector checks", $item.question)
                         arrows({ editor.review.move(uid: item.uid, by: -1) }, { editor.review.move(uid: item.uid, by: 1) },
                                { editor.review.remove(uid: item.uid) }, noun: "this check")
                     }
@@ -444,8 +444,8 @@ struct RubricsPane: View {
                 .padding(.vertical, AppSpacing.xs)
             }
             Button("Add a check") { editor.review.add() }.buttonStyle(.borderless)
-        } header: { Text("What the reviewer checks") } footer: {
-            Text("A check can apply only to risky pieces: choose a category and the score from which it applies. The reviewer's model and how many times a piece is sent back are in the Routing tab.")
+        } header: { Text("What the inspector checks") } footer: {
+            Text("A check can apply only to risky pieces: choose a category and the score from which it applies. The inspector's model and how many times a piece is sent back are in the Routing tab.")
         }
     }
 
@@ -454,21 +454,21 @@ struct RubricsPane: View {
     @ViewBuilder
     private func questionsForm(_ config: RubricConfig) -> some View {
         Section {
-            Text("When a builder asks the planner a question, the planner answers a few yes or no questions about its own answer. They decide whether the answer is a decision you are asked about or one the planner settles itself.")
+            Text("When a journeyman asks the master a question, the master answers a few yes or no questions about its own answer. They decide whether the answer is a decision you are asked about or one the master settles itself.")
                 .font(AppFont.body).foregroundStyle(.secondary)
         }
         Section {
             ForEach($editor.questions.facts) { $f in
                 VStack(alignment: .leading, spacing: AppSpacing.sm) {
                     HStack(alignment: .firstTextBaseline) {
-                        wordsField("A yes or no question about the planner's answer", $f.question)
+                        wordsField("A yes or no question about the master's answer", $f.question)
                         arrows({ editor.questions.moveFact(uid: f.uid, by: -1) }, { editor.questions.moveFact(uid: f.uid, by: 1) },
                                { editor.questions.removeFact(uid: f.uid) }, noun: "this question")
                     }
                     HStack {
                         Text("If yes, it is")
                         Picker("Kind of decision", selection: $f.forcesClass) {
-                            Text("Whatever the planner said").tag("")
+                            Text("Whatever the master said").tag("")
                             ForEach(config.decisionClasses, id: \.self) { Text(RubricEditing.decisionClass($0)).tag($0) }
                         }
                         .labelsHidden().fixedSize()

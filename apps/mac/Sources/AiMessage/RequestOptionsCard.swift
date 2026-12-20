@@ -29,13 +29,13 @@ struct RequestOptionsCard: View {
             Divider()
             HStack(alignment: .center, spacing: AppSpacing.xl) {
                 VStack(alignment: .leading, spacing: AppSpacing.hairline) {
-                    optionLabel("Planner", "Reads your project and writes the plan.",
-                                help: "The planner reads your project, writes the plan and splits the work. It cannot change anything until you approve.")
+                    optionLabel("Master", "Reads your project and writes the plan.",
+                                help: "The master reads your project, writes the plan and splits the work. It cannot change anything until you approve.")
                     let hint = ModelNames.costHint(draft.plannerModel)
                     if !hint.isEmpty { Text(hint).font(AppFont.meta).foregroundStyle(.secondary) }
                 }
                 Spacer(minLength: AppSpacing.lg)
-                Picker("Planner", selection: pickedPlannerBinding) {
+                Picker("Master", selection: pickedPlannerBinding) {
                     if draft.plannerModel.isEmpty { Text("Default").tag("") }
                     if !draft.plannerModel.isEmpty && !planners.contains(where: { $0.str("id") == draft.plannerModel }) {
                         Text(ModelNames.friendly(draft.plannerModel)).tag(draft.plannerModel)
@@ -51,7 +51,7 @@ struct RequestOptionsCard: View {
                     }
                 }
                 .labelsHidden().fixedSize()
-                .help("How much care the planner takes")
+                .help("How much care the master takes")
             }
             .padding(AppSpacing.xl)
             Divider()
@@ -125,8 +125,8 @@ struct JobKindRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: AppSpacing.xl) {
             VStack(alignment: .leading, spacing: AppSpacing.hairline) {
-                RequestOptionLabel(title: "Kind of commission", hint: "Tells the planner how to approach it.",
-                                   help: "Tells the planner how to approach the commission. Leave it on Let the planner decide when unsure.")
+                RequestOptionLabel(title: "Kind of commission", hint: "Tells the master how to approach it.",
+                                   help: "Tells the master how to approach the commission. Leave it on Let the master decide when unsure.")
                 Text(JobKind.choice(shape).help).font(AppFont.meta).foregroundStyle(.secondary)
             }
             Spacer(minLength: AppSpacing.lg)
@@ -148,8 +148,8 @@ struct ReviewStrictnessRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: AppSpacing.xl) {
-            RequestOptionLabel(title: "Review strictness", hint: "When a stronger builder takes over.",
-                               help: "A part that is sent back this many times after review, or whose builder asks this many questions, moves to a stronger builder.")
+            RequestOptionLabel(title: "Review strictness", hint: "When a stronger journeyman takes over.",
+                               help: "A part that is sent back this many times after review, or whose journeyman asks this many questions, moves to a stronger journeyman.")
             Spacer(minLength: AppSpacing.lg)
             VStack(alignment: .trailing, spacing: AppSpacing.md) {
                 stepper("Send-backs", value: $reviewRounds, range: ReviewStrictness.roundsRange,

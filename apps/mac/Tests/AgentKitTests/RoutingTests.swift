@@ -81,7 +81,7 @@ final class RoutingTests: XCTestCase {
         d.remove(tier: 2, uid: first)
         XCTAssertEqual(d.table[2]?.map(\.model), ["sonnet"])
         d.remove(tier: 2, uid: second)
-        XCTAssertTrue(d.problems.contains("Level 2 needs at least one builder."))
+        XCTAssertTrue(d.problems.contains("Level 2 needs at least one journeyman."))
     }
 
     func testChecksBeforeSending() {
@@ -95,7 +95,7 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(d.problems.count, 1)
         d.lowFactor = 0.6
         d.table[1]?[0].model = " "
-        XCTAssertEqual(d.problems, ["A builder at level 1 has no model."])
+        XCTAssertEqual(d.problems, ["A journeyman at level 1 has no model."])
     }
 
     func testWeightShareIsAPercentOfTheTotal() {
@@ -123,7 +123,7 @@ final class RoutingTests: XCTestCase {
         XCTAssertEqual(s.candidates.map(\.text), ["Sonnet, careful: chosen", "Opus, steady: could do it, but costs more", "Fable: not installed"])
         let none = RoutingSimulation(["status": "blocked", "tier": 5, "reason": "nobody"])
         XCTAssertTrue(none.blocked)
-        XCTAssertEqual(none.headline, "No builder could take it right now")
+        XCTAssertEqual(none.headline, "No journeyman could take it right now")
         XCTAssertEqual(none.costText, "")
         XCTAssertTrue(RoutingSimulation([:]).blocked)
     }

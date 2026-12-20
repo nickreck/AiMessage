@@ -1,6 +1,6 @@
 # Tour of the Mac app
 
-Everything the app does, in the order you will meet it. One window holds all your work. A **commission** is something you ask for: a planner makes a plan, you approve it, builders do the work, and you review one deliverable. An **errand** goes straight to one agent, in a chat or its terminal, with the developer tools (Ship, Change Model, Compare, the side-by-side lanes) to hand. You start them from the same three buttons.
+Everything the app does, in the order you will meet it. One window holds all your work. A **commission** is something you ask for: a master makes a plan, you approve it, journeymen do the work, and you review one deliverable. An **errand** goes straight to one agent, in a chat or its terminal, with the developer tools (Ship, Change Model, Compare, the side-by-side lanes) to hand. You start them from the same three buttons.
 
 ## The work page
 
@@ -14,16 +14,16 @@ Guide: [Structured work](work.md), [Quick mode](sessions.md#quick-mode)
 
 Click a request in the list on the left. Top to bottom:
 
-- **Decisions** that need you, answered in place. A question card has a **You decide** button that hands the choice back to the planner; a plan approval shows a summary and what changed, and can be approved or sent back with a reason.
+- **Decisions** that need you, answered in place. A question card has a **You decide** button that hands the choice back to the master; a plan approval shows a summary and what changed, and can be approved or sent back with a reason.
 - **Progress**: Planning, Waiting for your approval, Ready, Building, Reviewing, Delivered. Paused and cancelled requests look different.
 - **Plan**: one row, folded away: the version, how old it is and how long it takes to read. Click it to read the whole plan, with the earlier versions and a line-by-line comparison.
 - **Pieces**: the plan cut into pieces, with who builds each, where it stands and what it cost.
 - **Deliverable**: the link to what was built, once there is one.
-- **Spend**: "$1.20 of $5.00" with a bar, and the split between planner and builder. **Change budget** is there too.
+- **Spend**: "$1.20 of $5.00" with a bar, and the split between master and journeyman. **Change budget** is there too.
 - **How involved do you want to be?** The slider, live.
-- **Message the planner**: type to it at any time. **Chat with the planner** at the top opens the conversation as a panel on the right; Esc or a click on the dimmed page closes it.
+- **Message the master**: type to it at any time. **Chat with the master** at the top opens the conversation as a panel on the right; Esc or a click on the dimmed page closes it.
 - **Activity**: what happened, in plain sentences, newest first, with filters.
-- **Agents**, folded away: "Planner: Opus 5.5", "Builder: Sonnet 4.5", with **Open session** to read an agent's chat.
+- **Agents**, folded away: "Master: Opus 5.5", "Journeyman: Sonnet 4.5", with **Open session** to read an agent's chat.
 
 The request menu (More) pauses and resumes, changes the budget, restarts an agent, opens the agents' chats (**Open session**) and cancels or closes the request.
 
@@ -69,7 +69,7 @@ Guide: [Shipping](shipping.md)
 
 ## Keep a to-do list that starts agents
 
-`d` opens your to-dos. Filter by project or tag and add one with a three-step wizard. Every open to-do offers **Run as errand** (`Enter`: an agent works on it in the background) and **Plan as commission…** (`w`: a planner plans it first).
+`d` opens your to-dos. Filter by project or tag and add one with a three-step wizard. Every open to-do offers **Run as errand** (`Enter`: an agent works on it in the background) and **Plan as commission…** (`w`: a master plans it first).
 
 Guide: [To-dos](todos.md)
 
