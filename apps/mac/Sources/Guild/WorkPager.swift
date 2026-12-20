@@ -46,9 +46,6 @@ struct WorkPagerStrip: View {
             HStack(spacing: 5) {
                 Image(systemName: tab.symbol)
                     .frame(width: isSelected ? nil : 28, height: 24)
-                if let badge = tab.badge {
-                    Text(badge).font(.system(size: 9, weight: .semibold)).monospacedDigit()
-                }
                 if isSelected {
                     Text(tab.title)
                         .font(AppFont.meta.weight(.medium))

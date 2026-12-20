@@ -240,8 +240,12 @@ func NewOrchestrator(o Options) *Orchestrator {
 }
 
 // Run supervises the work items until quit closes: each tick it makes sure every open item has a
-// goroutine and asks each to reconcile, and it stops the goroutines of items that closed.
+// goroutine and asks each to reconcile, and it stops the goroutines of items that closed. Before
+// the first tick it raises the quality bar of open items stored below the strictest.
 func (o *Orchestrator) Run(quit <-chan struct{}) {
+	if o.o.Service != nil {
+		o.o.Service.RaiseQualityBars()
+	}
 	o.sync()
 	for {
 		select {

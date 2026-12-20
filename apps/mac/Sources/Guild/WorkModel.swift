@@ -284,12 +284,12 @@ extension AppModel {
     // MARK: Create
 
     /// Creates a work item and opens its page. A budget warning comes back so the sheet can confirm it.
-    func createWork(repo: String, objective: String, title: String = "", base: String = "", branch: String = "", shape: String = "",
+    func createWork(repo: String, objective: String, title: String = "", base: String = "", branch: String = "",
                     autonomy: Int, managerModel: String = "", managerEffort: String = "",
                     attachments: [DraftAttachment] = [], costCapUSD: Double? = nil, confirmBudget: Bool = false,
                     reviewRounds: Int = 0, consultLimit: Int = 0, dials: WorkDials? = nil) async -> WorkCreateOutcome {
         let body = WorkCreateBody.make(
-            repo: repo, objective: objective, title: title, base: base, branch: branch, shape: shape, autonomy: autonomy,
+            repo: repo, objective: objective, title: title, base: base, branch: branch, autonomy: autonomy,
             managerModel: managerModel, managerEffort: managerEffort,
             attachments: Self.createAttachments(attachments), costCapUSD: costCapUSD, confirmBudget: confirmBudget,
             reviewRounds: reviewRounds, consultLimit: consultLimit, dials: dials)
@@ -349,11 +349,6 @@ extension AppModel {
         var body: JSON = ["level": level]
         if let dials { body["dials"] = dials.json }
         return await workAction(id) { try await self.postJSON("/v1/work/\(id)/autonomy", body) }
-    }
-
-    @discardableResult
-    func setShape(_ id: String, shape: String) async -> Bool {
-        await workAction(id) { try await self.postJSON("/v1/work/\(id)/shape", ["shape": shape]) }
     }
 
     @discardableResult

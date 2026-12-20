@@ -1,8 +1,10 @@
 package work
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sort"
 	"strings"
 
@@ -122,7 +124,7 @@ func (s *Service) SetPolicy(workID string, level int, d *Dials) (store.Work, err
 		return w, fmt.Errorf("autonomy must be %d to %d", MinLevel, MaxLevel)
 	}
 	if d != nil {
-		if err := d.FillFrom(PresetDials(level)).Validate(); err != nil {
+		if err := d.ValidateAt(level); err != nil {
 			return w, err
 		}
 	}
@@ -185,30 +187,76 @@ func (s *Service) tellQualityBar(w store.Work, from, to Policy, rev int64) error
 	return nil
 }
 
-// SetShape records the owner's correction of the work's shape and tells the manager.
-func (s *Service) SetShape(workID, shape string) (store.Work, error) {
+// RaiseQualityBars puts code review and testing at the strictest on every open work item whose
+// stored policy has them lower, as every new item has them. Each raised item gets one autonomy
+// entry for the manager, and its live builders (or its single worker) are told the new bar. The
+// daemon calls it once at start; an item already at the strictest is left alone, so a second call
+// changes nothing. A failure on one item is logged and does not stop the others.
+func (s *Service) RaiseQualityBars() {
+	items, err := s.Store.ListWork(false)
+	if err != nil {
+		slog.Warn("work: listing work to raise the quality bar", "err", err)
+		return
+	}
+	for _, w := range items {
+		if err := s.raiseQualityBar(w.ID); err != nil {
+			slog.Warn("work: raising the quality bar", "work", w.ID, "err", err)
+		}
+	}
+}
+
+// qualityBarRaiseKey is the idempotency key of an item's one autonomy entry for the raise.
+func qualityBarRaiseKey(workID string) string { return "qualitybar-raise:" + workID }
+
+// raiseQualityBar is RaiseQualityBars for one item. It keeps the stored gates and texts, and only
+// the two dials and Custom change.
+func (s *Service) raiseQualityBar(workID string) error {
 	defer s.lock(workID)()
 	w, err := s.open(workID)
+	if errors.Is(err, ErrClosed) {
+		return nil
+	}
 	if err != nil {
-		return w, err
+		return err
 	}
-	if !ValidShape(shape) {
-		return w, errors.New("shape must be solution, outcome, experiment, exploratory or empty")
+	var stored struct {
+		Dials Dials `json:"dials"`
 	}
-	if w.Shape == shape {
-		return w, nil
+	if json.Unmarshal([]byte(w.PolicyJSON), &stored) != nil {
+		return nil // nothing readable is stored: the policy resolves from the level, already at the strictest
 	}
-	w, err = s.Store.UpdateWork(workID, func(x *store.Work) error { x.Shape = shape; return nil })
+	old := ParsePolicy(w.PolicyJSON, w.Autonomy)
+	// ParsePolicy gives a policy stored before the dials existed today's preset dials; the bar it
+	// was built with is the stored one, where unset reads as the middle.
+	bar := stored.Dials.normalized()
+	old.Dials.CodeReview, old.Dials.TestLevel = bar.CodeReview, bar.TestLevel
+	pol := old
+	pol.Dials = old.Dials.withStrictQualityBar()
+	if pol.Dials == old.Dials {
+		return nil
+	}
+	pol.Custom = pol.Dials != PresetDials(pol.Level)
+	// The entry and the directives go first, each under its own key, and the raised policy is
+	// stored last: a run that fails partway leaves the old bar stored, so the next start does it
+	// again and the keys stop anything from being written twice.
+	e, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindAutonomy, FromRole: RoleSystem, ToRole: RoleManager,
+		Title: "Code review and testing set to the strictest",
+		Body: "Code review and testing are now always at the strictest, for every job. The builders and reviewers work to this quality bar from now on; " +
+			"make the acceptance criteria match it:\n\n" + qualityBarLines(pol.QualityBarText()),
+		Data:    map[string]any{"custom": pol.Custom, "dials": pol.Dials, "changed": old.Dials.Changed(pol.Dials)},
+		IdemKey: qualityBarRaiseKey(workID)})
 	if err != nil {
-		return w, err
+		return err
 	}
-	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindDirective, FromRole: RoleOwner, ToRole: RoleManager, Title: "Shape corrected",
-		Body: "The owner set the kind of objective. " + ShapeText(shape), Data: map[string]any{"shape": shape}}); err != nil {
-		return w, err
+	if err := s.tellQualityBar(w, old, pol, e.ID); err != nil {
+		return err
+	}
+	if _, err := s.Store.UpdateWork(workID, func(x *store.Work) error { x.PolicyJSON = pol.Marshal(); return nil }); err != nil {
+		return err
 	}
 	s.changed(workID)
 	s.wake(workID)
-	return w, nil
+	return nil
 }
 
 // Approve approves a plan version: the handoff the manager submitted, or a proposed revision.

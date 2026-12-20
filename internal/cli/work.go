@@ -13,7 +13,7 @@ import (
 	"github.com/nickreck/guild/internal/work"
 )
 
-const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--dial NAME=1-5]... [--shape S] [--review-rounds 1-10] [--consult-limit 1-100] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|chat WORK [--json]|autonomy WORK [1-9] [--dial NAME=1-5]...|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker [PIECE]|graph WORK|pieces WORK|questions [WORK] [--limit N]|events [--work ID] [--since S] [--text] [--format jsonl|csv]|summaries [--since S] [--format csv|jsonl]|piece retry|skip WORK PIECE|pr retry WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
+const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--dial NAME=1-5]... [--review-rounds 1-10] [--consult-limit 1-100] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|chat WORK [--json]|autonomy WORK [1-9] [--dial NAME=1-5]...|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker [PIECE]|graph WORK|pieces WORK|questions [WORK] [--limit N]|events [--work ID] [--since S] [--text] [--format jsonl|csv]|summaries [--since S] [--format csv|jsonl]|piece retry|skip WORK PIECE|pr retry WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
 
 // workRef finds a work item by id, id prefix, exact title or unique title fragment, among all items.
 func workRef(ref string) (store.Work, error) {
@@ -165,8 +165,6 @@ func parseWorkNew(args []string) (req daemon.WorkCreateRequest, attach []string,
 			req.Base, err = next()
 		case "--title":
 			req.Title, err = next()
-		case "--shape":
-			req.Shape, err = next()
 		case "-m", "--model", "--planner":
 			req.PlannerModel, err = next()
 		case "--effort", "--planner-effort":
@@ -206,6 +204,9 @@ func parseWorkNew(args []string) (req daemon.WorkCreateRequest, attach []string,
 		case "--json":
 			asJSON = true
 		default:
+			if strings.HasPrefix(a, "--") {
+				return req, nil, false, fmt.Errorf("unknown flag %s", a)
+			}
 			words = append(words, a)
 		}
 		if err != nil {
@@ -473,20 +474,27 @@ func positive(n int) string {
 	return strconv.Itoa(n)
 }
 
-var workAutonomyUsage = "work autonomy WORK [1-9] [--dial NAME=1-5]... (dials: " + strings.Join(work.DialIDs, ", ") + ")"
+var workAutonomyUsage = "work autonomy WORK [1-9] [--dial NAME=1-5]... (dials: " + strings.Join(work.TunableDialIDs(), ", ") + ")"
 
-// dialArg reads one --dial NAME=N into dials, creating them on first use. An unknown name or a
-// value outside 1 to 5 is an error.
+// errQualityBarFixed refuses a --dial for code review or testing.
+var errQualityBarFixed = errors.New("code review and testing are always at the strictest and can't be changed")
+
+// dialArg reads one --dial NAME=N into dials, creating them on first use. An unknown name, code
+// review or test level, or a value outside 1 to 5 is an error.
 func dialArg(v string, dials **work.Dials) error {
 	name, val, ok := strings.Cut(v, "=")
 	n, err := strconv.Atoi(strings.TrimSpace(val))
 	if !ok || err != nil {
-		return fmt.Errorf("--dial takes NAME=N, for example test_level=4 (the dials are %s)", strings.Join(work.DialIDs, ", "))
+		return fmt.Errorf("--dial takes NAME=N, for example discovery=4 (the dials are %s)", strings.Join(work.TunableDialIDs(), ", "))
+	}
+	name = strings.TrimSpace(name)
+	if work.IsQualityDial(name) {
+		return errQualityBarFixed
 	}
 	if *dials == nil {
 		*dials = &work.Dials{}
 	}
-	return (*dials).Set(strings.TrimSpace(name), n)
+	return (*dials).Set(name, n)
 }
 
 // parseWorkAutonomy reads `work autonomy WORK [1-9] [--dial NAME=N]...` (after WORK). A level alone

@@ -1,7 +1,7 @@
 import AgentKit
 import SwiftUI
 
-/// How involved the job is: the preset slider, with a "Fine-tune" disclosure of eight dials under it (collapsed unless the dials are custom).
+/// How involved the job is: the preset slider, with a "Fine-tune" disclosure of six dials under it (collapsed unless the dials are custom).
 /// Moving the slider resets the dials to that preset. Moving a dial makes the title read "Custom (from <preset>)".
 /// Used by the new-job cards (`draft` bindings) and the live job (`onCommit` sends each settled change).
 struct JobDialsControl: View {
@@ -74,7 +74,7 @@ struct JobDialsControl: View {
     }
 }
 
-/// "How involved" on the New commission form. An engineer gets the eight dials directly. A domain expert picks
+/// "How involved" on the New commission form. An engineer gets the six dials directly. A domain expert picks
 /// Preset (a named menu, with what it means) or Fine-tune (the dials only). The rules are in `JobFormInvolvement`.
 /// The live job keeps `JobDialsControl`.
 struct JobFormInvolvementControl: View {
@@ -180,7 +180,7 @@ struct JobFormInvolvementControl: View {
     }
 }
 
-/// The eight dials as rows: each has the daemon's label, a five-position slider and the sentence for the position it is at.
+/// The dials the daemon offers (six) as rows: each has the daemon's label, a five-position slider and the sentence for the position it is at.
 struct PolicyDials: View {
     let definitions: [WorkDial]
     @Binding var values: WorkDials

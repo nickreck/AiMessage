@@ -42,37 +42,56 @@ struct ListSearchField: View {
     }
 }
 
-/// A progress ring with a letter (or a bolt, for a quick fix) in the middle. A finished request has a full grey ring. Once the
-/// draft is ready the letter becomes the pull request icon, and the ring turns green when it can be merged.
+/// The circle of a request: the icon of the step it is in inside a ring. Every choice is made by `RequestItem.mark`.
 struct RequestRing: View {
     @Environment(\.appTheme) private var theme
     let item: RequestItem
     var size: CGFloat = 34
 
-    private var showsPullRequest: Bool {
-        !item.isFinished && (item.ringStage == .draftReady || item.ringStage == .readyToMerge)
+    private static let line: CGFloat = 3
+    /// Equal dashes and gaps, so a dashed ring never reads as a full one at the small sizes.
+    private static let dash: [CGFloat] = [3, 3]
+
+    private func color(_ role: RingColor) -> Color {
+        switch role {
+        case .accent: return theme.accent
+        case .wait: return theme.wait
+        case .good: return theme.good
+        case .muted: return Color.secondary
+        }
+    }
+
+    private var iconColor: Color {
+        if item.mark.dimmed { return Color.secondary }
+        return item.isFast ? theme.accent : Color.primary
     }
 
     var body: some View {
         ZStack {
-            Circle().stroke(Color.primary.opacity(0.14), lineWidth: 3)
-            if let progress = item.progress, !item.isFinished {
-                Circle().trim(from: 0, to: max(0.02, progress))
-                    .stroke(item.ringStage == .readyToMerge ? theme.good : theme.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-            }
-            if item.isFast {
-                Image(systemName: "bolt.fill").font(AppFont.system(size: 11, weight: .semibold)).foregroundStyle(item.isFinished ? Color.secondary : theme.accent)
-            } else if showsPullRequest {
-                Image(systemName: "arrow.triangle.pull").font(AppFont.system(size: 11, weight: .semibold)).foregroundStyle(Color.primary)
-            } else {
-                Text(item.monogram).font(AppFont.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(item.isFinished ? Color.secondary : Color.primary)
-            }
+            Circle().stroke(Color.primary.opacity(0.14), lineWidth: Self.line)
+            ring
+            Image(systemName: item.mark.symbol).font(AppFont.system(size: 11, weight: .semibold)).foregroundStyle(iconColor)
         }
         .padding(2)
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+
+    @ViewBuilder private var ring: some View {
+        switch item.mark.ring {
+        case .progress:
+            if let progress = item.progress {
+                Circle().trim(from: 0, to: max(0.02, progress))
+                    .stroke(theme.accent, style: StrokeStyle(lineWidth: Self.line, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+            }
+        case .full(let role):
+            Circle().stroke(color(role), style: StrokeStyle(lineWidth: Self.line))
+        case .dashed(let role):
+            Circle().stroke(color(role), style: StrokeStyle(lineWidth: Self.line, lineCap: .butt, dash: Self.dash))
+        case .empty:
+            EmptyView()
+        }
     }
 }
 

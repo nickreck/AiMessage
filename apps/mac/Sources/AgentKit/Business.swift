@@ -117,25 +117,6 @@ public enum FastStart {
 
 // MARK: The New request form
 
-/// The kinds of job the wizard offers, in the order shown. The id is the `shape` the daemon takes; "" lets the planner judge.
-public enum JobKind {
-    public struct Choice: Identifiable, Equatable, Sendable {
-        public let id: String
-        public let label: String
-        public let help: String
-    }
-
-    public static let choices: [Choice] = [
-        Choice(id: "", label: "Let the master decide", help: "The master judges from your request."),
-        Choice(id: "solution", label: "I know the fix", help: "Plan the fix you describe; don't swap it for another."),
-        Choice(id: "outcome", label: "I know the result I want", help: "You know the result; the master picks the way there."),
-        Choice(id: "experiment", label: "Try something out", help: "A test to learn from. The changes may be thrown away."),
-        Choice(id: "exploratory", label: "Explore options first", help: "The master lists options and waits for your pick."),
-    ]
-
-    public static func choice(_ id: String) -> Choice { choices.first { $0.id == id } ?? choices[0] }
-}
-
 /// What the composer holds, and whether it may start. Fast lane skips planning: no autonomy, planner or budget.
 public struct RequestDraft: Equatable, Sendable {
     public var objective = ""
@@ -146,8 +127,6 @@ public struct RequestDraft: Equatable, Sendable {
     public var plannerEffort = ""
     public var budgetText = ""
     public var title = ""
-    /// The kind of job (`JobKind`); "" lets the planner judge.
-    public var shape = ""
     /// The fine-tuned dials (`WorkDials`); nil follows the preset of `level`. Only custom dials are sent.
     public var dials: WorkDials?
 
@@ -186,7 +165,7 @@ public struct RequestDraft: Equatable, Sendable {
     /// The body of POST /v1/work for a planned request (not the fast lane).
     public func workBody(attachments: [[String: String]] = [], confirmBudget: Bool = false) -> JSON {
         WorkCreateBody.make(repo: project, objective: objective.trimmingCharacters(in: .whitespacesAndNewlines),
-                            title: title.trimmingCharacters(in: .whitespaces), shape: shape, autonomy: level,
+                            title: title.trimmingCharacters(in: .whitespaces), autonomy: level,
                             managerModel: plannerModel, managerEffort: plannerEffort,
                             attachments: attachments, costCapUSD: budgetUSD, confirmBudget: confirmBudget, dials: dials)
     }
@@ -196,11 +175,11 @@ public enum WorkCreateBody {
     /// The body of POST /v1/work. Empty optional fields are sent empty, as the daemon takes them.
     /// The two review limits are sent only when set (above 0); otherwise the Settings values apply.
     public static func make(repo: String, objective: String, title: String = "", base: String = "", branch: String = "",
-                            shape: String = "", autonomy: Int, managerModel: String = "", managerEffort: String = "",
+                            autonomy: Int, managerModel: String = "", managerEffort: String = "",
                             attachments: [[String: String]] = [], costCapUSD: Double? = nil, confirmBudget: Bool = false,
                             reviewRounds: Int = 0, consultLimit: Int = 0, dials: WorkDials? = nil) -> JSON {
         var body: JSON = [
-            "repo": repo, "objective": objective, "title": title, "base": base, "branch": branch, "shape": shape,
+            "repo": repo, "objective": objective, "title": title, "base": base, "branch": branch,
             "autonomy": autonomy, "manager_model": managerModel, "manager_effort": managerEffort,
             "confirm_budget": confirmBudget,
         ]
@@ -283,6 +262,9 @@ public enum ActivityText {
             }
             let stage = WorkPhase.label(e.title.lowercased().replacingOccurrences(of: " ", with: "_"))
             return WorkFeedView.Row(symbol: "arrow.right.circle", headline: e.title.isEmpty ? "Moved to the next stage" : "Now: " + stage, detail: e.body)
+        case "autonomy_changed" where e.fromRole == "system" && !e.title.isEmpty:
+            // A change Guild made itself (code review and testing raised to the strictest): the owner did nothing.
+            return WorkFeedView.Row(symbol: "slider.horizontal.3", headline: e.title, detail: "")
         case "autonomy_changed":
             let name = d.str("name")
             return WorkFeedView.Row(symbol: "slider.horizontal.3", headline: name.isEmpty ? "Your involvement changed" : "You chose to be involved: \(name)", detail: "")
