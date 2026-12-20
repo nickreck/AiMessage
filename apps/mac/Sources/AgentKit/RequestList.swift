@@ -4,16 +4,35 @@ import Foundation
 // order, how far along each one is, what its status line says, and when it shows a dot, a Dock badge or a time.
 // Pure logic only; the views are in Sources/Guild.
 
-/// How far a request has got, as the ring in the list shows it.
-public enum RingStage: Sendable, Equatable {
-    /// Planning to reviewing: a partly filled blue ring and the letter.
-    case building
-    /// The pull request is opening or open and its checks run: a full blue ring and the letter.
-    case prOpen
-    /// The draft passes its checks: a full blue ring and the pull request icon.
-    case draftReady
-    /// Marked ready for review, so it can be merged: a full green ring and the pull request icon.
-    case readyToMerge
+/// The colour of a full or dashed ring; the view maps each to a theme colour.
+public enum RingColor: Sendable, Hashable {
+    case accent, wait, good, muted
+}
+
+/// How the ring around the icon is drawn.
+public enum RingStyle: Sendable, Hashable {
+    /// A blue arc as long as the item's `progress`.
+    case progress
+    /// A full ring.
+    case full(RingColor)
+    /// A full ring made of dashes.
+    case dashed(RingColor)
+    /// The track only.
+    case empty
+}
+
+/// What the circle of a request shows: the icon of the step it is in and a ring. No two states share both.
+public struct RingMark: Sendable, Hashable {
+    public let symbol: String
+    public let ring: RingStyle
+    /// The icon is drawn in the secondary colour: the request is over.
+    public let dimmed: Bool
+
+    public init(symbol: String, ring: RingStyle, dimmed: Bool = false) {
+        self.symbol = symbol
+        self.ring = ring
+        self.dimmed = dimmed
+    }
 }
 
 /// One request in the list.
@@ -25,8 +44,6 @@ public struct RequestItem: Identifiable, Equatable, Sendable {
     public let project: String
     /// Where it stands, in words: "Building · 2 of 5 tasks", "Waiting for you", "Delivered".
     public let status: String
-    /// One capital letter for the middle of the ring.
-    public let monogram: String
     /// How far along, 0 to 1; nil when there is nothing to measure (a quick fix).
     public let progress: Double?
     public let needsYou: Int
@@ -36,8 +53,8 @@ public struct RequestItem: Identifiable, Equatable, Sendable {
     public let updatedAt: Date?
     /// Delivered (not cancelled or closed): a result the owner can look at.
     public var isDelivered = false
-    /// Which look the ring has: it changes when the pull request opens, is ready as a draft, and is ready to merge.
-    public var ringStage: RingStage = .building
+    /// The icon and ring of the circle: the step the request is in.
+    public var mark = RingMark(symbol: RequestList.unknownSymbol, ring: .empty)
 
     /// The red dot: something waits on the owner.
     public var showsDot: Bool { needsYou > 0 }
@@ -71,17 +88,17 @@ public enum RequestList {
         let finished = kind == .delivered || kind == .cancelled
         let needs = finished ? 0 : w.needsYou
         return RequestItem(id: SidebarID.work(w.id), title: w.title, project: w.repo, status: status(work: w, kind: kind, needs: needs),
-                           monogram: monogram(w.title), progress: fraction(phase: w.phase, pieces: w.pieces), needsYou: needs,
+                           progress: fraction(phase: w.phase, pieces: w.pieces), needsYou: needs,
                            isFast: false, isFinished: finished, updatedAt: SessionOrder.date(w.updatedAt),
-                           isDelivered: kind == .delivered, ringStage: ringStage(phase: w.phase))
+                           isDelivered: kind == .delivered, mark: mark(phase: w.phase, closed: w.closed))
     }
 
     public static func item(fast f: FastLaneItem) -> RequestItem {
         let needs = f.status == "approval" && !f.exited ? 1 : 0
         return RequestItem(id: f.id, title: f.name, project: f.project, status: needs > 0 ? "Waiting for you" : f.stage,
-                           monogram: monogram(f.name), progress: nil, needsYou: needs, isFast: true,
+                           progress: nil, needsYou: needs, isFast: true,
                            isFinished: f.group == .delivered, updatedAt: SessionOrder.date(f.updatedAt),
-                           isDelivered: f.group == .delivered)
+                           isDelivered: f.group == .delivered, mark: mark(fastFinished: f.group == .delivered))
     }
 
     /// The one-line status. What waits on the owner says so plainly; otherwise the phase and, when there is a plan, the tasks done.
@@ -95,14 +112,36 @@ public enum RequestList {
         return [w.phaseWithPause, w.pieces?.text].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// The ring's stage for a phase; anything before the pull request, or a phase this app does not know, is still building.
-    public static func ringStage(phase: String) -> RingStage {
+    static let errandSymbol = "bolt.fill"
+    static let deliveredSymbol = "flag.checkered"
+    static let cancelledSymbol = "xmark.octagon"
+    static let unknownSymbol = "circle.dotted"
+
+    /// The circle for a commission: the icon of the step it is in (the commission page's tab icons) and a ring that tells
+    /// the states sharing an icon apart. `closed` separates a legacy delivery from a commission opening its pull request.
+    public static func mark(phase: String, closed: Bool) -> RingMark {
+        let master = WorkPage.master.symbol, builder = WorkPage.worker.symbol, pull = WorkPage.pullRequest.symbol
+        if WorkPhase.isLegacyDelivery(phase, closed: closed) { return RingMark(symbol: deliveredSymbol, ring: .full(.muted), dimmed: true) }
         switch WorkPhase(rawValue: phase) {
-        case .done, .prOpen: return .prOpen
-        case .draftReady: return .draftReady
-        case .inReview: return .readyToMerge
-        default: return .building
+        case .planning: return RingMark(symbol: master, ring: .progress)
+        case .awaitingApproval: return RingMark(symbol: master, ring: .full(.wait))
+        case .ready: return RingMark(symbol: master, ring: .full(.accent))
+        case .implementing: return RingMark(symbol: builder, ring: .progress)
+        case .verifying: return RingMark(symbol: builder, ring: .dashed(.accent))
+        case .done: return RingMark(symbol: pull, ring: .dashed(.muted))
+        case .prOpen: return RingMark(symbol: pull, ring: .dashed(.accent))
+        case .draftReady: return RingMark(symbol: pull, ring: .full(.accent))
+        case .inReview: return RingMark(symbol: pull, ring: .full(.good))
+        case .merged: return RingMark(symbol: pull, ring: .full(.muted), dimmed: true)
+        case .notMerged: return RingMark(symbol: pull, ring: .empty, dimmed: true)
+        case .cancelled: return RingMark(symbol: cancelledSymbol, ring: .empty, dimmed: true)
+        case nil: return RingMark(symbol: unknownSymbol, ring: .empty)
         }
+    }
+
+    /// The circle for an errand: a bolt, with a full grey ring once it is finished.
+    public static func mark(fastFinished finished: Bool) -> RingMark {
+        finished ? RingMark(symbol: errandSymbol, ring: .full(.muted), dimmed: true) : RingMark(symbol: errandSymbol, ring: .empty)
     }
 
     /// How full the ring is. With pieces, merged over all until the pull request opens; without, where the phase sits among
@@ -117,12 +156,6 @@ public enum RequestList {
         if let pieces, pieces.total > 0 { return clamp(Double(pieces.done) / Double(pieces.total)) }
         guard let index = WorkPhase.steps.firstIndex(where: { $0.rawValue == phase }) else { return nil }
         return Double(index + 1) / 5
-    }
-
-    /// The first letter or digit of the title, capitalised; "•" for a title with none.
-    public static func monogram(_ title: String) -> String {
-        guard let c = title.first(where: { $0.isLetter || $0.isNumber }) else { return "•" }
-        return String(c).uppercased()
     }
 
     // MARK: Ordering, filter, search

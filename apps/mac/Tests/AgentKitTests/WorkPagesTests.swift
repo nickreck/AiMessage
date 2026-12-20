@@ -16,16 +16,16 @@ final class WorkPagesTests: XCTestCase {
 
     // MARK: Tabs
 
-    func testTabsNumberPiecesInOrderFromOne() throws {
+    func testPieceTabsAreNotNumberedAndShareTheHammer() throws {
         let b = try board(["api", "ui", "db"])
         let tabs = WorkPages.tabs(WorkPages.list(board: b, hasWorker: false, hasPullRequest: false), board: b)
-        XCTAssertEqual(tabs.map(\.badge), [nil, nil, "1", "2", "3", nil])
+        XCTAssertEqual(tabs.map(\.help), ["Overview", "Master", "Api", "Ui", "Db", "Bugs"])
+        XCTAssertEqual(tabs.filter { $0.symbol == "hammer" }.count, 3)
     }
 
-    func testTabsNonPiecePagesHaveNoBadge() throws {
+    func testTabsHelpIsTheTitle() throws {
         let pages: [WorkPage] = [.overview, .master, .worker, .pullRequest, .bugs]
         let tabs = WorkPages.tabs(pages, board: nil)
-        XCTAssertEqual(tabs.map(\.badge), [nil, nil, nil, nil, nil])
         XCTAssertEqual(tabs.map(\.help), ["Overview", "Master", "Builder", "Pull request", "Bugs"])
         XCTAssertEqual(tabs.map(\.symbol), pages.map(\.symbol))
     }
@@ -33,14 +33,14 @@ final class WorkPagesTests: XCTestCase {
     func testTabsMissingPieceFallsBackToItsID() throws {
         let tabs = WorkPages.tabs([.piece("gone")], board: try board(["api"]))
         XCTAssertEqual(tabs.first?.title, "gone")
-        XCTAssertEqual(tabs.first?.help, "Piece 1: gone")
+        XCTAssertEqual(tabs.first?.help, "gone")
         XCTAssertEqual(WorkPages.tabs([.piece("x")], board: nil).first?.title, "x")
     }
 
-    func testTabsHelpNamesPieceNumberAndTitle() throws {
+    func testPieceTabHelpIsItsTitle() throws {
         let b = try board(["api", "ui"])
         let tabs = WorkPages.tabs([.piece("api"), .piece("ui")], board: b)
-        XCTAssertEqual(tabs.map(\.help), ["Piece 1: Api", "Piece 2: Ui"])
+        XCTAssertEqual(tabs.map(\.help), ["Api", "Ui"])
         XCTAssertEqual(tabs.map(\.title), ["Api", "Ui"])
         XCTAssertEqual(tabs.map(\.page), [.piece("api"), .piece("ui")])
     }
@@ -49,10 +49,10 @@ final class WorkPagesTests: XCTestCase {
         XCTAssertTrue(WorkPages.tabs([], board: nil).isEmpty)
     }
 
-    func testTabsKeepNumberingWhenPullRequestAndBugsFollow() throws {
+    func testTabsWithPullRequestAndBugsFollowingPieces() throws {
         let b = try board(["api", "ui"])
         let tabs = WorkPages.tabs(WorkPages.list(board: b, hasWorker: false, hasPullRequest: true), board: b)
-        XCTAssertEqual(tabs.map(\.badge), [nil, nil, "1", "2", nil, nil])
+        XCTAssertEqual(tabs.map(\.help), ["Overview", "Master", "Api", "Ui", "Pull request", "Bugs"])
         XCTAssertEqual(tabs.last?.help, "Bugs")
     }
 
