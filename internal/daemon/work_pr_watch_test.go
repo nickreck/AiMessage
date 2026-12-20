@@ -274,6 +274,9 @@ func TestAFailingRunListFallsBackToTheRollup(t *testing.T) {
 	if p := h.phase(); p != work.PhaseDraftReady {
 		t.Fatalf("an unreadable run list must not block draft_ready, got %s", p)
 	}
+	if h.ghCalls("run list") == 0 {
+		t.Fatal("run list was not tried")
+	}
 }
 
 func TestFailingCIDoesNotListRuns(t *testing.T) {
