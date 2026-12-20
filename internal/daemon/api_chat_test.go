@@ -205,6 +205,44 @@ func TestChatSessionConversation(t *testing.T) {
 	h.want(200, "POST", "/v1/sessions/"+row.ID+"/chat/interrupt", nil, nil)
 }
 
+// The first prompt is sent while the session starts; the bus must still carry the thread from
+// its first event, the prompt, so an app following the session misses nothing.
+func TestChatFirstPromptReachesTheBus(t *testing.T) {
+	h := newHarness(t)
+	useChatAgent(t, h)
+	sub, unsub := h.srv.bus.Subscribe()
+	var seenMu sync.Mutex
+	var seen []events.Event
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		for e := range sub {
+			seenMu.Lock()
+			seen = append(seen, e)
+			seenMu.Unlock()
+		}
+	}()
+	defer func() { unsub(); <-drained }()
+
+	row := h.newChat("hello")
+	var first *sessions.ChatEvent
+	waitFor(t, "a chat event on the bus", func() bool {
+		seenMu.Lock()
+		defer seenMu.Unlock()
+		for _, e := range seen {
+			if ce, ok := e.Data.(sessions.ChatEvent); ok && ce.Session == row.ID {
+				first = &ce
+				return true
+			}
+		}
+		return false
+	})
+	if first.Seq != 1 || first.Type != chat.EventMessage || first.Message == nil || first.Message.Role != chat.RoleUser ||
+		len(first.Message.Parts) == 0 || first.Message.Parts[0].Text != "hello" {
+		t.Fatalf("the bus started the thread at %+v, not at the first prompt", first.Event)
+	}
+}
+
 func TestChatEndpointsRejectATerminalSession(t *testing.T) {
 	h := newHarness(t)
 	row := h.newSession("hi")
