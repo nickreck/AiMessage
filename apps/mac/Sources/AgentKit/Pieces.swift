@@ -7,10 +7,15 @@ import Foundation
 // MARK: Wording
 
 public enum PieceText {
-    /// "building" reads "Building", "planned" with others to wait for "Waiting on Backend".
+    /// "building" reads "Building", "planned" with two others to wait for "Waiting on 2 pieces".
     public static func status(_ raw: String, waitingOn: [String] = []) -> String {
         switch raw {
-        case "planned": return waitingOn.isEmpty ? "Waiting on others" : "Waiting on " + list(waitingOn)
+        case "planned":
+            switch waitingOn.count {
+            case 0: return "Waiting on others"
+            case 1: return "Waiting on 1 piece"
+            default: return "Waiting on \(waitingOn.count) pieces"
+            }
         case "ready": return "Ready to build"
         case "building": return "Building"
         case "reviewing": return "Being reviewed"
@@ -270,6 +275,13 @@ public struct PieceBoard: Equatable, Sendable {
     /// The status of a piece in words, naming what it waits on while it is waiting.
     public func statusText(_ p: PieceRow) -> String {
         p.status == "planned" ? PieceText.status("planned", waitingOn: waitingOn(p)) : p.statusText
+    }
+
+    /// The full names behind a short waiting pill ("Waiting on Api and Tests"), or "" when there is nothing to name.
+    public func waitingHelp(_ p: PieceRow) -> String {
+        guard p.status == "planned" else { return "" }
+        let names = waitingOn(p)
+        return names.isEmpty ? "" : "Waiting on " + PieceText.list(names)
     }
 
     /// "Needs: Backend, Tests", or "" for a piece with no dependencies.
