@@ -4,6 +4,18 @@ import Foundation
 // order, how far along each one is, what its status line says, and when it shows a dot, a Dock badge or a time.
 // Pure logic only; the views are in Sources/Guild.
 
+/// How far a request has got, as the ring in the list shows it.
+public enum RingStage: Sendable, Equatable {
+    /// Planning to reviewing: a partly filled blue ring and the letter.
+    case building
+    /// The pull request is opening or open and its checks run: a full blue ring and the letter.
+    case prOpen
+    /// The draft passes its checks: a full blue ring and the pull request icon.
+    case draftReady
+    /// Marked ready for review, so it can be merged: a full green ring and the pull request icon.
+    case readyToMerge
+}
+
 /// One request in the list.
 public struct RequestItem: Identifiable, Equatable, Sendable {
     /// The selection id: "w:<id>" for a planned request, the session id for a quick fix.
@@ -24,6 +36,8 @@ public struct RequestItem: Identifiable, Equatable, Sendable {
     public let updatedAt: Date?
     /// Delivered (not cancelled or closed): a result the owner can look at.
     public var isDelivered = false
+    /// Which look the ring has: it changes when the pull request opens, is ready as a draft, and is ready to merge.
+    public var ringStage: RingStage = .building
 
     /// The red dot: something waits on the owner.
     public var showsDot: Bool { needsYou > 0 }
@@ -59,7 +73,7 @@ public enum RequestList {
         return RequestItem(id: SidebarID.work(w.id), title: w.title, project: w.repo, status: status(work: w, kind: kind, needs: needs),
                            monogram: monogram(w.title), progress: fraction(phase: w.phase, pieces: w.pieces), needsYou: needs,
                            isFast: false, isFinished: finished, updatedAt: SessionOrder.date(w.updatedAt),
-                           isDelivered: kind == .delivered)
+                           isDelivered: kind == .delivered, ringStage: ringStage(phase: w.phase))
     }
 
     public static func item(fast f: FastLaneItem) -> RequestItem {
@@ -81,13 +95,28 @@ public enum RequestList {
         return [w.phaseWithPause, w.pieces?.text].compactMap { $0 }.joined(separator: " · ")
     }
 
-    /// Pieces merged over pieces in all when the request has pieces; otherwise where its phase sits in the
-    /// stepper (planning is one step of nine, merged all nine).
+    /// The ring's stage for a phase; anything before the pull request, or a phase this app does not know, is still building.
+    public static func ringStage(phase: String) -> RingStage {
+        switch WorkPhase(rawValue: phase) {
+        case .done, .prOpen: return .prOpen
+        case .draftReady: return .draftReady
+        case .inReview: return .readyToMerge
+        default: return .building
+        }
+    }
+
+    /// How full the ring is. With pieces, merged over all until the pull request opens; without, where the phase sits among
+    /// the five building steps. From the pull request opening on it is full.
     public static func fraction(phase: String, pieces: PieceProgress?, closed: Bool = false) -> Double? {
-        if let pieces, pieces.total > 0 { return clamp(Double(pieces.done) / Double(pieces.total)) }
         if WorkPhase.isLegacyDelivery(phase, closed: closed) { return 1 }
-        guard let index = WorkPhase.stepIndex(of: phase, closed: closed) else { return nil }
-        return Double(index + 1) / Double(WorkPhase.steps.count)
+        switch WorkPhase(rawValue: phase) {
+        case .done, .prOpen, .draftReady, .inReview, .merged: return 1
+        case .notMerged, .cancelled, nil: return nil
+        default: break
+        }
+        if let pieces, pieces.total > 0 { return clamp(Double(pieces.done) / Double(pieces.total)) }
+        guard let index = WorkPhase.steps.firstIndex(where: { $0.rawValue == phase }) else { return nil }
+        return Double(index + 1) / 5
     }
 
     /// The first letter or digit of the title, capitalised; "•" for a title with none.
