@@ -242,18 +242,18 @@ func TestReviewItemsFollowTheWorkItemsRubrics(t *testing.T) {
 		}
 		return strings.Join(s, ",")
 	}
-	if got := ids(f.pieceReviewItems(w2, gx, row(2))); got != "always,req-1" {
+	if got := ids(f.pieceReviewItems(w2, gx, row(2))); got != "always,code_quality,tests_edge_cases,tests_regression,req-1" {
 		t.Fatalf("low danger: %s", got)
 	}
-	if got := ids(f.pieceReviewItems(w2, gx, row(4))); got != "always,careful,req-1" {
+	if got := ids(f.pieceReviewItems(w2, gx, row(4))); got != "always,careful,code_quality,tests_edge_cases,tests_regression,req-1" {
 		t.Fatalf("high danger: %s", got)
 	}
 	// The whole-change review uses the item's own review items when they have the shipped ids, else all of them.
-	if got := ids(integrationItems(w2)); got != "always,careful" {
+	if got := ids(integrationItems(w2)); got != "always,careful,code_quality,tests_edge_cases,tests_regression" {
 		t.Fatalf("integration: %s", got)
 	}
 	w1, _ := f.st.GetWork("w1")
-	if got := ids(integrationItems(w1)); got != ids(factory.IntegrationReviewItems()) {
+	if got := ids(integrationItems(w1)); got != ids(factory.ApplyQualityBar(factory.IntegrationReviewItems(), MaxDial, MaxDial)) {
 		t.Fatalf("shipped integration: %s", got)
 	}
 }

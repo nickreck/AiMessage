@@ -27,12 +27,11 @@ type WorkCreateRequest struct {
 	Base      string `json:"base,omitempty"`
 	Branch    string `json:"branch,omitempty"`
 	Objective string `json:"objective"`
-	// Shape is "" (the manager judges), solution, outcome, experiment or exploratory.
-	Shape string `json:"shape,omitempty"`
 	// Autonomy is 1 to 9; 0 uses the work_autonomy setting.
 	Autonomy int `json:"autonomy,omitempty"`
 	// Dials fine-tune the autonomy preset: each 1 to 5, and a dial that is 0 or left out takes the
-	// preset's value. Left out entirely, the preset applies as it is.
+	// preset's value. Left out entirely, the preset applies as it is. Code review and test level are
+	// always at the strictest: values given for them are ignored.
 	Dials *work.Dials `json:"dials,omitempty"`
 	// PlannerModel and PlannerEffort choose the planner of this request (a Claude chat model);
 	// empty uses work_planner_model / work_planner_effort. ManagerModel and ManagerEffort are the
@@ -178,14 +177,15 @@ type WorkPolicyReply struct {
 	// Dispositions lists what a class can be: decide, inform, ask.
 	Dispositions []string          `json:"dispositions"`
 	Presets      []work.PresetInfo `json:"presets"`
-	// Dials are the eight job settings each preset sets, in display order, with the label and
-	// description of every level.
+	// Dials are the job settings the owner can fine-tune, in display order, with the label and
+	// description of every level. Code review and test level are left out: they are always at the
+	// strictest.
 	Dials []work.DialInfo `json:"dials"`
 }
 
 // WorkAutonomyRequest is POST /v1/work/{id}/autonomy. Level alone resets the job to that preset;
 // with dials the preset is fine-tuned (each 1 to 5, 0 takes the preset's value), and level 0 then
-// keeps the job's level.
+// keeps the job's level. Code review and test level stay at the strictest whatever is sent.
 type WorkAutonomyRequest struct {
 	Level int         `json:"level"`
 	Dials *work.Dials `json:"dials,omitempty"`
@@ -217,11 +217,6 @@ type WorkApproveRequest struct {
 // the work_cost_cap_usd setting applies again.
 type WorkCapRequest struct {
 	USD float64 `json:"usd"`
-}
-
-// WorkShapeRequest is POST /v1/work/{id}/shape.
-type WorkShapeRequest struct {
-	Shape string `json:"shape"`
 }
 
 // WorkHandoffRequest is POST /v1/work/{id}/handoff-session.
@@ -544,8 +539,6 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 		return store.Work{}, badWork("repo is required")
 	case req.CostCapUSD < 0 || req.CostCapUSD != req.CostCapUSD || req.CostCapUSD > 1e6:
 		return store.Work{}, badWork("cost_cap_usd must be 0 (use the setting) to 1000000")
-	case !work.ValidShape(req.Shape):
-		return store.Work{}, badWork("shape must be solution, outcome, experiment, exploratory or empty")
 	case req.ReviewRounds < 0 || req.ReviewRounds > work.MaxReviewRounds:
 		return store.Work{}, badWork("review_rounds must be 1 to %d, or 0 to use the work_review_rounds setting", work.MaxReviewRounds)
 	case req.ConsultLimit < 0 || req.ConsultLimit > work.MaxConsultLimit:
@@ -562,7 +555,7 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 		return store.Work{}, badWork("autonomy must be %d to %d", work.MinLevel, work.MaxLevel)
 	}
 	if req.Dials != nil {
-		if err := req.Dials.FillFrom(work.PresetDials(level)).Validate(); err != nil {
+		if err := req.Dials.ValidateAt(level); err != nil {
 			return store.Work{}, badWork("%s", err)
 		}
 	}
@@ -587,7 +580,7 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 		removeAttachments(workID)
 		return store.Work{}, badWork("%s", err)
 	}
-	wk := store.Work{ID: workID, Title: title, Repo: req.Repo, Base: base, Objective: objective, Shape: req.Shape, Autonomy: level,
+	wk := store.Work{ID: workID, Title: title, Repo: req.Repo, Base: base, Objective: objective, Autonomy: level,
 		PolicyJSON: pol.Marshal(), Phase: work.PhasePlanning, ManagerSession: mgrID, CostCapMicros: work.MicrosOfUSD(req.CostCapUSD), ClientKey: key,
 		ReviewRounds: req.ReviewRounds, ConsultLimit: req.ConsultLimit}
 	work.RecordRubrics(&wk, s.rubricsForRepo(cfg, req.Repo)) // the request keeps these whatever the settings become
@@ -792,17 +785,6 @@ func (s *Server) workMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	id := r.PathValue("id")
 	_, err := s.workSvc().SendMessage(id, req.Text)
-	s.replyWork(w, id, err)
-}
-
-func (s *Server) workShape(w http.ResponseWriter, r *http.Request) {
-	var req WorkShapeRequest
-	if err := readJSON(r, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	id := r.PathValue("id")
-	_, err := s.workSvc().SetShape(id, req.Shape)
 	s.replyWork(w, id, err)
 }
 

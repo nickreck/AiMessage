@@ -224,7 +224,7 @@ struct HomeComposer: View {
         case .plan:
             let outcome = await model.createWork(
                 repo: draft.project, objective: text,
-                shape: draft.shape, autonomy: draft.level, managerModel: draft.plannerModel, managerEffort: draft.plannerEffort,
+                autonomy: draft.level, managerModel: draft.plannerModel, managerEffort: draft.plannerEffort,
                 attachments: attachments, costCapUSD: draft.budgetUSD, confirmBudget: confirm,
                 dials: draft.dials)
             switch outcome {

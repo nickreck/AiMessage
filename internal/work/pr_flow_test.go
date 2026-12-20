@@ -750,11 +750,11 @@ func TestSyncClosesTheMasterOfAWorkItemThatClosed(t *testing.T) {
 	go func() { f.orch.Run(quit); close(done) }()
 	t.Cleanup(func() { close(quit); <-done; f.orch.Wait() })
 	deadline := time.Now().Add(15 * time.Second)
-	for f.orch.Health("w1").LastReconcileAt == nil {
-		if time.Now().After(deadline) {
-			t.Fatal("the work item was never reconciled")
-		}
-		time.Sleep(10 * time.Millisecond)
+	// Run takes a tick only after its first sweep, so the item has its goroutine before it closes.
+	select {
+	case f.tick <- f.now:
+	case <-time.After(15 * time.Second):
+		t.Fatal("the orchestrator never took a tick")
 	}
 	if _, err := f.svc.Finish("w1", false); err != nil {
 		t.Fatal(err)

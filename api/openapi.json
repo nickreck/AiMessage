@@ -8136,9 +8136,6 @@
           "review_rounds": {
             "type": "integer"
           },
-          "shape": {
-            "type": "string"
-          },
           "title": {
             "type": "string"
           }
@@ -8709,17 +8706,6 @@
           "differs",
           "hash",
           "shipped"
-        ],
-        "type": "object"
-      },
-      "WorkShapeRequest": {
-        "properties": {
-          "shape": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "shape"
         ],
         "type": "object"
       },
@@ -12530,7 +12516,7 @@
               }
             }
           },
-          "description": "objective and repo are required. autonomy is 1 to 9 (0 uses the work_autonomy setting). shape is empty (the manager judges), solution, outcome, experiment or exploratory. planner_model and planner_effort choose the planner (a Claude chat model; 400 otherwise) and override work_planner_model and work_planner_effort, which fall back to work_manager_model and work_manager_effort; manager_model and manager_effort are the older names of the same fields. Attachments are saved and their paths sent to the manager.",
+          "description": "objective and repo are required. autonomy is 1 to 9 (0 uses the work_autonomy setting). dials fine-tune the preset; code review and test level are always at the strictest, so values for them are ignored. The master decides the kind of objective itself. planner_model and planner_effort choose the planner (a Claude chat model; 400 otherwise) and override work_planner_model and work_planner_effort, which fall back to work_manager_model and work_manager_effort; manager_model and manager_effort are the older names of the same fields. Attachments are saved and their paths sent to the manager.",
           "required": true
         },
         "responses": {
@@ -12680,7 +12666,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The nine autonomy presets and the eight job dials: each preset's resolved policy (its dial vector, decision class by disposition matrix and the planner texts) and its three display groups (decides alone, decides and tells you, asks first), then every dial with the label and description of its five levels. The app does not duplicate the matrix or the dial texts."
+        "summary": "The nine autonomy presets and the job dials the owner can fine-tune: each preset's resolved policy (its dial vector, decision class by disposition matrix and the planner texts) and its three display groups (decides alone, decides and tells you, asks first), then every dial the owner can fine-tune with the label and description of its five levels. Code review and test level are left out of the dial list: they are always at the strictest. The app does not duplicate the matrix or the dial texts."
       }
     },
     "/v1/work/questions": {
@@ -13068,7 +13054,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Move the autonomy slider or fine-tune the job's dials: re-resolves and stores the policy, writes an autonomy_changed entry and delivers the new policy to the manager as a message; when code_review or test_level changed, every live builder (or the single worker) is told the new quality bar. A level alone resets to that preset; dials out of 1 to 5 are refused with 400. The policy already in force again changes nothing."
+        "summary": "Move the autonomy slider or fine-tune the job's dials: re-resolves and stores the policy, writes an autonomy_changed entry and delivers the new policy to the manager as a message. Code review and test level are always at the strictest: values sent for them are ignored. A level alone resets to that preset; other dials out of 1 to 5 are refused with 400. The policy already in force again changes nothing."
       }
     },
     "/v1/work/{id}/bugs": {
@@ -14248,53 +14234,6 @@
           }
         },
         "summary": "Resume a paused work item."
-      }
-    },
-    "/v1/work/{id}/shape": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/WorkShapeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WorkDetail"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "Correct the kind of objective (solution, outcome, experiment, exploratory, or empty for the manager to judge); the manager is told."
       }
     },
     "/v1/worktrees": {

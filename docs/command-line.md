@@ -29,7 +29,7 @@ Sessions
 
 Work (a read-only manager plans, you steer with an autonomy slider)
   guild work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--dial NAME=1-5]...
-                     [--shape solution|outcome|experiment|exploratory] [-m|--planner MODEL] [--effort|--planner-effort E]
+                     [-m|--planner MODEL] [--effort|--planner-effort E]
                      [--attach FILE]... [--cap USD] [--json]
   guild work ls [--all] [--json]
   guild work show WORK [--json]   phase, autonomy, what needs you, sessions, worker status, consults, cost
@@ -38,7 +38,8 @@ Work (a read-only manager plans, you steer with an autonomy slider)
   guild work message WORK TEXT
   guild work chat WORK [--json]   the conversation with the planner: your messages, its replies, questions and updates
   guild work autonomy WORK [1-9] [--dial NAME=1-5]...   a level alone resets to that preset; --dial fine-tunes it
-                     (dials: discovery, requirements, planner_freedom, plan_detail, supervision, consult_rights, code_review, test_level)
+                     (dials: discovery, requirements, planner_freedom, plan_detail, supervision, consult_rights;
+                     code review and testing are always at the strictest and can't be changed)
   guild work approve|reject WORK [VERSION] [--reason TEXT] [--raise-to USD]
   guild work pause|resume WORK
   guild work cancel|close WORK

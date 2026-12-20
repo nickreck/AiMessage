@@ -25,7 +25,6 @@ func TestStateMachineTable(t *testing.T) {
 		{"resume", func(s *Service, id string) error { _, err := s.SetPaused(id, false); return err }, nil},
 		{"message", func(s *Service, id string) error { _, err := s.SendMessage(id, "hi"); return err }, nil},
 		{"autonomy", func(s *Service, id string) error { _, err := s.SetAutonomy(id, 2); return err }, nil},
-		{"shape", func(s *Service, id string) error { _, err := s.SetShape(id, "outcome"); return err }, nil},
 		{"cap", func(s *Service, id string) error { _, err := s.SetCap(id, 5); return err }, nil},
 		{"approve nothing waiting", func(s *Service, id string) error { _, err := s.Approve(id, 1); return err }, ErrConflict},
 		{"reject nothing waiting", func(s *Service, id string) error { _, err := s.Reject(id, 1, "no"); return err }, ErrConflict},
