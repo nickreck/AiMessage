@@ -90,6 +90,13 @@ public enum AnalyticsPaths {
     /// The latest questions; not tied to the period.
     public static let questions = "/v1/work/questions?limit=200"
 
+    /// Whether an answer can still change: the current period (page 0) and the questions list. Past periods and the schema cannot.
+    public static func isLive(path: String) -> Bool {
+        if path == questions { return true }
+        guard let q = path.split(separator: "?", maxSplits: 1).dropFirst().first else { return false }
+        return q.split(separator: "&").contains("page=0")
+    }
+
     /// The fixed requests a tab makes for a period (Explore queries come on top, from ExploreQuery.path).
     public static func fixed(_ tab: AnalyticsTab, _ period: AnalyticsPeriod, page: Int) -> [String] {
         switch tab {
