@@ -82,12 +82,11 @@ public enum RequestList {
     }
 
     /// Pieces merged over pieces in all when the request has pieces; otherwise where its phase sits in the
-    /// stepper (planning is one step of six, delivered all six).
-    public static func fraction(phase: String, pieces: PieceProgress?) -> Double? {
+    /// stepper (planning is one step of nine, merged all nine).
+    public static func fraction(phase: String, pieces: PieceProgress?, closed: Bool = false) -> Double? {
         if let pieces, pieces.total > 0 { return clamp(Double(pieces.done) / Double(pieces.total)) }
-        let steps = WorkPhase.steps
-        guard let current = WorkPhase(rawValue: phase), let index = steps.firstIndex(of: current) else { return nil }
-        return Double(index + 1) / Double(steps.count)
+        guard let index = WorkPhase.stepIndex(of: phase, closed: closed) else { return nil }
+        return Double(index + 1) / Double(WorkPhase.steps.count)
     }
 
     /// The first letter or digit of the title, capitalised; "•" for a title with none.

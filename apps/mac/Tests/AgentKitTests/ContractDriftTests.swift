@@ -75,6 +75,8 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/rubrics"), ("POST", "/v1/rubrics"), ("PUT", "/v1/rubrics/{id}"), ("DELETE", "/v1/rubrics/{id}"),
         ("GET", "/v1/analytics/business"),
         ("GET", "/v1/analytics/delivery"),
+        ("GET", "/v1/work/{id}/pr"), ("POST", "/v1/work/{id}/pr/ready"), ("POST", "/v1/work/{id}/pr/merge"),
+        ("POST", "/v1/work/{id}/pr/merge/cancel"), ("POST", "/v1/work/{id}/mend"), ("POST", "/v1/mend"),
     ]
 
     /// Calls whose daemon side is being built on another branch and is not in api/openapi.json yet. Move them into `calls`
@@ -205,6 +207,10 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/w1/pr/retry", workDetailKeys),
         ("GET", "/v1/work/routing", routingKeys),
         ("POST", "/v1/work/routing", routingKeys),
+        ("GET", "/v1/work/w1/pr", pullRequestKeys),
+        ("POST", "/v1/work/w1/pr/ready", pullRequestKeys),
+        ("POST", "/v1/work/w1/pr/merge", pullRequestKeys),
+        ("POST", "/v1/work/w1/pr/merge/cancel", pullRequestKeys),
         ("GET", "/v1/work/w1/pieces/p1/reviews", ["piece", "reviews[].entry", "reviews[].round", "reviews[].verdict", "reviews[].items[].id",
                                                   "reviews[].items[].result", "reviews[].findings[].severity", "reviews[].findings[].file",
                                                   "reviews[].findings[].line", "reviews[].findings[].what", "reviews[].findings[].fix", "reviews[].summary"]),
@@ -214,6 +220,13 @@ final class ContractDriftTests: XCTestCase {
                                                "candidates[].model", "candidates[].effort", "candidates[].eligible",
                                                "candidates[].rejected", "candidates[].chosen"]),
     ]
+
+    /// What the pull request page reads from GET /v1/work/{id}/pr and from the actions that answer with it.
+    static let pullRequestKeys = ["number", "url", "title", "body", "state", "draft", "ci", "review", "phase", "labels",
+                                  "checks[].name", "checks[].state", "checks[].url",
+                                  "comments[].author", "comments[].kind", "comments[].body", "comments[].path", "comments[].url",
+                                  "merge.reason", "merge.state", "mend_runs[].session", "mend_runs[].auto", "mend_runs[].fix",
+                                  "mend_runs[].note", "mend_runs[].started_at", "mend_runs[].finished_at", "error"]
 
     /// What the Questions section and the Analytics Questions tab read.
     static let questionKeys = ["questions[].id", "questions[].work_id", "questions[].work_title", "questions[].piece", "questions[].asker_role",
@@ -293,6 +306,8 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/{id}/restart", ["role"]),
         ("POST", "/v1/work/{id}/pieces/{piece}/route", ["model", "effort"]),
         ("POST", "/v1/work/{id}/pieces/{piece}/skip", ["confirm"]),
+        ("POST", "/v1/work/{id}/mend", ["model", "fix", "note", "confirm_budget"]),
+        ("POST", "/v1/mend", ["repo", "pr", "model", "fix", "note", "confirm_budget"]),
         ("POST", "/v1/work/routing", ["table", "weights", "estimates", "sensitive_paths", "reset"]),
         ("POST", "/v1/work/routing/simulate", ["kind", "grade", "risk", "context", "facts", "budget_usd"]),
     ]

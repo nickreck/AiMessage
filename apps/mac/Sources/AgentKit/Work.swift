@@ -12,29 +12,72 @@ public enum WorkPhase: String, Sendable, CaseIterable {
     case ready
     case implementing
     case verifying
+    /// The master has finished and the pull request is being opened; a legacy item that is closed in this phase was delivered.
     case done
+    /// The draft pull request is open and its checks run or fail.
+    case prOpen = "pr_open"
+    /// The draft pull request passes its checks and waits for the owner.
+    case draftReady = "draft_ready"
+    /// The pull request is marked ready for review.
+    case inReview = "in_review"
+    case merged
+    /// The pull request was closed without being merged.
+    case notMerged = "not_merged"
     case cancelled
 
-    /// The phases the stepper shows, in order. Cancelled is not a step: it replaces the stepper.
-    public static let steps: [WorkPhase] = [.planning, .awaitingApproval, .ready, .implementing, .verifying, .done]
+    /// The phases the stepper shows, in order. Cancelled and not merged are not steps: they replace the stepper's progress.
+    public static let steps: [WorkPhase] = [.planning, .awaitingApproval, .ready, .implementing, .verifying, .prOpen, .draftReady, .inReview, .merged]
 
-    public var label: String {
+    /// Where the item sits among `steps`: an open `done` is at the pull request opening, a legacy closed one at the end.
+    /// Nil for cancelled, not merged and a phase this app does not know.
+    public static func stepIndex(of raw: String, closed: Bool = false) -> Int? {
+        guard let phase = WorkPhase(rawValue: raw) else { return nil }
+        if phase == .done { return closed ? steps.count - 1 : steps.firstIndex(of: .prOpen) }
+        return steps.firstIndex(of: phase)
+    }
+
+    /// Whether the master has called the work complete: the phases from `done` on, except cancelled.
+    public var masterFinished: Bool {
+        switch self {
+        case .done, .prOpen, .draftReady, .inReview, .merged, .notMerged: return true
+        default: return false
+        }
+    }
+
+    /// The words for the phase. `done` reads "Opening PR" until the item closes; closed, it is a legacy delivery.
+    public func label(closed: Bool = false) -> String {
         switch self {
         case .planning: return "Planning"
         case .awaitingApproval: return "Waiting for your approval"
         case .ready: return "Ready"
         case .implementing: return "Building"
         case .verifying: return "Reviewing"
-        case .done: return "Delivered"
+        case .done: return closed ? "Delivered" : "Opening PR"
+        case .prOpen: return "PR open"
+        case .draftReady: return "Draft ready"
+        case .inReview: return "In review"
+        case .merged: return "Merged"
+        case .notMerged: return "Closed, not merged"
         case .cancelled: return "Cancelled"
         }
     }
 
+    public var label: String { label() }
+
     /// Words for a phase the app does not know yet (a newer daemon): "some_phase" reads "Some phase".
-    public static func label(_ raw: String) -> String {
-        if let p = WorkPhase(rawValue: raw) { return p.label }
+    public static func label(_ raw: String, closed: Bool = false) -> String {
+        if let p = WorkPhase(rawValue: raw) { return p.label(closed: closed) }
         let words = raw.replacingOccurrences(of: "_", with: " ")
         return words.prefix(1).uppercased() + words.dropFirst()
+    }
+
+    /// Whether the item ended: cancelled, merged, closed unmerged, or a legacy delivery.
+    public static func isEnded(_ raw: String, closed: Bool) -> Bool {
+        switch WorkPhase(rawValue: raw) {
+        case .cancelled, .merged, .notMerged: return true
+        case .done: return closed
+        default: return false
+        }
     }
 }
 
@@ -46,28 +89,33 @@ public struct WorkStep: Equatable, Sendable {
     public let state: State
 }
 
-/// The stepper for a work item: every step marked done, current or upcoming. A cancelled item has no
-/// current step; a paused one keeps its step and says so.
+/// The stepper for a work item: every step marked done, current or upcoming. A cancelled or not merged item has
+/// no current step; a paused one keeps its step and says so.
 public struct WorkStepper: Equatable, Sendable {
     public let steps: [WorkStep]
     public let cancelled: Bool
+    /// The pull request was closed without being merged.
+    public let notMerged: Bool
     public let paused: Bool
     /// "Planning", or "Planning · paused", or "Cancelled".
     public let caption: String
 
-    public init(phase: String, paused: Bool = false) {
+    public init(phase: String, paused: Bool = false, closed: Bool = false) {
         let current = WorkPhase(rawValue: phase)
         let isCancelled = current == .cancelled
-        let isPaused = paused && !isCancelled
-        let index = current.flatMap { WorkPhase.steps.firstIndex(of: $0) }
+        let isNotMerged = current == .notMerged
+        let stopped = isCancelled || isNotMerged
+        let isPaused = paused && !stopped
+        let index = WorkPhase.stepIndex(of: phase, closed: closed)
         cancelled = isCancelled
+        notMerged = isNotMerged
         self.paused = isPaused
         steps = WorkPhase.steps.enumerated().map { i, p in
             let state: WorkStep.State
-            if let index, !isCancelled { state = i < index ? .done : (i == index ? .current : .upcoming) } else { state = .upcoming }
+            if let index, !stopped { state = i < index ? .done : (i == index ? .current : .upcoming) } else { state = .upcoming }
             return WorkStep(phase: p, label: p.label, state: state)
         }
-        caption = WorkPhase.label(phase) + (isPaused ? " · paused" : "")
+        caption = WorkPhase.label(phase, closed: closed) + (isPaused ? " · paused" : "")
     }
 }
 
@@ -133,8 +181,9 @@ public struct WorkItem: Identifiable, Equatable, Sendable {
         pieces = PieceProgress(j)
     }
 
-    public var phaseLabel: String { WorkPhase.label(phase) }
+    public var phaseLabel: String { WorkPhase.label(phase, closed: closed) }
     public var isCancelled: Bool { phase == WorkPhase.cancelled.rawValue }
+    public var isNotMerged: Bool { phase == WorkPhase.notMerged.rawValue }
     /// Closed and cancelled items accept no changes.
     public var isReadOnly: Bool { closed || isCancelled }
     public var phaseWithPause: String { paused && !isCancelled ? phaseLabel + " · paused" : phaseLabel }
@@ -263,7 +312,7 @@ public enum WorkConsult {
 /// The manager's closing report, shown on its own card once the work is done.
 public enum WorkReport {
     public static func final(_ entries: [WorkEntry], phase: String) -> WorkEntry? {
-        guard phase == WorkPhase.done.rawValue else { return nil }
+        guard WorkPhase(rawValue: phase)?.masterFinished == true else { return nil }
         return entries.last { $0.isCompletion }
     }
 }

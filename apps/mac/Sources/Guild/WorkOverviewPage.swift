@@ -58,7 +58,7 @@ struct WorkOverviewPage: View {
 
     /// The bar is pieces merged over all pieces, or where the phase sits when there are no pieces.
     private var progress: some View {
-        let fraction = RequestList.fraction(phase: detail.work.phase, pieces: detail.pieces)
+        let fraction = RequestList.fraction(phase: detail.work.phase, pieces: detail.pieces, closed: detail.work.closed)
         return WorkSection(title: "Progress", trailing: {
             if let pieces = detail.pieces { Text(pieces.text).font(AppFont.meta).foregroundStyle(.secondary) }
         }) {
@@ -68,7 +68,7 @@ struct WorkOverviewPage: View {
                         .accessibilityLabel("Progress")
                         .accessibilityValue("\(Int((fraction * 100).rounded())) percent")
                 }
-                PhaseStepper(model: WorkStepper(phase: detail.work.phase, paused: detail.work.paused))
+                PhaseStepper(model: WorkStepper(phase: detail.work.phase, paused: detail.work.paused, closed: detail.work.closed))
             }
             .padding(AppSpacing.xl)
         }

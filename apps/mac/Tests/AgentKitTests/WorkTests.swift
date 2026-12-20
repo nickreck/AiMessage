@@ -128,18 +128,71 @@ final class WorkTests: XCTestCase {
     // MARK: Phases and stepper
 
     func testPhaseLabelsAndOrder() {
-        XCTAssertEqual(WorkPhase.steps.map(\.label), ["Planning", "Waiting for your approval", "Ready", "Building", "Reviewing", "Delivered"])
+        XCTAssertEqual(WorkPhase.steps.map(\.label), ["Planning", "Waiting for your approval", "Ready", "Building", "Reviewing",
+                                                       "PR open", "Draft ready", "In review", "Merged"])
         XCTAssertEqual(WorkPhase.label("awaiting_approval"), "Waiting for your approval")
         XCTAssertEqual(WorkPhase.label("some_new_phase"), "Some new phase")
     }
 
+    func testEveryNewPhaseHasPlainWords() {
+        XCTAssertEqual(WorkPhase.label("pr_open"), "PR open")
+        XCTAssertEqual(WorkPhase.label("draft_ready"), "Draft ready")
+        XCTAssertEqual(WorkPhase.label("in_review"), "In review")
+        XCTAssertEqual(WorkPhase.label("merged"), "Merged")
+        XCTAssertEqual(WorkPhase.label("not_merged"), "Closed, not merged")
+        XCTAssertEqual(WorkPhase.label("cancelled"), "Cancelled")
+    }
+
+    func testDoneIsOpeningUntilItCloses() {
+        XCTAssertEqual(WorkPhase.label("done"), "Opening PR")
+        XCTAssertEqual(WorkPhase.label("done", closed: false), "Opening PR")
+        XCTAssertEqual(WorkPhase.label("done", closed: true), "Delivered", "a legacy item delivered before the pull request flow")
+        XCTAssertEqual(WorkPhase.label("merged", closed: true), "Merged")
+    }
+
     func testStepperMarksDoneCurrentUpcoming() {
         let s = WorkStepper(phase: "ready")
-        XCTAssertEqual(s.steps.map(\.state), [.done, .done, .current, .upcoming, .upcoming, .upcoming])
+        XCTAssertEqual(s.steps.map(\.state), [.done, .done, .current] + Array(repeating: .upcoming, count: 6))
         XCTAssertFalse(s.cancelled)
         XCTAssertEqual(s.caption, "Ready")
-        XCTAssertEqual(WorkStepper(phase: "done").steps.last?.state, .current)
         XCTAssertEqual(WorkStepper(phase: "planning").steps.first?.state, .current)
+    }
+
+    func testStepperFollowsThePullRequestPhases() {
+        for (phase, current) in [("pr_open", 5), ("draft_ready", 6), ("in_review", 7), ("merged", 8)] {
+            let s = WorkStepper(phase: phase, closed: phase == "merged")
+            XCTAssertEqual(s.steps.firstIndex { $0.state == .current }, current, phase)
+            XCTAssertEqual(s.steps.prefix(current).map(\.state), Array(repeating: .done, count: current), phase)
+            XCTAssertFalse(s.notMerged, phase)
+        }
+    }
+
+    func testStepperOnDoneAndLegacyDone() {
+        let opening = WorkStepper(phase: "done")
+        XCTAssertEqual(opening.steps.firstIndex { $0.state == .current }, 5, "done sits at the pull request opening")
+        XCTAssertEqual(opening.caption, "Opening PR")
+        let legacy = WorkStepper(phase: "done", closed: true)
+        XCTAssertEqual(legacy.steps.last?.state, .current, "a legacy delivery shows every step reached")
+        XCTAssertEqual(legacy.caption, "Delivered")
+    }
+
+    func testStepperNotMergedStopsLikeCancelled() {
+        let s = WorkStepper(phase: "not_merged", paused: true, closed: true)
+        XCTAssertTrue(s.notMerged)
+        XCTAssertFalse(s.cancelled)
+        XCTAssertFalse(s.paused)
+        XCTAssertTrue(s.steps.allSatisfy { $0.state == .upcoming })
+        XCTAssertEqual(s.caption, "Closed, not merged")
+    }
+
+    func testEndedPhases() {
+        XCTAssertTrue(WorkPhase.isEnded("merged", closed: true))
+        XCTAssertTrue(WorkPhase.isEnded("not_merged", closed: true))
+        XCTAssertTrue(WorkPhase.isEnded("cancelled", closed: true))
+        XCTAssertTrue(WorkPhase.isEnded("done", closed: true))
+        XCTAssertFalse(WorkPhase.isEnded("done", closed: false))
+        XCTAssertFalse(WorkPhase.isEnded("pr_open", closed: false))
+        XCTAssertFalse(WorkPhase.isEnded("mystery", closed: true))
     }
 
     func testStepperCancelledAndPausedAreDistinct() {

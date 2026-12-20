@@ -69,7 +69,8 @@ public struct FastLaneItem: Equatable, Sendable {
 
 public enum RequestGrouping {
     public static func kind(of w: WorkItem) -> RequestGroupKind {
-        if w.phase == WorkPhase.done.rawValue { return .delivered }
+        let phase = WorkPhase(rawValue: w.phase)
+        if phase == .merged || (phase == .done && w.closed) { return .delivered }
         if w.isReadOnly { return .cancelled }
         if w.needsYou > 0 { return .waiting }
         return .inProgress
@@ -98,7 +99,7 @@ public struct RequestSummary: Equatable, Sendable {
     public let title: String
     public let project: String
     public let stage: String
-    /// 0 to 5 over WorkPhase.steps; nil for a cancelled request.
+    /// 0 to 8 over WorkPhase.steps; nil for a cancelled request.
     public let stageIndex: Int?
     public let stageCount: Int
     public let paused: Bool
@@ -126,8 +127,8 @@ public enum RequestSummaries {
     /// `detail` and `entries` are what the page holds for the request; without them the card is built from the summary row.
     public static func make(work w: WorkItem, detail: WorkDetail? = nil, entries: [WorkEntry] = [], fallbackSpend: Double? = nil) -> RequestSummary {
         let item = detail?.work ?? w
-        let stepper = WorkStepper(phase: item.phase, paused: item.paused)
-        let index = stepper.steps.firstIndex { $0.state == .current } ?? (item.phase == WorkPhase.done.rawValue ? stepper.steps.count - 1 : nil)
+        let stepper = WorkStepper(phase: item.phase, paused: item.paused, closed: item.closed)
+        let index = stepper.steps.firstIndex { $0.state == .current }
         let spend: Double? = detail?.costMicros.map { Double($0) / 1_000_000 } ?? fallbackSpend
         let budget = detail?.capUSD
         var line = ""

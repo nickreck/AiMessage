@@ -266,8 +266,26 @@ enum SnapshotFixture {
              "data": ["piece": "", "integration": true, "round": 1, "verdict": "changes_requested", "summary": "The tasks fit together, but the login screen does not call the new endpoint yet.",
                       "findings": [["severity": "major", "file": "Sources/Login.swift", "line": 55, "what": "The screen still posts to /v1/session.", "fix": "Post to /v1/login."]] as [JSON]] as JSON],
         ]
-        c.seed(detail: detail, entries: entries, questions: questions(all: false), chat: chat)
+        c.seed(detail: detail, entries: entries, questions: questions(all: false), chat: chat, pullRequest: pullRequest)
     }
+
+    /// The pull request of the request: a draft whose checks fail, with a labelled description, comments and two Mend runs.
+    static let pullRequest: JSON = [
+        "number": 42, "url": "https://github.com/acme/storefront/pull/42", "title": "Add login with a lockout after five wrong passwords",
+        "body": "Adds a login endpoint and screen.\n\n- Wrong passwords return 401\n- Five wrong passwords lock the account for 15 minutes\n\n```\ngo test ./internal/auth\n```",
+        "state": "OPEN", "draft": true, "head": "guild/login", "base": "main", "review": "REVIEW_REQUIRED", "ci": "failing", "phase": "pr_open",
+        "additions": 412, "deletions": 38, "changed_files": 9, "labels": ["minor", "auth"],
+        "head_sha": "9f2c1ab", "merge_state": "UNSTABLE",
+        "checks": [["name": "build", "state": "passing", "url": "https://github.com/acme/storefront/actions/runs/1"] as JSON,
+                   ["name": "test (ubuntu)", "state": "failing", "url": "https://github.com/acme/storefront/actions/runs/2"] as JSON,
+                   ["name": "lint", "state": "pending"] as JSON],
+        "comments": [["id": "c1", "author": "ann", "kind": "comment", "body": "Can the lockout time be a setting?", "url": "https://github.com/acme/storefront/pull/42#c1"] as JSON,
+                     ["id": "c2", "author": "ben", "kind": "inline", "path": "internal/auth/session.go",
+                      "body": "Use `subtle.ConstantTimeCompare` here.", "url": "https://github.com/acme/storefront/pull/42#c2"] as JSON],
+        "mend_runs": [["session": "fx-w", "auto": true, "fix": "ci", "model": "claude-sonnet-4-5", "started_at": "2026-12-18T10:10:00Z", "finished_at": "2026-12-18T10:25:00Z"] as JSON,
+                      ["session": "fx-r", "auto": false, "fix": "comments", "note": "Keep the lockout time as it is.", "started_at": "2026-12-18T11:00:00Z"] as JSON],
+        "polled_at": "2026-12-18T11:05:00Z",
+    ]
 
     /// The questions of the request, or (all) the same plus a few from other requests, as the Analytics tab lists them.
     static func questions(all: Bool) -> JSON {
