@@ -39,5 +39,7 @@
   "todos": ["gd", "shift+cmd+d"],
   "top": ["gg", "home"],
   "up": ["k", "up"],
-  "usage": ["gu"]
+  "usage": ["gu"],
+  "work_page_next": ["alt+cmd+]"],
+  "work_page_prev": ["alt+cmd+["]
 }

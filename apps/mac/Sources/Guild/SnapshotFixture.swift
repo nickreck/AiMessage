@@ -19,6 +19,12 @@ enum SnapshotFixture {
     static var openAll = false
     /// True while the snapshot hook wants the planner chat drawer open ("fixture:chat").
     static var openChat = false
+    /// The page of the request the snapshot hook wants shown ("fixture:request:master", "fixture:request:login", "fixture:request:pr").
+    static var page = WorkPage.overview
+    /// True while the snapshot hook draws the Quality tab for a period with nothing in it ("fixture:analytics:quality:empty").
+    static var qualityEmpty = false
+    /// The pieces of the fixture request, for "fixture:request:<piece>".
+    static let pieceIDs = ["login", "ui", "docs", "old"]
 
     /// Preview snapshots of the whole window (GUILD_SNAPSHOT_LIST=1): requests, quick fixes and projects that stand in for the
     /// daemon's lists, so the request list has something to show. nil otherwise.
@@ -233,7 +239,7 @@ enum SnapshotFixture {
             ] as [JSON],
         ]
         let pieces: [JSON] = [
-            piece("login", "Login endpoint", "reviewing", grade: 4, extra: ["skills": ["prod-db", "aws"], "review_round": 2, "rejections": 1, "review": review, "session": "fx-w"]),
+            piece("login", "Login endpoint", "reviewing", grade: 4, extra: ["acceptance": ["POST /v1/login returns a session token", "A wrong password returns 401"], "scope": ["internal/auth/**", "internal/daemon/api_login.go"], "skills": ["prod-db", "aws"], "review_round": 2, "rejections": 1, "review": review, "session": "fx-w"]),
             piece("ui", "Login screen", "verifying", grade: 3, extra: ["review_round": 1, "reviewer_session": "fx-r", "review": ["round": 1, "verdict": "changes_requested", "summary": "Accepted by the planner with a reason.",
                 "findings": [["severity": "minor", "file": "Sources/Login.swift", "line": 20, "what": "The button label is not localised.", "fix": "Use the string table."]] as [JSON]] as JSON]),
             piece("docs", "Docs for login", "merged", grade: 2, extra: ["review_round": 1, "review": ["round": 1, "verdict": "approved", "findings": [] as [JSON]] as JSON]),
@@ -251,17 +257,63 @@ enum SnapshotFixture {
                          ["id": "fx-r", "name": "Reviewer", "role": "reviewer", "status": "working", "model": "claude-sonnet-4-5", "work_id": workID, "mode": "chat"] as JSON],
             "cost": ["cost": "1.83", "cost_micros": 1_830_000, "lower_bound": false] as JSON,
             "graph": ["plan_grade": 4, "est_low_micros": 1_200_000, "est_high_micros": 3_900_000, "pieces": pieces] as JSON, "plan_grade": 4,
-            "deliverables": [] as [JSON],
+            "deliverables": [["url": "https://github.com/acme/storefront/pull/42", "number": 42, "title": "Add login", "state": "draft"] as JSON],
         ]
         let entries: [JSON] = [
+            ["id": 3, "kind": "piece_started", "from_role": "manager", "to_role": "worker", "title": "Login endpoint", "body": "",
+             "data": ["piece": "login"] as JSON],
             ["id": 1, "kind": "piece_accepted", "from_role": "manager", "to_role": "owner", "title": "Task ui accepted although the review asked for changes", "body": "",
              "data": ["piece": "ui", "waived": true, "waive_reason": "The label is localised in a later task, so I accept it as it is.", "review_round": 1] as JSON],
             ["id": 2, "kind": "review", "from_role": "reviewer", "to_role": "manager", "title": "Review of the whole change, round 1: changes_requested", "body": "",
              "data": ["piece": "", "integration": true, "round": 1, "verdict": "changes_requested", "summary": "The tasks fit together, but the login screen does not call the new endpoint yet.",
                       "findings": [["severity": "major", "file": "Sources/Login.swift", "line": 55, "what": "The screen still posts to /v1/session.", "fix": "Post to /v1/login."]] as [JSON]] as JSON],
         ]
-        c.seed(detail: detail, entries: entries, questions: questions(all: false), chat: chat)
+        c.seed(detail: detail, entries: entries, questions: questions(all: false), chat: chat, pullRequest: pullRequest(variant: pullRequestVariant), bugs: bugs)
     }
+
+    /// The pull request of the request: a draft whose checks fail, with a labelled description, comments and two Mend runs.
+    /// Which state of the pull request "fixture:request:pr:<variant>" draws: green, review, merge or stale.
+    static var pullRequestVariant = ""
+
+    /// The pull request in one of its states: the default (draft, failing checks), "green" (draft ready), "review" (in review,
+    /// Merge offered), "merge" (a merge waiting for GitHub) and "stale" (the last refresh failed).
+    static func pullRequest(variant: String) -> JSON {
+        var pr = basePullRequest
+        let waiting: JSON = ["entry_id": 9, "at": "2026-12-18T11:30:00Z", "state": "BLOCKED", "reason": "A required check has not passed yet."]
+        let green: [JSON] = [["name": "build", "state": "passing", "url": "https://github.com/acme/storefront/actions/runs/1"],
+                             ["name": "test (ubuntu)", "state": "passing", "url": "https://github.com/acme/storefront/actions/runs/2"],
+                             ["name": "lint", "state": "passing"]]
+        let finished: JSON = ["session": "fx-w", "auto": true, "fix": "ci", "started_at": "2026-12-18T10:10:00Z", "finished_at": "2026-12-18T10:25:00Z"]
+        switch variant {
+        case "green":
+            pr.overlay(["phase": "draft_ready", "ci": "passing", "checks": green, "merge_state": "CLEAN", "mend_runs": [finished]])
+        case "review":
+            pr.overlay(["phase": "in_review", "draft": false, "ci": "passing", "checks": green, "merge_state": "CLEAN", "mend_runs": [finished]])
+        case "merge":
+            pr.overlay(["phase": "in_review", "draft": false, "ci": "pending", "merge_state": "BLOCKED", "merge": waiting, "mend_runs": [finished]])
+        case "stale":
+            pr.overlay(["error": "gh: HTTP 502"])
+        default: break
+        }
+        return pr
+    }
+
+    private static let basePullRequest: JSON = [
+        "number": 42, "url": "https://github.com/acme/storefront/pull/42", "title": "Add login with a lockout after five wrong passwords",
+        "body": "Adds a login endpoint and screen.\n\n- Wrong passwords return 401\n- Five wrong passwords lock the account for 15 minutes\n\n```\ngo test ./internal/auth\n```",
+        "state": "OPEN", "draft": true, "head": "guild/login", "base": "main", "review": "REVIEW_REQUIRED", "ci": "failing", "phase": "pr_open",
+        "additions": 412, "deletions": 38, "changed_files": 9, "labels": ["minor", "auth"],
+        "head_sha": "9f2c1ab", "merge_state": "UNSTABLE",
+        "checks": [["name": "build", "state": "passing", "url": "https://github.com/acme/storefront/actions/runs/1"] as JSON,
+                   ["name": "test (ubuntu)", "state": "failing", "url": "https://github.com/acme/storefront/actions/runs/2"] as JSON,
+                   ["name": "lint", "state": "pending"] as JSON],
+        "comments": [["id": "c1", "author": "ann", "kind": "comment", "body": "Can the lockout time be a setting?", "url": "https://github.com/acme/storefront/pull/42#c1"] as JSON,
+                     ["id": "c2", "author": "ben", "kind": "inline", "path": "internal/auth/session.go",
+                      "body": "Use `subtle.ConstantTimeCompare` here.", "url": "https://github.com/acme/storefront/pull/42#c2"] as JSON],
+        "mend_runs": [["session": "fx-w", "auto": true, "fix": "ci", "model": "claude-sonnet-4-5", "started_at": "2026-12-18T10:10:00Z", "finished_at": "2026-12-18T10:25:00Z"] as JSON,
+                      ["session": "fx-r", "auto": false, "fix": "comments", "note": "Keep the lockout time as it is.", "started_at": "2026-12-18T11:00:00Z"] as JSON],
+        "polled_at": "2026-12-18T11:05:00Z",
+    ]
 
     /// The questions of the request, or (all) the same plus a few from other requests, as the Analytics tab lists them.
     static func questions(all: Bool) -> JSON {
@@ -280,4 +332,8 @@ enum SnapshotFixture {
             "summary": ["asked": 3, "answered_alone": 1, "answered_and_told": 1, "sent_to_owner": 1, "waiting": 1, "median_wait_seconds": 32.0] as JSON,
         ]
     }
+}
+
+private extension Dictionary where Key == String, Value == Any {
+    mutating func overlay(_ other: [String: Any]) { merge(other) { _, new in new } }
 }

@@ -22,6 +22,9 @@ const (
 	KindMergeConflict  = "merge_conflict"
 	// KindDeliverable is what the work delivered: data.kind "pr", url, number, title, state.
 	KindDeliverable = "deliverable"
+	// KindDeliverableState is a later state of a deliverable (data.number and data.state: MERGED or
+	// CLOSED). The deliverable entry itself is never rewritten.
+	KindDeliverableState = "deliverable_state"
 )
 
 // pieceArg is the hidden argument the daemon sets on a builder's tool calls: the piece its session
@@ -1063,9 +1066,16 @@ type Deliverable struct {
 	State  string `json:"state,omitempty"`
 }
 
-// Deliverables lists what the work delivered, from its ledger.
+// Deliverables lists what the work delivered, from its ledger, each in its latest state.
 func (s *Service) Deliverables(workID string) []Deliverable {
 	es, _ := s.Store.EntriesOfKind(workID, KindDeliverable)
+	states, _ := s.Store.EntriesOfKind(workID, KindDeliverableState)
+	latest := map[int]string{}
+	for _, e := range states {
+		if n, ok := e.Data["number"].(float64); ok {
+			latest[int(n)], _ = e.Data["state"].(string)
+		}
+	}
 	out := []Deliverable{}
 	for _, e := range es {
 		d := Deliverable{Kind: "pr"}
@@ -1078,6 +1088,9 @@ func (s *Service) Deliverables(workID string) []Deliverable {
 		}
 		d.Title, _ = e.Data["title"].(string)
 		d.State, _ = e.Data["state"].(string)
+		if st, ok := latest[d.Number]; ok && d.Number > 0 {
+			d.State = st
+		}
 		out = append(out, d)
 	}
 	return out
@@ -1099,10 +1112,10 @@ func (s *Service) openPRDecision(workID string) (store.WorkEntry, bool) {
 	return store.WorkEntry{}, false
 }
 
-// PRPending reports whether the integration pull request is still to be opened: the work is done,
-// has an integration branch, no deliverable and no open decision about a failure.
+// PRPending reports whether the pull request is still to be opened: the work is done, has no
+// deliverable and no open decision about a failure.
 func (s *Service) PRPending(w store.Work) bool {
-	if w.IntegrationBranch == "" || w.Phase != PhaseDone {
+	if w.Phase != PhaseDone {
 		return false
 	}
 	if len(s.Deliverables(w.ID)) > 0 {
@@ -1112,9 +1125,10 @@ func (s *Service) PRPending(w store.Work) bool {
 	return !open
 }
 
-// PRFailed records that the push or the pull request failed: the owner is asked, the branch is not
-// touched, and the next attempt waits for them (RetryPR).
-func (s *Service) PRFailed(workID string, cause error) {
+// PRFailed records that the push or the pull request of branch failed (branch is "" when it could not
+// even be told which): the owner is asked, the branch is not touched, and the next attempt waits for
+// them (RetryPR).
+func (s *Service) PRFailed(workID, branch string, cause error) {
 	defer s.lock(workID)()
 	w, err := s.Store.GetWork(workID)
 	if err != nil {
@@ -1128,7 +1142,11 @@ func (s *Service) PRFailed(workID string, cause error) {
 		n++
 	}
 	q := "The pull request for this request could not be opened. Retry?"
-	body := fmt.Sprintf("Pushing %s or opening its pull request failed: %s\nThe branch is safe: nothing was lost or rewritten. Fix the cause (for example gh login, or network) and retry.", w.IntegrationBranch, store.Excerpt(cause.Error(), 400))
+	what := "the branch"
+	if branch != "" {
+		what = branch
+	}
+	body := fmt.Sprintf("Pushing %s or opening its pull request failed: %s\nThe branch is safe: nothing was lost or rewritten. Fix the cause (for example gh login, or network) and retry.", what, store.Excerpt(cause.Error(), 400))
 	s.pieceDecision(w, "pr_failed", "", q, body, []any{map[string]any{"label": "Retry", "description": "Push the branch and open the pull request again."}}, prFailedKey(workID, n))
 	s.changed(workID)
 }
@@ -1139,9 +1157,6 @@ func (s *Service) RetryPR(workID string) (store.Work, error) {
 	w, err := s.open(workID)
 	if err != nil {
 		return w, err
-	}
-	if w.IntegrationBranch == "" {
-		return w, conflict("this work item has no integration branch, so it has no pull request to retry")
 	}
 	if w.Phase != PhaseDone {
 		return w, conflict("the pull request is opened once the work is complete (phase done); the phase is %s", w.Phase)
@@ -1157,18 +1172,29 @@ func (s *Service) RetryPR(workID string) (store.Work, error) {
 	return w, nil
 }
 
-// RecordDeliverable records the opened pull request.
-func (s *Service) RecordDeliverable(workID, url string, number int, title, state string) error {
+// RecordDeliverable records the opened pull request of branch, with the labels asked for. Labels
+// that could not be added (pr.LabelError) are a note for the owner: the pull request stays.
+func (s *Service) RecordDeliverable(workID, branch string, pr PR, labels []string) error {
 	defer s.lock(workID)()
 	w, err := s.Store.GetWork(workID)
 	if err != nil {
 		return err
 	}
-	_, _, err = s.appendEntry(w, store.WorkEntry{Kind: KindDeliverable, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Pull request opened: " + title,
-		Body: url, Data: map[string]any{"kind": "pr", "url": url, "pr_url": url, "number": number, "title": title, "state": state, "branch": w.IntegrationBranch, "notify": true},
-		IdemKey: "deliverable:pr:" + workID})
+	data := map[string]any{"kind": "pr", "url": pr.URL, "pr_url": pr.URL, "number": pr.Number, "title": pr.Title, "state": pr.State, "branch": branch, "notify": true}
+	if len(labels) > 0 {
+		data["labels"] = labels
+	}
+	if _, _, err = s.appendEntry(w, store.WorkEntry{Kind: KindDeliverable, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Pull request opened: " + pr.Title,
+		Body: pr.URL, Data: data, IdemKey: "deliverable:pr:" + workID}); err != nil {
+		return err
+	}
+	if pr.LabelError != "" {
+		s.note(w, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Labels could not be added to the pull request",
+			Body: fmt.Sprintf("Adding %s to pull request #%d failed: %s. The pull request is open; add them on GitHub if they matter.", strings.Join(labels, ", "), pr.Number, store.Excerpt(pr.LabelError, 300)),
+			Data: map[string]any{"pr_labels_failed": true, "labels": labels, "number": pr.Number, "error": store.Excerpt(pr.LabelError, 300)}, IdemKey: "prlabels:" + workID})
+	}
 	s.changed(workID)
-	return err
+	return nil
 }
 
 // PRText is the title and body of the pull request: the objective, the pieces with their builders
@@ -1222,11 +1248,23 @@ func PRText(w store.Work, plan *store.WorkPlan, gx *ExecGraph, costs map[string]
 
 // CompletionReport is the planner's report from complete_work.
 func (s *Service) CompletionReport(workID string) string {
+	e, _ := s.completion(workID)
+	return e.Body
+}
+
+// CompletionLabels are the pull request labels the planner chose in complete_work.
+func (s *Service) CompletionLabels(workID string) []string {
+	e, _ := s.completion(workID)
+	return stringsOf(e.Data["labels"])
+}
+
+// completion is the newest completion checkpoint.
+func (s *Service) completion(workID string) (store.WorkEntry, bool) {
 	es, _ := s.Store.EntriesOfKind(workID, KindCheckpoint)
 	for i := len(es) - 1; i >= 0; i-- {
 		if c, _ := es[i].Data["completion"].(bool); c {
-			return es[i].Body
+			return es[i], true
 		}
 	}
-	return ""
+	return store.WorkEntry{}, false
 }

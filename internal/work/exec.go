@@ -665,12 +665,12 @@ func (o *Orchestrator) RestartSession(workID, session string) error {
 	return conflict("session %s does not belong to this work item", session)
 }
 
-// shipGate says whether a completed work item may be closed: with an integration branch, only once
-// its pull request is open. It opens it (once; a failure raises a decision and waits for the
-// owner's retry), and never touches the branch otherwise.
+// shipGate says whether a completed work item's draft pull request is open and recorded. It opens it
+// (once; a failure raises a decision and waits for the owner's retry) from the integration branch, or
+// from the single worker's branch, and never touches the branch otherwise.
 func (o *Orchestrator) shipGate(w store.Work) bool {
 	svc := o.o.Service
-	if svc == nil || w.IntegrationBranch == "" {
+	if svc == nil {
 		return true
 	}
 	if len(svc.Deliverables(w.ID)) > 0 {
@@ -682,21 +682,55 @@ func (o *Orchestrator) shipGate(w store.Work) bool {
 	if o.closedNow(w.ID) {
 		return false
 	}
+	dir, branch, err := o.prHead(w)
+	if err != nil {
+		slog.Warn("work: finding the branch of the pull request", "work", w.ID, "err", err)
+		svc.PRFailed(w.ID, branch, err)
+		return false
+	}
 	gx, _ := svc.ExecGraph(w)
 	var plan *store.WorkPlan
 	if p, ok, _ := o.o.Store.PlanInState(w.ID, store.PlanCurrent); ok {
 		plan = &p
 	}
 	title, body := PRText(w, plan, gx, o.o.Agents.PieceCosts(w), svc.CompletionReport(w.ID))
-	pr, err := o.o.Agents.OpenPR(w, title, body)
+	labels := svc.CompletionLabels(w.ID)
+	pr, err := o.o.Agents.OpenPR(w, PRRequest{Dir: dir, Branch: branch, Title: title, Body: body, Labels: labels})
 	if err != nil {
 		slog.Warn("work: opening the pull request", "work", w.ID, "err", err)
-		svc.PRFailed(w.ID, err)
+		svc.PRFailed(w.ID, branch, err)
 		return false
 	}
-	if err := svc.RecordDeliverable(w.ID, pr.URL, pr.Number, firstNonEmpty(pr.Title, title), orDefault(pr.State, "OPEN")); err != nil {
+	pr.Title, pr.State = firstNonEmpty(pr.Title, title), orDefault(pr.State, "OPEN")
+	if err := svc.RecordDeliverable(w.ID, branch, pr, labels); err != nil {
 		slog.Warn("work: recording the pull request", "work", w.ID, "err", err)
 		return false
 	}
 	return true
+}
+
+// prHead is the worktree and branch the pull request is opened from: the integration branch of work
+// built by pieces, else the single worker's branch, with what the worker left uncommitted committed
+// first so nothing is lost. branch is "" when it cannot be told.
+func (o *Orchestrator) prHead(w store.Work) (dir, branch string, err error) {
+	if w.IntegrationBranch != "" {
+		dir, err = o.o.Agents.PrepareIntegration(w, w.IntegrationBranch)
+		return dir, w.IntegrationBranch, err
+	}
+	if w.WorkerSession == "" {
+		return "", "", errors.New("this work item has no worker, so there is no branch to open a pull request from")
+	}
+	dir, branch, ok := o.o.Agents.SessionPlace(w.WorkerSession)
+	if !ok || dir == "" {
+		return "", branch, fmt.Errorf("the worker session %s has no worktree and branch on record", w.WorkerSession)
+	}
+	note, err := o.o.Agents.Salvage(w.WorkerSession)
+	if err != nil {
+		return "", branch, fmt.Errorf("committing what the worker left uncommitted: %w", err)
+	}
+	if note != "" {
+		_, _, _ = o.o.Service.Record(w.ID, store.WorkEntry{Kind: KindProgress, FromRole: RoleSystem, ToRole: RoleOwner, Title: "The worker's uncommitted work was saved",
+			Body: note, Data: map[string]any{"session": w.WorkerSession, "branch": branch}, IdemKey: "prsalvage:" + w.ID + ":" + w.WorkerSession})
+	}
+	return dir, branch, nil
 }

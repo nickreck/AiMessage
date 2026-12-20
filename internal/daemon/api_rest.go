@@ -711,3 +711,18 @@ func (s *Server) memCall(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, out)
 }
+
+func (s *Server) analyticsQuality(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	page, ok := reportPage(w, q)
+	if !ok {
+		return
+	}
+	cfg, _ := s.store.LoadConfig()
+	rep, err := analytics.Quality(s.store, cfg, q.Get("period"), page, time.Now())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, rep)
+}

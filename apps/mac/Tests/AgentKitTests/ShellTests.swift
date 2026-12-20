@@ -229,7 +229,9 @@ final class ShellTests: XCTestCase {
         for p in WorkPhase.allCases { assertPlain(p.label, p.rawValue) }
         XCTAssertEqual(WorkPhase.implementing.label, "Building")
         XCTAssertEqual(WorkPhase.verifying.label, "Reviewing")
-        XCTAssertEqual(WorkPhase.done.label, "Delivered")
+        XCTAssertEqual(WorkPhase.done.label, "Opening PR")
+        XCTAssertEqual(WorkPhase.done.label(closed: true), "Delivered")
+        XCTAssertEqual(WorkPhase.merged.label, "Merged")
         XCTAssertEqual(WorkStepper(phase: "implementing", paused: true).caption, "Building · paused")
     }
 
@@ -244,7 +246,13 @@ final class ShellTests: XCTestCase {
     }
 
     func testRequestKinds() {
-        XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "done")), .delivered, "a done request is delivered even before it closes")
+        XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "merged", extra: ["closed": true])), .delivered)
+        XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "done", extra: ["closed": true])), .delivered, "a legacy delivery")
+        XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "done")), .inProgress, "the pull request is still being opened")
+        for phase in ["pr_open", "draft_ready", "in_review"] {
+            XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: phase)), .inProgress, phase)
+        }
+        XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "not_merged", extra: ["closed": true])), .cancelled)
         XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "planning", extra: ["closed": true])), .cancelled, "closed before it was delivered is not delivered")
         XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "planning", needs: 2)), .waiting)
         XCTAssertEqual(RequestGrouping.kind(of: work("x", phase: "implementing")), .inProgress)
@@ -334,7 +342,13 @@ final class ShellTests: XCTestCase {
         XCTAssertEqual(cancelled.stage, "Cancelled")
         let delivered = RequestSummaries.make(work: work("a", phase: "done", extra: ["closed": true]))
         XCTAssertEqual(delivered.stage, "Delivered")
-        XCTAssertEqual(delivered.stageIndex, 5)
+        XCTAssertEqual(delivered.stageIndex, 4, "the last step a legacy delivery reached")
+        let reviewing = RequestSummaries.make(work: work("a", phase: "in_review"))
+        XCTAssertEqual(reviewing.stage, "In review")
+        XCTAssertEqual(reviewing.stageIndex, 7)
+        let unmerged = RequestSummaries.make(work: work("a", phase: "not_merged", extra: ["closed": true]))
+        XCTAssertEqual(unmerged.stage, "Closed, not merged")
+        XCTAssertNil(unmerged.stageIndex)
         let paused = RequestSummaries.make(work: work("a", phase: "planning", extra: ["paused": true]))
         XCTAssertEqual(paused.stage, "Planning · paused")
         XCTAssertTrue(paused.paused)

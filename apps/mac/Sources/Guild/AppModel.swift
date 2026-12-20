@@ -287,6 +287,17 @@ final class AppModel: ObservableObject {
         return works.first { $0.id == id }
     }
 
+    /// The commission whose page is on screen, if any.
+    var shownWorkID: String? {
+        WorkPages.shownWorkID(showingPage: showingPage, open: open.map { $0.workID.map(OpenedTarget.work) ?? .other }, selection: selectedID)
+    }
+
+    /// Moves the commission on screen to its next or previous page.
+    func stepWorkPage(_ delta: Int) {
+        guard let id = shownWorkID else { return }
+        workController(for: id).stepPage(delta)
+    }
+
     func session(_ id: String) -> Session? { sessions.first { $0.id == id } }
     /// A closed task, as listed under Done.
     func closedTask(_ id: String) -> Session? { closedTasks.first { $0.id == id } }
@@ -300,7 +311,9 @@ final class AppModel: ObservableObject {
     var keyStyle: String { KeyPresets.style(settings.str("key_style")) }
 
     /// Who the user is, from the `audience` setting; missing means engineer.
-    var audience: UserAudience { UserAudience(setting: settings.str("audience")) }
+    /// Set only by the snapshot hook, which must keep its audience when settings load from the daemon.
+    private var snapshotAudience: UserAudience?
+    var audience: UserAudience { snapshotAudience ?? UserAudience(setting: settings.str("audience")) }
 
     /// Engineers see the key hints; domain experts don't (every key still works for them).
     var isEngineer: Bool { audience.showsKeys }
@@ -324,6 +337,9 @@ final class AppModel: ObservableObject {
     func tip(_ name: String, _ action: String? = nil) -> String {
         KeyHints.tip(name, keys: action.flatMap { keymap[$0] } ?? [], for: audience)
     }
+
+    /// For the snapshot hook: draws the pages as the given audience would see them.
+    func setSnapshotAudience(_ audience: UserAudience) { snapshotAudience = audience }
 
     var notifyEnabled: Bool { settings["notify"] == nil ? true : settings.bool("notify") }
 
@@ -540,6 +556,8 @@ final class AppModel: ObservableObject {
                 case "work":
                     workChanged(ev.obj("data").str("id"))
                     scheduleReload()
+                case "bugs":
+                    workControllers[ev.obj("data").str("work_id")]?.receiveBugs()
                 case "session", "git":
                     scheduleReload()
                 case "todos":
@@ -1103,6 +1121,10 @@ final class AppModel: ObservableObject {
 
     func postJSON(_ path: String, _ body: sending JSON = [:]) async throws -> JSON {
         try await client.json("POST", path, body) as? JSON ?? [:]
+    }
+
+    func patchJSON(_ path: String, _ body: sending JSON) async throws -> JSON {
+        try await client.json("PATCH", path, body) as? JSON ?? [:]
     }
 
     // MARK: Create

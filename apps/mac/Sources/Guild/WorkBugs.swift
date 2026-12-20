@@ -1,0 +1,360 @@
+import AgentKit
+import SwiftUI
+
+// MARK: - Actions
+
+extension AppModel {
+    /// Files a bug in a commission. Returns why it failed, or nil. The daemon answers at once; triage finishes later and
+    /// arrives as a `bugs` event.
+    func fileBug(workID: String, body: JSON) async -> String? {
+        await bugCall(workID) { _ = try await self.postJSON(BugRequests.list(work: workID), body) }
+    }
+
+    /// Starts a fix for a bug as an errand or a commission. A budget warning comes back so the caller can confirm it.
+    func startBug(_ bug: BugItem, workID: String, as kind: BugFixKind, model: String, confirmBudget: Bool = false) async -> MendOutcome {
+        do {
+            let row = try await postJSON(BugRequests.start(bug.id), BugRequests.start(as: kind, model: model, confirmBudget: confirmBudget))
+            await reloadSessions()
+            await reloadWorks()
+            workController(for: workID).receiveBugs()
+            return .started(row.str("id"))
+        } catch {
+            let e = error as? DaemonError
+            if e?.status == 409, let warning = e?.payload.str("budget_warning"), !warning.isEmpty, !confirmBudget {
+                return .budgetWarning(warning)
+            }
+            return .failed(errorText(error))
+        }
+    }
+
+    /// Changes a bug (severity, won't fix, duplicate). Returns why it failed, or nil.
+    func changeBug(_ bug: BugItem, workID: String, body: JSON) async -> String? {
+        await bugCall(workID) { _ = try await self.patchJSON(BugRequests.patch(bug.id), body) }
+    }
+
+    func reopenBug(_ bug: BugItem, workID: String) async -> String? {
+        await bugCall(workID) { _ = try await self.postJSON(BugRequests.reopen(bug.id)) }
+    }
+
+    private func bugCall(_ workID: String, _ call: () async throws -> Void) async -> String? {
+        defer { workController(for: workID).receiveBugs() }
+        do {
+            try await call()
+            return nil
+        } catch {
+            return errorText(error)
+        }
+    }
+}
+
+// MARK: - Page
+
+/// The commission's Bugs page: what was found after delivery, with a way to attach one and to start its fix.
+struct WorkBugsPage: View {
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var controller: WorkController
+    @StateObject private var catalog = ModelCatalog()
+    @State private var modelID = ""
+    @State private var attaching = SnapshotFixture.openAll
+
+    private var bugs: BugList { controller.bugs }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.section) {
+            WorkSection(title: "Bugs", trailing: {
+                Button(attaching ? "Cancel" : "Attach bug") { attaching.toggle() }
+                    .help("Record a bug found in this commission's work")
+            }) {
+                VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                    Text(bugs.isEmpty ? "No bug has been attached to this commission." : bugs.summary)
+                        .font(AppFont.body).foregroundStyle(.secondary)
+                    ErrorLine(text: controller.bugsError)
+                    ErrorLine(text: catalog.error)
+                }
+                .padding(AppSpacing.xl)
+            }
+            if attaching { AttachBugForm(controller: controller) { attaching = false } }
+            ForEach(bugs.bugs) { bug in
+                BugCard(controller: controller, bug: bug, modelID: $modelID, models: catalog.models)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task { await catalog.load(from: model) }
+    }
+}
+
+// MARK: - Attach
+
+/// Records a bug: described in words, or an issue of the project's GitHub repository by its number.
+private struct AttachBugForm: View {
+    private enum Source: String, CaseIterable, Identifiable {
+        case words = "Describe it", issue = "From a GitHub issue"
+        var id: String { rawValue }
+    }
+
+    @EnvironmentObject var model: AppModel
+    @ObservedObject var controller: WorkController
+    let done: () -> Void
+    @State private var source = Source.words
+    @State private var text = ""
+    @State private var issue = ""
+    @State private var busy = false
+    @State private var error = ""
+
+    private var request: JSON? { source == .words ? BugRequests.file(description: text) : BugRequests.file(issue: issue) }
+
+    var body: some View {
+        WorkSection(title: "Attach a bug") {
+            VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                Picker("Source", selection: $source) {
+                    ForEach(Source.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+                .accessibilityLabel("Where the bug comes from")
+                if source == .words {
+                    TextField("What went wrong, and where you saw it", text: $text, axis: .vertical)
+                        .lineLimit(3...8).textFieldStyle(.roundedBorder)
+                } else {
+                    TextField("Issue number, such as 42", text: $issue).textFieldStyle(.roundedBorder).frame(maxWidth: 240)
+                    Text("The issue is read from the project's GitHub repository. Guild never changes or closes it.")
+                        .font(AppFont.meta).foregroundStyle(.secondary)
+                }
+                Text("An assistant then names the bug, rates how serious it is and suggests how to fix it.")
+                    .font(AppFont.meta).foregroundStyle(.secondary)
+                ErrorLine(text: error)
+                HStack {
+                    if busy { ProgressView().controlSize(.small) }
+                    Spacer()
+                    Button("Attach") { attach() }.buttonStyle(.borderedProminent).disabled(busy || request == nil)
+                }
+            }
+            .padding(AppSpacing.xl)
+        }
+    }
+
+    private func attach() {
+        guard let body = request else { return }
+        busy = true
+        error = ""
+        Task {
+            let failure = await model.fileBug(workID: controller.workID, body: body)
+            busy = false
+            if let failure { error = failure } else { done() }
+        }
+    }
+}
+
+// MARK: - One bug
+
+private struct BugCard: View {
+    @EnvironmentObject var model: AppModel
+    @Environment(\.appTheme) private var theme
+    @ObservedObject var controller: WorkController
+    let bug: BugItem
+    @Binding var modelID: String
+    let models: [JSON]
+    @State private var busy = false
+    @State private var error = ""
+    @State private var budgetWarning = ""
+    @State private var budgetKind = BugFixKind.errand
+
+    private var work: String { controller.workID }
+
+    var body: some View {
+        OverviewCard {
+            VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                header
+                meta
+                if !bug.description.isEmpty {
+                    Text(bug.description).font(AppFont.body).foregroundStyle(.secondary).lineLimit(6).textSelection(.enabled)
+                }
+                triage
+                fix
+                if bug.canStart { start }
+                actions
+                ErrorLine(text: error)
+            }
+            .padding(AppSpacing.xl)
+        }
+        .accessibilityElement(children: .contain)
+        .sheet(isPresented: Binding(get: { !budgetWarning.isEmpty }, set: { if !$0 { budgetWarning = "" } })) {
+            BudgetConfirm(message: budgetWarning,
+                          onConfirm: { budgetWarning = ""; begin(budgetKind, confirmBudget: true) },
+                          onCancel: { budgetWarning = "" })
+        }
+    }
+
+    // MARK: Parts
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
+            Text(bug.displayTitle).font(AppFont.label).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            TonePill(text: bug.statusText, tone: Self.tone(bug.status))
+            severityMenu
+        }
+    }
+
+    private var severityMenu: some View {
+        Menu {
+            ForEach(BugSeverity.allCases) { s in
+                Button { change(BugRequests.severity(s)) } label: {
+                    if s == bug.severity { Label(s.label, systemImage: "checkmark") } else { Text(s.label) }
+                }
+                .help(s.meaning)
+            }
+        } label: {
+            Text(bug.severityText).foregroundStyle(theme.tone(Self.tone(bug.severity)))
+        }
+        .menuStyle(.button).controlSize(.small).fixedSize()
+        .disabled(!bug.canChangeSeverity || busy)
+        .help(bug.severity.map { "\($0.meaning) \(bug.severityNote). Click to change it." } ?? "Click to rate how serious it is")
+        .accessibilityLabel("Severity: \(bug.severityText)")
+    }
+
+    private var meta: some View {
+        HStack(spacing: AppSpacing.sm) {
+            if let n = bug.issueNumber, let url = URL(string: bug.issueURL) {
+                Link("GitHub issue #\(n)", destination: url).help("Open the issue on GitHub")
+            } else {
+                Text(bug.sourceText)
+            }
+            Text("·")
+            Text("Found " + BusinessFormat.day(bug.foundAt))
+            if !bug.reopenText.isEmpty { Text("·"); Text(bug.reopenText).foregroundStyle(theme.tone(.wait)) }
+            if !bug.severityNote.isEmpty { Text("·"); Text(bug.severityNote) }
+        }
+        .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
+    }
+
+    /// "Sorting…" while the cheap model reads it; the suggestion once it has.
+    @ViewBuilder private var triage: some View {
+        if bug.isSorting {
+            HStack(spacing: AppSpacing.sm) {
+                ProgressView().controlSize(.small)
+                Text("Sorting…").font(AppFont.meta).foregroundStyle(.secondary)
+            }
+        } else if let s = bug.suggestion {
+            Label(s.line, systemImage: "lightbulb")
+                .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder private var fix: some View {
+        if let fix = bug.fix {
+            HStack(spacing: AppSpacing.md) {
+                Image(systemName: "wrench.and.screwdriver").foregroundStyle(.secondary)
+                Text(bug.fixText).font(AppFont.body)
+                switch fix {
+                case .errand(let id):
+                    if model.session(id) != nil { Button("Open errand") { model.openSession(id) }.buttonStyle(.borderless) }
+                case .commission(let id):
+                    Button("Open commission") { model.openWork(id) }.buttonStyle(.borderless)
+                }
+                if let n = bug.fixPRNumber, let url = URL(string: bug.fixPRURL) {
+                    Link("Pull request #\(n)", destination: url).font(AppFont.meta)
+                }
+            }
+        }
+        if bug.status == .duplicate, let original = controller.bugs.bugs.first(where: { $0.id == bug.duplicateOf }) {
+            Label("Duplicate of \(original.displayTitle)", systemImage: "doc.on.doc").font(AppFont.body).foregroundStyle(.secondary)
+        }
+    }
+
+    /// The two ways to fix it; the suggested one is the main button, the other flips it. Without a suggestion neither is.
+    private var start: some View {
+        let suggested = bug.suggestion?.kind
+        return HStack(spacing: AppSpacing.md) {
+            ForEach(BugFixKind.allCases) { kind in
+                Button(kind.startLabel) { begin(kind) }
+                    .modifier(MainWhen(main: suggested == kind))
+                    .disabled(busy)
+                    .accessibilityLabel(suggested == kind ? "\(kind.startLabel), suggested" : kind.startLabel)
+                    .help(kind == .errand ? "One agent fixes it straight away" : "A new commission with its own plan and pieces")
+            }
+            Text("Model").font(AppFont.meta).foregroundStyle(.secondary)
+            ModelMenu(modelID: $modelID, models: models, purpose: "fixing the bug")
+            if busy { ProgressView().controlSize(.small) }
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: AppSpacing.lg) {
+            if bug.canClose {
+                Button("Won't fix") { change(BugRequests.wontFix) }.buttonStyle(.borderless).disabled(busy)
+                    .help("Close it without fixing")
+                let others = controller.bugs.duplicateCandidates(of: bug)
+                Menu("Duplicate of…") {
+                    ForEach(others) { other in
+                        Button(other.displayTitle) { change(BugRequests.duplicate(of: other.id)) }
+                    }
+                }
+                .menuStyle(.borderlessButton).fixedSize().disabled(others.isEmpty || busy)
+                .help(others.isEmpty ? "There is no other bug to point at" : "Close it as the same problem as another bug")
+            }
+            if bug.canReopen {
+                Button("Reopen") { reopen() }.buttonStyle(.borderless).disabled(busy)
+                    .help("The problem is back, or it was closed by mistake")
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    private func begin(_ kind: BugFixKind, confirmBudget: Bool = false) {
+        busy = true
+        error = ""
+        budgetKind = kind
+        Task {
+            switch await model.startBug(bug, workID: work, as: kind, model: modelID, confirmBudget: confirmBudget) {
+            case .started: model.toast = kind == .errand ? "Fixing the bug. The errand is in the work list." : "Fixing the bug. The new commission is in the work list."
+            case .budgetWarning(let text): budgetWarning = text
+            case .failed(let text): error = text
+            }
+            busy = false
+        }
+    }
+
+    private func change(_ body: JSON) {
+        run { await model.changeBug(bug, workID: work, body: body) }
+    }
+
+    private func reopen() {
+        run { await model.reopenBug(bug, workID: work) }
+    }
+
+    private func run(_ call: @escaping () async -> String?) {
+        busy = true
+        error = ""
+        Task {
+            error = await call() ?? ""
+            busy = false
+        }
+    }
+
+    // MARK: Tones
+
+    static func tone(_ status: BugStatus) -> Tone {
+        switch status {
+        case .open, .fixing: return .wait
+        case .fixed: return .good
+        case .wontFix, .duplicate: return .quiet
+        }
+    }
+
+    static func tone(_ severity: BugSeverity?) -> Tone {
+        switch severity {
+        case .high, .critical: return .bad
+        case .medium: return .wait
+        case .low, nil: return .quiet
+        }
+    }
+}
+
+/// The main button of a row when it is the suggested one, an ordinary one otherwise.
+private struct MainWhen: ViewModifier {
+    let main: Bool
+    func body(content: Content) -> some View {
+        if main { content.buttonStyle(.borderedProminent) } else { content.buttonStyle(.bordered) }
+    }
+}

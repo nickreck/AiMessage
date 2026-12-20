@@ -29,7 +29,7 @@ struct MendPanel: View {
     @AppStorage(QuickStartMemory.repoKey) private var repo = ""
     @AppStorage(QuickStartMemory.modelKey) private var modelID = ""
     @State private var repos: [String] = []
-    @State private var models: [JSON] = []
+    @StateObject private var catalog = ModelCatalog()
     @State private var prs: [MendPR] = []
     @State private var loading = false
     @State private var loadError = ""
@@ -39,8 +39,8 @@ struct MendPanel: View {
     @State private var note = ""
     @State private var busy = false
     @State private var error = ""
+    @State private var budgetWarning = ""
 
-    private var chosenModel: JSON? { models.first { $0.str("id") == modelID } }
     private var shown: [MendPR] { prs.filter { $0.matches(query) } }
     private var canStart: Bool { !busy && !repo.isEmpty && picked != nil }
 
@@ -49,7 +49,8 @@ struct MendPanel: View {
             Text("Mend a PR").font(AppFont.section)
             Text("An agent fixes failing checks or review comments on the pull request's own branch.")
                 .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            ProjectModelPickers(repo: $repo, modelID: $modelID, repos: repos, models: models, purpose: "mending the pull request")
+            ProjectModelPickers(repo: $repo, modelID: $modelID, repos: repos, models: catalog.models, purpose: "mending the pull request")
+            ErrorLine(text: catalog.error)
             prList
             if picked != nil {
                 Picker("Fix", selection: $fix) {
@@ -79,6 +80,11 @@ struct MendPanel: View {
         .zoomedFrame(width: 400)
         .task { await loadChoices() }
         .task(id: repo) { await loadPRs() }
+        .sheet(isPresented: Binding(get: { !budgetWarning.isEmpty }, set: { if !$0 { budgetWarning = "" } })) {
+            BudgetConfirm(message: budgetWarning,
+                          onConfirm: { budgetWarning = ""; Task { await start(confirmBudget: true) } },
+                          onCancel: { budgetWarning = "" })
+        }
     }
 
     @ViewBuilder
@@ -115,7 +121,7 @@ struct MendPanel: View {
         return Button { pick(pr) } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text("#\(pr.number) \(pr.title)").font(AppFont.body).lineLimit(1).truncationMode(.tail)
-                Text("\(pr.head) · \(MendPrompt.status(ci: pr.ci, review: pr.review, draft: pr.draft))")
+                Text("\(pr.head) · \(MendStatus.status(ci: pr.ci, review: pr.review, draft: pr.draft))")
                     .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -130,7 +136,7 @@ struct MendPanel: View {
 
     private func pick(_ pr: MendPR) {
         picked = pr
-        fix = MendPrompt.defaultFix(ci: pr.ci, review: pr.review)
+        fix = MendStatus.defaultFix(ci: pr.ci, review: pr.review)
         error = ""
     }
 
@@ -140,7 +146,7 @@ struct MendPanel: View {
             repos = r.list("repos").map { $0.str("name") }.filter { !$0.isEmpty }
             if repo.isEmpty || !repos.contains(repo) { repo = repos.contains(r.str("active")) ? r.str("active") : (repos.first ?? "") }
         } catch { self.error = errorText(error) }
-        do { models = try await model.getJSON("/v1/models").list("models") } catch { self.error = errorText(error) }
+        await catalog.load(from: model)
     }
 
     private func loadPRs() async {
@@ -164,25 +170,18 @@ struct MendPanel: View {
         }
     }
 
-    private func start() async {
+    private func start(confirmBudget: Bool = false) async {
         guard canStart, let pr = picked else { return }
         busy = true
         error = ""
         defer { busy = false }
-        let tool = chosenModel?.str("tool") ?? Compare.modelTool(modelID)
-        let outcome = await model.create(
-            repo: repo, model: modelID, tool: tool.isEmpty ? "auto" : tool,
-            name: MendPrompt.name(number: pr.number, title: pr.title),
-            prompt: MendPrompt.build(number: pr.number, title: pr.title, url: pr.url, head: pr.head, base: pr.base, fix: fix, note: note),
-            base: pr.base, branch: pr.head, background: true, compare: false, role: "quick")
-        switch outcome {
+        switch await model.startMend(repo: repo, pr: pr.number, model: modelID, fix: fix, note: note, confirmBudget: confirmBudget) {
         case .started:
             note = ""
             picked = nil
             model.toast = "Mending PR #\(pr.number). It is in the work list."
             close()
-        case .conflicts(let list): error = list.joined(separator: "\n")
-        case .budgetWarning(let text): error = text
+        case .budgetWarning(let text): budgetWarning = text
         case .failed(let text): error = text
         }
     }

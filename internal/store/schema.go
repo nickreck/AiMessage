@@ -396,4 +396,58 @@ var migrations = []string{
 	 );
 	 CREATE INDEX work_tool_calls_work ON work_tool_calls(work_id, at);
 	 CREATE INDEX work_tool_calls_at ON work_tool_calls(at)`,
+	// Bugs found in a commission after it was delivered, and their audit trail: one bug_events row per
+	// change. Times are unix ms; a NULL time, size or cost is not known. issue_number 0 is a bug the
+	// owner described; a GitHub issue is attached to one bug only.
+	`CREATE TABLE bugs (
+	   id TEXT PRIMARY KEY,
+	   work_id TEXT NOT NULL,
+	   repo TEXT NOT NULL,
+	   title TEXT NOT NULL DEFAULT '',
+	   description TEXT NOT NULL DEFAULT '',
+	   severity TEXT NOT NULL DEFAULT '',
+	   severity_source TEXT NOT NULL DEFAULT '',
+	   suggested_severity TEXT NOT NULL DEFAULT '',
+	   source TEXT NOT NULL DEFAULT 'owner',
+	   issue_number INTEGER NOT NULL DEFAULT 0,
+	   issue_url TEXT NOT NULL DEFAULT '',
+	   found_at INTEGER NOT NULL,
+	   feature_merged_at INTEGER,
+	   feature_pr_number INTEGER NOT NULL DEFAULT 0,
+	   feature_pr_url TEXT NOT NULL DEFAULT '',
+	   feature_changed_lines INTEGER,
+	   feature_cost_micros INTEGER,
+	   triage_kind TEXT NOT NULL DEFAULT '',
+	   triage_reason TEXT NOT NULL DEFAULT '',
+	   triage_model TEXT NOT NULL DEFAULT '',
+	   triage_failed INTEGER NOT NULL DEFAULT 0,
+	   fix_kind TEXT NOT NULL DEFAULT '',
+	   fix_session_id TEXT NOT NULL DEFAULT '',
+	   fix_work_id TEXT NOT NULL DEFAULT '',
+	   status TEXT NOT NULL DEFAULT 'open',
+	   duplicate_of TEXT NOT NULL DEFAULT '',
+	   reopen_count INTEGER NOT NULL DEFAULT 0,
+	   fixing_at INTEGER,
+	   fixed_at INTEGER,
+	   closed_at INTEGER,
+	   fix_pr_number INTEGER NOT NULL DEFAULT 0,
+	   fix_pr_url TEXT NOT NULL DEFAULT '',
+	   created_at INTEGER NOT NULL,
+	   updated_at INTEGER NOT NULL
+	 );
+	 CREATE INDEX bugs_work ON bugs(work_id);
+	 CREATE INDEX bugs_status ON bugs(status);
+	 CREATE INDEX bugs_fix_session ON bugs(fix_session_id) WHERE fix_session_id != '';
+	 CREATE INDEX bugs_fix_work ON bugs(fix_work_id) WHERE fix_work_id != '';
+	 CREATE UNIQUE INDEX bugs_issue ON bugs(repo, issue_number) WHERE issue_number > 0;
+	 CREATE TABLE bug_events (
+	   id INTEGER PRIMARY KEY,
+	   bug_id TEXT NOT NULL,
+	   at INTEGER NOT NULL,
+	   kind TEXT NOT NULL,
+	   from_status TEXT NOT NULL DEFAULT '',
+	   to_status TEXT NOT NULL DEFAULT '',
+	   data TEXT NOT NULL DEFAULT ''
+	 );
+	 CREATE INDEX bug_events_bug ON bug_events(bug_id, id)`,
 }

@@ -429,12 +429,13 @@ func (s *Server) decorateGraph(workID string, g *work.GraphView) {
 // workDeliverables is the single source of a request's pull request links: the integration pull
 // request (the ledger's deliverable entry), then the pull requests that any session of the work
 // item opened (builders, the single worker of a work item without a graph, a session started from
-// the plan), from the recorded session pull requests.
+// the plan), from the recorded session pull requests. A pull request is listed once, by its number:
+// Mend runs work on the commission's pull request's branch, so their sessions record it too.
 func (s *Server) workDeliverables(wk store.Work, rows []sessions.Row) []work.Deliverable {
 	out := s.workSvc().Deliverables(wk.ID)
 	seen := map[string]bool{}
 	for _, d := range out {
-		seen[fmt.Sprintf("%d|%s", d.Number, d.URL)] = true
+		seen[deliverableKey(d.Number, d.URL)] = true
 	}
 	for _, row := range rows {
 		if row.Role == sessions.RoleManager {
@@ -445,7 +446,7 @@ func (s *Server) workDeliverables(wk store.Work, rows []sessions.Row) []work.Del
 			continue
 		}
 		for _, pr := range prs {
-			k := fmt.Sprintf("%d|%s", pr.Number, pr.URL)
+			k := deliverableKey(pr.Number, pr.URL)
 			if seen[k] {
 				continue
 			}
@@ -454,6 +455,14 @@ func (s *Server) workDeliverables(wk store.Work, rows []sessions.Row) []work.Del
 		}
 	}
 	return out
+}
+
+// deliverableKey tells pull requests apart: by number, else (none recorded) by link.
+func deliverableKey(number int, url string) string {
+	if number > 0 {
+		return "#" + strconv.Itoa(number)
+	}
+	return url
 }
 
 func (s *Server) getWork(w http.ResponseWriter, r *http.Request) {
@@ -495,27 +504,47 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]any{"error": "budget warning: " + warning, "budget_warning": warning})
 		return
 	}
+	wk, err := s.newWork(req, key)
+	if err != nil {
+		code := http.StatusInternalServerError
+		if errors.As(err, new(*badWorkRequest)) {
+			code = http.StatusBadRequest
+		}
+		writeErr(w, code, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.workDetail(wk))
+}
+
+// badWorkRequest is a work item newWork refuses to create as asked: the API answers it with 400.
+type badWorkRequest struct{ msg string }
+
+func (e *badWorkRequest) Error() string { return e.msg }
+
+func badWork(format string, args ...any) error {
+	return &badWorkRequest{msg: fmt.Sprintf(format, args...)}
+}
+
+// newWork creates the work item req asks for, under the idempotency key (empty for none): its row,
+// the kickoff for its manager and the manager's session. A twin request with the same key that saved
+// first wins, and its item is returned. A request it refuses is a *badWorkRequest; the budget is
+// the caller's to check.
+func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) {
 	cfg := configOf(s.store)
 	objective := strings.TrimSpace(req.Objective)
 	switch {
 	case objective == "":
-		writeErr(w, http.StatusBadRequest, "objective is required")
-		return
+		return store.Work{}, badWork("objective is required")
 	case strings.TrimSpace(req.Repo) == "":
-		writeErr(w, http.StatusBadRequest, "repo is required")
-		return
+		return store.Work{}, badWork("repo is required")
 	case req.CostCapUSD < 0 || req.CostCapUSD != req.CostCapUSD || req.CostCapUSD > 1e6:
-		writeErr(w, http.StatusBadRequest, "cost_cap_usd must be 0 (use the setting) to 1000000")
-		return
+		return store.Work{}, badWork("cost_cap_usd must be 0 (use the setting) to 1000000")
 	case !work.ValidShape(req.Shape):
-		writeErr(w, http.StatusBadRequest, "shape must be solution, outcome, experiment, exploratory or empty")
-		return
+		return store.Work{}, badWork("shape must be solution, outcome, experiment, exploratory or empty")
 	case req.ReviewRounds < 0 || req.ReviewRounds > work.MaxReviewRounds:
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("review_rounds must be 1 to %d, or 0 to use the work_review_rounds setting", work.MaxReviewRounds))
-		return
+		return store.Work{}, badWork("review_rounds must be 1 to %d, or 0 to use the work_review_rounds setting", work.MaxReviewRounds)
 	case req.ConsultLimit < 0 || req.ConsultLimit > work.MaxConsultLimit:
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("consult_limit must be 1 to %d, or 0 to use the work_consult_limit setting", work.MaxConsultLimit))
-		return
+		return store.Work{}, badWork("consult_limit must be 1 to %d, or 0 to use the work_consult_limit setting", work.MaxConsultLimit)
 	}
 	level := req.Autonomy
 	if level == 0 {
@@ -525,24 +554,20 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 		level = work.DefaultLevel
 	}
 	if !work.ValidLevel(level) {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("autonomy must be %d to %d", work.MinLevel, work.MaxLevel))
-		return
+		return store.Work{}, badWork("autonomy must be %d to %d", work.MinLevel, work.MaxLevel)
 	}
 	if req.Dials != nil {
 		if err := req.Dials.FillFrom(work.PresetDials(level)).Validate(); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
+			return store.Work{}, badWork("%s", err)
 		}
 	}
 	effort := firstNonEmptyStr(req.PlannerEffort, req.ManagerEffort, cfg.PlannerEffort())
 	if err := agents.ValidEffort(agents.Claude, effort); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+		return store.Work{}, badWork("%s", err)
 	}
 	model := firstNonEmptyStr(req.PlannerModel, req.ManagerModel, cfg.PlannerModel())
 	if model != "" && agents.OwnerOf(cfg.AgentPaths(), model) == agents.Grok {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("planner_model %q is not a Claude model: the planner must be a Claude chat model, because its read-only limits are enforced by Claude Code", model))
-		return
+		return store.Work{}, badWork("planner_model %q is not a Claude model: the planner must be a Claude chat model, because its read-only limits are enforced by Claude Code", model)
 	}
 	title := strings.TrimSpace(req.Title)
 	untitled := title == ""
@@ -555,8 +580,7 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 	files, err := saveAttachments(workID, attachmentsOf(req.Attachments))
 	if err != nil {
 		removeAttachments(workID)
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+		return store.Work{}, badWork("%s", err)
 	}
 	wk := store.Work{ID: workID, Title: title, Repo: req.Repo, Base: base, Objective: objective, Shape: req.Shape, Autonomy: level,
 		PolicyJSON: pol.Marshal(), Phase: work.PhasePlanning, ManagerSession: mgrID, CostCapMicros: work.MicrosOfUSD(req.CostCapUSD), ClientKey: key,
@@ -565,11 +589,9 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 	if err := s.store.SaveWork(wk); err != nil {
 		removeAttachments(workID)
 		if winner, werr := s.store.WorkByClientKey(key); werr == nil { // a twin of this request saved first
-			writeJSON(w, http.StatusOK, s.workDetail(winner))
-			return
+			return winner, nil
 		}
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+		return store.Work{}, err
 	}
 	var attPaths []string
 	for _, f := range files {
@@ -581,23 +603,20 @@ func (s *Server) createWork(w http.ResponseWriter, r *http.Request) {
 		Title: "Kickoff", Body: work.KickoffMessage(wk, pol, attPaths, base), IdemKey: work.KickoffKey(workID)}); err != nil {
 		_ = s.store.DeleteWork(workID)
 		removeAttachments(workID)
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
+		return store.Work{}, err
 	}
 	if err := s.startManager(wk, model, effort); err != nil {
 		_ = s.store.DeleteWork(workID)
 		removeAttachments(workID)
 		s.workTokens.forget(mgrID)
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+		return store.Work{}, badWork("%s", err)
 	}
 	s.workChanged(workID)
 	s.wakeWork(workID)
 	if untitled {
 		go s.nameWork(workID, title, objective)
 	}
-	got, _ := s.store.GetWork(workID)
-	writeJSON(w, http.StatusOK, s.workDetail(got))
+	return s.store.GetWork(workID)
 }
 
 // startManager creates the read-only planner session recorded on a work item, and records in the
@@ -683,14 +702,19 @@ func (s *Server) workAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if q, err := s.store.GetEntry(req.Entry); err == nil && q.WorkID == id && q.Kind == work.KindOwnerQuestion && q.Data["kind"] == "session_closed" {
-		// "A session was closed": the answer is an action on the sessions, not a message to the manager.
-		s.replyWork(w, id, s.answerSessionClosed(id, q, req))
-		return
-	}
-	if q, err := s.store.GetEntry(req.Entry); err == nil && q.WorkID == id && q.Kind == work.KindOwnerQuestion && q.Data["kind"] == "loop_guard" {
-		s.replyWork(w, id, s.answerLoopGuard(id, q, req))
-		return
+	// Some questions are answered by an action of the daemon, not (only) by a message to the manager.
+	if q, err := s.store.GetEntry(req.Entry); err == nil && q.WorkID == id && q.Kind == work.KindOwnerQuestion {
+		switch {
+		case q.Data["kind"] == "session_closed": // an action on the sessions
+			s.replyWork(w, id, s.answerSessionClosed(id, q, req))
+			return
+		case q.Data["kind"] == "loop_guard":
+			s.replyWork(w, id, s.answerLoopGuard(id, q, req))
+			return
+		case prQuestion(q):
+			s.replyWork(w, id, s.answerPRQuestion(id, q, req))
+			return
+		}
 	}
 	_, err := s.workSvc().AnswerQuestion(id, req.Entry, work.Answer{Answers: req.Answers, Text: req.Text, YouDecide: req.YouDecide})
 	s.replyWork(w, id, err)
@@ -702,10 +726,7 @@ func (s *Server) answerSessionClosed(id string, q store.WorkEntry, req WorkAnswe
 	if q.ResolvedAt != nil {
 		return fmt.Errorf("%w: question #%d is already answered", work.ErrConflict, q.ID)
 	}
-	choice := strings.ToLower(req.Text)
-	for _, v := range req.Answers {
-		choice += " " + strings.ToLower(v)
-	}
+	choice := answerChoice(req)
 	wk, err := s.store.GetWork(id)
 	if err != nil {
 		return err

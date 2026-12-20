@@ -113,6 +113,7 @@ func newHarness(t *testing.T) *harness {
 	h := &harness{t: t, srv: srv, http: httptest.NewServer(mux), home: home}
 	t.Cleanup(func() {
 		h.http.Close()
+		srv.triages.stop()
 		srv.sess.Shutdown()
 		_ = mem.Close()
 		_ = st.Close()

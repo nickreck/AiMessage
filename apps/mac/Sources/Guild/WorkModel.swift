@@ -1,4 +1,5 @@
 import AgentKit
+import OSLog
 import SwiftUI
 
 // MARK: - Sidebar rows
@@ -68,10 +69,23 @@ final class WorkController: ObservableObject {
     @Published private(set) var loaded = false
     /// What the builders and reviewers asked the planner (empty until fetched, or from an older daemon).
     @Published private(set) var questions = QuestionList()
+    /// The commission's pull request as the daemon last read it; nil until one exists and has been fetched.
+    @Published private(set) var pullRequest: PullRequestPage?
+    /// Why the owner's own refresh of the pull request failed.
+    @Published private(set) var pullRequestError = ""
+    @Published private(set) var refreshingPullRequest = false
+    /// The bugs filed in the commission.
+    @Published private(set) var bugs = BugList()
+    /// Why the bugs could not be read; empty when they could.
+    @Published private(set) var bugsError = ""
     /// The owner's conversation with the planner.
     @Published private(set) var chat = PlannerChat()
     /// Stalled and violation notices up to this entry id have been dismissed.
     @Published var dismissedNotice: Int64 = 0
+    /// The page of the commission page on show. It may name a page that has since gone; use `shownPage`.
+    @Published var page = SnapshotFixture.page
+
+    private static let log = Logger(subsystem: "com.nickreck.guild", category: "work-pull-request")
 
     let workID: String
     private let client: DaemonClient
@@ -84,8 +98,25 @@ final class WorkController: ObservableObject {
         self.client = client
     }
 
+    /// The pages the commission has now, in strip order.
+    var pages: [WorkPage] {
+        guard let detail else { return [.overview, .master] }
+        let hasWorker = !detail.work.workerSession.isEmpty || detail.sessions.contains { $0.role == "worker" }
+        return WorkPages.list(board: detail.board, hasWorker: hasWorker, hasPullRequest: hasPullRequest)
+    }
+
+    private var hasPullRequest: Bool { !(detail?.deliverables.isEmpty ?? true) }
+
+    /// `page`, or the overview when that page is gone.
+    var shownPage: WorkPage { WorkPages.resolve(page, in: pages) }
+
+    func stepPage(_ delta: Int) { page = WorkPages.step(from: shownPage, by: delta, in: pages) }
+
     /// An `work` event: the item or its ledger changed. Events can be missed, so a fetch never relies on them.
     func receive() { Task { await refresh() } }
+
+    /// A `bugs` event: a bug of this commission changed.
+    func receiveBugs() { Task { await refreshBugs() } }
 
     /// Fetches the item and the ledger after the cursor. Calls that overlap run once more afterwards
     /// instead of in parallel, so nothing is skipped and nothing is fetched twice at once.
@@ -115,6 +146,8 @@ final class WorkController: ObservableObject {
             }
             await refreshPlans()
             await refreshChat()
+            await refreshBugs()
+            if hasPullRequest { await refreshPullRequest() }
             if let obj = try? await client.json("GET", "/v1/work/\(workID)/questions") as? JSON {
                 let list = QuestionList(obj)
                 if list != questions { questions = list }
@@ -123,6 +156,39 @@ final class WorkController: ObservableObject {
             loadError = errorText(error)
         }
         loaded = true
+    }
+
+    /// Reads the pull request. The daemon answers from its own poll; `force` asks it to read GitHub now. A failed
+    /// read keeps what is shown.
+    func refreshPullRequest(force: Bool = false) async {
+        if force {
+            refreshingPullRequest = true
+            pullRequestError = ""
+        }
+        defer { if force { refreshingPullRequest = false } }
+        do {
+            let obj = try await client.json("GET", "/v1/work/\(workID)/pr" + (force ? "?refresh=1" : "")) as? JSON ?? [:]
+            show(pullRequest: obj)
+        } catch {
+            if force { pullRequestError = errorText(error) } else { Self.log.debug("reading the pull request of \(self.workID, privacy: .public): \(error.localizedDescription, privacy: .public)") }
+        }
+    }
+
+    /// Shows the pull request an action answered with.
+    func show(pullRequest obj: JSON) {
+        if let next = PullRequestPage(obj) { pullRequest = next }
+    }
+
+    /// Reads the commission's bugs. A failed read keeps what is shown and says why. Called on every refresh and on a `bugs` event
+    /// (triage finishing, a fix merging).
+    func refreshBugs() async {
+        do {
+            let next = BugList(try await client.json("GET", BugRequests.list(work: workID)) as? JSON ?? [:])
+            if next != bugs { bugs = next }
+            bugsError = ""
+        } catch {
+            bugsError = "Couldn't read the bugs: " + errorText(error)
+        }
     }
 
     /// The conversation with the planner. A daemon without the chat API leaves it empty.
@@ -163,9 +229,11 @@ final class WorkController: ObservableObject {
     }
 
     /// Fills the controller from fixed data, for the preview-only snapshot page (SnapshotFixture).
-    func seed(detail d: JSON, entries: [JSON], questions q: JSON, chat c: JSON = [:]) {
+    func seed(detail d: JSON, entries: [JSON], questions q: JSON, chat c: JSON = [:], pullRequest pr: JSON? = nil, bugs b: JSON = [:]) {
         detail = WorkDetail(d)
+        pullRequest = pr.flatMap(PullRequestPage.init)
         chat = PlannerChat(c)
+        bugs = BugList(b)
         feed.merge(page: ["entries": entries, "last": Int64(entries.count)])
         questions = QuestionList(q)
         loadError = nil
@@ -362,6 +430,41 @@ extension AppModel {
     @discardableResult
     func retryPullRequest(_ id: String) async -> Bool {
         await workAction(id) { try await self.postJSON("/v1/work/\(id)/pr/retry") }
+    }
+
+    // MARK: Pull request
+
+    /// Runs one pull request action. The daemon answers with the pull request as it is now, so show it at once.
+    private func pullRequestAction(_ id: String, _ call: () async throws -> JSON) async -> Bool {
+        let controller = workController(for: id)
+        do {
+            controller.show(pullRequest: try await call())
+            controller.receive()
+            await reloadWorks()
+            return true
+        } catch {
+            showError(error)
+            controller.receive()
+            return false
+        }
+    }
+
+    /// Marks the draft pull request ready for review on GitHub.
+    @discardableResult
+    func markPullRequestReady(_ id: String) async -> Bool {
+        await pullRequestAction(id) { try await self.postJSON("/v1/work/\(id)/pr/ready") }
+    }
+
+    /// Asks for the pull request to be merged; the daemon merges it once GitHub allows.
+    @discardableResult
+    func mergePullRequest(_ id: String) async -> Bool {
+        await pullRequestAction(id) { try await self.postJSON("/v1/work/\(id)/pr/merge") }
+    }
+
+    /// Withdraws a merge that was waiting.
+    @discardableResult
+    func cancelPullRequestMerge(_ id: String) async -> Bool {
+        await pullRequestAction(id) { try await self.postJSON("/v1/work/\(id)/pr/merge/cancel") }
     }
 
     /// Starts an ordinary session, separate from the worker, whose first message is the current plan, and opens it.

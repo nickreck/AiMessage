@@ -11,11 +11,15 @@ struct LiveBox: View {
     @ObservedObject var controller: WorkController
     let detail: WorkDetail
     let openPlannerChat: () -> Void
+    /// Follow only this session (an agent's own page); nil follows every agent, with a chip to pick one.
+    var only: String?
 
     @State private var selected = ""
 
     private var agents: [LiveAgent] {
-        LiveAgent.chips(sessions: detail.sessions, board: detail.board, plannerSession: detail.work.managerSession)
+        let all = LiveAgent.chips(sessions: detail.sessions, board: detail.board, plannerSession: detail.work.managerSession)
+        guard let only else { return all }
+        return all.filter { $0.id == only }
     }
 
     private var current: LiveAgent? { agents.first { $0.id == selected } ?? agents.first }

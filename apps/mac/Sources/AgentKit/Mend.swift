@@ -60,13 +60,10 @@ public enum MendFix: String, CaseIterable, Identifiable, Sendable {
         case .comments: return "Review comments"
         }
     }
-
-    var coversCI: Bool { self != .comments }
-    var coversComments: Bool { self != .ci }
 }
 
-/// The pure parts of Mend a PR: the status line, the default focus, the session name and the prompt.
-public enum MendPrompt {
+/// The pure parts of Mend a PR: the status line and the default focus. The daemon builds the prompt and names the session.
+public enum MendStatus {
     /// A short status line: "CI failing · Changes requested", "Checks running", "All green", "Draft".
     public static func status(ci: String, review: String, draft: Bool) -> String {
         var parts: [String] = []
@@ -93,60 +90,5 @@ public enum MendPrompt {
         if failing && !changes { return .ci }
         if changes && !failing { return .comments }
         return .both
-    }
-
-    /// The session's name: "Mend PR #N: title", shortened like a fast start title.
-    public static func name(number: Int, title: String) -> String {
-        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        return FastStart.title(t.isEmpty ? "Mend PR #\(number)" : "Mend PR #\(number): \(t)")
-    }
-
-    /// The prompt the agent works from. Only the parts the focus covers are in it; a blank note is left out.
-    public static func build(number: Int, title: String, url: String, head: String, base: String, fix: MendFix, note: String) -> String {
-        let what: String
-        switch fix {
-        case .both: what = "make its failing CI checks pass and address its open review comments"
-        case .ci: what = "make its failing CI checks pass"
-        case .comments: what = "address its open review comments"
-        }
-        var lines: [String] = []
-        let named = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        lines.append("Mend pull request #\(number)\(named.isEmpty ? "" : " \"\(named)\""): \(what).")
-        lines.append("")
-        var place = "You are on its branch \(head) (base \(base))."
-        if !url.isEmpty { place += " \(url)" }
-        lines.append(place)
-        lines.append("")
-        lines.append("1. Read the current state yourself:")
-        if fix.coversCI {
-            lines.append("   - `gh pr checks \(number)` for the checks, and `gh run view <run-id> --log-failed` for the logs of each failing run.")
-        }
-        if fix.coversComments {
-            lines.append("   - `gh pr view \(number) --comments` for the conversation.")
-            lines.append("   - The unresolved review threads with their ids: `gh api graphql` on pullRequest(number: \(number)).reviewThreads (id, isResolved, comments { body path line author { login } }).")
-        }
-        switch fix {
-        case .both: lines.append("2. Fix only the failing checks and the unresolved review comments. Leave everything else as it is.")
-        case .ci: lines.append("2. Fix only the failing checks. Leave review comments and everything else as they are.")
-        case .comments: lines.append("2. Fix only the unresolved review comments. Leave CI and everything else as they are.")
-        }
-        lines.append("3. Run the relevant tests until they pass.")
-        lines.append("4. Commit and push to \(head). Never force-push, never open a new pull request, never merge, and never change the base branch.")
-        var step = 5
-        if fix.coversComments {
-            lines.append("\(step). After the push, for each review thread you actually fixed: reply on that thread in one or two lines saying what changed and the commit sha (`gh api graphql` addPullRequestReviewThreadReply, or the REST replies endpoint), then resolve it (resolveReviewThread). Don't reply to or resolve threads you didn't fix or disagree with. Don't post a general comment on the pull request.")
-            step += 1
-        }
-        var items: [String] = []
-        if fix.coversCI { items.append("each failing check") }
-        if fix.coversComments { items.append("each review comment or thread") }
-        lines.append("\(step). Finish with a report listing \(items.joined(separator: " and ")) and what you did: fixed\(fix.coversComments ? " and resolved" : ""), or not fixed and why.")
-        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !trimmed.isEmpty {
-            lines.append("")
-            lines.append("Note from the owner:")
-            lines.append(trimmed)
-        }
-        return lines.joined(separator: "\n")
     }
 }

@@ -334,7 +334,7 @@ public enum TodoStyle {
 
     /// One line about the work item a to-do was planned as: its title and where it stands.
     public static func workLinkSummary(title: String, phase: String, closed: Bool) -> String {
-        let state = (closed && phase != "cancelled" && phase != "done") ? "closed" : WorkPhase.label(phase).lowercased()
+        let state = (closed && !WorkPhase.isEnded(phase, closed: closed)) ? "closed" : WorkPhase.label(phase, closed: closed).lowercased()
         return "Commission: \(title) · \(state)"
     }
 

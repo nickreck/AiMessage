@@ -126,9 +126,11 @@ func (s *Server) workSvc() *work.Service {
 	return s.workService
 }
 
-// workChanged publishes the `work` event: the app refetches the item.
+// workChanged publishes the `work` event: the app refetches the item. A work item that closed
+// finishes its to-dos and settles the bugs it was fixing.
 func (s *Server) workChanged(id string) {
 	s.workTodoSync(id)
+	s.settleCommissionBugs(id)
 	s.bus.Publish(events.Event{Type: "work", Data: map[string]string{"id": id}})
 }
 
@@ -151,6 +153,7 @@ func (s *Server) wakeWork(id string) {
 // It runs until the daemon quits. Call it after sessions are restored.
 func (s *Server) startWork(tick <-chan time.Time) {
 	s.sweepClosedWorkSessions()
+	s.settleAllMendRuns()
 	if tick == nil {
 		t := time.NewTicker(workEvery)
 		go func() { <-s.quit; t.Stop() }()

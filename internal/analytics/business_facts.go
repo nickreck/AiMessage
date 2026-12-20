@@ -24,6 +24,14 @@ const (
 	stageRework   = "rework"
 )
 
+// The pull request's end, as the work package writes it once the request's pull request was merged:
+// the merged phase, the deliverable's final state (data.state) and the note to the master.
+const (
+	kindDeliverableState = "deliverable_state"
+	kindPRMerged         = "pr_merged"
+	phaseMerged          = "merged"
+)
+
 // spendEvent is one priced usage row of a request, already placed in a stage.
 type spendEvent struct {
 	at    time.Time
@@ -170,7 +178,8 @@ func newReqFact(st *store.Store, w store.Work, entries []store.WorkEntry, sess [
 	return f, nil
 }
 
-// readLedger finds when the request was delivered or cancelled and whether phases were logged.
+// readLedger finds when the request was delivered or cancelled, whether phases were logged and whether
+// its pull request was merged.
 func (f *reqFact) readLedger(now time.Time) {
 	var doneAt, cancelAt, deliverable time.Time
 	for _, e := range f.entries {
@@ -181,6 +190,8 @@ func (f *reqFact) readLedger(now time.Time) {
 				f.hasStageLog = true
 			}
 			switch to {
+			case phaseMerged:
+				f.prMerged = true
 			case phaseDone:
 				if doneAt.IsZero() {
 					doneAt = e.At
@@ -203,6 +214,11 @@ func (f *reqFact) readLedger(now time.Time) {
 					f.prMerged = true
 				}
 			}
+		case kindDeliverableState, kindPRMerged:
+			state, _ := e.Data["state"].(string)
+			if f.isOwnPR(e) && (e.Kind == kindPRMerged || strings.EqualFold(state, "merged")) {
+				f.prMerged = true
+			}
 		}
 	}
 	switch {
@@ -221,6 +237,13 @@ func (f *reqFact) readLedger(now time.Time) {
 	if f.end.Before(f.created) {
 		f.end = f.created
 	}
+}
+
+// isOwnPR reports whether a pull request entry is about the request's pull request: it names the
+// recorded number, or there is no number to compare.
+func (f *reqFact) isOwnPR(e store.WorkEntry) bool {
+	n, ok := e.Data["number"].(float64)
+	return !ok || f.prNumber == 0 || int(n) == f.prNumber
 }
 
 func firstNonZero(ts ...time.Time) time.Time {
