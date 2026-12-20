@@ -77,6 +77,8 @@ final class ContractDriftTests: XCTestCase {
         ("GET", "/v1/analytics/delivery"),
         ("GET", "/v1/work/{id}/pr"), ("POST", "/v1/work/{id}/pr/ready"), ("POST", "/v1/work/{id}/pr/merge"),
         ("POST", "/v1/work/{id}/pr/merge/cancel"), ("POST", "/v1/work/{id}/mend"), ("POST", "/v1/mend"),
+        ("GET", "/v1/work/{id}/bugs"), ("POST", "/v1/work/{id}/bugs"), ("PATCH", "/v1/bugs/{id}"),
+        ("POST", "/v1/bugs/{id}/start"), ("POST", "/v1/bugs/{id}/reopen"), ("GET", "/v1/analytics/quality"),
     ]
 
     /// Calls whose daemon side is being built on another branch and is not in api/openapi.json yet. Move them into `calls`
@@ -211,6 +213,12 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/w1/pr/ready", pullRequestKeys),
         ("POST", "/v1/work/w1/pr/merge", pullRequestKeys),
         ("POST", "/v1/work/w1/pr/merge/cancel", pullRequestKeys),
+        ("GET", "/v1/work/w1/bugs", bugListKeys),
+        ("POST", "/v1/work/w1/bugs", bugKeys),
+        ("PATCH", "/v1/bugs/b1", bugKeys),
+        ("POST", "/v1/bugs/b1/start", bugKeys),
+        ("POST", "/v1/bugs/b1/reopen", bugKeys),
+        ("GET", "/v1/analytics/quality", qualityKeys),
         ("GET", "/v1/work/w1/pieces/p1/reviews", ["piece", "reviews[].entry", "reviews[].round", "reviews[].verdict", "reviews[].items[].id",
                                                   "reviews[].items[].result", "reviews[].findings[].severity", "reviews[].findings[].file",
                                                   "reviews[].findings[].line", "reviews[].findings[].what", "reviews[].findings[].fix", "reviews[].summary"]),
@@ -227,6 +235,37 @@ final class ContractDriftTests: XCTestCase {
                                   "comments[].author", "comments[].kind", "comments[].body", "comments[].path", "comments[].url",
                                   "merge.reason", "merge.state", "mend_runs[].session", "mend_runs[].auto", "mend_runs[].fix",
                                   "mend_runs[].note", "mend_runs[].started_at", "mend_runs[].finished_at", "error"]
+
+    /// What the Bugs page reads from a bug.
+    static let bugKeys = ["id", "work_id", "title", "description", "status", "severity", "severity_source", "suggested_severity",
+                          "issue_number", "issue_url", "reopen_count", "duplicate_of", "triage_state", "triage_kind", "triage_reason",
+                          "fix_kind", "fix_session_id", "fix_work_id", "fix_pr_number", "fix_pr_url", "found_at", "feature_pr_number"]
+
+    static let bugListKeys = bugKeys.map { "bugs[]." + $0 }
+
+    /// What the Quality tab reads from GET /v1/analytics/quality.
+    static let qualityKeys = ["period", "from", "to", "notes",
+                              "counts.found", "counts.fixed", "counts.fixing", "counts.open", "counts.wont_fix", "counts.duplicate",
+                              "counts.reopens", "counts.reopened_bugs", "counts.merged_commissions", "counts.commissions_with_bugs",
+                              "counts.fix_rate_pct", "counts.reopen_rate_pct", "counts.escape_rate_pct",
+                              "counts.bugs_per_merged_commission", "counts.bugs_per_thousand_lines",
+                              "times.merge_to_found.count", "times.merge_to_found.median_sec", "times.merge_to_found.p90_sec",
+                              "times.found_to_fix_started.median_sec", "times.found_to_fixed.median_sec", "times.found_to_fixed.p90_sec",
+                              "times.in_status[].status", "times.in_status[].label", "times.in_status[].count",
+                              "times.in_status[].median_sec", "times.in_status[].p90_sec",
+                              "cost.total_usd", "cost.median_usd", "cost.bugs_with_fix", "cost.feature_cost_usd", "cost.fix_share_pct",
+                              "triage.triaged", "triage.failed", "triage.kind_compared", "triage.kind_agreement_pct",
+                              "triage.severity_compared", "triage.severity_agreement_pct",
+                              "breakdowns[].key", "breakdowns[].label", "breakdowns[].groups[].value", "breakdowns[].groups[].bugs",
+                              "breakdowns[].groups[].fixed", "breakdowns[].groups[].fix_cost_usd",
+                              "weekly[].week_start", "weekly[].found", "weekly[].fixed",
+                              "top_commissions[].work_id", "top_commissions[].title", "top_commissions[].project", "top_commissions[].bugs",
+                              "top_commissions[].open", "top_commissions[].fix_cost_usd",
+                              "pr_flow.done_to_draft_ready.median_sec", "pr_flow.draft_ready_to_ready.median_sec",
+                              "pr_flow.ready_to_merged.median_sec", "pr_flow.merge_wait.median_sec", "pr_flow.commissions_with_ci",
+                              "pr_flow.ci_failures", "pr_flow.ci_failures_per_commission", "pr_flow.auto_mend.runs",
+                              "pr_flow.auto_mend.judged", "pr_flow.auto_mend.succeeded", "pr_flow.auto_mend.success_pct",
+                              "pr_flow.manual_mend.runs", "pr_flow.merged", "pr_flow.not_merged", "pr_flow.not_merged_pct"]
 
     /// What the Questions section and the Analytics Questions tab read.
     static let questionKeys = ["questions[].id", "questions[].work_id", "questions[].work_title", "questions[].piece", "questions[].asker_role",
@@ -308,6 +347,9 @@ final class ContractDriftTests: XCTestCase {
         ("POST", "/v1/work/{id}/pieces/{piece}/skip", ["confirm"]),
         ("POST", "/v1/work/{id}/mend", ["model", "fix", "note", "confirm_budget"]),
         ("POST", "/v1/mend", ["repo", "pr", "model", "fix", "note", "confirm_budget"]),
+        ("POST", "/v1/work/{id}/bugs", ["description", "issue_number"]),
+        ("PATCH", "/v1/bugs/{id}", ["title", "severity", "status", "duplicate_of"]),
+        ("POST", "/v1/bugs/{id}/start", ["as", "model", "confirm_budget"]),
         ("POST", "/v1/work/routing", ["table", "weights", "estimates", "sensitive_paths", "reset"]),
         ("POST", "/v1/work/routing/simulate", ["kind", "grade", "risk", "context", "facts", "budget_usd"]),
     ]

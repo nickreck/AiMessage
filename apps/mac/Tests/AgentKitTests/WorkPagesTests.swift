@@ -18,21 +18,21 @@ final class WorkPagesTests: XCTestCase {
 
     func testPiecesModeListsOnePagePerPiece() throws {
         let pages = WorkPages.list(board: try board(["api", "ui"]), hasWorker: true, hasPullRequest: false)
-        XCTAssertEqual(pages, [.overview, .master, .piece("api"), .piece("ui")])
+        XCTAssertEqual(pages, [.overview, .master, .piece("api"), .piece("ui"), .bugs])
     }
 
     func testPiecesModeWithPullRequestEndsWithIt() throws {
         let pages = WorkPages.list(board: try board(["api"]), hasWorker: false, hasPullRequest: true)
-        XCTAssertEqual(pages, [.overview, .master, .piece("api"), .pullRequest])
+        XCTAssertEqual(pages, [.overview, .master, .piece("api"), .pullRequest, .bugs])
     }
 
     func testSingleBuilderModeHasOneJourneymanPage() {
-        XCTAssertEqual(WorkPages.list(board: nil, hasWorker: true, hasPullRequest: false), [.overview, .master, .worker])
-        XCTAssertEqual(WorkPages.list(board: nil, hasWorker: true, hasPullRequest: true), [.overview, .master, .worker, .pullRequest])
+        XCTAssertEqual(WorkPages.list(board: nil, hasWorker: true, hasPullRequest: false), [.overview, .master, .worker, .bugs])
+        XCTAssertEqual(WorkPages.list(board: nil, hasWorker: true, hasPullRequest: true), [.overview, .master, .worker, .pullRequest, .bugs])
     }
 
     func testPlanningHasNoJourneymanPage() {
-        XCTAssertEqual(WorkPages.list(board: nil, hasWorker: false, hasPullRequest: false), [.overview, .master])
+        XCTAssertEqual(WorkPages.list(board: nil, hasWorker: false, hasPullRequest: false), [.overview, .master, .bugs])
     }
 
     func testTitles() throws {
@@ -41,6 +41,7 @@ final class WorkPagesTests: XCTestCase {
         XCTAssertEqual(WorkPage.piece("gone").title(board: b), "gone")
         XCTAssertEqual(WorkPage.worker.title(board: nil), "Journeyman")
         XCTAssertEqual(WorkPage.pullRequest.title(board: nil), "Pull request")
+        XCTAssertEqual(WorkPage.bugs.title(board: nil), "Bugs")
     }
 
     func testStepStaysOnTheStrip() {
@@ -122,6 +123,8 @@ final class WorkPagesTests: XCTestCase {
         XCTAssertEqual(ask("fixture:request")?.open, false)
         XCTAssertEqual(ask("fixture:request:master")?.page, .master)
         XCTAssertEqual(ask("fixture:request:pr")?.page, .pullRequest)
+        XCTAssertEqual(ask("fixture:request:bugs")?.page, .bugs)
+        XCTAssertEqual(ask("fixture:request:bugs:open")?.open, true)
         XCTAssertEqual(ask("fixture:request:pr")?.variant, "")
         XCTAssertEqual(ask("fixture:request:pr:merge")?.variant, "merge")
         XCTAssertEqual(ask("fixture:request:pr:merge:open")?.variant, "merge")

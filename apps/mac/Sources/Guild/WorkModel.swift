@@ -74,6 +74,10 @@ final class WorkController: ObservableObject {
     /// Why the owner's own refresh of the pull request failed.
     @Published private(set) var pullRequestError = ""
     @Published private(set) var refreshingPullRequest = false
+    /// The bugs filed in the commission.
+    @Published private(set) var bugs = BugList()
+    /// Why the bugs could not be read; empty when they could.
+    @Published private(set) var bugsError = ""
     /// The owner's conversation with the planner.
     @Published private(set) var chat = PlannerChat()
     /// Stalled and violation notices up to this entry id have been dismissed.
@@ -111,6 +115,9 @@ final class WorkController: ObservableObject {
     /// An `work` event: the item or its ledger changed. Events can be missed, so a fetch never relies on them.
     func receive() { Task { await refresh() } }
 
+    /// A `bugs` event: a bug of this commission changed.
+    func receiveBugs() { Task { await refreshBugs() } }
+
     /// Fetches the item and the ledger after the cursor. Calls that overlap run once more afterwards
     /// instead of in parallel, so nothing is skipped and nothing is fetched twice at once.
     func refresh() async {
@@ -139,6 +146,7 @@ final class WorkController: ObservableObject {
             }
             await refreshPlans()
             await refreshChat()
+            await refreshBugs()
             if hasPullRequest { await refreshPullRequest() }
             if let obj = try? await client.json("GET", "/v1/work/\(workID)/questions") as? JSON {
                 let list = QuestionList(obj)
@@ -169,6 +177,18 @@ final class WorkController: ObservableObject {
     /// Shows the pull request an action answered with.
     func show(pullRequest obj: JSON) {
         if let next = PullRequestPage(obj) { pullRequest = next }
+    }
+
+    /// Reads the commission's bugs. A failed read keeps what is shown and says why. Called on every refresh and on a `bugs` event
+    /// (triage finishing, a fix merging).
+    func refreshBugs() async {
+        do {
+            let next = BugList(try await client.json("GET", BugRequests.list(work: workID)) as? JSON ?? [:])
+            if next != bugs { bugs = next }
+            bugsError = ""
+        } catch {
+            bugsError = "Couldn't read the bugs: " + errorText(error)
+        }
     }
 
     /// The conversation with the planner. A daemon without the chat API leaves it empty.
@@ -209,10 +229,11 @@ final class WorkController: ObservableObject {
     }
 
     /// Fills the controller from fixed data, for the preview-only snapshot page (SnapshotFixture).
-    func seed(detail d: JSON, entries: [JSON], questions q: JSON, chat c: JSON = [:], pullRequest pr: JSON? = nil) {
+    func seed(detail d: JSON, entries: [JSON], questions q: JSON, chat c: JSON = [:], pullRequest pr: JSON? = nil, bugs b: JSON = [:]) {
         detail = WorkDetail(d)
         pullRequest = pr.flatMap(PullRequestPage.init)
         chat = PlannerChat(c)
+        bugs = BugList(b)
         feed.merge(page: ["entries": entries, "last": Int64(entries.count)])
         questions = QuestionList(q)
         loadError = nil

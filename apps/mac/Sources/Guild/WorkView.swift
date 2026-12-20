@@ -78,6 +78,7 @@ struct WorkView: View {
         case .piece(let id): WorkJourneymanPage(controller: controller, detail: detail, pieceID: id, openChat: { setChat(true) })
         case .worker: WorkJourneymanPage(controller: controller, detail: detail, pieceID: nil, openChat: { setChat(true) })
         case .pullRequest: WorkPullRequestPage(controller: controller, detail: detail)
+        case .bugs: WorkBugsPage(controller: controller)
         }
     }
 

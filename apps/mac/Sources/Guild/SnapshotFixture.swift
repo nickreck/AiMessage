@@ -21,6 +21,8 @@ enum SnapshotFixture {
     static var openChat = false
     /// The page of the request the snapshot hook wants shown ("fixture:request:master", "fixture:request:login", "fixture:request:pr").
     static var page = WorkPage.overview
+    /// True while the snapshot hook draws the Quality tab for a period with nothing in it ("fixture:analytics:quality:empty").
+    static var qualityEmpty = false
     /// The pieces of the fixture request, for "fixture:request:<piece>".
     static let pieceIDs = ["login", "ui", "docs", "old"]
 
@@ -266,7 +268,7 @@ enum SnapshotFixture {
              "data": ["piece": "", "integration": true, "round": 1, "verdict": "changes_requested", "summary": "The tasks fit together, but the login screen does not call the new endpoint yet.",
                       "findings": [["severity": "major", "file": "Sources/Login.swift", "line": 55, "what": "The screen still posts to /v1/session.", "fix": "Post to /v1/login."]] as [JSON]] as JSON],
         ]
-        c.seed(detail: detail, entries: entries, questions: questions(all: false), chat: chat, pullRequest: pullRequest(variant: pullRequestVariant))
+        c.seed(detail: detail, entries: entries, questions: questions(all: false), chat: chat, pullRequest: pullRequest(variant: pullRequestVariant), bugs: bugs)
     }
 
     /// The pull request of the request: a draft whose checks fail, with a labelled description, comments and two Mend runs.
