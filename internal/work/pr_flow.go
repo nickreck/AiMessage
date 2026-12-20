@@ -252,8 +252,8 @@ func (s *Service) observeOpenPR(w *store.Work, snap PRSnapshot) (PRObservation, 
 			state = "UNKNOWN"
 		}
 		_, _, err := s.appendEntry(*w, store.WorkEntry{Kind: KindMergeWaited, FromRole: RoleSystem, ToRole: RoleManager, ReplyTo: req.EntryID,
-			Title: "The merge is waiting: " + mergeStateText(state),
-			Body:  fmt.Sprintf("The owner's merge of pull request #%d waits: %s. It merges as soon as GitHub allows.", snap.Number, mergeStateText(state)),
+			Title: "The merge is waiting: " + MergeStateText(state),
+			Body:  fmt.Sprintf("The owner's merge of pull request #%d waits: %s. It merges as soon as GitHub allows.", snap.Number, MergeStateText(state)),
 			Data:  map[string]any{"state": state, "request": req.EntryID, "number": snap.Number}, IdemKey: fmt.Sprintf("mergewait:%d:%s", req.EntryID, state)})
 		return obs, err
 	}
@@ -503,8 +503,8 @@ func (s *Service) withdrawOwnerItems(workID string) {
 	}
 }
 
-// mergeStateText says in plain words why GitHub holds a merge.
-func mergeStateText(state string) string {
+// MergeStateText says in plain words why GitHub holds a merge.
+func MergeStateText(state string) string {
 	switch state {
 	case "BLOCKED":
 		return "required reviews or checks are missing"
