@@ -40,12 +40,12 @@ def run_suite(suite_path: str, out_dir: str, jobs: int = 1) -> Dict[str, Any]:
     run = RunDir(out_dir)
     os.makedirs(out_dir, exist_ok=True)
     attempts = range(1, suite.config.get("trials_per_task", 1) + 1)
-    jobs_list = sorted(((task, variant, attempt) for task in tasks for variant in variants
+    planned = sorted(((task, variant, attempt) for task in tasks for variant in variants
                         for attempt in attempts),
                        key=lambda j: (j[0]["id"], j[1]["name"], j[2]))
     with ThreadPoolExecutor(max_workers=jobs) as pool:
         trials = list(pool.map(lambda j: run_trial(suite, j[0], j[1], j[2], run.artifacts),
-                               jobs_list))
+                               planned))
     trials_path = run.file(TRIALS)
     write_jsonl(trials_path, trials)
     # evaluate reads the trials before it writes the run's own copy back.

@@ -127,6 +127,20 @@ class RunnerFailureTest(ScriptTest):
         """, timeout_sec=0.5)
         self.assertEqual(trial["error"], "timed out after 0.5 seconds")
 
+    def test_timeout_with_a_descendant_that_left_the_process_group(self):
+        # The grandchild has its own session, so killing the agent's group does not
+        # reach it, and it holds the inherited stdout open. It exits by itself after 6s.
+        started = time.monotonic()
+        trial, _ = self.one_trial("""
+            import subprocess, sys, time
+            print("partial output", flush=True)
+            subprocess.Popen([sys.executable, "-c", "import time; time.sleep(6)"],
+                             start_new_session=True)
+            time.sleep(60)
+        """, timeout_sec=0.5)
+        self.assertEqual(trial["error"], "timed out after 0.5 seconds")
+        self.assertLess(time.monotonic() - started, 5, "the run must not wait for the grandchild")
+
     def test_unparseable_stdout(self):
         trial, _ = self.one_trial('print("not json")')
         self.assertTrue(trial["error"].startswith("stdout is not JSON: "), trial["error"])

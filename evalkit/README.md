@@ -260,9 +260,9 @@ identical. A value that cannot be computed is `null`, never NaN.
 | Command | Does |
 | --- | --- |
 | `evalkit validate SUITE` | checks the suite and its files against the schemas |
-| `evalkit eval SUITE --out DIR` | grades brought-in trials, writes the run directory and prints the report |
-| `evalkit run SUITE --out DIR [--jobs N]` | runs the suite's agents (one fresh directory per trial), grades the trials and prints the report |
-| `evalkit grade DIR` | re-grades a run directory (keeping human labels) and rebuilds the report |
+| `evalkit eval SUITE --out DIR [--json\|--text]` | grades brought-in trials, writes the run directory and prints the report |
+| `evalkit run SUITE --out DIR [--jobs N] [--json\|--text]` | runs the suite's agents (one fresh directory per trial), grades the trials and prints the report |
+| `evalkit grade DIR [--json\|--text]` | re-grades a run directory (keeping human labels) and rebuilds the report |
 | `evalkit report DIR [--json\|--text]` | rebuilds the report from stored scores without grading |
 | `evalkit labels import DIR FILE` | adds human labels |
 | `evalkit judge-agreement DIR [--json]` | compares a model judge's labels with the human labels |

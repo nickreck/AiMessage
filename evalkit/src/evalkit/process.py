@@ -7,6 +7,9 @@ import subprocess
 from typing import Dict, List, NamedTuple, Optional
 
 _STDERR_TAIL = 300
+# After a kill, how long to wait for the output pipes to close. A descendant
+# that left the process group may keep them open for as long as it lives.
+_DRAIN_SEC = 3
 
 
 class CommandResult(NamedTuple):
@@ -34,7 +37,9 @@ def run_command(args: List[str], stdin_text: str, env: Dict[str, str], cwd: Opti
     """Run args with stdin_text on standard input, in its own process group.
 
     When the time runs out the whole group is killed, so a command that
-    started children cannot keep the call waiting.
+    started children cannot keep the call waiting. A descendant that left the
+    group and still holds the output pipes is waited for only briefly; the
+    output read so far is kept and the pipes are closed.
     """
     try:
         proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -48,7 +53,13 @@ def run_command(args: List[str], stdin_text: str, env: Dict[str, str], cwd: Opti
     except subprocess.TimeoutExpired:
         timed_out = True
         _kill(proc)
-        stdout, stderr = proc.communicate()
+        try:
+            stdout, stderr = proc.communicate(timeout=_DRAIN_SEC)
+        except subprocess.TimeoutExpired as e:
+            stdout, stderr = e.stdout or b"", e.stderr or b""
+            for pipe in (proc.stdout, proc.stderr):
+                pipe.close()
+            proc.wait()
     out = stdout.decode("utf-8", errors="replace")
     err = stderr.decode("utf-8", errors="replace")
     if timed_out:
