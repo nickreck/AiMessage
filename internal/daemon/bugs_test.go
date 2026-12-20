@@ -18,8 +18,11 @@ import (
 
 // bugHarness is the pull request harness (its commission h.work is open in pr_open, with draft pull
 // request #7) plus a feature: a closed commission whose pull request #3 of 120 lines was merged. Its
-// claude answers `claude -p` (triage) from triage.reply in GUILD_HOME, and fails when there is none
-// (after 30 seconds while triage.slow exists); every other launch is the work agent.
+// claude answers `claude -p` from GUILD_HOME: a link prompt (it has the candidates marker) from
+// link.reply, any other (triage) from triage.reply, and fails when there is none (after 30 seconds
+// while link.slow or triage.slow exists); with link.title it answers the candidate of that title.
+// Every prompt is logged to triage.log; every other launch is
+// the work agent.
 type bugHarness struct {
 	*prHarness
 	feature string
@@ -38,9 +41,15 @@ func newBugHarness(t *testing.T) *bugHarness {
 	}
 	wrapper := "#!/bin/sh\nif [ \"$1\" = \"-p\" ]; then\n" +
 		"  printf '%s\\n' \"$2\" >> \"$GUILD_HOME/triage.log\"\n" +
-		"  if [ -f \"$GUILD_HOME/triage.slow\" ]; then sleep 30; fi\n" +
-		"  if [ -f \"$GUILD_HOME/triage.reply\" ]; then cat \"$GUILD_HOME/triage.reply\"; exit 0; fi\n" +
-		"  echo 'no triage today' >&2; exit 1\nfi\n" +
+		"  r=triage\n" +
+		"  case \"$2\" in *'<<<CANDIDATES'*) r=link;; esac\n" +
+		"  if [ -f \"$GUILD_HOME/$r.slow\" ]; then sleep 30; fi\n" +
+		"  if [ $r = link ] && [ -f \"$GUILD_HOME/link.title\" ]; then\n" +
+		"    ref=$(printf '%s\\n' \"$2\" | awk -v t=\"$(cat \"$GUILD_HOME/link.title\")\" 'substr($0, length($0) - length(t) - 2) == \"): \" t { print $1; exit }')\n" +
+		"    printf '{\"match\": \"%s\", \"reason\": \"It changed that part.\"}' \"$ref\"; exit 0\n" +
+		"  fi\n" +
+		"  if [ -f \"$GUILD_HOME/$r.reply\" ]; then cat \"$GUILD_HOME/$r.reply\"; exit 0; fi\n" +
+		"  echo \"no $r today\" >&2; exit 1\nfi\n" +
 		"exec \"$(dirname \"$0\")/claude-agent\" \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "claude"), []byte(wrapper), 0o755); err != nil {
 		t.Fatal(err)

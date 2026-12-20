@@ -46,12 +46,15 @@ var bugDims = []Dim{
 const (
 	labelNotSet     = "Not set"
 	labelNotStarted = "Not started"
+	// labelNoCommission is the commission of a bug found in an errand, or linked to nothing.
+	labelNoCommission = "No commission"
 )
 
 // bugFact is everything the quality report knows about one bug.
 type bugFact struct {
 	b store.Bug
-	// feature is the commission the bug was found in; nil when it is gone.
+	// feature is the commission the bug was found in; nil when it is gone, or the bug has none (it was
+	// found in an errand, or linked to nothing).
 	feature *reqFact
 	// dims are the bug's values of each bugDims key; a feature built by several models has several.
 	dims map[string][]string
@@ -124,7 +127,7 @@ func loadQuality(st *store.Store, cfg config.Config, now time.Time) (qualityData
 		}
 	}
 	for _, bf := range d.bugs { // a size copied onto a bug fills in for a commission merged before sizes were noted
-		if n := bf.b.FeatureChangedLines; n != nil && *n > 0 {
+		if n := bf.b.FeatureChangedLines; n != nil && *n > 0 && bf.b.WorkID != "" {
 			if _, ok := d.lines[bf.b.WorkID]; !ok {
 				d.lines[bf.b.WorkID] = *n
 			}

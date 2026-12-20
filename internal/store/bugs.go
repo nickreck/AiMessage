@@ -63,6 +63,20 @@ const (
 	BugEventReopened        = "reopened"
 	BugEventWontFix         = "wont_fix"
 	BugEventDuplicate       = "duplicate"
+	// BugEventLinked records what the cheap model linked a bug filed on its own to: data work_id or
+	// session_id, or none; model and reason; failed and error when it could not tell.
+	BugEventLinked = "linked"
+)
+
+// Link states of a bug filed on its own, which the cheap model links to the commission or errand it
+// came from. A bug filed in a commission has no link state ("").
+const (
+	LinkStatePending = "pending"
+	LinkStateLinked  = "linked"
+	// LinkStateNone is a bug the model found no commission or errand for: it stays on its own.
+	LinkStateNone = "none"
+	// LinkStateFailed is a bug the model could not judge (missing, failed or an unusable reply).
+	LinkStateFailed = "failed"
 )
 
 // Triage states of a bug, derived from its triage fields: pending until triage recorded its model,
@@ -79,13 +93,21 @@ var ErrNoBug = errors.New("no such bug")
 // ErrIssueFiled is returned when a GitHub issue is already attached to a bug of its repo.
 var ErrIssueFiled = errors.New("this issue is already filed as a bug")
 
-// Bug is a problem found in a commission (the feature) after it was delivered.
+// Bug is a problem found in a commission or an errand (the feature) after it was delivered, or on its
+// own when nothing it came from is known.
 type Bug struct {
 	ID string `json:"id"`
-	// WorkID is the commission the bug was found in.
+	// WorkID is the commission the bug was found in; empty for a bug of an errand or on its own.
 	WorkID string `json:"work_id"`
-	Repo   string `json:"repo"`
-	Title  string `json:"title"`
+	// SessionID is the errand the bug was found in; empty for a bug of a commission or on its own.
+	SessionID string `json:"session_id"`
+	Repo      string `json:"repo"`
+	// LinkState is how linking a bug filed on its own went: pending, linked, none or failed; empty for
+	// a bug filed in a commission. LinkReason is the model's reason and LinkModel the model.
+	LinkState  string `json:"link_state"`
+	LinkReason string `json:"link_reason,omitempty"`
+	LinkModel  string `json:"link_model,omitempty"`
+	Title      string `json:"title"`
 	// Description is the owner's words, or the GitHub issue's body.
 	Description string `json:"description"`
 	// Severity is low, medium, high or critical; empty until triage or the owner sets one.
@@ -151,6 +173,7 @@ type BugEvent struct {
 // BugQuery narrows ListBugs; empty fields match every bug.
 type BugQuery struct {
 	WorkID       string
+	SessionID    string
 	Repo         string
 	Status       string
 	FixSessionID string
@@ -168,7 +191,7 @@ var bugColumns = []string{"id", "work_id", "repo", "title", "description", "seve
 	"issue_number", "issue_url", "found_at", "feature_merged_at", "feature_pr_number", "feature_pr_url", "feature_changed_lines",
 	"feature_cost_micros", "triage_kind", "triage_reason", "triage_model", "triage_failed", "fix_kind", "fix_session_id",
 	"fix_work_id", "status", "duplicate_of", "reopen_count", "fixing_at", "fixed_at", "closed_at", "fix_pr_number", "fix_pr_url",
-	"created_at", "updated_at"}
+	"created_at", "updated_at", "session_id", "link_state", "link_reason", "link_model"}
 
 var (
 	bugCols   = strings.Join(bugColumns, ", ")
@@ -186,7 +209,7 @@ func scanBug(sc rowScanner) (Bug, error) {
 		&b.IssueNumber, &b.IssueURL, &found, &mergedAt, &b.FeaturePRNumber, &b.FeaturePRURL, &lines,
 		&cost, &b.TriageKind, &b.TriageReason, &b.TriageModel, &triageFailed, &b.FixKind, &b.FixSessionID,
 		&b.FixWorkID, &b.Status, &b.DuplicateOf, &b.ReopenCount, &fixingAt, &fixedAt, &closedAt, &b.FixPRNumber, &b.FixPRURL,
-		&created, &updated); err != nil {
+		&created, &updated, &b.SessionID, &b.LinkState, &b.LinkReason, &b.LinkModel); err != nil {
 		return Bug{}, err
 	}
 	b.FoundAt, b.CreatedAt, b.UpdatedAt = time.UnixMilli(found), time.UnixMilli(created), time.UnixMilli(updated)
@@ -222,7 +245,7 @@ func bugArgs(b Bug) []any {
 		b.IssueNumber, b.IssueURL, b.FoundAt.UnixMilli(), nullMS(b.FeatureMergedAt), b.FeaturePRNumber, b.FeaturePRURL, lines,
 		cost, b.TriageKind, b.TriageReason, b.TriageModel, b2i(b.TriageFailed), b.FixKind, b.FixSessionID,
 		b.FixWorkID, b.Status, b.DuplicateOf, b.ReopenCount, nullMS(b.FixingAt), nullMS(b.FixedAt), nullMS(b.ClosedAt), b.FixPRNumber, b.FixPRURL,
-		b.CreatedAt.UnixMilli(), b.UpdatedAt.UnixMilli()}
+		b.CreatedAt.UnixMilli(), b.UpdatedAt.UnixMilli(), b.SessionID, b.LinkState, b.LinkReason, b.LinkModel}
 }
 
 func msTime(n sql.NullInt64) *time.Time {
@@ -241,7 +264,9 @@ func nullMS(t *time.Time) any {
 }
 
 // FileBug records a new bug, open, with its filed event, and returns it as stored. Its times default
-// to now and its source to owner. A GitHub issue already filed in the repo is ErrIssueFiled.
+// to now and its source to owner. It needs an id and a repo; the commission (WorkID) or errand
+// (SessionID) it was found in is optional, but not both. A GitHub issue already filed in the repo is
+// ErrIssueFiled.
 func (s *Store) FileBug(b Bug) (Bug, error) {
 	now := time.Now()
 	if b.FoundAt.IsZero() {
@@ -252,8 +277,11 @@ func (s *Store) FileBug(b Bug) (Bug, error) {
 	if b.Source == "" {
 		b.Source = BugSourceOwner
 	}
-	if b.ID == "" || b.WorkID == "" || b.Repo == "" {
-		return Bug{}, errors.New("a bug needs an id, a commission and a repo")
+	switch {
+	case b.ID == "" || b.Repo == "":
+		return Bug{}, errors.New("a bug needs an id and a repo")
+	case b.WorkID != "" && b.SessionID != "":
+		return Bug{}, errors.New("a bug is found in a commission or an errand, not both")
 	}
 	tx, err := s.DB.Begin()
 	if err != nil {
@@ -384,7 +412,7 @@ func (s *Store) ListBugs(q BugQuery) ([]Bug, error) {
 	var args []any
 	for _, f := range []struct {
 		col, val string
-	}{{"work_id", q.WorkID}, {"repo", q.Repo}, {"status", q.Status}, {"fix_session_id", q.FixSessionID}, {"fix_work_id", q.FixWorkID}} {
+	}{{"work_id", q.WorkID}, {"session_id", q.SessionID}, {"repo", q.Repo}, {"status", q.Status}, {"fix_session_id", q.FixSessionID}, {"fix_work_id", q.FixWorkID}} {
 		if f.val != "" {
 			where = append(where, f.col+" = ?")
 			args = append(args, f.val)

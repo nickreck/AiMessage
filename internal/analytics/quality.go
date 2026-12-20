@@ -270,7 +270,7 @@ func (d qualityData) counts(c *QualityCounts, found []*bugFact, from, to time.Ti
 	c.ReopenRatePct = pctOf(c.ReopenedBugs, c.Found)
 	bugsOf := map[string]int{} // distinct bugs: a duplicate is the bug it duplicates
 	for _, bf := range d.bugs {
-		if bf.b.Status != store.BugDuplicate {
+		if bf.b.Status != store.BugDuplicate && bf.b.WorkID != "" {
 			bugsOf[bf.b.WorkID]++
 		}
 	}
@@ -353,7 +353,7 @@ func (d qualityData) cost(found []*bugFact) QualityCost {
 		c.BugsWithFix++
 		c.TotalUSD += bf.fixCost
 		costs = append(costs, bf.fixCost)
-		if !features[bf.b.WorkID] && bf.b.FeatureCostMicros != nil {
+		if bf.b.WorkID != "" && !features[bf.b.WorkID] && bf.b.FeatureCostMicros != nil {
 			features[bf.b.WorkID] = true
 			c.FeatureCostUSD += float64(*bf.b.FeatureCostMicros) / 1e6
 		}
@@ -439,6 +439,9 @@ const maxTopCommissions = 10
 func (d qualityData) topCommissions(found []*bugFact) []QualityCommission {
 	by := map[string]*QualityCommission{}
 	for _, bf := range found {
+		if bf.b.WorkID == "" {
+			continue // found in an errand, or linked to nothing: no commission to list
+		}
 		c := by[bf.b.WorkID]
 		if c == nil {
 			c = &QualityCommission{WorkID: bf.b.WorkID, Project: bf.b.Repo}

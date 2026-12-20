@@ -450,4 +450,13 @@ var migrations = []string{
 	   data TEXT NOT NULL DEFAULT ''
 	 );
 	 CREATE INDEX bug_events_bug ON bug_events(bug_id, id)`,
+	// A bug filed on its own (the start bar's Attach bug): the errand it was found in (when the cheap
+	// model linked it to one rather than a commission), and how linking went: '' for a bug filed in a
+	// commission, else pending, linked, none (nothing fitted) or failed, with the model's reason and
+	// which model it was.
+	`ALTER TABLE bugs ADD COLUMN session_id TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN link_state TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN link_reason TEXT NOT NULL DEFAULT '';
+	 ALTER TABLE bugs ADD COLUMN link_model TEXT NOT NULL DEFAULT '';
+	 CREATE INDEX bugs_session ON bugs(session_id) WHERE session_id != ''`,
 }
