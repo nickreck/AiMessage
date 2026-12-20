@@ -145,7 +145,7 @@ struct QualityReportBody: View {
                 }
                 ForEach(b.groups, id: \.value) { g in
                     GridRow {
-                        Text(g.value.isEmpty ? "Not set" : g.value).font(AppFont.body).lineLimit(1)
+                        Text(QualityFormat.groupLabel(g.value)).font(AppFont.body).lineLimit(1)
                         Text("\(g.bugs)").font(AppFont.body).monospacedDigit()
                         Text("\(g.fixed)").font(AppFont.body).monospacedDigit()
                         Text(g.fixCostUSD > 0 ? BusinessFormat.money(g.fixCostUSD) : "-").font(AppFont.body).monospacedDigit()

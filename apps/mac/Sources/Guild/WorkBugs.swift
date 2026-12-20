@@ -204,9 +204,9 @@ private struct BugCard: View {
                 .help(s.meaning)
             }
         } label: {
-            TonePill(text: bug.severityText, tone: Self.tone(bug.severity))
+            Text(bug.severityText).foregroundStyle(theme.tone(Self.tone(bug.severity)))
         }
-        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).controlSize(.small).fixedSize()
         .disabled(!bug.canChangeSeverity || busy)
         .help(bug.severity.map { "\($0.meaning) \(bug.severityNote). Click to change it." } ?? "Click to rate how serious it is")
         .accessibilityLabel("Severity: \(bug.severityText)")
@@ -269,6 +269,7 @@ private struct BugCard: View {
                 Button(kind.startLabel) { begin(kind) }
                     .modifier(MainWhen(main: suggested == kind))
                     .disabled(busy)
+                    .accessibilityLabel(suggested == kind ? "\(kind.startLabel), suggested" : kind.startLabel)
                     .help(kind == .errand ? "One agent fixes it straight away" : "A new commission with its own plan and pieces")
             }
             Text("Model").font(AppFont.meta).foregroundStyle(.secondary)

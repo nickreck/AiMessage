@@ -192,7 +192,7 @@ public struct QualityReport: Sendable {
         [
             Tile(label: "Bugs found", value: "\(counts.found)", note: counts.found == 0 ? "none in this period" : "\(counts.open + counts.fixing) still to fix"),
             Tile(label: "Bugs fixed", value: "\(counts.fixed)", note: counts.wontFix + counts.duplicate > 0
-                 ? "\(counts.wontFix + counts.duplicate) closed without a fix" : "fixed in this period or before"),
+                 ? "\(counts.wontFix + counts.duplicate) closed without a fix" : (counts.fixed == 0 ? "none yet" : "fixed so far")),
             Tile(label: "Fix rate", value: QualityFormat.percent(counts.fixRatePct), note: "of the bugs found"),
             Tile(label: "Typical time to fix", value: QualityFormat.typical(times.foundToFixed), note: "from found to fixed"),
             Tile(label: "Typical time after merge", value: QualityFormat.typical(times.mergeToFound), note: "until a bug shows up"),
@@ -229,6 +229,18 @@ public enum QualityFormat {
 
     /// "$12.40", or "No data" (a median over no fixes).
     public static func money(_ v: Double?) -> String { v.map { BusinessFormat.money($0) } ?? noData }
+
+    /// A breakdown value in plain words: "github_issue" is "GitHub issue", "wont_fix" is "Wont fix", an empty one "Not set".
+    public static func groupLabel(_ value: String) -> String {
+        switch value {
+        case "": return "Not set"
+        case "owner": return "Described by you"
+        case "github_issue": return "GitHub issue"
+        default:
+            let words = value.replacingOccurrences(of: "_", with: " ")
+            return words.prefix(1).uppercased() + words.dropFirst()
+        }
+    }
 
     /// "3 of 4 fixes worked", "No runs yet", "4 runs, none judged yet".
     public static func mend(_ m: QualityReport.MendStat) -> String {

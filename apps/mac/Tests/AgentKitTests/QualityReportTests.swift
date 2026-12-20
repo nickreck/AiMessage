@@ -92,6 +92,14 @@ final class QualityReportTests: XCTestCase {
         XCTAssertEqual(QualityFormat.slowEnd(s), "No data")
     }
 
+    func testGroupLabelsArePlainWords() {
+        XCTAssertEqual(QualityFormat.groupLabel(""), "Not set")
+        XCTAssertEqual(QualityFormat.groupLabel("owner"), "Described by you")
+        XCTAssertEqual(QualityFormat.groupLabel("github_issue"), "GitHub issue")
+        XCTAssertEqual(QualityFormat.groupLabel("critical"), "Critical")
+        XCTAssertEqual(QualityFormat.groupLabel("plan_grade"), "Plan grade")
+    }
+
     func testMendWording() {
         let r = QualityReport(full()).prFlow
         XCTAssertEqual(QualityFormat.mend(r.autoMend), "1 of 2 worked (50%)")
