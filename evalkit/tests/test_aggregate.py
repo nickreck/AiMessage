@@ -236,6 +236,22 @@ class SegmentTest(unittest.TestCase):
         self.assertIn("v: 2 trials were left out by that filter.", report["notes"])
 
 
+    def test_where_with_two_tags_needs_both(self):
+        tasks = [task("t", reference="y", tags={"stage": "plan"})]
+        trials = [trial("1", "t", "y", tags={"horizon": "at_plan"}),
+                  trial("2", "t", "n", attempt=2, tags={"horizon": "at_plan", "stage": "build"}),
+                  trial("3", "t", "n", attempt=3, tags={"horizon": "revised"})]
+        config = dict(EXACT, report={"where": {"horizon": ["at_plan"], "stage": ["plan"]}})
+        report = report_for(config, tasks, trials)
+        variant = report["variants"][0]
+        # Only trial 1 has horizon at_plan and (through its task) stage plan.
+        self.assertEqual((variant["overall"]["n_trials"], variant["n_filtered_out"]), (1, 2))
+        self.assertEqual(variant["overall"]["pass"]["pass_rate"], 1.0)
+        self.assertEqual(report["notes"][:2], [
+            "Only trials whose horizon is at_plan are counted, except in the table by horizon.",
+            "Only trials whose stage is plan are counted, except in the table by stage."])
+
+
 class CompareTest(unittest.TestCase):
     def test_paired_by_attempt_with_unit_averaging(self):
         tasks = [task("t1", unit="u1", reference="y"), task("t2", unit="u1", reference="y"),
