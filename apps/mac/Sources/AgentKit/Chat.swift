@@ -223,6 +223,8 @@ public struct ChatState: Equatable, Sendable {
     public private(set) var hasOlder = false
     /// Messages exist after the last one held: the window has been scrolled away from the live end.
     public private(set) var hasNewer = false
+    /// The slash commands the agent offers, as it last told the daemon.
+    public private(set) var commands: [ChatCommand] = []
     /// Messages dropped from the window that the running-work strip still needs (see `needsActivity`).
     public private(set) var active: [ChatMessage] = []
 
@@ -267,6 +269,7 @@ public struct ChatState: Equatable, Sendable {
         contextWindow = snap.int("context_window") ?? 0
         permissionMode = snap.str("permission_mode")
         model = snap.str("model")
+        commands = snap.list("commands").compactMap(ChatCommand.init)
         exited = snap.bool("exited")
         exitCode = Int(snap.int("code") ?? 0)
         seq = Int(snap.int("seq") ?? 0)
@@ -307,6 +310,9 @@ public struct ChatState: Equatable, Sendable {
         case "info":
             if !event.str("model").isEmpty { model = event.str("model") }
             if !event.str("permission_mode").isEmpty { permissionMode = event.str("permission_mode") }
+        case "commands":
+            // The whole list: it replaces what was held, and none means the agent offers none.
+            commands = event.list("commands").compactMap(ChatCommand.init)
         case "permission":
             if let p = ChatPermission(event.obj("permission")), !permissions.contains(where: { $0.id == p.id }) {
                 permissions.append(p)
@@ -615,5 +621,68 @@ public enum ChatFormat {
         case "auto": return "Auto"
         default: return raw
         }
+    }
+}
+
+/// A slash command an agent offers. `name` has no leading slash.
+public struct ChatCommand: Equatable, Sendable, Identifiable {
+    public let name: String
+    public let description: String
+    public let hint: String
+    public var id: String { name }
+
+    public init(name: String, description: String = "", hint: String = "") {
+        self.name = name
+        self.description = description
+        self.hint = hint
+    }
+
+    init?(_ j: JSON) {
+        let n = j.str("name")
+        guard !n.isEmpty else { return nil }
+        self.init(name: n, description: j.str("description"), hint: j.str("hint"))
+    }
+
+    /// The commands to suggest for what is typed in the composer: none unless the text starts with
+    /// a slash and is still on the command's name (no space yet). Names starting with the typed
+    /// letters come first, then names that merely contain them.
+    public static func suggestions(_ commands: [ChatCommand], for text: String) -> [ChatCommand] {
+        guard text.hasPrefix("/"), !text.contains(where: { $0.isWhitespace }) else { return [] }
+        let q = text.dropFirst().lowercased()
+        if q.isEmpty { return commands }
+        let starts = commands.filter { $0.name.lowercased().hasPrefix(q) }
+        let inside = commands.filter { !$0.name.lowercased().hasPrefix(q) && $0.name.lowercased().contains(q) }
+        return starts + inside
+    }
+}
+
+/// Which suggested command is highlighted in the composer, and whether the list was dismissed.
+public struct CommandPicker: Equatable, Sendable {
+    public private(set) var index = 0
+    private var dismissedAt: String?
+
+    public init() {}
+
+    /// The list shows when there are suggestions and it was not dismissed for this very text.
+    public func showing(_ text: String, count: Int) -> Bool { count > 0 && dismissedAt != text }
+
+    /// The text changed: the first row is highlighted again and a dismissed list may come back.
+    public mutating func textChanged() {
+        index = 0
+        dismissedAt = nil
+    }
+
+    /// Moves the highlight up (-1) or down (1), staying within the list.
+    public mutating func move(_ delta: Int, count: Int) {
+        guard count > 0 else { index = 0; return }
+        index = min(max(index + delta, 0), count - 1)
+    }
+
+    /// Hides the list until the text changes.
+    public mutating func dismiss(_ text: String) { dismissedAt = text }
+
+    /// The highlighted command, clamped in case the list shrank.
+    public func highlighted(in list: [ChatCommand]) -> ChatCommand? {
+        list.isEmpty ? nil : list[min(index, list.count - 1)]
     }
 }

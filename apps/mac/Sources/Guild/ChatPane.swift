@@ -162,6 +162,7 @@ struct ChatScreen: View {
     @State private var attachments: [DraftAttachment] = []
     @State private var dropTargeted = false
     @FocusState private var composing: Bool
+    @State private var picker = CommandPicker()
     @State private var pasteMonitor = PasteMonitor()
     @State private var position = ScrollPosition(edge: .bottom)
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -363,6 +364,7 @@ struct ChatScreen: View {
             if state.exited {
                 exitedBar.transition(.opacity)
             } else {
+                if listShowing { commandList.transition(.opacity) }
                 composer.transition(.opacity)
                 if let hint = WorkRole.composerHint(role: model.session(sessionID)?.role ?? "") {
                     Text(hint).font(AppFont.meta).foregroundStyle(theme.muted)
@@ -395,7 +397,31 @@ struct ChatScreen: View {
                     .focused($composing)
                     .focusEffectDisabled()
                     // Return sends; Shift-Return adds a line.
+                    .onKeyPress(.upArrow, phases: .down) { _ in
+                        guard listShowing else { return .ignored }
+                        picker.move(-1, count: suggestions.count)
+                        return .handled
+                    }
+                    .onKeyPress(.downArrow, phases: .down) { _ in
+                        guard listShowing else { return .ignored }
+                        picker.move(1, count: suggestions.count)
+                        return .handled
+                    }
+                    .onKeyPress(.tab, phases: .down) { _ in
+                        guard listShowing, let c = picker.highlighted(in: suggestions) else { return .ignored }
+                        choose(c)
+                        return .handled
+                    }
+                    .onKeyPress(.escape, phases: .down) { _ in
+                        guard listShowing else { return .ignored }
+                        picker.dismiss(draft)
+                        return .handled
+                    }
                     .onKeyPress(.return, phases: .down) { press in
+                        if listShowing, !press.modifiers.contains(.shift), let c = picker.highlighted(in: suggestions) {
+                            choose(c)
+                            return .handled
+                        }
                         if press.modifiers.contains(.shift) {
                             // Do not rely on the field's default, which sends or drops a shifted Return:
                             // put the newline in at the cursor ourselves.
@@ -442,6 +468,7 @@ struct ChatScreen: View {
             DraftAttachment.load(providers) { add($0) }
             return true
         }
+        .onChange(of: draft) { _, _ in picker.textChanged() }
         .onChange(of: composing) { _, on in
             // The text box's editor takes dropped files itself (it types their path); leave it
             // only text so a file dropped on the pill reaches the drop handler above.
@@ -449,6 +476,43 @@ struct ChatScreen: View {
         }
         .animation(motion(ChatMotion.quick), value: state.working)
         .animation(motion(ChatMotion.quick), value: canSend)
+    }
+
+    private var listShowing: Bool { picker.showing(draft, count: suggestions.count) }
+
+    private var suggestions: [ChatCommand] { ChatCommand.suggestions(state.commands, for: draft) }
+
+    /// The agent's commands that match what is typed after the slash; choosing one fills the composer.
+    private var commandList: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(suggestions.enumerated()), id: \.element.id) { i, c in
+                    Button { choose(c) } label: {
+                        HStack(spacing: AppSpacing.md) {
+                            Text("/" + c.name).font(AppFont.system(size: 13, weight: .semibold)).foregroundStyle(theme.text)
+                            Text(c.hint.isEmpty ? c.description : c.description.isEmpty ? c.hint : c.description + " (" + c.hint + ")")
+                                .font(AppFont.meta).foregroundStyle(theme.muted).lineLimit(1)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, AppSpacing.lg).padding(.vertical, 5)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(i == picker.index ? theme.text.opacity(0.1) : .clear)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Command " + c.name)
+                }
+            }
+        }
+        .frame(maxHeight: 180)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(theme.text.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .readableColumn(ComposerMetrics.maxWidth, fraction: 0.5, growth: 1.5, alignment: .leading)
+    }
+
+    private func choose(_ c: ChatCommand) {
+        draft = "/" + c.name + " "
+        composing = true
     }
 
     private var canSend: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty }
