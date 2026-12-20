@@ -9,9 +9,10 @@ import SwiftUI
 /// With GUILD_SNAPSHOT_LIST=1 the request list is filled with fixture requests, quick fixes and projects. Its pages: "list" (nothing
 /// selected: the start box), "list:selected" (the fixture request open), "list:compose" (New request), "list:filtered" (one project),
 /// "list:search" (a search typed) and "list:more" (every finished request shown). "settings:projects" draws Settings > Projects.
-/// GUILD_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and GUILD_SNAPSHOT_APPEARANCE=dark
+/// GUILD_SNAPSHOT_AUDIENCE=domain_expert draws as a domain expert would see it (no key hints).
+/// GUILD_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and GUILD_SNAPSHOT_APPEARANCE=dark (or light)
 /// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request without a daemon and "fixture:request:open"
-/// the same with every collapsible section open, "fixture:chat" the same with the planner chat panel open; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
+/// the same with every collapsible section open ("fixture:request:master", ":login" and ":pr" draw the master, a journeyman and the pull request page; add ":open" last to open every section), "fixture:chat" the same with the planner chat panel open; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
 /// (the Routing pane) are drawn from fixed data too. These pages are drawn in an offscreen window of that size, so a long page
 /// is not cut off by the screen.
 /// GUILD_SNAPSHOT_WINDOW=WxH sets the live window's content size (820 is the narrowest it goes), and <dir>/toolbar.txt then says
@@ -27,7 +28,12 @@ enum Snapshot {
             .split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
         let size = (env["GUILD_SNAPSHOT_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
         let want = size.count == 2 ? CGSize(width: size[0], height: size[1]) : nil
-        if env["GUILD_SNAPSHOT_APPEARANCE"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
+        if let a = env["GUILD_SNAPSHOT_AUDIENCE"] { AppModel.shared.setSnapshotAudience(UserAudience(setting: a)) }
+        switch env["GUILD_SNAPSHOT_APPEARANCE"] {
+        case "dark": NSApp.appearance = NSAppearance(named: .darkAqua)
+        case "light": NSApp.appearance = NSAppearance(named: .aqua)
+        default: break
+        }
         if env["GUILD_SNAPSHOT_LIST"] == "1" {
             SnapshotFixture.shellWorks = SnapshotFixture.makeShellWorks()
             SnapshotFixture.shellFast = SnapshotFixture.makeShellFast()
@@ -171,7 +177,9 @@ enum Snapshot {
         SnapshotFixture.useFixtures = true
         SnapshotFixture.openAll = id.hasSuffix(":open") || id.hasPrefix("fixture:analytics") || id == "fixture:questions" || id == "settings:routing" || id == "settings:rubrics-open" || id == "settings:skill-sheet-edit"
         SnapshotFixture.openChat = id.hasPrefix("fixture:chat")
+        SnapshotFixture.page = FixturePageRequest(id, pieceIDs: SnapshotFixture.pieceIDs)?.page ?? .overview
         defer {
+            SnapshotFixture.page = .overview
             SnapshotFixture.useFixtures = false
             SnapshotFixture.openAll = false
             SnapshotFixture.openChat = false
@@ -207,6 +215,7 @@ enum Snapshot {
         } else {
             let c = model.workController(for: SnapshotFixture.workID)
             SnapshotFixture.load(into: c)
+            c.page = SnapshotFixture.page
             let work = WorkView(controller: c).environmentObject(model)
             page = AnyView(work.frame(width: width, height: height, alignment: .top))
         }
@@ -233,7 +242,12 @@ enum Snapshot {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: size.width, height: size.height),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.contentView = host
-        window.appearance = NSApp.appearance
+        // Only when GUILD_SNAPSHOT_APPEARANCE is set (the snapshot hook): the app's own appearance sync can reset NSApp.appearance once settings load, so the pictured window keeps what was asked for.
+        switch ProcessInfo.processInfo.environment["GUILD_SNAPSHOT_APPEARANCE"] {
+        case "dark": window.appearance = NSAppearance(named: .darkAqua)
+        case "light": window.appearance = NSAppearance(named: .aqua)
+        default: window.appearance = NSApp.appearance
+        }
         window.setFrameOrigin(NSPoint(x: -30000, y: -30000))
         window.orderBack(nil)
         try? await Task.sleep(for: .seconds(2))

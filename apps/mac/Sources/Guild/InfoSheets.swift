@@ -1120,7 +1120,7 @@ struct HelpSheet: View {
     var body: some View {
         let list = rows(["open", "new", "new_job", "insert", "search", "search_next", "search_prev", "next", "prev",
                          "history", "todos", "memory", "analytics", "budget", "usage"])
-        let inside = rows(["back", "prev", "next", "palette"])
+        let inside = rows(["back", "prev", "next", "work_page_prev", "work_page_next", "palette"])
         let anywhere = rows(["command", "palette", "help", "settings", "refresh", "sidebar", "doctor", "feedback", "quit"])
             + [Row(key: "⌘1–⌘9", text: "Jump to row 1 to 9 of the sidebar: Home, Needs you, your commissions, Projects, Spend")]
         let cmp = rows(["new_background", "quick", "compare", "ship", "model", "rename", "close", "retry"]) + [

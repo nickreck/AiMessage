@@ -19,6 +19,10 @@ enum SnapshotFixture {
     static var openAll = false
     /// True while the snapshot hook wants the planner chat drawer open ("fixture:chat").
     static var openChat = false
+    /// The page of the request the snapshot hook wants shown ("fixture:request:master", "fixture:request:login", "fixture:request:pr").
+    static var page = WorkPage.overview
+    /// The pieces of the fixture request, for "fixture:request:<piece>".
+    static let pieceIDs = ["login", "ui", "docs", "old"]
 
     /// Preview snapshots of the whole window (GUILD_SNAPSHOT_LIST=1): requests, quick fixes and projects that stand in for the
     /// daemon's lists, so the request list has something to show. nil otherwise.
@@ -233,7 +237,7 @@ enum SnapshotFixture {
             ] as [JSON],
         ]
         let pieces: [JSON] = [
-            piece("login", "Login endpoint", "reviewing", grade: 4, extra: ["skills": ["prod-db", "aws"], "review_round": 2, "rejections": 1, "review": review, "session": "fx-w"]),
+            piece("login", "Login endpoint", "reviewing", grade: 4, extra: ["acceptance": ["POST /v1/login returns a session token", "A wrong password returns 401"], "scope": ["internal/auth/**", "internal/daemon/api_login.go"], "skills": ["prod-db", "aws"], "review_round": 2, "rejections": 1, "review": review, "session": "fx-w"]),
             piece("ui", "Login screen", "verifying", grade: 3, extra: ["review_round": 1, "reviewer_session": "fx-r", "review": ["round": 1, "verdict": "changes_requested", "summary": "Accepted by the planner with a reason.",
                 "findings": [["severity": "minor", "file": "Sources/Login.swift", "line": 20, "what": "The button label is not localised.", "fix": "Use the string table."]] as [JSON]] as JSON]),
             piece("docs", "Docs for login", "merged", grade: 2, extra: ["review_round": 1, "review": ["round": 1, "verdict": "approved", "findings": [] as [JSON]] as JSON]),
@@ -251,9 +255,11 @@ enum SnapshotFixture {
                          ["id": "fx-r", "name": "Reviewer", "role": "reviewer", "status": "working", "model": "claude-sonnet-4-5", "work_id": workID, "mode": "chat"] as JSON],
             "cost": ["cost": "1.83", "cost_micros": 1_830_000, "lower_bound": false] as JSON,
             "graph": ["plan_grade": 4, "est_low_micros": 1_200_000, "est_high_micros": 3_900_000, "pieces": pieces] as JSON, "plan_grade": 4,
-            "deliverables": [] as [JSON],
+            "deliverables": [["url": "https://github.com/acme/storefront/pull/42", "number": 42, "title": "Add login", "state": "draft"] as JSON],
         ]
         let entries: [JSON] = [
+            ["id": 3, "kind": "piece_started", "from_role": "manager", "to_role": "worker", "title": "Login endpoint", "body": "",
+             "data": ["piece": "login"] as JSON],
             ["id": 1, "kind": "piece_accepted", "from_role": "manager", "to_role": "owner", "title": "Task ui accepted although the review asked for changes", "body": "",
              "data": ["piece": "ui", "waived": true, "waive_reason": "The label is localised in a later task, so I accept it as it is.", "review_round": 1] as JSON],
             ["id": 2, "kind": "review", "from_role": "reviewer", "to_role": "manager", "title": "Review of the whole change, round 1: changes_requested", "body": "",

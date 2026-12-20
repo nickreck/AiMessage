@@ -118,6 +118,9 @@ final class ListKeyMonitor {
         case "half_up": model.move(-6)
         case "next": model.cycleOpen(1)
         case "prev": model.cycleOpen(-1)
+        case "work_page_next", "work_page_prev":
+            guard model.shownWorkID != nil else { return false }
+            model.stepWorkPage(action == "work_page_next" ? 1 : -1)
         case "search_next", "search_prev":
             guard let id = KeyPresets.searchStep(model.navIDs, from: model.selectedID, forward: action == "search_next",
                                                  query: model.query) else { return false }
