@@ -276,6 +276,14 @@ final class BugsTests: XCTestCase {
         XCTAssertEqual(Set(groups.map(\.id)).count, groups.count)
     }
 
+    func testAClosedErrandKeepsItsNameInTheGroupTitle() {
+        let l = list([["work_id": "", "session_id": "s-closed", "link_state": "linked"], ["work_id": "", "session_id": "s-open", "link_state": "linked"]])
+        let names = BugGroup.names([(id: "s-open", name: "Open one")] + [(id: "s-closed", name: "Fix totals"), (id: "s-open", name: "Stale")])
+        XCTAssertEqual(names, ["s-open": "Open one", "s-closed": "Fix totals"], "the first name for an id wins")
+        XCTAssertEqual(l.groups(commissions: [:], errands: names).map(\.title), ["Found in errand Fix totals", "Found in errand Open one"])
+        XCTAssertTrue(BugGroup.names([]).isEmpty)
+    }
+
     func testGroupsSkipEmptyOnesAndNameWhatIsUnknown() {
         XCTAssertTrue(BugList().groups(commissions: [:], errands: [:]).isEmpty)
         let l = list([["work_id": "w9"], ["work_id": "", "session_id": "s9"], ["work_id": "w8"]])

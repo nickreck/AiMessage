@@ -287,6 +287,11 @@ public struct BugGroup: Identifiable, Equatable, Sendable {
     public let title: String
     public let bugs: [BugItem]
 
+    /// An id → name map from (id, name) pairs; when an id comes twice the first name wins, so list the open ones first.
+    public static func names(_ pairs: [(id: String, name: String)]) -> [String: String] {
+        Dictionary(pairs.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+    }
+
     public var id: String {
         switch home {
         case .unlinked: return "unlinked"

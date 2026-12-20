@@ -87,7 +87,13 @@ struct AttachBugPanel: View {
     /// Reads the projects. With no remembered choice of its own the panel starts on the project Quick errand used, then on
     /// the active one.
     private func load() async {
-        guard let r = try? await model.getJSON("/v1/repos") else { return }
+        let r: JSON
+        do {
+            r = try await model.getJSON("/v1/repos")
+        } catch {
+            if !(error is CancellationError) { self.error = "Couldn't load your projects: " + errorText(error) }
+            return
+        }
         repos = r.list("repos").map { $0.str("name") }.filter { !$0.isEmpty }
         guard repo.isEmpty || !repos.contains(repo) else { return }
         let quick = UserDefaults.standard.string(forKey: QuickStartMemory.repoKey) ?? ""

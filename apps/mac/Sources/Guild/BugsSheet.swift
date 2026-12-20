@@ -8,13 +8,16 @@ struct BugsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var catalog = ModelCatalog()
     @State private var bugs = BugList()
+    /// Closed errands by id, so a bug found in one still names it. Stays as it was when the read fails.
+    @State private var closedErrands: [String: String] = [:]
     @State private var modelID = ""
     @State private var loading = true
     @State private var error = ""
 
     private var groups: [BugGroup] {
         bugs.groups(commissions: Dictionary(model.works.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a }),
-                    errands: Dictionary(model.sessions.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a }))
+                    errands: BugGroup.names(model.sessions.map { ($0.id, $0.name) }
+                        + closedErrands.map { ($0.key, $0.value) }))
     }
 
     var body: some View {
@@ -75,5 +78,9 @@ struct BugsSheet: View {
             if !(error is CancellationError) { self.error = "Couldn't read the bugs: " + errorText(error) }
         }
         loading = false
+        // Most errands are closed by the time a bug turns up; if this read fails the groups just lose those names.
+        if let obj = try? await model.getJSON("/v1/sessions?closed=1&limit=1000") {
+            closedErrands = BugGroup.names(obj.list("sessions").compactMap(Session.init).map { ($0.id, $0.name) })
+        }
     }
 }
