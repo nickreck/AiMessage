@@ -248,12 +248,13 @@ extension NSColor {
     }
 }
 
-/// A notice inside the window: something needs the owner, or finished. Clicking it opens what it is about.
+/// A notice inside the window: something needs the owner, finished, changed or closed. Clicking it opens what it is about,
+/// unless that is closed.
 struct AppAlert: Identifiable, Equatable {
     let id: String
     let title: String
-    let body: String
-    let kind: NotifyKind
+    var body: String
+    var kind: NotifyKind
     /// The job it is about, or empty.
     let workID: String
     /// The session it is about, or empty.

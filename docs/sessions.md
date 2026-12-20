@@ -128,6 +128,19 @@ The daemon syncs a session's commits, pull requests, checks and comments with Gi
 
 When a session you are not looking at changes to `waiting`, `approval` or `finished`, the daemon publishes a `notify` event and the Mac app posts a macOS notification. The app reports which sessions are on screen, so the session you are watching does not notify. Turn this off with `notify` in [Settings](settings.md). When no Mac app is connected to the events stream, the daemon posts the same notification itself with `osascript` (title and text are passed as arguments, never spliced into a script), under the same rules: `notify` on, and sessions you are viewing left out.
 
+In the Mac app, each notice carries one of four icons, so you can tell at a glance what it wants from you. An errand maps like this:
+
+| State of the errand | What it means | Notice | A click |
+| --- | --- | --- | --- |
+| Working | The agent is busy. | None | Not applicable |
+| Waiting | The agent finished its turn and is idle; your move. | Done (check mark) | Opens the errand |
+| Needs approval | Blocked on a permission or a question. | Needs you (exclamation mark) | Opens the errand |
+| Finished | The agent ended cleanly. | Done (check mark) | Opens the errand |
+| Stopped | The agent ended with an error or was killed. | Needs you (exclamation mark) | Opens the errand |
+| Closed | You, or a merged or closed pull request, closed it. | Closed (archive box) | Only dismisses the notice; a closed errand is not opened |
+
+A notice already on screen turns into a Closed one when its errand closes, and loses its answer buttons. Clicking a macOS notification for a closed errand brings the window forward without opening it.
+
 ## Renaming, killing, closing, removing
 
 ```bash

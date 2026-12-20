@@ -278,6 +278,17 @@ The app speaks business language: a work item is a **request**, the parts of its
 
 **Starting.** Press `shift+cmd+j` (or New, New commission… on the work page or the bar, File, New Commission…, or the command palette). The sheet asks what you want (with attachments), which project (add one from a folder or a web address), how involved you want to be (the autonomy slider with its three-group summary), who plans it (a Claude model, with a cost hint, and an effort; the default is the `work_manager_model` and `work_manager_effort` settings, or `work_planner_model` when it exists) and an optional budget (`cost_cap_usd`). It sends `POST /v1/work`. A budget warning from the daemon (409) is shown before it starts anyway. The **Fast lane** switch skips all of that except the project: it starts a [quick session](sessions.md#quick-mode) on the cheapest Claude model, which shows as a fast lane request. The last choices are remembered. From a [to-do](todos.md#planning-a-to-do-as-a-commission), `w` in the To-dos sheet opens the same sheet with the to-do's text and project filled in and links the two.
 
+**Notices.** Each notice in the window and each macOS notification carries one of four icons:
+
+| State of the commission | What it means | Notice | A click |
+| --- | --- | --- | --- |
+| A question, a plan or plan change or budget to approve, a stall, a read-only violation, or 80% of the budget used | The master or journeyman needs you. | Needs you (exclamation mark) | Opens the commission |
+| Delivered | The work is finished and the deliverable is ready. | Done (check mark) | Opens the commission and its deliverable |
+| Any other progress report, such as a pull request opened | Good to know; nothing to do. | Update (info mark) | Opens the commission |
+| Closed or cancelled without a delivery | Nothing more will happen. | Closed (archive box) | Only dismisses the notice; a closed commission is not opened |
+
+A notice already on screen turns into a Closed one when its commission closes, and loses its answer buttons. Errands use the same four icons (see [Sessions](sessions.md#notifications)).
+
 **The work page.** Every commission and errand in one list, grouped by project (or by state, or not at all), with **Needs me** first: a commission with a decision open, an errand waiting for you, or an errand that finished and is ready for review. A commission card has a progress ring (pieces merged out of all pieces, or without pieces its place in the six stages), the title, the project's title and a status line ("Building · 2 of 4 pieces", "Waiting for you", "Delivered", "Closed"); an errand card has a status dot and "Ready for review", "Stopped", "Merged" or "Closed". An errand is Done only once it is closed, which happens when its pull request merges or closes (or by hand). Done commissions and errands stay below an "Earlier" heading, greyed (thirty at first, **Show more** for older ones). The filters narrow it by project (remembered across launches), by state and by kind, and the search field (`cmd+f`) matches titles and projects. The Dock icon counts what Needs me lists. Right-click a commission for the request menu. While something is open, the bar under the toolbar shows a pill for each item, a filter button and the New menu.
 
 **The start box.** Shown on the right when nothing is selected, or after New commission: it starts a commission or an errand. "What do you want built?", the request box, how involved and the budget. With no project yet it shows **Add a project**.

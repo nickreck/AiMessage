@@ -95,11 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         case UNNotificationDefaultActionIdentifier:
             await MainActor.run {
                 self.showMainWindow()
-                if !work.isEmpty {
-                    AppModel.shared.openWork(work)
-                } else if !id.isEmpty {
-                    AppModel.shared.openSession(id)
-                }
+                AppModel.shared.openNoticeTarget(workID: work, sessionID: id)
             }
         default:
             // One of our buttons: answer in place, and leave the window alone.
