@@ -19,7 +19,9 @@ final class PiecesTests: XCTestCase {
 
     func testStatusWording() {
         XCTAssertEqual(PieceText.status("planned"), "Waiting on others")
-        XCTAssertEqual(PieceText.status("planned", waitingOn: ["Api", "Tests"]), "Waiting on Api and Tests")
+        XCTAssertEqual(PieceText.status("planned", waitingOn: ["Api", "Tests"]), "Waiting on 2 pieces")
+        XCTAssertEqual(PieceText.status("planned", waitingOn: ["Api"]), "Waiting on 1 piece")
+        XCTAssertEqual(PieceText.status("planned", waitingOn: []), "Waiting on others")
         XCTAssertEqual(PieceText.status("ready"), "Ready to build")
         XCTAssertEqual(PieceText.status("building"), "Building")
         XCTAssertEqual(PieceText.status("verifying"), "Master is deciding")
@@ -48,6 +50,17 @@ final class PiecesTests: XCTestCase {
         XCTAssertEqual(PieceText.builder(model: "", effort: "high"), "No builder yet")
     }
 
+    func testPlannedPieceWithAllDependenciesFinishedWaitsOnNoOne() throws {
+        let board = try XCTUnwrap(PieceBoard(detail: detail([
+            piece("api", status: "merged"),
+            piece("docs", status: "skipped"),
+            piece("ui", status: "planned", deps: ["api", "docs"]),
+        ])))
+        let ui = try XCTUnwrap(board.piece("ui"))
+        XCTAssertEqual(board.waitingHelp(ui), "")
+        XCTAssertEqual(board.statusText(ui), "Waiting on others")
+    }
+
     func testBoardReadsPiecesAndWordsThem() throws {
         let board = try XCTUnwrap(PieceBoard(detail: detail([
             piece("api", status: "merged"),
@@ -58,7 +71,10 @@ final class PiecesTests: XCTestCase {
         XCTAssertEqual(board.planGrade, 4)
         XCTAssertEqual(board.estimateText, "$0.80 to $2.64")
         let ui = try XCTUnwrap(board.piece("ui"))
-        XCTAssertEqual(board.statusText(ui), "Waiting on Docs", "a merged dependency is not waited on")
+        XCTAssertEqual(board.statusText(ui), "Waiting on 1 piece", "a merged dependency is not waited on")
+        XCTAssertEqual(board.waitingHelp(ui), "Waiting on Docs")
+        XCTAssertEqual(board.waitingHelp(try XCTUnwrap(board.piece("docs"))), "", "not planned")
+        XCTAssertEqual(board.waitingHelp(try XCTUnwrap(board.piece("api"))), "", "merged")
         XCTAssertEqual(board.dependsText(ui), "Needs Api and Docs first")
         XCTAssertEqual(ui.builderText, "Sonnet 4.5, careful")
         XCTAssertEqual(ui.kindText, "Behind the scenes")

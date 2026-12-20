@@ -62,8 +62,10 @@ private struct PieceRowView: View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
             HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
                 Text(piece.title).font(AppFont.label).fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
                 Spacer(minLength: AppSpacing.md)
                 TonePill(text: board.statusText(piece), tone: PieceText.tone(piece.status))
+                    .help(board.waitingHelp(piece))
             }
             HStack(spacing: AppSpacing.sm) {
                 TonePill(text: piece.kindText, tone: .quiet)
@@ -80,7 +82,7 @@ private struct PieceRowView: View {
             }
             let needs = board.dependsText(piece)
             if !needs.isEmpty && !piece.isFinished {
-                Text(needs).font(AppFont.meta).foregroundStyle(.tertiary)
+                Text(needs).font(AppFont.meta).foregroundStyle(.tertiary).fixedSize(horizontal: false, vertical: true)
             }
             PieceReviewBlock(controller: controller, piece: piece).padding(.top, AppSpacing.sm)
             PieceGradeDetail(piece: piece)
