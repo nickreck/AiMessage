@@ -8,9 +8,9 @@ public enum WorkPage: Hashable, Sendable {
     case overview
     /// The master: its plan, thinking, questions and ledger.
     case master
-    /// The journeyman of one piece, by piece id.
+    /// The builder of one piece, by piece id.
     case piece(String)
-    /// The only journeyman of a commission built without pieces.
+    /// The only builder of a commission built without pieces.
     case worker
     case pullRequest
     /// The bugs found in the commission after it was delivered.
@@ -22,7 +22,7 @@ public enum WorkPage: Hashable, Sendable {
         case .overview: return "Overview"
         case .master: return "Master"
         case .piece(let id): return board?.piece(id)?.title ?? id
-        case .worker: return "Journeyman"
+        case .worker: return "Builder"
         case .pullRequest: return "Pull request"
         case .bugs: return "Bugs"
         }
@@ -40,7 +40,7 @@ public enum WorkPage: Hashable, Sendable {
 }
 
 public enum WorkPages {
-    /// The pages of a commission, in strip order: Overview, Master, one per piece (or the single journeyman
+    /// The pages of a commission, in strip order: Overview, Master, one per piece (or the single builder
     /// when it has no pieces and one exists), then the pull request once there is one, and Bugs last.
     public static func list(board: PieceBoard?, hasWorker: Bool, hasPullRequest: Bool) -> [WorkPage] {
         var out: [WorkPage] = [.overview, .master]
@@ -97,7 +97,7 @@ public enum WorkLedger {
         return entries.filter { $0.data.str("piece") == id }
     }
 
-    /// What the only journeyman of a commission without pieces sent or received.
+    /// What the only builder of a commission without pieces sent or received.
     public static func worker(_ entries: [WorkEntry]) -> [WorkEntry] {
         entries.filter { $0.fromRole == "worker" || $0.toRole == "worker" }
     }

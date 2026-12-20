@@ -1,7 +1,7 @@
 ---
 layout: home
 title: Guild
-description: A guild of AI craftsmen for your codebase. A master plans, journeymen build in their own worktrees, inspectors inspect every piece, and you stay the master who approves.
+description: A guild of AI craftsmen for your codebase. A master plans, builders build in their own worktrees, reviewers check every piece, and you stay the master who approves.
 ---
 <section class="hero">
   <div class="wrap">
@@ -10,7 +10,7 @@ description: A guild of AI craftsmen for your codebase. A master plans, journeym
       <img class="hero-mark" src="{{ '/site/logo.svg' | relative_url }}" alt="" width="112" height="112">
       <h1 class="wordmark">GUILD</h1>
       <p class="tagline">Careful work, in small pieces, checked before it counts.</p>
-      <p class="lead">A master studies your repository and writes the plan. Journeymen each make one piece in their own git worktree. An independent inspector inspects every piece. You stay the master: you decide how involved to be, approve the plan and review the finished work as one pull request.</p>
+      <p class="lead">A master studies your repository and writes the plan. Builders each make one piece in their own git worktree. An independent reviewer checks every piece. You stay the master: you decide how involved to be, approve the plan and review the finished work as one pull request.</p>
       <div class="actions">
         <a class="button primary" href="{{ '/getting-started.html' | relative_url }}">Get started</a>
         <a class="button" href="{{ '/work.html' | relative_url }}">Read the docs</a>
@@ -36,14 +36,14 @@ guild           # open the app</code></pre>
     <ol class="steps">
       <li><h3>Plan</h3><p>A read-only master investigates your repository, asks only what it has to, and writes a plan with acceptance criteria.</p></li>
       <li><h3>Slice</h3><p>The plan is graded and cut into pieces, each with its own scope. Code routes each piece to the cheapest model that fits and estimates the cost.</p></li>
-      <li><h3>Build</h3><p>One journeyman makes each piece in its own branch and worktree, so several work at once without colliding.</p></li>
-      <li><h3>Review</h3><p>An independent inspector checks every piece against its criteria. A piece that fails goes back to its journeyman.</p></li>
+      <li><h3>Build</h3><p>One builder makes each piece in its own branch and worktree, so several work at once without colliding.</p></li>
+      <li><h3>Review</h3><p>An independent reviewer checks every piece against its criteria. A piece that fails goes back to its builder.</p></li>
       <li><h3>Deliver</h3><p>The pieces are merged into one integration branch and delivered as one draft pull request for you to review.</p></li>
     </ol>
     <div class="roles">
-      <div class="role"><p class="title">The master</p><h3>Master</h3><p>Plans the work, answers the journeymen's questions and decides whether each piece is accepted. It cannot change your code.</p></div>
-      <div class="role"><p class="title">Journeymen</p><h3>Journeymen</h3><p>Each one makes a single piece, touches only the paths in its scope, runs the tests and reports what it did.</p></div>
-      <div class="role"><p class="title">Inspectors</p><h3>Inspectors</h3><p>Read-only and independent. They check every piece, item by item, and code computes the verdict from what they found.</p></div>
+      <div class="role"><p class="title">The master</p><h3>Master</h3><p>Plans the work, answers the builders's questions and decides whether each piece is accepted. It cannot change your code.</p></div>
+      <div class="role"><p class="title">Builders</p><h3>Builders</h3><p>Each one makes a single piece, touches only the paths in its scope, runs the tests and reports what it did.</p></div>
+      <div class="role"><p class="title">Reviewers</p><h3>Reviewers</h3><p>Read-only and independent. They check every piece, item by item, and code computes the verdict from what they found.</p></div>
       <div class="role"><p class="title">In charge</p><h3>You</h3><p>Set how involved to be, answer the questions that matter, approve the plan and the budget, and merge the result.</p></div>
     </div>
   </div>
@@ -57,17 +57,17 @@ guild           # open the app</code></pre>
     <div class="principles">
       <div class="principle">
         <h3>Every piece is reviewed</h3>
-        <p>An independent inspector checks each piece before the master may accept it, and the whole change once more at the end. Nothing is accepted on the journeyman's word, and an override is recorded and shown to you.</p>
+        <p>An independent reviewer checks each piece before the master may accept it, and the whole change once more at the end. Nothing is accepted on the builder's word, and an override is recorded and shown to you.</p>
         <a href="{{ '/factory.html#review' | relative_url }}">How review works</a>
       </div>
       <div class="principle">
         <h3>Work happens in isolated worktrees</h3>
-        <p>Every journeyman and every errand gets its own branch and git worktree. Only the daemon writes to the integration branch, and history is never rewritten.</p>
-        <a href="{{ '/factory.html#execution-parallel-journeymen' | relative_url }}">Parallel journeymen</a>
+        <p>Every builder and every errand gets its own branch and git worktree. Only the daemon writes to the integration branch, and history is never rewritten.</p>
+        <a href="{{ '/factory.html#execution-parallel-builders' | relative_url }}">Parallel builders</a>
       </div>
       <div class="principle">
         <h3>You choose how involved to be</h3>
-        <p>The How involved slider runs from Free rein to Strict. It sets what the master may decide alone, how strict review is and how much testing the journeymen must add. Risky decisions always come to you.</p>
+        <p>The How involved slider runs from Free rein to Strict. It sets what the master may decide alone, how strict review is and how much testing the builders must add. Risky decisions always come to you.</p>
         <a href="{{ '/tutorials/choosing-autonomy.html' | relative_url }}">Choosing how involved to be</a>
       </div>
       <div class="principle">
@@ -100,7 +100,7 @@ guild           # open the app</code></pre>
         <ul>
           <li>A master investigates and writes a versioned plan.</li>
           <li>You see the pieces and the estimated cost before you approve.</li>
-          <li>Journeymen work in parallel; inspectors inspect every piece.</li>
+          <li>Builders work in parallel; reviewers check every piece.</li>
           <li>One draft pull request at the end.</li>
         </ul>
         <a href="{{ '/tutorials/first-job.html' | relative_url }}">Tutorial: your first commission</a>
@@ -184,7 +184,7 @@ guild           # open the app</code></pre>
     <div>
       <p class="eyebrow">Join the guild</p>
       <h2>Built the way it works</h2>
-      <p class="lead">Guild is made in the open, with the same habits it asks of its agents: plan before you build, keep each piece small, have it inspected, test what you make. Whether you fix a typo or build a feature, you are welcome.</p>
+      <p class="lead">Guild is made in the open, with the same habits it asks of its agents: plan before you build, keep each piece small, have it reviewed, test what you make. Whether you fix a typo or build a feature, you are welcome.</p>
       <div class="actions">
         <a class="button primary" href="{{ '/contribute.html' | relative_url }}">How to contribute</a>
         <a class="button" href="https://github.com/nickreck/Guild/issues">Find an issue</a>
@@ -197,7 +197,7 @@ guild           # open the app</code></pre>
         <li>Pick a small, clear issue: docs fixes, error messages and tests are good first pieces.</li>
         <li>Say you are taking it, so two people do not build the same thing.</li>
         <li>Build and test on a branch, then open a draft pull request with a release label.</li>
-        <li>An inspector reads it. Fixes you are asked for are part of the craft.</li>
+        <li>A reviewer reads it. Fixes you are asked for are part of the craft.</li>
       </ol>
       <a href="https://github.com/nickreck/Guild/blob/master/CONTRIBUTING.md">Read CONTRIBUTING.md</a>
     </div>

@@ -1,6 +1,6 @@
 # Join the guild
 
-Guild is a guild of AI craftsmen, and it is built the same way it works: plan before you build, keep each piece small, have the work inspected, and test what you make. If that is how you like to work, you are welcome here, whether you fix a typo in these docs or build a feature.
+Guild is a guild of AI craftsmen, and it is built the same way it works: plan before you build, keep each piece small, have the work reviewed, and test what you make. If that is how you like to work, you are welcome here, whether you fix a typo in these docs or build a feature.
 
 The full guide is [CONTRIBUTING.md](https://github.com/nickreck/Guild/blob/master/CONTRIBUTING.md). This page is the short version.
 
@@ -43,7 +43,7 @@ Run a development daemon with `GUILD_HOME=/tmp/ac` so it never touches your real
 4. Every pull request gets a preview build. Try it before you ask for review; [Releasing](releasing.md) explains how.
 5. A reviewer reads the diff and asks whether it does what the pull request says, whether it is tested and whether it stays in scope. Fixes you are asked for are a normal part of the craft, not a verdict on you.
 
-Every piece of work is inspected before it counts here, the same as every piece a job builds.
+Every piece of work is reviewed before it counts here, the same as every piece a job builds.
 
 ## Improve these docs
 

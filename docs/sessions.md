@@ -1,6 +1,6 @@
 # Sessions
 
-A session is one agent (Claude Code or Grok) running in a terminal that the daemon owns. It is what an errand is made of, and a [commission](work.md) starts sessions too: one for the master, one per journeyman and one per inspector. This page is about sessions you start yourself. Closing the Mac app window quits Guild (see [Quitting](#quitting)); open sessions resume the next time it starts. Sessions survive closing your terminal and quitting the command line. Each session normally gets its own git branch and worktree.
+A session is one agent (Claude Code or Grok) running in a terminal that the daemon owns. It is what an errand is made of, and a [commission](work.md) starts sessions too: one for the master, one per builder and one per reviewer. This page is about sessions you start yourself. Closing the Mac app window quits Guild (see [Quitting](#quitting)); open sessions resume the next time it starts. Sessions survive closing your terminal and quitting the command line. Each session normally gets its own git branch and worktree.
 
 ## Starting a session
 

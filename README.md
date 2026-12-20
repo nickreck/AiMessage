@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <b>A guild of AI craftsmen for your codebase. A master plans, journeymen build in their own worktrees, inspectors inspect every piece, and you stay the master who approves.</b>
+  <b>A guild of AI craftsmen for your codebase. A master plans, builders build in their own worktrees, reviewers check every piece, and you stay the master who approves.</b>
 </p>
 
 <p align="center"><sub>Careful work, in small pieces, checked before it counts.</sub></p>
@@ -35,8 +35,8 @@ A **commission** is the careful way to work. You describe what you want and choo
 
 1. **Plan.** A read-only master (the master) studies your repository, asks only what it has to, and writes a plan with the acceptance criteria.
 2. **Slice.** The plan is graded and cut into pieces, each with its own scope. Plain code routes every piece to the cheapest model that fits it and estimates the cost before you approve.
-3. **Build.** One journeyman (a journeyman) makes each piece in its own branch and git worktree, so several can work at once without colliding.
-4. **Review.** An independent inspector (an inspector) checks every piece against its acceptance criteria. Pieces that fail go back to their journeyman.
+3. **Build.** One builder makes each piece in its own branch and git worktree, so several can work at once without colliding.
+4. **Review.** An independent reviewer checks every piece against its acceptance criteria. Pieces that fail go back to their builder.
 5. **Deliver.** The pieces are merged into one integration branch and delivered as one pull request. You review it and decide.
 
 A **errand** is the quick way: one agent, straight away, in a chat or its terminal. Commissions and errands sit in one window and start from the same New menu.
@@ -47,7 +47,7 @@ Read more: [Structured work](docs/work.md), [The factory](docs/factory.md), [Tou
 
 | | |
 | --- | --- |
-| **Commissions that are planned, built and reviewed** | A master plans, journeymen build one piece each, inspectors inspect every piece, and you review one deliverable. The work page shows what needs you first. [Structured work](docs/work.md), [The factory](docs/factory.md) |
+| **Commissions that are planned, built and reviewed** | A master plans, builders build one piece each, reviewers check every piece, and you review one deliverable. The work page shows what needs you first. [Structured work](docs/work.md), [The factory](docs/factory.md) |
 | **You choose how involved to be** | The How involved slider has nine positions, from free rein to strict. It sets what the master may decide alone, how closely it supervises, how strict review is and how much testing is required. |
 | **Cost before you commit** | The plan carries an estimated cost range before you approve it, and monthly dollar and token budgets cap the spend. [Budgets](docs/models-and-budget.md) |
 | **Sessions that do not collide** | One branch and one git worktree per errand or piece, so five agents work in one repo at once. |
@@ -78,8 +78,8 @@ Commissions are started and followed in the Mac app. Detach from an attached ses
 ## Why Guild
 
 - **Plan first.** The master investigates before anyone writes code, and you see the plan, its pieces and its cost before you approve.
-- **Small, scoped pieces.** Each piece names the paths it may touch, so journeymen work in parallel and their changes merge cleanly.
-- **Every piece is inspected.** An independent inspector checks each piece. Nothing is accepted on the journeyman's word.
+- **Small, scoped pieces.** Each piece names the paths it may touch, so builders work in parallel and their changes merge cleanly.
+- **Every piece is reviewed.** An independent reviewer checks each piece. Nothing is accepted on the builder's word.
 - **You are the master.** Pick how involved to be. Approve the plan, answer the questions that matter, review the one deliverable.
 - **Memory shared across sessions and agents.** Decisions, lessons and preferences are captured into a local graph and fed back into the next session, for Claude and Grok alike. Nothing leaves your machine except the model calls.
 - **Spend you can see and cap.** Monthly dollar and token budgets per agent, priced from real transcripts, shown live in the app header.

@@ -18,7 +18,7 @@ In a commission, every piece of the plan is built by the cheapest Claude model t
 
 4. Of the candidates that are installed, not rate limited, priced and within the commission's budget, the one with the lowest estimated cost wins. If none can take it, the piece is blocked and you are asked what to do.
 
-A piece that fails review too often is moved one tier up to a new journeyman; after two such moves it comes to you.
+A piece that fails review too often is moved one tier up to a new builder; after two such moves it comes to you.
 
 ## See the routing
 
@@ -28,7 +28,7 @@ guild work graph WORK          # each piece's grade, tier, builder model and est
 guild work pieces WORK         # status, builder model, cost and branch of every piece
 ```
 
-In the app, the **Errands** section of a request page shows who builds each piece and what it cost. **Settings, Routing** lists the journeymen for each level of the table.
+In the app, the **Errands** section of a request page shows who builds each piece and what it cost. **Settings, Routing** lists the builders for each level of the table.
 
 ## Try it on a made-up piece
 
@@ -57,13 +57,13 @@ Your choice is recorded as an override and kept whenever the plan's graph is rou
 
 ## Change the table
 
-The table is the `work_routing` setting: each tier, `"1"` to `"5"`, maps to an ordered list of candidates with a model, an effort and optionally the kinds of piece they apply to. Edit the journeymen of each level in **Settings, Routing**, or set the table as JSON:
+The table is the `work_routing` setting: each tier, `"1"` to `"5"`, maps to an ordered list of candidates with a model, an effort and optionally the kinds of piece they apply to. Edit the builders of each level in **Settings, Routing**, or set the table as JSON:
 
 ```bash
 guild config set work_routing '{"1":[{"model":"haiku","effort":"low"}],"2":[{"model":"haiku","effort":"medium"}],"3":[{"model":"sonnet","effort":"medium"}],"4":[{"model":"sonnet","effort":"high"}],"5":[{"model":"opus","effort":"high"}]}'
 ```
 
-A table is saved only when every tier has candidates and every model has a known price, effort and kind are valid; otherwise every problem is listed. Set it to `null` to go back to the shipped table. Commissions already planned keep the journeymen they were given.
+A table is saved only when every tier has candidates and every model has a known price, effort and kind are valid; otherwise every problem is listed. Set it to `null` to go back to the shipped table. Commissions already planned keep the builders they were given.
 
 ## Make some paths count as riskier
 

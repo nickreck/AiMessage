@@ -93,7 +93,7 @@ struct RubricLibraryView: View {
                     Button("New rubric") { sheet = .new }
                 }
             } footer: {
-                Text("An inspector judges the written rules. A check passes when its script exits with 0, and a failed check always asks for changes. Changes apply to new commissions; commissions already running keep the rubrics they started with.")
+                Text("A reviewer judges the written rules. A check passes when its script exits with 0, and a failed check always asks for changes. Changes apply to new commissions; commissions already running keep the rubrics they started with.")
             }
             routingGuideSection
         }
@@ -108,7 +108,7 @@ struct RubricLibraryView: View {
     private var routingGuideSection: some View {
         Section {
             if guide.isEmpty {
-                Text("No guide. The master picks journeymen from the grade alone.").foregroundStyle(.secondary)
+                Text("No guide. The master picks builders from the grade alone.").foregroundStyle(.secondary)
             } else {
                 Text(guide).font(AppFont.body).lineLimit(6).textSelection(.enabled)
                 Text("\(guide.count) characters").font(AppFont.meta).foregroundStyle(.secondary)
@@ -116,7 +116,7 @@ struct RubricLibraryView: View {
             ErrorLine(text: guideError)
         } header: {
             HStack {
-                Text("How the master picks journeymen")
+                Text("How the master picks builders")
                 Spacer()
                 Button(guide.isEmpty ? "Upload a guide…" : "Replace…") { chooseGuide() }
                 if !guide.isEmpty { Button("Remove") { saveGuide("") } }
@@ -223,8 +223,8 @@ struct RubricFormSheet: View {
                 Section {
                     TextEditor(text: $draft.markdown)
                         .font(AppFont.body).frame(minHeight: 140)
-                } header: { Text("Rules an inspector judges") } footer: {
-                    Text("Plain text or markdown. The inspector reads these and says whether each piece of work meets them. Journeymen and the master see them too.")
+                } header: { Text("Rules a reviewer judges") } footer: {
+                    Text("Plain text or markdown. The reviewer reads these and says whether each piece of work meets them. Builders and the master see them too.")
                 }
                 Section {
                     if draft.checks.isEmpty { Text("None. Add a check for anything a script can test.").foregroundStyle(.secondary) }

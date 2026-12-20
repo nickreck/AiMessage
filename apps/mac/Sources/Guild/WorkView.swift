@@ -4,7 +4,7 @@ import SwiftUI
 
 /// A commission's page: its header, a strip of pages and the page chosen on it. The Overview comes first
 /// (what was asked, progress, the agents, spend and what needs you); then the master, one page per
-/// journeyman and the pull request once there is one.
+/// builder and the pull request once there is one.
 struct WorkView: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
@@ -75,8 +75,8 @@ struct WorkView: View {
         switch shown {
         case .overview: WorkOverviewPage(controller: controller, detail: detail)
         case .master: WorkMasterPage(controller: controller, detail: detail, openChat: { setChat(true) })
-        case .piece(let id): WorkJourneymanPage(controller: controller, detail: detail, pieceID: id, openChat: { setChat(true) })
-        case .worker: WorkJourneymanPage(controller: controller, detail: detail, pieceID: nil, openChat: { setChat(true) })
+        case .piece(let id): WorkBuilderPage(controller: controller, detail: detail, pieceID: id, openChat: { setChat(true) })
+        case .worker: WorkBuilderPage(controller: controller, detail: detail, pieceID: nil, openChat: { setChat(true) })
         case .pullRequest: WorkPullRequestPage(controller: controller, detail: detail)
         case .bugs: WorkBugsPage(controller: controller)
         }

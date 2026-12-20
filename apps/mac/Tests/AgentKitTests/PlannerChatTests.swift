@@ -168,7 +168,7 @@ final class PlannerChatTests: XCTestCase {
         ]
         let chips = LiveAgent.chips(sessions: sessions, board: board, plannerSession: "")
         XCTAssertEqual(chips.map(\.id), ["m1", "w1", "r1"])
-        XCTAssertEqual(chips.map(\.label), ["Master", "Journeyman: Login endpoint", "Inspector: Login screen"])
+        XCTAssertEqual(chips.map(\.label), ["Master", "Builder: Login endpoint", "Reviewer: Login screen"])
         XCTAssertEqual(LiveAgent.chips(sessions: [], board: nil, plannerSession: "m9").map(\.id), ["m9"])
         XCTAssertTrue(LiveAgent.chips(sessions: [], board: nil, plannerSession: "").isEmpty)
     }

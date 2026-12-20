@@ -36,7 +36,7 @@ Every test must be isolated: no shared state, no dependence on order, no race co
 
 ## One view, two audiences
 
-The Mac app has one view. Commissions (a master plans, journeymen build, inspectors check) and errands (one agent, straight away) are listed together and started from the same New menu. There is no second view to keep in step.
+The Mac app has one view. Commissions (a master plans, builders build, reviewers check) and errands (one agent, straight away) are listed together and started from the same New menu. There is no second view to keep in step.
 
 The setting `audience` (asked in the setup wizard, changeable in Settings, General) changes how much technical detail the user sees:
 

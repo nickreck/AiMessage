@@ -101,14 +101,14 @@ struct CostsPanel: View {
                 }
                 if !a[2].groups.isEmpty || !a[3].groups.isEmpty {
                     HStack(alignment: .top, spacing: AppSpacing.xl) {
-                        ReportSection("Spend by commission", note: "Each commission's master, journeymen and inspectors together.") { AnswerBars(answer: a[3], measure: "cost", limit: 15) }
-                        ReportSection("Spend by role", note: "Errands, masters, journeymen and inspectors.") { AnswerTable(answer: a[4], dimLabels: ["role": "Role"]) }
+                        ReportSection("Spend by commission", note: "Each commission's master, builders and reviewers together.") { AnswerBars(answer: a[3], measure: "cost", limit: 15) }
+                        ReportSection("Spend by role", note: "Errands, masters, builders and reviewers.") { AnswerTable(answer: a[4], dimLabels: ["role": "Role"]) }
                     }
                     ReportSection("Each commission's agents", note: "Spend, sessions and time of each commission's agents. Waiting is time an agent sat idle until you answered.") {
                         AnswerTable(answer: a[2], dimLabels: ["work": "Commission"])
                     }
                 } else if !a[4].groups.isEmpty {
-                    ReportSection("Spend by role", note: "Errands, masters, journeymen and inspectors.") { AnswerTable(answer: a[4], dimLabels: ["role": "Role"]) }
+                    ReportSection("Spend by role", note: "Errands, masters, builders and reviewers.") { AnswerTable(answer: a[4], dimLabels: ["role": "Role"]) }
                 }
                 noteLines(a)
             }

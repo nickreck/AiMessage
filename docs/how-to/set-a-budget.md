@@ -29,7 +29,7 @@ When any limit is at 80 percent or more, starting a session asks first: `Start a
 
 ## Give a commission its own budget
 
-A commission's budget caps what its master, journeymen and inspectors cost together.
+A commission's budget caps what its master, builders and reviewers cost together.
 
 - **When you start it:** the **Budget** field of the New commission sheet, or `--cap`:
 
@@ -47,7 +47,7 @@ A commission's budget caps what its master, journeymen and inspectors cost toget
 
 ## What happens near the budget
 
-- The plan comes with an **estimated cost range** before you approve it, and journeymen are routed only to models whose low estimate fits what the commission may still spend.
+- The plan comes with an **estimated cost range** before you approve it, and builders are routed only to models whose low estimate fits what the commission may still spend.
 - At **80 percent** you get a "Close to your budget" notice.
 - At **100 percent** the commission pauses (nothing is lost) and a decision asks you. The card shows the budget and what was spent, with a **Raise the budget to $** field that suggests half again. Approve to raise it and carry on, or say no to keep the commission paused.
 

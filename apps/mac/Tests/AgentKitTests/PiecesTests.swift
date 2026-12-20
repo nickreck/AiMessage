@@ -45,7 +45,7 @@ final class PiecesTests: XCTestCase {
     func testBuilderInPlainWords() {
         XCTAssertEqual(PieceText.builder(model: "claude-opus-5-5", effort: "xhigh"), "Opus 5.5, extra careful")
         XCTAssertEqual(PieceText.builder(model: "sonnet", effort: ""), "Sonnet")
-        XCTAssertEqual(PieceText.builder(model: "", effort: "high"), "No journeyman yet")
+        XCTAssertEqual(PieceText.builder(model: "", effort: "high"), "No builder yet")
     }
 
     func testBoardReadsPiecesAndWordsThem() throws {
@@ -79,7 +79,7 @@ final class PiecesTests: XCTestCase {
         let a = board.pieces[0]
         XCTAssertEqual(a.title, "a")
         XCTAssertEqual(a.statusText, "Waiting on others")
-        XCTAssertEqual(a.builderText, "No journeyman yet")
+        XCTAssertEqual(a.builderText, "No builder yet")
         XCTAssertEqual(a.costText, "")
         XCTAssertEqual(a.gradeText, "")
         XCTAssertFalse(a.canRetry)
@@ -102,7 +102,7 @@ final class PiecesTests: XCTestCase {
         let blocked = try XCTUnwrap(PieceRow(piece("a", status: "blocked", extra: ["blocked_reason": "no builder", "assignment": ["considered": considered] as JSON])))
         XCTAssertTrue(blocked.canRetry && blocked.canSkip && blocked.canReroute)
         XCTAssertEqual(blocked.problem, "no builder")
-        XCTAssertEqual(blocked.choices.count, 2, "the same journeyman is listed once")
+        XCTAssertEqual(blocked.choices.count, 2, "the same builder is listed once")
         XCTAssertEqual(blocked.choices[0].label, "Sonnet, careful (about $0.40 to $1.32)")
         XCTAssertEqual(blocked.choices[1].label, "Opus, steady (cannot run now: rate limited)")
         let building = try XCTUnwrap(PieceRow(piece("b", status: "building", extra: ["assignment": ["considered": considered] as JSON])))
@@ -146,7 +146,7 @@ final class PiecesTests: XCTestCase {
             WorkEntry(["id": 7, "kind": "owner_question", "title": "Piece \"api\" cannot ...",
                        "data": ["kind": kind, "piece": piece, "questions": [["question": "Piece \"api\" cannot ...", "options": []]]] as JSON])!
         }
-        XCTAssertEqual(PieceDecisions.headline(entry("piece_blocked"), pieceTitle: "Add search API"), "No journeyman can take \u{201C}Add search API\u{201D} right now. What now?")
+        XCTAssertEqual(PieceDecisions.headline(entry("piece_blocked"), pieceTitle: "Add search API"), "No builder can take \u{201C}Add search API\u{201D} right now. What now?")
         XCTAssertEqual(PieceDecisions.headline(entry("piece_failed"), pieceTitle: "Add search API"), "\u{201C}Add search API\u{201D} did not work out. Try again or skip it?")
         XCTAssertEqual(PieceDecisions.headline(entry("merge_conflict")), "\u{201C}api\u{201D} clashes with other work. Try again or skip it?")
         XCTAssertEqual(PieceDecisions.headline(entry("pr_failed", piece: "")), "The pull request could not be opened. Try again?")

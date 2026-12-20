@@ -1,6 +1,6 @@
 # Tour of the Mac app
 
-Everything the app does, in the order you will meet it. The recordings below were made before the rename, so they may show the app's earlier name where the app now says Guild. One window holds all your work. A **commission** is something you ask for: a master makes a plan, you approve it, journeymen do the work, and you review one deliverable. An **errand** goes straight to one agent, in a chat or its terminal, with the developer tools (Ship, Change Model, Compare, the side-by-side lanes) to hand. You start them from the same three buttons.
+Everything the app does, in the order you will meet it. The recordings below were made before the rename, so they may show the app's earlier name where the app now says Guild. One window holds all your work. A **commission** is something you ask for: a master makes a plan, you approve it, builders do the work, and you review one deliverable. An **errand** goes straight to one agent, in a chat or its terminal, with the developer tools (Ship, Change Model, Compare, the side-by-side lanes) to hand. You start them from the same three buttons.
 
 ## The work page
 
@@ -19,11 +19,11 @@ Click a request in the list on the left. Top to bottom:
 - **Plan**: one row, folded away: the version, how old it is and how long it takes to read. Click it to read the whole plan, with the earlier versions and a line-by-line comparison.
 - **Pieces**: the plan cut into pieces, with who builds each, where it stands and what it cost.
 - **Deliverable**: the link to what was built, once there is one.
-- **Spend**: "$1.20 of $5.00" with a bar, and the split between master and journeyman. **Change budget** is there too.
+- **Spend**: "$1.20 of $5.00" with a bar, and the split between master and builder. **Change budget** is there too.
 - **How involved do you want to be?** The slider, live.
 - **Message the master**: type to it at any time. **Chat with the master** at the top opens the conversation as a panel on the right; Esc or a click on the dimmed page closes it.
 - **Activity**: what happened, in plain sentences, newest first, with filters.
-- **Agents**, folded away: "Master: Opus 5.5", "Journeyman: Sonnet 4.5", with **Open session** to read an agent's chat.
+- **Agents**, folded away: "Master: Opus 5.5", "Builder: Sonnet 4.5", with **Open session** to read an agent's chat.
 
 The request menu (More) pauses and resumes, changes the budget, restarts an agent, opens the agents' chats (**Open session**) and cancels or closes the request.
 

@@ -1,6 +1,6 @@
 # Guild docs
 
-Guild is a guild of AI craftsmen for your codebase. A planner plans the work, builders make it in their own worktrees, reviewers inspect every piece, and you stay the master who approves. These pages explain how to use it and how it works.
+Guild is a guild of AI craftsmen for your codebase. A planner plans the work, builders make it in their own worktrees, reviewers check every piece, and you stay the master who approves. These pages explain how to use it and how it works.
 
 The app is called Guild; its command is `guild`.
 

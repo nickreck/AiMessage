@@ -1,6 +1,6 @@
 # Your first commission
 
-In this tutorial you hand Guild a small change as a **commission** and follow it from the request to a pull request. A master plans it, journeymen build it, inspectors inspect it, and you approve. It takes about as long as the change itself, and you will see every stage of the guild at work.
+In this tutorial you hand Guild a small change as a **commission** and follow it from the request to a pull request. A master plans it, builders build it, reviewers check it, and you approve. It takes about as long as the change itself, and you will see every stage of the guild at work.
 
 You need a Mac with macOS 26 or later, a GitHub account, and a small git repository you know well. Pick a change you could describe in two sentences, such as "add a `--version` flag to the command line" or "make the date format on the settings page match the rest of the app".
 
@@ -59,21 +59,21 @@ If something is wrong, press **Send back** and give a reason; the master revises
 
 ## 5. Watch the pieces get built and reviewed
 
-After approval the status moves to **Building**. Guild creates an integration branch, and one journeyman per piece starts in its own branch and git worktree. Pieces that do not depend on each other are built at the same time.
+After approval the status moves to **Building**. Guild creates an integration branch, and one builder per piece starts in its own branch and git worktree. Pieces that do not depend on each other are built at the same time.
 
 The **Errands** section shows each piece, who builds it, where it stands and what it cost. A piece goes through these states:
 
-1. **Building**: the journeyman works inside the piece's scope, runs the tests and reports what it did.
-2. **Being reviewed**: an independent, read-only inspector checks the piece against its acceptance criteria and the review checklist. The verdict is computed from what it found.
-3. **Accepted and merged**: the master reads the review and either accepts the piece, which merges it into the integration branch, or sends the same journeyman back with the findings it agrees with.
+1. **Building**: the builder works inside the piece's scope, runs the tests and reports what it did.
+2. **Being reviewed**: an independent, read-only reviewer checks the piece against its acceptance criteria and the review checklist. The verdict is computed from what it found.
+3. **Accepted and merged**: the master reads the review and either accepts the piece, which merges it into the integration branch, or sends the same builder back with the findings it agrees with.
 
-You do not have to watch. If a journeyman asks the master something it may not answer alone, or a piece gets stuck, it shows up as a decision for you, and the Dock icon counts it. Open **Agents** to see which model runs each role, and **Open session** to read an agent's chat.
+You do not have to watch. If a builder asks the master something it may not answer alone, or a piece gets stuck, it shows up as a decision for you, and the Dock icon counts it. Open **Agents** to see which model runs each role, and **Open session** to read an agent's chat.
 
 The **Spend** card shows what the commission has cost so far against its budget. At 80 percent of the budget you are told; at 100 percent the commission pauses and asks whether to raise it.
 
 ## 6. Review the deliverable
 
-When every piece is merged, the master checks the integrated branch as a whole (with one more review when there were two or more pieces), then finishes. Guild pushes the integration branch and opens **one draft pull request**. Its body lists the objective, the pieces with their journeymen and costs, the acceptance checklist and the master's report. The status becomes **Delivered** and the **Deliverable** card links to the pull request.
+When every piece is merged, the master checks the integrated branch as a whole (with one more review when there were two or more pieces), then finishes. Guild pushes the integration branch and opens **one draft pull request**. Its body lists the objective, the pieces with their builders and costs, the acceptance checklist and the master's report. The status becomes **Delivered** and the **Deliverable** card links to the pull request.
 
 Now it is your turn as the master. Read the pull request the way you would read a colleague's: check out the branch, run it, and read the diff against the acceptance criteria. When you are happy, mark it ready and merge it on GitHub (or with `gh pr merge`).
 
@@ -95,7 +95,7 @@ guild work pieces WORK      # every piece: status, builder model, cost, branch
 ## What you learned
 
 - A commission is planned before anyone writes code, and you see the plan, its pieces and its cost before you approve.
-- Each piece is built in isolation and inspected before it counts.
+- Each piece is built in isolation and reviewed before it counts.
 - You stay in charge throughout: questions, approvals and budget come to you, and you merge the result.
 
 Next: [Choosing how involved to be](choosing-autonomy.md), or read [Structured work](../work.md) for the full reference.

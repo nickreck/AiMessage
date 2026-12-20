@@ -40,9 +40,9 @@ struct WorkMenu: View {
                 Button("Master chat") { model.openSession(work.managerSession) }
             }
             if !work.workerSession.isEmpty {
-                Button("Journeyman chat") { model.openSession(work.workerSession) }
+                Button("Builder chat") { model.openSession(work.workerSession) }
             }
-            Button("Master and journeyman side by side") { model.openWorkSideBySide(work.id) }
+            Button("Master and builder side by side") { model.openWorkSideBySide(work.id) }
                 .disabled(pair == nil)
         }
         if !work.isReadOnly {

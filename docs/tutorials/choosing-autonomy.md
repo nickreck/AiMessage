@@ -1,6 +1,6 @@
 # Choosing how involved to be
 
-Every commission has a **How involved** slider. It is how you, the master, decide how much the guild does on its own: what the master may decide alone, when it must stop and ask you, how strict the review of each piece is, and how much testing the journeymen must add. This tutorial explains what the slider changes and works through four commissions that each call for a different setting.
+Every commission has a **How involved** slider. It is how you, the master, decide how much the guild does on its own: what the master may decide alone, when it must stop and ask you, how strict the review of each piece is, and how much testing the builders must add. This tutorial explains what the slider changes and works through four commissions that each call for a different setting.
 
 The full rules, including every gate at every level, are in [Structured work: Autonomy](../work.md#autonomy).
 
@@ -18,14 +18,14 @@ The slider has nine positions:
 | 6 | Careful | It asks about every assumption |
 | 7 | Close | It asks before choosing between approaches, and before revising an approved plan |
 | 8 | Very close | As close, and you sign off the acceptance criteria |
-| 9 | Strict | As very close, with the closest supervision of the journeymen |
+| 9 | Strict | As very close, with the closest supervision of the builders |
 
 Under the slider the app sums up the position in three groups: what the master **decides alone**, what it **decides and tells you**, and what it **asks first**. Read those lines as you move the slider: they are the real policy, drawn from the daemon.
 
 Three things never change, whatever the position:
 
 - **Risky decisions always come to you**: anything irreversible, destructive, external or costly.
-- **A plan that gives journeymen a write skill** (a database or cloud account that can change things) needs your approval. See [Skills in a plan](../skills.md#skills-in-a-plan).
+- **A plan that gives builders a write skill** (a database or cloud account that can change things) needs your approval. See [Skills in a plan](../skills.md#skills-in-a-plan).
 - **Every question can be answered with "You decide"**, which hands that one decision back to the master.
 
 ## What the positions decide
@@ -41,7 +41,7 @@ Each decision the master meets has a class, and the position sets a gate for eac
 | Scope change | inform | ask | ask | ask | ask | ask | ask | ask | ask |
 | Risky | ask | ask | ask | ask | ask | ask | ask | ask | ask |
 
-The row to look at first is **handoff**. From position 4 up you approve the plan before any journeyman starts. At 1 to 3 the plan is handed off on its own and you read it afterwards (unless something risky is in it).
+The row to look at first is **handoff**. From position 4 up you approve the plan before any builder starts. At 1 to 3 the plan is handed off on its own and you read it afterwards (unless something risky is in it).
 
 ## Fine-tuning the dials
 
@@ -52,11 +52,11 @@ Each position is a preset of eight **dials**, each from 1 (loosest) to 5 (strict
 | Discovery | How much the master investigates before it plans |
 | Requirements gathering | How much it asks you about what you want. At 5 you sign off the acceptance criteria |
 | Master freedom | What it decides alone: approach, handoff, plan revisions and scope |
-| Plan detail | How much detail the plan gives the journeymen |
-| Supervision | How closely it follows the journeymen's work |
-| Answering journeymen's questions | What it may answer alone when a journeyman or inspector asks it something |
+| Plan detail | How much detail the plan gives the builders |
+| Supervision | How closely it follows the builders's work |
+| Answering builders's questions | What it may answer alone when a builder or reviewer asks it something |
 | Code review | How strict the independent review of each piece is |
-| Testing | How much automated testing the journeymen must add |
+| Testing | How much automated testing the builders must add |
 
 Every preset leaves the last three dials (answering questions, code review and testing) at 3, the shipped standard. Change them when the commission calls for it:
 
@@ -65,13 +65,13 @@ Every preset leaves the last three dials (answering questions, code review and t
 
 ## The slider is live
 
-You can move the slider or a dial while a commission runs, from **How involved do you want to be?** on the request page. The master is told the new policy at once, and when code review or testing changes, every journeyman at work is told the new standard. Questions already open stay open.
+You can move the slider or a dial while a commission runs, from **How involved do you want to be?** on the request page. The master is told the new policy at once, and when code review or testing changes, every builder at work is told the new standard. Questions already open stay open.
 
 ## Four worked examples
 
 ### A rename in code you know well: Light touch (3)
 
-"Rename the `timeout` setting to `request_timeout` everywhere, keeping the old name as an alias." You know exactly what you want and the change is mechanical. At Light touch the master chooses the approach itself, tells you its assumptions as checkpoints, and hands the plan off without waiting. You read the plan in the request page while the journeymen work, and you review the pull request at the end.
+"Rename the `timeout` setting to `request_timeout` everywhere, keeping the old name as an alias." You know exactly what you want and the change is mechanical. At Light touch the master chooses the approach itself, tells you its assumptions as checkpoints, and hands the plan off without waiting. You read the plan in the request page while the builders work, and you review the pull request at the end.
 
 ### A feature whose details are still open: Careful (6)
 

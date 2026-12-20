@@ -286,7 +286,7 @@ public enum ActivityText {
         case "directive" where e.isMirroredOwnerMessage:
             let prefix = "The owner told the worker:"
             let text = e.body.hasPrefix(prefix) ? String(e.body.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines) : e.body
-            return WorkFeedView.Row(symbol: "arrow.turn.up.right", headline: "You messaged the journeyman, and the master was told", detail: text)
+            return WorkFeedView.Row(symbol: "arrow.turn.up.right", headline: "You messaged the builder, and the master was told", detail: text)
         case "directive":
             if e.fromRole == "owner" { return WorkFeedView.Row(symbol: "text.bubble", headline: "You messaged the master", detail: e.body) }
             if e.title == "Kickoff" { return WorkFeedView.Row(symbol: "paperplane", headline: "Commission sent to the master", detail: "") }
@@ -295,30 +295,30 @@ public enum ActivityText {
             return WorkFeedView.Row(symbol: "text.bubble", headline: "The master replied" + suffix(plain(e.body.isEmpty ? e.title : e.body)), detail: "")
         case "consult":
             let reply = WorkConsult.answer(to: e, in: entries)
-            return WorkFeedView.Row(symbol: "bubble.left.and.bubble.right", headline: "The journeyman asked the master" + suffix(e.consultQuestion),
+            return WorkFeedView.Row(symbol: "bubble.left.and.bubble.right", headline: "The builder asked the master" + suffix(e.consultQuestion),
                                     detail: reply.map { "Master answered: " + $0.body } ?? d.str("context"),
                                     chip: WorkConsult.kindLabel(e.consultKind), state: reply == nil ? "Waiting" : "Answered")
         case "consult_answer":
-            return WorkFeedView.Row(symbol: "arrowshape.turn.up.left", headline: "The master answered the journeyman", detail: e.body)
+            return WorkFeedView.Row(symbol: "arrowshape.turn.up.left", headline: "The master answered the builder", detail: e.body)
         case "worker_idle":
-            return WorkFeedView.Row(symbol: "moon.zzz", headline: "The journeyman is waiting for the master", detail: "", quiet: true)
+            return WorkFeedView.Row(symbol: "moon.zzz", headline: "The builder is waiting for the master", detail: "", quiet: true)
         case "stalled":
             let detail = ([e.body] + WorkSupervision.loopRounds(e)).filter { !$0.isEmpty }.joined(separator: "\n")
             return WorkFeedView.Row(symbol: "exclamationmark.triangle", headline: "Stuck" + suffix(WorkNeeds.noticeTitle(e) == "Stalled" ? "" : WorkNeeds.noticeTitle(e)), detail: detail)
         case "violation":
             return WorkFeedView.Row(symbol: "lock.trianglebadge.exclamationmark", headline: "The master tried to change files and was stopped", detail: e.body)
         case "progress" where e.isRefresh:
-            return WorkFeedView.Row(symbol: "arrow.triangle.2.circlepath", headline: "The master looked at the journeyman's latest work", detail: "")
+            return WorkFeedView.Row(symbol: "arrow.triangle.2.circlepath", headline: "The master looked at the builder's latest work", detail: "")
         case "progress":
             if d.bool("pr_ended") { return WorkFeedView.Row(symbol: "arrow.triangle.merge", headline: "The deliverable was merged or closed", detail: e.body) }
             if d.bool("done") {
                 let detail = [d.str("summary"), d.str("verification")].filter { !$0.isEmpty }.joined(separator: "\n")
-                return WorkFeedView.Row(symbol: "checkmark.circle", headline: "The journeyman says it is finished", detail: detail)
+                return WorkFeedView.Row(symbol: "checkmark.circle", headline: "The builder says it is finished", detail: detail)
             }
             if !d.str("milestone").isEmpty { return WorkFeedView.Row(symbol: "target", headline: "Progress" + suffix(d.str("milestone")), detail: d.str("summary")) }
             if e.title == "Worker started" { return WorkFeedView.Row(symbol: "play.circle", headline: "Building started", detail: d.int("plan_version").map { "From plan version \($0)" } ?? "") }
             if e.title.hasSuffix(" restarted") {
-                let who = e.title.lowercased().hasPrefix("worker") ? "The journeyman" : "The master"
+                let who = e.title.lowercased().hasPrefix("worker") ? "The builder" : "The master"
                 return WorkFeedView.Row(symbol: "arrow.clockwise.circle", headline: who + " was restarted", detail: "", quiet: true)
             }
             if d["handoff_session"] != nil { return WorkFeedView.Row(symbol: "play.circle", headline: "A separate run was started from the plan", detail: "") }
@@ -347,7 +347,7 @@ public enum ActivityText {
     /// Developer words in text this app composes itself are swapped for the business ones.
     public static func plain(_ text: String) -> String {
         var out = text
-        for (from, to) in [("workers", "journeymen"), ("Workers", "Journeymen"), ("worker", "journeyman"), ("Worker", "Journeyman"),
+        for (from, to) in [("workers", "builders"), ("Workers", "Builders"), ("worker", "builder"), ("Worker", "Builder"),
                            ("managers", "masters"), ("Managers", "Masters"), ("manager", "master"), ("Manager", "Master")] {
             out = out.replacingOccurrences(of: from, with: to)
         }

@@ -190,7 +190,7 @@ private struct LiveBoxCard: View {
 
     private var statusText: String {
         if snapshot.working { return snapshot.doing.isEmpty ? "Thinking" : snapshot.doing }
-        if waiting { return "Waiting for the journeyman" }
+        if waiting { return "Waiting for the builder" }
         return snapshot.last.isEmpty ? "Idle" : "Idle · last: " + snapshot.last
     }
 }
