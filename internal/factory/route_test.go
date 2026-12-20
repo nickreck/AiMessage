@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/pricing"
+	"github.com/nickreck/guild/internal/pricing"
 )
 
 // fakeAvail is an injectable Availability: models in missing are not installed, in limited are

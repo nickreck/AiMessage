@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/analytics"
+	"github.com/nickreck/guild/internal/analytics"
 )
 
 func TestReportFlagsValidate(t *testing.T) {

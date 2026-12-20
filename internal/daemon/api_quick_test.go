@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/chat"
-	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/work"
 )
 
 const quickMarker = "You are working in quick mode"
@@ -49,7 +49,7 @@ func TestQuickSessionLaunchesWithTheQuickContractOnCreateAndRestore(t *testing.T
 			t.Fatal(err)
 		}
 	}
-	h.srv.sess = sessions.New(h.srv.store, events.New(), "aimessage")
+	h.srv.sess = sessions.New(h.srv.store, events.New(), "guild")
 	h.srv.sess.Profile = h.srv.profileFor
 	if err := h.srv.sess.Restore(); err != nil {
 		t.Fatal(err)

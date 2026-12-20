@@ -12,10 +12,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/client"
-	"github.com/nickreck/aimessage/internal/memory"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/client"
+	"github.com/nickreck/guild/internal/memory"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 // State events the session daemon understands.
@@ -25,9 +25,9 @@ const (
 	Approval = "approval"
 )
 
-// CaptureEnv marks agent runs started by aimessage itself (memory capture);
+// CaptureEnv marks agent runs started by guild itself (memory capture);
 // their hooks must not run, or capture would recurse.
-const CaptureEnv = "AIMESSAGE_CAPTURE"
+const CaptureEnv = "GUILD_CAPTURE"
 
 // In-flight events: a tool or subagent starting or ending. They report the
 // work the daemon counts, so a session stays working while it runs even after
@@ -48,8 +48,8 @@ const (
 	inflightTurnEnd       = "turn-end"
 )
 
-// Run handles `aimessage hook ...`. It fails open: a missing daemon exits 0.
-// State events need AIMESSAGE_SESSION; memory events run for any agent.
+// Run handles `guild hook ...`. It fails open: a missing daemon exits 0.
+// State events need GUILD_SESSION; memory events run for any agent.
 func Run(args []string, stdin io.Reader) error {
 	if len(args) == 0 {
 		return fmt.Errorf("hook needs an event")
@@ -58,7 +58,7 @@ func Run(args []string, stdin io.Reader) error {
 		return nil
 	}
 	event := args[0]
-	session := os.Getenv("AIMESSAGE_SESSION")
+	session := os.Getenv("GUILD_SESSION")
 	body, _ := io.ReadAll(io.LimitReader(stdin, 1<<20))
 	var payload struct {
 		SessionID string `json:"session_id"`
@@ -267,7 +267,7 @@ func ClaudeSettings(exe string) map[string]any {
 		"Notification":       hook(Approval),
 	}}
 	// Claude only tells its status line command how much of the 5 hour and
-	// weekly limits is used, so every session carries aimessage's, unless the
+	// weekly limits is used, so every session carries guild's, unless the
 	// user has a status line of their own (there is one slot). This is here and
 	// not only in the global wiring because a preview build never wires global
 	// config.
@@ -278,7 +278,7 @@ func ClaudeSettings(exe string) map[string]any {
 }
 
 // userHasOwnStatusLine reports whether ~/.claude/settings.json sets a status
-// line that is not aimessage's.
+// line that is not guild's.
 func userHasOwnStatusLine() bool {
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -304,15 +304,15 @@ func userHasOwnStatusLine() bool {
 	return true
 }
 
-// GrokFile is the global hook file. Handlers no-op without AIMESSAGE_SESSION.
+// GrokFile is the global hook file. Handlers no-op without GUILD_SESSION.
 func GrokFile(exe string) map[string]any {
 	return ClaudeSettings(exe)
 }
 
-// Statusline handles `aimessage statusline`, which Claude Code runs to draw its
+// Statusline handles `guild statusline`, which Claude Code runs to draw its
 // status line. It forwards the rate limits Claude reports to the daemon and
 // prints a short "5h 58% left · week 40% left · $1.23" line (the cost is the
-// session's, and is left out outside an aimessage session). It fails open like the hooks.
+// session's, and is left out outside an guild session). It fails open like the hooks.
 func Statusline(stdin io.Reader, out io.Writer) {
 	if os.Getenv(CaptureEnv) != "" {
 		return

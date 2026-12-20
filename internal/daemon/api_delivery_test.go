@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/analytics"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/analytics"
+	"github.com/nickreck/guild/internal/store"
 )
 
 func TestAnalyticsDeliveryEndpoint(t *testing.T) {

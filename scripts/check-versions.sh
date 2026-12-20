@@ -21,9 +21,9 @@ for a in "$@"; do
 done
 
 v=$(sed -nE 's/^var Version = "([^"]+)".*/\1/p' internal/version/version.go)
-m=$(sed -nE 's/^var version = "([^"]+)".*/\1/p' cmd/aimessage/main.go)
+m=$(sed -nE 's/^var version = "([^"]+)".*/\1/p' cmd/guild/main.go)
 if [ -z "$v" ] || [ "$v" != "$m" ]; then
-  echo "::error::internal/version/version.go ($v) and cmd/aimessage/main.go ($m) must agree" >&2
+  echo "::error::internal/version/version.go ($v) and cmd/guild/main.go ($m) must agree" >&2
   exit 1
 fi
 if [ "$release" = 1 ] || [ "$cask" = 1 ]; then

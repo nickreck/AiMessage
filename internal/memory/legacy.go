@@ -6,19 +6,21 @@ import (
 	"strings"
 )
 
-// This product was called agentctl before it was AiMessage. Hooks, files and MCP
-// entries written under the old name are in the user's Claude and Grok config, and
-// the old app's binary is about to be replaced: left alone they would point at
-// nothing, and every agent start would report a failing hook. Wiring removes them.
-const (
-	legacyName = "agentctl"
-	legacyMCP  = "agentctl-memory"
+// This product was called agentctl, then aimessage, before it was Guild. Hooks, files and MCP
+// entries written under an old name are in the user's Claude and Grok config, and the old app's
+// binary is about to be replaced: left alone they would point at nothing, and every agent start
+// would report a failing hook. Wiring removes them.
+var (
+	// legacyNames are the old binary and hook-file names, newest first.
+	legacyNames = []string{"aimessage", "agentctl"}
+	// legacyMCPs are the memory MCP servers the old names registered.
+	legacyMCPs = []string{"aimessage-memory", "agentctl-memory"}
 )
 
-// isOurExe reports whether a binary is this product's, under its current or its old name.
+// isOurExe reports whether a binary is this product's, under its current or an old name.
 func isOurExe(exe string) bool {
 	base := filepath.Base(exe)
-	return strings.Contains(base, "aimessage") || strings.Contains(base, legacyName)
+	return strings.Contains(base, "guild") || isLegacyExe(exe)
 }
 
 // hookExe is the binary of a hook command written as `"<exe>" hook EVENT`, or as a bare path.
@@ -35,17 +37,29 @@ func hookExe(command string) string {
 }
 
 func isLegacyExe(exe string) bool {
-	return strings.Contains(filepath.Base(exe), legacyName)
+	base := filepath.Base(exe)
+	for _, name := range legacyNames {
+		if strings.Contains(base, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // removeLegacy deletes what the old name left behind: Grok's hook file and the old memory MCP entry.
 // Claude's old hooks and status line are replaced by the normal wiring, which recognises them.
 func removeLegacy(home string) error {
-	if err := os.Remove(filepath.Join(home, ".grok", "hooks", legacyName+".json")); err != nil && !os.IsNotExist(err) {
-		return err
+	for _, name := range legacyNames {
+		if err := os.Remove(filepath.Join(home, ".grok", "hooks", name+".json")); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 	}
 	for _, path := range mcpPaths(home) {
-		if err := editMCP(path, false, func(servers map[string]any) { delete(servers, legacyMCP) }); err != nil {
+		if err := editMCP(path, false, func(servers map[string]any) {
+			for _, name := range legacyMCPs {
+				delete(servers, name)
+			}
+		}); err != nil {
 			return err
 		}
 	}
@@ -54,13 +68,18 @@ func removeLegacy(home string) error {
 
 // hasLegacy reports whether anything wired under the old name is still in the user's config.
 func hasLegacy(home string) bool {
-	if _, err := os.Stat(filepath.Join(home, ".grok", "hooks", legacyName+".json")); err == nil {
-		return true
+	for _, name := range legacyNames {
+		if _, err := os.Stat(filepath.Join(home, ".grok", "hooks", name+".json")); err == nil {
+			return true
+		}
 	}
 	for _, path := range mcpPaths(home) {
 		if root, ok := readJSON(path); ok {
-			if servers, _ := root["mcpServers"].(map[string]any); servers[legacyMCP] != nil {
-				return true
+			servers, _ := root["mcpServers"].(map[string]any)
+			for _, name := range legacyMCPs {
+				if servers[name] != nil {
+					return true
+				}
 			}
 		}
 	}

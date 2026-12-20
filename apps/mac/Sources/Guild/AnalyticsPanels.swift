@@ -324,7 +324,7 @@ struct CodePanel: View {
         ExploreQuery(dataset: "git", by: ["kind"], measures: ["events"], sort: "-events"),
         ExploreQuery(dataset: "git", by: ["author"], measures: ["commits", "additions", "deletions", "prs_opened", "comments", "reviews"],
                      wheres: [.init(dim: "author", values: ["(none)"], not: true)], sort: "-commits", limit: 15),
-        // 7-8: pull requests of AiMessage sessions.
+        // 7-8: pull requests of Guild sessions.
         ExploreQuery(dataset: "prs", measures: ["prs", "merged", "merge_rate", "avg_time_to_merge_sec", "avg_size", "comments", "ci_failing", "failing_checks"]),
         ExploreQuery(dataset: "prs", by: ["state"], measures: ["prs", "avg_time_to_merge_sec", "avg_size", "comments"]),
         // 9: to-dos.

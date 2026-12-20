@@ -13,10 +13,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/chat"
-	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/sessions"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/sessions"
 )
 
 // chatAgent replaces the harness's fake claude with one that speaks
@@ -28,7 +28,7 @@ case "$1" in
 --help) echo "--model 'opus' claude"; exit 0;;
 auth) echo '{"loggedIn":true}'; exit 0;;
 esac
-echo "$@" >> "$AIMESSAGE_HOME/argv.log"
+echo "$@" >> "$GUILD_HOME/argv.log"
 while IFS= read -r line; do
   case "$line" in *'"type":"user"'*) ;; *) continue;; esac
   text=${line#*\"content\":\"}; text=${text%%\"*}
@@ -234,7 +234,7 @@ func TestChatThreadSurvivesADaemonRestart(t *testing.T) {
 	}
 
 	// a new manager on the same store restores the session and its thread
-	h.srv.sess = sessions.New(h.srv.store, events.New(), "aimessage")
+	h.srv.sess = sessions.New(h.srv.store, events.New(), "guild")
 	if err := h.srv.sess.Restore(); err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +363,7 @@ case "$1" in
 auth) echo '{"loggedIn":true}'; exit 0;;
 models) printf 'Default model: grok-4\n- grok-4 (default)\n'; exit 0;;
 esac
-echo "$@" >> "$AIMESSAGE_HOME/argv.log"
+echo "$@" >> "$GUILD_HOME/argv.log"
 while IFS= read -r line; do
   id=""; [[ $line =~ \"id\":([0-9]+) ]] && id=${BASH_REMATCH[1]}
   case "$line" in

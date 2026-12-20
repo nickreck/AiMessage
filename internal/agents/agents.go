@@ -162,12 +162,12 @@ type Info struct {
 var claudeCandidates = []string{"claude", "claude-code"}
 var grokCandidates = []string{"grok", "grok-build"}
 
-// CursorBin is the retired Cursor Agent CLI. AiMessage never runs it; it only
+// CursorBin is the retired Cursor Agent CLI. Guild never runs it; it only
 // offers to upgrade it to Grok Build (see MigrateCursor).
 const CursorBin = "cursor-agent"
 
 // InstallCommand is the shell command that installs a tool's CLI, or "" when
-// there is none. The daemon's Tools pane and aimessage setup both use it.
+// there is none. The daemon's Tools pane and guild setup both use it.
 func InstallCommand(tool string) string {
 	switch tool {
 	case Claude:
@@ -191,13 +191,13 @@ func GrokSetupCommand() string {
 }
 
 // Find locates a tool binary and checks that it identifies as that product.
-// Order: configured path, AIMESSAGE_CLAUDE_BIN / AIMESSAGE_GROK_BIN, then candidates.
+// Order: configured path, GUILD_CLAUDE_BIN / GUILD_GROK_BIN, then candidates.
 // A bare "agent" binary is never accepted.
 func Find(tool, configured string) (Info, error) {
-	envKey := "AIMESSAGE_CLAUDE_BIN"
+	envKey := "GUILD_CLAUDE_BIN"
 	cands := claudeCandidates
 	if tool == Grok {
-		envKey = "AIMESSAGE_GROK_BIN"
+		envKey = "GUILD_GROK_BIN"
 		cands = grokCandidates
 	} else if tool != Claude {
 		return Info{}, fmt.Errorf("unknown tool %q", tool)
@@ -912,7 +912,7 @@ func GrokModelList(grokPath string) []Model {
 
 // CursorAgent is the installed Cursor Agent CLI, or "" when there is none.
 func CursorAgent() string {
-	if v := os.Getenv("AIMESSAGE_CURSOR_BIN"); v != "" {
+	if v := os.Getenv("GUILD_CURSOR_BIN"); v != "" {
 		return v
 	}
 	for _, dir := range []string{"", os.ExpandEnv("$HOME/.local/bin")} {

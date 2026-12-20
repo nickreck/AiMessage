@@ -4,9 +4,9 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/nickreck/aimessage/internal/client"
-	"github.com/nickreck/aimessage/internal/daemon"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/client"
+	"github.com/nickreck/guild/internal/daemon"
+	"github.com/nickreck/guild/internal/store"
 )
 
 const pieceUsage = "work piece retry WORK PIECE | work piece skip WORK PIECE --confirm"

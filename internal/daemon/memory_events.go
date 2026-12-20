@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/memory"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/memory"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // trackMemory has the store keep a note of every memory lookup mem serves.

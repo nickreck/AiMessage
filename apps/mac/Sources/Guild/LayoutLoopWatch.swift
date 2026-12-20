@@ -11,7 +11,7 @@ import os
 /// `invalidateIntrinsicContentSize` calls and, when one view is marked far more often than any healthy view is, logs
 /// its type and the views above it to the unified log (public, so it is not redacted). Read it after a crash with:
 ///
-///     /usr/bin/log show --last 2h --predicate 'subsystem == "com.nickreck.aimessage" AND category == "layout-loop"'
+///     /usr/bin/log show --last 2h --predicate 'subsystem == "com.nickreck.guild" AND category == "layout-loop"'
 ///
 /// The cost per call is one dictionary update on the main thread.
 enum LayoutLoopWatch {
@@ -22,7 +22,7 @@ enum LayoutLoopWatch {
         let kind: Kind
     }
 
-    static let log = Logger(subsystem: "com.nickreck.aimessage", category: "layout-loop")
+    static let log = Logger(subsystem: "com.nickreck.guild", category: "layout-loop")
 
     // Only touched on the main thread (see `note`).
     nonisolated(unsafe) private static var burst = LayoutBurst<Key>()

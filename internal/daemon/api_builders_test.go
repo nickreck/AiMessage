@@ -8,10 +8,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/chat"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // buildersHarness is a work harness whose repository has a bare origin, with a stub gh on the PATH
@@ -238,7 +238,7 @@ func TestThreePieceGraphBuildsInParallelMergesAndOpensOnePR(t *testing.T) {
 	// The reviewer is a read-only Claude chat session with the work server for its role, at the piece tip.
 	rl := w.waitReviewerLaunch()
 	if len(rl) != 1 || !strings.Contains(rl[0], "--model sonnet") || !strings.Contains(rl[0], "--disallowedTools Edit,Write,MultiEdit,NotebookEdit,AskUserQuestion") ||
-		!strings.Contains(rl[0], "mcp__aimessage-work__*") || !strings.Contains(rl[0], `Piece "a": Piece a`) {
+		!strings.Contains(rl[0], "mcp__guild-work__*") || !strings.Contains(rl[0], `Piece "a": Piece a`) {
 		t.Fatalf("one read-only reviewer launch: %v", rl)
 	}
 	rm := int64(500) // what the reviewer cost counts in the piece's cost

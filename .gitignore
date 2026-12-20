@@ -3,7 +3,7 @@ bin/
 dist/
 *.db
 *.db-*
-/aimessage
+/guild
 .DS_Store
 apps/mac/.build/
 *.sock

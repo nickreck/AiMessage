@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/factory"
+	"github.com/nickreck/guild/internal/factory"
 )
 
 func TestRoutingConfigDefaultsAndOverrides(t *testing.T) {

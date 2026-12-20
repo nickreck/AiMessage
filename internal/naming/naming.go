@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/nickreck/aimessage/internal/headless"
+	"github.com/nickreck/guild/internal/headless"
 )
 
 // CheapModel is the Claude alias used for names: the smallest, lowest priced model.

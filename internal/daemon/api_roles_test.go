@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/chat"
-	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // roleProfile is a profile a test installs: it only applies to manager sessions.
@@ -98,7 +98,7 @@ func TestProfileAppliesOnCreateRestoreRetryAndFallback(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(h.home, ".claude", "projects", "x", row.ProviderSession+".jsonl"), []byte("{}\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	h.srv.sess = sessions.New(h.srv.store, events.New(), "aimessage")
+	h.srv.sess = sessions.New(h.srv.store, events.New(), "guild")
 	h.srv.sess.Profile = roleProfile
 	if err := h.srv.sess.Restore(); err != nil {
 		t.Fatal(err)

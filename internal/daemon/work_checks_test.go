@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // fakePython puts a python3 on PATH that runs its script with sh, so the tests do not depend on
@@ -36,8 +36,8 @@ func TestRunRubricChecks(t *testing.T) {
 	wk := store.Work{ID: "w1", Repo: repo, Base: "main"}
 	checks := []factory.RubricCheck{
 		{Name: "r/has-feature", Script: "test -f feature.txt\n"},
-		{Name: "r/is-clean", Script: "echo \"on $AIMESSAGE_BRANCH\"; echo bad >&2; exit 3\n"},
-		{Name: "r/no-aimessage-env", Script: "test -z \"$AIMESSAGE_HOME\"\n"},
+		{Name: "r/is-clean", Script: "echo \"on $GUILD_BRANCH\"; echo bad >&2; exit 3\n"},
+		{Name: "r/no-guild-env", Script: "test -z \"$GUILD_HOME\"\n"},
 	}
 	h.srv.checkTimeout = 5 * time.Second
 	res := h.srv.runRubricChecks(wk, work.ChecksTarget{Ref: "feat"}, checks)

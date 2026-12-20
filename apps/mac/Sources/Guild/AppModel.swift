@@ -390,9 +390,9 @@ final class AppModel: ObservableObject {
     }
 
     private func daemonBinary() -> String {
-        let beside = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/aimessage-cli").path
+        let beside = Bundle.main.bundleURL.appendingPathComponent("Contents/MacOS/guild-cli").path
         if FileManager.default.isExecutableFile(atPath: beside) { return beside }
-        for candidate in ["/opt/homebrew/bin/aimessage", "/usr/local/bin/aimessage"]
+        for candidate in ["/opt/homebrew/bin/guild", "/usr/local/bin/guild"]
         where FileManager.default.isExecutableFile(atPath: candidate) {
             return candidate
         }
@@ -815,7 +815,7 @@ final class AppModel: ObservableObject {
         content.sound = .default
         content.title = title
         content.body = body
-        let identifier = isWork ? "aimessage-work-\(id)-\(data.str("entry_id"))" : "aimessage-\(id)"
+        let identifier = isWork ? "guild-work-\(id)-\(data.str("entry_id"))" : "guild-\(id)"
         content.userInfo = isWork ? ["work": id] : ["session": id]
         if let prompt {
             // The buttons are registered before the notification is added, and everything needed to answer rides along with it.

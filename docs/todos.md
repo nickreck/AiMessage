@@ -41,7 +41,7 @@ Through the API, `POST /v1/todos` and `POST /v1/todos/{id}` accept an empty `tit
 
 ## Running a to-do as an errand
 
-Run as errand starts a [quick session](sessions.md#quick-mode) in a fresh worktree on the to-do's repo and links the two. The agent works on its own and asks you at most two questions. The to-do then shows that errand's status, last commit and pull request. When the pull request merges, the errand is Done and the to-do finishes itself. To link a session you started some other way, use `aimessage todos link ID SESSION`.
+Run as errand starts a [quick session](sessions.md#quick-mode) in a fresh worktree on the to-do's repo and links the two. The agent works on its own and asks you at most two questions. The to-do then shows that errand's status, last commit and pull request. When the pull request merges, the errand is Done and the to-do finishes itself. To link a session you started some other way, use `guild todos link ID SESSION`.
 
 ## Planning a to-do as a commission
 
@@ -52,13 +52,13 @@ Closing the work item, or the manager completing it, finishes the to-do. Cancell
 ## From the command line
 
 ```bash
-aimessage todos ls                       # this repo's open to-dos, highest priority first
-aimessage todos add "retry flaky login test"
-aimessage todos add --tag bug "crash on empty repo"
-aimessage todos pri 3a1f 3               # 0 none, 1 low, 2 medium, 3 high
-aimessage todos run 3a1f                 # start a session on it
-aimessage todos done 3a1f
-aimessage todos --all --tag bug ls       # every repo, only #bug
+guild todos ls                       # this repo's open to-dos, highest priority first
+guild todos add "retry flaky login test"
+guild todos add --tag bug "crash on empty repo"
+guild todos pri 3a1f 3               # 0 none, 1 low, 2 medium, 3 high
+guild todos run 3a1f                 # start a session on it
+guild todos done 3a1f
+guild todos --all --tag bug ls       # every repo, only #bug
 ```
 
 `--repo NAME` picks another repo and `--all` lists every repo's. The full list of subcommands is in the [command line reference](command-line.md).

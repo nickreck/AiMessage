@@ -8,9 +8,9 @@ import Foundation
 enum SnapshotFixture {
     static let workID = "fixture-request"
 
-    /// Preview builds only: the Home box starts in Task mode (AIMESSAGE_SNAPSHOT_MODE=quick).
+    /// Preview builds only: the Home box starts in Task mode (GUILD_SNAPSHOT_MODE=quick).
     static var startsQuick: Bool {
-        Bundle.main.bundleURL.lastPathComponent.contains("Preview") && ProcessInfo.processInfo.environment["AIMESSAGE_SNAPSHOT_MODE"] == "quick"
+        Bundle.main.bundleURL.lastPathComponent.contains("Preview") && ProcessInfo.processInfo.environment["GUILD_SNAPSHOT_MODE"] == "quick"
     }
 
     /// True while the snapshot hook draws a page that would otherwise ask the daemon (preview builds only).
@@ -20,7 +20,7 @@ enum SnapshotFixture {
     /// True while the snapshot hook wants the planner chat drawer open ("fixture:chat").
     static var openChat = false
 
-    /// Preview snapshots of the whole window (AIMESSAGE_SNAPSHOT_LIST=1): requests, quick fixes and projects that stand in for the
+    /// Preview snapshots of the whole window (GUILD_SNAPSHOT_LIST=1): requests, quick fixes and projects that stand in for the
     /// daemon's lists, so the request list has something to show. nil otherwise.
     static var shellWorks: [WorkItem]?
     static var shellFast: [FastLaneItem]?

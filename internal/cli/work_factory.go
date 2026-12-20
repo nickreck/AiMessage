@@ -11,11 +11,11 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/client"
-	"github.com/nickreck/aimessage/internal/daemon"
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/client"
+	"github.com/nickreck/guild/internal/daemon"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/work"
 )
 
 const routeUsage = "work route simulate [--kind K] (--grade 1-5 | --facts FACT,FACT,...) [--risk low|medium|high] [--context small|medium|large] [--budget USD] [--json]|work route show [--json]|work route WORK PIECE MODEL [EFFORT]"
@@ -166,7 +166,7 @@ func routeShow(args []string) error {
 	}
 	custom := "defaults"
 	if r.Customized.Table || r.Customized.Weights || r.Customized.Estimates || r.Customized.SensitivePaths {
-		custom = "customized (aimessage config get work_routing | work_routing_weights | work_token_estimates | work_sensitive_paths)"
+		custom = "customized (guild config get work_routing | work_routing_weights | work_token_estimates | work_sensitive_paths)"
 	}
 	var wts []string
 	for _, c := range r.GradingRubric.Categories {
@@ -174,7 +174,7 @@ func routeShow(args []string) error {
 	}
 	fmt.Printf("weights %s; %s\n", strings.Join(wts, " "), custom)
 	if r.Customized.GradingRubric || r.Customized.ReviewRubric || r.Customized.QuestionRubric {
-		fmt.Println("rubrics customized (aimessage work rubric show)")
+		fmt.Println("rubrics customized (guild work rubric show)")
 	}
 	var globs []string
 	for g := range r.SensitivePaths {

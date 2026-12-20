@@ -20,17 +20,17 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/frames"
-	"github.com/nickreck/aimessage/internal/ipc"
-	"github.com/nickreck/aimessage/internal/memory"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/skills"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/version"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/frames"
+	"github.com/nickreck/guild/internal/ipc"
+	"github.com/nickreck/guild/internal/memory"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/skills"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/version"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // Server is one running daemon.
@@ -162,7 +162,7 @@ func Run() error {
 	return nil
 }
 
-// wireExe resolves the aimessage path written into agent config. Tests replace
+// wireExe resolves the guild path written into agent config. Tests replace
 // it, because a test binary is never a stable path to wire.
 var wireExe = memory.StableExe
 
@@ -555,8 +555,8 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 	Resize(int, int) error
 	Exited() (bool, int)
 }, sessionID string, countInput bool) {
-	if r.Header.Get("Upgrade") != "aimessage-terminal" {
-		writeErr(w, http.StatusUpgradeRequired, "Upgrade: aimessage-terminal required")
+	if r.Header.Get("Upgrade") != "guild-terminal" {
+		writeErr(w, http.StatusUpgradeRequired, "Upgrade: guild-terminal required")
 		return
 	}
 	hj, ok := w.(http.Hijacker)
@@ -569,7 +569,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, proc interface {
 		return
 	}
 	defer conn.Close()
-	_, _ = bufrw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: aimessage-terminal\r\nConnection: Upgrade\r\n\r\n")
+	_, _ = bufrw.WriteString("HTTP/1.1 101 Switching Protocols\r\nUpgrade: guild-terminal\r\nConnection: Upgrade\r\n\r\n")
 	var mu sync.Mutex
 	send := func(typ byte, p []byte) {
 		mu.Lock()
@@ -695,7 +695,7 @@ func writeErr(w http.ResponseWriter, code int, msg string) {
 // Agent is, it ports Cursor Agent with `cursor-agent upgrade`. With neither
 // installed it does nothing; the Tools pane and setup offer to install Grok Build.
 func (s *Server) migrateCursor() {
-	if os.Getenv("AIMESSAGE_NO_CURSOR_MIGRATE") == "1" {
+	if os.Getenv("GUILD_NO_CURSOR_MIGRATE") == "1" {
 		return
 	}
 	cfg, _ := s.store.LoadConfig()

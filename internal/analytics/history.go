@@ -16,10 +16,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/store"
 )
 
 const (
@@ -480,7 +480,7 @@ func repoSig(cfg config.Config) string {
 }
 
 // repoIndex maps a working directory to a known repo, counting each repo's
-// linked worktrees and aimessage's own worktree folder as that repo.
+// linked worktrees and guild's own worktree folder as that repo.
 type repoIndex struct {
 	roots []rootRepo // longest path first
 	cache map[string]string

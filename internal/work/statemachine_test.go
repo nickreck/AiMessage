@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // TestStateMachineTable runs every owner action against every state of a work item (phase, paused,

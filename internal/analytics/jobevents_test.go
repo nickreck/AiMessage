@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 const fixtureWork = "job000000001"

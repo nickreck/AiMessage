@@ -9,8 +9,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/factory"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/factory"
 )
 
 // Repo is a named checkout the user can start sessions from.
@@ -47,7 +47,7 @@ type Scheme struct {
 	Builtin    bool   `json:"builtin"`
 }
 
-// Config is everything aimessage remembers between launches.
+// Config is everything guild remembers between launches.
 type Config struct {
 	Version            int                `json:"version"`
 	SetupComplete      bool               `json:"setup_complete"`
@@ -107,7 +107,7 @@ type Config struct {
 	ReadonlyAllowCommands []string `json:"readonly_allow_commands"`
 	// Skills is the skill library: plugin folders, MCP servers and secret references a session can be given.
 	Skills []Skill `json:"skills"`
-	// RubricLibrary lists the owner's written rubrics (markdown and Python checks under $AIMESSAGE_HOME/rubrics/<id>). Empty means none.
+	// RubricLibrary lists the owner's written rubrics (markdown and Python checks under $GUILD_HOME/rubrics/<id>). Empty means none.
 	RubricLibrary []RubricEntry `json:"rubric_library"`
 	// WorkAutonomy is the autonomy slider a new work item starts at, 1 (free rein) to 9 (strict); 5 is balanced. Configs before version 2 used
 	// 1 to 5 and are converted once (see Upgrade).
@@ -339,7 +339,7 @@ func Default() Config {
 		SwitchSummary:       true,
 		TimesheetIdleMin:    5,
 		TimesheetCategories: map[string]string{},
-		IssueRepo:           "nickreck/AiMessage",
+		IssueRepo:           "nickreck/Guild",
 		MemoryEnabled:       true,
 		Embedder:            "auto",
 		Repos:               []Repo{},

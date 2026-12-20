@@ -1,4 +1,4 @@
-// Package cli is the aimessage command line.
+// Package cli is the guild command line.
 package cli
 
 import (
@@ -19,21 +19,21 @@ import (
 	"text/tabwriter"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/client"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/daemon"
-	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/hooks"
-	"github.com/nickreck/aimessage/internal/ipc"
-	"github.com/nickreck/aimessage/internal/memory"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/setup"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/update"
-	"github.com/nickreck/aimessage/internal/version"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/client"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/daemon"
+	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/hooks"
+	"github.com/nickreck/guild/internal/ipc"
+	"github.com/nickreck/guild/internal/memory"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/setup"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/update"
+	"github.com/nickreck/guild/internal/version"
 
 	"golang.org/x/term"
 )
@@ -46,7 +46,7 @@ func Run(args []string) int {
 	firstRun(args)
 	switch args[0] {
 	case "version", "--version", "-V":
-		fmt.Println("aimessage " + version.Version)
+		fmt.Println("guild " + version.Version)
 		return 0
 	case "help", "--help", "-h":
 		fmt.Println(helpText)
@@ -153,7 +153,7 @@ func quitCmd(args []string) int {
 		case "--cancel":
 			when = "cancel"
 		default:
-			fmt.Fprintln(os.Stderr, "usage: aimessage quit [--when-idle|--cancel]")
+			fmt.Fprintln(os.Stderr, "usage: guild quit [--when-idle|--cancel]")
 			return 2
 		}
 	}
@@ -177,7 +177,7 @@ func quitCmd(args []string) int {
 		if reply.Busy == 1 {
 			what = "1 session finishes"
 		}
-		fmt.Printf("The daemon will quit when %s. Cancel with aimessage quit --cancel.\n", what)
+		fmt.Printf("The daemon will quit when %s. Cancel with guild quit --cancel.\n", what)
 	}
 	return 0
 }
@@ -220,7 +220,7 @@ func ensureDaemon() error {
 }
 
 func openApp() int {
-	candidates := []string{"/Applications/AiMessage.app"}
+	candidates := []string{"/Applications/Guild.app"}
 	if exe, err := os.Executable(); err == nil {
 		if app := bundleContaining(exe); app != "" {
 			candidates = append([]string{app}, candidates...)
@@ -235,7 +235,7 @@ func openApp() int {
 			}
 		}
 	}
-	fmt.Fprintln(os.Stderr, "Guild (AiMessage.app) is not installed. Use aimessage setup, or brew install --cask nickreck/guild/guild.")
+	fmt.Fprintln(os.Stderr, "Guild is not installed. Run brew install --cask nickreck/guild/guild, then guild setup.")
 	return 1
 }
 
@@ -244,7 +244,7 @@ const previewWireNote = "This is a preview build: it leaves the hooks and MCP en
 // wireGlobal installs the global hooks and MCP entries for exe. A preview
 // build installs nothing: its sessions get per-session hook settings, and the
 // installed app's global hooks already reach the preview's daemon through the
-// AIMESSAGE_HOME its sessions inherit. wired is false when it skipped.
+// GUILD_HOME its sessions inherit. wired is false when it skipped.
 func wireGlobal(exe string) (wired bool, err error) {
 	if memory.IsPreview(exe) {
 		return false, nil
@@ -254,7 +254,7 @@ func wireGlobal(exe string) (wired bool, err error) {
 
 func bundleContaining(exe string) string {
 	lower := strings.ToLower(exe)
-	for _, suffix := range []string{"/contents/macos/aimessage-cli", "/contents/macos/aimessage"} {
+	for _, suffix := range []string{"/contents/macos/guild-cli", "/contents/macos/guild"} {
 		if strings.HasSuffix(lower, suffix) {
 			// The prefix already ends in the bundle's ".app" directory.
 			return exe[:len(exe)-len(suffix)]
@@ -287,7 +287,7 @@ func ls(args []string) int {
 			fmt.Print("\x1b[H\x1b[2J")
 		}
 		if len(body.Sessions) == 0 {
-			fmt.Println("No sessions yet. aimessage new starts one.")
+			fmt.Println("No sessions yet. guild new starts one.")
 			return nil
 		}
 		w := tabwriter.NewWriter(os.Stdout, 0, 2, 2, ' ', 0)
@@ -326,7 +326,7 @@ func mark(status string) string {
 	}
 }
 
-// newArgs is what `aimessage new` was asked for.
+// newArgs is what `guild new` was asked for.
 type newArgs struct {
 	req             sessions.CreateRequest
 	detach, compare bool
@@ -336,7 +336,7 @@ type newArgs struct {
 
 const newUsage = "new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto] [-n name] [--no-repo] [--no-worktree] [--read-only] [--compare] [--default] [-d] [--quick [--attach file ...]] [prompt]"
 
-// parseNewArgs reads the arguments of `aimessage new`. A quick session is a background chat session
+// parseNewArgs reads the arguments of `guild new`. A quick session is a background chat session
 // with the quick role; its attachments are files named with --attach.
 func parseNewArgs(args []string) (newArgs, error) {
 	// The command line attaches the agent's own terminal, so it never gets the chat view.
@@ -623,7 +623,7 @@ func shell() int {
 	conv := newConversation()
 	in := bufio.NewReader(os.Stdin)
 	for {
-		fmt.Print("aimessage> ")
+		fmt.Print("guild> ")
 		line, err := in.ReadString('\n')
 		if err == io.EOF {
 			fmt.Println()
@@ -689,92 +689,92 @@ const shellHelp = `  /repo              list repos            /repo NAME|PATH   
   /exit
 Prompts accept -c (continue latest conversation) and -n (new conversation).`
 
-const helpText = `Guild runs Claude Code and Grok sessions from one Mac app. Its command is aimessage.
+const helpText = `Guild runs Claude Code and Grok sessions from one Mac app. Its command is guild.
 
-  aimessage                         open the app
-  aimessage PROMPT                  ask the agent once in this terminal
+  guild                         open the app
+  guild PROMPT                  ask the agent once in this terminal
                                    (-t tool  -m model  -r repo  -c continue latest  -n new conversation)
-  aimessage shell                   keep asking, with conversation continuity per repo
+  guild shell                   keep asking, with conversation continuity per repo
                                    (/repo /model /models /tool /new /resume /open /status /doctor /exit)
-  aimessage setup                   sign in, pick a default model, wire memory (-y --tools --model --no-memory --dry-run)
+  guild setup                   sign in, pick a default model, wire memory (-y --tools --model --no-memory --dry-run)
 
 Sessions
-  aimessage new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
+  guild new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
                                    -t claude|grok|auto -n name --no-repo --no-worktree --compare
                                    --read-only --default -d to stay detached)
                                    --quick starts a background quick session (--attach FILE, repeatable)
-  aimessage ls [--watch|--history|--json]
-  aimessage attach SESSION          Ctrl-\ detaches (or the ctrl+ key bound to "back")
-  aimessage rename SESSION NAME
-  aimessage switch SESSION MODEL [tool]
-  aimessage kill|retry|close|rm|reopen SESSION
-  aimessage diff SESSION
-  aimessage ship SESSION [-m title] [--base branch] [--yes] [--merge merge|squash|rebase]
-  aimessage history [query]
+  guild ls [--watch|--history|--json]
+  guild attach SESSION          Ctrl-\ detaches (or the ctrl+ key bound to "back")
+  guild rename SESSION NAME
+  guild switch SESSION MODEL [tool]
+  guild kill|retry|close|rm|reopen SESSION
+  guild diff SESSION
+  guild ship SESSION [-m title] [--base branch] [--yes] [--merge merge|squash|rebase]
+  guild history [query]
 
 Work (a read-only manager plans, you steer with an autonomy slider)
-  aimessage work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9]
+  guild work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9]
                      [--shape solution|outcome|experiment|exploratory] [-m|--planner MODEL] [--effort|--planner-effort E]
                      [--attach FILE]... [--cap USD] [--review-rounds 1-10] [--consult-limit 1-100] [--json]
-  aimessage work ls [--all] [--json]
-  aimessage work show WORK [--json]   phase, autonomy, what needs you, sessions, worker status, consults, cost
-  aimessage work plan WORK [VERSION]
-  aimessage work answer WORK ENTRY TEXT|--you-decide
-  aimessage work message WORK TEXT
-  aimessage work chat WORK [--json]   the conversation with the planner (your messages, its replies, questions and updates)
-  aimessage work autonomy WORK 1-9
-  aimessage work approve|reject WORK [VERSION] [--reason TEXT] [--raise-to USD]
-  aimessage work pause|resume WORK
-  aimessage work cancel|close WORK
-  aimessage work cap WORK USD        this item's cost cap in dollars (0 removes it; --cap USD at "work new")
-  aimessage work restart WORK manager|worker [PIECE]   relaunch a session fresh from the plan and ledger (PIECE: that builder)
-  aimessage work pieces WORK [--json]   every piece: status, builder model, cost, branch
-  aimessage work questions [WORK] [--limit N] [--json]   what builders asked the planner and what became of it (all work items without WORK)
-  aimessage work events [--work ID] [--since 30d|RFC3339] [--text] [--format jsonl|csv]   the job event stream (every job without --work), jsonl by default
-  aimessage work summaries [--since 30d|RFC3339] [--format csv|jsonl]   one row per job, csv by default
-  aimessage work piece retry WORK PIECE   run a failed or blocked piece again
-  aimessage work piece skip WORK PIECE --confirm   drop a piece; its dependents go ahead without it
-  aimessage work pr retry WORK        try again to open the pull request of a finished request
-  aimessage work graph WORK [--json]   the plan graph: each piece's grade, tier, builder model and estimated cost
-  aimessage work route WORK PIECE MODEL [EFFORT]   choose the model for a piece yourself (routing keeps it)
-  aimessage work route show [--json]   the routing table, weights and default planner
-  aimessage work route simulate [--kind K] (--grade 1-5 | --rubric B,A,R,N,V) [--planner-grade N]
+  guild work ls [--all] [--json]
+  guild work show WORK [--json]   phase, autonomy, what needs you, sessions, worker status, consults, cost
+  guild work plan WORK [VERSION]
+  guild work answer WORK ENTRY TEXT|--you-decide
+  guild work message WORK TEXT
+  guild work chat WORK [--json]   the conversation with the planner (your messages, its replies, questions and updates)
+  guild work autonomy WORK 1-9
+  guild work approve|reject WORK [VERSION] [--reason TEXT] [--raise-to USD]
+  guild work pause|resume WORK
+  guild work cancel|close WORK
+  guild work cap WORK USD        this item's cost cap in dollars (0 removes it; --cap USD at "work new")
+  guild work restart WORK manager|worker [PIECE]   relaunch a session fresh from the plan and ledger (PIECE: that builder)
+  guild work pieces WORK [--json]   every piece: status, builder model, cost, branch
+  guild work questions [WORK] [--limit N] [--json]   what builders asked the planner and what became of it (all work items without WORK)
+  guild work events [--work ID] [--since 30d|RFC3339] [--text] [--format jsonl|csv]   the job event stream (every job without --work), jsonl by default
+  guild work summaries [--since 30d|RFC3339] [--format csv|jsonl]   one row per job, csv by default
+  guild work piece retry WORK PIECE   run a failed or blocked piece again
+  guild work piece skip WORK PIECE --confirm   drop a piece; its dependents go ahead without it
+  guild work pr retry WORK        try again to open the pull request of a finished request
+  guild work graph WORK [--json]   the plan graph: each piece's grade, tier, builder model and estimated cost
+  guild work route WORK PIECE MODEL [EFFORT]   choose the model for a piece yourself (routing keeps it)
+  guild work route show [--json]   the routing table, weights and default planner
+  guild work route simulate [--kind K] (--grade 1-5 | --rubric B,A,R,N,V) [--planner-grade N]
                      [--risk low|medium|high] [--context small|medium|large] [--budget USD] [--json]
                                       route a hypothetical piece: tier, candidates and why, cost range
-  aimessage work rubric show [grading|review|question]   the rubrics new requests are created with (JSON)
-  aimessage work rubric set FILE    replace rubrics from a JSON file (grading_rubric, review_rubric, question_rubric; - reads stdin)
-  aimessage work rubric reset [grading|review|question|all]   back to the shipped rubric
+  guild work rubric show [grading|review|question]   the rubrics new requests are created with (JSON)
+  guild work rubric set FILE    replace rubrics from a JSON file (grading_rubric, review_rubric, question_rubric; - reads stdin)
+  guild work rubric reset [grading|review|question|all]   back to the shipped rubric
 
 Setup
-  aimessage repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
-  aimessage repo rename NAME TITLE  give a repo a display name (--clear removes it)
-  aimessage repo use NAME           set the current repo (checked against repo ls)
-  aimessage repo use --none         clear it; "repo use" alone prints it
-  aimessage worktrees ls|prune|rm PATH [--force]
-  aimessage skill list|add ID NAME|import PATH|rm ID    the skill library (docs/skills.md)
-  aimessage skill secret set ID NAME|rm ID NAME         a skill's credential; "set" reads the value from stdin
-  aimessage models [--refresh] [filter]   aimessage model ID [tool]
-  aimessage tool claude|grok|auto         aimessage tools [check|add|remove claude|grok]
-  aimessage config show|get KEY|set KEY VALUE|edit|path
-  aimessage status
+  guild repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
+  guild repo rename NAME TITLE  give a repo a display name (--clear removes it)
+  guild repo use NAME           set the current repo (checked against repo ls)
+  guild repo use --none         clear it; "repo use" alone prints it
+  guild worktrees ls|prune|rm PATH [--force]
+  guild skill list|add ID NAME|import PATH|rm ID    the skill library (docs/skills.md)
+  guild skill secret set ID NAME|rm ID NAME         a skill's credential; "set" reads the value from stdin
+  guild models [--refresh] [filter]   guild model ID [tool]
+  guild tool claude|grok|auto         guild tools [check|add|remove claude|grok]
+  guild config show|get KEY|set KEY VALUE|edit|path
+  guild status
 
 Insight
-  aimessage usage [--json]          monthly spend and token budgets
-  aimessage cost [--session ID] [--json]   last request and session total (default: the session that last had usage)
-  aimessage session ID [--json]     one session: tool, model, time, events, tokens by kind, cost
-  aimessage analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
+  guild usage [--json]          monthly spend and token budgets
+  guild cost [--session ID] [--json]   last request and session total (default: the session that last had usage)
+  guild session ID [--json]     one session: tool, model, time, events, tokens by kind, cost
+  guild analytics [--day|--week|--month] [-p|--previous N] [--from DATE --to DATE]
                      [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
                      [--no-history] [--refresh] [--detail] [--csv|--json]
-  aimessage analytics import        read Claude Code, grok and git history now
-  aimessage timesheet               alias of analytics (Hours view)
-  aimessage meetings ls|import FILE|clear
-  aimessage memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
-  aimessage prompts ls|add NAME TEXT|rm ID
-  aimessage todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
+  guild analytics import        read Claude Code, grok and git history now
+  guild timesheet               alias of analytics (Hours view)
+  guild meetings ls|import FILE|clear
+  guild memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
+  guild prompts ls|add NAME TEXT|rm ID
+  guild todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
 
 Other
-  aimessage doctor | update [--check] | quit [--when-idle|--cancel] | version
-  aimessage issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
+  guild doctor | update [--check] | quit [--when-idle|--cancel] | version
+  guild issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
                                    files a GitHub issue labelled bug or enhancement;
                                    feedback and bug are aliases
 

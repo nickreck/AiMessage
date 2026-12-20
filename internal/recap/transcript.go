@@ -7,10 +7,10 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/claudetranscript"
-	"github.com/nickreck/aimessage/internal/github"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/claudetranscript"
+	"github.com/nickreck/guild/internal/github"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // transcriptPRs returns the URLs of pull requests the agent opened with `gh pr create`,

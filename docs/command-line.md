@@ -1,99 +1,99 @@
 # Command line
 
-Every command talks to the daemon, which starts on demand. This block is the exact output of `aimessage --help`.
+Every command talks to the daemon, which starts on demand. This block is the exact output of `guild --help`.
 
 ```text
-aimessage runs Claude Code and Grok sessions from one Mac app.
+guild runs Claude Code and Grok sessions from one Mac app.
 
-  aimessage                         open the app
-  aimessage PROMPT                  ask the agent once in this terminal
+  guild                         open the app
+  guild PROMPT                  ask the agent once in this terminal
                                    (-t tool  -m model  -r repo  -c continue latest  -n new conversation)
-  aimessage shell                   keep asking, with conversation continuity per repo
+  guild shell                   keep asking, with conversation continuity per repo
                                    (/repo /model /models /tool /new /resume /open /status /doctor /exit)
-  aimessage setup                   sign in and wire memory (-y --tools --no-memory --dry-run)
+  guild setup                   sign in and wire memory (-y --tools --no-memory --dry-run)
 
 Sessions
-  aimessage new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
+  guild new [prompt]            start a session and attach (-r repo -b branch --base ref -m model
                                    -t claude|grok|auto -n name --no-repo --no-worktree --compare
                                    --read-only --default -d to stay detached)
                                    --quick starts a background quick session (--attach FILE, repeatable)
-  aimessage ls [--watch|--history|--json]
-  aimessage attach SESSION          Ctrl-\ detaches (or the ctrl+ key bound to "back")
-  aimessage rename SESSION NAME
-  aimessage pin|unpin SESSION
-  aimessage switch SESSION MODEL [tool]
-  aimessage kill|retry|close|rm|reopen SESSION
-  aimessage diff SESSION
-  aimessage ship SESSION [-m title] [--base branch] [--yes] [--merge merge|squash|rebase]
-  aimessage history [query]
+  guild ls [--watch|--history|--json]
+  guild attach SESSION          Ctrl-\ detaches (or the ctrl+ key bound to "back")
+  guild rename SESSION NAME
+  guild pin|unpin SESSION
+  guild switch SESSION MODEL [tool]
+  guild kill|retry|close|rm|reopen SESSION
+  guild diff SESSION
+  guild ship SESSION [-m title] [--base branch] [--yes] [--merge merge|squash|rebase]
+  guild history [query]
 
 Work (a read-only manager plans, you steer with an autonomy slider)
-  aimessage work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--dial NAME=1-5]...
+  guild work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--dial NAME=1-5]...
                      [--shape solution|outcome|experiment|exploratory] [-m|--planner MODEL] [--effort|--planner-effort E]
                      [--attach FILE]... [--cap USD] [--json]
-  aimessage work ls [--all] [--json]
-  aimessage work show WORK [--json]   phase, autonomy, what needs you, sessions, worker status, consults, cost
-  aimessage work plan WORK [VERSION]
-  aimessage work answer WORK ENTRY TEXT|--you-decide
-  aimessage work message WORK TEXT
-  aimessage work chat WORK [--json]   the conversation with the planner: your messages, its replies, questions and updates
-  aimessage work autonomy WORK [1-9] [--dial NAME=1-5]...   a level alone resets to that preset; --dial fine-tunes it
+  guild work ls [--all] [--json]
+  guild work show WORK [--json]   phase, autonomy, what needs you, sessions, worker status, consults, cost
+  guild work plan WORK [VERSION]
+  guild work answer WORK ENTRY TEXT|--you-decide
+  guild work message WORK TEXT
+  guild work chat WORK [--json]   the conversation with the planner: your messages, its replies, questions and updates
+  guild work autonomy WORK [1-9] [--dial NAME=1-5]...   a level alone resets to that preset; --dial fine-tunes it
                      (dials: discovery, requirements, planner_freedom, plan_detail, supervision, consult_rights, code_review, test_level)
-  aimessage work approve|reject WORK [VERSION] [--reason TEXT] [--raise-to USD]
-  aimessage work pause|resume WORK
-  aimessage work cancel|close WORK
-  aimessage work cap WORK USD        this item's cost cap in dollars (0 removes it; --cap USD at "work new")
-  aimessage work restart WORK manager|worker [PIECE]   relaunch a session fresh from the plan and ledger (PIECE: that builder)
-  aimessage work questions [WORK] [--limit N] [--json]   what builders and reviewers asked the planner and what became of each (all requests without WORK)
-  aimessage work events [--work ID] [--since 30d|RFC3339] [--text] [--format jsonl|csv]   the job event stream, one event per line (jsonl, the default) or csv with attrs as one JSON column; every job without --work (it follows the daemon's pages to the end), --text adds message text
-  aimessage work summaries [--since 30d|RFC3339] [--format csv|jsonl]   one row per job: lead time, stages, spend, models, review rounds (csv by default)
-  aimessage work pieces WORK [--json]   every piece: status, builder model, cost, branch
-  aimessage work piece retry WORK PIECE   run a failed or blocked piece again
-  aimessage work piece skip WORK PIECE --confirm   drop a piece; its dependents go ahead without it
-  aimessage work pr retry WORK        try again to open the pull request of a finished request
-  aimessage work graph WORK [--json]   the plan graph: each piece's grade, tier, builder model and estimated cost
-  aimessage work route WORK PIECE MODEL [EFFORT]   choose the model for a piece yourself (routing keeps it)
-  aimessage work route show [--json]   the routing table, weights and default planner
-  aimessage work route simulate [--kind K] (--grade 1-5 | --facts FACT,FACT,...)
+  guild work approve|reject WORK [VERSION] [--reason TEXT] [--raise-to USD]
+  guild work pause|resume WORK
+  guild work cancel|close WORK
+  guild work cap WORK USD        this item's cost cap in dollars (0 removes it; --cap USD at "work new")
+  guild work restart WORK manager|worker [PIECE]   relaunch a session fresh from the plan and ledger (PIECE: that builder)
+  guild work questions [WORK] [--limit N] [--json]   what builders and reviewers asked the planner and what became of each (all requests without WORK)
+  guild work events [--work ID] [--since 30d|RFC3339] [--text] [--format jsonl|csv]   the job event stream, one event per line (jsonl, the default) or csv with attrs as one JSON column; every job without --work (it follows the daemon's pages to the end), --text adds message text
+  guild work summaries [--since 30d|RFC3339] [--format csv|jsonl]   one row per job: lead time, stages, spend, models, review rounds (csv by default)
+  guild work pieces WORK [--json]   every piece: status, builder model, cost, branch
+  guild work piece retry WORK PIECE   run a failed or blocked piece again
+  guild work piece skip WORK PIECE --confirm   drop a piece; its dependents go ahead without it
+  guild work pr retry WORK        try again to open the pull request of a finished request
+  guild work graph WORK [--json]   the plan graph: each piece's grade, tier, builder model and estimated cost
+  guild work route WORK PIECE MODEL [EFFORT]   choose the model for a piece yourself (routing keeps it)
+  guild work route show [--json]   the routing table, weights and default planner
+  guild work route simulate [--kind K] (--grade 1-5 | --facts FACT,FACT,...)
                      [--risk low|medium|high] [--context small|medium|large] [--budget USD] [--json]
                                       route a hypothetical piece: tier, candidates and why, cost range
-  aimessage work rubric show [grading|review|question]   the rubrics new requests are created with (JSON)
-  aimessage work rubric set FILE    replace rubrics from a JSON file (grading_rubric, review_rubric, question_rubric; - reads stdin)
-  aimessage work rubric reset [grading|review|question|all]   back to the shipped rubric
+  guild work rubric show [grading|review|question]   the rubrics new requests are created with (JSON)
+  guild work rubric set FILE    replace rubrics from a JSON file (grading_rubric, review_rubric, question_rubric; - reads stdin)
+  guild work rubric reset [grading|review|question|all]   back to the shipped rubric
 
 Setup
-  aimessage repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
-  aimessage repo use NAME           set the current repo (checked against repo ls)
-  aimessage repo use --none         clear it; "repo use" alone prints it
-  aimessage worktrees ls|prune|rm PATH [--force]
-  aimessage models [--refresh] [filter]   aimessage model ID
-  aimessage tools [check|add|remove claude|grok]
-  aimessage config show|get KEY|set KEY VALUE|edit|path
-  aimessage status
+  guild repo ls|add PATH [NAME]|clone URL [NAME]|rm NAME
+  guild repo use NAME           set the current repo (checked against repo ls)
+  guild repo use --none         clear it; "repo use" alone prints it
+  guild worktrees ls|prune|rm PATH [--force]
+  guild models [--refresh] [filter]   guild model ID
+  guild tools [check|add|remove claude|grok]
+  guild config show|get KEY|set KEY VALUE|edit|path
+  guild status
 
 Insight
-  aimessage usage [--json]          monthly spend and token budgets
-  aimessage cost [--session ID] [--json]   last request and session total (default: the session that last had usage)
-  aimessage session ID [--json]     one session: tool, model, time, events, tokens by kind, cost
-  aimessage analytics [--day|--week|--month|--quarter|--year] [-p|--previous N] [--from DATE --to DATE]
+  guild usage [--json]          monthly spend and token budgets
+  guild cost [--session ID] [--json]   last request and session total (default: the session that last had usage)
+  guild session ID [--json]     one session: tool, model, time, events, tokens by kind, cost
+  guild analytics [--day|--week|--month|--quarter|--year] [-p|--previous N] [--from DATE --to DATE]
                      [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES]
                      [--no-history] [--refresh] [--detail] [--csv|--json]
-  aimessage analytics import        read Claude Code, grok and git history now
-  aimessage analytics explore [DATASET] --by DIM,DIM --measure M,M [--where DIM=A,B] [--sort -KEY] [--limit N] [window] [--csv|--json]
-  aimessage analytics schema [DATASET]   datasets, dimensions and measures explore accepts
-  aimessage analytics report [--day|--week|--month|--quarter|--year] [-p N] [--csv|--json]
+  guild analytics import        read Claude Code, grok and git history now
+  guild analytics explore [DATASET] --by DIM,DIM --measure M,M [--where DIM=A,B] [--sort -KEY] [--limit N] [window] [--csv|--json]
+  guild analytics schema [DATASET]   datasets, dimensions and measures explore accepts
+  guild analytics report [--day|--week|--month|--quarter|--year] [-p N] [--csv|--json]
                                    business report: requests, dollars and hours
-  aimessage analytics delivery [--day|--week|--month|--quarter|--year] [-p N] [--csv|--json]
+  guild analytics delivery [--day|--week|--month|--quarter|--year] [-p N] [--csv|--json]
                                    delivery report: what is in flight, stuck and on whom
-  aimessage timesheet               alias of analytics (Hours view)
-  aimessage meetings ls|import FILE|clear
-  aimessage memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
-  aimessage prompts ls|add NAME TEXT|rm ID
-  aimessage todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
+  guild timesheet               alias of analytics (Hours view)
+  guild meetings ls|import FILE|clear
+  guild memory status|search|ingest|sources|explore|review|tidy|projects|wire|unwire
+  guild prompts ls|add NAME TEXT|rm ID
+  guild todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT
 
 Other
-  aimessage doctor | update [--check] | quit [--when-idle|--cancel] | version
-  aimessage issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
+  guild doctor | update [--check] | quit [--when-idle|--cancel] | version
+  guild issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
                                    files a GitHub issue labelled bug or enhancement;
                                    feedback and bug are aliases
 
@@ -138,13 +138,13 @@ A first word that is not a command runs the prompt once in this terminal, in the
 
 `-c` and `-n` cannot be combined. If a run fails and you are at a terminal and the other tool is enabled, you are asked whether to try it.
 
-`aimessage shell` keeps asking; prompts in the same repo with the same tool share one conversation.
+`guild shell` keeps asking; prompts in the same repo with the same tool share one conversation.
 
 | Shell command | What it does |
 | --- | --- |
 | `/repo`, `/repo NAME-or-PATH` | List repos, or switch to one |
 | `/repo add PATH [NAME]`, `/repo clone URL [NAME]`, `/repo rm NAME` | Add, clone or remove |
-| `aimessage repo rename NAME TITLE`, `aimessage repo rename NAME --clear` | Set or clear a repo's display name (up to 60 characters). The name itself does not change |
+| `guild repo rename NAME TITLE`, `guild repo rename NAME --clear` | Set or clear a repo's display name (up to 60 characters). The name itself does not change |
 | `/model [NAME]`, `/model --clear`, `/model --default NAME` | Show, set for this shell, clear, or set the global default |
 | `/models [words]` | List models |
 | `/tool claude\|grok\|auto` | Force a tool, or route by model |
@@ -177,7 +177,7 @@ Plumbing commands, not for daily use: `daemon` (run the daemon in the foreground
 
 | Variable | Effect |
 | --- | --- |
-| `AIMESSAGE_HOME` | Data folder, default `~/.aimessage` |
-| `AIMESSAGE_CLAUDE_BIN`, `AIMESSAGE_GROK_BIN` | Agent binary to use |
-| `AIMESSAGE_PROJECTS_FILE` | Location of `projects.toml` |
-| `AIMESSAGE_EMBEDDER`, `AIMESSAGE_ONNXRUNTIME`, `AIMESSAGE_ONNX_MODEL_DIR`, `AIMESSAGE_MODEL_BASE_URL`, `AIMESSAGE_NO_MODEL_DOWNLOAD` | Memory embeddings, see [Memory](memory.md) |
+| `GUILD_HOME` | Data folder, default `~/.guild` |
+| `GUILD_CLAUDE_BIN`, `GUILD_GROK_BIN` | Agent binary to use |
+| `GUILD_PROJECTS_FILE` | Location of `projects.toml` |
+| `GUILD_EMBEDDER`, `GUILD_ONNXRUNTIME`, `GUILD_ONNX_MODEL_DIR`, `GUILD_MODEL_BASE_URL`, `GUILD_NO_MODEL_DOWNLOAD` | Memory embeddings, see [Memory](memory.md) |

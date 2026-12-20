@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/factory"
+	"github.com/nickreck/guild/internal/factory"
 )
 
 // A config written before the rubric was a setting has weights and no rubric: they become the

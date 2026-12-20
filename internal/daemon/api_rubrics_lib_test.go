@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/work"
 )
 
 func TestRubricLibraryCRUD(t *testing.T) {

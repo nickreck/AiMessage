@@ -14,8 +14,8 @@ import (
 // large sizes build quickly.
 func corpus(tb testing.TB, nodes, excerpts int) *Service {
 	tb.Helper()
-	tb.Setenv("AIMESSAGE_HOME", tb.TempDir())
-	tb.Setenv("AIMESSAGE_EMBEDDER", "hash")
+	tb.Setenv("GUILD_HOME", tb.TempDir())
+	tb.Setenv("GUILD_EMBEDDER", "hash")
 	s, err := Open(filepath.Join(tb.TempDir(), "memory.db"))
 	if err != nil {
 		tb.Fatal(err)

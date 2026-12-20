@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/guard"
-	"github.com/nickreck/aimessage/internal/readonly"
-	"github.com/nickreck/aimessage/internal/recap"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/guard"
+	"github.com/nickreck/guild/internal/readonly"
+	"github.com/nickreck/guild/internal/recap"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
 )
 
 const handoffPlan = "Do X then Y.\nAcceptance: tests pass."
@@ -84,7 +84,7 @@ func (w *workHarness) waitWorkerLaunches(n int) []string {
 func wantWorkerArgv(t *testing.T, label, argv string) {
 	t.Helper()
 	for _, want := range []string{
-		"--permission-mode auto", "--disallowedTools AskUserQuestion", "mcp__aimessage-work__*", "mcp__aimessage-memory__*",
+		"--permission-mode auto", "--disallowedTools AskUserQuestion", "mcp__guild-work__*", "mcp__guild-memory__*",
 		"--mcp-config ", "--append-system-prompt ", "You are the implementer of one piece of structured engineering work",
 		"Do X then Y.", "consult_manager", "get_plan",
 	} {
@@ -214,7 +214,7 @@ func TestManagerReadsTheWorkerTreeButCannotWriteIt(t *testing.T) {
 		}
 		return false
 	})
-	if !strings.Contains(last, "--permission-mode dontAsk") || !strings.Contains(last, "mcp__aimessage-work__*") {
+	if !strings.Contains(last, "--permission-mode dontAsk") || !strings.Contains(last, "mcp__guild-work__*") {
 		t.Fatalf("the manager keeps its read-only profile: %s", last)
 	}
 	// Readable yes, writable no: the sandbox writes only the scratch tree and the cache list.

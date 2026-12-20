@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 // JobSummary is one flat row per job: its shape, time by stage, spend against estimate, and how many

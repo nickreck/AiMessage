@@ -7,10 +7,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/client"
-	"github.com/nickreck/aimessage/internal/daemon"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/client"
+	"github.com/nickreck/guild/internal/daemon"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/work"
 )
 
 const workUsage = "work new OBJECTIVE -r REPO [--base REF] [--title T] [--autonomy 1-9] [--dial NAME=1-5]... [--shape S] [--review-rounds 1-10] [--consult-limit 1-100] [-m|--planner MODEL] [--effort|--planner-effort E] [--attach FILE]...|ls [--all]|show WORK|plan WORK [VERSION]|answer WORK ENTRY TEXT|message WORK TEXT|chat WORK [--json]|autonomy WORK [1-9] [--dial NAME=1-5]...|approve|reject WORK [VERSION] [--raise-to USD]|pause|resume|cancel|close WORK|cap WORK USD|restart WORK manager|worker [PIECE]|graph WORK|pieces WORK|questions [WORK] [--limit N]|events [--work ID] [--since S] [--text] [--format jsonl|csv]|summaries [--since S] [--format csv|jsonl]|piece retry|skip WORK PIECE|pr retry WORK|route simulate|show|WORK PIECE MODEL [EFFORT]"
@@ -32,7 +32,7 @@ func workRef(ref string) (store.Work, error) {
 	}
 	switch len(frag) {
 	case 0:
-		return store.Work{}, fmt.Errorf("no work item %q (aimessage work ls --all lists them)", ref)
+		return store.Work{}, fmt.Errorf("no work item %q (guild work ls --all lists them)", ref)
 	case 1:
 		return frag[0], nil
 	}
@@ -236,7 +236,7 @@ func workNew(args []string) error {
 			req.Repo = repos.Active
 		}
 		if req.Repo == "" {
-			return errors.New("choose a repo with -r NAME (or aimessage repo use NAME)")
+			return errors.New("choose a repo with -r NAME (or guild repo use NAME)")
 		}
 		var d daemon.WorkDetail
 		err := client.Do(http.MethodPost, "/v1/work", req, &d)
@@ -255,7 +255,7 @@ func workNew(args []string) error {
 		if asJSON {
 			return dumpJSON(d)
 		}
-		fmt.Printf("Started %s (%s, autonomy %d %s). Follow it with: aimessage work show %s\n", d.Work.Title, d.Work.ID, d.Work.Autonomy, d.Policy.Name, d.Work.ID)
+		fmt.Printf("Started %s (%s, autonomy %d %s). Follow it with: guild work show %s\n", d.Work.Title, d.Work.ID, d.Work.Autonomy, d.Policy.Name, d.Work.ID)
 		return nil
 	})
 }

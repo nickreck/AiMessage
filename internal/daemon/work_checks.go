@@ -13,12 +13,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/id"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // checkTimeout is how long one rubric check may run.
@@ -53,7 +53,7 @@ func (s *Server) runRubricChecks(w store.Work, t work.ChecksTarget, checks []fac
 	if t.Ref == "" {
 		return fail("the checks could not run: nothing to check out")
 	}
-	tmp, err := os.MkdirTemp("", "aimessage-checks-")
+	tmp, err := os.MkdirTemp("", "guild-checks-")
 	if err != nil {
 		return fail("the checks could not run: " + err.Error())
 	}
@@ -90,16 +90,16 @@ func (s *Server) runRubricChecks(w store.Work, t work.ChecksTarget, checks []fac
 	return out
 }
 
-// checkEnv is the environment of a check: the daemon's, without AiMessage's own variables, plus
+// checkEnv is the environment of a check: the daemon's, without Guild's own variables, plus
 // the branch and base the check is about.
 func checkEnv(ref, base string) []string {
 	var env []string
 	for _, e := range os.Environ() {
-		if !strings.HasPrefix(e, "AIMESSAGE_") {
+		if !strings.HasPrefix(e, "GUILD_") {
 			env = append(env, e)
 		}
 	}
-	return append(env, "AIMESSAGE_BRANCH="+ref, "AIMESSAGE_BASE="+base, "PYTHONDONTWRITEBYTECODE=1")
+	return append(env, "GUILD_BRANCH="+ref, "GUILD_BASE="+base, "PYTHONDONTWRITEBYTECODE=1")
 }
 
 // runCheck runs one script with python3 in dir and returns whether it exited 0 and the end of its

@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/guild/internal/config"
 )
 
 // storedKeymap reads the keymap of the saved settings document as it is in the database.

@@ -12,11 +12,11 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/nickreck/aimessage/internal/client"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/frames"
-	"github.com/nickreck/aimessage/internal/ipc"
-	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/guild/internal/client"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/frames"
+	"github.com/nickreck/guild/internal/ipc"
+	"github.com/nickreck/guild/internal/paths"
 )
 
 // defaultDetach is Ctrl-\, the keymap's default "back" binding.
@@ -72,7 +72,7 @@ func attach(path string) error {
 		return err
 	}
 	defer conn.Close()
-	req := "GET " + path + " HTTP/1.1\r\nHost: aimessage\r\nUpgrade: aimessage-terminal\r\nConnection: Upgrade\r\n\r\n"
+	req := "GET " + path + " HTTP/1.1\r\nHost: guild\r\nUpgrade: guild-terminal\r\nConnection: Upgrade\r\n\r\n"
 	if _, err := io.WriteString(conn, req); err != nil {
 		return err
 	}

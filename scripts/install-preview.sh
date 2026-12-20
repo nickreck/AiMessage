@@ -8,16 +8,16 @@
 #   --zip <path>   install this zip instead of downloading (testing)
 #   --dest <dir>   install into <dir> instead of /Applications
 #   --no-open      do not launch after installing
-#   --purge        with --uninstall, also delete the preview's data (~/.aimessage-preview)
+#   --purge        with --uninstall, also delete the preview's data (~/.guild-preview)
 #   --repo <o/r>   repository to download from (default: the current gh repo)
 #
-# The preview is "AiMessage Preview.app": its own bundle id, daemon and data folder
-# (~/.aimessage-preview), so it never touches the installed app or ~/.aimessage.
+# The preview is "Guild Preview.app": its own bundle id, daemon and data folder
+# (~/.guild-preview), so it never touches the installed app or ~/.guild.
 set -euo pipefail
 
-name="AiMessage Preview"
+name="Guild Preview"
 dest=/Applications
-home="$HOME/.aimessage-preview"
+home="$HOME/.guild-preview"
 pr="" zip="" repo="" open_app=1 uninstall=0 purge=0
 
 while [ $# -gt 0 ]; do
@@ -42,9 +42,9 @@ quit_preview() {
   # Ask the preview's daemon to quit (it may be an older build), then the app.
   if [ -S "$sock" ]; then
     curl -sS --max-time 3 --unix-socket "$sock" -X POST -H 'Content-Type: application/json' \
-      -d '{}' http://aimessage/v1/quit >/dev/null 2>&1 || true
+      -d '{}' http://guild/v1/quit >/dev/null 2>&1 || true
   fi
-  osascript -e 'tell application id "com.nickreck.aimessage.preview" to quit' >/dev/null 2>&1 || true
+  osascript -e 'tell application id "com.nickreck.guild.preview" to quit' >/dev/null 2>&1 || true
   for _ in $(seq 1 30); do
     pgrep -f "$name.app/Contents/MacOS" >/dev/null 2>&1 || return 0
     sleep 0.2
@@ -52,36 +52,41 @@ quit_preview() {
   pkill -f "$name.app/Contents/MacOS" 2>/dev/null || true
 }
 
-# The preview built under the product's earlier name, agentctl, has the same data folder in another
-# place and would be left running against it once the new preview moves that folder. Retire it first.
+# Previews built under the product's earlier names (agentctl, then aimessage) have a data folder
+# in another place, which the new preview moves. Retire them first so none is left running against it.
 retire_legacy_preview() {
-  local legacy="Agentctl Preview" lsock="$HOME/.agentctl-preview/daemon/daemon.sock"
-  if [ -S "$lsock" ]; then
-    curl -sS --max-time 3 --unix-socket "$lsock" -X POST -H 'Content-Type: application/json' \
-      -d '{}' http://agentctl/v1/quit >/dev/null 2>&1 || true
-  fi
-  osascript -e 'tell application id "com.nickreck.agentctl.preview" to quit' >/dev/null 2>&1 || true
-  for _ in $(seq 1 30); do
-    pgrep -f "$legacy.app/Contents/MacOS" >/dev/null 2>&1 || break
-    sleep 0.2
+  local entry legacy folder bundle lsock
+  for entry in "Agentctl Preview:.agentctl-preview:com.nickreck.agentctl.preview" \
+               "AiMessage Preview:.aimessage-preview:com.nickreck.aimessage.preview"; do
+    legacy="${entry%%:*}"; entry="${entry#*:}"; folder="${entry%%:*}"; bundle="${entry#*:}"
+    lsock="$HOME/$folder/daemon/daemon.sock"
+    if [ -S "$lsock" ]; then
+      curl -sS --max-time 3 --unix-socket "$lsock" -X POST -H 'Content-Type: application/json' \
+        -d '{}' http://x/v1/quit >/dev/null 2>&1 || true
+    fi
+    osascript -e "tell application id \"$bundle\" to quit" >/dev/null 2>&1 || true
+    for _ in $(seq 1 30); do
+      pgrep -f "$legacy.app/Contents/MacOS" >/dev/null 2>&1 || break
+      sleep 0.2
+    done
+    pkill -f "$legacy.app/Contents/MacOS" 2>/dev/null || true
+    if [ -d "$dest/$legacy.app" ]; then
+      rm -rf "$dest/$legacy.app"
+      echo "Removed the old $legacy.app (it is now $name.app)"
+    fi
   done
-  pkill -f "$legacy.app/Contents/MacOS" 2>/dev/null || true
-  if [ -d "$dest/$legacy.app" ]; then
-    rm -rf "$dest/$legacy.app"
-    echo "Removed the old $legacy.app (it is now $name.app)"
-  fi
 }
 
 # Older previews wired their own binary into ~/.claude and ~/.grok. Point those
 # entries back at the installed app, or remove them when there is none.
 clean_hooks() {
-  grep -qs "AiMessage Preview.app\|Agentctl Preview.app" "$HOME/.claude/settings.json" "$HOME/.claude.json" \
-    "$HOME/.grok/hooks/aimessage.json" "$HOME/.grok/mcp.json" || return 0
-  local main="/Applications/AiMessage.app/Contents/MacOS/aimessage-cli"
+  grep -qs "Guild Preview.app\|Agentctl Preview.app\|AiMessage Preview.app" "$HOME/.claude/settings.json" "$HOME/.claude.json" \
+    "$HOME/.grok/hooks/guild.json" "$HOME/.grok/mcp.json" || return 0
+  local main="/Applications/Guild.app/Contents/MacOS/guild-cli"
   if [ -x "$main" ]; then
-    "$main" memory wire >/dev/null && echo "Pointed aimessage's hooks back at the installed app"
-  elif [ -x "$app/Contents/MacOS/aimessage-cli" ]; then
-    "$app/Contents/MacOS/aimessage-cli" memory unwire >/dev/null && echo "Removed the hooks the preview had installed"
+    "$main" memory wire >/dev/null && echo "Pointed guild's hooks back at the installed app"
+  elif [ -x "$app/Contents/MacOS/guild-cli" ]; then
+    "$app/Contents/MacOS/guild-cli" memory unwire >/dev/null && echo "Removed the hooks the preview had installed"
   fi
 }
 
@@ -100,13 +105,13 @@ if [ "$uninstall" = 1 ]; then
   exit 0
 fi
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/aimessage-preview.XXXXXX")
+work=$(mktemp -d "${TMPDIR:-/tmp}/guild-preview.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 if [ -z "$zip" ]; then
   [[ "$pr" =~ ^[0-9]+$ ]] || { echo "usage: $0 <PR number> | --uninstall" >&2; exit 2; }
   command -v gh >/dev/null || { echo "gh is required: brew install gh" >&2; exit 1; }
-  artifact="AiMessage-Preview-pr$pr"
+  artifact="Guild-Preview-pr$pr"
   # The newest unexpired artifact with that name; it exists only when the CI job passed.
   slug=${repo:-$(gh repo view --json nameWithOwner --jq .nameWithOwner)}
   run_id=$(gh api "repos/$slug/actions/artifacts?name=$artifact&per_page=30" \
@@ -139,8 +144,8 @@ ditto "$src" "$app"
 # Not notarized, like the cask: clear quarantine for this app only.
 xattr -dr com.apple.quarantine "$app" 2>/dev/null || true
 
-v=$("$app/Contents/MacOS/aimessage-cli" version)
+v=$("$app/Contents/MacOS/guild-cli" version)
 echo "Installed $app ($v)"
-echo "Data: $home (separate from ~/.aimessage)"
-# AIMESSAGE_NO_WIRE keeps the preview's daemon from rewiring the global Claude/Grok config.
-[ "$open_app" = 0 ] || open --env AIMESSAGE_NO_WIRE=1 "$app"
+echo "Data: $home (separate from ~/.guild)"
+# GUILD_NO_WIRE keeps the preview's daemon from rewiring the global Claude/Grok config.
+[ "$open_app" = 0 ] || open --env GUILD_NO_WIRE=1 "$app"

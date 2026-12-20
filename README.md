@@ -9,23 +9,23 @@
 <p align="center"><sub>Careful work, in small pieces, checked before it counts.</sub></p>
 
 <p align="center">
-  <a href="https://nickreck.github.io/AiMessage/">Website</a> ·
+  <a href="https://nickreck.github.io/Guild/">Website</a> ·
   <a href="docs/README.md">Docs</a> ·
   <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-The app is called Guild; its command is still `aimessage`.
+The app is called Guild; its command is `guild`.
 
 ## Quick start
 
 ```bash
 brew tap nickreck/guild https://github.com/nickreck/Guild
 brew install --cask nickreck/guild/guild claude-code
-aimessage setup        # sign in, pick a model, wire memory. Then:
-aimessage              # open the app, press n, and you are working
+guild setup        # sign in, pick a model, wire memory. Then:
+guild              # open the app, press n, and you are working
 ```
 
-Needs macOS 26 or later. Add `grok-build` to the install line if you use Grok. Check everything with `aimessage doctor`.
+Needs macOS 26 or later. Add `grok-build` to the install line if you use Grok. Check everything with `guild doctor`.
 
 **Never opened it before?** Read [Getting started](docs/getting-started.md), watch the [tour of the app](docs/tour.md), then keep the [keyboard cheat sheet](docs/keyboard.md) handy.
 
@@ -63,14 +63,14 @@ Read more: [Structured work](docs/work.md), [The factory](docs/factory.md), [Tou
 ## Everyday commands
 
 ```bash
-aimessage                                          # open the Mac app
-aimessage new -r my-repo "fix the login timeout"   # a task: session in a new worktree, attached
-aimessage ls                                       # sessions and their status
-aimessage "why is the login test flaky?"           # one shot in this terminal, no session
-aimessage ship fix-login                           # commit, push, open a pull request
-aimessage todos add "retry flaky login test"       # add a to-do (then: todos run ID)
-aimessage usage                                    # this month's spend vs budgets
-aimessage memory search "retry policy"             # what past sessions learned
+guild                                          # open the Mac app
+guild new -r my-repo "fix the login timeout"   # a task: session in a new worktree, attached
+guild ls                                       # sessions and their status
+guild "why is the login test flaky?"           # one shot in this terminal, no session
+guild ship fix-login                           # commit, push, open a pull request
+guild todos add "retry flaky login test"       # add a to-do (then: todos run ID)
+guild usage                                    # this month's spend vs budgets
+guild memory search "retry policy"             # what past sessions learned
 ```
 
 Commissions are started and followed in the Mac app. Detach from an attached session with `ctrl+\`. It keeps running. All commands: [command line](docs/command-line.md).
@@ -89,13 +89,13 @@ Commissions are started and followed in the Mac app. Detach from an attached ses
 
 ```
    you ── Mac app ─┐                        ┌─ planner ─── (read-only)
-                   ├─ aimessage daemon ──────┼─ builders ── worktree ─ branch (one per piece)
+                   ├─ guild daemon ──────┼─ builders ── worktree ─ branch (one per piece)
    you ── CLI ─────┘   (one local socket)   ├─ reviewers ─ (one per piece)
                               │             └─ tasks ───── Claude or Grok ─ worktree ─ branch
               memory graph · budgets · analytics · git and GitHub
 ```
 
-The Mac app and the command line are two front ends over one local daemon, one SQLite database and one memory store under `~/.aimessage`. Agents attach through hooks and an MCP server, so they use Guild without you wiring anything per project.
+The Mac app and the command line are two front ends over one local daemon, one SQLite database and one memory store under `~/.guild`. Agents attach through hooks and an MCP server, so they use Guild without you wiring anything per project.
 
 ## Install in detail
 
@@ -104,10 +104,10 @@ The repository is a Homebrew tap and Guild ships as a cask. There is no formula.
 ```bash
 brew tap nickreck/guild https://github.com/nickreck/Guild
 brew install --cask nickreck/guild/guild
-aimessage setup
+guild setup
 ```
 
-The cask installs `AiMessage.app` and links the bundled command line onto your path as `aimessage`. It needs macOS 26 or later and `gh` (Homebrew installs it). Update with `aimessage update`, which runs `brew upgrade --cask nickreck/guild/guild` and restarts the daemon.
+The cask installs `Guild.app` and links the bundled command line onto your path as `guild`. It needs macOS 26 or later and `gh` (Homebrew installs it). Update with `guild update`, which runs `brew upgrade --cask nickreck/guild/guild` and restarts the daemon.
 
 Install the agents separately. Guild finds them by name and checks that each binary identifies as the right product:
 
@@ -117,7 +117,7 @@ brew install --cask claude-code grok-build
 
 Coming from agentctl, or wondering about the new name? See [Upgrading](docs/upgrading.md).
 
-`aimessage setup` asks which agents to enable (`claude`, `grok` or both), offers to sign in to any that are signed out, asks for a folder that holds your git repositories, and installs memory hooks and the MCP server for both agents. Use `-y` for no questions, `--tools claude,grok` to choose, `--no-memory` to skip the memory wiring and `--dry-run` to change nothing. `aimessage doctor` then reports what is ready.
+`guild setup` asks which agents to enable (`claude`, `grok` or both), offers to sign in to any that are signed out, asks for a folder that holds your git repositories, and installs memory hooks and the MCP server for both agents. Use `-y` for no questions, `--tools claude,grok` to choose, `--no-memory` to skip the memory wiring and `--dry-run` to change nothing. `guild doctor` then reports what is ready.
 
 ## Themes
 
@@ -125,7 +125,7 @@ Coming from agentctl, or wondering about the new name? See [Upgrading](docs/upgr
   <img src="assets/themes.svg" alt="The built-in color schemes: Day, Night, Auburn, Atlanta Falcons and Nordic" width="100%">
 </p>
 
-The Mac app colors the whole window and every terminal from a color scheme. Choose a built-in one (`system`, `day`, `night`, `auburn`, `falcons`, `nordic`) in Settings, Appearance, or with `aimessage config set active_scheme nordic`. `system` follows macOS light and dark.
+The Mac app colors the whole window and every terminal from a color scheme. Choose a built-in one (`system`, `day`, `night`, `auburn`, `falcons`, `nordic`) in Settings, Appearance, or with `guild config set active_scheme nordic`. `system` follows macOS light and dark.
 
 To make your own, tweak any scheme with the color pickers (six colors, with live contrast checks) and save it under a new name, or let AI do it: type a description such as "warm dusk" and press Generate, and Claude fills in a palette for you to adjust and save. See [Settings](docs/settings.md#color-schemes).
 

@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // ReviewerPrompt is the system prompt appended for a reviewer session. piece is the piece it

@@ -7,8 +7,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // Ledger entry kinds of the piece lifecycle. Every one carries data.piece.

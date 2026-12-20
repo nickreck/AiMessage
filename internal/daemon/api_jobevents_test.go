@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // seedJob writes a job with ledger entries (two at the same millisecond) and two tool calls.

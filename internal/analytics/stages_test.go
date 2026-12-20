@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 var t0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)

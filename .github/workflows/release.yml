@@ -127,7 +127,7 @@ jobs:
           {
             echo "version=$v"
             echo "tag=v$v"
-            echo "asset=AiMessage-$v.zip"
+            echo "asset=Guild-$v.zip"
           } >> "$GITHUB_OUTPUT"
 
       - name: Test (manual runs)
@@ -216,16 +216,16 @@ jobs:
           built=$(cat ci-bundle/commit.txt)
           git cat-file -e "$built^{commit}" 2>/dev/null || fallback "built from unknown commit $built"
           # Only the version spots and the cask may differ from what CI built.
-          extra=$(git diff --name-only "$built" "$HEAD_SHA" -- . ':!internal/version/version.go' ':!cmd/aimessage/main.go' ':!Casks' ':!docs' ':!*.md' ':!.cursor')
+          extra=$(git diff --name-only "$built" "$HEAD_SHA" -- . ':!internal/version/version.go' ':!cmd/guild/main.go' ':!Casks' ':!docs' ':!*.md' ':!.cursor')
           [ -z "$extra" ] || fallback "code changed since CI built $built: $extra"
           rm -rf "$RUNNER_TEMP/unzip" && mkdir -p "$RUNNER_TEMP/unzip"
           ditto -x -k "$zip" "$RUNNER_TEMP/unzip"
-          app="$RUNNER_TEMP/unzip/AiMessage.app"
+          app="$RUNNER_TEMP/unzip/Guild.app"
           codesign --verify --deep --strict "$app" || fallback "signature check failed"
           test -f "$app/Contents/Frameworks/libonnxruntime.dylib" || fallback "no onnxruntime in the bundle"
           pv=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
           [ "$pv" = "$V" ] || fallback "plist version $pv"
-          [ "$("$app/Contents/MacOS/aimessage-cli" version)" = "aimessage $V" ] || fallback "cli version differs"
+          [ "$("$app/Contents/MacOS/guild-cli" version)" = "guild $V" ] || fallback "cli version differs"
           mkdir -p dist
           cp "$zip" "dist/$ASSET"
           echo "SHA=$(shasum -a 256 "dist/$ASSET" | awk '{print $1}')" >> "$GITHUB_ENV"
@@ -238,15 +238,15 @@ jobs:
           V: ${{ steps.version.outputs.version }}
           ASSET: ${{ steps.version.outputs.asset }}
         run: |
-          VERSION="$V" AIMESSAGE_REQUIRE_ONNX=1 scripts/build-mac-app.sh
-          app=dist/AiMessage.app
-          test -x "$app/Contents/MacOS/AiMessage"
-          test -x "$app/Contents/MacOS/aimessage-cli"
+          VERSION="$V" GUILD_REQUIRE_ONNX=1 scripts/build-mac-app.sh
+          app=dist/Guild.app
+          test -x "$app/Contents/MacOS/Guild"
+          test -x "$app/Contents/MacOS/guild-cli"
           test -f "$app/Contents/Frameworks/libonnxruntime.dylib"
           codesign --verify --deep --strict "$app"
           pv=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
           test "$pv" = "$V"
-          test "$("$app/Contents/MacOS/aimessage-cli" version)" = "aimessage $V"
+          test "$("$app/Contents/MacOS/guild-cli" version)" = "guild $V"
           EXPECT_VERSION="$V" scripts/smoke-test.sh "$app"
 
           ditto -c -k --sequesterRsrc --keepParent "$app" "dist/$ASSET"
@@ -254,7 +254,7 @@ jobs:
           rm -rf "$RUNNER_TEMP/unzip"
           mkdir -p "$RUNNER_TEMP/unzip"
           ditto -x -k "dist/$ASSET" "$RUNNER_TEMP/unzip"
-          codesign --verify --deep --strict "$RUNNER_TEMP/unzip/AiMessage.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/unzip/Guild.app"
           echo "SHA=$(shasum -a 256 "dist/$ASSET" | awk '{print $1}')" >> "$GITHUB_ENV"
 
       # The cask sha256 is known now (the zip exists), so validate the cask before
@@ -278,9 +278,9 @@ jobs:
           brew style "$dir/guild.rb"
           brew audit --cask local/ci/guild || echo "::warning::brew audit reported problems"
           brew install --cask local/ci/guild
-          aimessage version | tee "$RUNNER_TEMP/brew-version.txt"
+          guild version | tee "$RUNNER_TEMP/brew-version.txt"
           grep -q "$V" "$RUNNER_TEMP/brew-version.txt"
-          if xattr -p com.apple.quarantine /Applications/AiMessage.app 2>/dev/null; then
+          if xattr -p com.apple.quarantine /Applications/Guild.app 2>/dev/null; then
             echo "::error::Quarantine attribute was not cleared"
             exit 1
           fi
@@ -303,7 +303,7 @@ jobs:
             sed -i '' -E "s/^  sha256 \".*\"/  sha256 \"$SHA\"/" Casks/guild.rb
           }
           write_cask
-          git add internal/version/version.go cmd/aimessage/main.go Casks/guild.rb
+          git add internal/version/version.go cmd/guild/main.go Casks/guild.rb
           if git diff --cached --quiet; then
             echo "Nothing to commit; releasing $(git rev-parse --short HEAD)."
             echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -358,7 +358,7 @@ jobs:
             args=(--generate-notes)
             [ -z "$prev" ] || args+=(--notes-start-tag "$prev")
             gh release create "$TAG" "dist/$ASSET" --draft --verify-tag \
-              --title "aimessage $V" "${args[@]}"
+              --title "guild $V" "${args[@]}"
             gh release edit "$TAG" --draft=false --latest
           fi
           # The cask downloads this URL, so check what it would get.

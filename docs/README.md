@@ -2,7 +2,7 @@
 
 Guild is a guild of AI craftsmen for your codebase. A planner plans the work, builders make it in their own worktrees, reviewers inspect every piece, and you stay the master who approves. These pages explain how to use it and how it works.
 
-The app is called Guild; its command is still `aimessage`.
+The app is called Guild; its command is `guild`.
 
 Jobs come first here, because a job is the careful way to work. A task, one agent started straight away, is the quick way.
 
@@ -30,7 +30,7 @@ Jobs come first here, because a job is the careful way to work. A task, one agen
 | [Analytics](analytics.md) | Hours, tokens, spend, tools, pull requests |
 | [Settings](settings.md) | Every setting, color schemes, the keymap |
 | [Command line](command-line.md) | Every command and flag |
-| [Upgrading](upgrading.md) | You used the old names (AiMessage, agentctl) |
+| [Upgrading](upgrading.md) | You used an earlier name of the app |
 
 ## I want to build on it or work on it
 

@@ -4,7 +4,7 @@ Releases are automated. The authoritative steps are in [`.cursor/skills/release-
 
 ## What ships
 
-One Homebrew cask. The repository is the tap `nickreck/Guild`; there is no formula, because a formula and a cask with the same name collide. The cask installs `AiMessage.app` and links `Contents/MacOS/aimessage-cli` as `aimessage`. The bundle holds the SwiftUI app, the Go CLI and daemon, and `libonnxruntime.dylib` in `Contents/Frameworks`.
+One Homebrew cask. The repository is the tap `nickreck/Guild`; there is no formula, because a formula and a cask with the same name collide. The cask installs `Guild.app` and links `Contents/MacOS/guild-cli` as `guild`. The bundle holds the SwiftUI app, the Go CLI and daemon, and `libonnxruntime.dylib` in `Contents/Frameworks`.
 
 ## Version files
 
@@ -13,7 +13,7 @@ Two spots hold the version; `scripts/check-versions.sh` fails when they disagree
 | File | Field |
 | --- | --- |
 | `internal/version/version.go` | `var Version` |
-| `cmd/aimessage/main.go` | `var version` |
+| `cmd/guild/main.go` | `var version` |
 
 The Info.plist has no version of its own: `scripts/build-mac-app.sh` stamps it, and the Go binary (`-ldflags -X main.version`), from the `VERSION` environment variable (default: `version.go`). That is what lets CI build the bundle for the next version before the bump commit exists.
 
@@ -36,9 +36,9 @@ Run the bump locally with `scripts/bump-version.sh minor` if you want to choose 
 The bundle is built once, in CI.
 
 1. On a push to `master`, the `bundle` job in `ci.yml` first runs `DRY_RUN=1 scripts/release-decide.sh`: the same decision and next version as below, with no commit or push.
-2. The `bundle` job (the Go checks run in the parallel Linux `test` job, and the Swift tests in `swift-test`, which PRs skip when no Swift or API file changed) builds `AiMessage.app` with that version and `AIMESSAGE_REQUIRE_ONNX=1`, runs `scripts/smoke-test.sh` on it, and uploads the artifact `release-bundle` (`AiMessage-X.Y.Z.zip`, its `.sha256`, and the commit and version it was built from).
+2. The `bundle` job (the Go checks run in the parallel Linux `test` job, and the Swift tests in `swift-test`, which PRs skip when no Swift or API file changed) builds `Guild.app` with that version and `GUILD_REQUIRE_ONNX=1`, runs `scripts/smoke-test.sh` on it, and uploads the artifact `release-bundle` (`Guild-X.Y.Z.zip`, its `.sha256`, and the commit and version it was built from).
 3. When CI succeeds, `.github/workflows/release.yml` decides again against the latest `master` and either skips or goes on.
-4. It downloads `release-bundle` from the triggering CI run and reuses it when the checksum, the plist version and `aimessage-cli version` equal the version being released, and nothing but the version files, the cask and docs changed since CI built it. Otherwise (master moved, a manual `workflow_dispatch` run, an expired artifact) it builds and smoke tests the bundle itself, so a release is correct either way.
+4. It downloads `release-bundle` from the triggering CI run and reuses it when the checksum, the plist version and `guild-cli version` equal the version being released, and nothing but the version files, the cask and docs changed since CI built it. Otherwise (master moved, a manual `workflow_dispatch` run, an expired artifact) it builds and smoke tests the bundle itself, so a release is correct either way.
 5. Validates the cask by installing it with Homebrew from a temporary tap, pointed at the local zip.
 6. Commits the version bump and the cask to `master` as one `Release X.Y.Z [skip ci]` commit.
 7. Tags `vX.Y.Z` at that commit, publishes the GitHub release with the zip and checks that the download URL serves the zip the cask hashes.
@@ -47,20 +47,20 @@ Re-running is safe. A leftover draft is deleted, an already published version on
 
 ## PR previews
 
-On a pull request the same `bundle` job builds an installable preview instead: **AiMessage Preview.app**, version `X.Y.Z-pr<N>.<run number>` (the plist short version stays `X.Y.Z`, the build number is the run number), uploaded as the artifact `AiMessage-Preview-pr<N>` for 14 days. It has its own bundle id (`com.nickreck.aimessage.preview`) and its own data folder, `~/.aimessage-preview`, set by an `AiMessageHome` key in its Info.plist that the app exports as `AIMESSAGE_HOME` for itself and its daemon. A PR's database migrations never touch `~/.aimessage`, and its daemon uses `~/.aimessage-preview/daemon/daemon.sock`, not the installed app's. A same-repo PR also gets one sticky comment (found by a hidden marker) with the version, commit, run link and install command. Fork PRs have a read-only token and skip the comment; the artifact is on the run page.
+On a pull request the same `bundle` job builds an installable preview instead: **Guild Preview.app**, version `X.Y.Z-pr<N>.<run number>` (the plist short version stays `X.Y.Z`, the build number is the run number), uploaded as the artifact `Guild-Preview-pr<N>` for 14 days. It has its own bundle id (`com.nickreck.guild.preview`) and its own data folder, `~/.guild-preview`, set by an `GuildHome` key in its Info.plist that the app exports as `GUILD_HOME` for itself and its daemon. A PR's database migrations never touch `~/.guild`, and its daemon uses `~/.guild-preview/daemon/daemon.sock`, not the installed app's. A same-repo PR also gets one sticky comment (found by a hidden marker) with the version, commit, run link and install command. Fork PRs have a read-only token and skip the comment; the artifact is on the run page.
 
 ```bash
 scripts/install-preview.sh 123              # latest preview of PR 123 -> /Applications, opens it
-scripts/install-preview.sh --uninstall      # quit and remove it (--purge also deletes ~/.aimessage-preview)
+scripts/install-preview.sh --uninstall      # quit and remove it (--purge also deletes ~/.guild-preview)
 ```
 
-It needs `gh` signed in. The preview never installs global hooks: `setup`, `memory wire` and `update` from its CLI skip `~/.claude` and `~/.grok`. Its sessions get per-session hook settings, and the installed app's global hooks reach the preview's daemon through the `AIMESSAGE_HOME` its sessions inherit. If an older preview left its own hooks there, installing or uninstalling a preview points them back at the installed app (or removes them when there is none).
+It needs `gh` signed in. The preview never installs global hooks: `setup`, `memory wire` and `update` from its CLI skip `~/.claude` and `~/.grok`. Its sessions get per-session hook settings, and the installed app's global hooks reach the preview's daemon through the `GUILD_HOME` its sessions inherit. If an older preview left its own hooks there, installing or uninstalling a preview points them back at the installed app (or removes them when there is none).
 
 ## Verify
 
 ```bash
 brew update --force && brew upgrade --cask nickreck/guild/guild
-aimessage version
+guild version
 ```
 
 Releases are done only when asked. See [Development](development.md) for CI.

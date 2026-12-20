@@ -11,7 +11,7 @@ import (
 // Skill is one entry of the skill library: instructions (a Claude plugin folder), tools (MCP
 // servers) and credentials (secret references, never values) that a session can be given.
 type Skill struct {
-	// ID is the slug that names the skill's folder ($AIMESSAGE_HOME/skills/<id>) and its keychain service.
+	// ID is the slug that names the skill's folder ($GUILD_HOME/skills/<id>) and its keychain service.
 	ID          string `json:"id"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
@@ -20,7 +20,7 @@ type Skill struct {
 	// ReadOnly marks a skill that cannot change anything outside the session; only those may be
 	// given to the read-only planner and reviewer.
 	ReadOnly bool `json:"read_only"`
-	// Plugin is true when the skill has a plugin folder ($AIMESSAGE_HOME/skills/<id>/plugin).
+	// Plugin is true when the skill has a plugin folder ($GUILD_HOME/skills/<id>/plugin).
 	Plugin bool `json:"plugin"`
 	// MCPServers are the tool servers the skill adds, in Claude's mcp-config server shape. Values
 	// of a server's env and headers that look like a secret reference are resolved at launch.
@@ -53,8 +53,8 @@ var (
 	envRefRe      = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 )
 
-// reservedServers are MCP server names AiMessage uses itself.
-var reservedServers = map[string]bool{"aimessage-work": true, "aimessage-memory": true}
+// reservedServers are MCP server names Guild uses itself.
+var reservedServers = map[string]bool{"guild-work": true, "guild-memory": true}
 
 // Secret reference prefixes.
 const (
@@ -86,10 +86,10 @@ func ValidateRef(ref string) error {
 }
 
 // forbiddenEnv are variables a skill may not set on the agent: they would change where the agent
-// runs code from or talks to AiMessage.
+// runs code from or talks to Guild.
 func forbiddenEnv(name string) bool {
 	u := strings.ToUpper(name)
-	return strings.HasPrefix(u, "AIMESSAGE_") || strings.HasPrefix(u, "LD_") || strings.HasPrefix(u, "DYLD_") ||
+	return strings.HasPrefix(u, "GUILD_") || strings.HasPrefix(u, "LD_") || strings.HasPrefix(u, "DYLD_") ||
 		u == "PATH" || u == "HOME" || u == "SHELL" || u == "NODE_OPTIONS"
 }
 

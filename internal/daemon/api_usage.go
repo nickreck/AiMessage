@@ -4,11 +4,11 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/capture/spend"
-	"github.com/nickreck/aimessage/internal/capture/tokens"
-	"github.com/nickreck/aimessage/internal/claudetranscript"
-	"github.com/nickreck/aimessage/internal/pricing"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/capture/spend"
+	"github.com/nickreck/guild/internal/capture/tokens"
+	"github.com/nickreck/guild/internal/claudetranscript"
+	"github.com/nickreck/guild/internal/pricing"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 // UsageIngestRequest is what the tokens hook sends the daemon when an agent

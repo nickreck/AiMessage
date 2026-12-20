@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/guild/internal/paths"
 )
 
 type redactRule struct {

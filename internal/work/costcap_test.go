@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // capFixture is a work item with a default cap of $10 and a fake cost source.

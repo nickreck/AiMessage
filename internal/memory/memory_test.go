@@ -9,7 +9,7 @@ import (
 
 func TestSearchAndRedact(t *testing.T) {
 	s := openMem(t)
-	if _, err := s.Record("record_decision", map[string]any{"name": "Use worktrees", "summary": "Each session gets its own worktree", "scope": "project", "project_key": "aimessage"}); err != nil {
+	if _, err := s.Record("record_decision", map[string]any{"name": "Use worktrees", "summary": "Each session gets its own worktree", "scope": "project", "project_key": "guild"}); err != nil {
 		t.Fatal(err)
 	}
 	hits, err := s.Search("worktree", 5)
@@ -62,7 +62,7 @@ func TestBatchAndTidy(t *testing.T) {
 
 func openMem(t *testing.T) *Service {
 	t.Helper()
-	t.Setenv("AIMESSAGE_EMBEDDER", "hash")
+	t.Setenv("GUILD_EMBEDDER", "hash")
 	s, err := Open(filepath.Join(t.TempDir(), "memory.db"))
 	if err != nil {
 		t.Fatal(err)

@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-const appCLI = "/Applications/AiMessage.app/Contents/MacOS/aimessage-cli"
+const appCLI = "/Applications/Guild.app/Contents/MacOS/guild-cli"
 
 // Unstable reports whether a binary path is one that will not outlive the
 // current process or build: a temp dir, a Go build dir, a translocated app, or
@@ -37,10 +37,10 @@ func Unstable(path string) bool {
 	return false
 }
 
-// StableExe returns a path to the aimessage binary that is safe to write into
+// StableExe returns a path to the guild binary that is safe to write into
 // user config: the running executable when it is stable. Only a translocated
 // copy of the app (Gatekeeper runs quarantined apps from a random read-only
-// path) falls back to aimessage on PATH, then the installed app's CLI. A temp or
+// path) falls back to guild on PATH, then the installed app's CLI. A temp or
 // test build gets an error, so it can never wire the user's real install from a
 // throwaway process.
 func StableExe() (string, error) {
@@ -57,7 +57,7 @@ func StableExe() (string, error) {
 	if !strings.Contains(exe, "/AppTranslocation/") {
 		return "", errors.New("not wiring from a temp or test build: " + exe)
 	}
-	if p, err := exec.LookPath("aimessage"); err == nil {
+	if p, err := exec.LookPath("guild"); err == nil {
 		if abs, err := filepath.Abs(p); err == nil {
 			p = abs
 		}
@@ -68,7 +68,7 @@ func StableExe() (string, error) {
 	if _, err := os.Stat(appCLI); err == nil {
 		return appCLI, nil
 	}
-	return "", errors.New("no stable aimessage binary found (running from a temp or build path); install the app or put aimessage on PATH")
+	return "", errors.New("no stable guild binary found (running from a temp or build path); install the app or put guild on PATH")
 }
 
 // statExe is replaced in tests so fake binary paths can be wired.
@@ -77,13 +77,13 @@ var statExe = os.Stat
 // checkExe refuses an exe path that is relative, unstable or missing.
 func checkExe(exe string) error {
 	if !filepath.IsAbs(exe) {
-		return errors.New("refusing to wire a non-absolute aimessage path: " + exe)
+		return errors.New("refusing to wire a non-absolute guild path: " + exe)
 	}
 	if Unstable(exe) {
-		return errors.New("refusing to wire an unstable aimessage path: " + exe)
+		return errors.New("refusing to wire an unstable guild path: " + exe)
 	}
 	if _, err := statExe(exe); err != nil {
-		return errors.New("refusing to wire a missing aimessage binary: " + exe)
+		return errors.New("refusing to wire a missing guild binary: " + exe)
 	}
 	return nil
 }

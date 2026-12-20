@@ -1,7 +1,7 @@
 import Foundation
 
 // The pieces board of a request: the plan graph in the owner's words. Pure logic only (docs/factory.md has
-// every shape); the views are in Sources/AiMessage. Every field is read tolerantly, so a daemon that sends
+// every shape); the views are in Sources/Guild. Every field is read tolerantly, so a daemon that sends
 // less (or more) than documented still gives a board, never a crash.
 
 // MARK: Wording

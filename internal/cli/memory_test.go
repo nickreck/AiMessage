@@ -8,16 +8,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/memory"
-	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/guild/internal/memory"
+	"github.com/nickreck/guild/internal/paths"
 )
 
 func TestMemoryProjects(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("AIMESSAGE_HOME", home)
-	t.Setenv("AIMESSAGE_EMBEDDER", "hash")
+	t.Setenv("GUILD_HOME", home)
+	t.Setenv("GUILD_EMBEDDER", "hash")
 	file := filepath.Join(t.TempDir(), "projects.toml")
-	t.Setenv("AIMESSAGE_PROJECTS_FILE", file)
+	t.Setenv("GUILD_PROJECTS_FILE", file)
 	_ = os.WriteFile(file, []byte("[[project]]\nkey = \"platform\"\nname = \"Platform\"\nrepos = [\"github.com/acme/api\"]\n"), 0o600)
 
 	svc, err := memory.Open(paths.MemoryDB())

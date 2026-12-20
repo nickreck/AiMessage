@@ -11,18 +11,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/analytics"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/doctor"
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/issues"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/schemes"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/update"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/analytics"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/doctor"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/issues"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/schemes"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/update"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
@@ -498,7 +498,7 @@ type worktreeRow struct {
 }
 
 // realPath resolves symlinks (/var is /private/var on macOS) so paths git
-// reports compare equal to the ones aimessage stored.
+// reports compare equal to the ones guild stored.
 func realPath(p string) string {
 	if r, err := filepath.EvalSymlinks(p); err == nil {
 		return r

@@ -1,13 +1,13 @@
 # Daemon API
 
-The Mac app and the command line are both clients of one local HTTP API served by the daemon (`aimessage daemon`, started on demand).
+The Mac app and the command line are both clients of one local HTTP API served by the daemon (`guild daemon`, started on demand).
 
 ## Transport and auth
 
-The API listens on a Unix socket, `~/.aimessage/daemon/daemon.sock` (`$AIMESSAGE_HOME/daemon/daemon.sock`). The folder is mode 0700 and the socket 0600, so only your user can connect. There are no tokens or passwords; file permissions are the whole access model, and nothing listens on a network port. Requests are ordinary HTTP/1.1 with JSON bodies (limited to 2 MB). Errors are `{"error": "message"}` with a 4xx or 5xx status.
+The API listens on a Unix socket, `~/.guild/daemon/daemon.sock` (`$GUILD_HOME/daemon/daemon.sock`). The folder is mode 0700 and the socket 0600, so only your user can connect. There are no tokens or passwords; file permissions are the whole access model, and nothing listens on a network port. Requests are ordinary HTTP/1.1 with JSON bodies (limited to 2 MB). Errors are `{"error": "message"}` with a 4xx or 5xx status.
 
 ```bash
-curl --unix-socket ~/.aimessage/daemon/daemon.sock http://aimessage/v1/health
+curl --unix-socket ~/.guild/daemon/daemon.sock http://guild/v1/health
 # {"ok":true,"version":"1.1.2","api_version":1,"quit_pending":false}
 ```
 
@@ -33,7 +33,7 @@ A slow client can miss events; re-list sessions if unsure. Clients tell the daem
 
 ## Attach frames
 
-`GET /v1/sessions/{id}/attach` and `GET /v1/terminals/{id}/attach` upgrade the connection (`Upgrade: aimessage-terminal`; the reply is `101 Switching Protocols`) to a stream of frames. A frame is one type byte, a big-endian 32-bit length and that many payload bytes; a payload is at most 1 MiB.
+`GET /v1/sessions/{id}/attach` and `GET /v1/terminals/{id}/attach` upgrade the connection (`Upgrade: guild-terminal`; the reply is `101 Switching Protocols`) to a stream of frames. A frame is one type byte, a big-endian 32-bit length and that many payload bytes; a payload is at most 1 MiB.
 
 | Direction | Type | Payload |
 | --- | --- | --- |
@@ -90,10 +90,10 @@ Creating a session answers `409` with `budget_warning` when a limit is at 80 per
 
 ## OpenAPI
 
-The document is generated from the daemon's route table, with request and response schemas derived by reflection from the Go types for the main routes (sessions, settings, models, repos, tools, issues, analytics, memory search); other routes list method, path and a summary only. It is served at `GET /v1/openapi.json`, printed by `aimessage api-schema`, and checked in at [`api/openapi.json`](https://github.com/nickreck/Guild/blob/master/api/openapi.json). CI fails if the file differs from the generated output, so regenerate it after changing routes or API types:
+The document is generated from the daemon's route table, with request and response schemas derived by reflection from the Go types for the main routes (sessions, settings, models, repos, tools, issues, analytics, memory search); other routes list method, path and a summary only. It is served at `GET /v1/openapi.json`, printed by `guild api-schema`, and checked in at [`api/openapi.json`](https://github.com/nickreck/Guild/blob/master/api/openapi.json). CI fails if the file differs from the generated output, so regenerate it after changing routes or API types:
 
 ```bash
-go run ./cmd/aimessage api-schema > api/openapi.json
+go run ./cmd/guild api-schema > api/openapi.json
 ```
 
 See [Development](development.md).

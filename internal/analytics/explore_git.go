@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 var gitMeasures = []Measure{
@@ -34,7 +34,7 @@ var gitDims = dims(Dim{"repo", "Repo", false}, Dim{"kind", "Kind of event", fals
 // gitRows turns every commit, pull request step, comment and issue change in
 // the window into one row stamped at the moment it happened, so any of them
 // can be grouped by repo and day together. Commits and pull requests are the
-// ones recorded against aimessage sessions; issues are the ones synced into
+// ones recorded against guild sessions; issues are the ones synced into
 // to-dos (an issue counts as opened when it first synced).
 func gitRows(st *store.Store, q Query) ([]frow, []string, error) {
 	x, err := newSessionIndex(st)

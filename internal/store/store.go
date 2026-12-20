@@ -1,4 +1,4 @@
-// Package store persists aimessage state in SQLite.
+// Package store persists guild state in SQLite.
 package store
 
 import (
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/guild/internal/config"
 	_ "modernc.org/sqlite"
 )
 

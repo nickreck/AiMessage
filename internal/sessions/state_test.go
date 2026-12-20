@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/status"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/status"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // fakeClock is a clock the test moves by hand. Each test makes its own.

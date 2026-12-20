@@ -49,8 +49,8 @@ func RunModel(tool, bin, model, prompt string, timeout time.Duration) (string, e
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = 2 * time.Second
-	// The child must not report to aimessage as if it were a user session.
-	cmd.Env = append(os.Environ(), "AIMESSAGE_CAPTURE=1", "AIMESSAGE_SESSION=")
+	// The child must not report to guild as if it were a user session.
+	cmd.Env = append(os.Environ(), "GUILD_CAPTURE=1", "GUILD_SESSION=")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

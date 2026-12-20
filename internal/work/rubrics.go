@@ -1,8 +1,8 @@
 package work
 
 import (
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // RubricsOf are the rubrics a work item uses: the ones recorded when it was created. An item from

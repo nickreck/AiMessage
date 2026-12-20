@@ -12,14 +12,14 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/chat"
-	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // workEvery is how often the orchestrator reconciles every open work item: the correctness path.
@@ -94,16 +94,16 @@ func (t *workTokens) forget(session string) {
 	_ = os.Remove(tokenPath(session))
 }
 
-// workMCPConfig writes the --mcp-config file of a work session: the stdio server `aimessage
+// workMCPConfig writes the --mcp-config file of a work session: the stdio server `guild
 // work-mcp`. The session's environment carries the same values; they are repeated in the file
 // because an MCP client may start its servers with a trimmed environment.
 func workMCPConfig(session, exe, token, role string) (string, error) {
-	cfg := map[string]any{"mcpServers": map[string]any{"aimessage-work": map[string]any{
+	cfg := map[string]any{"mcpServers": map[string]any{"guild-work": map[string]any{
 		"command": exe,
 		"args":    []string{"work-mcp"},
 		"env": map[string]string{
-			"AIMESSAGE_SESSION": session, "AIMESSAGE_WORK_TOKEN": token, "AIMESSAGE_WORK_ROLE": role,
-			"AIMESSAGE_HOME": paths.Home(), "AIMESSAGE_SOCK": paths.Socket(),
+			"GUILD_SESSION": session, "GUILD_WORK_TOKEN": token, "GUILD_WORK_ROLE": role,
+			"GUILD_HOME": paths.Home(), "GUILD_SOCK": paths.Socket(),
 		},
 	}}}
 	raw, err := json.MarshalIndent(cfg, "", "  ")

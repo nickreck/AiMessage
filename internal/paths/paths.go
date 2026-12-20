@@ -1,4 +1,4 @@
-// Package paths resolves aimessage's on-disk layout.
+// Package paths resolves guild's on-disk layout.
 package paths
 
 import (
@@ -8,20 +8,20 @@ import (
 )
 
 // Home is the configuration and data directory.
-// AIMESSAGE_HOME overrides the default ~/.aimessage.
+// GUILD_HOME overrides the default ~/.guild.
 func Home() string {
-	if v := os.Getenv("AIMESSAGE_HOME"); v != "" {
+	if v := os.Getenv("GUILD_HOME"); v != "" {
 		return v
 	}
 	dir, err := os.UserHomeDir()
 	if err != nil {
-		return ".aimessage"
+		return ".guild"
 	}
-	return filepath.Join(dir, ".aimessage")
+	return filepath.Join(dir, ".guild")
 }
 
 // DB is the application database (sessions, settings, usage).
-func DB() string { return filepath.Join(Home(), "aimessage.db") }
+func DB() string { return filepath.Join(Home(), "guild.db") }
 
 // MemoryDB is the memory graph database.
 func MemoryDB() string { return filepath.Join(Home(), "memory", "memory.db") }

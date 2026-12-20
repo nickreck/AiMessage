@@ -8,13 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/pricing"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/usage"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/pricing"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // routeAvailability is factory.Availability over what the daemon knows: which agent runs a model

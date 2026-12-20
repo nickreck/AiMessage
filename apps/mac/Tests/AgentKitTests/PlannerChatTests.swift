@@ -93,7 +93,7 @@ final class PlannerChatTests: XCTestCase {
         XCTAssertEqual(words("Edit", #"{"file_path":"/a/b/c/d.swift"}"#), "Editing b/c/d.swift")
         XCTAssertEqual(words("Agent", "{}"), "Asking a helper")
         XCTAssertEqual(words("Read", "not json"), "Reading a file")
-        XCTAssertEqual(words("mcp__aimessage-work__update_plan", "{}"), "Updating the plan")
+        XCTAssertEqual(words("mcp__guild-work__update_plan", "{}"), "Updating the plan")
         XCTAssertEqual(words("mcp__x__do_the_thing", "{}"), "Using do the thing")
     }
 

@@ -8,13 +8,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/readonly"
-	"github.com/nickreck/aimessage/internal/recap"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/readonly"
+	"github.com/nickreck/guild/internal/recap"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // readonlyHarness is a harness with the chat agent, the read-only profile wired as the daemon wires it,
@@ -59,7 +59,7 @@ func wantReadonlyArgv(t *testing.T, label, argv string) {
 	for _, w := range []string{
 		"--permission-mode dontAsk", "--permission-prompts none",
 		"--disallowedTools Edit,Write,MultiEdit,NotebookEdit,AskUserQuestion",
-		"--allowedTools Read,Grep,Glob,Agent,TodoWrite,WebFetch,WebSearch,mcp__aimessage-memory__*",
+		"--allowedTools Read,Grep,Glob,Agent,TodoWrite,WebFetch,WebSearch,mcp__guild-memory__*",
 		"--append-system-prompt This session is read-only", "--settings ",
 	} {
 		if !strings.Contains(argv, w) {
@@ -196,7 +196,7 @@ func TestReadonlyProfileSurvivesRetryRestoreAndFallback(t *testing.T) {
 	}
 	// Remove the settings file so the restore must write it again.
 	_ = os.Remove(filepath.Join(paths.StateDir(), "hooks-"+row.ID+".json"))
-	h.srv.sess = sessions.New(h.srv.store, events.New(), "aimessage")
+	h.srv.sess = sessions.New(h.srv.store, events.New(), "guild")
 	h.srv.sess.Profile = h.srv.profileFor
 	if err := h.srv.sess.Restore(); err != nil {
 		t.Fatal(err)

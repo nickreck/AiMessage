@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // WorkerPrompt is the system prompt appended for a work item's worker. The plan is in it, but the
@@ -55,7 +55,7 @@ func WorkerKickoff(w store.Work, plan store.WorkPlan) string {
 // WorkerResumedMessage tells a live worker the daemon restarted.
 func WorkerResumedMessage(openConsults []int64, cutOff bool, planVersion int) string {
 	var b strings.Builder
-	b.WriteString("The aimessage daemon restarted and your session was resumed.")
+	b.WriteString("The guild daemon restarted and your session was resumed.")
 	if cutOff {
 		b.WriteString(" Your last turn was cut off; continue where you left off.")
 	}

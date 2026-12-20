@@ -7,7 +7,7 @@ import (
 )
 
 // RubricEntry is one rubric of the owner's library. Its markdown and Python checks are files under
-// $AIMESSAGE_HOME/rubrics/<id>; the settings keep only this entry.
+// $GUILD_HOME/rubrics/<id>; the settings keep only this entry.
 type RubricEntry struct {
 	// ID is the slug that names the rubric's folder.
 	ID          string `json:"id"`

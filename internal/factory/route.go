@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/pricing"
+	"github.com/nickreck/guild/internal/pricing"
 )
 
 // Candidate is one model and effort a tier may use. With Kinds set it applies only to those kinds.

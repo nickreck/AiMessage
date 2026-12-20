@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // Every work tool call a job's agent makes is recorded, allowed or refused, with its role, its piece,

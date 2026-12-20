@@ -7,11 +7,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/guard"
-	"github.com/nickreck/aimessage/internal/hooks"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/skills"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/guard"
+	"github.com/nickreck/guild/internal/hooks"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/skills"
 )
 
 const skillSecret = "s3cr3t-pg-password-9f2"
@@ -20,10 +20,10 @@ const skillToken = "tok-env-secret-77a"
 // envChatAgent is the chat agent that also writes the skill variables and the guard list it was
 // started with to files, so a test can see the process environment.
 func envChatAgent() string {
-	return strings.Replace(chatAgent, `echo "$@" >> "$AIMESSAGE_HOME/argv.log"`,
-		`echo "$@" >> "$AIMESSAGE_HOME/argv.log"
-printf '%s' "$DB_TOKEN" > "$AIMESSAGE_HOME/env-token.log"
-printf '%s' "$AIMESSAGE_GUARD_ALLOW" > "$AIMESSAGE_HOME/env-guard.log"`, 1)
+	return strings.Replace(chatAgent, `echo "$@" >> "$GUILD_HOME/argv.log"`,
+		`echo "$@" >> "$GUILD_HOME/argv.log"
+printf '%s' "$DB_TOKEN" > "$GUILD_HOME/env-token.log"
+printf '%s' "$GUILD_GUARD_ALLOW" > "$GUILD_HOME/env-guard.log"`, 1)
 }
 
 func skillHarness(t *testing.T) (*harness, string) {
@@ -255,7 +255,7 @@ func TestSkillsReadOnlySessions(t *testing.T) {
 	row := h.create(mk("dbread"))
 	var argv string
 	waitFor(t, "launch", func() bool { argv = h.argvLog(); return strings.Contains(argv, "--mcp-config") })
-	if !strings.Contains(argv, "mcp__pgread__*") || !strings.Contains(argv, "mcp__aimessage-memory__*") {
+	if !strings.Contains(argv, "mcp__pgread__*") || !strings.Contains(argv, "mcp__guild-memory__*") {
 		t.Errorf("tools not allow-listed:\n%s", argv)
 	}
 	wantReadonlySettings(t, "skills", row.ID, repo)
@@ -276,7 +276,7 @@ func TestSkillsReadOnlySessions(t *testing.T) {
 	if d := (guard.Options{}).Classify("./scripts/query"); d.Allow {
 		t.Error("without the skill the command is refused")
 	}
-	if hooks.GuardEnv != "AIMESSAGE_GUARD_ALLOW" {
+	if hooks.GuardEnv != "GUILD_GUARD_ALLOW" {
 		t.Error("the fake agent logs the wrong variable")
 	}
 }

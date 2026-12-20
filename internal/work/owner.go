@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // Answer is the owner's reply to an open question: answers keyed by question text, or free text,

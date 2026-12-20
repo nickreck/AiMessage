@@ -1,6 +1,6 @@
 package work
 
-import "github.com/nickreck/aimessage/internal/store"
+import "github.com/nickreck/guild/internal/store"
 
 // BuilderSpec is what the daemon needs to create the builder session of a piece.
 type BuilderSpec struct {

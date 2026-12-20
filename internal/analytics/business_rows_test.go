@@ -1,7 +1,7 @@
 package analytics
 
 import (
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/usage"
 	"testing"
 )
 

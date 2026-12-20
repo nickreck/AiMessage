@@ -13,8 +13,8 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/nickreck/aimessage/internal/analytics"
-	"github.com/nickreck/aimessage/internal/client"
+	"github.com/nickreck/guild/internal/analytics"
+	"github.com/nickreck/guild/internal/client"
 )
 
 const analyticsUsage = "[--day|--week|--month|--quarter|--year] [--period PERIOD] [-p|--previous N] [--from DATE --to DATE] [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES] [--no-history] [--refresh] [--detail] [--csv|--json]\n       analytics import   read Claude Code, grok and git history now\n       analytics explore  slice any dataset by any dimensions (see analytics schema)\n       analytics report   business report: requests, dollars and hours (" + reportUsage + ")\n       analytics delivery project manager report: what is in flight, stuck and on whom, when it lands (" + deliveryUsage + ")"
@@ -344,7 +344,7 @@ func printTrendBars(w io.Writer, rep analytics.Report) {
 	}
 }
 
-// analyticsImport reads history that predates aimessage now.
+// analyticsImport reads history that predates guild now.
 func analyticsImport() error {
 	var res analytics.ImportResult
 	if err := client.Do(http.MethodPost, "/v1/analytics/import", map[string]string{}, &res); err != nil {

@@ -4,20 +4,20 @@
 
 | Path | Contents |
 | --- | --- |
-| `cmd/aimessage` | The `main` package. `version` here is overridable at link time |
+| `cmd/guild` | The `main` package. `version` here is overridable at link time |
 | `internal/cli` | Command line, one shots, shell, attach, help text |
 | `internal/daemon` | HTTP API over the Unix socket, route table, OpenAPI generator, usage and history loops, daemon notifications and log setup |
-| `internal/logfile` | Size-capped rotating log writer behind `~/.aimessage/logs/daemon.log` |
+| `internal/logfile` | Size-capped rotating log writer behind `~/.guild/logs/daemon.log` |
 | `internal/sessions` | Session manager: launch, status, retry, model change, restore |
 | `internal/engine` | PTY process wrapper |
 | `internal/agents` | Finding Claude and Grok, building their command lines |
-| `internal/hooks` | The `aimessage hook` command and per-session hook settings |
+| `internal/hooks` | The `guild hook` command and per-session hook settings |
 | `internal/store`, `internal/config` | SQLite app database; the settings document |
 | `internal/memory` | Memory graph, MCP server, search, ingest, embeddings, projects, wire |
 | `internal/analytics`, `internal/usage` | Reports and history import; spend and budgets |
 | `internal/ship`, `internal/github`, `internal/gitx`, `internal/issues` | Git, `gh`, pull requests, issue reports |
 | `internal/ipc`, `internal/frames`, `internal/client`, `internal/events` | Socket, attach frames, daemon client, event bus |
-| `apps/mac` | SwiftUI app: `AiMessage` (UI; the Swift target keeps its old name) and `AgentKit` (client, JSON, logic), with tests |
+| `apps/mac` | SwiftUI app: `Guild` (UI) and `AgentKit` (client, JSON, logic), with tests |
 | `api/openapi.json` | Checked-in API contract |
 | `scripts` | `build-mac-app.sh`, `smoke-test.sh`, `install-preview.sh`, `check-versions.sh`, `bump-version.sh`, `release-decide.sh`, `fetch-onnxruntime.sh` |
 | `Casks/guild.rb` | The Homebrew cask |
@@ -29,10 +29,10 @@ gofmt -l .                       # must print nothing
 go vet ./...
 go test ./...
 CGO_ENABLED=0 go build ./...     # must build without cgo
-go run ./cmd/aimessage --help
+go run ./cmd/guild --help
 ```
 
-Go 1.26 or later. Use `AIMESSAGE_HOME=/tmp/ac` (short path) when you run a development daemon so it does not touch your real data.
+Go 1.26 or later. Use `GUILD_HOME=/tmp/ac` (short path) when you run a development daemon so it does not touch your real data.
 
 The Mac app needs a full Xcode, so point the build at it:
 
@@ -57,41 +57,41 @@ swift test --package-path apps/mac --filter ContractDriftTests
 `api/openapi.json` is generated from `internal/daemon/server.go` (the route table) and `internal/daemon/openapi.go` (schemas and summaries). After changing routes or request and response types:
 
 ```bash
-go run ./cmd/aimessage api-schema > api/openapi.json
-go run ./cmd/aimessage api-schema | diff -u api/openapi.json -   # clean
+go run ./cmd/guild api-schema > api/openapi.json
+go run ./cmd/guild api-schema | diff -u api/openapi.json -   # clean
 ```
 
 ## Building the app bundle
 
 ```bash
-scripts/build-mac-app.sh        # writes dist/AiMessage.app, ad-hoc signed
+scripts/build-mac-app.sh        # writes dist/Guild.app, ad-hoc signed
 ```
 
-The script builds the Swift app in release mode, builds the Go binary, and assembles `Contents/MacOS/AiMessage` (app) and `Contents/MacOS/aimessage-cli` (the CLI; the name differs because the volume is case-insensitive). It then fetches the ONNX Runtime into `Contents/Frameworks` and signs it. Environment:
+The script builds the Swift app in release mode, builds the Go binary, and assembles `Contents/MacOS/Guild` (app) and `Contents/MacOS/guild-cli` (the CLI; the name differs because the volume is case-insensitive). It then fetches the ONNX Runtime into `Contents/Frameworks` and signs it. Environment:
 
 | Variable | Effect |
 | --- | --- |
 | `VERSION` | Version stamped into the CLI (`-ldflags -X main.version`) and the plist; default: `internal/version/version.go`. A suffix (`1.2.3-pr7.45`) stays in the CLI; the plist short version drops it |
 | `BUNDLE_VERSION`, `BUILD_NUMBER` | Override `CFBundleShortVersionString` and `CFBundleVersion` |
-| `AIMESSAGE_PREVIEW=1` | Build `dist/AiMessage Preview.app`: bundle id `.preview`, data in `~/.aimessage-preview` |
-| `AIMESSAGE_CLI_BIN` | Use this prebuilt CLI binary instead of running `go build` |
-| `AIMESSAGE_NO_ONNX=1` | Skip bundling ONNX Runtime; memory uses hash embeddings unless a runtime is installed |
-| `AIMESSAGE_REQUIRE_ONNX=1` | Make a failed ONNX fetch fatal (use for releases) |
-| `AIMESSAGE_CACHE` | Cache folder for the downloaded runtime, default `~/.cache/aimessage` |
+| `GUILD_PREVIEW=1` | Build `dist/Guild Preview.app`: bundle id `.preview`, data in `~/.guild-preview` |
+| `GUILD_CLI_BIN` | Use this prebuilt CLI binary instead of running `go build` |
+| `GUILD_NO_ONNX=1` | Skip bundling ONNX Runtime; memory uses hash embeddings unless a runtime is installed |
+| `GUILD_REQUIRE_ONNX=1` | Make a failed ONNX fetch fatal (use for releases) |
+| `GUILD_CACHE` | Cache folder for the downloaded runtime, default `~/.cache/guild` |
 
 ## Smoke test
 
 ```bash
-scripts/smoke-test.sh                          # dist/AiMessage.app
-scripts/smoke-test.sh "dist/AiMessage Preview.app"
-EXPECT_VERSION=1.2.3 SMOKE_GUI=0 scripts/smoke-test.sh dist/AiMessage.app
+scripts/smoke-test.sh                          # dist/Guild.app
+scripts/smoke-test.sh "dist/Guild Preview.app"
+EXPECT_VERSION=1.2.3 SMOKE_GUI=0 scripts/smoke-test.sh dist/Guild.app
 ```
 
-It runs the bundle's own `aimessage-cli daemon` against a throwaway short-path `AIMESSAGE_HOME` (a stub `claude`, hash embeddings, as in `DaemonFixture`), waits for health, calls `/v1/health`, `/v1/models`, `/v1/repos`, `/v1/sessions`, `/v1/settings` and `/v1/sessions/preflight` (no repo), runs `aimessage-cli doctor`, stops the daemon, then launches the GUI binary for 10 seconds (`SMOKE_GUI_SECONDS`), checks it is still running and started its daemon, and kills it. `SMOKE_GUI=0` skips the GUI (no window server). Your real `~/.aimessage` is never used.
+It runs the bundle's own `guild-cli daemon` against a throwaway short-path `GUILD_HOME` (a stub `claude`, hash embeddings, as in `DaemonFixture`), waits for health, calls `/v1/health`, `/v1/models`, `/v1/repos`, `/v1/sessions`, `/v1/settings` and `/v1/sessions/preflight` (no repo), runs `guild-cli doctor`, stops the daemon, then launches the GUI binary for 10 seconds (`SMOKE_GUI_SECONDS`), checks it is still running and started its daemon, and kills it. `SMOKE_GUI=0` skips the GUI (no window server). Your real `~/.guild` is never used.
 
 ## Previews
 
-`AIMESSAGE_PREVIEW=1 VERSION=1.2.3-prN.1 scripts/build-mac-app.sh` builds the same preview CI makes for a pull request. Install a PR's CI build with `scripts/install-preview.sh <PR>`, or a local zip with `--zip <path>` (`--dest <dir>` to avoid `/Applications`); see [Releasing](releasing.md#pr-previews).
+`GUILD_PREVIEW=1 VERSION=1.2.3-prN.1 scripts/build-mac-app.sh` builds the same preview CI makes for a pull request. Install a PR's CI build with `scripts/install-preview.sh <PR>`, or a local zip with `--zip <path>` (`--dest <dir>` to avoid `/Applications`); see [Releasing](releasing.md#pr-previews).
 
 ## Trying structured work in a preview build
 
@@ -148,7 +148,7 @@ The command list lives in the `helpText` constant in `internal/cli/cli.go`; [Com
 | `vuln` | ubuntu | `govulncheck` |
 | `test` | ubuntu | `gofmt`, OpenAPI drift, `go vet`, build with `CGO_ENABLED=0`, a darwin vet and build, then `go test` |
 | `swift-test` | macos-latest | `swift test` (includes the contract test). On a PR it runs only if `apps/mac/`, `api/` or `ci.yml` changed (decided by the `changes` job); always on `master` |
-| `bundle` | macos-latest, in parallel with `test` | On a push, `release-decide.sh` plans the version (no commit). Builds the bundle once (with ONNX), verifies it and runs `scripts/smoke-test.sh`. On `master` it uploads `release-bundle`; on a PR it builds the preview and uploads `AiMessage-Preview-pr<N>` |
+| `bundle` | macos-latest, in parallel with `test` | On a push, `release-decide.sh` plans the version (no commit). Builds the bundle once (with ONNX), verifies it and runs `scripts/smoke-test.sh`. On `master` it uploads `release-bundle`; on a PR it builds the preview and uploads `Guild-Preview-pr<N>` |
 | `preview-comment` | ubuntu, same-repo PRs, after `bundle` | Posts or updates the sticky preview comment (`pull-requests: write`) |
 
 Go modules (setup-go), SwiftPM's `.build` (keyed on `Package.resolved`) and the ONNX download are cached. Pull requests do not bump the version. The `release.yml` workflow bumps it, then publishes the release using the bundle CI built, after CI passes on `master`; see [Releasing](releasing.md).

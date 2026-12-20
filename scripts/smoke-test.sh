@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Functional smoke test for a built app bundle. Runs the bundle's own daemon against a
-# throwaway AIMESSAGE_HOME, never your real ~/.aimessage, then launches the GUI binary.
+# throwaway GUILD_HOME, never your real ~/.guild, then launches the GUI binary.
 #
-#   scripts/smoke-test.sh [path/to/Some.app]     default: dist/AiMessage.app
+#   scripts/smoke-test.sh [path/to/Some.app]     default: dist/Guild.app
 #
 # Environment:
 #   EXPECT_VERSION   fail unless the daemon reports exactly this version
@@ -11,11 +11,11 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-app=${1:-dist/AiMessage.app}
+app=${1:-dist/Guild.app}
 [ -d "$app" ] || { echo "no such app: $app" >&2; exit 2; }
 app=$(cd "$app" && pwd)
-cli="$app/Contents/MacOS/aimessage-cli"
-gui="$app/Contents/MacOS/AiMessage"
+cli="$app/Contents/MacOS/guild-cli"
+gui="$app/Contents/MacOS/Guild"
 [ -x "$cli" ] && [ -x "$gui" ] || { echo "$app is missing its binaries" >&2; exit 2; }
 
 # Unix socket paths top out near 104 bytes, so the home lives directly under /tmp.
@@ -39,14 +39,14 @@ chmod +x "$dir/bin/claude"
 
 # The daemon must never touch the real ~/.claude, ~/.claude.json or ~/.grok.
 mkdir -p "$dir/home"
-export HOME="$dir/home" AIMESSAGE_NO_WIRE=1
-export AIMESSAGE_HOME="$home" AIMESSAGE_EMBEDDER=hash AIMESSAGE_CLAUDE_BIN="$dir/bin/claude"
+export HOME="$dir/home" GUILD_NO_WIRE=1
+export GUILD_HOME="$home" GUILD_EMBEDDER=hash GUILD_CLAUDE_BIN="$dir/bin/claude"
 export PATH="$dir/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
 
 api() { # method path [json-body]; prints the body, fails on a non-2xx status
   local method=$1 path=$2 body=${3:-} out code
   out=$(curl -sS --unix-socket "$sock" -X "$method" -H 'Content-Type: application/json' \
-    ${body:+-d "$body"} -w '\n%{http_code}' "http://aimessage$path") || return 1
+    ${body:+-d "$body"} -w '\n%{http_code}' "http://guild$path") || return 1
   code=${out##*$'\n'}
   [ "${code:0:1}" = 2 ] || { echo "FAIL $method $path -> $code: ${out%$'\n'*}" >&2; return 1; }
   printf '%s' "${out%$'\n'*}"
@@ -112,8 +112,8 @@ check "GET /v1/sessions" api GET /v1/sessions
 check "GET /v1/settings" api GET /v1/settings
 pre=$(api POST /v1/sessions/preflight '{"repo":"","model":"opus","tool":"claude","name":"smoke","no_repo":true,"new_branch":true,"confirm_budget":false}') || { echo "FAIL preflight" >&2; fail=1; }
 [ -z "${pre:-}" ] || echo "ok   POST /v1/sessions/preflight (no repo)"
-check "aimessage-cli doctor" "$cli" doctor
-check "aimessage-cli version" "$cli" version
+check "guild-cli doctor" "$cli" doctor
+check "guild-cli version" "$cli" version
 
 step "stop the daemon"
 stop_daemon

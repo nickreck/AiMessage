@@ -8,13 +8,13 @@ import (
 
 func TestMergeSettingsAddsGuardBesideBuiltInHooks(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	base := ClaudeSettings("/bin/aimessage")
+	base := ClaudeSettings("/bin/guild")
 	baseJSON, _ := json.Marshal(base)
 	merged := MergeSettings(base, map[string]any{
 		"permissions": map[string]any{"deny": []any{"Edit"}},
 		"sandbox":     map[string]any{"enabled": true},
 	})
-	merged = MergeSettings(merged, GuardSettings("/bin/aimessage"))
+	merged = MergeSettings(merged, GuardSettings("/bin/guild"))
 	pre := merged["hooks"].(map[string]any)["PreToolUse"].([]any)
 	if len(pre) != 2 {
 		t.Fatalf("PreToolUse has %d entries, want the built-in one and the guard", len(pre))

@@ -3,37 +3,37 @@ import AppKit
 import SwiftUI
 
 /// Saves pictures of the main window, for checking layout without a screen recording permission.
-/// Preview builds only, and only when AIMESSAGE_SNAPSHOT_DIR is set: it selects each id in
-/// AIMESSAGE_SNAPSHOT_PAGES (comma separated, default the request list pages), waits for the page to
+/// Preview builds only, and only when GUILD_SNAPSHOT_DIR is set: it selects each id in
+/// GUILD_SNAPSHOT_PAGES (comma separated, default the request list pages), waits for the page to
 /// settle, and writes <dir>/<n>-<id>.png of the whole window, title bar included.
-/// With AIMESSAGE_SNAPSHOT_LIST=1 the request list is filled with fixture requests, quick fixes and projects. Its pages: "list" (nothing
+/// With GUILD_SNAPSHOT_LIST=1 the request list is filled with fixture requests, quick fixes and projects. Its pages: "list" (nothing
 /// selected: the start box), "list:selected" (the fixture request open), "list:compose" (New request), "list:filtered" (one project),
 /// "list:search" (a search typed) and "list:more" (every finished request shown). "settings:projects" draws Settings > Projects.
-/// AIMESSAGE_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and AIMESSAGE_SNAPSHOT_APPEARANCE=dark
+/// GUILD_SNAPSHOT_SIZE=WxH sets the size of the fixture pages (e.g. 1400x2600) and GUILD_SNAPSHOT_APPEARANCE=dark
 /// draws in the dark appearance. "fixture:request" draws SnapshotFixture's request without a daemon and "fixture:request:open"
 /// the same with every collapsible section open, "fixture:chat" the same with the planner chat panel open; "fixture:analytics" (the Analytics window's Overview; "fixture:analytics:<tab>" any other tab, e.g. fixture:analytics:agents), "fixture:delivery" (its Delivery tab), "fixture:report" (its Costs tab; the business report's PDF is written next to the picture), "fixture:questions" (the Analytics Questions tab) and "settings:routing"
 /// (the Routing pane) are drawn from fixed data too. These pages are drawn in an offscreen window of that size, so a long page
 /// is not cut off by the screen.
-/// AIMESSAGE_SNAPSHOT_WINDOW=WxH sets the live window's content size (820 is the narrowest it goes), and <dir>/toolbar.txt then says
+/// GUILD_SNAPSHOT_WINDOW=WxH sets the live window's content size (820 is the narrowest it goes), and <dir>/toolbar.txt then says
 /// per live page whether the toolbar shows its ">>" overflow chevron.
 /// "sheet:new" opens the New request sheet and pictures it ("sheet:new-options" is the same: the options are always shown).
 @MainActor
 enum Snapshot {
     static func runIfAsked() {
         let env = ProcessInfo.processInfo.environment
-        guard let dir = env["AIMESSAGE_SNAPSHOT_DIR"], !dir.isEmpty,
+        guard let dir = env["GUILD_SNAPSHOT_DIR"], !dir.isEmpty,
               (Bundle.main.bundleURL.lastPathComponent).contains("Preview") else { return }
-        let pages = (env["AIMESSAGE_SNAPSHOT_PAGES"] ?? "list,list:selected,list:compose,list:filtered,list:search")
+        let pages = (env["GUILD_SNAPSHOT_PAGES"] ?? "list,list:selected,list:compose,list:filtered,list:search")
             .split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
-        let size = (env["AIMESSAGE_SNAPSHOT_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
+        let size = (env["GUILD_SNAPSHOT_SIZE"] ?? "").split(separator: "x").compactMap { Double($0) }
         let want = size.count == 2 ? CGSize(width: size[0], height: size[1]) : nil
-        if env["AIMESSAGE_SNAPSHOT_APPEARANCE"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
-        if env["AIMESSAGE_SNAPSHOT_LIST"] == "1" {
+        if env["GUILD_SNAPSHOT_APPEARANCE"] == "dark" { NSApp.appearance = NSAppearance(named: .darkAqua) }
+        if env["GUILD_SNAPSHOT_LIST"] == "1" {
             SnapshotFixture.shellWorks = SnapshotFixture.makeShellWorks()
             SnapshotFixture.shellFast = SnapshotFixture.makeShellFast()
             SnapshotFixture.shellProjects = SnapshotFixture.makeShellProjects()
         }
-        let windowSize = (env["AIMESSAGE_SNAPSHOT_WINDOW"] ?? "").split(separator: "x").compactMap { Double($0) }
+        let windowSize = (env["GUILD_SNAPSHOT_WINDOW"] ?? "").split(separator: "x").compactMap { Double($0) }
         Task { @MainActor in
             try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
             if windowSize.count == 2, let w = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil && $0.sheetParent == nil }) {

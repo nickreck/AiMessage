@@ -9,16 +9,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/hooks"
-	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/hooks"
+	"github.com/nickreck/guild/internal/paths"
 )
 
-// isolate points aimessage's home and the user's home at throwaway folders.
+// isolate points guild's home and the user's home at throwaway folders.
 func isolate(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("AIMESSAGE_HOME", filepath.Join(home, ".aimessage"))
+	t.Setenv("GUILD_HOME", filepath.Join(home, ".guild"))
 	t.Setenv("HOME", home)
 	t.Setenv("GOCACHE", "")
 	t.Setenv("GOMODCACHE", "")
@@ -83,7 +83,7 @@ func TestScratchPathAndGuard(t *testing.T) {
 func TestSettingsHaveSandboxGuardAndAbsoluteGitDirs(t *testing.T) {
 	home := isolate(t)
 	repo, scratch := repoWithScratch(t)
-	set, err := Settings(Options{Exe: "/opt/aimessage", Workdir: scratch, WritePaths: []string{"~/Library/Caches/go-build", "$GOCACHE", "/var/cache/x"}})
+	set, err := Settings(Options{Exe: "/opt/guild", Workdir: scratch, WritePaths: []string{"~/Library/Caches/go-build", "$GOCACHE", "/var/cache/x"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestSettingsHaveSandboxGuardAndAbsoluteGitDirs(t *testing.T) {
 		t.Errorf("denyWrite must list the common git dir and the worktree's own: %v", deny)
 	}
 	pre := got.Hooks["PreToolUse"]
-	if len(pre) != 1 || pre[0].Matcher != "*" || !strings.Contains(pre[0].Hooks[0].Command, "hook "+hooks.GuardCommand) || !strings.Contains(pre[0].Hooks[0].Command, "/opt/aimessage") {
+	if len(pre) != 1 || pre[0].Matcher != "*" || !strings.Contains(pre[0].Hooks[0].Command, "hook "+hooks.GuardCommand) || !strings.Contains(pre[0].Hooks[0].Command, "/opt/guild") {
 		t.Errorf("guard hook: %s", raw)
 	}
 }
@@ -158,7 +158,7 @@ func TestProfileFields(t *testing.T) {
 	if !reflect.DeepEqual(p.DisallowedTools, WriteTools) {
 		t.Errorf("disallowed %v", p.DisallowedTools)
 	}
-	for _, want := range []string{"Read", "Grep", "Glob", "Agent", "WebFetch", "WebSearch", "mcp__aimessage-memory__*"} {
+	for _, want := range []string{"Read", "Grep", "Glob", "Agent", "WebFetch", "WebSearch", "mcp__guild-memory__*"} {
 		found := false
 		for _, a := range p.AllowedTools {
 			found = found || a == want

@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/config"
+	"github.com/nickreck/guild/internal/config"
 )
 
 func TestParseClaudeLimits(t *testing.T) {

@@ -2,7 +2,7 @@
 
 Guild is a guild of AI craftsmen, and it is built the same way it works: plan before you build, keep each piece small, have the work inspected, and test what you make. If that sounds like how you like to work, join the guild. You are welcome here, whether you fix a typo in the docs or build a feature.
 
-The app is called Guild. The code, the command and the data folder are still named `aimessage`, so you will see that name in paths and commands.
+The app, the code, the command (`guild`) and the data folder (`~/.guild`) all use the name Guild.
 
 ## Pick something to work on
 
@@ -32,16 +32,16 @@ cd apps/mac
 swift build && swift test
 ```
 
-If you change API types, regenerate the contract with `go run ./cmd/aimessage api-schema > api/openapi.json`. CI fails when the checked-in file differs.
+If you change API types, regenerate the contract with `go run ./cmd/guild api-schema > api/openapi.json`. CI fails when the checked-in file differs.
 
-Use `AIMESSAGE_HOME=/tmp/ac` when you run a development daemon, so it does not touch your real data. [Development](docs/development.md) has the rest.
+Use `GUILD_HOME=/tmp/ac` when you run a development daemon, so it does not touch your real data. [Development](docs/development.md) has the rest.
 
 ## Tests must be isolated
 
 A test builds what it needs and cleans up after itself. In short:
 
-- Use `t.TempDir()` for files, `t.Setenv()` for environment (including `HOME`, `PATH` and `AIMESSAGE_HOME`) and `t.Cleanup()` for anything it starts.
-- Never touch the real `~/.aimessage`, `~/.claude`, `~/.grok` or the network, and don't share a file, port or socket between tests.
+- Use `t.TempDir()` for files, `t.Setenv()` for environment (including `HOME`, `PATH` and `GUILD_HOME`) and `t.Cleanup()` for anything it starts.
+- Never touch the real `~/.guild`, `~/.claude`, `~/.grok` or the network, and don't share a file, port or socket between tests.
 - Reset any package-level state a test fills, at the start and in cleanup.
 - Never wait with a fixed sleep. Poll for the condition with a generous deadline.
 - Don't use `t.Parallel()` in a test that sets environment variables or touches a process-wide resource.

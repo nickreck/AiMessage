@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/github"
-	"github.com/nickreck/aimessage/internal/id"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/github"
+	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // notesMax caps the issue text copied into a to-do's notes.
@@ -28,7 +28,7 @@ type IssueSyncResult struct {
 
 // syncIssues pulls every known repo's GitHub issues into to-dos. An open issue
 // becomes a to-do; closing it on GitHub finishes the to-do and reopening it
-// reopens the to-do. Edits made in aimessage are kept: the title, notes and
+// reopens the to-do. Edits made in guild are kept: the title, notes and
 // priority are only filled in when the to-do is created, and labels are only added.
 func (s *Server) syncIssues() IssueSyncResult {
 	s.issueMu.Lock()

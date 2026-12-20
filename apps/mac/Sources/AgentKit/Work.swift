@@ -1,7 +1,7 @@
 import Foundation
 
 // Structured work: what the app reads from /v1/work and how it is ordered, filtered and drawn.
-// Pure logic only (see docs/work.md for the API); the views live in Sources/AiMessage.
+// Pure logic only (see docs/work.md for the API); the views live in Sources/Guild.
 
 // MARK: Phases
 

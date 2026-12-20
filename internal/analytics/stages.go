@@ -4,7 +4,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // Ledger entry kinds and phases the stage timeline reads. They are the work package's strings,

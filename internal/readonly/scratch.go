@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/paths"
 )
 
 // ScratchPrefix starts the folder name of a read-only session's scratch worktree.
@@ -20,7 +20,7 @@ func ScratchPath(repoName, sessionID string) string {
 	return filepath.Join(paths.Worktrees(), gitx.Slug(repoName), ScratchPrefix+sessionID)
 }
 
-// IsScratch reports whether dir is a scratch worktree folder aimessage made: under the worktrees
+// IsScratch reports whether dir is a scratch worktree folder guild made: under the worktrees
 // folder, named .ro-<id>. Anything else is never reset or force-removed.
 func IsScratch(dir string) bool {
 	if dir == "" || !strings.HasPrefix(filepath.Base(dir), ScratchPrefix) {

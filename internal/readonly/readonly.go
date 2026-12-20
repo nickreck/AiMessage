@@ -15,10 +15,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/hooks"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/hooks"
 )
 
 // WriteTools are the tools a read-only session never has. They are passed as --disallowedTools
@@ -27,7 +27,7 @@ var WriteTools = []string{"Edit", "Write", "MultiEdit", "NotebookEdit", "AskUser
 
 // AllowedTools are pre-approved. In dontAsk mode anything else that is not covered by the sandboxed
 // Bash auto-approval is denied.
-var AllowedTools = []string{"Read", "Grep", "Glob", "Agent", "TodoWrite", "WebFetch", "WebSearch", "mcp__aimessage-memory__*"}
+var AllowedTools = []string{"Read", "Grep", "Glob", "Agent", "TodoWrite", "WebFetch", "WebSearch", "mcp__guild-memory__*"}
 
 // Prompt is appended to the system prompt of a read-only session.
 const Prompt = `This session is read-only. You investigate, explain, review and run checks; you do not change anything.
@@ -39,7 +39,7 @@ const Prompt = `This session is read-only. You investigate, explain, review and 
 
 // Options is what Profile needs to know about one session.
 type Options struct {
-	// Exe is the aimessage binary the guard hook runs.
+	// Exe is the guild binary the guard hook runs.
 	Exe string
 	// Workdir is the session's working folder; the git directories of its repository are
 	// found from it.

@@ -7,20 +7,20 @@ Guild keeps two kinds of limit: **monthly budgets** across everything you run, a
 Monthly budgets are per calendar month, per agent (`claude`, `grok`, `cursor`) or for all of them together (`all`), in dollars or in tokens:
 
 ```bash
-aimessage config set monthly_budget '{"claude":50,"grok":20}'   # dollars
-aimessage config set monthly_token_budget '{"all":8000000}'     # tokens
-aimessage config set monthly_budget.claude 75                   # change one entry
-aimessage config set monthly_budget.claude ""                   # remove it
+guild config set monthly_budget '{"claude":50,"grok":20}'   # dollars
+guild config set monthly_token_budget '{"all":8000000}'     # tokens
+guild config set monthly_budget.claude 75                   # change one entry
+guild config set monthly_budget.claude ""                   # remove it
 ```
 
 A limit of 0, or no entry, means no limit.
 
-In the Mac app, **Settings, Budgets** follows how you chose to track spend. In **Money** mode it shows this month's spend and lets you set monthly dollar budgets. In **Tokens** mode it shows the limits your agents report (Claude's 5 hour and weekly percentages, Grok's plan percentage) and has nothing to enter; use `aimessage config set` for token budgets.
+In the Mac app, **Settings, Budgets** follows how you chose to track spend. In **Money** mode it shows this month's spend and lets you set monthly dollar budgets. In **Tokens** mode it shows the limits your agents report (Claude's 5 hour and weekly percentages, Grok's plan percentage) and has nothing to enter; use `guild config set` for token budgets.
 
 ## Check where you stand
 
 ```bash
-aimessage usage
+guild usage
 ```
 
 This prints spend, budget, tokens and token budget for each agent and the total, flagged `near limit` at 80 percent and `over` at 100 percent. A spend marked `+` leaves out models with no known price, so the real figure is at least that.
@@ -34,16 +34,16 @@ A commission's budget caps what its master, journeymen and inspectors cost toget
 - **When you start it:** the **Budget** field of the New commission sheet, or `--cap`:
 
   ```bash
-  aimessage work new "add CSV export" -r api --cap 10
+  guild work new "add CSV export" -r api --cap 10
   ```
 
 - **While it runs:** **Change budget** on the request page's Spend card, or:
 
   ```bash
-  aimessage work cap WORK 15      # 0 removes the job's own budget
+  guild work cap WORK 15      # 0 removes the job's own budget
   ```
 
-- **For every new commission:** set a default in **Settings, General, Requests**, or `aimessage config set work_cost_cap_usd 10`. `0` means no default.
+- **For every new commission:** set a default in **Settings, General, Requests**, or `guild config set work_cost_cap_usd 10`. `0` means no default.
 
 ## What happens near the budget
 
@@ -51,6 +51,6 @@ A commission's budget caps what its master, journeymen and inspectors cost toget
 - At **80 percent** you get a "Close to your budget" notice.
 - At **100 percent** the commission pauses (nothing is lost) and a decision asks you. The card shows the budget and what was spent, with a **Raise the budget to $** field that suggests half again. Approve to raise it and carry on, or say no to keep the commission paused.
 
-From the terminal, approve a raise with `aimessage work approve WORK --raise-to 20`.
+From the terminal, approve a raise with `guild work approve WORK --raise-to 20`.
 
 See also [Cost cap](../work.md#cost-cap) for the exact rules.

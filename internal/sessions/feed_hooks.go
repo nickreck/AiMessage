@@ -3,7 +3,7 @@ package sessions
 import (
 	"fmt"
 
-	"github.com/nickreck/aimessage/internal/status"
+	"github.com/nickreck/guild/internal/status"
 )
 
 // hookSource labels events that came from an agent's hooks.

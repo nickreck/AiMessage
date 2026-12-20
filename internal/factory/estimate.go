@@ -5,7 +5,7 @@ import (
 	"math"
 	"sort"
 
-	"github.com/nickreck/aimessage/internal/pricing"
+	"github.com/nickreck/guild/internal/pricing"
 )
 
 // Tokens is the token estimate for one piece of a grade: what the builder reads fresh, what it

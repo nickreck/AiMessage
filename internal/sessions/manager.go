@@ -15,19 +15,19 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/chat"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/engine"
-	"github.com/nickreck/aimessage/internal/events"
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/hooks"
-	"github.com/nickreck/aimessage/internal/id"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/readonly"
-	"github.com/nickreck/aimessage/internal/status"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/engine"
+	"github.com/nickreck/guild/internal/events"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/hooks"
+	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/readonly"
+	"github.com/nickreck/guild/internal/status"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/work"
 )
 
 const (
@@ -225,7 +225,7 @@ type term struct {
 	proc *engine.Proc
 }
 
-// New builds a manager. exe is the aimessage binary agents should call back.
+// New builds a manager. exe is the guild binary agents should call back.
 func New(st *store.Store, bus *events.Bus, exe string) *Manager {
 	if exe == "" {
 		exe, _ = os.Executable()
@@ -238,7 +238,7 @@ func New(st *store.Store, bus *events.Bus, exe string) *Manager {
 	}
 }
 
-// Exe is the aimessage binary sessions call back (hooks, MCP servers).
+// Exe is the guild binary sessions call back (hooks, MCP servers).
 func (m *Manager) Exe() string { return m.exe }
 
 // SetClock replaces the clock the status logic reads. Tests use it to move
@@ -360,7 +360,7 @@ func (m *Manager) lookupRepo(cfg config.Config, name string) (config.Repo, error
 		return all[0], nil
 	}
 	if name == "" {
-		return config.Repo{}, fmt.Errorf("choose a repo (aimessage repo use NAME) or start without one")
+		return config.Repo{}, fmt.Errorf("choose a repo (guild repo use NAME) or start without one")
 	}
 	for _, r := range all {
 		if r.Name == name || r.Path == name {
@@ -616,9 +616,9 @@ func (m *Manager) launchWith(cfg config.Config, sess store.Session, dir, rules s
 	launch = prof.Apply(launch)
 	env := childEnv()
 	env = append(env,
-		"AIMESSAGE_SESSION="+sess.ID,
-		"AIMESSAGE_SOCK="+paths.Socket(),
-		"AIMESSAGE_HOME="+paths.Home(),
+		"GUILD_SESSION="+sess.ID,
+		"GUILD_SOCK="+paths.Socket(),
+		"GUILD_HOME="+paths.Home(),
 	)
 	env = append(env, launch.Env...)
 	if sess.Mode == ModeChat {
@@ -771,7 +771,7 @@ func childEnv() []string {
 	var out []string
 	for _, e := range os.Environ() {
 		if strings.HasPrefix(e, "CLAUDECODE=") || strings.HasPrefix(e, "CLAUDE_CODE_") ||
-			strings.HasPrefix(e, "TERM=") || strings.HasPrefix(e, "COLORTERM=") || strings.HasPrefix(e, "AIMESSAGE_SESSION=") {
+			strings.HasPrefix(e, "TERM=") || strings.HasPrefix(e, "COLORTERM=") || strings.HasPrefix(e, "GUILD_SESSION=") {
 			continue
 		}
 		out = append(out, e)
@@ -1474,7 +1474,7 @@ func scratchRequest(req CreateRequest) bool {
 }
 
 // IsScratch reports whether a session works in a scratch worktree: read-only, no branch, and a
-// folder aimessage made for it. Such a session has no branch to merge or clean up.
+// folder guild made for it. Such a session has no branch to merge or clean up.
 func IsScratch(rec store.Session) bool {
 	return rec.Policy == PolicyReadOnly && rec.Branch == "" && readonly.IsScratch(rec.Worktree)
 }

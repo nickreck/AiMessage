@@ -3,8 +3,8 @@ package analytics
 import (
 	"fmt"
 
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 // jobStepRows is one row per job event inside the window (the Job steps dataset).

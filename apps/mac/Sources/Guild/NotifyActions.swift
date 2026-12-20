@@ -9,7 +9,7 @@ import UserNotifications
 final class NotifyCategories {
     static let shared = NotifyCategories()
     private static let keep = 20
-    private nonisolated static let ownPrefix = "aimessage.q."
+    private nonisolated static let ownPrefix = "guild.q."
     private var own: [UNNotificationCategory] = []
 
     private static func category(id: String, _ prompt: NotifyPrompt) -> UNNotificationCategory {
@@ -124,7 +124,7 @@ extension AppModel {
         content.body = "Couldn't send your answer. Open it to answer there."
         content.sound = .default
         content.userInfo = prompt.workID.isEmpty ? ["session": prompt.sessionID] : ["work": prompt.workID]
-        let request = UNNotificationRequest(identifier: "aimessage-answer-failed-\(UUID().uuidString)", content: content, trigger: nil)
+        let request = UNNotificationRequest(identifier: "guild-answer-failed-\(UUID().uuidString)", content: content, trigger: nil)
         try? await UNUserNotificationCenter.current().add(request)
     }
 }

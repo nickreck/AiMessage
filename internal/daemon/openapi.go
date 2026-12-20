@@ -7,18 +7,18 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/analytics"
-	"github.com/nickreck/aimessage/internal/chat"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/issues"
-	"github.com/nickreck/aimessage/internal/memory"
-	"github.com/nickreck/aimessage/internal/recap"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/ship"
-	"github.com/nickreck/aimessage/internal/skills"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/usage"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/analytics"
+	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/issues"
+	"github.com/nickreck/guild/internal/memory"
+	"github.com/nickreck/guild/internal/recap"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/ship"
+	"github.com/nickreck/guild/internal/skills"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // shape describes one operation beyond its method and path. req and res are
@@ -69,7 +69,7 @@ func shapes() map[string]shape {
 		"DELETE /v1/rubrics/{id}":                     {summary: "Remove a rubric and its files. Work in progress keeps its copy."},
 		"GET /v1/skills":                              {summary: "The skill library: each skill with whether its secrets are set (never their values).", res: SkillList{}},
 		"POST /v1/skills":                             {summary: "Add a skill (instructions are added by import). Settings hold secret references (keychain:NAME, env:NAME), never values; a literal credential is refused. 409 when the id exists.", req: config.Skill{}, res: SkillView{}},
-		"POST /v1/skills/import":                      {summary: "Add a skill from a folder or .zip on this Mac: a Claude Code skill folder (with SKILL.md), a folder of skills, or a plugin folder. The files are copied into $AIMESSAGE_HOME/skills/ID/plugin. 400 for path traversal in a zip, a source over the size limit, or nothing to import; 409 when the id exists.", req: SkillImportRequest{}, res: SkillImportReply{}},
+		"POST /v1/skills/import":                      {summary: "Add a skill from a folder or .zip on this Mac: a Claude Code skill folder (with SKILL.md), a folder of skills, or a plugin folder. The files are copied into $GUILD_HOME/skills/ID/plugin. 400 for path traversal in a zip, a source over the size limit, or nothing to import; 409 when the id exists.", req: SkillImportRequest{}, res: SkillImportReply{}},
 		"GET /v1/skills/{id}":                         {summary: "One skill, with secrets: [{name, ref, set}].", res: SkillView{}},
 		"PATCH /v1/skills/{id}":                       {summary: "Change the fields of a skill that are sent (id and plugin cannot change).", req: SkillPatch{}, res: SkillView{}},
 		"DELETE /v1/skills/{id}":                      {summary: "Remove a skill, its files and its keychain items. 409 while an open session uses it."},
@@ -109,7 +109,7 @@ func shapes() map[string]shape {
 			reqDoc: "base is the pull request's base branch. When empty it is the session's base branch, then the repository's default branch (origin/HEAD or GitHub's default). title falls back to message, then the branch name."},
 		"POST /v1/issues": {summary: "File a GitHub issue through gh.",
 			req: issues.Request{}, res: issues.Result{},
-			reqDoc: "kind is bug (default) or feature and becomes the gh label. A non-empty body is required unless template is bug or feature. images are local file paths or data: URIs; image_data carries raw base64 with a name. Images are validated (PNG, JPEG, GIF or WebP, at most 10 MB, at most 5), copied under ~/.aimessage/issues/, and uploaded as assets of the repository's feedback-attachments prerelease; the issue body shows the uploaded images. If the upload fails the issue is still filed, lists the local paths, and the result's warning says why."},
+			reqDoc: "kind is bug (default) or feature and becomes the gh label. A non-empty body is required unless template is bug or feature. images are local file paths or data: URIs; image_data carries raw base64 with a name. Images are validated (PNG, JPEG, GIF or WebP, at most 10 MB, at most 5), copied under ~/.guild/issues/, and uploaded as assets of the repository's feedback-attachments prerelease; the issue body shows the uploaded images. If the upload fails the issue is still filed, lists the local paths, and the result's warning says why."},
 		"GET /v1/analytics": {summary: "Time and spend report for a window: period day, week, month, quarter or year (default month; page 0 is the current one, 1 the one before), or from/to dates. csv=1 returns the Hours table as text/csv instead. no_history=1 leaves out time imported from Claude Code transcripts, grok logs and git; idle is the idle threshold in minutes; refresh=1 imports history first.",
 			query: []string{"period", "page", "from", "to", "repo", "csv", "no_history", "idle", "refresh"}, res: analytics.Report{}},
 		"GET /v1/analytics/schema": {summary: "The datasets the explorer can slice (activity, sessions, commits, prs, todos, meetings), each with its dimensions and measures.", res: analytics.Schema{}},
@@ -119,7 +119,7 @@ func shapes() map[string]shape {
 			query: []string{"period", "page", "format"}, res: analytics.BusinessReport{}},
 		"GET /v1/analytics/delivery": {summary: "The delivery report for a project manager (period day, week, month, quarter or year, default month; page 0 is the current one): what is in flight and whether it is on track (stage, tasks done, expected finish, health), what waits on the owner, the projects, and for the window requests started and finished, time to finish, work in progress by stage, where requests wait, how often plans changed and how reliable delivery was, each number with the previous window's value. format=csv returns the in-flight list as text/csv.",
 			query: []string{"period", "page", "format"}, res: analytics.DeliveryReport{}},
-		"POST /v1/analytics/import": {summary: "Import history that predates aimessage (Claude Code transcripts, grok prompt logs, git commits of known repos). Idempotent and incremental; also runs in the background.",
+		"POST /v1/analytics/import": {summary: "Import history that predates guild (Claude Code transcripts, grok prompt logs, git commits of known repos). Idempotent and incremental; also runs in the background.",
 			res: analytics.ImportResult{}},
 		"POST /v1/memory/search": {summary: "Search memory.", req: MemorySearchRequest{}, res: hits},
 		"GET /v1/work":           {summary: "Open work items (all=1 adds closed ones), newest first, each with the count of items waiting on the owner and its manager's status.", query: []string{"all"}, res: WorkList{}},
@@ -128,7 +128,7 @@ func shapes() map[string]shape {
 			reqDoc: "objective and repo are required. autonomy is 1 to 9 (0 uses the work_autonomy setting). shape is empty (the manager judges), solution, outcome, experiment or exploratory. planner_model and planner_effort choose the planner (a Claude chat model; 400 otherwise) and override work_planner_model and work_planner_effort, which fall back to work_manager_model and work_manager_effort; manager_model and manager_effort are the older names of the same fields. Attachments are saved and their paths sent to the manager."},
 		"GET /v1/work/policy":                      {summary: "The nine autonomy presets and the eight job dials: each preset's resolved policy (its dial vector, decision class by disposition matrix and the planner texts) and its three display groups (decides alone, decides and tells you, asks first), then every dial with the label and description of its five levels. The app does not duplicate the matrix or the dial texts.", res: WorkPolicyReply{}},
 		"POST /v1/work/tools":                      {summary: "The tool list of a work session, with the schemas of submit_plan_graph and answer_worker generated from the rubrics recorded on its work item. Authenticated by session and per-launch token, like /v1/work/call. Not for the app.", req: WorkToolsRequest{}, res: WorkToolsReply{}},
-		"POST /v1/work/call":                       {summary: "A tool call forwarded by `aimessage work-mcp` for a work session. Authenticated by session and per-launch token; tools are filtered by the session's role. Not for the app.", req: WorkCallRequest{}, res: WorkCallReply{}},
+		"POST /v1/work/call":                       {summary: "A tool call forwarded by `guild work-mcp` for a work session. Authenticated by session and per-launch token; tools are filtered by the session's role. Not for the app.", req: WorkCallRequest{}, res: WorkCallReply{}},
 		"GET /v1/work/routing":                     {summary: "The routing configuration in force (table of tier to candidates, rubric weights, token estimates), the shipped defaults, what is customized, the default planner, and the models a table can name with their price and whether they can run now.", res: RoutingReply{}},
 		"POST /v1/work/routing":                    {summary: "Save routing settings: table, weights and estimates each replace that part when present; reset lists parts to return to the defaults. 400 with every problem for an unknown model, tier, effort or kind.", req: RoutingSaveRequest{}, res: RoutingReply{}},
 		"POST /v1/work/routing/simulate":           {summary: "Route a hypothetical piece with the configuration and availability in force: the tier and how it was derived, the chosen model and effort, every candidate considered with why it was rejected, and the cost range. Give grade, or rubric (the five sub-scores).", req: RoutingSimulateRequest{}, res: RoutingSimulateReply{}},
@@ -311,9 +311,9 @@ func OpenAPI() []byte {
 	spec := map[string]any{
 		"openapi": "3.1.0",
 		"info": map[string]string{
-			"title":       "aimessage",
+			"title":       "guild",
 			"version":     "1",
-			"description": "Local daemon API over ~/.aimessage/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/api.md.",
+			"description": "Local daemon API over ~/.guild/daemon/daemon.sock. Spend is a monthly dollar budget and a monthly token budget. Missing costs stay unavailable. Routes without request or response schemas are intentionally thin: see docs/api.md.",
 		},
 		"paths":      pm,
 		"components": map[string]any{"schemas": gen.defs},

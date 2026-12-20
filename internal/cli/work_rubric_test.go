@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/work"
 )
 
 func TestWorkRubricCommandChecksItsArguments(t *testing.T) {

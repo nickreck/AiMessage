@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/gitx"
+	"github.com/nickreck/guild/internal/gitx"
 )
 
 // repo makes a real repository with one commit on main, in a temp dir, with an isolated git

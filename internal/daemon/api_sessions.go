@@ -13,19 +13,19 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/chat"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/github"
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/id"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/readonly"
-	"github.com/nickreck/aimessage/internal/recap"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/ship"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/github"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/readonly"
+	"github.com/nickreck/guild/internal/recap"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/ship"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 // Closed task listing limits: how many GET /v1/sessions?closed=1 returns by default and at most.
@@ -1217,7 +1217,7 @@ func (s *Server) sessionListStats(w http.ResponseWriter, r *http.Request) {
 
 // cleanupClosed removes the worktree of a closed session, and its local branch
 // too when every PR it made merged. It only touches worktrees under
-// aimessage's own folder and never forces: a worktree with uncommitted changes
+// guild's own folder and never forces: a worktree with uncommitted changes
 // stays. The branch stays when it is not merged or holds commits that were
 // never pushed. Reopening the session recreates the worktree from the branch.
 func (s *Server) cleanupClosed(sess store.Session) {

@@ -23,9 +23,9 @@ A piece that fails review too often is moved one tier up to a new journeyman; af
 ## See the routing
 
 ```bash
-aimessage work route show          # the table, weights and default planner
-aimessage work graph WORK          # each piece's grade, tier, builder model and estimated cost
-aimessage work pieces WORK         # status, builder model, cost and branch of every piece
+guild work route show          # the table, weights and default planner
+guild work graph WORK          # each piece's grade, tier, builder model and estimated cost
+guild work pieces WORK         # status, builder model, cost and branch of every piece
 ```
 
 In the app, the **Errands** section of a request page shows who builds each piece and what it cost. **Settings, Routing** lists the journeymen for each level of the table.
@@ -35,8 +35,8 @@ In the app, the **Errands** section of a request page shows who builds each piec
 `work route simulate` routes a hypothetical piece and explains the choice, without starting anything:
 
 ```bash
-aimessage work route simulate --grade 3 --risk high
-aimessage work route simulate --kind docs --grade 2 --budget 1
+guild work route simulate --grade 3 --risk high
+guild work route simulate --kind docs --grade 2 --budget 1
 ```
 
 It prints the tier and how it was reached, every candidate with why it was or was not eligible, and the cost range. The simulator in **Settings, Routing** does the same.
@@ -50,7 +50,7 @@ Code still has the last word: it honours the master's choice only when that mode
 ## Choose the model for one piece
 
 ```bash
-aimessage work route WORK PIECE opus high
+guild work route WORK PIECE opus high
 ```
 
 Your choice is recorded as an override and kept whenever the plan's graph is routed again, even after the master revises it. An override is not checked for availability, so pick a model you have. Escalation after failed reviews drops it.
@@ -60,7 +60,7 @@ Your choice is recorded as an override and kept whenever the plan's graph is rou
 The table is the `work_routing` setting: each tier, `"1"` to `"5"`, maps to an ordered list of candidates with a model, an effort and optionally the kinds of piece they apply to. Edit the journeymen of each level in **Settings, Routing**, or set the table as JSON:
 
 ```bash
-aimessage config set work_routing '{"1":[{"model":"haiku","effort":"low"}],"2":[{"model":"haiku","effort":"medium"}],"3":[{"model":"sonnet","effort":"medium"}],"4":[{"model":"sonnet","effort":"high"}],"5":[{"model":"opus","effort":"high"}]}'
+guild config set work_routing '{"1":[{"model":"haiku","effort":"low"}],"2":[{"model":"haiku","effort":"medium"}],"3":[{"model":"sonnet","effort":"medium"}],"4":[{"model":"sonnet","effort":"high"}],"5":[{"model":"opus","effort":"high"}]}'
 ```
 
 A table is saved only when every tier has candidates and every model has a known price, effort and kind are valid; otherwise every problem is listed. Set it to `null` to go back to the shipped table. Commissions already planned keep the journeymen they were given.

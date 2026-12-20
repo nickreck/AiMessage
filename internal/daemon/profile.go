@@ -5,15 +5,15 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // workToolsAllow is the allow rule for the work server's tools.
-const workToolsAllow = "mcp__aimessage-work__*"
+const workToolsAllow = "mcp__guild-work__*"
 
 // profileFor is what a session's role and policy add to its Claude launch. It is the
 // Manager.Profile hook: every launch, restore and retry asks it again from the stored row.
@@ -65,7 +65,7 @@ func (s *Server) managerProfile(sess store.Session) agents.Profile {
 	prof.AppendSystemPrompt += "\n\n" + work.ManagerPromptFor(w, work.ParsePolicy(w.PolicyJSON, w.Autonomy), s.workSkills(w), cfg.Audience)
 	prof.AllowedTools = append(prof.AllowedTools, workToolsAllow)
 	prof.MCPConfig = mcp
-	prof.Env = append(prof.Env, "AIMESSAGE_WORK_TOKEN="+token, "AIMESSAGE_WORK_ROLE="+work.RoleManager)
+	prof.Env = append(prof.Env, "GUILD_WORK_TOKEN="+token, "GUILD_WORK_ROLE="+work.RoleManager)
 	// The worker's worktree is readable for the manager once there is one (the flag is frozen per
 	// launch, so a manager that was running when the worker started gets it at its next relaunch and
 	// is told the path in a message meanwhile). It is never writable: the manager's sandbox only
@@ -118,7 +118,7 @@ func (s *Server) reviewerProfile(sess store.Session) agents.Profile {
 	prof.AllowedTools = append(prof.AllowedTools, workToolsAllow)
 	prof.DisallowedTools = append(prof.DisallowedTools, "AskUserQuestion")
 	prof.MCPConfig = mcp
-	prof.Env = append(prof.Env, "AIMESSAGE_WORK_TOKEN="+token, "AIMESSAGE_WORK_ROLE="+work.RoleReviewer)
+	prof.Env = append(prof.Env, "GUILD_WORK_TOKEN="+token, "GUILD_WORK_ROLE="+work.RoleReviewer)
 	return prof
 }
 
@@ -166,9 +166,9 @@ func (s *Server) workerProfile(sess store.Session) agents.Profile {
 	return agents.Profile{
 		AppendSystemPrompt: prompt,
 		DisallowedTools:    []string{"AskUserQuestion"},
-		AllowedTools:       []string{workToolsAllow, "mcp__aimessage-memory__*"},
+		AllowedTools:       []string{workToolsAllow, "mcp__guild-memory__*"},
 		MCPConfig:          mcp,
-		Env:                []string{"AIMESSAGE_WORK_TOKEN=" + token, "AIMESSAGE_WORK_ROLE=" + work.RoleWorker},
+		Env:                []string{"GUILD_WORK_TOKEN=" + token, "GUILD_WORK_ROLE=" + work.RoleWorker},
 	}
 }
 

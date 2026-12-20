@@ -7,16 +7,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/chat"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/github"
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/headless"
-	"github.com/nickreck/aimessage/internal/id"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/status"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/github"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/headless"
+	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/status"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // SummaryNeeded is returned when switching tools should show a handoff summary first.

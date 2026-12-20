@@ -214,7 +214,7 @@ private final class PinnedTitleHost: NSHostingView<PinnedTitle> {
 
 @MainActor
 enum PinnedTitleBar {
-    static let identifier = NSUserInterfaceItemIdentifier("aimessage.pinnedTitle")
+    static let identifier = NSUserInterfaceItemIdentifier("guild.pinnedTitle")
 
     /// Pins the title to the centre of the whole titlebar, independent of the sidebar split.
     static func install(in window: NSWindow) {

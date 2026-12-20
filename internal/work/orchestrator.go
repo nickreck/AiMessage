@@ -10,8 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/id"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // SessionInfo is what the orchestrator reads of a session.

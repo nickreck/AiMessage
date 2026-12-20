@@ -27,7 +27,7 @@ Each piece of the graph has:
 |---|---|
 | `id`, `title` | A short unique id other pieces use in `depends_on`; a one-line title. |
 | `kind` | `ui`, `backend`, `refactor`, `test`, `docs`, `investigation`, `infra` or `other`. |
-| `scope` | The paths the piece may touch: path prefixes or globs (`internal/store/**`, `apps/mac/Sources/AiMessage/Rail.swift`). |
+| `scope` | The paths the piece may touch: path prefixes or globs (`internal/store/**`, `apps/mac/Sources/Guild/Rail.swift`). |
 | `acceptance` | Criteria the journeyman can verify itself. At least one. |
 | `depends_on` | Ids of pieces that must be merged first. Must be a DAG. |
 | `facts` | The answer to **every** fact of the [rubric](#the-rubric): `{fact_id: {yes, evidence}}`. A `yes` needs evidence (a path or a sentence). |
@@ -103,13 +103,13 @@ On top of the three structured rubrics you can write rubrics of your own: zero, 
 - **Rules** (markdown) for what only a reader can judge, such as "prefer small functions". The master and the journeymen are told them, and the inspector must answer one required review item for each rubric that has rules (`rubric_<id>`, "Meets the rubric ..."). A fail asks for changes like any required item.
 - **Checks** (Python scripts) for what a program can test. Code runs each check, so no model decides the result.
 
-Files: `$AIMESSAGE_HOME/rubrics/<id>/RUBRIC.md` and `checks/<name>.py`. The setting `rubric_library` holds only the entries (name, description, projects). Limits: 64 KB of rules, 256 KB per script, 20 checks. A rubric applies to every project or to the projects you name.
+Files: `$GUILD_HOME/rubrics/<id>/RUBRIC.md` and `checks/<name>.py`. The setting `rubric_library` holds only the entries (name, description, projects). Limits: 64 KB of rules, 256 KB per script, 20 checks. A rubric applies to every project or to the projects you name.
 
 **Create, edit, delete**: Settings, Rubrics, Your rubrics; the setup wizard's Rubrics step; or the API (`GET`/`POST /v1/rubrics`, `GET`/`PUT`/`DELETE /v1/rubrics/{id}`). There are no rubrics until you write one, and a work item with none behaves exactly as before.
 
 **A request keeps its copy.** When a work item is created it records the rubrics that apply to its project, rules and scripts included (the `library` part of its rubric record). Editing or deleting a rubric changes only requests made afterwards; the work detail says when a request runs older rules.
 
-**How a check runs.** When a journeyman reports a piece done (and again for the whole integrated change), the daemon first saves the journeyman's uncommitted work, checks the branch out into a throwaway detached worktree, and runs every check there with `python3`, from the top folder, with `AIMESSAGE_BRANCH` and `AIMESSAGE_BASE` set and the daemon's own `AIMESSAGE_*` variables removed. Exit code 0 passes. A check that cannot run (no `python3`, no checkout, more than 10 minutes) fails with the reason, so nothing passes unchecked. The end of the output (4 KB) is kept. The results are written to the ledger (`checks_run`) before the inspector is asked, so the request carries them and a restart does not run them twice for the same round.
+**How a check runs.** When a journeyman reports a piece done (and again for the whole integrated change), the daemon first saves the journeyman's uncommitted work, checks the branch out into a throwaway detached worktree, and runs every check there with `python3`, from the top folder, with `GUILD_BRANCH` and `GUILD_BASE` set and the daemon's own `GUILD_*` variables removed. Exit code 0 passes. A check that cannot run (no `python3`, no checkout, more than 10 minutes) fails with the reason, so nothing passes unchecked. The end of the output (4 KB) is kept. The results are written to the ledger (`checks_run`) before the inspector is asked, so the request carries them and a restart does not run them twice for the same round.
 
 **A failed check decides.** If any check failed, the verdict is `changes_requested` whatever the inspector found, and the master is shown which checks failed with their output, so it can send the same journeyman back with the exact failure. Checks run on your Mac with your permissions, not in the inspector's read-only sandbox, and they read a branch an agent wrote. A check is code you wrote: keep it to reading and testing, and do not give it anything you would not run yourself.
 
@@ -299,7 +299,7 @@ A piece that fails verification or exceeds its consult limit is re-routed **one 
 
 ## Overrides
 
-You can choose the model and effort of a piece yourself: `POST /v1/work/{id}/pieces/{piece}/route {model, effort}` (or `aimessage work route WORK PIECE MODEL [EFFORT]`). The choice is recorded as an `overridden` assignment (a `routing` entry from `owner`) with its estimate, and routing respects it whenever the graph is routed again, even when the master submits a revised graph. An override is not checked for availability.
+You can choose the model and effort of a piece yourself: `POST /v1/work/{id}/pieces/{piece}/route {model, effort}` (or `guild work route WORK PIECE MODEL [EFFORT]`). The choice is recorded as an `overridden` assignment (a `routing` entry from `owner`) with its estimate, and routing respects it whenever the graph is routed again, even when the master submits a revised graph. An override is not checked for availability.
 
 ## Execution: parallel journeymen
 
@@ -403,7 +403,7 @@ All routes are in [`api/openapi.json`](https://github.com/nickreck/Guild/blob/ma
 |---|---|
 | `GET /v1/work/routing` | `{table, weights, estimates, defaults, rubric, rubric_version, sensitive_paths, review_rubric, review_rubric_default, grading_rubric, grading_rubric_default, question_rubric, question_rubric_default, decision_classes, customized, planner, models, kinds, risks, contexts, efforts}`: what is in force (the three rubrics and sensitive paths), the shipped defaults, which parts are customized (`customized.grading_rubric`, `review_rubric`, `question_rubric` and the older parts) and the models a table can name with price and availability. `weights` and `rubric` are views of `grading_rubric` (category weights by id; its categories). `decision_classes` are the classes a question fact may force, weakest first. |
 | `POST /v1/work/routing` | `{table?, weights?, estimates?, sensitive_paths?, grading_rubric?, review_rubric?, question_rubric?, reset?}`: save (each present part replaces that part) and answer the same reply. `reset` lists parts to return to the defaults (`table`, `weights`, `estimates`, `sensitive_paths`, `grading_rubric`, `review_rubric`, `question_rubric` or `all`). The whole result is validated together: `400` lists every problem, and nothing is saved. Only requests created afterwards use the new rubrics. |
-| `POST /v1/work/tools` | `{session, token}`: the tool list of a work session with the `submit_plan_graph` and `answer_worker` schemas generated from the rubrics recorded on its work item. Called by `aimessage work-mcp`; not for the app. |
+| `POST /v1/work/tools` | `{session, token}`: the tool list of a work session with the `submit_plan_graph` and `answer_worker` schemas generated from the rubrics recorded on its work item. Called by `guild work-mcp`; not for the app. |
 | `POST /v1/work/routing/simulate` | `{kind?, grade? or facts?, risk?, context?, budget_usd?}`: route a hypothetical piece (kind defaults to `backend`, risk to `low`, context to `medium`). `facts` is `{fact_id: true}` for the facts that are yes (the rest are no); the piece is graded from them and its risk and context are derived. Answers `{request, grade?, tier, tier_steps, status, model, effort, tool, reason, candidates: [{model, effort, tool, eligible, rejected?, est_low_micros, est_high_micros, chosen?}], est_low_usd, est_high_usd, assignment}`. |
 | `GET /v1/work/{id}/graph` | `{graph}`: the newest plan graph with grades and routing, or `{graph: null}`. |
 | `GET /v1/work/{id}/pieces/{piece}/reviews` | `{piece, reviews}`: every review of the piece, oldest first: `{entry, round, verdict, items: [{id, result, evidence}], findings, summary, reviewer_session, model, unverified?, unverified_required?, at}`. `404` for an unknown piece. |
@@ -431,4 +431,4 @@ Submitting the same graph again, with the same routing, writes nothing. A graph 
 
 ## Command line
 
-`aimessage work graph WORK`, `work questions [WORK]`, `work pieces WORK`, `work piece retry|skip WORK PIECE`, `work pr retry WORK`, `work route WORK PIECE MODEL [EFFORT]`, `work route show` and `work route simulate`; see [Command line](command-line.md).
+`guild work graph WORK`, `work questions [WORK]`, `work pieces WORK`, `work piece retry|skip WORK PIECE`, `work pr retry WORK`, `work route WORK PIECE MODEL [EFFORT]`, `work route show` and `work route simulate`; see [Command line](command-line.md).

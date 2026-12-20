@@ -20,7 +20,7 @@ func hookCommand(t *testing.T, hooks map[string]any, event string) string {
 // never learns that work is in flight.
 func TestClaudeSettingsReportsInFlightWork(t *testing.T) {
 	t.Setenv("HOME", t.TempDir()) // no real ~/.claude/settings.json is read
-	hooks := ClaudeSettings("/bin/aimessage")["hooks"].(map[string]any)
+	hooks := ClaudeSettings("/bin/guild")["hooks"].(map[string]any)
 	for event, want := range map[string]string{
 		"PreToolUse":         "hook tool-start",
 		"PostToolUse":        "hook tool-end",
@@ -39,7 +39,7 @@ func TestClaudeSettingsReportsInFlightWork(t *testing.T) {
 // as the tool hooks always did (a subagent stop reports no state of its own).
 func TestInFlightEventsPostCounts(t *testing.T) {
 	f := startDaemon(t, false)
-	t.Setenv("AIMESSAGE_SESSION", "s1")
+	t.Setenv("GUILD_SESSION", "s1")
 	run(t, "tool-start", `{}`)
 	run(t, "tool-end", `{}`)
 	run(t, "subagent-start", `{}`)
@@ -55,7 +55,7 @@ func TestInFlightEventsPostCounts(t *testing.T) {
 // second, or its end would drive the count negative.
 func TestInFlightEventsAreNotDeduped(t *testing.T) {
 	f := startDaemon(t, false)
-	t.Setenv("AIMESSAGE_SESSION", "s1")
+	t.Setenv("GUILD_SESSION", "s1")
 	run(t, "tool-start", `{}`)
 	run(t, "tool-start", `{}`)
 	want := "state:s1:working,inflight:s1:tool+,state:s1:working,inflight:s1:tool+"

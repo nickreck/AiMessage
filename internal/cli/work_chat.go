@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/nickreck/aimessage/internal/client"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/client"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // workChatCmd is `work chat WORK [--json]`: the owner's conversation with the planner.
@@ -29,7 +29,7 @@ func workChatCmd(base string, args []string) error {
 
 func printChat(view work.ChatView) {
 	if len(view.Messages) == 0 {
-		fmt.Println("No conversation yet. Write to the planner with: aimessage work message WORK TEXT")
+		fmt.Println("No conversation yet. Write to the planner with: guild work message WORK TEXT")
 		return
 	}
 	for _, m := range view.Messages {

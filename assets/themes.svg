@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 410" width="1280" height="410" role="img" aria-labelledby="t d" font-family="-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif">
-<title id="t">aimessage color schemes</title>
+<title id="t">guild color schemes</title>
 <desc id="d">Five built-in color schemes: Day, Night, Auburn, Atlanta Falcons and Nordic. Pick one in Settings, Appearance, or make your own.</desc>
 <rect width="1280" height="410" rx="28" fill="#1b1f3a"/>
 <text x="640" y="62" text-anchor="middle" font-size="26" font-weight="700" fill="#e8ebff">Pick a theme, or make your own</text>
@@ -99,5 +99,5 @@
 <rect x="178" y="142" width="16" height="16" rx="3" fill="#A9B2C3"/>
 <text x="106" y="198" text-anchor="middle" font-size="15" font-weight="600" fill="#dfe3ff">Nordic</text>
 </g>
-<text x="640" y="378" text-anchor="middle" font-size="14" fill="#9aa3d0">System follows macOS light or dark. Switch from the CLI: aimessage config set active_scheme nordic</text>
+<text x="640" y="378" text-anchor="middle" font-size="14" fill="#9aa3d0">System follows macOS light or dark. Switch from the CLI: guild config set active_scheme nordic</text>
 </svg>

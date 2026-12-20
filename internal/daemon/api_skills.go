@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/skills"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/skills"
 )
 
 // SecretStatus is whether one secret a skill refers to has a value. The value is never returned.

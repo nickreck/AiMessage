@@ -3,7 +3,7 @@ package daemon
 import (
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/analytics"
+	"github.com/nickreck/guild/internal/analytics"
 )
 
 // Every analytics endpoint takes day, week, month, quarter and year, for the current window and

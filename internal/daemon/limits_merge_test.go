@@ -4,11 +4,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 func TestRateLimitEventMergesIntoStoredLimits(t *testing.T) {
-	t.Setenv("AIMESSAGE_HOME", t.TempDir())
+	t.Setenv("GUILD_HOME", t.TempDir())
 	s := &Server{}
 	s.limits.set("claude", usage.Limits{"claude/week": {UsedPercent: 81, At: time.Now()}})
 	s.limits.set("grok", usage.Limits{"grok/month": {UsedPercent: 12, At: time.Now()}})

@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // legalPhase lists the phase moves a work item may make; everything else is a bug.

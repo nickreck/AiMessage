@@ -7,12 +7,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/capture/spend"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/pricing"
-	"github.com/nickreck/aimessage/internal/store"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/capture/spend"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/pricing"
+	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 const (
@@ -161,7 +161,7 @@ func backfillSince(now time.Time) time.Time {
 
 // backfillUsage reads every Claude transcript on disk back to the start of the
 // period and stores the messages the daemon has no row for. Rows the live
-// reader already wrote (it knows the aimessage session) are left to it.
+// reader already wrote (it knows the guild session) are left to it.
 func (s *Server) backfillUsage(b *spend.Backfill, projectsDir string) {
 	since := backfillSince(time.Now())
 	rows, err := b.Scan(projectsDir, since)
@@ -210,7 +210,7 @@ func grewSince(old, row store.Usage) bool {
 }
 
 // usageBackfillLoop backreads at start and then with the history import, so
-// usage from sessions started outside aimessage is counted too.
+// usage from sessions started outside guild is counted too.
 func (s *Server) usageBackfillLoop() {
 	home, err := os.UserHomeDir()
 	if err != nil {

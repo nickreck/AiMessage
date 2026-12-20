@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/sessions"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/sessions"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // fakeNamer stands in for the cheap model: it records the prompts it was given and answers

@@ -36,7 +36,7 @@ public enum SkillRefs {
 
     /// Variables the daemon refuses as a skill's env (docs/skills.md).
     public static func reserved(_ name: String) -> Bool {
-        ["PATH", "HOME", "SHELL", "NODE_OPTIONS"].contains(name) || ["LD_", "DYLD_", "AIMESSAGE_"].contains { name.hasPrefix($0) }
+        ["PATH", "HOME", "SHELL", "NODE_OPTIONS"].contains(name) || ["LD_", "DYLD_", "GUILD_"].contains { name.hasPrefix($0) }
     }
 
     /// Why a credential name cannot be used, or nil. It becomes an environment variable of the agent.

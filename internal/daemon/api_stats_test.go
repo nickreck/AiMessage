@@ -3,7 +3,7 @@ package daemon
 import (
 	"testing"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 func TestSessionStatsRollsUpPRAndCost(t *testing.T) {

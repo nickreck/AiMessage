@@ -5,7 +5,7 @@ A session is one agent (Claude Code or Grok) running in a terminal that the daem
 ## Starting a session
 
 ```bash
-aimessage new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto]
+guild new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto]
              [-n name] [--no-repo] [--no-worktree] [--compare] [--default] [-d]
              [--quick [--attach file ...]] [prompt]
 ```
@@ -19,7 +19,7 @@ aimessage new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto
 | `-m`, `--model` | Model for the session |
 | `-t`, `--tool` | `claude`, `grok` or `auto` (pick from the model, else the first enabled agent) |
 | `-n`, `--name` | Display name. Default: the first six words of the prompt, replaced moments later by a short name the cheapest Claude model (haiku) writes from the prompt, unless you rename it first |
-| `--no-repo` | Run in `~/.aimessage/chat`, with no repo, branch or worktree |
+| `--no-repo` | Run in `~/.guild/chat`, with no repo, branch or worktree |
 | `--no-worktree` | Run in the repo checkout itself |
 | `--compare` | Start the same prompt on Claude and on Grok, see below |
 | `--default` | Save this tool and model as your defaults |
@@ -27,7 +27,7 @@ aimessage new [-r repo] [-b branch] [--base ref] [-m model] [-t claude|grok|auto
 | `--quick` | Start a [quick session](#quick-mode): a background chat session with the quick role. Needs a prompt, implies `-d`, and cannot be combined with `--compare` |
 | `--attach FILE` | With `--quick`: send this file (a screenshot, a log, any file; repeat the flag for more) with the prompt |
 
-Without `-b`, the branch is `agent/<slug of the name or prompt>` and the worktree is under `~/.aimessage/worktrees/<repo>/<branch>`. Files that match a `worktree_copy` pattern (default `.env`, `.env.*`, `*.local`) and are ignored by git are copied from the repo into the new worktree, so local config follows the session. Files over 2 MB and the folders `.git`, `node_modules`, `vendor`, `dist` and `target` are skipped.
+Without `-b`, the branch is `agent/<slug of the name or prompt>` and the worktree is under `~/.guild/worktrees/<repo>/<branch>`. Files that match a `worktree_copy` pattern (default `.env`, `.env.*`, `*.local`) and are ignored by git are copied from the repo into the new worktree, so local config follows the session. Files over 2 MB and the folders `.git`, `node_modules`, `vendor`, `dist` and `target` are skipped.
 
 Before anything is created, a preflight runs. If the branch you asked for is already checked out in another worktree, the start is refused and the message names where. The daemon also checks the monthly budget: at 80 percent or more of any limit it answers with a warning, and the command line asks `Start anyway?`. See [Models and budget](models-and-budget.md).
 
@@ -50,7 +50,7 @@ The effort is sent as `effort` on `POST /v1/sessions`. It is empty (the tool's d
 
 ### Quick mode
 
-For "here is a problem, go solve it". In the Mac app it is the **Fast lane** switch of **New request** (`n`): describe the problem, attach screenshots, logs or a screen recording (paste them with `cmd+v`, drop them on the sheet, or use the paperclip), choose the project and press `cmd+return`. A quick session starts in the background on the cheapest Claude model available and shows on Home and in the sidebar as a fast lane request. The same thing from a terminal is `aimessage new --quick [--attach FILE ...] "text"`.
+For "here is a problem, go solve it". In the Mac app it is the **Fast lane** switch of **New request** (`n`): describe the problem, attach screenshots, logs or a screen recording (paste them with `cmd+v`, drop them on the sheet, or use the paperclip), choose the project and press `cmd+return`. A quick session starts in the background on the cheapest Claude model available and shows on Home and in the sidebar as a fast lane request. The same thing from a terminal is `guild new --quick [--attach FILE ...] "text"`.
 
 A quick session is an ordinary chat session in its own branch and worktree, marked with a bolt in the sidebar (a fast lane request). The agent is told to own the problem: investigate before acting, make ordinary engineering decisions alone, make the smallest change that works, run the relevant tests until they pass, then stop and report what changed and how it checked. It may ask you at most two questions, and only about something important that the code cannot answer. A third question is denied automatically with "Decide yourself and state the assumption in your final report", so it states the assumption in its report instead. Restarting Guild does not give it a new allowance. Running a [to-do](todos.md) starts a quick session too.
 
@@ -74,14 +74,14 @@ Claude runs as `claude -p` with stream-json, and Grok Build as `agent stdio` (th
 
 ## Read-only sessions
 
-A read-only session investigates, explains, reviews and runs checks, and changes nothing. Start one with `aimessage new --read-only "why is the build slow"` or `POST /v1/sessions` with `policy: "readonly"` ([API](api.md#session-roles)). It is Claude in the chat view only, never a terminal, and it cannot be switched to another agent, another permission mode or Claude in Chrome.
+A read-only session investigates, explains, reviews and runs checks, and changes nothing. Start one with `guild new --read-only "why is the build slow"` or `POST /v1/sessions` with `policy: "readonly"` ([API](api.md#session-roles)). It is Claude in the chat view only, never a terminal, and it cannot be switched to another agent, another permission mode or Claude in Chrome.
 
-Without `-b` it works in its own scratch checkout: a detached worktree at the base branch, at `~/.aimessage/worktrees/<repo>/.ro-<id>`, with no branch and without your ignored files. Closing the session removes the whole folder, build output included, and reopening or retrying makes a fresh one. Such a session is never closed by a pull request, never polled for one, and never gets a branch to clean up. With `-b branch` it looks at that branch's worktree as usual; the branch is kept.
+Without `-b` it works in its own scratch checkout: a detached worktree at the base branch, at `~/.guild/worktrees/<repo>/.ro-<id>`, with no branch and without your ignored files. Closing the session removes the whole folder, build output included, and reopening or retrying makes a fresh one. Such a session is never closed by a pull request, never polled for one, and never gets a branch to clean up. With `-b branch` it looks at that branch's worktree as usual; the branch is kept.
 
 Several layers keep it read-only, each covering what the one before cannot:
 
 1. **Tools.** Edit, Write, MultiEdit, NotebookEdit and AskUserQuestion are disallowed and denied. Subagents inherit the denial.
-2. **Guard hook.** `aimessage hook guard-readonly` runs before every tool call, in subagents too. It refuses the write tools and any shell command it does not recognise as a read, a search, a test, a build or a diagnostic: redirects into files, `tee`, `sed -i`, `rm`, `mv`, `cp`, editors, package installs, `git add|commit|push|checkout|switch|reset|restore|stash|merge|rebase|apply|clean`, branch and tag creation, `curl --unix-socket`, the `aimessage` command and the daemon socket, command substitution, and `sh -c`, `eval` or `python -c` unless the inner command is allowed. It fails closed: anything it cannot parse is refused, and it needs no daemon. Add commands with `readonly_allow_commands`.
+2. **Guard hook.** `guild hook guard-readonly` runs before every tool call, in subagents too. It refuses the write tools and any shell command it does not recognise as a read, a search, a test, a build or a diagnostic: redirects into files, `tee`, `sed -i`, `rm`, `mv`, `cp`, editors, package installs, `git add|commit|push|checkout|switch|reset|restore|stash|merge|rebase|apply|clean`, branch and tag creation, `curl --unix-socket`, the `guild` command and the daemon socket, command substitution, and `sh -c`, `eval` or `python -c` unless the inner command is allowed. It fails closed: anything it cannot parse is refused, and it needs no daemon. Add commands with `readonly_allow_commands`.
 3. **Sandbox.** The session's shell runs in Claude Code's sandbox with `failIfUnavailable`, so it can write only its working folder, temporary files and `readonly_write_paths` (the Go, Swift, npm and Cargo caches). The repository's git directories are listed as unwritable by absolute path, so even a command the guard misjudged cannot commit or move a branch.
 4. **No prompts.** The session runs with `--permission-mode dontAsk` and `--permission-prompts none`: Read, Grep, Glob, Agent, web fetch and search and the memory tools are allowed, everything else is refused, and nothing waits for you.
 5. **Tripwire.** Once the session settles, the daemon compares the scratch checkout's tracked files and HEAD with how they were at launch, and again every few seconds while it waits, which catches a background subagent that finishes late. On a difference it resets the scratch checkout, writes a `violation` event to the session's log and posts a notification. A session on a named branch is reported but never reset.
@@ -99,7 +99,7 @@ In the Mac app a work item is a row in the sidebar and its sessions are listed u
 ## Attaching
 
 ```bash
-aimessage attach SESSION     # alias: open
+guild attach SESSION     # alias: open
 ```
 
 `SESSION` is an id, an id prefix, or a name (exact, then a unique substring). Your terminal goes raw and shows the agent exactly as it is. Press Ctrl-\ to detach; the session keeps running. The detach key comes from the `back` action of the keymap in [Settings](settings.md): the first `ctrl+KEY` binding is used (Ctrl-\ by default), and the attach banner and the detach message name the key in effect. Bindings without `ctrl+` cannot be typed through a raw terminal and are ignored. The terminal size follows your window. Attach needs a real terminal. In the Mac app, a click on a session opens the same terminal in a pane.
@@ -116,9 +116,9 @@ aimessage attach SESSION     # alias: open
 
 Guild passes every session its own hook settings, so the agent reports its state directly: a prompt submit or a tool call means `working`, a stop means `waiting`, and a permission request means `approval`. A Claude notification that is not about permission (for example an idle reminder) counts as `waiting`. These changes carry the source `hook`.
 
-If hooks are not firing, Guild falls back to watching output: a session that printed within the last five seconds is `working`, otherwise `waiting`. A `working` session that has gone quiet for 30 seconds becomes `waiting`. These carry the source `fallback`, so you can tell the two apart in `aimessage ls --json` (`status_source`). Exit always wins and sets `finished` or `stopped`.
+If hooks are not firing, Guild falls back to watching output: a session that printed within the last five seconds is `working`, otherwise `waiting`. A `working` session that has gone quiet for 30 seconds becomes `waiting`. These carry the source `fallback`, so you can tell the two apart in `guild ls --json` (`status_source`). Exit always wins and sets `finished` or `stopped`.
 
-`aimessage ls` shows a marker, the id prefix, name, repo, tool and model, the status and a short git summary. `ls --watch` redraws on every change; `ls --json` prints the raw rows; `ls --history` lists closed sessions.
+`guild ls` shows a marker, the id prefix, name, repo, tool and model, the status and a short git summary. `ls --watch` redraws on every change; `ls --json` prints the raw rows; `ls --history` lists closed sessions.
 
 ### GitHub sync
 
@@ -131,29 +131,29 @@ When a session you are not looking at changes to `waiting`, `approval` or `finis
 ## Renaming, killing, closing, removing
 
 ```bash
-aimessage rename SESSION NEW NAME
-aimessage kill SESSION       # stop the process, keep the session in the list
-aimessage close SESSION      # stop it and move it to history
-aimessage rm SESSION         # stop it and delete the record
-aimessage diff SESSION       # git diff of the session's worktree against HEAD
+guild rename SESSION NEW NAME
+guild kill SESSION       # stop the process, keep the session in the list
+guild close SESSION      # stop it and move it to history
+guild rm SESSION         # stop it and delete the record
+guild diff SESSION       # git diff of the session's worktree against HEAD
 ```
 
-Closing or removing a session does not delete its worktree or branch. List and clean leftover worktrees with `aimessage worktrees ls`, `worktrees prune` and `worktrees rm PATH [--force]`; a worktree that an open session still uses is refused.
+Closing or removing a session does not delete its worktree or branch. List and clean leftover worktrees with `guild worktrees ls`, `worktrees prune` and `worktrees rm PATH [--force]`; a worktree that an open session still uses is refused.
 
 ## Retry and fallback model
 
 ```bash
-aimessage retry SESSION
+guild retry SESSION
 ```
 
-`retry` restarts a session and resumes its conversation. If the tool has a fallback model (`claude_fallback` or `grok_fallback`, set with `aimessage config set claude_fallback sonnet`), the restart uses it. The app offers Retry on a session that exited with an error.
+`retry` restarts a session and resumes its conversation. If the tool has a fallback model (`claude_fallback` or `grok_fallback`, set with `guild config set claude_fallback sonnet`), the restart uses it. The app offers Retry on a session that exited with an error.
 
-A session that fails on a usage or rate limit switches by itself. When the process exits with a non-zero code and its last output mentions a usage limit, rate limit, quota or HTTP 429, and the tool has a fallback model different from the one running, the daemon relaunches the session once on that model with the conversation resumed. The session shows a note (`Hit a usage limit; retried on MODEL (was MODEL)`), a toast appears in the app, and the event is in the daemon log. It never switches twice for one session. Turn it off with `aimessage config set auto_fallback false`; manual Retry still uses the fallback model. A session that stays open while it prints a limit message, without exiting, is not switched. On a one shot, a failure at a terminal offers to try the other tool.
+A session that fails on a usage or rate limit switches by itself. When the process exits with a non-zero code and its last output mentions a usage limit, rate limit, quota or HTTP 429, and the tool has a fallback model different from the one running, the daemon relaunches the session once on that model with the conversation resumed. The session shows a note (`Hit a usage limit; retried on MODEL (was MODEL)`), a toast appears in the app, and the event is in the daemon log. It never switches twice for one session. Turn it off with `guild config set auto_fallback false`; manual Retry still uses the fallback model. A session that stays open while it prints a limit message, without exiting, is not switched. On a one shot, a failure at a terminal offers to try the other tool.
 
 ## Changing the model
 
 ```bash
-aimessage switch SESSION MODEL [claude|grok]
+guild switch SESSION MODEL [claude|grok]
 ```
 
 The session is restarted on the new model.
@@ -166,8 +166,8 @@ The session is restarted on the new model.
 Closed sessions are kept.
 
 ```bash
-aimessage history [QUERY]    # name, repo, tool, start time; QUERY filters name, repo and prompt
-aimessage reopen SESSION     # resume a closed session
+guild history [QUERY]    # name, repo, tool, start time; QUERY filters name, repo and prompt
+guild reopen SESSION     # resume a closed session
 ```
 
 `reopen` relaunches the agent in the same worktree and resumes its conversation when the agent saved one. If it did not, the original prompt is sent again. The app's History sheet also has Forget, which deletes the record.
@@ -182,7 +182,7 @@ Closing the Mac app window, pressing Cmd-W on the last window, and Cmd-Q (or `q`
 - **Quit Now** stops the sessions. Guild reopens them next time, but the step in progress is interrupted.
 - **Cancel** keeps everything running.
 
-Only live sessions that are working or need approval count as busy; sessions waiting for you, finished or stopped do not. A session waiting for approval keeps Guild running until you answer it. A scheduled quit is cancelled by opening the app again, starting or reopening a session, or `aimessage quit --cancel`. `aimessage quit --when-idle` schedules the same quit from the command line.
+Only live sessions that are working or need approval count as busy; sessions waiting for you, finished or stopped do not. A session waiting for approval keeps Guild running until you answer it. A scheduled quit is cancelled by opening the app again, starting or reopening a session, or `guild quit --cancel`. `guild quit --when-idle` schedules the same quit from the command line.
 
 Guild only keeps running in the background after the window closes if you chose Quit When Finished.
 
@@ -194,4 +194,4 @@ The app can open an editor, `lazygit` or a login shell in a session's worktree. 
 
 [Shipping](shipping.md) covers commit, push and pull requests. [Command line](command-line.md) lists every flag.
 
-**Grok Build only.** Guild runs the Grok Build CLI (`grok`) and never `cursor-agent`. At daemon start and in `aimessage setup` it looks for Grok Build first. If it is missing and Cursor Agent is installed, it runs `cursor-agent upgrade` to port it to Grok Build. If neither is installed, setup asks before running `brew install --cask grok-build`, and the Tools pane's Install button does the same.
+**Grok Build only.** Guild runs the Grok Build CLI (`grok`) and never `cursor-agent`. At daemon start and in `guild setup` it looks for Grok Build first. If it is missing and Cursor Agent is installed, it runs `cursor-agent upgrade` to port it to Grok Build. If neither is installed, setup asks before running `brew install --cask grok-build`, and the Tools pane's Install button does the same.

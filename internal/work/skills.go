@@ -7,8 +7,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/nickreck/aimessage/internal/factory"
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/factory"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // SkillInfo is what the work item logic knows of a skill of the library that its project may use:

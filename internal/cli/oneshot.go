@@ -10,11 +10,11 @@ import (
 
 	"golang.org/x/term"
 
-	"github.com/nickreck/aimessage/internal/agents"
-	"github.com/nickreck/aimessage/internal/client"
-	"github.com/nickreck/aimessage/internal/config"
-	"github.com/nickreck/aimessage/internal/gitx"
-	"github.com/nickreck/aimessage/internal/id"
+	"github.com/nickreck/guild/internal/agents"
+	"github.com/nickreck/guild/internal/client"
+	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/gitx"
+	"github.com/nickreck/guild/internal/id"
 )
 
 // conversation keeps one provider session per repo and tool so shell turns
@@ -183,7 +183,7 @@ func runAgent(cfg config.Config, tool, model, dir, prompt string, conv *conversa
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Dir = dir
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.Env = append(os.Environ(), "AIMESSAGE_ONESHOT=1")
+	cmd.Env = append(os.Environ(), "GUILD_ONESHOT=1")
 	start := time.Now()
 	err = cmd.Run()
 	quick := time.Since(start) < 5*time.Second
@@ -222,7 +222,7 @@ func shotDir(repo string, cfg config.Config) (string, error) {
 			return r.Path, nil
 		}
 	}
-	return "", fmt.Errorf("no repo named %q (aimessage repo ls)", repo)
+	return "", fmt.Errorf("no repo named %q (guild repo ls)", repo)
 }
 
 const modelUsage = "/model [NAME | --clear | --default NAME]"

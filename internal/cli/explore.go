@@ -11,9 +11,9 @@ import (
 	"strings"
 	"text/tabwriter"
 
-	"github.com/nickreck/aimessage/internal/analytics"
-	"github.com/nickreck/aimessage/internal/client"
-	"github.com/nickreck/aimessage/internal/usage"
+	"github.com/nickreck/guild/internal/analytics"
+	"github.com/nickreck/guild/internal/client"
+	"github.com/nickreck/guild/internal/usage"
 )
 
 const exploreUsage = `explore [DATASET] --by DIM[,DIM] --measure M[,M] [--where DIM=A,B | --where DIM!=A] [--sort [-]KEY] [--limit N]

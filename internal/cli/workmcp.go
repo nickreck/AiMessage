@@ -11,22 +11,22 @@ import (
 	"os"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/client"
-	"github.com/nickreck/aimessage/internal/id"
-	"github.com/nickreck/aimessage/internal/mcpserve"
-	"github.com/nickreck/aimessage/internal/paths"
-	"github.com/nickreck/aimessage/internal/work"
+	"github.com/nickreck/guild/internal/client"
+	"github.com/nickreck/guild/internal/id"
+	"github.com/nickreck/guild/internal/mcpserve"
+	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // Environment a work session's MCP server reads; the daemon sets it in the launch profile.
 const (
-	envWorkToken = "AIMESSAGE_WORK_TOKEN"
-	envWorkRole  = "AIMESSAGE_WORK_ROLE"
+	envWorkToken = "GUILD_WORK_TOKEN"
+	envWorkRole  = "GUILD_WORK_ROLE"
 )
 
 // pendingText is what a tool returns when the daemon could not be reached: the call was not
 // recorded, so the agent should simply make it again.
-const pendingText = "pending, retry: the aimessage daemon is not reachable right now and this call was not recorded. Make the same call again in a moment."
+const pendingText = "pending, retry: the guild daemon is not reachable right now and this call was not recorded. Make the same call again in a moment."
 
 // workForward builds the function that sends a tool call to the daemon. The session id and the
 // per-launch token are added to every call, and one idempotency key is made per call and reused
@@ -100,7 +100,7 @@ func workMCPServer(role string, forward func(string, map[string]any) (any, error
 		tools = func() any { return work.ToolsFor(role) }
 	}
 	return mcpserve.Server{
-		Name:         "aimessage-work",
+		Name:         "guild-work",
 		Instructions: work.Instructions,
 		PlainText:    true,
 		Tools:        tools,
@@ -108,12 +108,12 @@ func workMCPServer(role string, forward func(string, map[string]any) (any, error
 	}
 }
 
-// workMCP runs `aimessage work-mcp`: the MCP server of a work session, which forwards every call
+// workMCP runs `guild work-mcp`: the MCP server of a work session, which forwards every call
 // to the daemon.
 func workMCP() int {
-	session, token, role := os.Getenv("AIMESSAGE_SESSION"), os.Getenv(envWorkToken), os.Getenv(envWorkRole)
+	session, token, role := os.Getenv("GUILD_SESSION"), os.Getenv(envWorkToken), os.Getenv(envWorkRole)
 	if session == "" || token == "" {
-		fmt.Fprintln(os.Stderr, "work-mcp runs inside a work session: AIMESSAGE_SESSION and "+envWorkToken+" are not set")
+		fmt.Fprintln(os.Stderr, "work-mcp runs inside a work session: GUILD_SESSION and "+envWorkToken+" are not set")
 		return 1
 	}
 	if err := paths.Ensure(); err != nil {

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/nickreck/aimessage/internal/store"
+	"github.com/nickreck/guild/internal/store"
 )
 
 // The cost cap. A work item can carry a cap on what its sessions cost together (manager, worker and

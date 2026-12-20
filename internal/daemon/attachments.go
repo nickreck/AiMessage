@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/nickreck/aimessage/internal/chat"
-	"github.com/nickreck/aimessage/internal/paths"
+	"github.com/nickreck/guild/internal/chat"
+	"github.com/nickreck/guild/internal/paths"
 )
 
 // maxAttachmentBytes bounds one attached file.
