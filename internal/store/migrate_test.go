@@ -135,7 +135,7 @@ func TestSessionRoleColumnsMigrate(t *testing.T) {
 // A database from before the work-entry kind index and the client key opens, gains both, and keeps
 // its rows.
 func TestWorkClientKeyAndKindIndexMigrate(t *testing.T) {
-	path := seedDB(t, migrations[:len(migrations)-3])
+	path := seedDB(t, migrations[:migrationIndex(t, "ADD COLUMN client_key")])
 	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -157,7 +157,7 @@ func TestWorkClientKeyAndKindIndexMigrate(t *testing.T) {
 
 // A database from before per-job review limits opens, gains both columns at 0, and keeps its rows.
 func TestWorkReviewLimitsMigrate(t *testing.T) {
-	path := seedDB(t, migrations[:len(migrations)-1])
+	path := seedDB(t, migrations[:migrationIndex(t, "review_rounds INTEGER")])
 	s, err := Open(path)
 	if err != nil {
 		t.Fatal(err)

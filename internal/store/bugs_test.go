@@ -1,0 +1,301 @@
+package store
+
+import (
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+)
+
+// tableExists reports whether the database has a table of that name.
+func tableExists(t *testing.T, s *Store, name string) bool {
+	t.Helper()
+	var n int
+	if err := s.DB.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, name).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n == 1
+}
+
+func TestBugTablesOnAFreshDatabase(t *testing.T) {
+	s := openTest(t)
+	for _, name := range []string{"bugs", "bug_events"} {
+		if !tableExists(t, s, name) {
+			t.Fatalf("a fresh database has no %s table", name)
+		}
+	}
+}
+
+// A database from before bugs opens, gains both tables, keeps its rows, and opening it again is a no-op.
+func TestBugTablesMigrateAnExistingDatabase(t *testing.T) {
+	path := seedDB(t, migrations[:migrationIndex(t, "CREATE TABLE bugs")])
+	for i := range 2 {
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !tableExists(t, s, "bugs") || !tableExists(t, s, "bug_events") {
+			t.Fatal("the migration did not create the bug tables")
+		}
+		if todos, err := s.ListTodos("o/r"); err != nil || len(todos) != 1 {
+			t.Fatalf("the old to-do = %+v, %v", todos, err)
+		}
+		if _, err := s.FileBug(Bug{ID: fmt.Sprint("b", i), WorkID: "w", Repo: "o/r", Title: "t"}); err != nil {
+			t.Fatal(err)
+		}
+		_ = s.Close()
+	}
+}
+
+func fileBug(t *testing.T, s *Store, b Bug) Bug {
+	t.Helper()
+	got, err := s.FileBug(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func bugEvents(t *testing.T, s *Store, id string) []BugEvent {
+	t.Helper()
+	es, err := s.BugEvents(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return es
+}
+
+func TestBugRoundTripsEveryField(t *testing.T) {
+	s := openTest(t)
+	found := time.UnixMilli(1_700_000_000_000)
+	merged, fixing, fixed := found.Add(-time.Hour), found.Add(time.Hour), found.Add(2*time.Hour)
+	lines, cost := 120, int64(4_500_000)
+	in := Bug{ID: "b1", WorkID: "w1", Repo: "o/r", Title: "Search crashes", Description: "It crashes on empty input",
+		Severity: SeverityHigh, SeveritySource: SeverityByTriage, SuggestedSeverity: SeverityHigh, Source: BugSourceIssue,
+		IssueNumber: 12, IssueURL: "https://github.com/o/r/issues/12", FoundAt: found, FeatureMergedAt: &merged,
+		FeaturePRNumber: 7, FeaturePRURL: "https://github.com/o/r/pull/7", FeatureChangedLines: &lines, FeatureCostMicros: &cost,
+		TriageKind: BugFixErrand, TriageReason: "one file", TriageModel: "haiku"}
+	fileBug(t, s, in)
+	got, err := s.UpdateBug("b1", BugEventFixStarted, map[string]any{"session_id": "s1"}, func(b *Bug) error {
+		b.Status, b.FixKind, b.FixSessionID, b.FixingAt = BugFixing, BugFixErrand, "s1", &fixing
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateBug("b1", BugEventFixed, nil, func(b *Bug) error {
+		b.Status, b.FixedAt, b.ClosedAt, b.FixPRNumber, b.FixPRURL = BugFixed, &fixed, &fixed, 9, "https://github.com/o/r/pull/9"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err = s.GetBug("b1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	switch {
+	case got.Title != in.Title || got.Description != in.Description || got.Severity != SeverityHigh || got.SeveritySource != SeverityByTriage:
+		t.Fatalf("text fields: %+v", got)
+	case got.Source != BugSourceIssue || got.IssueNumber != 12 || got.IssueURL != in.IssueURL:
+		t.Fatalf("issue: %+v", got)
+	case !got.FoundAt.Equal(found) || got.FeatureMergedAt == nil || !got.FeatureMergedAt.Equal(merged):
+		t.Fatalf("times: %+v", got)
+	case *got.FeatureChangedLines != 120 || *got.FeatureCostMicros != cost || got.FeaturePRNumber != 7:
+		t.Fatalf("feature: %+v", got)
+	case got.TriageKind != BugFixErrand || got.TriageReason != "one file" || got.TriageModel != "haiku" || got.TriageFailed:
+		t.Fatalf("triage: %+v", got)
+	case got.Status != BugFixed || got.FixKind != BugFixErrand || got.FixSessionID != "s1" || got.FixPRNumber != 9:
+		t.Fatalf("fix: %+v", got)
+	case !got.FixingAt.Equal(fixing) || !got.FixedAt.Equal(fixed) || !got.ClosedAt.Equal(fixed):
+		t.Fatalf("fix times: %+v", got)
+	}
+}
+
+func TestBugUnknownNumbersStayAbsent(t *testing.T) {
+	s := openTest(t)
+	fileBug(t, s, Bug{ID: "b", WorkID: "w", Repo: "o/r", Title: "t"})
+	got, err := s.GetBug("b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.FeatureMergedAt != nil || got.FeatureChangedLines != nil || got.FeatureCostMicros != nil || got.FixingAt != nil || got.ClosedAt != nil {
+		t.Fatalf("unknown values came back set: %+v", got)
+	}
+	if got.Status != BugOpen || got.Source != BugSourceOwner {
+		t.Fatalf("defaults: %+v", got)
+	}
+}
+
+func TestFileBugNeedsItsCommissionAndRepo(t *testing.T) {
+	s := openTest(t)
+	for _, b := range []Bug{{WorkID: "w", Repo: "r"}, {ID: "b", Repo: "r"}, {ID: "b", WorkID: "w"}} {
+		if _, err := s.FileBug(b); err == nil {
+			t.Fatalf("filed %+v", b)
+		}
+	}
+}
+
+func TestGetBugMissing(t *testing.T) {
+	s := openTest(t)
+	if _, err := s.GetBug("nope"); !errors.Is(err, ErrNoBug) {
+		t.Fatalf("err = %v", err)
+	}
+	if _, err := s.UpdateBug("nope", BugEventWontFix, nil, func(*Bug) error { return nil }); !errors.Is(err, ErrNoBug) {
+		t.Fatalf("update err = %v", err)
+	}
+	if _, err := s.BugByIssue("o/r", 0); !errors.Is(err, ErrNoBug) {
+		t.Fatalf("issue 0 err = %v", err)
+	}
+}
+
+func TestListBugsFilters(t *testing.T) {
+	s := openTest(t)
+	base := time.UnixMilli(1_700_000_000_000)
+	fileBug(t, s, Bug{ID: "a", WorkID: "w1", Repo: "o/r", FoundAt: base})
+	fileBug(t, s, Bug{ID: "b", WorkID: "w1", Repo: "o/r", FoundAt: base.Add(time.Minute)})
+	fileBug(t, s, Bug{ID: "c", WorkID: "w2", Repo: "o/other", FoundAt: base.Add(2 * time.Minute)})
+	if _, err := s.UpdateBug("b", BugEventFixStarted, nil, func(b *Bug) error {
+		b.Status, b.FixSessionID = BugFixing, "s1"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ids := func(q BugQuery) string {
+		list, err := s.ListBugs(q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := ""
+		for _, b := range list {
+			out += b.ID
+		}
+		return out
+	}
+	for _, c := range []struct {
+		q    BugQuery
+		want string
+	}{
+		{BugQuery{}, "cba"},
+		{BugQuery{WorkID: "w1"}, "ba"},
+		{BugQuery{Repo: "o/other"}, "c"},
+		{BugQuery{Status: BugOpen}, "ca"},
+		{BugQuery{FixSessionID: "s1"}, "b"},
+		{BugQuery{FixWorkID: "none"}, ""},
+		{BugQuery{WorkID: "w1", Status: BugFixing}, "b"},
+	} {
+		if got := ids(c.q); got != c.want {
+			t.Fatalf("%+v: %q, want %q", c.q, got, c.want)
+		}
+	}
+}
+
+func TestAnIssueIsFiledOncePerRepo(t *testing.T) {
+	s := openTest(t)
+	fileBug(t, s, Bug{ID: "a", WorkID: "w", Repo: "o/r", Source: BugSourceIssue, IssueNumber: 5})
+	if _, err := s.FileBug(Bug{ID: "b", WorkID: "w2", Repo: "o/r", Source: BugSourceIssue, IssueNumber: 5}); !errors.Is(err, ErrIssueFiled) {
+		t.Fatalf("the same issue twice: %v", err)
+	}
+	fileBug(t, s, Bug{ID: "c", WorkID: "w", Repo: "o/other", Source: BugSourceIssue, IssueNumber: 5}) // another repo's #5
+	fileBug(t, s, Bug{ID: "d", WorkID: "w", Repo: "o/r"})                                             // described bugs have no issue
+	fileBug(t, s, Bug{ID: "e", WorkID: "w", Repo: "o/r"})
+	got, err := s.BugByIssue("o/r", 5)
+	if err != nil || got.ID != "a" {
+		t.Fatalf("BugByIssue = %+v, %v", got, err)
+	}
+	if evs := bugEvents(t, s, "b"); len(evs) != 0 {
+		t.Fatalf("a refused bug left events: %+v", evs)
+	}
+}
+
+func TestEveryStatusChangeWritesAnEvent(t *testing.T) {
+	s := openTest(t)
+	fileBug(t, s, Bug{ID: "b", WorkID: "w", Repo: "o/r", Source: BugSourceIssue, IssueNumber: 3})
+	steps := []struct {
+		kind, to string
+	}{
+		{BugEventFixStarted, BugFixing},
+		{BugEventFixAbandoned, BugOpen},
+		{BugEventFixStarted, BugFixing},
+		{BugEventFixed, BugFixed},
+		{BugEventReopened, BugOpen},
+		{BugEventWontFix, BugWontFix},
+		{BugEventReopened, BugOpen},
+		{BugEventDuplicate, BugDuplicate},
+	}
+	for _, st := range steps {
+		if _, err := s.UpdateBug("b", st.kind, map[string]any{"step": st.kind}, func(b *Bug) error {
+			b.Status = st.to
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	evs := bugEvents(t, s, "b")
+	if len(evs) != len(steps)+1 {
+		t.Fatalf("%d events, want %d: %+v", len(evs), len(steps)+1, evs)
+	}
+	if evs[0].Kind != BugEventFiled || evs[0].FromStatus != "" || evs[0].ToStatus != BugOpen || evs[0].Data["issue_number"] != float64(3) {
+		t.Fatalf("filed event = %+v", evs[0])
+	}
+	from := BugOpen
+	for i, st := range steps {
+		e := evs[i+1]
+		if e.Kind != st.kind || e.FromStatus != from || e.ToStatus != st.to || e.Data["step"] != st.kind || e.BugID != "b" {
+			t.Fatalf("event %d = %+v, want %s %s→%s", i+1, e, st.kind, from, st.to)
+		}
+		from = st.to
+	}
+}
+
+func TestAStatusChangeWithoutAnEventIsRefused(t *testing.T) {
+	s := openTest(t)
+	fileBug(t, s, Bug{ID: "b", WorkID: "w", Repo: "o/r"})
+	if _, err := s.UpdateBug("b", "", nil, func(b *Bug) error { b.Status = BugWontFix; return nil }); err == nil {
+		t.Fatal("a status change without an event was written")
+	}
+	// A change that keeps the status needs none, and writes none.
+	if _, err := s.UpdateBug("b", "", nil, func(b *Bug) error { b.Title = "Renamed"; return nil }); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := s.GetBug("b")
+	if got.Status != BugOpen || got.Title != "Renamed" {
+		t.Fatalf("bug = %+v", got)
+	}
+	if evs := bugEvents(t, s, "b"); len(evs) != 1 {
+		t.Fatalf("events = %+v, want only filed", evs)
+	}
+}
+
+func TestUpdateBugRefusesBadChanges(t *testing.T) {
+	s := openTest(t)
+	fileBug(t, s, Bug{ID: "b", WorkID: "w", Repo: "o/r", Title: "kept"})
+	for name, fn := range map[string]func(*Bug) error{
+		"fn error":       func(b *Bug) error { b.Title = "lost"; return errors.New("no") },
+		"unknown status": func(b *Bug) error { b.Status = "gone"; return nil },
+		"new id":         func(b *Bug) error { b.ID = "other"; return nil },
+	} {
+		if _, err := s.UpdateBug("b", BugEventWontFix, nil, fn); err == nil {
+			t.Fatalf("%s: accepted", name)
+		}
+	}
+	got, _ := s.GetBug("b")
+	if got.Title != "kept" || got.Status != BugOpen {
+		t.Fatalf("a refused change was written: %+v", got)
+	}
+	if evs := bugEvents(t, s, "b"); len(evs) != 1 {
+		t.Fatalf("a refused change wrote events: %+v", evs)
+	}
+}
+
+func TestBugEventsOfSeveralBugs(t *testing.T) {
+	s := openTest(t)
+	fileBug(t, s, Bug{ID: "a", WorkID: "w", Repo: "o/r"})
+	fileBug(t, s, Bug{ID: "b", WorkID: "w", Repo: "o/r"})
+	fileBug(t, s, Bug{ID: "c", WorkID: "w", Repo: "o/r"})
+	if evs, err := s.BugEvents(); err != nil || len(evs) != 3 {
+		t.Fatalf("all events = %+v, %v", evs, err)
+	}
+	if evs, err := s.BugEvents("a", "c"); err != nil || len(evs) != 2 || evs[0].BugID != "a" || evs[1].BugID != "c" {
+		t.Fatalf("events of a and c = %+v, %v", evs, err)
+	}
+}
