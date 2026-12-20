@@ -62,7 +62,7 @@ struct AutonomySlider: View {
                 Text("Arrow keys or h and l change it when the slider has focus").font(AppFont.note).foregroundStyle(.tertiary)
             }
             if showSummary { summary }
-            if showExamples { examples }
+            if showExamples { AutonomyExamplesView(level: level, policy: policy) }
         }
         .opacity(enabled ? 1 : 0.5)
     }
@@ -118,25 +118,6 @@ struct AutonomySlider: View {
         onCommit?(next)
     }
 
-    // MARK: Examples
-
-    private var examples: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text(AutonomyExamples.summary(level)).font(AppFont.body).fixedSize(horizontal: false, vertical: true)
-            VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                ForEach(Array(AutonomyExamples.lines(policy.preset(level)?.gates ?? [:]).enumerated()), id: \.offset) { _, row in
-                    HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
-                        Image(systemName: row.icon).frame(width: 16)
-                        Text(row.text).fixedSize(horizontal: false, vertical: true)
-                    }
-                    .font(AppFont.meta).foregroundStyle(.secondary)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .appAnimation(AppMotion.select, value: level)
-    }
-
     // MARK: Summary
 
     private var summary: some View {
@@ -155,6 +136,30 @@ struct AutonomySlider: View {
                             .font(AppFont.body).foregroundStyle(.secondary)
                         }
                     }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .appAnimation(AppMotion.select, value: level)
+    }
+}
+
+/// What one preset level means in plain words: its one-sentence summary and an icon line per kind of decision.
+/// Shared by the live job's slider and the New commission form's Preset choice.
+struct AutonomyExamplesView: View {
+    let level: Int
+    let policy: WorkPolicySet
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            Text(AutonomyExamples.summary(level)).font(AppFont.body).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                ForEach(Array(AutonomyExamples.lines(policy.preset(level)?.gates ?? [:]).enumerated()), id: \.offset) { _, row in
+                    HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
+                        Image(systemName: row.icon).frame(width: 16)
+                        Text(row.text).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .font(AppFont.meta).foregroundStyle(.secondary)
                 }
             }
         }

@@ -74,6 +74,112 @@ struct JobDialsControl: View {
     }
 }
 
+/// "How involved" on the New commission form. An engineer gets the eight dials directly. A domain expert picks
+/// Preset (a named menu, with what it means) or Fine-tune (the dials only). The rules are in `JobFormInvolvement`.
+/// The live job keeps `JobDialsControl`.
+struct JobFormInvolvementControl: View {
+    @EnvironmentObject var model: AppModel
+    @Binding var level: Int
+    /// The fine-tuned dials; nil while the job follows its preset.
+    @Binding var dials: WorkDials?
+
+    /// The domain expert's choice. Opens on Fine-tune only when the restored dials are custom.
+    @State private var choice = JobFormInvolvement.Choice.preset
+
+    var body: some View {
+        let policy = model.policySet
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
+            switch JobFormInvolvement.layout(for: model.audience) {
+            case .dialsOnly:
+                dialsSection(policy)
+            case .presetOrFineTune:
+                Picker("How involved", selection: choiceBinding) {
+                    Text("Preset").tag(JobFormInvolvement.Choice.preset)
+                    Text("Fine-tune").tag(JobFormInvolvement.Choice.fineTune)
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                if choice == .preset {
+                    presetSection(policy)
+                } else {
+                    dialsSection(policy)
+                }
+            }
+        }
+        // The dials can arrive after the form (remembered values load with it), so react as well as open on the restored state.
+        .onAppear { choice = JobFormInvolvement.initialChoice(policy, level: level, dials: dials) }
+        .onChange(of: isCustom) { _, custom in if custom { choice = .fineTune } }
+    }
+
+    private var current: JobFormInvolvement.Involvement { .init(level: level, dials: dials) }
+
+    private var isCustom: Bool { model.policySet.isCustom(level, dials) }
+
+    private func apply(_ state: JobFormInvolvement.Involvement) {
+        level = state.level
+        dials = state.dials
+    }
+
+    // MARK: Preset (domain expert)
+
+    private func presetSection(_ policy: WorkPolicySet) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.lg) {
+            HStack {
+                Text("Preset").font(AppFont.label)
+                Spacer()
+                Picker("Preset", selection: presetBinding(policy)) {
+                    ForEach(WorkPolicySet.minLevel...WorkPolicySet.maxLevel, id: \.self) { l in
+                        Text(policy.name(l)).tag(l)
+                    }
+                }
+                .labelsHidden().fixedSize()
+            }
+            AutonomyExamplesView(level: policy.resolve(level), policy: policy)
+        }
+    }
+
+    private func presetBinding(_ policy: WorkPolicySet) -> Binding<Int> {
+        Binding(get: { policy.resolve(level) }, set: { apply(JobFormInvolvement.choosePreset(policy, level: $0)) })
+    }
+
+    // MARK: Fine-tune (engineer, and the domain expert's Fine-tune choice)
+
+    @ViewBuilder
+    private func dialsSection(_ policy: WorkPolicySet) -> some View {
+        if !policy.dialDefinitions.isEmpty {
+            VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(caption(policy)).font(AppFont.meta).foregroundStyle(.secondary)
+                    Spacer()
+                    if isCustom {
+                        Button("Reset") { apply(JobFormInvolvement.reset(policy, current)) }
+                            .buttonStyle(.borderless).foregroundStyle(.secondary).font(AppFont.meta)
+                            .help("Go back to the preset")
+                    }
+                }
+                PolicyDials(definitions: policy.dialDefinitions, values: effective(policy))
+            }
+        }
+    }
+
+    /// "Custom (from Balanced)" once the dials differ, else "Starting from Balanced".
+    private func caption(_ policy: WorkPolicySet) -> String {
+        isCustom ? policy.title(level, dials) : "Starting from \(policy.name(level))"
+    }
+
+    /// The dials in force, for the rows. Moving one stores it as custom, or as nil when it matches the preset.
+    private func effective(_ policy: WorkPolicySet) -> Binding<WorkDials> {
+        Binding(get: { JobFormInvolvement.effectiveDials(policy, level: level, dials: dials) },
+                set: { dials = policy.customDials(policy.resolve(level), $0) })
+    }
+
+    private var choiceBinding: Binding<JobFormInvolvement.Choice> {
+        Binding(get: { choice }, set: { new in
+            if new == .preset { apply(JobFormInvolvement.switchToPreset(model.policySet, current)) }
+            choice = new
+        })
+    }
+}
+
 /// The eight dials as rows: each has the daemon's label, a five-position slider and the sentence for the position it is at.
 struct PolicyDials: View {
     let definitions: [WorkDial]
