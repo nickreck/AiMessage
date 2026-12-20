@@ -9,6 +9,7 @@ from evalkit.graders.checks import MetricThreshold, OutcomeEquals
 from evalkit.graders.forecast import Forecast
 from evalkit.graders.match import Contains, Exact, Regex
 from evalkit.graders.numeric import Numeric, NumericClaims
+from evalkit.graders.rubric import Rubric
 
 REGISTRY: Dict[str, Type[Grader]] = {}
 
@@ -20,7 +21,7 @@ def register(cls: Type[Grader]) -> Type[Grader]:
 
 
 for _cls in (Exact, Regex, Contains, Numeric, NumericClaims, MetricThreshold,
-             OutcomeEquals, Forecast):
+             OutcomeEquals, Forecast, Rubric):
     register(_cls)
 
 

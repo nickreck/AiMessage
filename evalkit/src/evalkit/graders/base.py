@@ -1,9 +1,10 @@
 """The grader interface and the helpers every grader shares."""
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from evalkit.errors import InputError
+from evalkit.store import ArtifactStore
 
 MISSING = object()
 
@@ -43,6 +44,14 @@ class Grader:
         self.config = config
         self.where = where
         self.name = config.get("name", self.type)
+        self.artifacts: Optional[ArtifactStore] = None
+        self.expand: Callable[[str], str] = str
+
+    def bind(self, artifacts: Optional[ArtifactStore], expand: Callable[[str], str]) -> None:
+        """Called before grading: where to store files, and how to expand
+        {suite_dir} in command lines. Graders that need neither ignore it."""
+        self.artifacts = artifacts
+        self.expand = expand
 
     def option(self, key: str, default: Any = MISSING, kinds: Tuple[type, ...] = ()) -> Any:
         """Read an option, raising InputError when it is required or mistyped."""
