@@ -491,6 +491,11 @@ func lastLine(s string) string {
 	return lines[len(lines)-1]
 }
 
+// pastedImageBytes is an image whose base64 form (about 2.2 MB) is just over the 2 MB default body
+// limit. The fake chat agent is a bash loop that reads a line a byte at a time, so a bigger image
+// only makes the test slow without testing anything more.
+const pastedImageBytes = 1700000
+
 // A pasted screenshot travels as base64 inside the send body. A body past the 2 MB default
 // used to be cut short and rejected; chat sends must accept a few max-size attachments.
 func TestChatSendAcceptsALargeAttachment(t *testing.T) {
@@ -499,7 +504,7 @@ func TestChatSendAcceptsALargeAttachment(t *testing.T) {
 	row := h.newChat("hello")
 	waitFor(t, "first answer", func() bool { return lastAssistantText(h.chatSnapshot(row.ID)) == "pong: hello" })
 
-	png := bytes.Repeat([]byte{0x89}, 3<<20) // about 4 MB once base64 encoded
+	png := bytes.Repeat([]byte{0x89}, pastedImageBytes)
 	body := ChatSendRequest{Text: "look", Attachments: []ChatAttachment{{Name: "shot.png", MediaType: "image/png", Data: base64.StdEncoding.EncodeToString(png)}}}
 	h.want(200, "POST", "/v1/sessions/"+row.ID+"/chat/send", body, nil)
 	// the whole image arrives intact: it is saved under the session's attachments folder
