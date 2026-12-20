@@ -166,6 +166,7 @@ const (
 	EventExit       = "exit"       // the agent process ended
 	EventInfo       = "info"       // the agent told us its model or permission mode
 	EventCommands   = "commands"   // the agent's slash commands: this list replaces the one before
+	EventTotals     = "totals"     // cost and tokens so far, sent while a turn runs
 )
 
 // Event is one change to a conversation.
@@ -178,7 +179,7 @@ type Event struct {
 	Message *Message `json:"message,omitempty"`
 	Status  string   `json:"status,omitempty"`
 	Result  *Result  `json:"result,omitempty"`
-	// Totals comes with the status change that ends a turn.
+	// Totals comes with the status change that ends a turn, and with EventTotals while one runs.
 	Totals *Totals `json:"totals,omitempty"`
 	// Model and PermissionMode come with an info event.
 	Model          string      `json:"model,omitempty"`
