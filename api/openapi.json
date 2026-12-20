@@ -3219,6 +3219,70 @@
         ],
         "type": "object"
       },
+      "MendRequest": {
+        "properties": {
+          "confirm_budget": {
+            "type": "boolean"
+          },
+          "fix": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "pr": {
+            "type": "integer"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "pr",
+          "repo"
+        ],
+        "type": "object"
+      },
+      "MendRun": {
+        "properties": {
+          "auto": {
+            "type": "boolean"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "fix": {
+            "type": "string"
+          },
+          "head_sha": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "session": {
+            "type": "string"
+          },
+          "started_at": {
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "auto",
+          "fix",
+          "session",
+          "started_at"
+        ],
+        "type": "object"
+      },
       "Message": {
         "properties": {
           "at": {
@@ -7532,6 +7596,23 @@
         ],
         "type": "object"
       },
+      "WorkMendRequest": {
+        "properties": {
+          "confirm_budget": {
+            "type": "boolean"
+          },
+          "fix": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "WorkMessageRequest": {
         "properties": {
           "text": {
@@ -7540,6 +7621,153 @@
         },
         "required": [
           "text"
+        ],
+        "type": "object"
+      },
+      "WorkPRMerge": {
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "entry_id": {
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "at",
+          "entry_id"
+        ],
+        "type": "object"
+      },
+      "WorkPRReply": {
+        "properties": {
+          "additions": {
+            "type": "integer"
+          },
+          "author": {
+            "type": "string"
+          },
+          "base": {
+            "type": "string"
+          },
+          "body": {
+            "type": "string"
+          },
+          "changed_files": {
+            "type": "integer"
+          },
+          "checks": {
+            "items": {
+              "$ref": "#/components/schemas/Check"
+            },
+            "type": "array"
+          },
+          "ci": {
+            "type": "string"
+          },
+          "closed_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "comments": {
+            "items": {
+              "$ref": "#/components/schemas/PRComment"
+            },
+            "type": "array"
+          },
+          "commit_count": {
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "deletions": {
+            "type": "integer"
+          },
+          "draft": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "head": {
+            "type": "string"
+          },
+          "head_sha": {
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "mend_runs": {
+            "items": {
+              "$ref": "#/components/schemas/MendRun"
+            },
+            "type": "array"
+          },
+          "merge": {
+            "$ref": "#/components/schemas/WorkPRMerge"
+          },
+          "merge_state": {
+            "type": "string"
+          },
+          "merged_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "number": {
+            "type": "integer"
+          },
+          "phase": {
+            "type": "string"
+          },
+          "polled_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "review": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "body",
+          "checks",
+          "ci",
+          "closed_at",
+          "comments",
+          "created_at",
+          "mend_runs",
+          "merged_at",
+          "number",
+          "phase",
+          "state",
+          "title",
+          "updated_at",
+          "url"
         ],
         "type": "object"
       },
@@ -8649,6 +8877,43 @@
     "/v1/memory/tidy": {
       "post": {
         "summary": "POST /v1/memory/tidy"
+      }
+    },
+    "/v1/mend": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsRow"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Start a Mend run on an open pull request of a known repo (the Mend a PR panel): a quick session on its head branch whose prompt fixes the failing checks, the review comments or both (fix, default both), with the owner's note. 400 for an unknown repo or fix, 409 when the pull request is not open, 409 with budget_warning when over budget (resend with confirm_budget true), 502 when GitHub cannot be read."
       }
     },
     "/v1/models": {
@@ -12085,6 +12350,53 @@
         "summary": "Interim handoff: start an ordinary chat session in the item's repository (role quick, work_id set) whose first message is the current plan. 409 with budget_warning when over budget; 409 when there is no plan."
       }
     },
+    "/v1/work/{id}/mend": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WorkMendRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsRow"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Start the owner's Mend run on the commission's open pull request: a quick session (work_id set) on its head branch, from the commit GitHub reports now, recorded in the ledger as a mend_started entry. fix is both (default), ci or comments; model defaults to the work_worker_model setting. 409 unless the pull request is open in a pull request phase, or while another Mend run is open; 409 with budget_warning when over budget (resend with confirm_budget true); 502 when GitHub cannot be read."
+      }
+    },
     "/v1/work/{id}/message": {
       "post": {
         "parameters": [
@@ -12451,6 +12763,162 @@
         "summary": "One plan version."
       }
     },
+    "/v1/work/{id}/pr": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "refresh",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPRReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The commission's pull request as last read from GitHub (refresh=1 reads it now; the first call always does): number, url, title, body, draft, state, ci with checks, labels, comments (conversation, reviews and inline), review decision, merge_state, head_sha, the owner's waiting merge with GitHub's state and the reason in plain words, the Mend runs and polled_at. The watcher reads it every 30 seconds while CI is pending or failing, a merge waits or the commission is on screen, else every 2 minutes. When GitHub cannot be read the reply is still 200 with error set and the fields of the last read (or the ledger). 404 when the commission has no pull request yet."
+      }
+    },
+    "/v1/work/{id}/pr/merge": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPRReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Record the owner's merge of a pull request that is ready for review and read it at once. It merges (squash if the repository allows it, else merge, else rebase) as soon as GitHub's merge state is CLEAN or HAS_HOOKS; while it is BLOCKED, BEHIND, UNSTABLE or UNKNOWN the merge waits with the reason in merge; DIRTY withdraws it and asks the owner. A refused merge is withdrawn and the owner asked. Asking again while one waits changes nothing. 409 unless the phase is in_review."
+      }
+    },
+    "/v1/work/{id}/pr/merge/cancel": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPRReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Withdraw the owner's waiting merge. 409 when none waits."
+      }
+    },
+    "/v1/work/{id}/pr/ready": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkPRReply"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Mark the draft pull request ready for review on GitHub (gh pr ready), record it and read the pull request again; the phase follows GitHub (in_review). 409 unless the phase is pr_open or draft_ready; 502 when GitHub refuses."
+      }
+    },
     "/v1/work/{id}/pr/retry": {
       "post": {
         "parameters": [
@@ -12485,7 +12953,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Try again to push the integration branch and open the pull request after it failed (the pr_failed decision is withdrawn). 409 unless the work is done, built by pieces and has no pull request yet."
+        "summary": "Try again to push the work's branch (the integration branch, or the single builder's branch) and open the draft pull request after it failed (the pr_failed decision is withdrawn). 409 unless the work is done and has no pull request yet."
       }
     },
     "/v1/work/{id}/questions": {

@@ -429,12 +429,13 @@ func (s *Server) decorateGraph(workID string, g *work.GraphView) {
 // workDeliverables is the single source of a request's pull request links: the integration pull
 // request (the ledger's deliverable entry), then the pull requests that any session of the work
 // item opened (builders, the single worker of a work item without a graph, a session started from
-// the plan), from the recorded session pull requests.
+// the plan), from the recorded session pull requests. A pull request is listed once, by its number:
+// Mend runs work on the commission's pull request's branch, so their sessions record it too.
 func (s *Server) workDeliverables(wk store.Work, rows []sessions.Row) []work.Deliverable {
 	out := s.workSvc().Deliverables(wk.ID)
 	seen := map[string]bool{}
 	for _, d := range out {
-		seen[fmt.Sprintf("%d|%s", d.Number, d.URL)] = true
+		seen[deliverableKey(d.Number, d.URL)] = true
 	}
 	for _, row := range rows {
 		if row.Role == sessions.RoleManager {
@@ -445,7 +446,7 @@ func (s *Server) workDeliverables(wk store.Work, rows []sessions.Row) []work.Del
 			continue
 		}
 		for _, pr := range prs {
-			k := fmt.Sprintf("%d|%s", pr.Number, pr.URL)
+			k := deliverableKey(pr.Number, pr.URL)
 			if seen[k] {
 				continue
 			}
@@ -454,6 +455,14 @@ func (s *Server) workDeliverables(wk store.Work, rows []sessions.Row) []work.Del
 		}
 	}
 	return out
+}
+
+// deliverableKey tells pull requests apart: by number, else (none recorded) by link.
+func deliverableKey(number int, url string) string {
+	if number > 0 {
+		return "#" + strconv.Itoa(number)
+	}
+	return url
 }
 
 func (s *Server) getWork(w http.ResponseWriter, r *http.Request) {
@@ -683,14 +692,19 @@ func (s *Server) workAnswer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := r.PathValue("id")
-	if q, err := s.store.GetEntry(req.Entry); err == nil && q.WorkID == id && q.Kind == work.KindOwnerQuestion && q.Data["kind"] == "session_closed" {
-		// "A session was closed": the answer is an action on the sessions, not a message to the manager.
-		s.replyWork(w, id, s.answerSessionClosed(id, q, req))
-		return
-	}
-	if q, err := s.store.GetEntry(req.Entry); err == nil && q.WorkID == id && q.Kind == work.KindOwnerQuestion && q.Data["kind"] == "loop_guard" {
-		s.replyWork(w, id, s.answerLoopGuard(id, q, req))
-		return
+	// Some questions are answered by an action of the daemon, not (only) by a message to the manager.
+	if q, err := s.store.GetEntry(req.Entry); err == nil && q.WorkID == id && q.Kind == work.KindOwnerQuestion {
+		switch {
+		case q.Data["kind"] == "session_closed": // an action on the sessions
+			s.replyWork(w, id, s.answerSessionClosed(id, q, req))
+			return
+		case q.Data["kind"] == "loop_guard":
+			s.replyWork(w, id, s.answerLoopGuard(id, q, req))
+			return
+		case prQuestion(q):
+			s.replyWork(w, id, s.answerPRQuestion(id, q, req))
+			return
+		}
 	}
 	_, err := s.workSvc().AnswerQuestion(id, req.Entry, work.Answer{Answers: req.Answers, Text: req.Text, YouDecide: req.YouDecide})
 	s.replyWork(w, id, err)
@@ -702,10 +716,7 @@ func (s *Server) answerSessionClosed(id string, q store.WorkEntry, req WorkAnswe
 	if q.ResolvedAt != nil {
 		return fmt.Errorf("%w: question #%d is already answered", work.ErrConflict, q.ID)
 	}
-	choice := strings.ToLower(req.Text)
-	for _, v := range req.Answers {
-		choice += " " + strings.ToLower(v)
-	}
+	choice := answerChoice(req)
 	wk, err := s.store.GetWork(id)
 	if err != nil {
 		return err

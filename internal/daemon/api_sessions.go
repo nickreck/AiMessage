@@ -230,6 +230,7 @@ func (s *Server) close(w http.ResponseWriter, r *http.Request) {
 		s.setTodosDone(id, true)
 		if row, gerr := s.sess.Get(id); gerr == nil {
 			s.cleanupClosed(row.Session)
+			s.endMendRun(row.Session)
 			if row.WorkID != "" {
 				s.wakeWork(row.WorkID) // a closed work session pauses the work and asks the owner
 			}
@@ -848,6 +849,7 @@ func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
 		s.recordFinalPR(sess, a)
 		s.setTodosDone(sess.ID, true)
 		s.cleanupClosed(sess)
+		s.endMendRun(sess)
 		return
 	}
 	s.recordFinalPR(sess, a)
@@ -859,6 +861,7 @@ func (s *Server) closeIfDone(sess store.Session, a recap.Activity) {
 	if row, err := s.sess.Get(sess.ID); err == nil {
 		s.cleanupClosed(row.Session)
 	}
+	s.endMendRun(sess)
 	slog.Info("closed session: its pull request was closed or merged", "session", sess.ID, "pr", a.NewlyClosed)
 }
 

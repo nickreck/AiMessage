@@ -151,6 +151,7 @@ func (s *Server) wakeWork(id string) {
 // It runs until the daemon quits. Call it after sessions are restored.
 func (s *Server) startWork(tick <-chan time.Time) {
 	s.sweepClosedWorkSessions()
+	s.settleAllMendRuns()
 	if tick == nil {
 		t := time.NewTicker(workEvery)
 		go func() { <-s.quit; t.Stop() }()

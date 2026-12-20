@@ -25,17 +25,19 @@ import (
 // worktree, builder sessions per piece, merges, and the one pull request.
 
 // workRepoPath is the path of the repository a work item is about.
-func (s *Server) workRepoPath(w store.Work) (string, error) {
-	cfg := configOf(s.store)
-	for _, r := range sessions.Repos(cfg) {
-		if r.Name == w.Repo || r.Path == w.Repo {
+func (s *Server) workRepoPath(w store.Work) (string, error) { return s.repoPath(w.Repo) }
+
+// repoPath is the checkout of a known repo, named by its name or path, or of any git repository path.
+func (s *Server) repoPath(repo string) (string, error) {
+	for _, r := range sessions.Repos(configOf(s.store)) {
+		if r.Name == repo || r.Path == repo {
 			return r.Path, nil
 		}
 	}
-	if gitx.IsRepo(w.Repo) {
-		return gitx.Root(w.Repo)
+	if gitx.IsRepo(repo) {
+		return gitx.Root(repo)
 	}
-	return "", fmt.Errorf("unknown repo %q", w.Repo)
+	return "", fmt.Errorf("unknown repo %q", repo)
 }
 
 // integrationDir prepares (idempotently) and returns the integration worktree.

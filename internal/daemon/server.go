@@ -72,6 +72,8 @@ type Server struct {
 	// workCostEvery overrides how often a work item's cost is summed for its cap (tests).
 	workCostEvery atomic.Int64
 	workTokens    workTokens
+	// prWatch is the memory of the watcher of completed commissions' pull requests.
+	prWatch prWatcher
 
 	// secrets holds skill credentials (the macOS Keychain; a test sets an in-memory fake).
 	secretsMu sync.Mutex
@@ -137,6 +139,7 @@ func Run() error {
 	go srv.historyLoop()
 	go srv.usageBackfillLoop()
 	go srv.prLoop(prPollEvery)
+	go srv.prWatchLoop()
 	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
 	srv.startWork(nil) // after Restore: it relaunches or re-kicks what Restore could not
 	mux := http.NewServeMux()
@@ -387,6 +390,12 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/{id}/pieces/{piece}/retry", s.workPieceRetry},
 		{"POST /v1/work/{id}/pieces/{piece}/skip", s.workPieceSkip},
 		{"POST /v1/work/{id}/pr/retry", s.workPRRetry},
+		{"GET /v1/work/{id}/pr", s.workPR},
+		{"POST /v1/work/{id}/pr/ready", s.workPRReady},
+		{"POST /v1/work/{id}/pr/merge", s.workPRMerge},
+		{"POST /v1/work/{id}/pr/merge/cancel", s.workPRMergeCancel},
+		{"POST /v1/work/{id}/mend", s.workMend},
+		{"POST /v1/mend", s.mend},
 		{"GET /v1/work/{id}", s.getWork},
 		{"GET /v1/work/{id}/entries", s.workEntries},
 		{"GET /v1/work/{id}/chat", s.workChat},
@@ -528,6 +537,7 @@ func (s *Server) viewing(w http.ResponseWriter, r *http.Request) {
 	}
 	s.sess.SetViewing(body.IDs)
 	s.sess.SetViewingWork(body.WorkIDs)
+	s.prWatch.setViewed(body.WorkIDs, time.Now())
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
