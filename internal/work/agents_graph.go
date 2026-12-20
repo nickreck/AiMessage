@@ -52,12 +52,26 @@ type MergeOutcome struct {
 	Reset string
 }
 
-// PR is a pull request the daemon opened.
+// PRRequest is the draft pull request to open for a completed work item: the branch to push, from
+// the worktree that holds it, and what the pull request says.
+type PRRequest struct {
+	// Dir is the worktree the branch is checked out in.
+	Dir    string
+	Branch string
+	Title  string
+	Body   string
+	// Labels are added once the pull request exists; none when empty.
+	Labels []string
+}
+
+// PR is a pull request the daemon opened (or adopted: one an earlier attempt opened).
 type PR struct {
 	URL    string
 	Number int
 	Title  string
 	State  string
+	// LabelError says why the labels could not be added; the pull request stays open regardless.
+	LabelError string
 }
 
 // GraphAgents is what the orchestrator does for work items with a plan graph. The daemon
@@ -90,8 +104,9 @@ type GraphAgents interface {
 	// Salvage commits what a builder left uncommitted, so its worktree can be removed and the
 	// branch continued by another builder. It returns a note ("" when there was nothing).
 	Salvage(sessionID string) (string, error)
-	// OpenPR pushes the integration branch and opens one draft pull request for it.
-	OpenPR(w store.Work, title, body string) (PR, error)
+	// OpenPR pushes req.Branch from req.Dir and opens one draft pull request for it, or adopts the
+	// open one an earlier attempt made, then adds req.Labels. It never rewrites or force-pushes.
+	OpenPR(w store.Work, req PRRequest) (PR, error)
 	// RemoveIntegration removes the integration worktree (never the branch).
 	RemoveIntegration(w store.Work) error
 	// PieceCosts is what each piece's builder sessions cost, in micro-dollars by piece id.

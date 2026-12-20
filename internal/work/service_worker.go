@@ -360,6 +360,10 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 	if !store.ValidWorkType(typ) {
 		return nil, fmt.Errorf("type is required: one of %s, judged from what was actually delivered", strings.Join(store.WorkTypeKeys, ", "))
 	}
+	labels, err := prLabels(args["labels"])
+	if err != nil {
+		return nil, err
+	}
 	waive, waived := str(args, "waive"), false
 	var unverified []string
 	unverifiedNote := str(args, "unverified_note")
@@ -408,15 +412,58 @@ func (s *Service) completeWork(workID string, args map[string]any, idem string) 
 		return nil, err
 	}
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindCheckpoint, FromRole: RoleManager, ToRole: RoleOwner, Title: "Work complete: " + w.Title, Body: report,
-		Data: completionData(waived, waive, unverified, unverifiedNote), IdemKey: key(workID, idem, "") + "complete:" + workID}); err != nil {
+		Data: completionData(waived, waive, unverified, unverifiedNote, labels), IdemKey: key(workID, idem, "") + "complete:" + workID}); err != nil {
 		return nil, err
 	}
 	s.changed(workID)
 	s.wake(workID)
+	branch := "the worker's branch"
 	if w.IntegrationBranch != "" {
-		return map[string]any{"status": "done", "note": "The report went to the owner. The daemon now pushes the integration branch and opens ONE pull request for the whole request, with your report in it."}, nil
+		branch = "the integration branch"
 	}
-	return map[string]any{"status": "done", "note": "The report went to the owner. Both sessions are closed; the worker's branch is left for the owner."}, nil
+	return map[string]any{"status": "done", "note": "The report went to the owner. The daemon now pushes " + branch + " and opens ONE draft pull request for the whole request, with your report in it" + labelsNote(labels) + ". " + afterDoneText}, nil
+}
+
+// afterDoneText tells the master what it does once the work is complete.
+const afterDoneText = "The builders are closed; you stay open until the pull request is merged or closed. You are told about each pull request event (CI results, Mend runs, new comments, the merge) and you can answer the owner with reply_owner, or ask them with ask_owner. Nothing is planned or built any more."
+
+func labelsNote(labels []string) string {
+	if len(labels) == 0 {
+		return ""
+	}
+	return ", labelled " + strings.Join(labels, ", ")
+}
+
+// prLabels reads complete_work's labels: label names, trimmed, each once (GitHub labels ignore case);
+// omitted means none.
+func prLabels(v any) ([]string, error) {
+	if v == nil {
+		return nil, nil
+	}
+	list, ok := v.([]any)
+	if !ok {
+		return nil, errors.New("labels must be a list of label names")
+	}
+	seen := map[string]bool{}
+	var out []string
+	for _, x := range list {
+		l, ok := x.(string)
+		if !ok {
+			return nil, fmt.Errorf("labels must be label names (strings), not %v", x)
+		}
+		l = strings.TrimSpace(l)
+		switch {
+		case l == "":
+			return nil, errors.New("a label is empty")
+		case strings.Contains(l, ","):
+			return nil, fmt.Errorf("label %q contains a comma, which GitHub's label list cannot carry", l)
+		}
+		if k := strings.ToLower(l); !seen[k] {
+			seen[k] = true
+			out = append(out, l)
+		}
+	}
+	return out, nil
 }
 
 // tellWorkerPlan queues the message that tells the worker the plan changed. Nothing is queued
@@ -533,17 +580,18 @@ func (s *Service) ResolveSessionClosed(workID string) {
 	s.changed(workID)
 }
 
-// PRMerged is the orchestrator's input when the worker's pull request was merged or closed: it
-// is written to the ledger and told to the manager, and an implementing work item moves to
-// verifying. The sessions are not closed: that is the manager's complete_work.
+// PRMerged is the orchestrator's input when the worker's pull request was merged or closed before
+// the work was complete: it is written to the ledger and told to the manager, and an implementing
+// work item moves to verifying. The sessions are not closed: that is the manager's complete_work.
+// After done it does nothing.
 func (s *Service) PRMerged(workID, sessionID string, prs []int) error {
 	defer s.lock(workID)()
 	w, err := s.open(workID)
 	if err != nil {
 		return err
 	}
-	if w.WorkerSession != sessionID {
-		return nil
+	if w.WorkerSession != sessionID || PostDone(w.Phase) {
+		return nil // after done the work's own pull request is watched (ObservePR)
 	}
 	nums := make([]string, len(prs))
 	for i, n := range prs {
@@ -567,8 +615,11 @@ func (s *Service) PRMerged(workID, sessionID string, prs []int) error {
 
 // completionData is the data of the completion checkpoint; a completion that waived the review of
 // the whole change says so.
-func completionData(waived bool, reason string, unverified []string, unverifiedNote string) map[string]any {
+func completionData(waived bool, reason string, unverified []string, unverifiedNote string, labels []string) map[string]any {
 	d := map[string]any{"checkpoint_kind": "completion", "completion": true}
+	if len(labels) > 0 {
+		d["labels"] = labels
+	}
 	if waived {
 		d["waived"], d["waive_reason"] = true, reason
 	}

@@ -373,7 +373,8 @@ func (s *Service) SetPaused(workID string, paused bool) (store.Work, error) {
 }
 
 // Finish ends the work item: cancelled when cancel is set (the phase becomes cancelled), else just
-// closed. The caller closes the sessions and removes the scratch tree. Closing twice is fine.
+// closed. The caller closes the sessions and removes the scratch tree; the orchestrator also closes
+// a master still open (it outlives done). Closing twice is fine.
 func (s *Service) Finish(workID string, cancel bool) (store.Work, error) {
 	defer s.lock(workID)()
 	w, err := s.Store.GetWork(workID)
@@ -391,16 +392,13 @@ func (s *Service) Finish(workID string, cancel bool) (store.Work, error) {
 	if !cancel {
 		s.note(w, store.WorkEntry{Kind: KindPhase, FromRole: RoleOwner, Title: "closed", Data: map[string]any{"closed": true}})
 	}
-	// Whatever still waits on the owner is moot now.
-	items, _ := s.Store.OwnerItems(workID)
-	for _, it := range items {
-		_, _ = s.Store.ResolveEntry(it.ID, s.now())
-	}
+	s.withdrawOwnerItems(workID) // whatever still waits on the owner is moot now
 	w, err = s.Store.UpdateWork(workID, func(x *store.Work) error { x.Closed = true; return nil })
 	if err != nil {
 		return w, err
 	}
 	s.changed(workID)
+	s.wake(workID)
 	return w, nil
 }
 

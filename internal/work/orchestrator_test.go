@@ -134,6 +134,10 @@ func (f *fakeAgents) StartWorker(w store.Work, plan store.WorkPlan, id, kickoff 
 	f.set(id, SessionInfo{Exists: true, ChatID: "wchat-" + id})
 	f.gmu.Lock()
 	hook := f.onStart
+	if f.placed == nil {
+		f.placed = map[string][2]string{}
+	}
+	f.placed[id] = [2]string{"/wt/" + id, "agent/branch-" + id}
 	f.gmu.Unlock()
 	if hook != nil {
 		hook("worker")

@@ -382,8 +382,8 @@ func TestPlanRevisionAfterHandoffReachesTheWorkerPerPolicy(t *testing.T) {
 	}
 }
 
-func TestReportDoneVerifyInstructBackAndCompleteClosesBothSessions(t *testing.T) {
-	w := newWorkHarness(t)
+func TestReportDoneVerifyInstructBackAndCompleteOpensADraftPRFromTheWorkerBranch(t *testing.T) {
+	w := newBuildersHarness(t)
 	id, mgr := w.handOff(1)
 	row := w.waitWorker(id)
 	wk := w.srv.workSvc()
@@ -401,15 +401,22 @@ func TestReportDoneVerifyInstructBackAndCompleteClosesBothSessions(t *testing.T)
 	w.pump("the worker is sent back", func() bool { return w.delivered("Also add the test for Y.") >= 1 })
 	w.mustTool(row.ID, "report_done", map[string]any{"summary": "Added."}, "")
 	w.mustTool(mgr, "complete_work", map[string]any{"type": "feature", "report": "Everything holds."}, "")
-	w.pump("both sessions closed and the item closed", func() bool {
+	w.pump("the draft pull request is open", func() bool {
 		d := w.detail(id)
-		return d.Work.Closed && d.Work.Phase == "done"
+		return d.Work.Phase == "pr_open" && !d.Work.Closed && len(d.Deliverables) == 1
 	})
 	d := w.detail(id)
 	for _, r := range d.Sessions {
-		if !r.Closed {
-			t.Fatalf("session %s (%s) should be closed", r.ID, r.Role)
+		if (r.ID == mgr) == r.Closed {
+			t.Fatalf("the worker closes and the master stays: session %s (%s) closed=%v", r.ID, r.Role, r.Closed)
 		}
+	}
+	log, _ := os.ReadFile(w.ghLog)
+	if n := strings.Count(string(log), "pr create"); n != 1 || !strings.Contains(string(log), "--draft") || !strings.Contains(string(log), "Everything holds.") {
+		t.Fatalf("exactly one draft PR with the report in its body: %s", log)
+	}
+	if gitOut(t, w.origin, "rev-parse", row.Branch) == "" {
+		t.Fatalf("the worker's branch %s is pushed", row.Branch)
 	}
 	// The branch is left for the owner.
 	out, _ := exec.Command("git", "-C", w.repo, "branch", "--list", row.Branch).Output()

@@ -22,9 +22,31 @@ const (
 	PhaseReady        = "ready"
 	PhaseImplementing = "implementing"
 	PhaseVerifying    = "verifying"
-	PhaseDone         = "done"
-	PhaseCancelled    = "cancelled"
+	// PhaseDone is the master's complete_work: the draft pull request is being opened. It is
+	// transient for open work; work closed before pull requests were watched kept it.
+	PhaseDone = "done"
+	// PhasePROpen is a draft pull request whose CI is pending or failing.
+	PhasePROpen = "pr_open"
+	// PhaseDraftReady is a draft pull request whose CI is green (or that has no checks after
+	// NoChecksGrace): ready for the owner to look at, not yet for review.
+	PhaseDraftReady = "draft_ready"
+	// PhaseInReview is a pull request marked ready for review.
+	PhaseInReview = "in_review"
+	// PhaseMerged is a merged pull request; the work is closed.
+	PhaseMerged = "merged"
+	// PhaseNotMerged is a pull request closed without merging; the work is closed.
+	PhaseNotMerged = "not_merged"
+	PhaseCancelled = "cancelled"
 )
+
+// PRPhase reports whether the phase is one of a work item whose pull request is open: the master
+// is kept alive for the owner and the pull request is watched.
+func PRPhase(phase string) bool {
+	return phase == PhasePROpen || phase == PhaseDraftReady || phase == PhaseInReview
+}
+
+// PostDone reports whether the master has completed the work: done or a pull request phase.
+func PostDone(phase string) bool { return phase == PhaseDone || PRPhase(phase) }
 
 // Ledger roles and entry kinds.
 const (
@@ -327,6 +349,9 @@ func (s *Service) callSession(workID, role, session, name string, args map[strin
 		return s.consultManager(workID, args, idem) // waits: it must not hold the work item's lock
 	}
 	defer s.lock(workID)()
+	if err := s.prPhaseGuard(workID, name); err != nil {
+		return nil, err
+	}
 	switch name {
 	case "get_plan":
 		if role == RoleReviewer {
@@ -373,6 +398,22 @@ func (s *Service) callSession(workID, role, session, name string, args map[strin
 		return s.submitPlanGraph(workID, args, idem)
 	}
 	return nil, fmt.Errorf("unknown tool %q", name)
+}
+
+// prPhaseTools are the tools that still work while the pull request is open: the master reads and
+// talks to the owner; nothing is planned, built or completed again.
+var prPhaseTools = map[string]bool{"get_work_state": true, "post_checkpoint": true, "ask_owner": true, "reply_owner": true}
+
+// prPhaseGuard refuses the tools that would change the work once its pull request is open.
+func (s *Service) prPhaseGuard(workID, name string) error {
+	if prPhaseTools[name] {
+		return nil
+	}
+	w, err := s.Store.GetWork(workID)
+	if err != nil || !PRPhase(w.Phase) {
+		return err
+	}
+	return fmt.Errorf("%s is not available: the work is complete and its pull request is open (phase %s). You are kept informed of the pull request; answer the owner with reply_owner, or ask them with ask_owner", name, w.Phase)
 }
 
 // servedPiece is the piece a builder or reviewer session serves, for the record of a refused call; ""

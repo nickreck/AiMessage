@@ -25,10 +25,17 @@ type fakeGraph struct {
 	salvaged   []string
 	prs        []string // titles
 	prBodies   []string
+	prReqs     []PRRequest
 	prErr      error
-	costs      map[string]int64
-	removed    int
-	fkBranches int
+	// openPRs are pull requests GitHub already has, by branch: OpenPR adopts one, as the daemon does.
+	openPRs map[string]PR
+	// labelErr makes adding labels fail; salvageNote is what Salvage reports.
+	labelErr    string
+	salvageNote string
+	salvageErr  error
+	costs       map[string]int64
+	removed     int
+	fkBranches  int
 	// crashAfterStart makes StartBuilder create the session and then panic, as a daemon dying before
 	// it could record the builder does; placed is where each session was put.
 	crashAfterStart bool
@@ -161,18 +168,26 @@ func (f *fakeAgents) Salvage(sessionID string) (string, error) {
 	f.gmu.Lock()
 	defer f.gmu.Unlock()
 	f.salvaged = append(f.salvaged, sessionID)
-	return "", nil
+	return f.salvageNote, f.salvageErr
 }
 
-func (f *fakeAgents) OpenPR(w store.Work, title, body string) (PR, error) {
+func (f *fakeAgents) OpenPR(w store.Work, req PRRequest) (PR, error) {
 	f.gmu.Lock()
 	defer f.gmu.Unlock()
+	f.prReqs = append(f.prReqs, req)
 	if f.prErr != nil {
 		return PR{}, f.prErr
 	}
-	f.prs = append(f.prs, title)
-	f.prBodies = append(f.prBodies, body)
-	return PR{URL: fmt.Sprintf("https://example.test/pull/%d", len(f.prs)), Number: len(f.prs), Title: title, State: "OPEN"}, nil
+	pr, adopted := f.openPRs[req.Branch]
+	if !adopted {
+		f.prs = append(f.prs, req.Title)
+		f.prBodies = append(f.prBodies, req.Body)
+		pr = PR{URL: fmt.Sprintf("https://example.test/pull/%d", len(f.prs)), Number: len(f.prs), Title: req.Title, State: "OPEN"}
+	}
+	if len(req.Labels) > 0 {
+		pr.LabelError = f.labelErr
+	}
+	return pr, nil
 }
 
 func (f *fakeAgents) RemoveIntegration(w store.Work) error {
@@ -363,7 +378,7 @@ func TestScheduledPiecesRunInParallelAndADependentWaitsForBoth(t *testing.T) {
 	}
 	w, _ = f.st.GetWork("w1")
 	ds := f.svc.Deliverables("w1")
-	if !w.Closed || len(ds) != 1 || ds[0].Kind != "pr" || ds[0].Number != 1 || f.agents.removed != 1 {
+	if w.Closed || w.Phase != PhasePROpen || len(ds) != 1 || ds[0].Kind != "pr" || ds[0].Number != 1 || f.agents.removed != 1 {
 		t.Fatalf("%+v %+v removed=%d", w, ds, f.agents.removed)
 	}
 	for _, k := range []string{KindPieceStarted, KindPieceDone, KindPieceMerged} {
@@ -840,7 +855,7 @@ func TestPRFailureRaisesADecisionKeepsTheWorkAndRetryOpensIt(t *testing.T) {
 	}
 	f.orch.Reconcile("w1")
 	w, _ = f.st.GetWork("w1")
-	if !w.Closed || len(f.agents.prs) != 1 || len(f.svc.Deliverables("w1")) != 1 {
+	if w.Closed || w.Phase != PhasePROpen || len(f.agents.prs) != 1 || len(f.svc.Deliverables("w1")) != 1 {
 		t.Fatalf("%+v %v", w, f.agents.prs)
 	}
 	if _, err := f.svc.RetryPR("w1"); err == nil {
