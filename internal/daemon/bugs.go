@@ -191,7 +191,7 @@ func (s *Server) fileBug(w http.ResponseWriter, r *http.Request) {
 	desc := strings.TrimSpace(req.Description)
 	switch {
 	case (desc == "") == (req.IssueNumber == 0):
-		writeErr(w, http.StatusBadRequest, "give a description or an issue_number, not both")
+		writeErr(w, http.StatusBadRequest, "give either a description or an issue_number")
 		return
 	case req.IssueNumber < 0:
 		writeErr(w, http.StatusBadRequest, "issue_number must be a positive number")
