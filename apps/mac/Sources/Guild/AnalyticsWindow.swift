@@ -6,9 +6,10 @@ import SwiftUI
 // MARK: Window
 
 /// The one Analytics window, opened by every `model.present(.analytics)`: nine tabs under one period picker (Day to Year,
-/// Month by default) with arrows to page back, and every tab's requests follow that picker. The window loads the hours
-/// report and the business report once per period; Overview, Costs, Agents and Code read them, and each tab asks the
-/// explore questions of its own.
+/// Month by default) with arrows to page back, and every tab's requests follow that picker. The window loads the business
+/// report for every tab that follows the period, and the hours report for the tabs that read it (Overview, Costs, Agents and
+/// Code); each tab asks the explore questions of its own. Every answer goes through one cache that lives as long as the
+/// window, so coming back to a tab or a period draws at once.
 struct AnalyticsWindow: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
@@ -16,9 +17,12 @@ struct AnalyticsWindow: View {
     @State private var period = AnalyticsPeriod.standard
     @State private var page = 0
     @State private var report: JSON = [:]
+    /// The period and page `report` belongs to, so a tab that does not read it can drop it once it is out of date.
+    @State private var reportFor = ""
     @State private var business: BusinessReport?
     @State private var loading = false
     @State private var error = ""
+    @State private var cache = AnalyticsCache()
     /// Snapshot pages draw the whole tab without a scroll view or a Close button, so a long tab is pictured in full.
     private let snapshot: Bool
 
@@ -49,7 +53,8 @@ struct AnalyticsWindow: View {
         }
         .padding(AppSpacing.section)
         .modifier(WindowSize(snapshot: snapshot))
-        .task(id: "\(period.rawValue)-\(page)") { await load() }
+        .environment(\.analyticsCache, cache)
+        .task(id: "\(tab.rawValue)-\(period.rawValue)-\(page)") { await load() }
     }
 
     private var controls: some View {
@@ -82,14 +87,40 @@ struct AnalyticsWindow: View {
             business = BusinessReport(SnapshotFixture.businessReport)
             return
         }
+        let key = "\(period.rawValue)-\(page)"
+        let reportPath = AnalyticsPaths.report(period, page: page)
+        let needsReport = AnalyticsPaths.fixed(tab, period, page: page).contains(reportPath)
+        // A tab that does not read the hours report keeps one of this period; one of another period would be wrong later.
+        if !needsReport && reportFor != key { report = [:]; reportFor = "" }
+        guard tab.followsPeriod else { error = ""; return }
         loading = true; error = ""
-        defer { loading = false }
+        defer { if !Task.isCancelled { loading = false } }
+        let model = model, cache = cache, businessPath = AnalyticsPaths.business(period, page: page)
+        async let hours = Self.fetch(needsReport ? reportPath : nil, model: model, cache: cache)
+        async let money = Self.fetch(businessPath, model: model, cache: cache)
+        let (h, m) = await (hours, money)
+        if Task.isCancelled { return }
         var problems: [String] = []
-        do { report = try await model.getJSON(AnalyticsPaths.report(period, page: page)) }
-        catch { report = [:]; problems.append(errorText(error)) }
-        do { business = BusinessReport(try await model.getJSON(AnalyticsPaths.business(period, page: page))) }
-        catch { business = nil; problems.append(errorText(error)) }
+        switch h {
+        case .success(let json?): report = json.json; reportFor = key
+        case .success(nil): break
+        case .failure(let e): report = [:]; reportFor = ""; problems.append(errorText(e))
+        }
+        switch m {
+        case .success(let json): business = json.map { BusinessReport($0.json) }
+        case .failure(let e): business = nil; problems.append(errorText(e))
+        }
         error = Array(Set(problems)).sorted().joined(separator: " ")
+    }
+
+    /// A window-level report crossing the `async let`. It is only ever made and read on the main actor.
+    private struct Fetched: @unchecked Sendable { let json: JSON }
+
+    /// One window-level report through the cache, or nothing when the tab does not need it.
+    @MainActor private static func fetch(_ path: String?, model: AppModel, cache: AnalyticsCache) async -> Result<Fetched?, Error> {
+        guard let path else { return .success(nil) }
+        do { return .success(Fetched(json: try await model.cachedJSON(path, cache: cache))) }
+        catch { return .failure(error) }
     }
 
     @ViewBuilder private var content: some View {
@@ -148,28 +179,34 @@ struct OverviewPanel: View {
     private static let heat = ExploreQuery(dataset: "activity", by: ["weekday", "hour"], measures: ["active_sec"], limit: 500)
 
     var body: some View {
-        Loader(queries: [Self.totals, Self.daily, Self.heat], previous: [Self.totals], period: period, page: page) { a in
-            let all = BusinessReport.Metric(value: a[0].total("cost"), previous: a[3].total("cost"))
-            let allSpend = ReportTileItem(label: "All spend", value: BusinessFormat.money(all.value), metric: all, better: .neither)
-            if let business {
-                BusinessHeadline(report: business, extra: [allSpend])
-                BusinessBudgetBar(report: business)
-            } else {
-                ReportGrid(minimum: 200) {
-                    ReportTile(label: allSpend.label, value: allSpend.value, metric: all, better: .neither, since: BusinessFormat.previousName(period))
+        AnalyticsSections {
+            Loader(queries: [Self.totals], previous: [Self.totals], period: period, page: page) { a in
+                let all = BusinessReport.Metric(value: a[0].total("cost"), previous: a[1].total("cost"))
+                let allSpend = ReportTileItem(label: "All spend", value: BusinessFormat.money(all.value), metric: all, better: .neither)
+                if let business {
+                    BusinessHeadline(report: business, extra: [allSpend])
+                    BusinessBudgetBar(report: business)
+                } else {
+                    ReportGrid(minimum: 200) {
+                        ReportTile(label: allSpend.label, value: allSpend.value, metric: all, better: .neither, since: BusinessFormat.previousName(period))
+                    }
+                }
+                Text("\"All spend\" is every errand and commission, estimated from the agents' token use; the other money figures count commissions only.")
+                    .font(AppFont.meta).foregroundStyle(.secondary)
+            }
+            Loader(queries: [Self.daily], period: period, page: page) { a in
+                ReportSection("Spend per day", note: "Everything the agents spent, split by model.") {
+                    AnswerChart(answer: a[0], measure: "cost", height: 170)
                 }
             }
-            Text("\"All spend\" is every errand and commission, estimated from the agents' token use; the other money figures count commissions only.")
-                .font(AppFont.meta).foregroundStyle(.secondary)
-            ReportSection("Spend per day", note: "Everything the agents spent, split by model.") {
-                AnswerChart(answer: a[1], measure: "cost", height: 170)
+            // The totals again, for active time; the cache answers them.
+            Loader(queries: [Self.totals], period: period, page: page) { a in yourTime(active: a[0].total("active_sec")) }
+            Loader(queries: [Self.heat], period: period, page: page) { a in
+                ReportSection("When you work", note: "Active time by hour and day of the week.") {
+                    Heatmap(answer: a[0])
+                    DisclosureGroup("By hour and weekday", isExpanded: $showTrends) { trends }
+                }
             }
-            yourTime(active: a[0].total("active_sec"))
-            ReportSection("When you work", note: "Active time by hour and day of the week.") {
-                Heatmap(answer: a[2])
-                DisclosureGroup("By hour and weekday", isExpanded: $showTrends) { trends }
-            }
-            noteLines(a)
         }
     }
 

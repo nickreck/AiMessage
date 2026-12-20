@@ -11,6 +11,7 @@ import SwiftUI
 /// What is in flight, what waits on you, and how reliably work lands (GET /v1/analytics/delivery), with its CSV export.
 struct DeliveryPanel: View {
     @EnvironmentObject var model: AppModel
+    @Environment(\.analyticsCache) private var cache
     let period: AnalyticsPeriod
     let page: Int
     var onOpen: (String) -> Void
@@ -39,8 +40,8 @@ struct DeliveryPanel: View {
         if SnapshotFixture.useFixtures { report = DeliveryReport(SnapshotFixture.deliveryReport); return }
         loading = true; error = ""
         defer { loading = false }
-        do { report = DeliveryReport(try await model.getJSON(AnalyticsPaths.delivery(period, page: page))) }
-        catch { self.error = errorText(error) }
+        do { report = DeliveryReport(try await model.cachedJSON(AnalyticsPaths.delivery(period, page: page), cache: cache)) }
+        catch { if !isCancellation(error) { self.error = errorText(error) } }
     }
 
     private func exportCSV() async {
@@ -85,32 +86,36 @@ struct CostsPanel: View {
                 Button("Export PDF") { exportPDF() }.disabled(business == nil || business?.isEmpty == true)
             }
             ErrorLine(text: error)
-            if let business {
-                if business.isEmpty {
-                    Text("No commissions were started, delivered or paid for between \(business.rangeText). Spend on errands is below.")
-                        .font(AppFont.body).foregroundStyle(.secondary)
-                } else {
-                    BusinessReportBody(report: business, layout: .costs)
+            AnalyticsSections {
+                if let business {
+                    if business.isEmpty {
+                        Text("No commissions were started, delivered or paid for between \(business.rangeText). Spend on errands is below.")
+                            .font(AppFont.body).foregroundStyle(.secondary)
+                    } else {
+                        BusinessReportBody(report: business, layout: .costs)
+                    }
                 }
-            }
-            agentSpend
-            Loader(queries: Self.queries, period: period.rawValue, page: page) { a in
-                HStack(alignment: .top, spacing: AppSpacing.xl) {
-                    ReportSection("All spend by errand", note: "The ten costliest errands and commission agents.") { AnswerBars(answer: a[0], measure: "cost", limit: 10) }
-                    ReportSection("All spend by project", note: "Errands and commissions together.") { AnswerBars(answer: a[1], measure: "cost", limit: 10) }
-                }
-                if !a[2].groups.isEmpty || !a[3].groups.isEmpty {
+                agentSpend
+                Loader(queries: [Self.queries[0], Self.queries[1]], period: period.rawValue, page: page) { a in
                     HStack(alignment: .top, spacing: AppSpacing.xl) {
-                        ReportSection("Spend by commission", note: "Each commission's master, builders and reviewers together.") { AnswerBars(answer: a[3], measure: "cost", limit: 15) }
-                        ReportSection("Spend by role", note: "Errands, masters, builders and reviewers.") { AnswerTable(answer: a[4], dimLabels: ["role": "Role"]) }
+                        ReportSection("All spend by errand", note: "The ten costliest errands and commission agents.") { AnswerBars(answer: a[0], measure: "cost", limit: 10) }
+                        ReportSection("All spend by project", note: "Errands and commissions together.") { AnswerBars(answer: a[1], measure: "cost", limit: 10) }
                     }
-                    ReportSection("Each commission's agents", note: "Spend, sessions and time of each commission's agents. Waiting is time an agent sat idle until you answered.") {
-                        AnswerTable(answer: a[2], dimLabels: ["work": "Commission"])
-                    }
-                } else if !a[4].groups.isEmpty {
-                    ReportSection("Spend by role", note: "Errands, masters, builders and reviewers.") { AnswerTable(answer: a[4], dimLabels: ["role": "Role"]) }
                 }
-                noteLines(a)
+                Loader(queries: [Self.queries[2], Self.queries[3], Self.queries[4]], period: period.rawValue, page: page) { a in
+                    let (agents, commissions, roles) = (a[0], a[1], a[2])
+                    if !agents.groups.isEmpty || !commissions.groups.isEmpty {
+                        HStack(alignment: .top, spacing: AppSpacing.xl) {
+                            ReportSection("Spend by commission", note: "Each commission's master, builders and reviewers together.") { AnswerBars(answer: commissions, measure: "cost", limit: 15) }
+                            ReportSection("Spend by role", note: "Errands, masters, builders and reviewers.") { AnswerTable(answer: roles, dimLabels: ["role": "Role"]) }
+                        }
+                        ReportSection("Each commission's agents", note: "Spend, sessions and time of each commission's agents. Waiting is time an agent sat idle until you answered.") {
+                            AnswerTable(answer: agents, dimLabels: ["work": "Commission"])
+                        }
+                    } else if !roles.groups.isEmpty {
+                        ReportSection("Spend by role", note: "Errands, masters, builders and reviewers.") { AnswerTable(answer: roles, dimLabels: ["role": "Role"]) }
+                    }
+                }
             }
         }
     }
@@ -192,19 +197,20 @@ struct AgentsPanel: View {
     ]
 
     var body: some View {
-        Loader(queries: Self.queries, period: period, page: page) { a in
-            tokens(a)
-            models(a)
-            running(a)
-            tools(a)
-            sessions(a)
-            noteLines(a)
+        AnalyticsSections {
+            // Query 0 is asked by two sections; the window's cache answers the second.
+            Loader(queries: pick([0, 3]), period: period, page: page) { a in tokens(totals: a[0], perDay: a[1]) }
+            Loader(queries: pick([1, 2]), period: period, page: page) { a in models(byModel: a[0], perDay: a[1]) }
+            Loader(queries: pick([4, 5, 6, 7]), period: period, page: page) { a in running(byAgent: a[0], effort: a[1], entry: a[2], mode: a[3]) }
+            Loader(queries: pick([0, 8, 9, 10]), period: period, page: page) { a in tools(totals: a[0], byTool: a[1], perDay: a[2], subagents: a[3]) }
+            Loader(queries: pick([11, 12, 13]), period: period, page: page) { a in sessions(totals: a[0], perDay: a[1], byRepo: a[2]) }
         }
     }
 
-    private func tokens(_ a: [Answer]) -> some View {
-        let t = a[0]
-        return VStack(alignment: .leading, spacing: AppSpacing.xl) {
+    private func pick(_ indices: [Int]) -> [ExploreQuery] { indices.map { Self.queries[$0] } }
+
+    private func tokens(totals t: Answer, perDay: Answer) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Tokens and prompts").font(AppFont.section)
             ReportGrid {
                 ReportFigure(label: "All tokens", value: formatMeasure("tokens", t.total("total_tokens")))
@@ -220,32 +226,31 @@ struct AgentsPanel: View {
                                       ("Cache read", t.total("cache_read_tokens")), ("Cache write", t.total("cache_write_tokens"))],
                                format: { formatMeasure("tokens", $0) })
                 }
-                ReportSection("Prompts per day") { AnswerChart(answer: a[3], measure: "prompts", height: 150) }
+                ReportSection("Prompts per day") { AnswerChart(answer: perDay, measure: "prompts", height: 150) }
             }
         }
     }
 
-    private func models(_ a: [Answer]) -> some View {
+    private func models(byModel: Answer, perDay: Answer) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
-            ReportSection("Replies per day", note: "Which model did the work.") { AnswerChart(answer: a[2], measure: "messages", height: 180) }
-            ReportSection("By model", note: "Spend, tokens, replies and time for each model, costliest first.") { AnswerTable(answer: a[1], dimLabels: ["model": "Model"]) }
+            ReportSection("Replies per day", note: "Which model did the work.") { AnswerChart(answer: perDay, measure: "messages", height: 180) }
+            ReportSection("By model", note: "Spend, tokens, replies and time for each model, costliest first.") { AnswerTable(answer: byModel, dimLabels: ["model": "Model"]) }
         }
     }
 
-    private func running(_ a: [Answer]) -> some View {
+    private func running(byAgent: Answer, effort: Answer, entry: Answer, mode: Answer) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.xl) {
-            ReportSection("By agent", note: "Spend, tokens, time, prompts and tool calls for each agent.") { AnswerTable(answer: a[4], dimLabels: ["agent": "Agent"]) }
+            ReportSection("By agent", note: "Spend, tokens, time, prompts and tool calls for each agent.") { AnswerTable(answer: byAgent, dimLabels: ["agent": "Agent"]) }
             HStack(alignment: .top, spacing: AppSpacing.xl) {
-                ReportSection("Effort") { AnswerTable(answer: a[5], dimLabels: ["effort": "Effort"]) }
-                ReportSection("Entry point", note: "Terminal against SDK and headless runs.") { AnswerTable(answer: a[6], dimLabels: ["entrypoint": "Entry point"]) }
+                ReportSection("Effort") { AnswerTable(answer: effort, dimLabels: ["effort": "Effort"]) }
+                ReportSection("Entry point", note: "Terminal against SDK and headless runs.") { AnswerTable(answer: entry, dimLabels: ["entrypoint": "Entry point"]) }
             }
-            ReportSection("Permission mode") { AnswerTable(answer: a[7], dimLabels: ["permission_mode": "Mode"]) }
+            ReportSection("Permission mode") { AnswerTable(answer: mode, dimLabels: ["permission_mode": "Mode"]) }
         }
     }
 
-    private func tools(_ a: [Answer]) -> some View {
-        let t = a[0]
-        return VStack(alignment: .leading, spacing: AppSpacing.xl) {
+    private func tools(totals t: Answer, byTool: Answer, perDay: Answer, subagents: Answer) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Tools").font(AppFont.section)
             ReportGrid {
                 ReportFigure(label: "Tool calls", value: formatMeasure("count", t.total("tool_calls")))
@@ -255,16 +260,15 @@ struct AgentsPanel: View {
                 ReportFigure(label: "Web", value: formatMeasure("count", t.total("web_searches") + t.total("web_fetches")), note: "searches and fetches")
                 ReportFigure(label: "API errors", value: formatMeasure("count", t.total("api_errors")), note: "\(formatMeasure("count", t.total("compactions"))) compactions")
             }
-            ReportSection("Most used tools") { AnswerBars(answer: a[8], measure: "tool_calls", limit: 15) }
-            ReportSection("Tool calls per day", note: "The six busiest tools.") { AnswerChart(answer: topSeries(a[9]), measure: "tool_calls", height: 190) }
-            ReportSection("Reliability by tool") { AnswerTable(answer: a[8], dimLabels: ["tool_name": "Tool"]) }
-            ReportSection("Sub-agents") { AnswerTable(answer: a[10], dimLabels: ["subagent": "Sub-agent"]) }
+            ReportSection("Most used tools") { AnswerBars(answer: byTool, measure: "tool_calls", limit: 15) }
+            ReportSection("Tool calls per day", note: "The six busiest tools.") { AnswerChart(answer: topSeries(perDay), measure: "tool_calls", height: 190) }
+            ReportSection("Reliability by tool") { AnswerTable(answer: byTool, dimLabels: ["tool_name": "Tool"]) }
+            ReportSection("Sub-agents") { AnswerTable(answer: subagents, dimLabels: ["subagent": "Sub-agent"]) }
         }
     }
 
-    private func sessions(_ a: [Answer]) -> some View {
-        let s = a[11]
-        return VStack(alignment: .leading, spacing: AppSpacing.xl) {
+    private func sessions(totals s: Answer, perDay: Answer, byRepo: Answer) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xl) {
             Text("Sessions").font(AppFont.section)
             ReportGrid {
                 ReportFigure(label: "Sessions started", value: formatMeasure("count", s.total("sessions")))
@@ -275,9 +279,9 @@ struct AgentsPanel: View {
                 ReportFigure(label: "Spend per session", value: formatMeasure("usd", s.total("cost_per_session")))
                 ReportFigure(label: "Fallbacks", value: formatMeasure("count", s.total("fallbacks")), note: "moved to another agent")
             }
-            ReportSection("Sessions started per day") { AnswerChart(answer: a[12], measure: "sessions", height: 150) }
+            ReportSection("Sessions started per day") { AnswerChart(answer: perDay, measure: "sessions", height: 150) }
             ReportSection("Where sessions spend their time", note: "By project. Waiting on you is time an agent sat idle until you answered.") {
-                AnswerTable(answer: a[13], dimLabels: ["repo": "Project"])
+                AnswerTable(answer: byRepo, dimLabels: ["repo": "Project"])
             }
             ReportSection("Each session", note: "Agent time and your typed and viewed time, busiest first.") {
                 DataTable(headers: ["Session", "Project", "Agent", "Agent time", "Typed", "Viewed"],
@@ -332,14 +336,20 @@ struct CodePanel: View {
     ]
 
     var body: some View {
-        Loader(queries: Self.queries, period: period, page: page) { a in
-            figures(a)
-            ReportSection("Git activity per day", note: "Commits, pull request steps, comments and issues.") { AnswerChart(answer: a[1], measure: "events", height: 170) }
-            ReportSection("Commits per day, by project") { AnswerChart(answer: a[2], measure: "commits", height: 170) }
+        AnalyticsSections {
+            Loader(queries: [Self.queries[0], Self.queries[7]], period: period, page: page) { a in figures(git: a[0], prs: a[1]) }
+            Loader(queries: [Self.queries[1]], period: period, page: page) { a in
+                ReportSection("Git activity per day", note: "Commits, pull request steps, comments and issues.") { AnswerChart(answer: a[0], measure: "events", height: 170) }
+            }
+            Loader(queries: [Self.queries[2]], period: period, page: page) { a in
+                ReportSection("Commits per day, by project") { AnswerChart(answer: a[0], measure: "commits", height: 170) }
+            }
             ReportSection("Pull requests", note: "Each pull request of the period, with the time you and the agents spent on it.") { pullRequestTable() }
-            HStack(alignment: .top, spacing: AppSpacing.xl) {
-                ReportSection("Pull requests by state") { AnswerTable(answer: a[8], dimLabels: ["state": "State"]) }
-                ReportSection("To-dos by state") { AnswerTable(answer: a[9], dimLabels: ["state": "State"]) }
+            Loader(queries: [Self.queries[8], Self.queries[9]], period: period, page: page) { a in
+                HStack(alignment: .top, spacing: AppSpacing.xl) {
+                    ReportSection("Pull requests by state") { AnswerTable(answer: a[0], dimLabels: ["state": "State"]) }
+                    ReportSection("To-dos by state") { AnswerTable(answer: a[1], dimLabels: ["state": "State"]) }
+                }
             }
             if report["branches"] is [Any] {
                 ReportSection("Branches", note: "Time on each branch.") {
@@ -347,25 +357,27 @@ struct CodePanel: View {
                               rows: report.list("branches").map { [$0.str("repo"), $0.str("branch"), dur($0, "typed_sec"), dur($0, "viewed_sec"), dur($0, "agent_sec")] })
                 }
             }
-            ReportSection("By project") {
-                AnswerTable(answer: a[3], dimLabels: ["repo": "Project"])
-                DisclosureGroup("Every number for every project on every day", isExpanded: $showDays) {
-                    AnswerTable(answer: a[4], dimLabels: ["repo": "Project", "day": "Day"])
+            Loader(queries: [Self.queries[3], Self.queries[4]], period: period, page: page) { a in
+                ReportSection("By project") {
+                    AnswerTable(answer: a[0], dimLabels: ["repo": "Project"])
+                    DisclosureGroup("Every number for every project on every day", isExpanded: $showDays) {
+                        AnswerTable(answer: a[1], dimLabels: ["repo": "Project", "day": "Day"])
+                    }
                 }
             }
-            HStack(alignment: .top, spacing: AppSpacing.xl) {
-                ReportSection("By kind of event") { AnswerTable(answer: a[5], dimLabels: ["kind": "Kind"]) }
-                ReportSection("By author") { AnswerTable(answer: a[6], dimLabels: ["author": "Author"]) }
+            Loader(queries: [Self.queries[5], Self.queries[6]], period: period, page: page) { a in
+                HStack(alignment: .top, spacing: AppSpacing.xl) {
+                    ReportSection("By kind of event") { AnswerTable(answer: a[0], dimLabels: ["kind": "Kind"]) }
+                    ReportSection("By author") { AnswerTable(answer: a[1], dimLabels: ["author": "Author"]) }
+                }
             }
             Text("Commits and pull requests are the ones recorded against Guild sessions. Issues are the ones synced into to-dos, counted as opened when they first synced.")
                 .font(AppFont.meta).foregroundStyle(.secondary)
-            noteLines(a)
         }
     }
 
-    private func figures(_ a: [Answer]) -> some View {
-        let t = a[0], p = a[7]
-        return ReportGrid {
+    private func figures(git t: Answer, prs p: Answer) -> some View {
+        ReportGrid {
             ReportFigure(label: "Commits", value: formatMeasure("count", t.total("commits")),
                          note: "\(formatMeasure("count", t.total("net_lines"))) net lines, \(formatMeasure("count", t.total("files"))) files")
             ReportFigure(label: "Lines changed", value: formatMeasure("count", t.total("additions") + t.total("deletions")),
