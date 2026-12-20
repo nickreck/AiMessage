@@ -49,6 +49,8 @@ struct RequestRing: View {
     var size: CGFloat = 34
 
     private static let line: CGFloat = 3
+    /// Equal dashes and gaps, so a dashed ring never reads as a full one at the small sizes.
+    private static let dash: [CGFloat] = [3, 3]
 
     private func color(_ role: RingColor) -> Color {
         switch role {
@@ -86,7 +88,7 @@ struct RequestRing: View {
         case .full(let role):
             Circle().stroke(color(role), style: StrokeStyle(lineWidth: Self.line))
         case .dashed(let role):
-            Circle().stroke(color(role), style: StrokeStyle(lineWidth: Self.line, lineCap: .round, dash: [0.5, 5]))
+            Circle().stroke(color(role), style: StrokeStyle(lineWidth: Self.line, lineCap: .butt, dash: Self.dash))
         case .empty:
             EmptyView()
         }
