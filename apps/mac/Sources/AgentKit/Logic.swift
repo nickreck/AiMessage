@@ -352,7 +352,7 @@ public enum TodoStyle {
         case planAsJob
 
         public var title: String { self == .runAsTask ? "Run as errand" : "Plan as commission…" }
-        public var symbol: String { self == .runAsTask ? "play.fill" : "list.bullet.clipboard" }
+        public var symbol: String { self == .runAsTask ? "bolt" : "list.bullet.clipboard" }
         /// The key in the to-do list: Return runs it, w plans it.
         public var key: String { self == .runAsTask ? "⏎" : "w" }
         public var help: String {
@@ -366,6 +366,17 @@ public enum TodoStyle {
         if canRun(done: done, linkedTaskOpen: linkedTaskOpen) { out.append(.runAsTask) }
         if canPlanAsWork(done: done, workID: workID) { out.append(.planAsJob) }
         return out
+    }
+
+    /// The body of POST /v1/todos/{id}/run: model and tool only when a model is chosen, confirm_budget only when confirmed.
+    public static func runBody(model: String, tool: String, confirm: Bool) -> JSON {
+        var body: JSON = [:]
+        if !model.isEmpty {
+            body["model"] = model
+            if !tool.isEmpty { body["tool"] = tool }
+        }
+        if confirm { body["confirm_budget"] = true }
+        return body
     }
 
     /// The to-do list's subtitle: both ways, in plain words.
