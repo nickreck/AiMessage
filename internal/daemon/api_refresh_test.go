@@ -145,11 +145,11 @@ func TestOwnerMessagesToTheWorkerAreMirroredToTheManager(t *testing.T) {
 	}
 }
 
-func TestWorkAgentsCannotChangeModelButRetryStillWorks(t *testing.T) {
+func TestBuildersCannotChangeModelButRetryStillWorks(t *testing.T) {
 	w := newWorkHarness(t)
 	_, mgr, wid := w.runningWork()
+	w.want(409, "POST", "/v1/sessions/"+wid+"/model", map[string]any{"model": "haiku"}, nil)
 	for _, sid := range []string{mgr, wid} {
-		w.want(409, "POST", "/v1/sessions/"+sid+"/model", map[string]any{"model": "haiku"}, nil)
 		w.want(200, "POST", "/v1/sessions/"+sid+"/retry", nil, nil)
 	}
 	// An ordinary session still switches.

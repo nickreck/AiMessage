@@ -188,3 +188,51 @@ func TestChatViewLeavesOutSessionEntries(t *testing.T) {
 		t.Fatalf("only the owner's message is in the chat: %+v", cv.Messages)
 	}
 }
+
+// A model switch is written as its own entry each time, with who, from what and to what, and
+// is never delivered to an agent.
+func TestModelChangedIsRecordedForEachSwitch(t *testing.T) {
+	f := newOrch(t)
+	var changed []string
+	f.svc.Changed = func(id string) { changed = append(changed, id) }
+
+	f.svc.ModelChanged("w1", "m1", RoleManager, "opus", "sonnet")
+	f.svc.ModelChanged("w1", "m1", RoleManager, "sonnet", "haiku")
+	f.svc.ModelChanged("w1", "m1", RoleManager, "", "opus")
+
+	es := f.entriesOfKind(KindModelChanged)
+	if len(es) != 3 {
+		t.Fatalf("one entry per switch: %+v", es)
+	}
+	want := []struct{ title, from, to string }{
+		{"The planner now runs on sonnet (was opus)", "opus", "sonnet"},
+		{"The planner now runs on haiku (was sonnet)", "sonnet", "haiku"},
+		{"The planner now runs on opus (was the default)", "", "opus"},
+	}
+	for i, e := range es {
+		if e.Title != want[i].title || e.Data["from"] != want[i].from || e.Data["to"] != want[i].to || e.Data["session"] != "m1" || e.Data["role"] != RoleManager ||
+			e.FromRole != RoleSystem || e.ToRole != RoleOwner {
+			t.Fatalf("entry %d: %+v", i, e)
+		}
+	}
+	if len(changed) != 3 || changed[0] != "w1" {
+		t.Fatalf("the app is told after each write: %v", changed)
+	}
+	pend, _ := f.st.PendingDelivery("w1", RoleManager)
+	for _, p := range pend {
+		if p.Kind == KindModelChanged {
+			t.Fatalf("delivered to the manager: %+v", p)
+		}
+	}
+}
+
+// A work item that is gone gets no entry and no change event.
+func TestModelChangedForAMissingWorkItemWritesNothing(t *testing.T) {
+	f := newOrch(t)
+	var changed int
+	f.svc.Changed = func(string) { changed++ }
+	f.svc.ModelChanged("nope", "m1", RoleManager, "opus", "sonnet")
+	if es, _ := f.st.EntriesOfKind("nope", KindModelChanged); len(es) != 0 || changed != 0 {
+		t.Fatalf("%+v %d", es, changed)
+	}
+}

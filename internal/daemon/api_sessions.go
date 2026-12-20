@@ -26,6 +26,7 @@ import (
 	"github.com/nickreck/guild/internal/ship"
 	"github.com/nickreck/guild/internal/store"
 	"github.com/nickreck/guild/internal/usage"
+	"github.com/nickreck/guild/internal/work"
 )
 
 // Closed task listing limits: how many GET /v1/sessions?closed=1 returns by default and at most.
@@ -398,17 +399,22 @@ func (s *Server) pr(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) changeModel(w http.ResponseWriter, r *http.Request) {
-	var body struct {
-		Model   string `json:"model"`
-		Tool    string `json:"tool"`
-		Confirm bool   `json:"confirm"`
-		Summary string `json:"summary"`
-	}
+	var body ChangeModelRequest
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	row, err := s.sess.ChangeModel(r.PathValue("id"), body.Model, body.Tool, body.Confirm, body.Summary)
+	session := r.PathValue("id")
+	// An unknown session is left to ChangeModel, which reports it as it always has.
+	before, getErr := s.sess.Get(session)
+	planner := getErr == nil && before.WorkID != "" && before.Role == sessions.RoleManager
+	if planner {
+		if status, msg := s.plannerModelRefusal(before.WorkID, session); status != 0 {
+			writeErr(w, status, msg)
+			return
+		}
+	}
+	row, err := s.sess.ChangeModel(session, body.Model, body.Tool, body.Confirm, body.Summary)
 	if err != nil {
 		if sn, ok := err.(*sessions.SummaryNeeded); ok {
 			writeJSON(w, http.StatusConflict, map[string]any{"error": sn.Error(), "summary": sn.Preview})
@@ -421,7 +427,32 @@ func (s *Server) changeModel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if planner {
+		// The ledger entry publishes the work event itself. A relaunch gives the planner a new
+		// conversation id, so the orchestrator is woken to tell it and re-deliver what it missed.
+		s.workSvc().ModelChanged(before.WorkID, session, work.RoleManager, before.Model, row.Model)
+		s.wakeWork(before.WorkID)
+	}
 	writeJSON(w, http.StatusOK, row)
+}
+
+// plannerModelRefusal says why a commission's planner cannot change model now: its commission is
+// closed or cancelled, or the planner itself was closed. It returns a zero status when it can.
+func (s *Server) plannerModelRefusal(workID, session string) (int, string) {
+	wk, err := s.store.GetWork(workID)
+	if errors.Is(err, store.ErrNoWork) {
+		return http.StatusNotFound, err.Error()
+	}
+	if err != nil {
+		return http.StatusInternalServerError, err.Error()
+	}
+	if wk.Closed || wk.Phase == work.PhaseCancelled {
+		return http.StatusConflict, "this commission is closed, so its planner's model can't change"
+	}
+	if s.sess.Liveness(session).Closed {
+		return http.StatusConflict, "the planner was closed; reopen or restart it first"
+	}
+	return 0, ""
 }
 
 func (s *Server) retry(w http.ResponseWriter, r *http.Request) {
