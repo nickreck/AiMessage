@@ -863,7 +863,7 @@ struct PaletteSheet: View {
         }
         out += [
             Item(id: "new_job", group: "Start", icon: "list.bullet.clipboard", title: "New commission",
-                 subtitle: "Describe what you want; a manager plans, builds, reviews and tests it", hint: m.keys("new_job")) { m.newRequest() },
+                 subtitle: "Describe what you want; a master plans, builds, reviews and tests it", hint: m.keys("new_job")) { m.newRequest() },
             Item(id: "new", group: "Start", icon: "plus", title: "New errand", subtitle: "One agent works on it straight away",
                  hint: m.keys("new")) { m.newTask() },
             Item(id: "bg", group: "Start", icon: "plus.square.on.square", title: "New errand in background", hint: m.keys("new_background")) { m.present(.newSession(background: true, compare: false)) },

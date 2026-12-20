@@ -192,7 +192,7 @@ struct AnswerTable: View {
         let keys = answer.measures.map { $0.str("key") }
         let headers = answer.by.map { dimLabels[$0] ?? $0 } + answer.measures.map { $0.str("label") }
         var rows = answer.groups.map { g in
-            answer.by.map { g.obj("keys").str($0) } + keys.map { formatMeasure(answer.unit($0), answer.value(g, $0)) }
+            answer.by.map { $0 == "role" ? WorkRole.analyticsLabel(g.obj("keys").str($0)) : g.obj("keys").str($0) } + keys.map { formatMeasure(answer.unit($0), answer.value(g, $0)) }
         }
         let _ = {
             if !answer.by.isEmpty, !rows.isEmpty {
@@ -395,8 +395,8 @@ struct QuestionsPanel: View {
             if let list {
                 let s = list.summary
                 ReportGrid {
-                    ReportFigure(label: "Asked", value: "\(s.asked)", note: "by builders and reviewers")
-                    ReportFigure(label: "Answered alone", value: "\(s.answeredAlone)", note: "the planner decided")
+                    ReportFigure(label: "Asked", value: "\(s.asked)", note: "by journeymen and inspectors")
+                    ReportFigure(label: "Answered alone", value: "\(s.answeredAlone)", note: "the master decided")
                     ReportFigure(label: "Answered and told you", value: "\(s.answeredAndTold)")
                     ReportFigure(label: "Sent to you", value: "\(s.sentToOwner)")
                     ReportFigure(label: "Waiting", value: "\(s.waiting)")
@@ -404,7 +404,7 @@ struct QuestionsPanel: View {
                 }
                 if list.items.isEmpty {
                     EmptyState(symbol: "questionmark.bubble", title: "No questions yet",
-                               message: "When a builder or reviewer asks the planner something, it shows up here.")
+                               message: "When a journeyman or inspector asks the master something, it shows up here.")
                 } else {
                     OverviewCard { QuestionRows(items: list.items, showRequest: true) }
                 }

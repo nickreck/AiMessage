@@ -167,8 +167,8 @@ private struct GeneralPane: View {
                     .pickerStyle(.segmented)
                 } header: { Text("How you work") } footer: {
                     Text(model.audience.detail + (model.isEngineer
-                        ? " The planner raises technical decisions with you, and key hints show everywhere."
-                        : " The planner asks you only about the business, and key hints are hidden; every key still works."))
+                        ? " The master raises technical decisions with you, and key hints show everywhere."
+                        : " The master asks you only about the business, and key hints are hidden; every key still works."))
                 }
 
                 Section {
@@ -199,10 +199,10 @@ private struct GeneralPane: View {
                     AutonomySlider(level: $autonomy, policy: model.policySet) { level in
                         Task { error = await saveSettings(model, [("work_autonomy", level)]) }
                     }
-                    workModelPicker("Planner", selection: $values.managerModel)
-                    workEffortPicker("Planner effort", selection: $values.managerEffort)
-                    workModelPicker("Builder", selection: $values.workerModel)
-                    workEffortPicker("Builder effort", selection: $values.workerEffort)
+                    workModelPicker("Master", selection: $values.managerModel)
+                    workEffortPicker("Master effort", selection: $values.managerEffort)
+                    workModelPicker("Journeyman", selection: $values.workerModel)
+                    workEffortPicker("Journeyman effort", selection: $values.workerEffort)
                     LabeledContent("Pause after this many rounds without progress") {
                         TextField("", text: $values.loopRounds).frame(width: 80).multilineTextAlignment(.trailing)
                     }
@@ -212,7 +212,7 @@ private struct GeneralPane: View {
                     }
                     if let costCapError { Text(costCapError).font(AppFont.meta).foregroundStyle(.red) }
                 } header: { Text("Commissions") } footer: {
-                    Text("A new commission starts with this level of involvement and these planner and builder defaults; the New commission sheet can change them each time. Both run on Claude. The builder's choice applies when the plan is approved. When the planner and the builder go back and forth for the rounds above without any new work, the commission pauses and asks you (0 turns this off). The budget pauses a commission and asks you at 100%, with a warning at 80%; a budget given when the commission is created or from its page wins. 0 or empty means no budget.")
+                    Text("A new commission starts with this level of involvement and these master and journeyman defaults; the New commission sheet can change them each time. Both run on Claude. The journeyman's choice applies when the plan is approved. When the master and the journeyman go back and forth for the rounds above without any new work, the commission pauses and asks you (0 turns this off). The budget pauses a commission and asks you at 100%, with a warning at 80%; a budget given when the commission is created or from its page wins. 0 or empty means no budget.")
                 }
 
                 // The routing editor (which builder does which kind of piece) is added here as its own section.

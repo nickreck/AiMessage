@@ -63,7 +63,7 @@ struct PlannerDrawer: View {
             .frame(width: 34, height: 34)
             .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
-                Text("Planner").font(AppFont.section)
+                Text("Master").font(AppFont.section)
                 Text([modelName, statusWords].filter { !$0.isEmpty }.joined(separator: " · "))
                     .font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -118,7 +118,7 @@ struct PlannerDrawer: View {
     }
 
     private var emptyThread: some View {
-        Text("Tell the planner what changed. It replies here and updates the plan if needed.")
+        Text("Tell the master what changed. It replies here and updates the plan if needed.")
             .font(AppFont.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, AppSpacing.wide).padding(.top, 60)
@@ -132,7 +132,7 @@ struct PlannerDrawer: View {
         VStack(spacing: AppSpacing.sm) {
             HStack(alignment: .bottom, spacing: AppSpacing.md) {
                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                    TextField(readOnly ? "Read-only" : "Message the planner", text: $draft, axis: .vertical)
+                    TextField(readOnly ? "Read-only" : "Message the master", text: $draft, axis: .vertical)
                         .textFieldStyle(.plain)
                         .lineLimit(1...6)
                         .focused($composing)
@@ -163,7 +163,7 @@ struct PlannerDrawer: View {
                     .padding(.bottom, (Self.fieldHeight - 26) / 2)
             }
             if readOnly {
-                Text("This commission is read-only, so the planner takes no new messages.")
+                Text("This commission is read-only, so the master takes no new messages.")
                     .font(AppFont.meta).foregroundStyle(theme.muted)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }

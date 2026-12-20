@@ -106,7 +106,7 @@ struct HomeComposer: View {
     private var modelChip: some View {
         PickerChip(text: modelName, symbol: "cpu",
                    help: mode == .plan ? "Which model plans the work" : "Which model makes the change") {
-            Section(mode == .plan ? "Planner: reads your project and writes the plan" : "Builder: makes the change right away") {
+            Section(mode == .plan ? "Master: reads your project and writes the plan" : "Journeyman: makes the change right away") {
                 if !chosenModel.isEmpty && !choices.contains(where: { $0.str("id") == chosenModel }) {
                     modelButton(chosenModel)
                 }

@@ -22,7 +22,7 @@ struct PieceGradeDetail: View {
                     if !b.floorText.isEmpty { Text(b.floorText).font(AppFont.meta).foregroundStyle(.secondary) }
                     if !piece.routeReason.isEmpty {
                         VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                            Text("Why this builder").font(AppFont.label)
+                            Text("Why this journeyman").font(AppFont.label)
                             Text(ActivityText.plain(piece.routeReason)).font(AppFont.meta).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                         }
@@ -39,7 +39,7 @@ struct PieceGradeDetail: View {
                 Text(ActivityText.plain(piece.routeReason)).font(AppFont.meta).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true).padding(.top, AppSpacing.sm)
             } label: {
-                Text("Why this builder").font(AppFont.meta)
+                Text("Why this journeyman").font(AppFont.meta)
             }
         }
     }
@@ -141,7 +141,7 @@ struct PieceReviewBlock: View {
                     .font(AppFont.meta).foregroundStyle(.secondary)
                 }
                 if let cover = ReviewCoverNote.of(piece: piece.id, in: controller.feed.entries), !(current?.unchecked.isEmpty ?? true) {
-                    Label { Text("How the planner covered it: " + cover).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+                    Label { Text("How the master covered it: " + cover).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
                         icon: { Image(systemName: "text.badge.checkmark") }
                         .font(AppFont.meta).foregroundStyle(.secondary)
                 }
@@ -251,15 +251,15 @@ struct WholeChangeReviewCard: View {
                     VStack(alignment: .leading, spacing: AppSpacing.md) {
                         ReviewFindings(review: review)
                         if review.findings.isEmpty && review.summary.isEmpty && review.checksText.isEmpty {
-                            Text("The reviewer found nothing to change.").font(AppFont.meta).foregroundStyle(.secondary)
+                            Text("The inspector found nothing to change.").font(AppFont.meta).foregroundStyle(.secondary)
                         }
                         if let cover = ReviewCoverNote.wholeChange(in: controller.feed.entries), !review.unchecked.isEmpty {
-                            Label { Text("How the planner covered it: " + cover).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+                            Label { Text("How the master covered it: " + cover).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
                                 icon: { Image(systemName: "text.badge.checkmark") }
                                 .font(AppFont.meta).foregroundStyle(.secondary)
                         }
                         if let why = ReviewWaiver.wholeChange(in: controller.feed.entries), !review.approved {
-                            Label { Text("The planner finished anyway: " + why).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
+                            Label { Text("The master finished anyway: " + why).fixedSize(horizontal: false, vertical: true).textSelection(.enabled) }
                                 icon: { Image(systemName: "exclamationmark.bubble") }
                                 .font(AppFont.meta).foregroundStyle(.secondary)
                         }
@@ -352,7 +352,7 @@ private struct QuestionRowView: View {
             if open {
                 VStack(alignment: .leading, spacing: AppSpacing.md) {
                     if !question.context.isEmpty { labelled("What it was doing", question.context) }
-                    if !question.answer.isEmpty { labelled("The planner's answer", question.answer) }
+                    if !question.answer.isEmpty { labelled("The master's answer", question.answer) }
                     if !question.ownerAnswer.isEmpty { labelled("Your answer", question.ownerAnswer) }
                     if !question.hasAnswer { Text("No answer yet.").font(AppFont.meta).foregroundStyle(.secondary) }
                     if showRequest && !question.workID.isEmpty {

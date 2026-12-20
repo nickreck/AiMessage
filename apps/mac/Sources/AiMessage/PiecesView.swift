@@ -21,7 +21,7 @@ struct PiecesCard: View {
             OverviewCard {
                 VStack(alignment: .leading, spacing: 0) {
                     if board.stale {
-                        Label("The plan changed after these pieces were made. They update when the planner sends them again.",
+                        Label("The plan changed after these pieces were made. They update when the master sends them again.",
                               systemImage: "exclamationmark.triangle").font(AppFont.meta).foregroundStyle(theme.wait)
                             .padding(AppSpacing.xl)
                         Divider()
@@ -127,7 +127,7 @@ private struct PieceRowView: View {
 
     /// The builders routing considered for this piece, with what each would cost. Your choice sticks.
     private var builderMenu: some View {
-        Menu("Change builder") {
+        Menu("Change journeyman") {
             ForEach(piece.choices) { c in
                 Button {
                     run { await model.routePiece(controller.workID, piece: piece.id, model: c.model, effort: c.effort) }
@@ -137,7 +137,7 @@ private struct PieceRowView: View {
             }
         }
         .menuStyle(.borderlessButton).fixedSize()
-        .help("Pick which builder takes this piece. Your choice is kept, even if the planner changes the plan.")
+        .help("Pick which journeyman takes this piece. Your choice is kept, even if the master changes the plan.")
     }
 
     private func run(_ work: @escaping () async -> Bool) {
@@ -205,10 +205,10 @@ struct PieceDecisionCard: View {
 
     private var helpText: String {
         switch entry.data.str("kind") {
-        case "piece_blocked": return "Raise the budget or pick another builder under Pieces, then try again."
-        case "merge_conflict": return "Trying again has a builder sort out the clash. You can also skip the piece."
+        case "piece_blocked": return "Raise the budget or pick another journeyman under Pieces, then try again."
+        case "merge_conflict": return "Trying again has a journeyman sort out the clash. You can also skip the piece."
         case "pr_failed": return "Nothing was lost. Fix the cause (for example, sign in to GitHub again) and try again."
-        default: return "Trying again starts the piece over on a fresh builder. Skipping lets the pieces that need it go ahead without it."
+        default: return "Trying again starts the piece over on a fresh journeyman. Skipping lets the pieces that need it go ahead without it."
         }
     }
 

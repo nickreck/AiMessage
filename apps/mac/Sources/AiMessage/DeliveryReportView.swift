@@ -226,7 +226,7 @@ struct DeliveryReportBody: View {
                 ReportStat(label: "Review rounds per piece", value: BusinessFormat.trim(s.avgReviewRoundsPerTask), detail: "How often a piece was checked before it was accepted.")
                 ReportStat(label: "Right first time", value: BusinessFormat.percent(report.firstTryPct.value), detail: "Pieces accepted with no redo.")
                 ReportStat(label: "Merge conflicts", value: "\(s.mergeConflicts)", detail: "Pieces that clashed with other work.")
-                ReportStat(label: "Failed pieces", value: "\(s.failedTasks)", detail: "\(s.escalatedTasks) more needed a stronger worker.")
+                ReportStat(label: "Failed pieces", value: "\(s.failedTasks)", detail: "\(s.escalatedTasks) more needed a stronger journeyman.")
                 ReportStat(label: "Delivered but not merged", value: BusinessFormat.count(report.notMerged.value), detail: "Finished work not yet taken into the product.")
             }
         }

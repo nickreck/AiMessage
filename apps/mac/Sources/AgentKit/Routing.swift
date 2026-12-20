@@ -248,10 +248,10 @@ public struct RoutingDraft: Equatable, Sendable {
     public var problems: [String] {
         var out: [String] = []
         for tier in Self.tiers where (table[tier] ?? []).isEmpty {
-            out.append("Level \(tier) needs at least one builder.")
+            out.append("Level \(tier) needs at least one journeyman.")
         }
         for tier in Self.tiers { for c in table[tier] ?? [] where c.model.trimmingCharacters(in: .whitespaces).isEmpty {
-            out.append("A builder at level \(tier) has no model."); break
+            out.append("A journeyman at level \(tier) has no model."); break
         } }
         if weights.values.contains(where: { $0 < 0 }) { out.append("Weights cannot be negative.") }
         if weights.values.allSatisfy({ $0 <= 0 }) { out.append("At least one weight must be above zero.") }
@@ -428,7 +428,7 @@ public struct RoutingSimulation: Equatable, Sendable {
 
     /// "Sonnet 4.5, careful would build it", or "Nobody could build it right now".
     public var headline: String {
-        blocked ? "No builder could take it right now" : PieceText.builder(model: model, effort: effort) + " would build it"
+        blocked ? "No journeyman could take it right now" : PieceText.builder(model: model, effort: effort) + " would build it"
     }
 
     public var costText: String {

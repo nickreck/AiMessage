@@ -125,7 +125,7 @@ public struct PlannerChat: Equatable, Sendable {
 
     /// The header line of the drawer: the planner and its model, friendly.
     public static func plannerLabel(model: String) -> String {
-        model.trimmingCharacters(in: .whitespaces).isEmpty ? "Planner" : "Planner · " + ModelNames.friendly(model)
+        model.trimmingCharacters(in: .whitespaces).isEmpty ? "Master" : "Master · " + ModelNames.friendly(model)
     }
 }
 
@@ -179,15 +179,15 @@ public enum LiveAction {
         "submit_plan": "Writing the plan",
         "submit_plan_graph": "Splitting the plan into pieces",
         "update_plan": "Updating the plan",
-        "answer_worker": "Answering the builder",
-        "instruct_worker": "Giving the builder instructions",
+        "answer_worker": "Answering the journeyman",
+        "instruct_worker": "Giving the journeyman instructions",
         "accept_piece": "Accepting a piece",
         "ask_owner": "Asking you a question",
         "reply_owner": "Replying to you",
         "post_checkpoint": "Posting an update",
         "complete_work": "Finishing the commission",
-        "refresh_workspace": "Looking at the builder's latest work",
-        "consult_manager": "Asking the planner",
+        "refresh_workspace": "Looking at the journeyman's latest work",
+        "consult_manager": "Asking the master",
         "report_done": "Reporting the work is finished",
         "report_progress": "Reporting progress",
         "submit_review": "Writing the review",
@@ -273,11 +273,11 @@ public struct LiveAgent: Identifiable, Equatable, Sendable {
     public static func chips(sessions: [WorkDetail.SessionRow], board: PieceBoard?, plannerSession: String) -> [LiveAgent] {
         var out: [LiveAgent] = []
         let planner = sessions.first { $0.role == "manager" }?.id ?? plannerSession
-        if !planner.isEmpty { out.append(LiveAgent(id: planner, label: "Planner", role: "manager")) }
+        if !planner.isEmpty { out.append(LiveAgent(id: planner, label: "Master", role: "manager")) }
         for role in ["worker", "reviewer"] {
             for s in sessions where s.role == role && !s.json.bool("exited") {
                 let piece = board?.pieces.first { role == "worker" ? $0.builderSession == s.id : $0.reviewerSession == s.id }
-                let name = role == "worker" ? "Builder" : "Reviewer"
+                let name = role == "worker" ? "Journeyman" : "Inspector"
                 out.append(LiveAgent(id: s.id, label: piece.map { "\(name): \($0.title)" } ?? name, role: role))
             }
         }

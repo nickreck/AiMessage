@@ -18,12 +18,12 @@ final class WorkCostSplitTests: XCTestCase {
     func testAZeroCostStillShows() {
         let s = WorkCostSplit.split([("manager", 0.0)])
         XCTAssertEqual(s?.workerShare, 0)
-        XCTAssertEqual(WorkCostSplit.text(s!, hasWorker: false), "Planner $0.00")
+        XCTAssertEqual(WorkCostSplit.text(s!, hasWorker: false), "Master $0.00")
     }
 
     func testText() {
         let s = WorkCostSplit.Split(manager: 1.2, worker: 3.4)
-        XCTAssertEqual(WorkCostSplit.text(s, hasWorker: true), "Planner $1.20 · Builder $3.40 (74%)")
-        XCTAssertEqual(WorkCostSplit.text(s, hasWorker: false), "Planner $1.20")
+        XCTAssertEqual(WorkCostSplit.text(s, hasWorker: true), "Master $1.20 · Journeyman $3.40 (74%)")
+        XCTAssertEqual(WorkCostSplit.text(s, hasWorker: false), "Master $1.20")
     }
 }
