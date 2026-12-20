@@ -152,20 +152,20 @@ func expect(t *testing.T, problems []Problem, wants ...string) {
 func TestCleanSitePasses(t *testing.T) {
 	root := site(t, map[string]string{
 		"docs/a.md": "# A\n\nSee [b](sub/b.md#part), [top](#a), [mail](mailto:x@example.com),\n" +
-			"[web](https://example.com/x), [contributing](https://github.com/nickreck/AiMessage/blob/master/CONTRIBUTING.md)\n" +
+			"[web](https://example.com/x), [contributing](https://github.com/nickreck/Guild/blob/master/CONTRIBUTING.md)\n" +
 			"and ![pic](img/p.png).\n\n[ref]: sub/b.md\n",
 		"docs/sub/b.md":        "# B\n\nBack to [a](../a.md#a) and the [folder](../sub2/).\n\n## Part\n",
 		"docs/sub2/index.html": "<p>hi</p>\n",
 		"docs/img/p.png":       "png",
 		"docs/_data/nav.yml": "- title: Start\n  pages:\n    - title: A\n      page: a.md\n    - title: B\n      page: \"sub/b.md\"\n" +
-			"    - title: Guide\n      url: https://github.com/nickreck/AiMessage/blob/master/CONTRIBUTING.md\n",
+			"    - title: Guide\n      url: https://github.com/nickreck/Guild/blob/master/CONTRIBUTING.md\n",
 		"docs/index.html": `<a href="{{ '/sub/b.html' | relative_url }}">B</a>` + "\n" +
 			`<link rel="stylesheet" href="{{ '/site.css' | relative_url }}">` + "\n" +
-			`<a href="https://github.com/nickreck/AiMessage">repo</a> <a href="#top">top</a>` + "\n",
+			`<a href="https://github.com/nickreck/Guild">repo</a> <a href="#top">top</a>` + "\n",
 		"docs/site.css": "body{}\n",
 		"docs/_layouts/doc.html": `{% for item in section.pages %}{% if item.url %}<a href="{{ item.url }}">` +
 			`{% else %}<a href="{{ item.page | replace: '.md', '.html' | prepend: '/' | relative_url }}">{% endif %}{% endfor %}` + "\n" +
-			`<a href="https://github.com/nickreck/AiMessage/edit/master/docs/{{ page.path }}">Edit</a>` + "\n",
+			`<a href="https://github.com/nickreck/Guild/edit/master/docs/{{ page.path }}">Edit</a>` + "\n",
 	})
 	expect(t, check(t, root))
 }
@@ -214,8 +214,8 @@ func TestLiquidInMarkdownFails(t *testing.T) {
 
 func TestMissingRepoFileFails(t *testing.T) {
 	root := site(t, map[string]string{
-		"docs/a.md": "# A\n\n[gone](https://github.com/nickreck/AiMessage/blob/master/NOPE.md)\n" +
-			"![gif](https://raw.githubusercontent.com/nickreck/AiMessage/master/assets/none.gif)\n",
+		"docs/a.md": "# A\n\n[gone](https://github.com/nickreck/Guild/blob/master/NOPE.md)\n" +
+			"![gif](https://raw.githubusercontent.com/nickreck/Guild/master/assets/none.gif)\n",
 	})
 	expect(t, check(t, root),
 		`docs/a.md:3 NOPE.md, which is not in the repository`,
@@ -291,7 +291,7 @@ func TestTemplateProblems(t *testing.T) {
 		"docs/_layouts/default.html": `<link rel="stylesheet" href="/site.css">` + "\n" +
 			`<a href="{{ '/nope.html' | relative_url }}">x</a>` + "\n" +
 			`<img src="{{ page.image }}">` + "\n" +
-			`<img src="https://raw.githubusercontent.com/nickreck/AiMessage/master/assets/none.gif">` + "\n",
+			`<img src="https://raw.githubusercontent.com/nickreck/Guild/master/assets/none.gif">` + "\n",
 		"docs/_includes/nav.html": `<a href="a.html">a</a>` + "\n",
 	})
 	expect(t, check(t, root),

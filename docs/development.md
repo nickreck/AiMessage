@@ -20,7 +20,7 @@
 | `apps/mac` | SwiftUI app: `AiMessage` (UI; the Swift target keeps its old name) and `AgentKit` (client, JSON, logic), with tests |
 | `api/openapi.json` | Checked-in API contract |
 | `scripts` | `build-mac-app.sh`, `smoke-test.sh`, `install-preview.sh`, `check-versions.sh`, `bump-version.sh`, `release-decide.sh`, `fetch-onnxruntime.sh` |
-| `Casks/aimessage.rb` | The Homebrew cask |
+| `Casks/guild.rb` | The Homebrew cask |
 
 ## Build and test
 

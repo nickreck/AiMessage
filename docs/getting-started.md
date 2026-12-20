@@ -11,8 +11,8 @@ Guild is a guild of AI craftsmen for your codebase. You ask for a **commission**
 - Claude Code, Grok, or both. Guild does not install them for you unless you ask: the app's onboarding and `GET /v1/tools` offer an installer command for each.
 
 ```bash
-brew tap nickreck/aimessage https://github.com/nickreck/AiMessage
-brew install --cask nickreck/aimessage/aimessage
+brew tap nickreck/guild https://github.com/nickreck/Guild
+brew install --cask nickreck/guild/guild
 brew install --cask claude-code grok-build
 ```
 

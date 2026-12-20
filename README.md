@@ -19,8 +19,8 @@ The app is called Guild; its command is still `aimessage`.
 ## Quick start
 
 ```bash
-brew tap nickreck/aimessage https://github.com/nickreck/AiMessage
-brew install --cask nickreck/aimessage/aimessage claude-code
+brew tap nickreck/guild https://github.com/nickreck/Guild
+brew install --cask nickreck/guild/guild claude-code
 aimessage setup        # sign in, pick a model, wire memory. Then:
 aimessage              # open the app, press n, and you are working
 ```
@@ -102,12 +102,12 @@ The Mac app and the command line are two front ends over one local daemon, one S
 The repository is a Homebrew tap and Guild ships as a cask. There is no formula.
 
 ```bash
-brew tap nickreck/aimessage https://github.com/nickreck/AiMessage
-brew install --cask nickreck/aimessage/aimessage
+brew tap nickreck/guild https://github.com/nickreck/Guild
+brew install --cask nickreck/guild/guild
 aimessage setup
 ```
 
-The cask installs `AiMessage.app` and links the bundled command line onto your path as `aimessage`. It needs macOS 26 or later and `gh` (Homebrew installs it). Update with `aimessage update`, which runs `brew upgrade --cask nickreck/aimessage/aimessage` and restarts the daemon.
+The cask installs `AiMessage.app` and links the bundled command line onto your path as `aimessage`. It needs macOS 26 or later and `gh` (Homebrew installs it). Update with `aimessage update`, which runs `brew upgrade --cask nickreck/guild/guild` and restarts the daemon.
 
 Install the agents separately. Guild finds them by name and checks that each binary identifies as the right product:
 

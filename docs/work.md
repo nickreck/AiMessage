@@ -235,7 +235,7 @@ The work item now starts its own worker. `POST /v1/work/{id}/handoff-session` re
 
 ## API
 
-All routes are in [`api/openapi.json`](https://github.com/nickreck/AiMessage/blob/master/api/openapi.json). Errors are `{"error": ...}`; `404` for an unknown item, `409` for a closed one, for a change the state does not allow (see [Pause, resume and cancel](#pause-resume-and-cancel)) and for a budget warning on create (see below), `400` for a bad request.
+All routes are in [`api/openapi.json`](https://github.com/nickreck/Guild/blob/master/api/openapi.json). Errors are `{"error": ...}`; `404` for an unknown item, `409` for a closed one, for a change the state does not allow (see [Pause, resume and cancel](#pause-resume-and-cancel)) and for a budget warning on create (see below), `400` for a bad request.
 
 | Route | Does |
 |---|---|

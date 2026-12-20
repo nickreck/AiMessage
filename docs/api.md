@@ -90,7 +90,7 @@ Creating a session answers `409` with `budget_warning` when a limit is at 80 per
 
 ## OpenAPI
 
-The document is generated from the daemon's route table, with request and response schemas derived by reflection from the Go types for the main routes (sessions, settings, models, repos, tools, issues, analytics, memory search); other routes list method, path and a summary only. It is served at `GET /v1/openapi.json`, printed by `aimessage api-schema`, and checked in at [`api/openapi.json`](https://github.com/nickreck/AiMessage/blob/master/api/openapi.json). CI fails if the file differs from the generated output, so regenerate it after changing routes or API types:
+The document is generated from the daemon's route table, with request and response schemas derived by reflection from the Go types for the main routes (sessions, settings, models, repos, tools, issues, analytics, memory search); other routes list method, path and a summary only. It is served at `GET /v1/openapi.json`, printed by `aimessage api-schema`, and checked in at [`api/openapi.json`](https://github.com/nickreck/Guild/blob/master/api/openapi.json). CI fails if the file differs from the generated output, so regenerate it after changing routes or API types:
 
 ```bash
 go run ./cmd/aimessage api-schema > api/openapi.json

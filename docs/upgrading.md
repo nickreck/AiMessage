@@ -4,6 +4,13 @@
 
 The app was called AiMessage and is now called **Guild**. There is nothing to migrate. The command is still `aimessage`, the data folder is still `~/.aimessage`, the environment variables are still `AIMESSAGE_*`, and the app is still `AiMessage.app`. Your sessions, commissions, settings, memory and Keychain secrets stay where they are. Update as usual with `aimessage update`.
 
+The Homebrew cask is now `guild` in the tap `nickreck/guild` (the repository is `nickreck/Guild`). Installs made earlier keep working: the old tap redirects to the new repository and `aimessage update` upgrades the cask under its new name. To switch to the new tap name, run:
+
+```bash
+brew untap nickreck/aimessage
+brew tap nickreck/guild https://github.com/nickreck/Guild
+```
+
 ## Upgrading from agentctl
 
 AiMessage (now Guild) is the new name of agentctl. Your sessions, settings, to-dos and memory carry over on their own. Here is the whole move:
@@ -14,8 +21,8 @@ AiMessage (now Guild) is the new name of agentctl. Your sessions, settings, to-d
   agentctl quit                    # the old command; stops the old daemon
   brew uninstall --cask agentctl   # removes the old app, keeps your data
   brew untap nickreck/agentctl     # the tap had the old repository's name
-  brew tap nickreck/aimessage https://github.com/nickreck/AiMessage
-  brew install --cask nickreck/aimessage/aimessage
+  brew tap nickreck/guild https://github.com/nickreck/Guild
+  brew install --cask nickreck/guild/guild
   aimessage setup
   ```
 
