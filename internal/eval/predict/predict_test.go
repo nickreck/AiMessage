@@ -82,7 +82,9 @@ func TestExpectedFinishGivesTheDeliveryTabsDates(t *testing.T) {
 		if len(fs) != 1 {
 			t.Fatalf("%s: forecasts %+v", id, fs)
 		}
-		date := func(sec float64) string { return now.Add(time.Duration(sec * float64(time.Second))).Format("2006-01-02") }
+		date := func(sec float64) string {
+			return now.Add(time.Duration(sec * float64(time.Second))).Format("2006-01-02")
+		}
 		if got := date(fs[0].Quantiles[0].Value); got != *prod.ExpectedFinishP50 {
 			t.Errorf("%s: P50 date %s, Delivery tab %s", id, got, *prod.ExpectedFinishP50)
 		}
