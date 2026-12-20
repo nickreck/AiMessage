@@ -119,6 +119,48 @@ func Merge(dir string, number int, method string) error {
 	return err
 }
 
+// Ready marks a draft pull request ready for review.
+func Ready(dir string, number int) error {
+	_, err := gh(dir, "pr", "ready", strconv.Itoa(number))
+	return err
+}
+
+// AddLabels adds labels to a pull request in one call. An empty list does
+// nothing.
+func AddLabels(dir string, number int, labels []string) error {
+	if len(labels) == 0 {
+		return nil
+	}
+	_, err := gh(dir, "pr", "edit", strconv.Itoa(number), "--add-label", strings.Join(labels, ","))
+	return err
+}
+
+// MergeMethods picks the merge method the repository allows, preferring
+// squash, then merge, then rebase.
+func MergeMethods(dir string) (string, error) {
+	out, err := gh(dir, "repo", "view", "--json", "squashMergeAllowed,mergeCommitAllowed,rebaseMergeAllowed")
+	if err != nil {
+		return "", err
+	}
+	var raw struct {
+		Squash bool `json:"squashMergeAllowed"`
+		Merge  bool `json:"mergeCommitAllowed"`
+		Rebase bool `json:"rebaseMergeAllowed"`
+	}
+	if err := json.Unmarshal([]byte(out), &raw); err != nil {
+		return "", err
+	}
+	switch {
+	case raw.Squash:
+		return "squash", nil
+	case raw.Merge:
+		return "merge", nil
+	case raw.Rebase:
+		return "rebase", nil
+	}
+	return "", fmt.Errorf("the repository allows no merge method")
+}
+
 // View refreshes one pull request.
 func View(dir string, number int) (PR, error) {
 	args := []string{"pr", "view"}
@@ -156,11 +198,16 @@ func DefaultBranch(dir string) string {
 // Detail is a pull request with its CI checks and conversation.
 type Detail struct {
 	PR
-	Draft    bool
-	Review   string
-	CI       string
-	Checks   []Check
-	Comments []Comment
+	Draft  bool
+	Body   string // the description
+	Review string
+	// MergeState is GitHub's mergeStateStatus: CLEAN, BLOCKED, BEHIND, DIRTY,
+	// UNSTABLE, HAS_HOOKS or UNKNOWN.
+	MergeState string
+	HeadSHA    string
+	CI         string
+	Checks     []Check
+	Comments   []Comment
 	// Lifecycle and size; zero when GitHub did not say.
 	CreatedAt, MergedAt, ClosedAt time.Time
 	Additions, Deletions          int
@@ -283,7 +330,7 @@ func ViewDetail(dir string, number int) (Detail, error) {
 func ViewDetailRef(dir, ref string) (Detail, error) {
 	out, err := gh(dir, "pr", "view", ref, "--json",
 		"number,url,state,title,baseRefName,headRefName,isDraft,reviewDecision,statusCheckRollup,comments,reviews,"+
-			"createdAt,closedAt,mergedAt,additions,deletions,changedFiles,commits,author,labels")
+			"createdAt,closedAt,mergedAt,additions,deletions,changedFiles,commits,author,labels,body,mergeStateStatus,headRefOid")
 	if err != nil {
 		return Detail{}, err
 	}
@@ -295,6 +342,9 @@ func ViewDetailRef(dir, ref string) (Detail, error) {
 		Base           string     `json:"baseRefName"`
 		Head           string     `json:"headRefName"`
 		IsDraft        bool       `json:"isDraft"`
+		Body           string     `json:"body"`
+		MergeState     string     `json:"mergeStateStatus"`
+		HeadSHA        string     `json:"headRefOid"`
 		ReviewDecision string     `json:"reviewDecision"`
 		CreatedAt      time.Time  `json:"createdAt"`
 		ClosedAt       time.Time  `json:"closedAt"`
@@ -327,8 +377,9 @@ func ViewDetailRef(dir, ref string) (Detail, error) {
 		return Detail{}, err
 	}
 	d := Detail{
-		PR:        PR{Number: raw.Number, URL: raw.URL, State: raw.State, Title: raw.Title, Base: raw.Base, Head: raw.Head},
-		Draft:     raw.IsDraft,
+		PR:    PR{Number: raw.Number, URL: raw.URL, State: raw.State, Title: raw.Title, Base: raw.Base, Head: raw.Head},
+		Draft: raw.IsDraft,
+		Body:  raw.Body, MergeState: raw.MergeState, HeadSHA: raw.HeadSHA,
 		Review:    raw.ReviewDecision,
 		CreatedAt: raw.CreatedAt, MergedAt: raw.MergedAt, ClosedAt: raw.ClosedAt,
 		Additions: raw.Additions, Deletions: raw.Deletions, ChangedFiles: raw.ChangedFiles,
