@@ -14,6 +14,48 @@ final class WorkPagesTests: XCTestCase {
         return try XCTUnwrap(WorkEntry(j))
     }
 
+    // MARK: Tabs
+
+    func testTabsNumberPiecesInOrderFromOne() throws {
+        let b = try board(["api", "ui", "db"])
+        let tabs = WorkPages.tabs(WorkPages.list(board: b, hasWorker: false, hasPullRequest: false), board: b)
+        XCTAssertEqual(tabs.map(\.badge), [nil, nil, "1", "2", "3", nil])
+    }
+
+    func testTabsNonPiecePagesHaveNoBadge() throws {
+        let pages: [WorkPage] = [.overview, .master, .worker, .pullRequest, .bugs]
+        let tabs = WorkPages.tabs(pages, board: nil)
+        XCTAssertEqual(tabs.map(\.badge), [nil, nil, nil, nil, nil])
+        XCTAssertEqual(tabs.map(\.help), ["Overview", "Master", "Builder", "Pull request", "Bugs"])
+        XCTAssertEqual(tabs.map(\.symbol), pages.map(\.symbol))
+    }
+
+    func testTabsMissingPieceFallsBackToItsID() throws {
+        let tabs = WorkPages.tabs([.piece("gone")], board: try board(["api"]))
+        XCTAssertEqual(tabs.first?.title, "gone")
+        XCTAssertEqual(tabs.first?.help, "Piece 1: gone")
+        XCTAssertEqual(WorkPages.tabs([.piece("x")], board: nil).first?.title, "x")
+    }
+
+    func testTabsHelpNamesPieceNumberAndTitle() throws {
+        let b = try board(["api", "ui"])
+        let tabs = WorkPages.tabs([.piece("api"), .piece("ui")], board: b)
+        XCTAssertEqual(tabs.map(\.help), ["Piece 1: Api", "Piece 2: Ui"])
+        XCTAssertEqual(tabs.map(\.title), ["Api", "Ui"])
+        XCTAssertEqual(tabs.map(\.page), [.piece("api"), .piece("ui")])
+    }
+
+    func testTabsOfNoPagesIsEmpty() {
+        XCTAssertTrue(WorkPages.tabs([], board: nil).isEmpty)
+    }
+
+    func testTabsKeepNumberingWhenPullRequestAndBugsFollow() throws {
+        let b = try board(["api", "ui"])
+        let tabs = WorkPages.tabs(WorkPages.list(board: b, hasWorker: false, hasPullRequest: true), board: b)
+        XCTAssertEqual(tabs.map(\.badge), [nil, nil, "1", "2", nil, nil])
+        XCTAssertEqual(tabs.last?.help, "Bugs")
+    }
+
     // MARK: Page list
 
     func testPiecesModeListsOnePagePerPiece() throws {
