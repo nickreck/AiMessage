@@ -655,3 +655,34 @@ public struct ChatCommand: Equatable, Sendable, Identifiable {
         return starts + inside
     }
 }
+
+/// Which suggested command is highlighted in the composer, and whether the list was dismissed.
+public struct CommandPicker: Equatable, Sendable {
+    public private(set) var index = 0
+    private var dismissedAt: String?
+
+    public init() {}
+
+    /// The list shows when there are suggestions and it was not dismissed for this very text.
+    public func showing(_ text: String, count: Int) -> Bool { count > 0 && dismissedAt != text }
+
+    /// The text changed: the first row is highlighted again and a dismissed list may come back.
+    public mutating func textChanged() {
+        index = 0
+        dismissedAt = nil
+    }
+
+    /// Moves the highlight up (-1) or down (1), staying within the list.
+    public mutating func move(_ delta: Int, count: Int) {
+        guard count > 0 else { index = 0; return }
+        index = min(max(index + delta, 0), count - 1)
+    }
+
+    /// Hides the list until the text changes.
+    public mutating func dismiss(_ text: String) { dismissedAt = text }
+
+    /// The highlighted command, clamped in case the list shrank.
+    public func highlighted(in list: [ChatCommand]) -> ChatCommand? {
+        list.isEmpty ? nil : list[min(index, list.count - 1)]
+    }
+}
