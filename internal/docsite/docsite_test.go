@@ -72,7 +72,7 @@ func TestDocsSiteHasThePlannedPages(t *testing.T) {
 }
 
 // TestConfigSetsBaseurlAndPlugins reads docs/_config.yml as text: the site
-// lives under /AiMessage and needs these github-pages plugins.
+// lives under /Guild (the repository name) and needs these github-pages plugins.
 func TestConfigSetsBaseurlAndPlugins(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join(repoRoot(t), "docs", "_config.yml"))
 	if err != nil {
@@ -80,7 +80,7 @@ func TestConfigSetsBaseurlAndPlugins(t *testing.T) {
 	}
 	cfg := string(b)
 	for _, want := range []string{
-		"baseurl: /AiMessage",
+		"baseurl: /Guild",
 		"url: https://nickreck.github.io",
 		"jekyll-relative-links",
 		"jekyll-optional-front-matter",

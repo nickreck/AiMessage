@@ -39,6 +39,8 @@ final class AppModel: ObservableObject {
     @Published var sheet: SheetKind?
     @Published var status = "Connecting"
     @Published var toast: String?
+    /// Goes up when the daemon changes to-dos on its own (a to-do named from its description), so open lists reload.
+    @Published var todosRevision = 0
     @Published var update: JSON?
     @Published var query = "" {
         didSet { if query != oldValue { resetPaging() } }
@@ -538,6 +540,8 @@ final class AppModel: ObservableObject {
                     scheduleReload()
                 case "session", "git":
                     scheduleReload()
+                case "todos":
+                    todosRevision += 1
                 case "quit":
                     if !quitting {
                         daemonQuit = true

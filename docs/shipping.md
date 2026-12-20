@@ -40,7 +40,7 @@ Editor and lazygit helper terminals in the session's worktree are in the session
 aimessage issue [--bug|--feature] TITLE [-m BODY | --template] [--image FILE]...
 ```
 
-Files a GitHub issue with `gh issue create` in the repo named by the `issue_repo` setting (default `nickreck/AiMessage`).
+Files a GitHub issue with `gh issue create` in the repo named by the `issue_repo` setting (default `nickreck/Guild`).
 
 - The label is `bug` or `enhancement`. The title is not prefixed. `issue` and `bug` default to a bug; `feedback` defaults to a feature; `--feature` or `--idea` selects a feature.
 - A body is required: `-m`, typed at the prompt (finish with an empty line), or `--template` for a skeleton.

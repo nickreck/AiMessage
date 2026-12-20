@@ -965,6 +965,18 @@ func (m *Manager) Rename(id, name string) error {
 	return m.update(id, func(rec *store.Session) { rec.Name = name })
 }
 
+// RenameFrom changes the display name only while it is still from, so a name the owner typed in
+// the meantime is kept. It reports whether the name changed.
+func (m *Manager) RenameFrom(id, from, to string) (bool, error) {
+	changed := false
+	err := m.update(id, func(rec *store.Session) {
+		if rec.Name == from {
+			rec.Name, changed = to, true
+		}
+	})
+	return changed, err
+}
+
 // Kill stops the process and leaves the session in the list.
 func (m *Manager) Kill(id string) error {
 	m.mu.Lock()

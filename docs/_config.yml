@@ -17,7 +17,7 @@ description: >-
   master who approves.
 tagline: Careful work, in small pieces, checked before it counts.
 url: https://nickreck.github.io
-baseurl: /AiMessage
+baseurl: /Guild
 repository: nickreck/Guild
 lang: en
 

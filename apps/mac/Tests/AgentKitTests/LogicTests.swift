@@ -172,6 +172,17 @@ final class LogicTests: XCTestCase {
         XCTAssertNil(SessionOrder.date("nope"))
     }
 
+    func testTodoCanSaveNeedsADescription() {
+        XCTAssertTrue(TodoStyle.canSave(original: "", description: "make search faster"))
+        XCTAssertFalse(TodoStyle.canSave(original: "old", description: " \n"))
+        XCTAssertTrue(TodoStyle.canSave(original: "", description: ""), "an old title-only to-do can still be saved")
+    }
+
+    func testTodoEditFieldsRenameOnlyWhenTheDescriptionChanges() {
+        XCTAssertEqual(TodoStyle.editFields(original: "same", description: "same "), ["notes": "same "])
+        XCTAssertEqual(TodoStyle.editFields(original: "old", description: "new"), ["notes": "new", "title": "", "prompt": ""])
+    }
+
     func testTodoStyle() {
         XCTAssertEqual(TodoStyle.marks(0), "")
         XCTAssertEqual(TodoStyle.marks(2), "!!")

@@ -3,7 +3,7 @@ name: Pages
 # Builds the Guild website from docs/ with Jekyll (docs/_config.yml).
 # A pull request that touches docs/ only builds it, so a broken site fails the
 # check before it merges. A push to master, or a manual run, also deploys it to
-# https://nickreck.github.io/AiMessage/ (Settings > Pages > Source must be
+# https://nickreck.github.io/Guild/ (Settings > Pages > Source must be
 # "GitHub Actions"). go test ./internal/docsite checks the links and the
 # sidebar in CI as well.
 
