@@ -1,92 +1,20 @@
 import AgentKit
 import SwiftUI
 
-/// How involved, who plans and the budget, as rows of one card, in the style of System Settings.
-/// Used by the New request sheet; the Home box shows `PlanOptionsCard` instead.
-struct RequestOptionsCard: View {
-    @EnvironmentObject var model: AppModel
-    @Binding var draft: RequestDraft
+/// The master choices the New commission sheet offers in its card. The Home box leaves this out: its model chip picks the master.
+struct PlannerRowConfig {
     /// The planner choices (from GET /v1/models).
     let models: [JSON]
     /// Set when the planner is chosen here, so the app's default stops replacing it.
-    @Binding var pickedPlanner: Bool
-
-    private var planners: [JSON] { PlannerChoices.models(models) }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                optionLabel("How involved", "Change it any time while it works.",
-                            help: "You can change this at any time while it works. Questions already waiting stay open.")
-                JobDialsControl(level: $draft.level, dials: $draft.dials)
-                    .padding(.horizontal, AppSpacing.xs)
-            }
-            .padding(AppSpacing.xl)
-            Divider()
-            JobKindRow(shape: $draft.shape)
-            Divider()
-            ReviewStrictnessRow(reviewRounds: $draft.reviewRounds, consultLimit: $draft.consultLimit, settings: model.settings)
-            Divider()
-            HStack(alignment: .center, spacing: AppSpacing.xl) {
-                VStack(alignment: .leading, spacing: AppSpacing.hairline) {
-                    optionLabel("Master", "Reads your project and writes the plan.",
-                                help: "The master reads your project, writes the plan and splits the work. It cannot change anything until you approve.")
-                    let hint = ModelNames.costHint(draft.plannerModel)
-                    if !hint.isEmpty { Text(hint).font(AppFont.meta).foregroundStyle(.secondary) }
-                }
-                Spacer(minLength: AppSpacing.lg)
-                Picker("Master", selection: pickedPlannerBinding) {
-                    if draft.plannerModel.isEmpty { Text("Default").tag("") }
-                    if !draft.plannerModel.isEmpty && !planners.contains(where: { $0.str("id") == draft.plannerModel }) {
-                        Text(ModelNames.friendly(draft.plannerModel)).tag(draft.plannerModel)
-                    }
-                    ForEach(Array(planners.enumerated()), id: \.offset) { _, m in
-                        Text(ModelNames.friendly(m.str("id"))).tag(m.str("id"))
-                    }
-                }
-                .labelsHidden().fixedSize()
-                Picker("Care", selection: $draft.plannerEffort) {
-                    ForEach(ModelChoice.efforts(tool: "claude"), id: \.id) { e in
-                        Text(e.label).tag(e.id == ModelChoice.defaultEffort ? "" : e.id)
-                    }
-                }
-                .labelsHidden().fixedSize()
-                .help("How much care the master takes")
-            }
-            .padding(AppSpacing.xl)
-            Divider()
-            HStack(alignment: .center, spacing: AppSpacing.xl) {
-                optionLabel("Budget", "Asks before spending more.",
-                            help: "The commission pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
-                Spacer(minLength: AppSpacing.lg)
-                Text("$").foregroundStyle(.secondary)
-                TextField("", text: $draft.budgetText, prompt: Text(defaultBudgetPrompt))
-                    .textFieldStyle(.roundedBorder).zoomedFrame(width: 110).multilineTextAlignment(.trailing)
-                    .accessibilityLabel("Budget in dollars")
-            }
-            .padding(AppSpacing.xl)
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overviewCardBackground()
-    }
-
-    private func optionLabel(_ title: String, _ hint: String, help: String) -> some View {
-        RequestOptionLabel(title: title, hint: hint, help: help)
-    }
-
-    /// Choosing a planner here stops the app's default from replacing it when settings load later.
-    private var pickedPlannerBinding: Binding<String> {
-        Binding(get: { draft.plannerModel }, set: { draft.plannerModel = $0; pickedPlanner = true })
-    }
-
-    private var defaultBudgetPrompt: String { RequestBudget.prompt(model.settings) }
+    let picked: Binding<Bool>
 }
 
-/// How involved and the budget, in a card that sits under the Home box while "Job" is chosen. The planner model
-/// is picked in the chip next to the mode, so it is not here.
-struct PlanOptionsCard: View {
+/// How involved, kind of job, who plans (when `planner` is given) and the budget, as rows of one card in the style of
+/// System Settings. Used by both the New job sheet and the Home box.
+struct JobOptionsCard: View {
     @EnvironmentObject var model: AppModel
     @Binding var draft: RequestDraft
+    var planner: PlannerRowConfig?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -100,8 +28,10 @@ struct PlanOptionsCard: View {
             Divider()
             JobKindRow(shape: $draft.shape)
             Divider()
-            ReviewStrictnessRow(reviewRounds: $draft.reviewRounds, consultLimit: $draft.consultLimit, settings: model.settings)
-            Divider()
+            if let planner {
+                PlannerRow(draft: $draft, models: PlannerChoices.models(planner.models), picked: planner.picked)
+                Divider()
+            }
             HStack(alignment: .center, spacing: AppSpacing.xl) {
                 RequestOptionLabel(title: "Budget", hint: "Asks before spending more.",
                                    help: "The commission pauses and asks you before it spends more. You get a warning at 80%. Leave empty to use the default from Settings.")
@@ -118,14 +48,56 @@ struct PlanOptionsCard: View {
     }
 }
 
-/// "Kind of job": how the planner should approach the job. Its one-line explanation sits under the label.
+/// "Planner": which model plans and how much care it takes.
+private struct PlannerRow: View {
+    @Binding var draft: RequestDraft
+    let models: [JSON]
+    let picked: Binding<Bool>
+
+    var body: some View {
+        HStack(alignment: .center, spacing: AppSpacing.xl) {
+            VStack(alignment: .leading, spacing: AppSpacing.hairline) {
+                RequestOptionLabel(title: "Master", hint: "Reads your project and writes the plan.",
+                                   help: "The master reads your project, writes the plan and splits the work. It cannot change anything until you approve.")
+                let hint = ModelNames.costHint(draft.plannerModel)
+                if !hint.isEmpty { Text(hint).font(AppFont.meta).foregroundStyle(.secondary) }
+            }
+            Spacer(minLength: AppSpacing.lg)
+            Picker("Master", selection: pickedBinding) {
+                if draft.plannerModel.isEmpty { Text("Default").tag("") }
+                if !draft.plannerModel.isEmpty && !models.contains(where: { $0.str("id") == draft.plannerModel }) {
+                    Text(ModelNames.friendly(draft.plannerModel)).tag(draft.plannerModel)
+                }
+                ForEach(Array(models.enumerated()), id: \.offset) { _, m in
+                    Text(ModelNames.friendly(m.str("id"))).tag(m.str("id"))
+                }
+            }
+            .labelsHidden().fixedSize()
+            Picker("Care", selection: $draft.plannerEffort) {
+                ForEach(ModelChoice.efforts(tool: "claude"), id: \.id) { e in
+                    Text(e.label).tag(e.id == ModelChoice.defaultEffort ? "" : e.id)
+                }
+            }
+            .labelsHidden().fixedSize()
+            .help("How much care the master takes")
+        }
+        .padding(AppSpacing.xl)
+    }
+
+    /// Choosing a planner here stops the app's default from replacing it when settings load later.
+    private var pickedBinding: Binding<String> {
+        Binding(get: { draft.plannerModel }, set: { draft.plannerModel = $0; picked.wrappedValue = true })
+    }
+}
+
+/// "Kind of commission": how the planner should approach the job. The line under the label explains the chosen kind.
 struct JobKindRow: View {
     @Binding var shape: String
 
     var body: some View {
         HStack(alignment: .center, spacing: AppSpacing.xl) {
             VStack(alignment: .leading, spacing: AppSpacing.hairline) {
-                RequestOptionLabel(title: "Kind of commission", hint: "Tells the master how to approach it.",
+                RequestOptionLabel(title: "Kind of commission", hint: "",
                                    help: "Tells the master how to approach the commission. Leave it on Let the master decide when unsure.")
                 Text(JobKind.choice(shape).help).font(AppFont.meta).foregroundStyle(.secondary)
             }
@@ -139,41 +111,6 @@ struct JobKindRow: View {
     }
 }
 
-/// "Review strictness": the two per-job limits, each a stepper. A value left alone shows the Settings default.
-struct ReviewStrictnessRow: View {
-    @Binding var reviewRounds: Int
-    @Binding var consultLimit: Int
-    /// GET /v1/settings, for the value shown while a stepper is left alone.
-    let settings: JSON
-
-    var body: some View {
-        HStack(alignment: .center, spacing: AppSpacing.xl) {
-            RequestOptionLabel(title: "Review strictness", hint: "When a stronger journeyman takes over.",
-                               help: "A part that is sent back this many times after review, or whose journeyman asks this many questions, moves to a stronger journeyman.")
-            Spacer(minLength: AppSpacing.lg)
-            VStack(alignment: .trailing, spacing: AppSpacing.md) {
-                stepper("Send-backs", value: $reviewRounds, range: ReviewStrictness.roundsRange,
-                        fallback: ReviewStrictness.effectiveRounds(settings))
-                stepper("Questions", value: $consultLimit, range: ReviewStrictness.consultRange,
-                        fallback: ReviewStrictness.effectiveConsultLimit(settings))
-            }
-        }
-        .padding(AppSpacing.xl)
-    }
-
-    /// One limit: its name, its value (marked as the default while the draft is 0), and a stepper that sets the draft.
-    private func stepper(_ name: String, value: Binding<Int>, range: ClosedRange<Int>, fallback: Int) -> some View {
-        let isDefault = value.wrappedValue == 0
-        let shown = isDefault ? fallback : value.wrappedValue
-        return HStack(spacing: AppSpacing.md) {
-            Text(name).font(AppFont.meta).foregroundStyle(.secondary)
-            Text(isDefault ? "\(shown) (default)" : "\(shown)").font(AppFont.label).monospacedDigit()
-            Stepper(name, value: Binding(get: { shown }, set: { value.wrappedValue = $0 }), in: range)
-                .labelsHidden()
-        }
-    }
-}
-
 /// A row's name with its one-line hint.
 struct RequestOptionLabel: View {
     let title: String
@@ -183,7 +120,7 @@ struct RequestOptionLabel: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: AppSpacing.md) {
             Text(title).font(AppFont.label)
-            Text(hint).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1)
+            if !hint.isEmpty { Text(hint).font(AppFont.meta).foregroundStyle(.secondary).lineLimit(1) }
         }
         .help(help)
     }

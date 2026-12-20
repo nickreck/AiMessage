@@ -1,6 +1,6 @@
 # Tour of the Mac app
 
-Everything the app does, in the order you will meet it. One window holds all your work. A **commission** is something you ask for: a master makes a plan, you approve it, journeymen do the work, and you review one deliverable. An **errand** goes straight to one agent, in a chat or its terminal, with the developer tools (Ship, Change Model, Compare, the side-by-side lanes) to hand. You start them from the same three buttons.
+Everything the app does, in the order you will meet it. The recordings below were made before the rename, so they still show the old name, AiMessage, where the app now says Guild. One window holds all your work. A **commission** is something you ask for: a master makes a plan, you approve it, journeymen do the work, and you review one deliverable. An **errand** goes straight to one agent, in a chat or its terminal, with the developer tools (Ship, Change Model, Compare, the side-by-side lanes) to hand. You start them from the same three buttons.
 
 ## The work page
 

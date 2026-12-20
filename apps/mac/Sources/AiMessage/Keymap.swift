@@ -22,7 +22,7 @@ enum Keymap {
         "history": "Past and closed errands.", "retry": "Restart a stopped errand.",
         "budget": "Open spend and limits.", "usage": "Open usage.", "analytics": "Spend, usage and hours.",
         "settings": "Open Settings.", "refresh": "Reload everything from the daemon.", "help": "List the keys.",
-        "quit": "Quit AiMessage. :q is typed like in Vim.", "feedback": "Report an issue.", "memory": "Search shared memory.",
+        "quit": "Quit Guild. :q is typed like in Vim.", "feedback": "Report an issue.", "memory": "Search shared memory.",
         "todos": "Open the to-do list.", "doctor": "Check the setup.", "palette": "Go to or do anything.",
         "sidebar": "Back out of a page to the Work page, with every commission and errand.",
         "back": "Switch between an errand's chat or terminal and its overview. Also detaches the CLI.",

@@ -1,6 +1,6 @@
 # Sessions
 
-A session is one agent (Claude Code or Grok) running in a terminal that the daemon owns. Closing the Mac app window quits AiMessage (see [Quitting](#quitting)); open sessions resume the next time it starts. Sessions survive closing your terminal and quitting the command line. Each session normally gets its own git branch and worktree.
+A session is one agent (Claude Code or Grok) running in a terminal that the daemon owns. It is what an errand is made of, and a [commission](work.md) starts sessions too: one for the master, one per journeyman and one per inspector. This page is about sessions you start yourself. Closing the Mac app window quits Guild (see [Quitting](#quitting)); open sessions resume the next time it starts. Sessions survive closing your terminal and quitting the command line. Each session normally gets its own git branch and worktree.
 
 ## Starting a session
 
@@ -52,7 +52,7 @@ The effort is sent as `effort` on `POST /v1/sessions`. It is empty (the tool's d
 
 For "here is a problem, go solve it". In the Mac app it is the **Fast lane** switch of **New request** (`n`): describe the problem, attach screenshots, logs or a screen recording (paste them with `cmd+v`, drop them on the sheet, or use the paperclip), choose the project and press `cmd+return`. A quick session starts in the background on the cheapest Claude model available and shows on Home and in the sidebar as a fast lane request. The same thing from a terminal is `aimessage new --quick [--attach FILE ...] "text"`.
 
-A quick session is an ordinary chat session in its own branch and worktree, marked with a bolt in the sidebar (a fast lane request). The agent is told to own the problem: investigate before acting, make ordinary engineering decisions alone, make the smallest change that works, run the relevant tests until they pass, then stop and report what changed and how it checked. It may ask you at most two questions, and only about something important that the code cannot answer. A third question is denied automatically with "Decide yourself and state the assumption in your final report", so it states the assumption in its report instead. Restarting AiMessage does not give it a new allowance. Running a [to-do](todos.md) starts a quick session too.
+A quick session is an ordinary chat session in its own branch and worktree, marked with a bolt in the sidebar (a fast lane request). The agent is told to own the problem: investigate before acting, make ordinary engineering decisions alone, make the smallest change that works, run the relevant tests until they pass, then stop and report what changed and how it checked. It may ask you at most two questions, and only about something important that the code cannot answer. A third question is denied automatically with "Decide yourself and state the assumption in your final report", so it states the assumption in its report instead. Restarting Guild does not give it a new allowance. Running a [to-do](todos.md) starts a quick session too.
 
 A screen recording (`.mov`, `.mp4`, `.m4v`) is sent as the file plus up to eight evenly spaced still frames as PNG pictures, because the agent cannot watch video. A single file can be at most 25 MB. The question limit and the quick contract apply to Claude; other agents get the session and its attachments without them. A quick session is `role: "quick"` on `POST /v1/sessions`, with `attachments` as `{name, media_type, data}` (base64), as in a chat send.
 
@@ -62,7 +62,7 @@ A screen recording (`.mov`, `.mp4`, `.m4v`) is sent as the file plus up to eight
 
 ### Memory context
 
-When memory is on and you give a prompt, the daemon looks up what memory knows about the project and the task. Grok receives that as a rules file (`--rules`) because its prompt hook cannot add context. Claude receives it through the memory hooks. See [Memory](memory.md).
+When memory is on and you give a prompt, the daemon looks up what memory knows about the project and the errand. Grok receives that as a rules file (`--rules`) because its prompt hook cannot add context. Claude receives it through the memory hooks. See [Memory](memory.md).
 
 ## Chat view
 
@@ -114,9 +114,9 @@ aimessage attach SESSION     # alias: open
 | `finished` | The process exited with code 0 |
 | `stopped` | The process exited with a non-zero code, or you killed it |
 
-AiMessage passes every session its own hook settings, so the agent reports its state directly: a prompt submit or a tool call means `working`, a stop means `waiting`, and a permission request means `approval`. A Claude notification that is not about permission (for example an idle reminder) counts as `waiting`. These changes carry the source `hook`.
+Guild passes every session its own hook settings, so the agent reports its state directly: a prompt submit or a tool call means `working`, a stop means `waiting`, and a permission request means `approval`. A Claude notification that is not about permission (for example an idle reminder) counts as `waiting`. These changes carry the source `hook`.
 
-If hooks are not firing, AiMessage falls back to watching output: a session that printed within the last five seconds is `working`, otherwise `waiting`. A `working` session that has gone quiet for 30 seconds becomes `waiting`. These carry the source `fallback`, so you can tell the two apart in `aimessage ls --json` (`status_source`). Exit always wins and sets `finished` or `stopped`.
+If hooks are not firing, Guild falls back to watching output: a session that printed within the last five seconds is `working`, otherwise `waiting`. A `working` session that has gone quiet for 30 seconds becomes `waiting`. These carry the source `fallback`, so you can tell the two apart in `aimessage ls --json` (`status_source`). Exit always wins and sets `finished` or `stopped`.
 
 `aimessage ls` shows a marker, the id prefix, name, repo, tool and model, the status and a short git summary. `ls --watch` redraws on every change; `ls --json` prints the raw rows; `ls --history` lists closed sessions.
 
@@ -176,15 +176,15 @@ aimessage reopen SESSION     # resume a closed session
 
 ## Quitting
 
-Closing the Mac app window, pressing Cmd-W on the last window, and Cmd-Q (or `q` in the session list) all quit AiMessage. If no session is working, it quits at once. If any session is working or waiting for approval, the app asks:
+Closing the Mac app window, pressing Cmd-W on the last window, and Cmd-Q (or `q` in the session list) all quit Guild. If no session is working, it quits at once. If any session is working or waiting for approval, the app asks:
 
-- **Quit When Finished** closes the window now and stops AiMessage once every session is done or waiting for you.
-- **Quit Now** stops the sessions. AiMessage reopens them next time, but the step in progress is interrupted.
+- **Quit When Finished** closes the window now and stops Guild once every session is done or waiting for you.
+- **Quit Now** stops the sessions. Guild reopens them next time, but the step in progress is interrupted.
 - **Cancel** keeps everything running.
 
-Only live sessions that are working or need approval count as busy; sessions waiting for you, finished or stopped do not. A session waiting for approval keeps AiMessage running until you answer it. A scheduled quit is cancelled by opening the app again, starting or reopening a session, or `aimessage quit --cancel`. `aimessage quit --when-idle` schedules the same quit from the command line.
+Only live sessions that are working or need approval count as busy; sessions waiting for you, finished or stopped do not. A session waiting for approval keeps Guild running until you answer it. A scheduled quit is cancelled by opening the app again, starting or reopening a session, or `aimessage quit --cancel`. `aimessage quit --when-idle` schedules the same quit from the command line.
 
-AiMessage only keeps running in the background after the window closes if you chose Quit When Finished.
+Guild only keeps running in the background after the window closes if you chose Quit When Finished.
 
 ## Helper terminals
 
@@ -194,4 +194,4 @@ The app can open an editor, `lazygit` or a login shell in a session's worktree. 
 
 [Shipping](shipping.md) covers commit, push and pull requests. [Command line](command-line.md) lists every flag.
 
-**Grok Build only.** AiMessage runs the Grok Build CLI (`grok`) and never `cursor-agent`. At daemon start and in `aimessage setup` it looks for Grok Build first. If it is missing and Cursor Agent is installed, it runs `cursor-agent upgrade` to port it to Grok Build. If neither is installed, setup asks before running `brew install --cask grok-build`, and the Tools pane's Install button does the same.
+**Grok Build only.** Guild runs the Grok Build CLI (`grok`) and never `cursor-agent`. At daemon start and in `aimessage setup` it looks for Grok Build first. If it is missing and Cursor Agent is installed, it runs `cursor-agent upgrade` to port it to Grok Build. If neither is installed, setup asks before running `brew install --cask grok-build`, and the Tools pane's Install button does the same.

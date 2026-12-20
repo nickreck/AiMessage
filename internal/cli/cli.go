@@ -235,11 +235,11 @@ func openApp() int {
 			}
 		}
 	}
-	fmt.Fprintln(os.Stderr, "AiMessage.app is not installed. Use aimessage setup, or brew install --cask nickreck/aimessage/aimessage.")
+	fmt.Fprintln(os.Stderr, "Guild (AiMessage.app) is not installed. Use aimessage setup, or brew install --cask nickreck/aimessage/aimessage.")
 	return 1
 }
 
-const previewWireNote = "This is a preview build: it leaves the hooks and MCP entries in ~/.claude and ~/.grok to the installed AiMessage, so nothing is left behind when the preview is removed."
+const previewWireNote = "This is a preview build: it leaves the hooks and MCP entries in ~/.claude and ~/.grok to the installed Guild, so nothing is left behind when the preview is removed."
 
 // wireGlobal installs the global hooks and MCP entries for exe. A preview
 // build installs nothing: its sessions get per-session hook settings, and the
@@ -689,7 +689,7 @@ const shellHelp = `  /repo              list repos            /repo NAME|PATH   
   /exit
 Prompts accept -c (continue latest conversation) and -n (new conversation).`
 
-const helpText = `AiMessage runs Claude Code and Grok sessions from one Mac app.
+const helpText = `Guild runs Claude Code and Grok sessions from one Mac app. Its command is aimessage.
 
   aimessage                         open the app
   aimessage PROMPT                  ask the agent once in this terminal

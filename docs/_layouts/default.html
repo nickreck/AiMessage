@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="{{ site.lang | default: 'en' }}">
+<head>
+{% include head.html %}
+</head>
+<body class="{{ page.layout }}">
+<a class="skip" href="#content">Skip to content</a>
+{% include header.html %}
+{{ content }}
+{% include footer.html %}
+</body>
+</html>

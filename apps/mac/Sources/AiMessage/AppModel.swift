@@ -365,7 +365,7 @@ final class AppModel: ObservableObject {
         if !obj.str("version").isEmpty { version = obj.str("version") }
         if obj.bool("quit_pending") {
             _ = try? await client.post("/v1/quit", ["when": "cancel"])
-            toast = "Cancelled the scheduled quit; AiMessage keeps running"
+            toast = "Cancelled the scheduled quit; Guild keeps running"
         }
     }
 
@@ -826,7 +826,7 @@ final class AppModel: ObservableObject {
             let settings = await center.notificationSettings()
             switch settings.authorizationStatus {
             case .denied:
-                toast = "Notifications are off for AiMessage. Turn them on in System Settings > Notifications."
+                toast = "Notifications are off for Guild. Turn them on in System Settings > Notifications."
                 return
             case .notDetermined:
                 _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])

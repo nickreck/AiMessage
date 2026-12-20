@@ -922,7 +922,7 @@ struct PaletteSheet: View {
                 m.openSettings?()
             },
             Item(id: "update", group: "Help", icon: "arrow.down.circle", title: "Check for updates", hint: "") { m.sheet = nil; Task { await m.checkUpdate(userInitiated: true) } },
-            Item(id: "quit", group: "Help", icon: "power", title: "Quit AiMessage", hint: m.keys("quit")) { NSApp.terminate(nil) },
+            Item(id: "quit", group: "Help", icon: "power", title: "Quit Guild", hint: m.keys("quit")) { NSApp.terminate(nil) },
         ]
         // A domain expert sees no key hints, so the keyboard help is not offered (? still opens it).
         if m.isEngineer {

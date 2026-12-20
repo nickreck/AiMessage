@@ -33,7 +33,7 @@ struct HomeComposer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             if loaded && projects.isEmpty { addProject } else { box }
-            if loaded && !projects.isEmpty && mode == .plan { PlanOptionsCard(draft: $draft) }
+            if loaded && !projects.isEmpty && mode == .plan { JobOptionsCard(draft: $draft) }
             if mode == .plan, !draft.budgetText.trimmingCharacters(in: .whitespaces).isEmpty, draft.budgetUSD == nil {
                 ErrorLine(text: "The budget should be a number of dollars, like 20.")
             }
@@ -141,12 +141,10 @@ struct HomeComposer: View {
         if let repos = try? await RepoSteps.repos(model).repos { projects = repos }
         loaded = true
         models = list
-        draft.level = model.policySet.resolve(RequestMemory.savedLevel(d) ?? Int(model.settings.int("work_autonomy") ?? 0))
+        JobFormMemory.restore(into: &draft, from: d, policySet: model.policySet, settings: model.settings)
         d.removeObject(forKey: "newRequest.planner")  // an old saved planner no longer sticks
         applyDefaultPlanner()
         followAppModel()
-        draft.plannerEffort = d.string(forKey: RequestMemory.effortKey) ?? PlannerChoices.defaultEffort(settings: model.settings)
-        draft.budgetText = d.string(forKey: RequestMemory.budgetKey) ?? ""
         presetProject()
         takeFocus()
     }
@@ -228,9 +226,10 @@ struct HomeComposer: View {
                 repo: draft.project, objective: text,
                 shape: draft.shape, autonomy: draft.level, managerModel: draft.plannerModel, managerEffort: draft.plannerEffort,
                 attachments: attachments, costCapUSD: draft.budgetUSD, confirmBudget: confirm,
-                reviewRounds: draft.reviewRounds, consultLimit: draft.consultLimit, dials: draft.dials)
+                dials: draft.dials)
             switch outcome {
             case .created(let id):
+                JobFormMemory.remember(draft, policySet: model.policySet, to: .standard)
                 finish()
                 model.openWork(id)
             case .budgetWarning(let msg): budgetWarning = msg; showBudget = true

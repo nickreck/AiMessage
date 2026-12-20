@@ -2,25 +2,10 @@ import AgentKit
 import AppKit
 import SwiftUI
 
-/// What the New request composer remembers between launches.
+/// The project the New job forms remember between launches. The rest of the form is `JobFormMemory`.
 enum RequestMemory {
     static let projectKey = "newRequest.project"
     static let fastLaneKey = "newRequest.fastLane"
-    static let levelKey = "newRequest.level"
-    /// How many slider positions `levelKey` was saved under; a level saved before this key (five positions) is converted once.
-    static let levelScaleKey = "newRequest.levelScale"
-    /// The level chosen last time on the current nine position scale, or nil when none was saved.
-    static func savedLevel(_ d: UserDefaults = .standard) -> Int? {
-        guard let stored = d.object(forKey: levelKey) as? Int else { return nil }
-        let scale = d.object(forKey: levelScaleKey) as? Int
-        return WorkPolicySet.migrated(stored, scale: scale)
-    }
-    static func saveLevel(_ level: Int, _ d: UserDefaults = .standard) {
-        d.set(level, forKey: levelKey)
-        d.set(WorkPolicySet.maxLevel, forKey: levelScaleKey)
-    }
-    static let effortKey = "newRequest.effort"
-    static let budgetKey = "newRequest.budget"
 }
 
 /// New request: the shared request box, with how involved, planner and budget as rows under it.
@@ -69,7 +54,7 @@ struct NewRequestSheet: View {
                             minLines: 5, maxLines: 14, autofocus: true,
                             onStart: { Task { await start(confirm: false) } },
                             onAddFolder: addFolder, onAddURL: addFromURL)
-            RequestOptionsCard(draft: $draft, models: models, pickedPlanner: $pickedPlanner)
+            JobOptionsCard(draft: $draft, planner: PlannerRowConfig(models: models, picked: $pickedPlanner))
             if !draft.budgetText.trimmingCharacters(in: .whitespaces).isEmpty && draft.budgetUSD == nil {
                 ErrorLine(text: "The budget should be a number of dollars, like 20.")
             }
@@ -103,11 +88,9 @@ struct NewRequestSheet: View {
         await reloadProjects()
         loaded = true
         // Settings first, then what was chosen last time. A to-do's project wins.
-        draft.level = model.policySet.resolve(RequestMemory.savedLevel(d) ?? Int(model.settings.int("work_autonomy") ?? 0))
+        JobFormMemory.restore(into: &draft, from: d, policySet: model.policySet, settings: model.settings)
         d.removeObject(forKey: "newRequest.planner")  // an old saved planner no longer sticks
         applyDefaultPlanner()
-        draft.plannerEffort = d.string(forKey: RequestMemory.effortKey) ?? PlannerChoices.defaultEffort(settings: model.settings)
-        draft.budgetText = d.string(forKey: RequestMemory.budgetKey) ?? ""
         if draft.project.isEmpty {
             draft.project = FastStartMemory.project(names: projects.map { $0.str("name") })
         }
@@ -155,15 +138,13 @@ struct NewRequestSheet: View {
             title: draft.title.trimmingCharacters(in: .whitespaces),
             shape: draft.shape, autonomy: draft.level, managerModel: draft.plannerModel, managerEffort: draft.plannerEffort,
             attachments: attachments, costCapUSD: draft.budgetUSD, confirmBudget: confirm,
-            reviewRounds: draft.reviewRounds, consultLimit: draft.consultLimit, dials: draft.dials)
+            dials: draft.dials)
         switch outcome {
         case .created(let id):
             await onCreated?(id)
             remember.set(draft.project, forKey: RequestMemory.projectKey)
             remember.set(draft.project, forKey: QuickStartMemory.repoKey)
-            RequestMemory.saveLevel(draft.level, remember)
-            remember.set(draft.plannerEffort, forKey: RequestMemory.effortKey)
-            remember.set(draft.budgetText, forKey: RequestMemory.budgetKey)
+            JobFormMemory.remember(draft, policySet: model.policySet, to: remember)
             dismiss()
         case .budgetWarning(let text): budgetWarning = text; showBudget = true
         case .failed(let text): error = text

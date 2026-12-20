@@ -1,23 +1,25 @@
 # The factory: grading, slicing and routing
 
-AiMessage v2 treats a request as a small software factory. A **planner** (a read-only Claude agent, the manager of [structured work](work.md)) investigates and writes the plan, then **grades** it and **slices** it into pieces. Plain code, with no model and no network, then **routes** each piece to the cheapest builder that fits it. You see an estimated cost range before you approve.
+Guild works the way a craft guild does: the work is planned before it is started, split into pieces small enough to do well, made by one journeyman each, and inspected before it is accepted. This page is the technical side of that.
 
-This page is the reference for that part: the pipeline, the fact rubric, the grading formula, the tier derivation, the routing rule, the independent review of every piece, escalation, the configuration, the API and the ledger entries. It covers the graph, grading, routing, estimates and a selectable planner, and the [execution engine](#execution-parallel-builders): parallel builders, one per piece, merged into one integration branch and delivered as one pull request.
+Guild treats a commission as a small software factory. A **master** (a read-only Claude agent, the manager of [structured work](work.md)) investigates and writes the plan, then **grades** it and **slices** it into pieces. Plain code, with no model and no network, then **routes** each piece to the cheapest journeyman that fits it. You see an estimated cost range before you approve.
+
+This page is the reference for that part: the pipeline, the fact rubric, the grading formula, the tier derivation, the routing rule, the independent review of every piece, escalation, the configuration, the API and the ledger entries. It covers the graph, grading, routing, estimates and a selectable master, and the [execution engine](#execution-parallel-journeymen): parallel journeymen, one per piece, merged into one integration branch and delivered as one pull request.
 
 ## The pipeline
 
 intake, plan, **grade**, **slice**, **route**, build, verify, deliver.
 
-1. The planner investigates and keeps a versioned plan, as in [structured work](work.md).
+1. The master investigates and keeps a versioned plan, as in [structured work](work.md).
 2. When the plan is stable it calls the manager tool `submit_plan_graph` with the **plan graph**: pieces, each with a yes or no answer to every fact of the rubric below.
-3. Code validates the graph (it returns every problem at once), grades every piece and the plan, routes every piece, stores the graph against the plan version and writes the ledger. The planner never picks models.
-4. The planner calls `submit_plan`. The approval request carries the estimated cost range and the plan grade.
+3. Code validates the graph (it returns every problem at once), grades every piece and the plan, routes every piece, stores the graph against the plan version and writes the ledger. The master never picks models.
+4. The master calls `submit_plan`. The approval request carries the estimated cost range and the plan grade.
 
 A graph is **required**: `submit_plan` is refused until a graph exists for the current plan version ("grade and slice first; a small change is one piece"). The single worker, which runs on `work_worker_model` and `work_worker_effort`, remains only for work that was already in flight, and for work items from before the graph was required.
 
 ## Pieces
 
-The Mac app calls a piece a **task** everywhere (the Tasks section of the request page, "2 of 4 tasks"); the API, the CLI and this page keep the name piece.
+The Mac app calls a piece a **errand** everywhere (the Errands section of the request page, "2 of 4 errands"); the API, the CLI and this page keep the name piece.
 
 Each piece of the graph has:
 
@@ -26,14 +28,14 @@ Each piece of the graph has:
 | `id`, `title` | A short unique id other pieces use in `depends_on`; a one-line title. |
 | `kind` | `ui`, `backend`, `refactor`, `test`, `docs`, `investigation`, `infra` or `other`. |
 | `scope` | The paths the piece may touch: path prefixes or globs (`internal/store/**`, `apps/mac/Sources/AiMessage/Rail.swift`). |
-| `acceptance` | Criteria the builder can verify itself. At least one. |
+| `acceptance` | Criteria the journeyman can verify itself. At least one. |
 | `depends_on` | Ids of pieces that must be merged first. Must be a DAG. |
 | `facts` | The answer to **every** fact of the [rubric](#the-rubric): `{fact_id: {yes, evidence}}`. A `yes` needs evidence (a path or a sentence). |
-| `review` | Optional list of requirements for the piece's [reviewer](#review), beyond the shipped review rubric. |
-| `skills` | Optional list of [skill](skills.md#skills-in-a-plan) ids the piece's builder needs, from the skills its project allows (an enum in the tool schema). |
+| `review` | Optional list of requirements for the piece's [inspector](#review), beyond the shipped review rubric. |
+| `skills` | Optional list of [skill](skills.md#skills-in-a-plan) ids the piece's journeyman needs, from the skills its project allows (an enum in the tool schema). |
 | `rationale` | Optional one-liner for the owner. It never changes a grade. |
 
-The planner gives no risk, context or holistic grade: risk and context are [derived](#grading) from the facts, and the grade is computed. A graph stored before the fact rubric (`rubric_version` 0) keeps the grades it was given and is never regraded; a revised graph must use the new form.
+The master gives no risk, context or holistic grade: risk and context are [derived](#grading) from the facts, and the grade is computed. A graph stored before the fact rubric (`rubric_version` 0) keeps the grades it was given and is never regraded; a revised graph must use the new form.
 
 ### Validation
 
@@ -53,7 +55,7 @@ Scope overlap: a path whose last part is not a file name or a wildcard covers it
 
 ## The rubric
 
-A piece is graded on **categories**. Each category has an ordered list of yes or no **facts**, each with a level from 2 to 5. The planner answers every fact; it never picks a number. `rubric_version` is 2. Everything below, the categories, facts, weights, floors, the risk and context rules and the facts code sets, is the **grading rubric**, a setting (`work_grading_rubric`) that can change without a new build; `null` is the shipped rubric, which is exactly the one described in the tables. See [Rubrics are settings](#rubrics-are-settings).
+A piece is graded on **categories**. Each category has an ordered list of yes or no **facts**, each with a level from 2 to 5. The master answers every fact; it never picks a number. `rubric_version` is 2. Everything below, the categories, facts, weights, floors, the risk and context rules and the facts code sets, is the **grading rubric**, a setting (`work_grading_rubric`) that can change without a new build; `null` is the shipped rubric, which is exactly the one described in the tables. See [Rubrics are settings](#rubrics-are-settings).
 
 | Category | Plain name in the app | Facts (level) |
 |---|---|---|
@@ -66,7 +68,7 @@ A piece is graded on **categories**. Each category has an ordered list of yes or
 | `novelty` | How new | `variation_of_existing_pattern` (2), `combines_patterns_newly` (3), `new_mechanism` (4), `no_precedent` (5) |
 | `verifiability` | How hard to check | `needs_new_tests` (2), `needs_harness_or_fixtures` (3), `needs_real_processes_timing_or_network` (4), `only_manual_or_judgement` (5) |
 
-The planner's prompt and the `submit_plan_graph` tool schema are generated from the request's rubric (see below), so they cannot drift from the code. `GET /v1/work/routing` returns the rubric in force and the shipped one.
+The master's prompt and the `submit_plan_graph` tool schema are generated from the request's rubric (see below), so they cannot drift from the code. `GET /v1/work/routing` returns the rubric in force and the shipped one.
 
 A category scores the **highest level among its facts that are yes**, and 1 when none is.
 
@@ -78,7 +80,7 @@ Code adds facts that can only **raise** a score; each records `set_by: "code"` a
 - `touches_shared_code`: 3 or more pieces depend on this one (`shared_code_dependents`).
 - `spans_layers`: the scope covers 3 or more areas (`layer_areas`; an area is the first two path segments).
 - `cross_cutting`: the scope is the whole repository, or covers 5 or more areas (`cross_cutting_areas`).
-- **Skills**: a piece that lists a [skill](skills.md#skills-in-a-plan) gets the facts in the skill's `risk` set to yes, with the reason `uses skill <name>`. Only facts of the request's own (snapshotted) grading rubric count; the others are ignored and logged once. A plan whose pieces use a skill that is not read-only is a `risky` decision for the autonomy policy: the owner approves the plan with the line "This plan gives builders access to: ..." (`data.skills`).
+- **Skills**: a piece that lists a [skill](skills.md#skills-in-a-plan) gets the facts in the skill's `risk` set to yes, with the reason `uses skill <name>`. Only facts of the request's own (snapshotted) grading rubric count; the others are ignored and logged once. A plan whose pieces use a skill that is not read-only is a `risky` decision for the autonomy policy: the owner approves the plan with the line "This plan gives journeymen access to: ..." (`data.skills`).
 - **Sensitive paths**: a scope entry that reaches a glob of `work_sensitive_paths` sets the fact beside it. The shipped paths are `**/auth/**` and `**/*token*` (`touches_auth_or_permissions`), `**/*secret*` and `**/*credential*` (`handles_secrets_or_credentials`), `internal/readonly/**` (`changes_sandbox_or_readonly_limits`), `internal/store/schema.go` (`changes_stored_data_or_schema`), `api/openapi.json` (`changes_public_api_or_cli`), `.github/workflows/**` (`irreversible_or_publishes_outside`) and `internal/pricing/**` (`changes_billing_budget_or_pricing`). Edit them in Settings, Routing, or with the setting; each fact must exist in the grading rubric. While the setting is `null`, the shipped paths that name a fact the rubric does not have are left out.
 
 ## Grading
@@ -98,7 +100,7 @@ The **plan grade** is the highest piece grade, plus one (capped at 5) when the p
 
 On top of the three structured rubrics you can write rubrics of your own: zero, one or many. A rubric has two parts, and either can be empty:
 
-- **Rules** (markdown) for what only a reader can judge, such as "prefer small functions". The planner and the builders are told them, and the reviewer must answer one required review item for each rubric that has rules (`rubric_<id>`, "Meets the rubric ..."). A fail asks for changes like any required item.
+- **Rules** (markdown) for what only a reader can judge, such as "prefer small functions". The master and the journeymen are told them, and the inspector must answer one required review item for each rubric that has rules (`rubric_<id>`, "Meets the rubric ..."). A fail asks for changes like any required item.
 - **Checks** (Python scripts) for what a program can test. Code runs each check, so no model decides the result.
 
 Files: `$AIMESSAGE_HOME/rubrics/<id>/RUBRIC.md` and `checks/<name>.py`. The setting `rubric_library` holds only the entries (name, description, projects). Limits: 64 KB of rules, 256 KB per script, 20 checks. A rubric applies to every project or to the projects you name.
@@ -107,9 +109,9 @@ Files: `$AIMESSAGE_HOME/rubrics/<id>/RUBRIC.md` and `checks/<name>.py`. The sett
 
 **A request keeps its copy.** When a work item is created it records the rubrics that apply to its project, rules and scripts included (the `library` part of its rubric record). Editing or deleting a rubric changes only requests made afterwards; the work detail says when a request runs older rules.
 
-**How a check runs.** When a builder reports a piece done (and again for the whole integrated change), the daemon first saves the builder's uncommitted work, checks the branch out into a throwaway detached worktree, and runs every check there with `python3`, from the top folder, with `AIMESSAGE_BRANCH` and `AIMESSAGE_BASE` set and the daemon's own `AIMESSAGE_*` variables removed. Exit code 0 passes. A check that cannot run (no `python3`, no checkout, more than 10 minutes) fails with the reason, so nothing passes unchecked. The end of the output (4 KB) is kept. The results are written to the ledger (`checks_run`) before the reviewer is asked, so the request carries them and a restart does not run them twice for the same round.
+**How a check runs.** When a journeyman reports a piece done (and again for the whole integrated change), the daemon first saves the journeyman's uncommitted work, checks the branch out into a throwaway detached worktree, and runs every check there with `python3`, from the top folder, with `AIMESSAGE_BRANCH` and `AIMESSAGE_BASE` set and the daemon's own `AIMESSAGE_*` variables removed. Exit code 0 passes. A check that cannot run (no `python3`, no checkout, more than 10 minutes) fails with the reason, so nothing passes unchecked. The end of the output (4 KB) is kept. The results are written to the ledger (`checks_run`) before the inspector is asked, so the request carries them and a restart does not run them twice for the same round.
 
-**A failed check decides.** If any check failed, the verdict is `changes_requested` whatever the reviewer found, and the planner is shown which checks failed with their output, so it can send the same builder back with the exact failure. Checks run on your Mac with your permissions, not in the reviewer's read-only sandbox, and they read a branch an agent wrote. A check is code you wrote: keep it to reading and testing, and do not give it anything you would not run yourself.
+**A failed check decides.** If any check failed, the verdict is `changes_requested` whatever the inspector found, and the master is shown which checks failed with their output, so it can send the same journeyman back with the exact failure. Checks run on your Mac with your permissions, not in the inspector's read-only sandbox, and they read a branch an agent wrote. A check is code you wrote: keep it to reading and testing, and do not give it anything you would not run yourself.
 
 ## Rubrics are settings
 
@@ -132,7 +134,7 @@ Three rubrics are settings, so they change without a new build. `null` means the
 }
 ```
 
-- `categories[]`: `id` (lowercase letters, digits, underscores), `label`, `description` (shown to the planner), `weight` (0 or more, not all zero) and `facts[]` of `{id, question, level 2-5}`. Fact ids are unique across the rubric.
+- `categories[]`: `id` (lowercase letters, digits, underscores), `label`, `description` (shown to the master), `weight` (0 or more, not all zero) and `facts[]` of `{id, question, level 2-5}`. Fact ids are unique across the rubric.
 - `floors[]`: `{category, at_least 1-5, grade 2-5}`; the largest grade of the floors that apply is the minimum grade.
 - `risk.high` and `risk.medium`: lists of `{category, at_least}`; any one met is enough.
 - `context.large` and `context.medium`: `{rules: [{category, at_least}], scope_entries_over}`; any rule met, or more scope entries than `scope_entries_over` (0 turns the scope test off), is enough.
@@ -161,15 +163,15 @@ The yes or no facts `answer_worker` requires, and the rule of the [gate](work.md
 }
 ```
 
-- A true fact with `forces_class` makes the question that [decision class](work.md#autonomy) whatever the planner stated; when several force a class the strongest wins (`risky` over `scope` over the rest, in the order approach, assumption, handoff, plan_revision, scope, risky).
+- A true fact with `forces_class` makes the question that [decision class](work.md#autonomy) whatever the master stated; when several force a class the strongest wins (`risky` over `scope` over the rest, in the order approach, assumption, handoff, plan_revision, scope, risky).
 - A true fact with `important` makes the decision important.
 - `none_rule`: a question stated as class `none` (a pure lookup) with any true fact is still a decision: the class of the first `by_fact` entry whose fact is true, else `default_class`.
 
-The `answer_worker` tool schema, its description, the planner prompt and the consult message are generated from it.
+The `answer_worker` tool schema, its description, the master prompt and the consult message are generated from it.
 
 ### One rubric per request
 
-A work item records the rubrics (grading, review, question and sensitive paths) in force **when it is created**: the JSON and a hash, on the work row (`rubrics_json`, `rubrics_hash`). Its planner prompt, its `submit_plan_graph` and `answer_worker` schemas (served per session by the work MCP server through `POST /v1/work/tools`), the validation and grading of its graphs, the gate and its reviewers use that record, so editing Settings never changes a request that is already running. A request created before rubrics were recorded uses the shipped rubrics. A graph records `rubric_version` and `rubric_hash`, the hash of the rubrics it was graded with. `GET /v1/work/{id}` answers `rubrics: {hash, current_hash, differs, shipped}`: `differs` is true when the settings have changed since the request was created.
+A work item records the rubrics (grading, review, question and sensitive paths) in force **when it is created**: the JSON and a hash, on the work row (`rubrics_json`, `rubrics_hash`). Its master prompt, its `submit_plan_graph` and `answer_worker` schemas (served per session by the work MCP server through `POST /v1/work/tools`), the validation and grading of its graphs, the gate and its inspectors use that record, so editing Settings never changes a request that is already running. A request created before rubrics were recorded uses the shipped rubrics. A graph records `rubric_version` and `rubric_hash`, the hash of the rubrics it was graded with. `GET /v1/work/{id}` answers `rubrics: {hash, current_hash, differs, shipped}`: `differs` is true when the settings have changed since the request was created.
 
 ### Validation
 
@@ -196,7 +198,7 @@ Three rubrics are settings, so they change without a new build. `null` means the
 }
 ```
 
-- `categories[]`: `id` (lowercase letters, digits, underscores), `label`, `description` (shown to the planner), `weight` (0 or more, not all zero) and `facts[]` of `{id, question, level 2-5}`. Fact ids are unique across the rubric.
+- `categories[]`: `id` (lowercase letters, digits, underscores), `label`, `description` (shown to the master), `weight` (0 or more, not all zero) and `facts[]` of `{id, question, level 2-5}`. Fact ids are unique across the rubric.
 - `floors[]`: `{category, at_least 1-5, grade 2-5}`; the largest grade of the floors that apply is the minimum grade.
 - `risk.high` and `risk.medium`: lists of `{category, at_least}`; any one met is enough.
 - `context.large` and `context.medium`: `{rules: [{category, at_least}], scope_entries_over}`; any rule met, or more scope entries than `scope_entries_over` (0 turns the scope test off), is enough.
@@ -225,15 +227,15 @@ The yes or no facts `answer_worker` requires, and the rule of the [gate](work.md
 }
 ```
 
-- A true fact with `forces_class` makes the question that [decision class](work.md#autonomy) whatever the planner stated; when several force a class the strongest wins (`risky` over `scope` over the rest, in the order approach, assumption, handoff, plan_revision, scope, risky).
+- A true fact with `forces_class` makes the question that [decision class](work.md#autonomy) whatever the master stated; when several force a class the strongest wins (`risky` over `scope` over the rest, in the order approach, assumption, handoff, plan_revision, scope, risky).
 - A true fact with `important` makes the decision important.
 - `none_rule`: a question stated as class `none` (a pure lookup) with any true fact is still a decision: the class of the first `by_fact` entry whose fact is true, else `default_class`.
 
-The `answer_worker` tool schema, its description, the planner prompt and the consult message are generated from it.
+The `answer_worker` tool schema, its description, the master prompt and the consult message are generated from it.
 
 ### One rubric per request
 
-A work item records the rubrics (grading, review, question and sensitive paths) in force **when it is created**: the JSON and a hash, on the work row (`rubrics_json`, `rubrics_hash`). Its planner prompt, its `submit_plan_graph` and `answer_worker` schemas (served per session by the work MCP server through `POST /v1/work/tools`), the validation and grading of its graphs, the gate and its reviewers use that record, so editing Settings never changes a request that is already running. A request created before rubrics were recorded uses the shipped rubrics. A graph records `rubric_version` and `rubric_hash`, the hash of the rubrics it was graded with. `GET /v1/work/{id}` answers `rubrics: {hash, current_hash, differs, shipped}`: `differs` is true when the settings have changed since the request was created.
+A work item records the rubrics (grading, review, question and sensitive paths) in force **when it is created**: the JSON and a hash, on the work row (`rubrics_json`, `rubrics_hash`). Its master prompt, its `submit_plan_graph` and `answer_worker` schemas (served per session by the work MCP server through `POST /v1/work/tools`), the validation and grading of its graphs, the gate and its inspectors use that record, so editing Settings never changes a request that is already running. A request created before rubrics were recorded uses the shipped rubrics. A graph records `rubric_version` and `rubric_hash`, the hash of the rubrics it was graded with. `GET /v1/work/{id}` answers `rubrics: {hash, current_hash, differs, shipped}`: `differs` is true when the settings have changed since the request was created.
 
 ### Validation
 
@@ -297,80 +299,80 @@ A piece that fails verification or exceeds its consult limit is re-routed **one 
 
 ## Overrides
 
-You can choose the model and effort of a piece yourself: `POST /v1/work/{id}/pieces/{piece}/route {model, effort}` (or `aimessage work route WORK PIECE MODEL [EFFORT]`). The choice is recorded as an `overridden` assignment (a `routing` entry from `owner`) with its estimate, and routing respects it whenever the graph is routed again, even when the planner submits a revised graph. An override is not checked for availability.
+You can choose the model and effort of a piece yourself: `POST /v1/work/{id}/pieces/{piece}/route {model, effort}` (or `aimessage work route WORK PIECE MODEL [EFFORT]`). The choice is recorded as an `overridden` assignment (a `routing` entry from `owner`) with its estimate, and routing respects it whenever the graph is routed again, even when the master submits a revised graph. An override is not checked for availability.
 
-## Execution: parallel builders
+## Execution: parallel journeymen
 
-A work item **with a plan graph** is built by one **builder** session per piece, in parallel where the graph allows, and ends in **one pull request**. A work item **without** a graph keeps the single worker of [structured work](work.md#the-worker) (and `work_worker_model`); so does one whose single worker was already started before the graph existed.
+A work item **with a plan graph** is built by one **journeyman** session per piece, in parallel where the graph allows, and ends in **one pull request**. A work item **without** a graph keeps the single worker of [structured work](work.md#the-worker) (and `work_worker_model`); so does one whose single worker was already started before the graph existed.
 
 ### Piece lifecycle
 
 | Status | Means | Next |
 |---|---|---|
 | `planned` | Waiting for its dependencies. | `ready` when every dependency is `merged` (or `skipped`). |
-| `ready` | Startable. | `building` when the scheduler picks it (or `blocked` if routing finds no builder now). |
-| `building` | A builder session works on it, in its own worktree and branch. | `reviewing` on `report_done`. |
-| `reviewing` | An independent [reviewer](#review) checks it. The Mac app says "Being reviewed". | `verifying` when the review is submitted. |
-| `verifying` | The planner reads the review and decides; after `accept_piece` its merge is pending. | `merged`; back to `building` when sent back or on a merge conflict. |
+| `ready` | Startable. | `building` when the scheduler picks it (or `blocked` if routing finds no journeyman now). |
+| `building` | A journeyman session works on it, in its own worktree and branch. | `reviewing` on `report_done`. |
+| `reviewing` | An independent [inspector](#review) checks it. The Mac app says "Being reviewed". | `verifying` when the review is submitted. |
+| `verifying` | The master reads the review and decides; after `accept_piece` its merge is pending. | `merged`; back to `building` when sent back or on a merge conflict. |
 | `merged` | In the integration branch (`merged_sha`). | Terminal. |
 | `blocked` | Routing found nobody to build it, or its merge conflicted twice. A decision waits for you. | `planned` after `retry` or an override. |
 | `failed` | Escalated as far as it goes. A decision waits for you. | `planned` after `retry`. |
 | `skipped` | You dropped it. It counts as done for its dependents. | Terminal. |
 
-The work item's phases stay as they were: `implementing` while any piece is being built, `verifying` once every piece is merged (the planner verifies the integrated branch), `done` after `complete_work`. A piece row also keeps `session`, `branch`, `worktree`, `attempts`, `escalations`, `rejections`, `review_round`, `reviewer_session`, `merge_attempts`, `merged_sha`, `started_at`, `finished_at` and `fail_reason`; its cost is derived from the usage of the sessions it has had.
+The work item's phases stay as they were: `implementing` while any piece is being built, `verifying` once every piece is merged (the master verifies the integrated branch), `done` after `complete_work`. A piece row also keeps `session`, `branch`, `worktree`, `attempts`, `escalations`, `rejections`, `review_round`, `reviewer_session`, `merge_attempts`, `merged_sha`, `started_at`, `finished_at` and `fail_reason`; its cost is derived from the usage of the sessions it has had.
 
 ### The integration branch
 
-When the plan is handed off (approved, or auto-approved by the policy) the daemon creates `agent/<slug>-<hex>` from the work's start point in its **own worktree**. Only the daemon writes there, never an agent. Each builder's branch is cut from the integration branch's tip **at the moment its piece starts**, so it already sees everything merged before. The planner reads the integration worktree and every builder's worktree read-only.
+When the plan is handed off (approved, or auto-approved by the policy) the daemon creates `agent/<slug>-<hex>` from the work's start point in its **own worktree**. Only the daemon writes there, never an agent. Each journeyman's branch is cut from the integration branch's tip **at the moment its piece starts**, so it already sees everything merged before. The master reads the integration worktree and every journeyman's worktree read-only.
 
 ### The scheduler
 
-`factory.Next(graph, pieces, limits)` is a pure function that returns the pieces to start now: status `ready`, every dependency done, within `work_max_builders` (default 3, 1 to 8; building and verifying pieces both hold a builder) and within the budget (the remaining cost cap minus the low estimates of the running pieces). The order is grade, highest first, then id. A piece that does not fit the budget is passed over for a cheaper one; if nothing runs and nothing fits the first goes through, so that routing blocks it with a decision instead of the work stalling in silence.
+`factory.Next(graph, pieces, limits)` is a pure function that returns the pieces to start now: status `ready`, every dependency done, within `work_max_builders` (default 3, 1 to 8; building and verifying pieces both hold a journeyman) and within the budget (the remaining cost cap minus the low estimates of the running pieces). The order is grade, highest first, then id. A piece that does not fit the budget is passed over for a cheaper one; if nothing runs and nothing fits the first goes through, so that routing blocks it with a decision instead of the work stalling in silence.
 
 The route of each piece is decided **when it starts** (`factory.Route`, or the owner's override) with the budget as it is then, and written to the ledger as a `routing` entry with `data.live` true. A piece that was escalated keeps the route its escalation chose. A piece no candidate can take becomes `blocked` with an `owner_question` of kind `piece_blocked`.
 
 ### Merging
 
-When the planner calls `accept_piece(piece, note)` the daemon, in the integration worktree and one merge at a time per work item, runs `git merge --no-ff` of the piece's branch (what the builder left uncommitted is committed to its branch first) and records `merged_sha`; the pieces that depended on it become `ready`. A branch already contained in the integration branch (a crash after the merge commit) is recognised and recorded without a second merge. A merge that fails is aborted and the worktree is verified clean; a dirty or half-merged integration worktree is reset first and a `progress` entry says what was discarded. History is never rewritten and nothing is force-pushed.
+When the master calls `accept_piece(piece, note)` the daemon, in the integration worktree and one merge at a time per work item, runs `git merge --no-ff` of the piece's branch (what the journeyman left uncommitted is committed to its branch first) and records `merged_sha`; the pieces that depended on it become `ready`. A branch already contained in the integration branch (a crash after the merge commit) is recognised and recorded without a second merge. A merge that fails is aborted and the worktree is verified clean; a dirty or half-merged integration worktree is reset first and a `progress` entry says what was discarded. History is never rewritten and nothing is force-pushed.
 
-A **conflict** writes a `merge_conflict` entry listing the files and tells the piece's builder to merge the integration branch into its own and resolve; when it reports done again the daemon retries without asking the planner. The second conflict makes the piece `blocked` and raises an `owner_question` of kind `merge_conflict`.
+A **conflict** writes a `merge_conflict` entry listing the files and tells the piece's journeyman to merge the integration branch into its own and resolve; when it reports done again the daemon retries without asking the master. The second conflict makes the piece `blocked` and raises an `owner_question` of kind `merge_conflict`.
 
 ### Escalation
 
-A piece moves one tier up (`factory.Escalate`, at most twice) when the planner has sent it back `work_review_rounds` times (default 3; see [Review](#review)), when its builder sends more than `work_consult_limit` consults (default 4) (a job can carry its own `review_rounds` and `consult_limit`, set when it is created, which override both settings for that job), or when its builder's session keeps exiting. What the old builder left uncommitted is committed to the piece's branch, the old session is closed by the normal path (and loses its tools), and a **new builder session on the same branch** starts on the higher route with a bootstrap: the piece, the plan, what the branch holds and what the planner said so far. A `piece_escalated` entry records the reason. Past the limit (or at tier 5, or when nothing higher can take it) the piece is `failed` with a `piece_failed` entry and an `owner_question` of kind `piece_failed`. The loop guard and the cost cap work on the whole work item: the guard's fingerprint changes when any builder's tree changes.
+A piece moves one tier up (`factory.Escalate`, at most twice) when the master has sent it back `work_review_rounds` times (default 3; see [Review](#review)), when its journeyman sends more than `work_consult_limit` consults (default 4) (a commission can carry its own `review_rounds` and `consult_limit`, set when it is created, which override both settings for that commission), or when its journeyman's session keeps exiting. What the old journeyman left uncommitted is committed to the piece's branch, the old session is closed by the normal path (and loses its tools), and a **new journeyman session on the same branch** starts on the higher route with a bootstrap: the piece, the plan, what the branch holds and what the master said so far. A `piece_escalated` entry records the reason. Past the limit (or at tier 5, or when nothing higher can take it) the piece is `failed` with a `piece_failed` entry and an `owner_question` of kind `piece_failed`. The loop guard and the cost cap work on the whole work item: the guard's fingerprint changes when any journeyman's tree changes.
 
 ### One pull request
 
-When every piece is merged the planner verifies the **integrated** branch (`refresh_workspace` with no arguments checks out the integration tip into its scratch folder), then calls `complete_work(report)`. The daemon then pushes the integration branch and opens **one draft pull request** (title from the work, body from the plan: objective, the pieces with their builders and costs, the acceptance checklist and the report), records a `deliverable` ledger entry (`data.pr_url`, `data.url`, `data.number`), and closes the work. If the push or the pull request fails, an `owner_question` of kind `pr_failed` is raised, the branch and the work stay, and `POST /v1/work/{id}/pr/retry` tries again. `WorkDetail.deliverables` lists it.
+When every piece is merged the master verifies the **integrated** branch (`refresh_workspace` with no arguments checks out the integration tip into its scratch folder), then calls `complete_work(report)`. The daemon then pushes the integration branch and opens **one draft pull request** (title from the work, body from the plan: objective, the pieces with their journeymen and costs, the acceptance checklist and the report), records a `deliverable` ledger entry (`data.pr_url`, `data.url`, `data.number`), and closes the work. If the push or the pull request fails, an `owner_question` of kind `pr_failed` is raised, the branch and the work stay, and `POST /v1/work/{id}/pr/retry` tries again. `WorkDetail.deliverables` lists it.
 
 ### Recovery
 
-Everything is derived from the database and git, and reconcile is idempotent. After a restart builders are resumed (or relaunched fresh from their bootstrap), a piece is claimed with one conditional update so it never starts twice, a merge commit that is already there is recorded rather than repeated, and a dirty integration worktree is reset after being logged. Pausing stops scheduling and merging and interrupts every builder; cancelling closes them, removes the builder and integration worktrees and deletes only branches that hold no commits.
+Everything is derived from the database and git, and reconcile is idempotent. After a restart journeymen are resumed (or relaunched fresh from their bootstrap), a piece is claimed with one conditional update so it never starts twice, a merge commit that is already there is recorded rather than repeated, and a dirty integration worktree is reset after being logged. Pausing stops scheduling and merging and interrupts every journeyman; cancelling closes them, removes the journeyman and integration worktrees and deletes only branches that hold no commits.
 
 ## Review
 
-Every piece of a work item built by pieces is reviewed by an independent agent before the planner may accept it. A work item with the single worker has no review.
+Every piece of a work item built by pieces is reviewed by an independent agent before the master may accept it. A work item with the single worker has no review.
 
-**Reviewer.** A read-only Claude chat session (role `reviewer`) with the builder's worktree to read. There is one per piece, reused across rounds so it can check its own earlier findings; it is closed when the piece is merged, failed or skipped. It runs on `work_reviewer_model` (default `sonnet`) and `work_reviewer_effort` (default `medium`). Its cost counts in the piece's cost and under the cost cap. The reviewer can ask the planner questions with `consult_manager`, which are recorded like the builders' ([questions](work.md#questions)).
+**Inspector.** A read-only Claude chat session (role `reviewer`) with the journeyman's worktree to read. There is one per piece, reused across rounds so it can check its own earlier findings; it is closed when the piece is merged, failed or skipped. It runs on `work_reviewer_model` (default `sonnet`) and `work_reviewer_effort` (default `medium`). Its cost counts in the piece's cost and under the cost cap. The inspector can ask the master questions with `consult_manager`, which are recorded like the journeymen's ([questions](work.md#questions)).
 
-**What it checks.** The review rubric is a list of items `{id, question, required, when?}`; `when` limits an item to pieces whose category scores high enough (for example `security >= 3`). The shipped items: acceptance criteria met, only the piece's scope changed, new behaviour has tests, tests and build pass, no unrelated changes, errors are handled, security (required when security is 3 or more), public contracts change only as planned (required when outside effects is 3 or more) and the repository's own rules are followed. Settings can replace the list (`work_review_rubric`, see [Rubrics are settings](#rubrics-are-settings)); a request keeps the list it was created with. The reviewer also checks the piece's own `review` requirements from the graph.
+**What it checks.** The review rubric is a list of items `{id, question, required, when?}`; `when` limits an item to pieces whose category scores high enough (for example `security >= 3`). The shipped items: acceptance criteria met, only the piece's scope changed, new behaviour has tests, tests and build pass, no unrelated changes, errors are handled, security (required when security is 3 or more), public contracts change only as planned (required when outside effects is 3 or more) and the repository's own rules are followed. Settings can replace the list (`work_review_rubric`, see [Rubrics are settings](#rubrics-are-settings)); a request keeps the list it was created with. The inspector also checks the piece's own `review` requirements from the graph.
 
-**`submit_review`.** The reviewer gives a result (`pass`, `fail`, `unverified` or `na`, with evidence) for **every** item and requirement, and findings `{severity: blocker|major|minor, file, line, requirement, what, fix}`. The **verdict is computed by code**, never chosen: `changes_requested` when a required item or requirement fails, or any finding is a blocker or major; otherwise `approved`.
+**`submit_review`.** The inspector gives a result (`pass`, `fail`, `unverified` or `na`, with evidence) for **every** item and requirement, and findings `{severity: blocker|major|minor, file, line, requirement, what, fix}`. The **verdict is computed by code**, never chosen: `changes_requested` when a required item or requirement fails, or any finding is a blocker or major; otherwise `approved`.
 
-**Could not check.** A reviewer is read-only, and the guard refuses a command that runs a script (unless the owner allowed it with [`readonly_allow_commands`](settings.md)). The reviewer then marks the item `unverified` (allowed for any item, required ones too), with evidence naming the command and the refusal, never `pass`. `unverified` does not by itself ask for changes, because the builder cannot fix the reviewer's sandbox. The review carries `unverified` (the item ids) and `unverified_required`, and the message to the planner lists them under "The reviewer could not check". Accepting over a review with unverified **required** items needs a `note` saying how the planner covered them (it may say it relies on the builder's reported output); it is recorded on the `piece_accepted` entry as `data.unverified` and `data.unverified_note`. The whole-change review works the same: `complete_work` then needs `unverified_note`, recorded on the completion entry. Plans should name acceptance checks the reviewer can run read-only.
+**Could not check.** An inspector is read-only, and the guard refuses a command that runs a script (unless the owner allowed it with [`readonly_allow_commands`](settings.md)). The inspector then marks the item `unverified` (allowed for any item, required ones too), with evidence naming the command and the refusal, never `pass`. `unverified` does not by itself ask for changes, because the journeyman cannot fix the inspector's sandbox. The review carries `unverified` (the item ids) and `unverified_required`, and the message to the master lists them under "The inspector could not check". Accepting over a review with unverified **required** items needs a `note` saying how the master covered them (it may say it relies on the journeyman's reported output); it is recorded on the `piece_accepted` entry as `data.unverified` and `data.unverified_note`. The whole-change review works the same: `complete_work` then needs `unverified_note`, recorded on the completion entry. Plans should name acceptance checks the inspector can run read-only.
 
-**Lifecycle.** The builder's `report_done` moves the piece to `reviewing` and `review_round` goes up by one (a `report_done` after a merge conflict skips the review). The `review` entry goes to the planner and the piece moves to `verifying`. The planner decides:
+**Lifecycle.** The journeyman's `report_done` moves the piece to `reviewing` and `review_round` goes up by one (a `report_done` after a merge conflict skips the review). The `review` entry goes to the master and the piece moves to `verifying`. The master decides:
 
-- `instruct_worker(piece, message)` sends the **same builder session** back with the findings it agrees with; the builder's next `report_done` starts the next round in the same reviewer session;
-- `accept_piece(piece, note)` merges it. It is refused while the current round has no review. Accepting over a `changes_requested` verdict needs `waive: "<reason>"`; the reason is recorded on the `piece_accepted` entry (`waived`, `waive_reason`) and shown to you. The planner has the last word, but you can see it.
+- `instruct_worker(piece, message)` sends the **same journeyman session** back with the findings it agrees with; the journeyman's next `report_done` starts the next round in the same inspector session;
+- `accept_piece(piece, note)` merges it. It is refused while the current round has no review. Accepting over a `changes_requested` verdict needs `waive: "<reason>"`; the reason is recorded on the `piece_accepted` entry (`waived`, `waive_reason`) and shown to you. The master has the last word, but you can see it.
 
-**Escalation.** After `work_review_rounds` send-backs (default 3, 1 to 10) the piece moves one tier up to a new builder on the same branch; the reviewer session is kept. Consult-limit and crash escalation are unchanged.
+**Escalation.** After `work_review_rounds` send-backs (default 3, 1 to 10) the piece moves one tier up to a new journeyman on the same branch; the inspector session is kept. Consult-limit and crash escalation are unchanged.
 
-**Whole-change review.** When a plan has two or more pieces and all are merged, the same machinery runs once on the integration branch with the whole-change items. `complete_work` is refused until it arrives; if it asked for changes, completing needs `waive`, recorded on the completion entry. Its findings are not sent back to builders whose pieces are merged: the planner waives them with a reason, or raises a decision for you.
+**Whole-change review.** When a plan has two or more pieces and all are merged, the same machinery runs once on the integration branch with the whole-change items. `complete_work` is refused until it arrives; if it asked for changes, completing needs `waive`, recorded on the completion entry. Its findings are not sent back to journeymen whose pieces are merged: the master waives them with a reason, or raises a decision for you.
 
 ## Request type
 
-`complete_work` requires `type`, one of `feature` (New feature), `fix`, `improvement`, `maintenance` or `investigation`, and takes an optional one-line `type_reason`. The planner prompt tells it to choose from what was actually delivered (the integrated diff and the merged pieces), not from how the request was first worded. A call without a valid `type` is refused. The work row stores `type`, `type_source` (`planner`) and `type_reason`, and `WorkDetail.work` and the work list carry `type`, `type_label` (empty type reads "Not tagged yet"), `type_source` and `type_reason`. The [business report](analytics.md#business-report) groups spend and lead time by type; for work that ended without a tag it guesses one from the piece kinds (`docs`, `refactor`, `infra` and `test` mostly: maintenance; `investigation`: investigation; otherwise feature) and marks it `guessed`, without storing it.
+`complete_work` requires `type`, one of `feature` (New feature), `fix`, `improvement`, `maintenance` or `investigation`, and takes an optional one-line `type_reason`. The master prompt tells it to choose from what was actually delivered (the integrated diff and the merged pieces), not from how the request was first worded. A call without a valid `type` is refused. The work row stores `type`, `type_source` (`planner`) and `type_reason`, and `WorkDetail.work` and the work list carry `type`, `type_label` (empty type reads "Not tagged yet"), `type_source` and `type_reason`. The [business report](analytics.md#business-report) groups spend and lead time by type; for work that ended without a tag it guesses one from the piece kinds (`docs`, `refactor`, `infra` and `test` mostly: maintenance; `investigation`: investigation; otherwise feature) and marks it `guessed`, without storing it.
 
 ## Configuration
 
@@ -381,21 +383,21 @@ Every piece of a work item built by pieces is reviewed by an independent agent b
 | `work_question_rubric` | JSON `{facts: [{id, question, forces_class?, important}], none_rule: {default_class, by_fact}}`: what `answer_worker` requires and how the gate decides; `null` uses the shipped one. |
 | `work_routing_weights` | JSON with one weight per category id (the shipped ones: `{ambiguity, blast_radius, security, external_impact, cost, latency, novelty, verifiability}`); `null` uses the defaults. Used only while there is no `work_grading_rubric`, which carries its own weights. A stored value with the old five keys reads as the defaults. |
 | `work_sensitive_paths` | JSON `{glob: fact_id}`: a scope entry reaching a glob sets that fact (a fact of the grading rubric). `null` uses the shipped paths that fit the rubric. |
-| `work_reviewer_model`, `work_reviewer_effort` | The reviewer's model (default `sonnet`) and effort (default `medium`). |
-| `work_review_rounds` | Send-backs a piece gets before it moves to a stronger builder: 1 to 10, default 3. A job's own `review_rounds` (set at `POST /v1/work`) overrides it for that job. |
+| `work_reviewer_model`, `work_reviewer_effort` | The inspector's model (default `sonnet`) and effort (default `medium`). |
+| `work_review_rounds` | Send-backs a piece gets before it moves to a stronger journeyman: 1 to 10, default 3. A commission's own `review_rounds` (set at `POST /v1/work`) overrides it for that commission. |
 | `work_review_rubric` | JSON list of review items `{id, question, required?, when?}`; `when` names a category of the grading rubric; `null` uses the shipped items. |
 | `work_token_estimates` | JSON `{grade: {"1": {input, output, cache_read, requests}, ...}, kind_scale, effort_scale, context_scale, low_factor, high_factor}`; `null` uses the shipped table. |
-| `work_planner_model`, `work_planner_effort` | The planner a new request starts with. When empty, the older `work_manager_model` and `work_manager_effort` apply, so settings written before v2 keep working. The planner is always a Claude chat model. |
+| `work_planner_model`, `work_planner_effort` | The master a new request starts with. When empty, the older `work_manager_model` and `work_manager_effort` apply, so settings written before v2 keep working. The master is always a Claude chat model. |
 
 See [Settings](settings.md). The routing settings are validated when saved: an unknown tier, a model with no price, a bad effort or kind, a table missing a tier, negative weights and every invalid rubric are all refused, with every problem listed. Requests created earlier keep the rubrics they were created with.
 
-## The planner
+## The master
 
-`POST /v1/work` takes `planner_model` and `planner_effort` (the older `manager_model` and `manager_effort` still work; the planner fields win). Both default from the settings above. A model that is not a Claude model is a `400`: the planner must be a Claude chat model, because its read-only limits are enforced by Claude Code. `WorkDetail` shows `planner_model` and `planner_effort`.
+`POST /v1/work` takes `planner_model` and `planner_effort` (the older `manager_model` and `manager_effort` still work; the master fields win). Both default from the settings above. A model that is not a Claude model is a `400`: the master must be a Claude chat model, because its read-only limits are enforced by Claude Code. `WorkDetail` shows `planner_model` and `planner_effort`.
 
 ## API
 
-All routes are in [`api/openapi.json`](../api/openapi.json).
+All routes are in [`api/openapi.json`](https://github.com/nickreck/AiMessage/blob/master/api/openapi.json).
 
 | Route | Does |
 |---|---|
@@ -405,9 +407,9 @@ All routes are in [`api/openapi.json`](../api/openapi.json).
 | `POST /v1/work/routing/simulate` | `{kind?, grade? or facts?, risk?, context?, budget_usd?}`: route a hypothetical piece (kind defaults to `backend`, risk to `low`, context to `medium`). `facts` is `{fact_id: true}` for the facts that are yes (the rest are no); the piece is graded from them and its risk and context are derived. Answers `{request, grade?, tier, tier_steps, status, model, effort, tool, reason, candidates: [{model, effort, tool, eligible, rejected?, est_low_micros, est_high_micros, chosen?}], est_low_usd, est_high_usd, assignment}`. |
 | `GET /v1/work/{id}/graph` | `{graph}`: the newest plan graph with grades and routing, or `{graph: null}`. |
 | `GET /v1/work/{id}/pieces/{piece}/reviews` | `{piece, reviews}`: every review of the piece, oldest first: `{entry, round, verdict, items: [{id, result, evidence}], findings, summary, reviewer_session, model, unverified?, unverified_required?, at}`. `404` for an unknown piece. |
-| `GET /v1/work/{id}/questions`, `GET /v1/work/questions` | The questions builders and reviewers asked the planner; see [Structured work](work.md#questions). |
+| `GET /v1/work/{id}/questions`, `GET /v1/work/questions` | The questions journeymen and inspectors asked the master; see [Structured work](work.md#questions). |
 | `POST /v1/work/{id}/pieces/{piece}/route` | `{model, effort?}`: override the route of a piece. Answers a `WorkDetail`. `400` for an unknown model, effort or piece; `409` when there is no graph. |
-| `GET /v1/work/{id}` | `WorkDetail` gains `graph`, `plan_grade`, `planner_model`, `planner_effort`, `piece_counts` (`{planned, ready, building, reviewing, verifying, merged, blocked, failed, skipped}`), `integration` (`{branch, tip, worktree}`; absent before building) and `deliverables` (`[{kind: "pr", url, number, title, state}]`: the integration pull request, and the pull requests of builder or single-worker sessions). |
+| `GET /v1/work/{id}` | `WorkDetail` gains `graph`, `plan_grade`, `planner_model`, `planner_effort`, `piece_counts` (`{planned, ready, building, reviewing, verifying, merged, blocked, failed, skipped}`), `integration` (`{branch, tip, worktree}`; absent before building) and `deliverables` (`[{kind: "pr", url, number, title, state}]`: the integration pull request, and the pull requests of journeyman or single-worker sessions). |
 | `POST /v1/work/{id}/pieces/{piece}/retry` | Run a `failed` or `blocked` piece again from a fresh route on its own branch; withdraws its decisions. `409` otherwise. |
 | `POST /v1/work/{id}/pieces/{piece}/skip` | `{confirm: true}`: drop the piece; its dependents go ahead without it. `409` without `confirm` (naming the dependents). |
 | `POST /v1/work/{id}/pr/retry` | Try the push and the pull request again after a `pr_failed` decision. `409` unless the work is done, has an integration branch and no pull request. |
@@ -422,7 +424,7 @@ All routes are in [`api/openapi.json`](../api/openapi.json).
 - The **`approval_request`** of kind `handoff` gains `data.estimate_low_usd`, `data.estimate_high_usd` (and the `_micros` pair), `data.plan_grade`, `data.pieces` and `data.blocked_pieces` when a graph exists for the plan version, whether it was submitted before or after `submit_plan`; an override refreshes them.
 - An **`owner_question`** with `data.kind` `piece_blocked` (`data.piece`, `data.reason`) asks what to do about a piece no candidate can take. It is withdrawn when the piece routes.
 
-- **Piece lifecycle entries**, each with `data.piece`: `piece_started` (`{session, worktree, branch, model, effort, tier, attempt}`; the sessions it lists are what the piece's cost is summed from), `piece_done` (the builder's `{summary, verification, after_conflict}`), `piece_accepted` (`{note, review_round, verdict, waived?, waive_reason?, unverified?, unverified_note?}`), `review_requested` and `review` (`{piece, round, verdict, items, findings, summary, reviewer_session, model, unverified?, unverified_required?}`; `integration: true` and no piece for the whole-change review), `piece_merged` (`{sha, session, branch, integration_branch}`), `piece_failed` (`{reason, escalations, branch}`), `piece_escalated` (`{reason, from_tier, to_tier, model, effort, old_session, escalations}`), `merge_conflict` (`{files, attempt, integration_branch, branch}`) and `deliverable` (`{kind: "pr", url, number, title, state, branch}`; it notifies you). A `routing` entry written when a piece starts has `data.live` and `data.attempt`.
+- **Piece lifecycle entries**, each with `data.piece`: `piece_started` (`{session, worktree, branch, model, effort, tier, attempt}`; the sessions it lists are what the piece's cost is summed from), `piece_done` (the journeyman's `{summary, verification, after_conflict}`), `piece_accepted` (`{note, review_round, verdict, waived?, waive_reason?, unverified?, unverified_note?}`), `review_requested` and `review` (`{piece, round, verdict, items, findings, summary, reviewer_session, model, unverified?, unverified_required?}`; `integration: true` and no piece for the whole-change review), `piece_merged` (`{sha, session, branch, integration_branch}`), `piece_failed` (`{reason, escalations, branch}`), `piece_escalated` (`{reason, from_tier, to_tier, model, effort, old_session, escalations}`), `merge_conflict` (`{files, attempt, integration_branch, branch}`) and `deliverable` (`{kind: "pr", url, number, title, state, branch}`; it notifies you). A `routing` entry written when a piece starts has `data.live` and `data.attempt`.
 - **`owner_question`** kinds for pieces: `piece_blocked`, `piece_failed`, `merge_conflict` (each with `data.piece`) and `pr_failed`.
 
 Submitting the same graph again, with the same routing, writes nothing. A graph whose pieces are already being built is not replaced (`409`). Entries are keyed by a hash of the graph and its routing, so a restart cannot duplicate them.

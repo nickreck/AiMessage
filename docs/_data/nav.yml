@@ -1,0 +1,81 @@
+# The sidebar of every doc page, in order. Each entry is either
+#   page: a file under docs/ (a .md page is published as .html), or
+#   url:  an absolute address outside the site.
+# go test ./internal/docsite checks that every page exists and that every docs
+# page is listed here.
+
+- title: Start here
+  pages:
+    - title: Getting started
+      page: getting-started.md
+    - title: Tour of the app
+      page: tour.md
+    - title: Troubleshooting
+      page: troubleshooting.md
+    - title: Upgrading
+      page: upgrading.md
+
+- title: Tutorials
+  pages:
+    - title: Your first commission
+      page: tutorials/first-job.md
+    - title: Your first errand
+      page: tutorials/first-task.md
+    - title: Choosing how involved to be
+      page: tutorials/choosing-autonomy.md
+
+- title: How-to guides
+  pages:
+    - title: Add a skill
+      page: how-to/add-a-skill.md
+    - title: Set a budget
+      page: how-to/set-a-budget.md
+    - title: Route pieces to models
+      page: how-to/route-pieces-to-models.md
+    - title: Compare Claude and Grok
+      page: how-to/compare-claude-and-grok.md
+    - title: Ship a pull request
+      page: shipping.md
+    - title: Keep a to-do list
+      page: todos.md
+
+- title: Concepts
+  pages:
+    - title: Commissions (structured work)
+      page: work.md
+    - title: The factory
+      page: factory.md
+    - title: Memory
+      page: memory.md
+    - title: Skills
+      page: skills.md
+    - title: Sessions and errands
+      page: sessions.md
+    - title: Models and budget
+      page: models-and-budget.md
+    - title: Analytics
+      page: analytics.md
+
+- title: Reference
+  pages:
+    - title: Command line
+      page: command-line.md
+    - title: Settings
+      page: settings.md
+    - title: Keyboard
+      page: keyboard.md
+    - title: Daemon API
+      page: api.md
+    - title: Events
+      page: events.md
+
+- title: Contribute
+  pages:
+    - title: Join the guild
+      page: contribute.md
+    - title: Development
+      page: development.md
+    - title: Releasing
+      page: releasing.md
+    - title: CONTRIBUTING.md
+      url: https://github.com/nickreck/AiMessage/blob/master/CONTRIBUTING.md

@@ -4,7 +4,7 @@
 #                       May carry a suffix (1.2.3-pr7.45); the plist short version drops it.
 #   BUNDLE_VERSION      CFBundleShortVersionString; default: VERSION without a "-suffix"
 #   BUILD_NUMBER        CFBundleVersion; default: BUNDLE_VERSION
-#   AIMESSAGE_PREVIEW=1  a distinct app for testing a pull request: name "AiMessage Preview", bundle id
+#   AIMESSAGE_PREVIEW=1  a distinct app for testing a pull request: name "AiMessage Preview" (shown as "Guild Preview"), bundle id
 #                       ending in .preview, and its own data folder (~/.aimessage-preview)
 #   AIMESSAGE_CLI_BIN, AIMESSAGE_NO_ONNX, AIMESSAGE_REQUIRE_ONNX: see docs/development.md
 set -eu
@@ -15,10 +15,12 @@ BUNDLE_VERSION=${BUNDLE_VERSION:-${VERSION%%-*}}
 BUILD_NUMBER=${BUILD_NUMBER:-$BUNDLE_VERSION}
 if [ "${AIMESSAGE_PREVIEW:-0}" = "1" ]; then
   app_name="AiMessage Preview"
+  display_name="Guild Preview"
   bundle_id="com.nickreck.aimessage.preview"
   home_entry='  <key>AiMessageHome</key><string>~/.aimessage-preview</string>'
 else
   app_name="AiMessage"
+  display_name="Guild"
   bundle_id="com.nickreck.aimessage"
   home_entry=''
 fi
@@ -72,8 +74,8 @@ cat > "$app/Contents/Info.plist" <<EOF
   <key>CFBundleExecutable</key><string>AiMessage</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundleIdentifier</key><string>$bundle_id</string>
-  <key>CFBundleName</key><string>$app_name</string>
-  <key>CFBundleDisplayName</key><string>$app_name</string>
+  <key>CFBundleName</key><string>$display_name</string>
+  <key>CFBundleDisplayName</key><string>$display_name</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$BUNDLE_VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD_NUMBER</string>

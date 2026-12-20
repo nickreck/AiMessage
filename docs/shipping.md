@@ -10,7 +10,7 @@ aimessage ship SESSION [-m TITLE] [--base BRANCH] [--yes] [--merge [merge|squash
 
 | Form | What happens |
 | --- | --- |
-| `ship SESSION` | The session's agent drafts a title and description from the diff (see `pr_summary`), you see them and confirm, then AiMessage commits, pushes and opens the pull request |
+| `ship SESSION` | The session's agent drafts a title and description from the diff (see `pr_summary`), you see them and confirm, then Guild commits, pushes and opens the pull request |
 | `ship SESSION --yes` | Same, but uses the draft without asking (`-y` also works). This is the form for scripts |
 | `ship SESSION -m "Title"` | No draft and no question: commit and PR use your title, with an empty body |
 | `--base BRANCH` | Open the pull request against this branch instead of the default described below |
@@ -45,7 +45,7 @@ Files a GitHub issue with `gh issue create` in the repo named by the `issue_repo
 - The label is `bug` or `enhancement`. The title is not prefixed. `issue` and `bug` default to a bug; `feedback` defaults to a feature; `--feature` or `--idea` selects a feature.
 - A body is required: `-m`, typed at the prompt (finish with an empty line), or `--template` for a skeleton.
 - At a terminal you are asked to confirm before it is filed.
-- The body ends with an environment block: AiMessage version, OS, `git` and `gh` locations, and each agent's path and sign-in state, with your home folder replaced by `~`.
+- The body ends with an environment block: Guild version, OS, `git` and `gh` locations, and each agent's path and sign-in state, with your home folder replaced by `~`.
 
 ### Images
 

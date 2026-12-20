@@ -10,7 +10,7 @@ A to-do list that can start agents. Write down what needs doing, then press one 
 
 ## The list
 
-Open it with `d` or `shift+cmd+d`. Each row shows a priority (`!!!` high, `!!` medium, `!` low), the project and tags. Every open to-do offers two ways to start work: **Run as task** (an agent works on it) and **Plan as job…** (a planner plans it first). Both are buttons on the row and items in its context menu.
+Open it with `d` or `shift+cmd+d`. Each row shows a priority (`!!!` high, `!!` medium, `!` low), the project and tags. Every open to-do offers two ways to start work: **Run as errand** (an agent works on it) and **Plan as commission…** (a master plans it first). Both are buttons on the row and items in its context menu.
 
 | Do this | How |
 | --- | --- |
@@ -18,9 +18,9 @@ Open it with `d` or `shift+cmd+d`. Each row shows a priority (`!!!` high, `!!` m
 | Narrow by tag | Click a tag chip, or `t` |
 | Search | `/` |
 | Move | `j` / `k` |
-| Run as task | `Enter` (or `r`), the play button, or **Run as task** in the context menu. The list stays open |
+| Run as errand | `Enter` (or `r`), the play button, or **Run as errand** in the context menu. The list stays open |
 | Mark done / undo | `space` |
-| Plan as job | `w`, the clipboard button, or **Plan as job…** in the context menu |
+| Plan as commission | `w`, the clipboard button, or **Plan as commission…** in the context menu |
 | Edit | `e` |
 | Delete | `d` |
 | Change priority | `p` |
@@ -35,13 +35,13 @@ Finished to-dos sink into a **Completed** group at the bottom. To-dos are local.
 2. **Organize.** A repo, a priority, and tags. Pick an existing tag or type a new one.
 3. **Review.** Check the summary, then **Create** to save it, or **Create & Run** to save it and start a session on it.
 
-## Running a to-do as a task
+## Running a to-do as an errand
 
-Run as task starts a [quick session](sessions.md#quick-mode) in a fresh worktree on the to-do's repo and links the two. The agent works on its own and asks you at most two questions. The to-do then shows that task's status, last commit and pull request. When the pull request merges, the task is Done and the to-do finishes itself. To link a session you started some other way, use `aimessage todos link ID SESSION`.
+Run as errand starts a [quick session](sessions.md#quick-mode) in a fresh worktree on the to-do's repo and links the two. The agent works on its own and asks you at most two questions. The to-do then shows that errand's status, last commit and pull request. When the pull request merges, the errand is Done and the to-do finishes itself. To link a session you started some other way, use `aimessage todos link ID SESSION`.
 
-## Planning a to-do as a job
+## Planning a to-do as a commission
 
-For a to-do that needs a plan first, press `w` on its row (or **Plan as job…**). The New job sheet opens with the to-do's prompt (or notes) as the request and its repo as the project filled in, so you only pick how involved you want to be, the planner and the budget. When the job is created the to-do links to it and its row shows a "Job: title, stage" line. Click it to open the job's page.
+For a to-do that needs a plan first, press `w` on its row (or **Plan as commission…**). The New commission sheet opens with the to-do's prompt (or notes) as the request and its repo as the project filled in, so you only pick how involved you want to be, the master and the budget. When the commission is created the to-do links to it and its row shows a "Commission: title, stage" line. Click it to open the commission's page.
 
 Closing the work item, or the manager completing it, finishes the to-do. Cancelling the work leaves the to-do open, because nothing was done. As everywhere in to-dos, nothing is synced anywhere: the link lives only on this machine. See [Structured work](work.md).
 

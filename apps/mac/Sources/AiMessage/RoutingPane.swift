@@ -131,7 +131,7 @@ struct RoutingPane: View {
             }
         }
         .task { await editor.load(model) }
-        .confirmationDialog("Go back to the journeymen and numbers that ship with AiMessage?", isPresented: $confirmReset, titleVisibility: .visible) {
+        .confirmationDialog("Go back to the journeymen and numbers that ship with Guild?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Reset to defaults", role: .destructive) { Task { await editor.reset(model) } }
             Button("Cancel", role: .cancel) {}
         } message: {

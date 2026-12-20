@@ -1,7 +1,7 @@
 import AgentKit
 import SwiftUI
 
-/// How involved the job is: the preset slider, with a collapsed "Fine-tune" disclosure of eight dials under it.
+/// How involved the job is: the preset slider, with a "Fine-tune" disclosure of eight dials under it (collapsed unless the dials are custom).
 /// Moving the slider resets the dials to that preset. Moving a dial makes the title read "Custom (from <preset>)".
 /// Used by the new-job cards (`draft` bindings) and the live job (`onCommit` sends each settled change).
 struct JobDialsControl: View {
@@ -23,7 +23,7 @@ struct JobDialsControl: View {
         let policy = model.policySet
         VStack(alignment: .leading, spacing: AppSpacing.lg) {
             AutonomySlider(level: presetLevel, policy: policy, enabled: enabled, showSummary: showSummary, showKeyHint: showKeyHint,
-                           showExamples: true, customName: policy.isCustom(level, dials) ? policy.name(level) : nil) { new in
+                           showExamples: true, customName: isCustom ? policy.name(level) : nil) { new in
                 onCommit?(new, nil)
             }
             if !policy.dialDefinitions.isEmpty {
@@ -33,12 +33,33 @@ struct JobDialsControl: View {
                     }
                     .padding(.top, AppSpacing.md)
                 } label: {
-                    Text("Fine-tune").font(AppFont.label)
+                    HStack {
+                        Text("Fine-tune").font(AppFont.label)
+                        Spacer()
+                        if isCustom {
+                            Button("Reset", action: reset)
+                                .buttonStyle(.borderless).foregroundStyle(.secondary).font(AppFont.meta)
+                                .disabled(!enabled)
+                                .help("Go back to the preset")
+                        }
+                    }
                 }
                 .help(model.tip("Adjust each part of how the commission runs"))
             }
         }
         .opacity(enabled ? 1 : 0.5)
+        // Open on the dials when they differ from the preset, so the "Custom" title is explained. The dials can
+        // arrive after the control (remembered ones load with the form).
+        .onAppear { if isCustom { expanded = true } }
+        .onChange(of: isCustom) { _, custom in if custom { expanded = true } }
+    }
+
+    private var isCustom: Bool { model.policySet.isCustom(level, dials) }
+
+    /// Back to the preset as it is; a live job stores that too.
+    private func reset() {
+        dials = nil
+        onCommit?(level, nil)
     }
 
     /// Moving the preset slider drops any fine-tuned dials: the job takes the new preset as it is.

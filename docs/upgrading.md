@@ -1,6 +1,12 @@
-# Upgrading from agentctl
+# Upgrading
 
-AiMessage is the new name of agentctl. Your sessions, settings, to-dos and memory carry over on their own. Here is the whole move:
+## AiMessage is now called Guild
+
+The app was called AiMessage and is now called **Guild**. There is nothing to migrate. The command is still `aimessage`, the data folder is still `~/.aimessage`, the environment variables are still `AIMESSAGE_*`, and the app is still `AiMessage.app`. Your sessions, commissions, settings, memory and Keychain secrets stay where they are. Update as usual with `aimessage update`.
+
+## Upgrading from agentctl
+
+AiMessage (now Guild) is the new name of agentctl. Your sessions, settings, to-dos and memory carry over on their own. Here is the whole move:
 
 - Replace the old cask with the new one. Quit the old daemon first: the new app moves `~/.agentctl` to `~/.aimessage` on its first start (the database becomes `aimessage.db`, and `~/.agentctl` is left as a link to the new folder), and asks a still-running old daemon to quit before it does.
 

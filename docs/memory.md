@@ -20,13 +20,13 @@ aimessage memory unwire    # remove aimessage's hooks and MCP entries
 
 When the daemon starts with `memory_enabled` on, it runs wire itself unless everything already points at its binary. A preview build never does. `memory unwire` sets `memory_enabled` off so a deliberate removal stays removed, and `memory wire` sets it on.
 
-Wire keeps your own hooks: it first removes only the AiMessage entries it wrote before (recognized by the `aimessage ... hook` command), then adds the current ones next to yours. `unwire` removes only AiMessage's hook entries from Claude's settings, deletes Grok's `aimessage.json`, and removes the `aimessage-memory` entry from `~/.claude.json` and `~/.grok/mcp.json`; your other hooks and MCP servers stay. The MCP files are merged the same way: only the `aimessage-memory` server is replaced, other servers and unknown keys are kept, and the file is written atomically. A settings or MCP file that is not valid JSON is left unchanged and the command stops with an error.
+Wire keeps your own hooks: it first removes only the Guild entries it wrote before (recognized by the `aimessage ... hook` command), then adds the current ones next to yours. `unwire` removes only Guild's hook entries from Claude's settings, deletes Grok's `aimessage.json`, and removes the `aimessage-memory` entry from `~/.claude.json` and `~/.grok/mcp.json`; your other hooks and MCP servers stay. The MCP files are merged the same way: only the `aimessage-memory` server is replaced, other servers and unknown keys are kept, and the file is written atomically. A settings or MCP file that is not valid JSON is left unchanged and the command stops with an error.
 
-The hooks: session start and each prompt add context from memory; a stop can ask the agent once per 20 minutes to save anything durable; compaction and session end queue the transcript for capture. The daemon turns queued transcripts into records with a headless agent run, after redacting secrets. Hooks only enqueue, so they return immediately. If the daemon is not running they use the database directly, and they never fail the agent. Agent runs that AiMessage starts itself for drafting and capture never trigger hooks.
+The hooks: session start and each prompt add context from memory; a stop can ask the agent once per 20 minutes to save anything durable; compaction and session end queue the transcript for capture. The daemon turns queued transcripts into records with a headless agent run, after redacting secrets. Hooks only enqueue, so they return immediately. If the daemon is not running they use the database directly, and they never fail the agent. Agent runs that Guild starts itself for drafting and capture never trigger hooks.
 
 In Claude Code, a recall also prints a line to you (`memory: 6 items recalled (#140 #183 ...)`, or that nothing relevant was found), so you can see memory was checked before the agent started. The repo's `CLAUDE.md` additionally asks the agent to run `memory_search` itself for non-trivial work and name the entries it used. Each recall and each memory tool call is logged by the daemon (kind, session, repo, query, hit count and ids; never the memory text), and the Mac app's Analytics > Memory tab and `aimessage analytics explore memory` show how often memory was recalled, searched and saved.
 
-Grok's prompt hook cannot inject context, so for a session started with a prompt, AiMessage passes Grok the memory pack as a rules file (`--rules`). Set `grok_no_builtin_memory` to start Grok with `--no-memory`. Set `memory_enabled` to false to stop giving new sessions context.
+Grok's prompt hook cannot inject context, so for a session started with a prompt, Guild passes Grok the memory pack as a rules file (`--rules`). Set `grok_no_builtin_memory` to start Grok with `--no-memory`. Set `memory_enabled` to false to stop giving new sessions context.
 
 ## The command line
 
@@ -68,7 +68,7 @@ aimessage memory projects [--json]
 | `supersede` | **`old_id`**, **`new_id`**, `reason` |
 | `flag_incorrect` | **`node_id`**, `note` |
 
-Entity types are `system`, `team`, `person`, `technology`. Confidence is 0 to 1, default 0.9. Preferences, facts, questions and relations are global by default; decisions, lessons, problem-solutions and ideas belong to the project. Writes through MCP are queued as jobs and applied by a writer; the call answers `queued` with a job id. `memory_search` and `memory_context` remind the agent to save new knowledge with `record_batch`.
+Entity types are `system`, `team`, `person`, `technology`. Confidence is 0 to 1, default 0.9. Preferences, facts, questions and relations are global by default; decisions, lessons, problem-solutions and ideas belong to the project. Writes through MCP are queued as commissions and applied by a writer; the call answers `queued` with a commission id. `memory_search` and `memory_context` remind the agent to save new knowledge with `record_batch`.
 
 ## How search ranks
 
@@ -110,7 +110,7 @@ aimessage memory ingest ~/notes/architecture
 
 Accepted: `.vtt` and `.srt` transcripts, and `.txt`, `.md` and `.markdown` documents, from a file or a folder (recursively). Limits: 200 files and 20 MB per run. Hidden files and folders, credential folders (`~/.ssh`, `~/.aws`, `~/.gnupg`, `~/.kube`, `~/.docker`, gcloud and Azure config, Keychains, Cookies), memory's own folder and anything excluded by `.memoryignore` or `projects.toml` are refused. Transcripts keep speaker and time; text is cut into chunks of about 1,500 characters on turn boundaries. Re-ingesting an unchanged file does nothing; a changed file replaces its old version.
 
-**Redaction.** Before text is stored or embedded, AiMessage replaces private keys, AWS keys, GitHub and Slack tokens, `sk-` style API keys, Google keys, JWTs, bearer tokens, passwords in URLs, `password=`, `token:` and similar assignments with `[REDACTED:...]`, and replaces email addresses and phone numbers too. Captured transcripts are redacted the same way.
+**Redaction.** Before text is stored or embedded, Guild replaces private keys, AWS keys, GitHub and Slack tokens, `sk-` style API keys, Google keys, JWTs, bearer tokens, passwords in URLs, `password=`, `token:` and similar assignments with `[REDACTED:...]`, and replaces email addresses and phone numbers too. Captured transcripts are redacted the same way.
 
 The agent flow is: `memory_ingest`, then `memory_read_source` page by page, then `record_batch` with what it learned and `source_ids` pointing back at the file.
 
@@ -125,7 +125,7 @@ Tidy merges entities that share a name or alias, rewrites vague "related to" rel
 
 ## Degraded (read-only) mode and the spool
 
-If the database cannot be written (disk full, read-only folder, locked by another process, or created by a newer AiMessage), memory opens read-only. Searches and reads keep working, `memory_status` reports `mode: read-only` with the reason, and writes are saved to `spool.jsonl` next to the database. The service checks every 5 seconds; when writing works again it becomes read-write and replays the spool. If even the spool cannot be written, the write is reported as not saved.
+If the database cannot be written (disk full, read-only folder, locked by another process, or created by a newer Guild), memory opens read-only. Searches and reads keep working, `memory_status` reports `mode: read-only` with the reason, and writes are saved to `spool.jsonl` next to the database. The service checks every 5 seconds; when writing works again it becomes read-write and replays the spool. If even the spool cannot be written, the write is reported as not saved.
 
 ## Embeddings
 
