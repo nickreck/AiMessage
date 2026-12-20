@@ -392,7 +392,7 @@ func TestObservePRPhases(t *testing.T) {
 		first := f.observe(t, s)
 		n := f.entryCount(t)
 		second := f.observe(t, s)
-		if !first.AutoMend || second.AutoMend || f.entryCount(t) != n {
+		if first != second || f.entryCount(t) != n {
 			t.Fatalf("first %+v second %+v entries %d -> %d", first, second, n, f.entryCount(t))
 		}
 	})
@@ -515,12 +515,24 @@ func TestObservePRMergedAndClosedEndTheWork(t *testing.T) {
 			if ds := f.svc.Deliverables("w1"); len(ds) != 1 || ds[0].State != tc.state {
 				t.Fatalf("%+v", ds)
 			}
+			endKind := map[string]string{PRStateMerged: KindPRMerged, PRStateClosed: KindPRClosed}[tc.state]
+			if es := f.entriesOfKind(endKind); len(es) != 1 || es[0].ToRole != RoleManager || es[0].Data["state"] != tc.state || es[0].Data["number"] != 1.0 {
+				t.Fatalf("the master is told: %+v", es)
+			}
 			if es := f.entriesOfKind(KindDeliverable); len(es) != 1 || es[0].Data["state"] != PRStateOpen {
 				t.Fatalf("the deliverable entry is never rewritten: %+v", es)
 			}
 			f.orch.Reconcile("w1")
 			if !f.wasClosed("m1") {
 				t.Fatalf("the master closes with the work: %v", f.agents.closed)
+			}
+			if f.toldManager(t, "your session ends now") != 1 {
+				t.Fatalf("the master hears why before it is closed: %+v", f.agents.sendsTo("m1"))
+			}
+			for _, e := range f.entriesOfKind(endKind) {
+				if e.DeliveredAt == nil {
+					t.Fatalf("the news counts as delivered: %+v", e)
+				}
 			}
 			n := f.entryCount(t)
 			if _, err := f.svc.ObservePR("w1", s); !errors.Is(err, ErrClosed) || f.entryCount(t) != n {
@@ -619,6 +631,15 @@ func TestMergeWaitsForGitHub(t *testing.T) {
 			t.Fatal("withdrawn and asked once")
 		}
 	})
+	t.Run("a refusal without a reason", func(t *testing.T) {
+		f, _ := inReview(t)
+		if err := f.svc.MergeFailed("w1", nil); err != nil {
+			t.Fatal(err)
+		}
+		if es := f.entriesOfKind(KindMergeFailed); len(es) != 1 || !strings.Contains(es[0].Body, "GitHub gave no reason") {
+			t.Fatalf("%+v", es)
+		}
+	})
 	t.Run("merged settles it", func(t *testing.T) {
 		f, s := inReview(t)
 		s.State = PRStateMerged
@@ -649,6 +670,15 @@ func TestReadyForReview(t *testing.T) {
 	f.observe(t, s)
 	if err := f.svc.CheckReady("w1"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("in_review: %v", err)
+	}
+	if err := f.svc.RecordReady("w1"); !errors.Is(err, ErrConflict) || len(f.entriesOfKind(KindPRReady)) != 1 {
+		t.Fatalf("RecordReady checks the phase again: %v", err)
+	}
+	if _, err := f.svc.Finish("w1", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.svc.RecordReady("w1"); !errors.Is(err, ErrClosed) {
+		t.Fatalf("closed: %v", err)
 	}
 	g := newOrch(t)
 	g.startedWork(t)
@@ -764,5 +794,74 @@ func TestPRMergedAfterDoneDoesNothing(t *testing.T) {
 	}
 	if f.entryCount(t) != n || f.phase(t) != PhasePROpen {
 		t.Fatalf("entries %d -> %d phase %s", n, f.entryCount(t), f.phase(t))
+	}
+}
+
+// A Mend run that the daemon failed to start, or to record, is asked for again on the next snapshot,
+// until a run for the commit is recorded.
+func TestAutoMendIsAskedAgainUntilARunIsRecorded(t *testing.T) {
+	t.Run("the daemon failed after ObservePR", func(t *testing.T) {
+		f := openPR(t)
+		for i := 0; i < 2; i++ {
+			if obs := f.observe(t, snap("sha1", CIFailing)); !obs.AutoMend {
+				t.Fatalf("snapshot %d: %+v", i, obs)
+			}
+		}
+		if err := f.svc.MendStarted("w1", MendRun{Session: "mend1", Auto: true, HeadSHA: "sha1"}); err != nil {
+			t.Fatal(err)
+		}
+		if obs := f.observe(t, snap("sha1", CIFailing)); obs.AutoMend {
+			t.Fatal("a run for the commit is recorded")
+		}
+	})
+	t.Run("ObservePR stopped right after writing ci_failed", func(t *testing.T) {
+		f := openPR(t)
+		w, _ := f.st.GetWork("w1")
+		if err := f.svc.noteCI(w, snap("sha1", CIFailing)); err != nil { // what a crash mid-ObservePR leaves
+			t.Fatal(err)
+		}
+		if obs := f.observe(t, snap("sha1", CIFailing)); !obs.AutoMend {
+			t.Fatal("the failure recorded earlier still asks for a run")
+		}
+		if n := len(f.entriesOfKind(KindCIFailed)); n != 1 {
+			t.Fatalf("%d ci_failed entries", n)
+		}
+	})
+}
+
+// A re-run can flip CI on one commit either way; each flip is recorded, a repeat is not.
+func TestCIFlipsOnOneCommitAreRecorded(t *testing.T) {
+	f := openPR(t)
+	for _, ci := range []string{CIPassing, CIPassing, CIFailing, CIFailing, CIPassing, CIFailing} {
+		f.observe(t, snap("sha1", ci))
+	}
+	failed, passed := f.entriesOfKind(KindCIFailed), f.entriesOfKind(KindCIPassed)
+	if len(failed) != 2 || len(passed) != 2 {
+		t.Fatalf("failed %d passed %d", len(failed), len(passed))
+	}
+	if obs := f.observe(t, snap("sha1", CIFailing)); !obs.AutoMend {
+		t.Fatal("a failure after a pass on the same commit asks for a run")
+	}
+	if obs := f.observe(t, snap("sha1", CIPassing)); obs.AutoMend || len(f.entriesOfKind(KindCIPassed)) != 3 {
+		t.Fatalf("green again: %+v", obs)
+	}
+}
+
+// A run nobody recorded as finished holds back automatic runs until MendFinished.
+func TestAnUnfinishedMendRunBlocksAutoMendUntilFinished(t *testing.T) {
+	f := openPR(t)
+	if err := f.svc.MendStarted("w1", MendRun{Session: "m0", Fix: MendFixComments, HeadSHA: "sha0"}); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if obs := f.observe(t, snap("sha1", CIFailing)); obs.AutoMend {
+			t.Fatalf("snapshot %d: an open run blocks", i)
+		}
+	}
+	if err := f.svc.MendFinished("w1", "m0"); err != nil {
+		t.Fatal(err)
+	}
+	if obs := f.observe(t, snap("sha1", CIFailing)); !obs.AutoMend {
+		t.Fatal("finished: the failing commit gets its run")
 	}
 }

@@ -65,6 +65,11 @@ const (
 	// KindMendStarted and KindMendFinished bracket one Mend run (data.session), told to the master.
 	KindMendStarted  = "mend_started"
 	KindMendFinished = "mend_finished"
+	// KindPRMerged and KindPRClosed tell the master its pull request was merged or closed without
+	// merging (data.number, data.state), just before it is closed with the work. Analytics reads the
+	// final state from the deliverable_state entry (data.state) or from these kinds.
+	KindPRMerged = "pr_merged"
+	KindPRClosed = "pr_closed"
 )
 
 // Mend focuses: what a Mend run fixes.
@@ -107,8 +112,10 @@ type PRComment struct {
 
 // PRObservation is what ObservePR asks of the daemon.
 type PRObservation struct {
-	// AutoMend: CI just failed on this head commit and an automatic Mend run is allowed: start one and
-	// record it with MendStarted.
+	// AutoMend: CI failed on the head commit, no Mend run worked on that commit or is open, and fewer
+	// than MaxAutoMends automatic runs happened: start one and record it with MendStarted (with the
+	// head commit). It is read from the ledger, so it stays true on later snapshots until a run for
+	// the commit is recorded: a start that failed is retried.
 	AutoMend bool
 	// Merge: a merge is waiting and GitHub's merge state allows it now. Record a failure with
 	// MergeFailed; the next snapshot sees a success.
@@ -216,11 +223,10 @@ func (s *Service) observeOpenPR(w *store.Work, snap PRSnapshot) (PRObservation, 
 	if err := s.notePush(*w, snap); err != nil {
 		return obs, err
 	}
-	autoMend, err := s.noteCI(*w, snap)
-	if err != nil {
+	if err := s.noteCI(*w, snap); err != nil {
 		return obs, err
 	}
-	obs.AutoMend = autoMend
+	obs.AutoMend = s.autoMendDue(w.ID, snap)
 	if err := s.noteComments(*w, snap); err != nil {
 		return obs, err
 	}
@@ -245,12 +251,13 @@ func (s *Service) observeOpenPR(w *store.Work, snap PRSnapshot) (PRObservation, 
 		if state == "" {
 			state = "UNKNOWN"
 		}
-		_, _, err = s.appendEntry(*w, store.WorkEntry{Kind: KindMergeWaited, FromRole: RoleSystem, ToRole: RoleManager, ReplyTo: req.EntryID,
+		_, _, err := s.appendEntry(*w, store.WorkEntry{Kind: KindMergeWaited, FromRole: RoleSystem, ToRole: RoleManager, ReplyTo: req.EntryID,
 			Title: "The merge is waiting: " + mergeStateText(state),
 			Body:  fmt.Sprintf("The owner's merge of pull request #%d waits: %s. It merges as soon as GitHub allows.", snap.Number, mergeStateText(state)),
 			Data:  map[string]any{"state": state, "request": req.EntryID, "number": snap.Number}, IdemKey: fmt.Sprintf("mergewait:%d:%s", req.EntryID, state)})
+		return obs, err
 	}
-	return obs, err
+	return obs, nil
 }
 
 // prPhaseFor is the phase an open pull request puts the work item in.
@@ -314,58 +321,97 @@ func (s *Service) notePush(w store.Work, snap PRSnapshot) error {
 	return err
 }
 
-// noteCI records a CI result of the head commit (once per commit and result) and tells the master. A
-// new failure starts an automatic Mend run when the limit allows and none is open; at the limit the
-// owner is offered one. It reports whether to start one.
-func (s *Service) noteCI(w store.Work, snap PRSnapshot) (autoMend bool, err error) {
+// noteCI records a CI result of the head commit when it differs from the last one recorded for that
+// commit (a re-run can flip it either way) and tells the master. When the failure may not start an
+// automatic Mend run because MaxAutoMends were used, the owner is offered one, once per commit.
+func (s *Service) noteCI(w store.Work, snap PRSnapshot) error {
 	if snap.HeadSHA == "" || (snap.CI != CIFailing && snap.CI != CIPassing) {
-		return false, nil
+		return nil
 	}
-	sha := shortSHA(snap.HeadSHA)
-	if snap.CI == CIPassing {
-		_, _, err = s.appendEntry(w, store.WorkEntry{Kind: KindCIPassed, FromRole: RoleSystem, ToRole: RoleManager, Title: "CI passed on " + sha,
-			Body: fmt.Sprintf("CI passed on commit %s of pull request #%d.", sha, snap.Number),
-			Data: map[string]any{"sha": snap.HeadSHA, "number": snap.Number}, IdemKey: fmt.Sprintf("ci:%s:%s:passed", w.ID, snap.HeadSHA)})
-		return false, err
+	kind := KindCIPassed
+	if snap.CI == CIFailing {
+		kind = KindCIFailed
 	}
-	k := fmt.Sprintf("ci:%s:%s:failed", w.ID, snap.HeadSHA)
-	if _, seen, _ := s.Store.EntryByIdem(k); seen {
-		return false, nil
+	prev := s.ciResults(w.ID, snap.HeadSHA)
+	if len(prev) > 0 && prev[len(prev)-1].Kind == kind {
+		return nil
 	}
-	runs := s.MendRuns(w.ID)
-	auto, open := 0, false
-	for _, r := range runs {
-		if r.Auto {
-			auto++
-		}
-		open = open || r.FinishedAt == nil
+	sha, k := shortSHA(snap.HeadSHA), fmt.Sprintf("ci:%s:%s:%s:%d", w.ID, snap.HeadSHA, snap.CI, len(prev))
+	data := map[string]any{"sha": snap.HeadSHA, "number": snap.Number}
+	if kind == KindCIPassed {
+		_, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindCIPassed, FromRole: RoleSystem, ToRole: RoleManager, Title: "CI passed on " + sha,
+			Body: fmt.Sprintf("CI passed on commit %s of pull request #%d.", sha, snap.Number), Data: data, IdemKey: k})
+		return err
 	}
-	next := "Guild starts a Mend run to fix it."
-	switch {
-	case open:
-		next = "A Mend run is already working on the pull request."
-	case auto >= MaxAutoMends:
-		next = fmt.Sprintf("Guild started %d Mend runs by itself already, so the owner was asked whether to start another.", auto)
-	default:
-		autoMend = true
-	}
+	_, capped, next := s.mendCheck(w.ID, snap.HeadSHA)
 	checks := "the checks"
 	if len(snap.FailingChecks) > 0 {
 		checks = strings.Join(snap.FailingChecks, ", ")
 	}
-	if _, _, err = s.appendEntry(w, store.WorkEntry{Kind: KindCIFailed, FromRole: RoleSystem, ToRole: RoleManager, Title: "CI failed on " + sha,
-		Body: fmt.Sprintf("CI failed on commit %s of pull request #%d: %s. %s", sha, snap.Number, checks, next),
-		Data: map[string]any{"sha": snap.HeadSHA, "number": snap.Number, "checks": snap.FailingChecks, "auto_mend": autoMend}, IdemKey: k}); err != nil {
-		return false, err
+	data["checks"] = snap.FailingChecks
+	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindCIFailed, FromRole: RoleSystem, ToRole: RoleManager, Title: "CI failed on " + sha,
+		Body: fmt.Sprintf("CI failed on commit %s of pull request #%d: %s. %s", sha, snap.Number, checks, next), Data: data, IdemKey: k}); err != nil {
+		return err
 	}
-	if !open && !autoMend {
-		q := "CI failed on the pull request. Start a Mend run?"
-		err = s.pieceDecision(w, "mend_offer", "", q,
-			fmt.Sprintf("CI failed on commit %s of pull request #%d (%s). The %d automatic Mend runs are used up.", sha, snap.Number, checks, MaxAutoMends),
-			[]any{map[string]any{"label": "Start Mend", "description": "Start a Mend run that fixes the failing checks on the pull request."}},
-			fmt.Sprintf("mendoffer:%s:%s", w.ID, snap.HeadSHA))
+	if !capped {
+		return nil
 	}
-	return autoMend, err
+	return s.pieceDecision(w, "mend_offer", "", "CI failed on the pull request. Start a Mend run?",
+		fmt.Sprintf("CI failed on commit %s of pull request #%d (%s). The %d automatic Mend runs are used up.", sha, snap.Number, checks, MaxAutoMends),
+		[]any{map[string]any{"label": "Start Mend", "description": "Start a Mend run that fixes the failing checks on the pull request."}},
+		fmt.Sprintf("mendoffer:%s:%s", w.ID, snap.HeadSHA))
+}
+
+// ciResults are the CI entries (failed and passed) of one head commit, oldest first.
+func (s *Service) ciResults(workID, sha string) []store.WorkEntry {
+	failed, _ := s.Store.EntriesOfKind(workID, KindCIFailed)
+	passed, _ := s.Store.EntriesOfKind(workID, KindCIPassed)
+	var out []store.WorkEntry
+	for _, e := range append(failed, passed...) {
+		if e.Data["sha"] == sha {
+			out = append(out, e)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+// autoMendDue says whether the daemon should start an automatic Mend run now: CI's last recorded
+// result for the head commit is a failure and mendCheck allows a run. It is read from the ledger on
+// every snapshot, so a run the daemon failed to start (or record) is asked for again next time.
+func (s *Service) autoMendDue(workID string, snap PRSnapshot) bool {
+	if snap.HeadSHA == "" || snap.CI != CIFailing {
+		return false
+	}
+	results := s.ciResults(workID, snap.HeadSHA)
+	if len(results) == 0 || results[len(results)-1].Kind != KindCIFailed {
+		return false
+	}
+	start, _, _ := s.mendCheck(workID, snap.HeadSHA)
+	return start
+}
+
+// mendCheck says whether red CI on sha may start an automatic Mend run: not when a run (automatic or
+// the owner's) already worked on that commit, not while a run is open, and not once MaxAutoMends
+// automatic runs happened (capped). next says what happens, for the master.
+func (s *Service) mendCheck(workID, sha string) (start, capped bool, next string) {
+	auto, open, forSHA := 0, false, false
+	for _, r := range s.MendRuns(workID) {
+		if r.Auto {
+			auto++
+		}
+		open = open || r.FinishedAt == nil
+		forSHA = forSHA || r.HeadSHA == sha
+	}
+	switch {
+	case open:
+		return false, false, "A Mend run is already working on the pull request."
+	case forSHA:
+		return false, false, "A Mend run already worked on this commit."
+	case auto >= MaxAutoMends:
+		return false, true, fmt.Sprintf("Guild started %d Mend runs by itself already, so the owner was asked whether to start another.", auto)
+	}
+	return true, false, "Guild starts a Mend run to fix it."
 }
 
 // noteComments tells the master, in one entry, about the comments not seen in an earlier snapshot.
@@ -425,9 +471,14 @@ func commentID(c PRComment) string {
 // (not_merged): the deliverable's final state is a new entry, a waiting merge is settled and what
 // still waited on the owner is withdrawn.
 func (s *Service) endPR(w *store.Work, snap PRSnapshot, phase string) error {
-	state, note := PRStateMerged, fmt.Sprintf("pull request #%d was merged", snap.Number)
+	state, kind, note := PRStateMerged, KindPRMerged, fmt.Sprintf("pull request #%d was merged", snap.Number)
 	if phase == PhaseNotMerged {
-		state, note = PRStateClosed, fmt.Sprintf("pull request #%d was closed without merging", snap.Number)
+		state, kind, note = PRStateClosed, KindPRClosed, fmt.Sprintf("pull request #%d was closed without merging", snap.Number)
+	}
+	if _, _, err := s.appendEntry(*w, store.WorkEntry{Kind: kind, FromRole: RoleSystem, ToRole: RoleManager, Title: "The " + note,
+		Body: fmt.Sprintf("The %s, so the work is closed and your session ends now. Thank you.", note), Data: map[string]any{"number": snap.Number, "state": state, "url": snap.URL},
+		IdemKey: fmt.Sprintf("prend:%s:%d:%s", w.ID, snap.Number, state)}); err != nil {
+		return err
 	}
 	if _, _, err := s.appendEntry(*w, store.WorkEntry{Kind: KindDeliverableState, FromRole: RoleSystem, ToRole: RoleOwner, Title: "Pull request " + strings.ToLower(state),
 		Body: snap.URL, Data: map[string]any{"kind": "pr", "number": snap.Number, "url": snap.URL, "state": state, "sha": snap.HeadSHA},
@@ -531,7 +582,10 @@ func (s *Service) MergeFailed(workID string, cause error) error {
 	if !waiting {
 		return nil // settled already
 	}
-	n, why := s.prNumber(workID), store.Excerpt(cause.Error(), 400)
+	n, why := s.prNumber(workID), "GitHub gave no reason"
+	if cause != nil {
+		why = store.Excerpt(cause.Error(), 400)
+	}
 	if _, _, err := s.appendEntry(w, store.WorkEntry{Kind: KindMergeFailed, FromRole: RoleSystem, ToRole: RoleManager, ReplyTo: req.EntryID, Title: "The merge failed",
 		Body: fmt.Sprintf("Merging pull request #%d failed: %s", n, why), Data: map[string]any{"request": req.EntryID, "number": n, "error": why},
 		IdemKey: fmt.Sprintf("mergefailed:%d", req.EntryID)}); err != nil {
@@ -605,21 +659,28 @@ func (s *Service) prNumber(workID string) int {
 // CheckReady says whether the owner may mark the pull request ready for review now: only while it
 // is a draft (pr_open or draft_ready).
 func (s *Service) CheckReady(workID string) error {
+	_, err := s.readyable(workID)
+	return err
+}
+
+// readyable is the work item when its pull request is a draft the owner may mark ready.
+func (s *Service) readyable(workID string) (store.Work, error) {
 	w, err := s.open(workID)
 	if err != nil {
-		return err
+		return w, err
 	}
 	if w.Phase != PhasePROpen && w.Phase != PhaseDraftReady {
-		return conflict("only a draft pull request can be marked ready for review (phase pr_open or draft_ready); the phase is %s", w.Phase)
+		return w, conflict("only a draft pull request can be marked ready for review (phase pr_open or draft_ready); the phase is %s", w.Phase)
 	}
-	return nil
+	return w, nil
 }
 
 // RecordReady records that the owner marked the pull request ready for review, once GitHub accepted
-// it. The phase follows on the next snapshot.
+// it. The phase follows on the next snapshot. Like CheckReady it is refused unless the pull request
+// is a draft: the phase is checked again, under the work item's lock.
 func (s *Service) RecordReady(workID string) error {
 	defer s.lock(workID)()
-	w, err := s.open(workID)
+	w, err := s.readyable(workID)
 	if err != nil {
 		return err
 	}
@@ -668,7 +729,9 @@ func (s *Service) MendStarted(workID string, run MendRun) error {
 }
 
 // MendFinished records that a Mend run's session ended and tells the master. It is recorded on a
-// closed work item too, for the audit; once per run.
+// closed work item too, for the audit; once per run. The caller must record it on every way the Mend
+// session ends (closed, exited for good, or found gone when the daemon starts): a run never finished
+// stays open and holds back every automatic Mend run.
 func (s *Service) MendFinished(workID, session string) error {
 	defer s.lock(workID)()
 	w, err := s.Store.GetWork(workID)
@@ -690,7 +753,8 @@ func (s *Service) MendFinished(workID, session string) error {
 	return err
 }
 
-// MendRuns are the work item's Mend runs, oldest first.
+// MendRuns are the work item's Mend runs, oldest first. A run without FinishedAt is open until the
+// caller records MendFinished (see there); while one is open no automatic run starts.
 func (s *Service) MendRuns(workID string) []MendRun {
 	started, _ := s.Store.EntriesOfKind(workID, KindMendStarted)
 	finished, _ := s.Store.EntriesOfKind(workID, KindMendFinished)

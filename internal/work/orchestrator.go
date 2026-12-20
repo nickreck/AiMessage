@@ -893,13 +893,26 @@ func (o *Orchestrator) finish(w store.Work) {
 
 // closeMaster closes the master of a closed work item if it is still open: it outlives done, so the
 // merge, a close without merging or a cancel ends it here (the daemon's cancel closes it too, and a
-// daemon restart sweeps the sessions of closed work).
+// daemon restart sweeps the sessions of closed work). The news that its pull request was merged or
+// closed is put into its conversation first, so its transcript ends with why it stopped; it counts as
+// delivered, since the master will never answer it. Nothing else is sent to a closed work's master.
 func (o *Orchestrator) closeMaster(w store.Work) {
 	if w.ManagerSession == "" {
 		return
 	}
 	if info := o.o.Agents.Info(w.ManagerSession); !info.Exists || info.Closed {
 		return
+	}
+	pending, _ := o.o.Store.PendingDelivery(w.ID, RoleManager)
+	for _, e := range pending {
+		if e.Kind != KindPRMerged && e.Kind != KindPRClosed {
+			continue
+		}
+		if _, err := o.o.Agents.Send(w.ManagerSession, EntryText(e), SourceOf(e)); err != nil {
+			slog.Debug("work: telling a closing master", "work", w.ID, "entry", e.ID, "err", err)
+			break
+		}
+		_, _ = o.o.Store.ClaimDelivery(e.ID, o.o.Now())
 	}
 	if err := o.o.Agents.Close(w.ManagerSession); err != nil {
 		slog.Warn("work: closing the master of a closed item", "work", w.ID, "session", w.ManagerSession, "err", err)
