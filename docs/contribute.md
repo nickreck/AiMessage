@@ -2,7 +2,7 @@
 
 Guild is a guild of AI craftsmen, and it is built the same way it works: plan before you build, keep each piece small, have the work inspected, and test what you make. If that is how you like to work, you are welcome here, whether you fix a typo in these docs or build a feature.
 
-The full guide is [CONTRIBUTING.md](https://github.com/nickreck/AiMessage/blob/master/CONTRIBUTING.md). This page is the short version.
+The full guide is [CONTRIBUTING.md](https://github.com/nickreck/Guild/blob/master/CONTRIBUTING.md). This page is the short version.
 
 ## The craft
 
@@ -13,7 +13,7 @@ The full guide is [CONTRIBUTING.md](https://github.com/nickreck/AiMessage/blob/m
 
 ## Your first piece
 
-1. Open the [issues](https://github.com/nickreck/AiMessage/issues) and pick one that is small and clear. Docs fixes, error messages and tests are good first pieces.
+1. Open the [issues](https://github.com/nickreck/Guild/issues) and pick one that is small and clear. Docs fixes, error messages and tests are good first pieces.
 2. Say in a comment that you are taking it, so two people do not build the same thing.
 3. Read the page about that area in these docs, and [Development](development.md) for the layout of the repository.
 
@@ -51,4 +51,4 @@ Every page on this site has an **Edit this page on GitHub** link at the bottom. 
 
 ## Questions
 
-Open an issue on [GitHub](https://github.com/nickreck/AiMessage/issues). Welcome to the guild.
+Open an issue on [GitHub](https://github.com/nickreck/Guild/issues). Welcome to the guild.

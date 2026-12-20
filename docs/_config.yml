@@ -7,7 +7,7 @@
 # Rules for the markdown (checked by go test ./internal/docsite):
 # - no Liquid markers (two braces, or a brace and a percent sign);
 # - links stay inside docs/; link to the rest of the repository with a
-#   https://github.com/nickreck/AiMessage/blob/master/... URL;
+#   https://github.com/nickreck/Guild/blob/master/... URL;
 # - every page is listed in _data/nav.yml.
 
 title: Guild
@@ -17,8 +17,8 @@ description: >-
   master who approves.
 tagline: Careful work, in small pieces, checked before it counts.
 url: https://nickreck.github.io
-baseurl: /AiMessage
-repository: nickreck/AiMessage
+baseurl: /Guild
+repository: nickreck/Guild
 lang: en
 
 markdown: kramdown

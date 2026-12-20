@@ -81,7 +81,7 @@ Only one level of dotted key is supported, and only on map settings (`monthly_bu
 | `switch_summary` | bool | `true` | Draft a handoff summary when a session changes agent |
 | `memory_enabled` | bool | `true` | Give new sessions memory context. Setup with `--no-memory` sets it to false |
 | `grok_no_builtin_memory` | bool | `false` | Start Grok with `--no-memory` so only Guild memory is used |
-| `issue_repo` | text, `owner/name` | `nickreck/AiMessage` | GitHub repo that `issue` files into |
+| `issue_repo` | text, `owner/name` | `nickreck/Guild` | GitHub repo that `issue` files into |
 | `active_scheme` | text | `system` | Color scheme name |
 | `schemes` | list of schemes | `system`, `day`, `night`, `auburn`, `falcons`, `nordic` | Color schemes, see below |
 | `keymap` | map action to key list | see below | Shortcuts for the Mac app |

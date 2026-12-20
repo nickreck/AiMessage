@@ -1,6 +1,6 @@
 # Releasing
 
-Releases are automated. The authoritative steps are in [`.cursor/skills/release-master/SKILL.md`](https://github.com/nickreck/AiMessage/blob/master/.cursor/skills/release-master/SKILL.md) and [Development](development.md); follow those if this page ever differs.
+Releases are automated. The authoritative steps are in [`.cursor/skills/release-master/SKILL.md`](https://github.com/nickreck/Guild/blob/master/.cursor/skills/release-master/SKILL.md) and [Development](development.md); follow those if this page ever differs.
 
 ## What ships
 
@@ -69,4 +69,4 @@ Releases are done only when asked. See [Development](development.md) for CI.
 
 `master` is protected by the "main" ruleset (no deletion, no force push, pull request required). The release workflow pushes the `Release X.Y.Z [skip ci]` commit (version files and cask) through a GitHub App (ID 6200310, client ID `Iv23liRJvDpNLEYhmX3p`, which is public and set in the workflows) that is on the ruleset's bypass list; the built-in `GITHUB_TOKEN` cannot bypass it. The `decide` and `release` jobs mint a token with `actions/create-github-app-token` from the app's client ID and the repo secret `RELEASE_APP_PRIVATE_KEY` and pass it to `actions/checkout`, so `git push` authenticates as the app. The commits are still authored as `github-actions[bot]` (`release-decide.sh` identifies bot commits by that name). The same token is exported as `GH_TOKEN`, so the `gh` calls that create, upload and publish the release also run as the app; only `download-artifact` keeps `github.token` (it needs `actions: read` on the run). The PR preview comment in `ci.yml` is posted as the app too, falling back to `github.token` when the app can't mint a token (secrets missing, as on Dependabot PRs, or the app lacks **Pull requests: Read and write**). The commit message carries `[skip ci]`, so the app's push does not start CI (and so no Release run follows).
 
-To rotate the key: in the app's settings generate a new private key, run `gh secret set RELEASE_APP_PRIVATE_KEY --repo nickreck/AiMessage < new-key.pem`, then delete the old key in the app's settings and the .pem file locally. If the secrets are missing the workflow fails early with a message naming them.
+To rotate the key: in the app's settings generate a new private key, run `gh secret set RELEASE_APP_PRIVATE_KEY --repo nickreck/Guild < new-key.pem`, then delete the old key in the app's settings and the .pem file locally. If the secrets are missing the workflow fails early with a message naming them.
