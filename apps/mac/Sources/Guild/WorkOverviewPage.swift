@@ -20,6 +20,7 @@ struct WorkOverviewPage: View {
         VStack(alignment: .leading, spacing: 28) {
             notices
             decisions(detail)
+            overlaps(detail)
             waitingOnPlanner(detail)
             prompt
             progress
@@ -170,6 +171,29 @@ struct WorkOverviewPage: View {
                     }
                 }
                 .padding(AppSpacing.xl)
+            }
+        }
+    }
+
+    /// Other commissions and errands in the repo that change the same files.
+    @ViewBuilder
+    private func overlaps(_ detail: WorkDetail) -> some View {
+        if !readOnly && !detail.overlaps.isEmpty {
+            WorkSection(title: "Overlapping work") {
+                VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                    ForEach(detail.overlaps, id: \.id) { o in
+                        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                            HStack(alignment: .firstTextBaseline, spacing: AppSpacing.sm) {
+                                Text(OverlapText.name(o)).font(AppFont.label)
+                                TonePill(text: OverlapText.kindLabel(o), tone: .quiet)
+                            }
+                            Text(OverlapText.detail(o, audience: model.audience))
+                                .font(AppFont.meta).foregroundStyle(.secondary).textSelection(.enabled)
+                        }
+                    }
+                }
+                .padding(AppSpacing.xl)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

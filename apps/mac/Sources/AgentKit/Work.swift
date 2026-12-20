@@ -365,6 +365,8 @@ public struct WorkDetail: Sendable {
     public let board: PieceBoard?
     /// The pull requests the daemon lists as delivered (`deliverables`).
     public let deliverables: [DeliverableInfo]
+    /// Other work in the same repo that touches the same files; empty from an older daemon.
+    public let overlaps: [WorkOverlap]
 
     /// A session row kept as the daemon sent it.
     public struct SessionRow: @unchecked Sendable {
@@ -400,6 +402,7 @@ public struct WorkDetail: Sendable {
         pieces = PieceProgress(j) ?? item.pieces
         board = PieceBoard(detail: j)
         deliverables = DeliverableInfo.list(j)
+        overlaps = WorkOverlap.list(j)
     }
 
     /// "$1.20", "at least $1.20" when some sessions were not priced, "unavailable" when none were.

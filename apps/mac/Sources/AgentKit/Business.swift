@@ -238,6 +238,9 @@ public enum ActivityText {
             default: word = "Update"
             }
             return WorkFeedView.Row(symbol: "flag", headline: word + suffix(e.title), detail: e.body)
+        case "overlap":
+            let other = d.obj("overlap").str("title")
+            return WorkFeedView.Row(symbol: "square.on.square", headline: "Other work touches the same files" + suffix(other), detail: "", quiet: true)
         case "decision":
             let how: String
             switch d.str("disposition") {
