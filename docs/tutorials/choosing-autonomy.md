@@ -45,7 +45,7 @@ The row to look at first is **handoff**. From position 4 up you approve the plan
 
 ## Fine-tuning the dials
 
-Each position is a preset of eight **dials**, each from 1 (loosest) to 5 (strictest). Open **Fine-tune** under the slider to change any of them; the policy then shows as "Custom (from Balanced)", for example.
+Each position is a preset of six **dials** you can change, each from 1 (loosest) to 5 (strictest). Open **Fine-tune** under the slider to change any of them; the policy then shows as "Custom (from Balanced)", for example.
 
 | Dial | What it sets |
 | --- | --- |
@@ -55,17 +55,14 @@ Each position is a preset of eight **dials**, each from 1 (loosest) to 5 (strict
 | Plan detail | How much detail the plan gives the builders |
 | Supervision | How closely it follows the builders's work |
 | Answering builders's questions | What it may answer alone when a builder or reviewer asks it something |
-| Code review | How strict the independent review of each piece is |
-| Testing | How much automated testing the builders must add |
 
-Every preset leaves the last three dials (answering questions, code review and testing) at 3, the shipped standard. Change them when the commission calls for it:
+Every preset leaves answering questions at 3, the shipped standard.
 
-- **Code review** 1 reports only what breaks correctness, safety or the acceptance criteria. 4 makes the unrelated-changes and error-handling checks required. 5 adds a required code quality check and reports minor findings too.
-- **Testing** 1 no longer requires new tests (the build and the existing tests must still pass). 4 requires edge-case tests. 5 also requires regression tests.
+Code review and testing are not settings: every commission gets the strictest of both. The review reports minor findings too and requires clear, simple code, and the builders' tests must cover errors and edge cases, with a test for every bug fix.
 
 ## The slider is live
 
-You can move the slider or a dial while a commission runs, from **How involved do you want to be?** on the request page. The master is told the new policy at once, and when code review or testing changes, every builder at work is told the new standard. Questions already open stay open.
+You can move the slider or a dial while a commission runs, from **How involved do you want to be?** on the request page. The master is told the new policy at once. Questions already open stay open.
 
 ## Four worked examples
 
@@ -77,29 +74,28 @@ You can move the slider or a dial while a commission runs, from **How involved d
 
 "Let users export their reports as CSV." You know the outcome but not every detail: which columns, which date format, what happens with very large reports. At Careful the master asks you about every assumption before it plans, tells you which approach it chose, and waits for your approval of the plan. Expect a few questions under **Decisions** early on; they are cheaper than a rebuilt feature.
 
-### Code that handles money: Strict (9), with review and testing at 5
+### Code that handles money: Strict (9)
 
-"Change how refunds are rounded." Mistakes here are costly. Strict makes the master ask before every approach, assumption, plan revision and scope change, and you sign off the acceptance criteria. Open **Fine-tune** and raise **Code review** and **Testing** to 5 as well, so every piece needs a code quality check, edge-case tests and regression tests to pass review.
+"Change how refunds are rounded." Mistakes here are costly. Strict makes the master ask before every approach, assumption, plan revision and scope change, and you sign off the acceptance criteria. As on every commission, each piece needs a code quality check, edge-case tests and regression tests to pass review.
 
-### A throwaway prototype: Hands off (2), testing at 1
+### A throwaway prototype: Hands off (2)
 
-"Try a quick spike of a websocket endpoint so we can see if it is worth doing." The point is to learn, and the branch may be thrown away. Hands off lets the master decide and hand off on its own while still asking before it changes the scope. Lowering **Testing** to 1 stops review from requiring new tests, while the build and the existing tests must still pass. From the command line you can also mark the commission as an experiment with `--shape experiment`.
+"Try a quick spike of a websocket endpoint so we can see if it is worth doing." The point is to learn, and the branch may be thrown away. Hands off lets the master decide and hand off on its own while still asking before it changes the scope. Say in the request that it is an experiment: the master decides what kind of commission it is from what you write.
 
 ## From the command line
 
 ```bash
-guild work new "change how refunds are rounded" -r billing --autonomy 9 --dial code_review=5 --dial test_level=5
+guild work new "change how refunds are rounded" -r billing --autonomy 9
 guild work autonomy WORK 6                    # move a running job to Careful (resets the dials)
-guild work autonomy WORK --dial test_level=4  # fine-tune one dial
+guild work autonomy WORK --dial discovery=4   # fine-tune one dial
 guild config set work_autonomy 4              # the position new jobs start at
 ```
 
-The dial names are `discovery`, `requirements`, `planner_freedom`, `plan_detail`, `supervision`, `consult_rights`, `code_review` and `test_level`. In the app the default position is in **Settings, General, Requests**.
+The dial names are `discovery`, `requirements`, `planner_freedom`, `plan_detail`, `supervision` and `consult_rights`. In the app the default position is in **Settings, General, Requests**.
 
 ## Choosing, in short
 
 - Start at **Balanced**. Move up when mistakes are expensive or what you want is not yet clear; move down when the change is small and you know the code.
-- Raise **Code review** and **Testing** for code that must not break; lower them for experiments.
 - Whatever you choose, risky decisions still come to you, and you still review the pull request.
 
 Next: [Your first commission](first-job.md), or [Set a budget](../how-to/set-a-budget.md) to cap what a commission may spend.
