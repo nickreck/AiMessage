@@ -42,22 +42,29 @@ struct ListSearchField: View {
     }
 }
 
-/// A progress ring with a letter (or a bolt, for a quick fix) in the middle. A finished request has a full grey ring.
+/// A progress ring with a letter (or a bolt, for a quick fix) in the middle. A finished request has a full grey ring. Once the
+/// draft is ready the letter becomes the pull request icon, and the ring turns green when it can be merged.
 struct RequestRing: View {
     @Environment(\.appTheme) private var theme
     let item: RequestItem
     var size: CGFloat = 34
+
+    private var showsPullRequest: Bool {
+        !item.isFinished && (item.ringStage == .draftReady || item.ringStage == .readyToMerge)
+    }
 
     var body: some View {
         ZStack {
             Circle().stroke(Color.primary.opacity(0.14), lineWidth: 3)
             if let progress = item.progress, !item.isFinished {
                 Circle().trim(from: 0, to: max(0.02, progress))
-                    .stroke(theme.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .stroke(item.ringStage == .readyToMerge ? theme.good : theme.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
             if item.isFast {
                 Image(systemName: "bolt.fill").font(AppFont.system(size: 11, weight: .semibold)).foregroundStyle(item.isFinished ? Color.secondary : theme.accent)
+            } else if showsPullRequest {
+                Image(systemName: "arrow.triangle.pull").font(AppFont.system(size: 11, weight: .semibold)).foregroundStyle(Color.primary)
             } else {
                 Text(item.monogram).font(AppFont.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(item.isFinished ? Color.secondary : Color.primary)
