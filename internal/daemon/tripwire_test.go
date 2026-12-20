@@ -141,7 +141,7 @@ func TestTripwireOnlyChecksSettledOpenReadonlySessions(t *testing.T) {
 }
 
 func TestTripwireSweepIsRateLimitedAndRechecks(t *testing.T) {
-	tw, rec, sess, dest := twFixture(t)
+	tw, rec, _, dest := twFixture(t)
 	now := time.Now()
 	tw.now = func() time.Time { return now }
 	tw.sweep() // clean
@@ -158,7 +158,11 @@ func TestTripwireSweepIsRateLimitedAndRechecks(t *testing.T) {
 		t.Fatalf("the periodic sweep must catch a late write: %v", rec.events)
 	}
 	// The same state is not announced again.
-	_ = sess
+	now = now.Add(tripwireEvery + time.Second)
+	tw.sweep()
+	if n, _ := rec.counts(); n != 1 {
+		t.Fatalf("the same state was announced again: %v", rec.events)
+	}
 }
 
 func TestTripwireAnnouncesAnUnresettableTreeOnce(t *testing.T) {
