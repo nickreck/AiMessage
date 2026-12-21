@@ -28,9 +28,8 @@ public enum DaemonError: Error, CustomStringConvertible, LocalizedError {
     }
 }
 
-/// How AgentKit reaches a daemon: the local Unix socket on the Mac (DaemonClient), or the
-/// pinned TLS listener from a paired phone (RemoteDaemonClient). Both speak the same routes
-/// and yield the same event payloads.
+/// How AgentKit reaches the Mac's daemon: over its local Unix socket (DaemonClient), or a stand-in
+/// in tests. The hosted Guild cloud is reached through CloudClient instead.
 public protocol DaemonTransport: Sendable {
     /// Sends one request and returns the response body, throwing on a status of 300 or more.
     func call(_ method: String, _ path: String, _ body: Any?) async throws -> Data

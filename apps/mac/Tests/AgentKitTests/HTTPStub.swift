@@ -5,7 +5,7 @@ import XCTest
 /// A fake server for URLSession, with no network. Each test registers its own host name, so
 /// tests running at the same time never see each other's requests; unregister() in a teardown
 /// block removes it.
-final class RemoteStub: Sendable {
+final class HTTPStub: Sendable {
     /// What the fake server answers a request with.
     enum Reply: Sendable {
         /// A status and a body, sent in the given chunks.
@@ -14,6 +14,10 @@ final class RemoteStub: Sendable {
         case failure(URLError.Code)
         /// No answer at all, until the request is cancelled.
         case hang
+        /// A 302 to another address.
+        case redirect(URL)
+        /// A status and the given chunks, then a failure that is not a URLError.
+        case httpThenFail(Int, [Data], NSError)
 
         static func json(_ status: Int, _ text: String) -> Reply { .http(status, [Data(text.utf8)]) }
     }
@@ -30,8 +34,8 @@ final class RemoteStub: Sendable {
     }
 
     /// Registers the stub and removes it when the test ends.
-    static func make(_ test: XCTestCase, _ replies: [String: [Reply]], host: String? = nil) -> RemoteStub {
-        let stub = host.map { RemoteStub(replies, host: $0) } ?? RemoteStub(replies)
+    static func make(_ test: XCTestCase, _ replies: [String: [Reply]], host: String? = nil) -> HTTPStub {
+        let stub = host.map { HTTPStub(replies, host: $0) } ?? HTTPStub(replies)
         test.addTeardownBlock { stub.unregister() }
         return stub
     }
@@ -55,11 +59,11 @@ final class RemoteStub: Sendable {
     /// A configuration whose sessions reach only registered stubs.
     static func configuration() -> URLSessionConfiguration {
         let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [RemoteStubProtocol.self]
+        config.protocolClasses = [HTTPStubProtocol.self]
         return config
     }
 
-    fileprivate static let registry = Mutex<[String: RemoteStub]>([:])
+    fileprivate static let registry = Mutex<[String: HTTPStub]>([:])
 
     fileprivate func reply(to request: URLRequest) -> Reply {
         seen.withLock { $0.append(request) }
@@ -92,16 +96,16 @@ func requestBody(_ request: URLRequest) -> Data {
     return out
 }
 
-final class RemoteStubProtocol: URLProtocol, @unchecked Sendable {
+final class HTTPStubProtocol: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool {
         guard let host = request.url?.host else { return false }
-        return RemoteStub.registry.withLock { $0[host] != nil }
+        return HTTPStub.registry.withLock { $0[host] != nil }
     }
 
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
 
     override func startLoading() {
-        guard let url = request.url, let stub = RemoteStub.registry.withLock({ $0[url.host ?? ""] }) else {
+        guard let url = request.url, let stub = HTTPStub.registry.withLock({ $0[url.host ?? ""] }) else {
             client?.urlProtocol(self, didFailWithError: URLError(.cannotFindHost))
             return
         }
@@ -110,6 +114,19 @@ final class RemoteStubProtocol: URLProtocol, @unchecked Sendable {
             client?.urlProtocol(self, didFailWithError: URLError(code))
         case .hang:
             break
+        case .httpThenFail(let status, let chunks, let error):
+            let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1", headerFields: nil)!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            for chunk in chunks { client?.urlProtocol(self, didLoad: chunk) }
+            client?.urlProtocol(self, didFailWithError: error)
+        case .redirect(let target):
+            let response = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1",
+                                           headerFields: ["Location": target.absoluteString])!
+            var next = request
+            next.url = target
+            client?.urlProtocol(self, wasRedirectedTo: next, redirectResponse: response)
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocolDidFinishLoading(self)
         case .http(let status, let chunks):
             let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
                                            headerFields: ["Content-Type": "application/json"])!

@@ -46,6 +46,8 @@ public enum GitHubSignInError: Error, Equatable, LocalizedError {
     case expired
     /// The person cancelled on GitHub's page.
     case denied
+    /// GitHub refused the refresh token: it expired or was revoked, so the person signs in again.
+    case refreshRejected
     /// GitHub refused the request, with its reason.
     case failed(String)
 
@@ -53,35 +55,79 @@ public enum GitHubSignInError: Error, Equatable, LocalizedError {
         switch self {
         case .expired: return "The sign-in code expired. Start again."
         case .denied: return "Sign-in was cancelled on GitHub."
+        case .refreshRejected: return "Your GitHub sign-in has ended. Sign in again."
         case .failed(let reason): return "GitHub sign-in didn't work: \(reason)"
         }
     }
 }
 
-/// Signs in with GitHub's OAuth device flow: GitHub shows the person a page to enter a short
-/// code, and the app polls until they approve it. The app needs only the OAuth App's client id,
-/// which is public, and asks for no scopes: the token only has to prove who the person is.
+/// A GitHub App user token and what renews it. GitHub Apps that expire user tokens hand out an
+/// access token good for 8 hours and a refresh token good for 6 months; refresh(_:) trades the
+/// refresh token for a new pair. Codable, so the apps can keep it in the Keychain.
+public struct GitHubTokens: Codable, Equatable, Sendable {
+    public var accessToken: String
+    /// Empty when the App does not expire tokens.
+    public var refreshToken: String
+    /// When the access token stops working; nil when it does not expire.
+    public var expiresAt: Date?
+    /// When the refresh token stops working; nil when GitHub did not say.
+    public var refreshTokenExpiresAt: Date?
+
+    /// How long before the access token expires it counts as due for a refresh, so a call made
+    /// just before the end does not fail on the way.
+    public static let refreshMargin: TimeInterval = 5 * 60
+
+    public init(accessToken: String, refreshToken: String = "", expiresAt: Date? = nil, refreshTokenExpiresAt: Date? = nil) {
+        self.accessToken = accessToken
+        self.refreshToken = refreshToken
+        self.expiresAt = expiresAt
+        self.refreshTokenExpiresAt = refreshTokenExpiresAt
+    }
+
+    /// Whether the access token should be refreshed before it is used at now.
+    public func needsRefresh(at now: Date) -> Bool {
+        guard let expiresAt else { return false }
+        return now >= expiresAt.addingTimeInterval(-Self.refreshMargin)
+    }
+
+    /// The tokens in a token answer from GitHub, or nil when it holds no access token.
+    init?(reply: JSON, now: Date) {
+        let token = reply.str("access_token")
+        guard !token.isEmpty else { return nil }
+        func at(_ key: String) -> Date? { reply.int(key).flatMap { $0 > 0 ? now.addingTimeInterval(TimeInterval($0)) : nil } }
+        self.init(accessToken: token, refreshToken: reply.str("refresh_token"), expiresAt: at("expires_in"),
+                  refreshTokenExpiresAt: at("refresh_token_expires_in"))
+    }
+}
+
+/// Signs in with GitHub's device flow for the Guild GitHub App: GitHub shows the person a page to
+/// enter a short code, and the app polls until they approve it. The app needs only the App's
+/// client id, which is public; device-flow tokens need no client secret, to start or to refresh.
 public struct GitHubDeviceFlow: Sendable {
     public let clientID: String
     private let baseURL: URL
     private let session: URLSession
     private let wait: @Sendable (Duration) async throws -> Void
+    private let now: @Sendable () -> Date
 
     static let grantType = "urn:ietf:params:oauth:grant-type:device_code"
+    static let refreshGrantType = "refresh_token"
     /// The extra wait GitHub asks for with slow_down.
     static let slowDownStep = 5
 
     public init(clientID: String) {
         self.init(clientID: clientID, baseURL: URL(string: "https://github.com")!, session: .shared,
-                  wait: { try await Task.sleep(for: $0) })
+                  wait: { try await Task.sleep(for: $0) }, now: { Date() })
     }
 
-    /// Takes GitHub's address, the URLSession and the wait between polls, for tests.
-    init(clientID: String, baseURL: URL, session: URLSession, wait: @escaping @Sendable (Duration) async throws -> Void) {
+    /// Takes GitHub's address, the URLSession, the wait between polls and the clock, for tests.
+    init(clientID: String, baseURL: URL, session: URLSession, wait: @escaping @Sendable (Duration) async throws -> Void,
+         now: @escaping @Sendable () -> Date = { Date() }) {
         self.clientID = clientID
         self.baseURL = baseURL
         self.session = session
         self.wait = wait
+        self.now = now
     }
 
     /// Asks GitHub for a code for the person to enter at its verificationURI.
@@ -96,8 +142,8 @@ public struct GitHubDeviceFlow: Sendable {
     }
 
     /// Polls GitHub, at the interval it asks for, until the person approves the code, and
-    /// returns their GitHub token. Cancelling the task stops it.
-    public func token(for code: GitHubDeviceCode) async throws -> String {
+    /// returns their tokens. Cancelling the task stops it.
+    public func tokens(for code: GitHubDeviceCode) async throws -> GitHubTokens {
         var interval = code.interval
         var waited = 0
         while true {
@@ -107,8 +153,7 @@ public struct GitHubDeviceFlow: Sendable {
                 ("client_id", clientID), ("device_code", code.deviceCode), ("grant_type", Self.grantType),
             ])
             let reply = (try? JSONSerialization.jsonObject(with: data)) as? JSON ?? [:]
-            let token = reply.str("access_token")
-            if !token.isEmpty { return token }
+            if let tokens = GitHubTokens(reply: reply, now: now()) { return tokens }
             switch reply.str("error") {
             case "authorization_pending":
                 break
@@ -123,6 +168,18 @@ public struct GitHubDeviceFlow: Sendable {
             }
             if waited >= code.expiresIn { throw GitHubSignInError.expired }
         }
+    }
+
+    /// Trades a refresh token for new tokens. GitHub hands out a new refresh token with them; the
+    /// old one stops working.
+    public func refresh(_ refreshToken: String) async throws -> GitHubTokens {
+        let data = try await post("login/oauth/access_token", [
+            ("client_id", clientID), ("grant_type", Self.refreshGrantType), ("refresh_token", refreshToken),
+        ])
+        let reply = (try? JSONSerialization.jsonObject(with: data)) as? JSON ?? [:]
+        if let tokens = GitHubTokens(reply: reply, now: now()) { return tokens }
+        if reply.str("error") == "bad_refresh_token" { throw GitHubSignInError.refreshRejected }
+        throw GitHubSignInError.failed(Self.reason(reply))
     }
 
     /// Posts a form and returns the body of a 200; GitHub sends its OAuth errors as 200s too.
@@ -167,5 +224,12 @@ extension GitHubDeviceCode: SecretRedacting {
     public var redactedFields: [(String, Any)] {
         [("deviceCode", redacted(deviceCode)), ("userCode", userCode), ("verificationURI", verificationURI),
          ("expiresIn", expiresIn), ("interval", interval)]
+    }
+}
+
+extension GitHubTokens: SecretRedacting {
+    public var redactedFields: [(String, Any)] {
+        [("accessToken", redacted(accessToken)), ("refreshToken", redacted(refreshToken)),
+         ("expiresAt", expiresAt as Any), ("refreshTokenExpiresAt", refreshTokenExpiresAt as Any)]
     }
 }
