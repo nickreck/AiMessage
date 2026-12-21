@@ -573,15 +573,17 @@ func TestRemoteRoutesAllowlist(t *testing.T) {
 	rh := newRemoteHarness(t)
 	rh.enable(nil)
 	dev := rh.pair(ghOcto)
-	row := rh.newSession("hello")
+	// A made-up session id: the 404 comes from the allowlist, before any handler, so a phone
+	// cannot learn whether a session exists.
+	const session = "s-none"
 	for _, rt := range []struct{ method, path string }{
 		{"POST", "/v1/work/call"},
 		{"POST", "/v1/work/tools"},
 		{"POST", "/v1/quit"},
 		{"POST", "/v1/settings"},
 		{"GET", "/v1/settings"},
-		{"GET", "/v1/sessions/" + row.ID + "/attach"},
-		{"POST", "/v1/sessions/" + row.ID + "/kill"},
+		{"GET", "/v1/sessions/" + session + "/attach"},
+		{"POST", "/v1/sessions/" + session + "/kill"},
 		{"GET", "/v1/remote"},
 		{"POST", "/v1/remote"},
 		{"POST", "/v1/remote/pairing"},
@@ -599,8 +601,9 @@ func TestRemoteRoutesAllowlist(t *testing.T) {
 	if rh.srv.idleQuit.Load() {
 		t.Fatal("a remote quit was scheduled")
 	}
-	if code, body := rh.remote("GET", "/v1/sessions/"+row.ID, creds{dev.Token, ghOcto}, nil); code != 200 {
-		t.Fatalf("allowlisted session route: %d %s", code, body)
+	// The device still reaches the allowlisted routes.
+	if code, body := rh.remote("GET", "/v1/sessions", creds{dev.Token, ghOcto}, nil); code != 200 {
+		t.Fatalf("allowlisted route: %d %s", code, body)
 	}
 }
 
