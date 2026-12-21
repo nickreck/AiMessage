@@ -438,7 +438,9 @@ type ReviewerChoice struct {
 // ChooseReviewer is the reviewer model of a piece: a routing script's choice (ScriptRoute.Reviewer),
 // else the planner's (ReviewerModel), else setting (work_reviewer_model). A chosen model is used
 // only when its tool is installed and it has a price; otherwise the setting is, and the reason
-// says why. The whole change's reviewer is not a piece's: it always uses the setting.
+// says why. With av or pr nil (what is installed and priced is not known) a chosen model cannot be
+// checked, so the setting is used. The whole change's reviewer is not a piece's: it always uses the
+// setting.
 func ChooseReviewer(p Piece, setting string, av Availability, pr Prices) ReviewerChoice {
 	chosen := ReviewerChoice{Model: p.ReviewerModel, By: ReviewerByMaster, Reason: "the master chose it"}
 	if p.ScriptRoute != nil && p.ScriptRoute.Reviewer != "" {
@@ -450,6 +452,10 @@ func ChooseReviewer(p Piece, setting string, av Availability, pr Prices) Reviewe
 	}
 	why := ""
 	switch {
+	case av == nil || pr == nil:
+		unchecked := ReviewerUnchecked(setting)
+		unchecked.Script = chosen.Script
+		return unchecked
 	case !av.Installed(chosen.Model):
 		why = fmt.Sprintf("%s was not available", chosen.Model)
 	case !priced(pr, chosen.Model):
@@ -463,6 +469,18 @@ func ChooseReviewer(p Piece, setting string, av Availability, pr Prices) Reviewe
 // ReviewerSetting is the choice of the reviewer setting (work_reviewer_model).
 func ReviewerSetting(model string) ReviewerChoice {
 	return ReviewerChoice{Model: model, By: ReviewerBySetting, Reason: "the reviewer setting"}
+}
+
+// ReviewerUnchecked is the reviewer setting used because the model chosen for a piece could not be
+// checked (or what was chosen could not be read).
+func ReviewerUnchecked(setting string) ReviewerChoice {
+	return ReviewerChoice{Model: setting, By: ReviewerByFallback, Reason: "the chosen reviewer model could not be checked, so the reviewer setting was used"}
+}
+
+// ReviewerRecovered is the reviewer model a session already runs on when what chose it was not
+// recorded before a restart and cannot be told now.
+func ReviewerRecovered(model string) ReviewerChoice {
+	return ReviewerChoice{Model: model, By: ReviewerByFallback, Reason: "recorded after a restart"}
 }
 
 // priced reports whether a model has a price at all.

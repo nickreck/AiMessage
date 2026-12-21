@@ -152,3 +152,99 @@ func TestWholeChangeReviewerUsesTheSetting(t *testing.T) {
 		t.Fatalf("the piece's own reviewer is the script's: %+v", piece)
 	}
 }
+
+// SessionModel is the model the fake created a reviewer session with; "" for any other session.
+func (f *fakeAgents) SessionModel(id string) string {
+	for _, s := range f.reviewerSpecs() {
+		if s.SessionID == id {
+			return s.Model
+		}
+	}
+	return ""
+}
+
+// When what is installed and priced cannot be read, a chosen reviewer model cannot be checked: the
+// reviewer runs on the setting and the entry says why. With nothing chosen it is just the setting.
+func TestPieceReviewerModelThatCannotBeChecked(t *testing.T) {
+	for name, chosen := range map[string]string{"opus chosen": "opus", "nothing chosen": ""} {
+		t.Run(name, func(t *testing.T) {
+			f := newOrch(t)
+			f.graphWork(t, pieceSpec{"a", 2, nil})
+			f.editPiece(t, "a", func(p *factory.Piece) { p.ReviewerModel = chosen })
+			f.orch.Reconcile("w1")
+			f.builder(t, "a", "report_done", map[string]any{"summary": "built a", "verification": "go test ./..."})
+			f.svc.Routing = nil // routing is not available: nothing can be checked
+			f.orch.Reconcile("w1")
+			started := f.entriesOfKind(KindReviewStarted)
+			if len(started) != 1 {
+				t.Fatalf("one reviewer: %+v", started)
+			}
+			want := factory.ReviewerSetting("sonnet")
+			if chosen != "" {
+				want = factory.ReviewerUnchecked("sonnet")
+			}
+			if d := started[0].Data; d["model"] != "sonnet" || d["model_by"] != want.By || d["model_reason"] != want.Reason {
+				t.Fatalf("%+v, want %+v", d, want)
+			}
+		})
+	}
+}
+
+// A reviewer whose piece is not in the graph that runs (or with no graph) gets the setting, as a
+// fallback that says so.
+func TestReviewerOfAPieceMissingFromTheGraph(t *testing.T) {
+	f := newOrch(t)
+	f.graphWork(t, pieceSpec{"a", 2, nil})
+	w, _ := f.st.GetWork("w1")
+	gx, _ := f.svc.ExecGraph(w)
+	for name, g := range map[string]*ExecGraph{"missing piece": gx, "no graph": nil} {
+		if c, effort := f.orch.reviewerChoice(w, g, reviewTarget{piece: "ghost"}); c != factory.ReviewerUnchecked("sonnet") || effort != "medium" {
+			t.Errorf("%s: %+v %s", name, c, effort)
+		}
+	}
+}
+
+// A reviewer that was created but not recorded before the daemon stopped is recorded with the model
+// its session runs on. The reason of the choice is kept when it still names that model; when what is
+// available changed in between, the entry says it was recorded after a restart.
+func TestReviewerRecordedAfterARestart(t *testing.T) {
+	cases := []struct {
+		name string
+		env  RoutingEnv
+		want factory.ReviewerChoice
+	}{
+		{"availability unchanged", newTestEnv(factory.Budget{}), factory.ReviewerChoice{Model: "opus", By: factory.ReviewerByMaster, Reason: "the master chose it"}},
+		{"opus gone since the launch", envMissing("opus"), factory.ReviewerRecovered("opus")},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			f := newOrch(t)
+			f.graphWork(t, pieceSpec{"a", 2, nil})
+			f.editPiece(t, "a", func(p *factory.Piece) { p.ReviewerModel = "opus" })
+			f.orch.Reconcile("w1")
+			f.builder(t, "a", "report_done", map[string]any{"summary": "built a", "verification": "go test ./..."})
+			// The reviewer was claimed and created on opus, then the daemon stopped before recording it.
+			if _, won, err := f.svc.ClaimReviewer("w1", "a", "rv1"); err != nil || !won {
+				t.Fatalf("claim: %v %v", won, err)
+			}
+			if _, err := f.agents.StartReviewer(f.work(t), ReviewerSpec{Piece: "a", SessionID: "rv1", Model: "opus", Effort: "medium"}); err != nil {
+				t.Fatal(err)
+			}
+			if n := len(f.entriesOfKind(KindReviewStarted)); n != 0 {
+				t.Fatalf("not recorded yet: %d", n)
+			}
+			f.setEnv(c.env)
+			f.orch.Reconcile("w1")
+			started := f.entriesOfKind(KindReviewStarted)
+			if len(started) != 1 || started[0].Data["session"] != "rv1" {
+				t.Fatalf("recorded once: %+v", started)
+			}
+			if d := started[0].Data; d["model"] != c.want.Model || d["model_by"] != c.want.By || d["model_reason"] != c.want.Reason {
+				t.Fatalf("%+v, want %+v", d, c.want)
+			}
+			if specs := f.agents.reviewerSpecs(); len(specs) != 1 {
+				t.Fatalf("the live session is kept, not started again: %+v", specs)
+			}
+		})
+	}
+}

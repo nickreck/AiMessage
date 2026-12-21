@@ -64,6 +64,8 @@ type Agents interface {
 	Interrupt(sessionID string) error
 	// Cost is what the work item's sessions have cost together, for the cost cap.
 	Cost(workID string) CostReading
+	// SessionModel is the model a session was created with; "" when it is not known.
+	SessionModel(sessionID string) string
 	// The methods below serve work items that run a plan graph (see exec.go).
 	GraphAgents
 }

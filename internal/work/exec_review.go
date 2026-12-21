@@ -84,18 +84,40 @@ func (o *Orchestrator) reviewerRoute() (model, effort string) {
 
 // reviewerChoice is the model and effort a reviewer of t runs on. A piece's reviewer runs on the
 // model its routing script or its planner chose when that can run (factory.ChooseReviewer), else on
-// the setting; the whole change's reviewer always runs on the setting. The effort is the setting's.
+// the setting; the whole change's reviewer always runs on the setting. When the piece or what is
+// available cannot be read, a choice cannot be checked: the setting is used and the reason says so.
+// The effort is the setting's.
 func (o *Orchestrator) reviewerChoice(w store.Work, gx *ExecGraph, t reviewTarget) (factory.ReviewerChoice, string) {
 	model, effort := o.reviewerRoute()
-	if t.integration || gx == nil {
+	if t.integration {
 		return factory.ReviewerSetting(model), effort
 	}
-	p, ok := gx.Graph.Piece(t.piece)
+	var p factory.Piece
+	found := false
+	if gx != nil {
+		p, found = gx.Graph.Piece(t.piece)
+	}
+	if !found {
+		slog.Warn("work: a reviewer's piece is not in the graph that runs; it gets the reviewer setting", "work", w.ID, "piece", t.piece)
+		return factory.ReviewerUnchecked(model), effort
+	}
 	env, err := o.o.Service.routingEnv(w)
-	if !ok || err != nil {
-		return factory.ReviewerSetting(model), effort
+	if err != nil {
+		slog.Warn("work: a reviewer's model cannot be checked; a chosen one gives way to the reviewer setting", "work", w.ID, "piece", t.piece, "err", err)
+		return factory.ChooseReviewer(p, model, nil, nil), effort
 	}
 	return factory.ChooseReviewer(p, model, env.Avail, env.Prices), effort
+}
+
+// recoveredReviewer is what a reviewer session that was created, but not recorded before the
+// daemon stopped, runs on. The session's own model is the truth; the choice made now keeps its
+// reason only when it names that model (availability may have changed since the launch).
+func (o *Orchestrator) recoveredReviewer(w store.Work, gx *ExecGraph, t reviewTarget) (factory.ReviewerChoice, string) {
+	choice, effort := o.reviewerChoice(w, gx, t)
+	if running := o.o.Agents.SessionModel(t.session); running != "" && running != choice.Model {
+		return factory.ReviewerRecovered(running), effort
+	}
+	return choice, effort
 }
 
 // driveReviewer looks after the reviewer of a piece that is under review.
@@ -162,7 +184,7 @@ func (o *Orchestrator) driveReviewSession(w store.Work, gx *ExecGraph, st *runSt
 	}
 	if _, started, _ := o.o.Store.EntryByIdem("reviewstarted:" + sid); !started {
 		// Created, then the daemon stopped before it was recorded.
-		choice, effort := o.reviewerChoice(w, gx, t)
+		choice, effort := o.recoveredReviewer(w, gx, t)
 		_ = o.o.Service.ReviewerStarted(w.ID, t.piece, sid, "", choice, effort)
 	}
 	if info.Exited {

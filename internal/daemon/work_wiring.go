@@ -291,6 +291,14 @@ func (a workAgents) Interrupt(id string) error {
 	return ch.Interrupt()
 }
 
+func (a workAgents) SessionModel(id string) string {
+	rec, err := a.srv.store.GetSession(id)
+	if err != nil {
+		return ""
+	}
+	return rec.Model
+}
+
 func (a workAgents) Info(id string) work.SessionInfo {
 	l := a.m.Liveness(id)
 	return work.SessionInfo{Exists: l.Exists, Closed: l.Closed, Exited: l.Exited, Settled: l.Settled, ChatID: l.ChatID}

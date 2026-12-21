@@ -540,4 +540,12 @@ func TestChooseReviewer(t *testing.T) {
 			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
 		}
 	}
+	// What is installed and priced is not known: a chosen model cannot be checked.
+	unchecked := ReviewerChoice{Model: "sonnet", By: ReviewerByFallback, Script: "pick", Reason: "the chosen reviewer model could not be checked, so the reviewer setting was used"}
+	if got := ChooseReviewer(Piece{ScriptRoute: script}, "sonnet", nil, nil); got != unchecked {
+		t.Errorf("unchecked: %+v", got)
+	}
+	if got := ChooseReviewer(Piece{}, "sonnet", nil, nil); got != ReviewerSetting("sonnet") {
+		t.Errorf("nothing chosen needs no check: %+v", got)
+	}
 }

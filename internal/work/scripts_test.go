@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/store"
 )
@@ -21,7 +22,16 @@ func shPython(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "python3"), []byte("#!/bin/sh\nexec sh \"$@\"\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	setPath(t, dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// setPath changes PATH for the test and forgets the agent binaries found on the old one, now and
+// when the test ends.
+func setPath(t *testing.T, path string) {
+	t.Helper()
+	t.Setenv("PATH", path)
+	agents.ForgetCached()
+	t.Cleanup(agents.ForgetCached)
 }
 
 // scriptSvc is a service with routing and a planned work item "s" whose recorded rubrics carry the
@@ -279,11 +289,13 @@ func TestAFailingScriptIsLeftOut(t *testing.T) {
 		routing bool
 		script  string
 		noPy    bool
+		// timeout is how long each script may run; 15 seconds when zero.
+		timeout time.Duration
 		reason  string
 		output  string
 	}{
 		{name: "non-zero exit", script: "echo diagnostic >&2\nexit 3\n", reason: "it exited with status 3", output: "diagnostic"},
-		{name: "timeout", script: "echo diagnostic\nsleep 30\n", reason: "the script was stopped after 300ms", output: "diagnostic"},
+		{name: "timeout", script: "echo diagnostic\nsleep 30\n", timeout: 300 * time.Millisecond, reason: "the script was stopped after 300ms", output: "diagnostic"},
 		{name: "invalid JSON", script: "echo diagnostic >&2\necho '{\"a\": [nope'\n", reason: "it did not print valid JSON", output: "diagnostic"},
 		{name: "unknown piece", script: "echo diagnostic >&2\necho '{\"a\": [\"no_precedent\"], \"ghost\": [\"no_precedent\"]}'\n", reason: `it named the unknown piece "ghost"`, output: "diagnostic"},
 		{name: "unknown fact", script: "echo diagnostic >&2\necho '{\"a\": [\"no_precedent\", \"made_up\"]}'\n", reason: `it named the unknown fact "made_up" for piece "a"`, output: "diagnostic"},
@@ -300,12 +312,11 @@ func TestAFailingScriptIsLeftOut(t *testing.T) {
 				est, route, use = []factory.RubricCheck{good}, []factory.RubricCheck{bad}, "routing"
 			}
 			f := scriptSvc(t, est, route)
-			f.ScriptTimeout = 300 * time.Millisecond
-			if c.name != "timeout" {
-				f.ScriptTimeout = 15 * time.Second
+			if c.timeout > 0 {
+				f.ScriptTimeout = c.timeout
 			}
 			if c.noPy {
-				t.Setenv("PATH", t.TempDir())
+				setPath(t, t.TempDir())
 			}
 			reply := f.submitGraph(t, "s", twoPieces(nil))
 			graph, rows := f.storedGraph(t, "s")

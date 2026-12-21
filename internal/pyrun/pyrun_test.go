@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nickreck/guild/internal/agents"
 )
 
 // needPython skips a test that runs real Python when this machine has none.
@@ -78,6 +80,8 @@ func TestRunTimeoutStopsTheScriptsChildren(t *testing.T) {
 
 func TestRunMissingPython(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
+	agents.ForgetCached() // agent binaries found on the old PATH must not outlive it
+	t.Cleanup(agents.ForgetCached)
 	res := Run(Spec{Script: "print(1)\n", Dir: t.TempDir(), Env: Env(), Timeout: time.Second})
 	if res.OK() || !errors.Is(res.Err, ErrNoPython) || res.ExitCode != -1 || !strings.Contains(res.Failure(), "python3 was not found") {
 		t.Fatalf("%+v", res)

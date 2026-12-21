@@ -93,6 +93,7 @@ func TestRubricCheckTimeoutAndMissingPython(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", noPython)
+	isolateAgents(t)
 	if res := h.srv.runRubricChecks(wk, work.ChecksTarget{Ref: "main"}, slow); res[0].Passed || !strings.Contains(res[0].Output, "python3 was not found") {
 		t.Fatalf("missing python: %+v", res)
 	}
