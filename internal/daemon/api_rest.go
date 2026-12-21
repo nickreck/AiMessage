@@ -482,6 +482,10 @@ func defaultArgv(kind string) []string {
 }
 
 func (s *Server) updateInfo(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Get("refresh") == "1" {
+		writeJSON(w, http.StatusOK, update.CheckNow())
+		return
+	}
 	writeJSON(w, http.StatusOK, update.Check())
 }
 
