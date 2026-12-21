@@ -1,87 +1,19 @@
 import AgentKit
 import SwiftUI
 
-/// How involved the job is: the preset slider, with a "Fine-tune" disclosure of six dials under it (collapsed unless the dials are custom).
-/// Moving the slider resets the dials to that preset. Moving a dial makes the title read "Custom (from <preset>)".
-/// Used by the new-job cards (`draft` bindings) and the live job (`onCommit` sends each settled change).
-struct JobDialsControl: View {
-    @EnvironmentObject var model: AppModel
-    @Binding var level: Int
-    /// The fine-tuned dials; nil while the job follows its preset.
-    @Binding var dials: WorkDials?
-    var enabled = true
-    /// The three-group summary under the slider (the live job shows it).
-    var showSummary = false
-    /// The arrow-key hint under the slider, through the shared helpers.
-    var showKeyHint = false
-    /// Called when a change is settled on a live job, with the level and the dials to store (nil = the preset).
-    var onCommit: ((Int, WorkDials?) -> Void)?
-
-    @State private var expanded = false
-
-    var body: some View {
-        let policy = model.policySet
-        VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            AutonomySlider(level: presetLevel, policy: policy, enabled: enabled, showSummary: showSummary, showKeyHint: showKeyHint,
-                           showExamples: true, customName: isCustom ? policy.name(level) : nil) { new in
-                onCommit?(new, nil)
-            }
-            if !policy.dialDefinitions.isEmpty {
-                DisclosureGroup(isExpanded: $expanded) {
-                    PolicyDials(definitions: policy.dialDefinitions, values: effective, enabled: enabled) {
-                        onCommit?(level, policy.customDials(level, dials))
-                    }
-                    .padding(.top, AppSpacing.md)
-                } label: {
-                    HStack {
-                        Text("Fine-tune").font(AppFont.label)
-                        Spacer()
-                        if isCustom {
-                            Button("Reset", action: reset)
-                                .buttonStyle(.borderless).foregroundStyle(.secondary).font(AppFont.meta)
-                                .disabled(!enabled)
-                                .help("Go back to the preset")
-                        }
-                    }
-                }
-                .help(model.tip("Adjust each part of how the commission runs"))
-            }
-        }
-        .opacity(enabled ? 1 : 0.5)
-        // Open on the dials when they differ from the preset, so the "Custom" title is explained. The dials can
-        // arrive after the control (remembered ones load with the form).
-        .onAppear { if isCustom { expanded = true } }
-        .onChange(of: isCustom) { _, custom in if custom { expanded = true } }
-    }
-
-    private var isCustom: Bool { model.policySet.isCustom(level, dials) }
-
-    /// Back to the preset as it is; a live job stores that too.
-    private func reset() {
-        dials = nil
-        onCommit?(level, nil)
-    }
-
-    /// Moving the preset slider drops any fine-tuned dials: the job takes the new preset as it is.
-    private var presetLevel: Binding<Int> {
-        Binding(get: { level }, set: { level = $0; dials = nil })
-    }
-
-    /// The dials in force, shown in the rows. A dial that matches the preset is stored as nil, so this stays in step.
-    private var effective: Binding<WorkDials> {
-        Binding(get: { model.policySet.dials(level, fineTuned: dials) ?? WorkDials() },
-                set: { dials = model.policySet.customDials(level, $0) })
-    }
-}
-
-/// "How involved" on the New commission form. An engineer gets the six dials directly. A domain expert picks
-/// Preset (a named menu, with what it means) or Fine-tune (the dials only). The rules are in `JobFormInvolvement`.
-/// The live job keeps `JobDialsControl`.
+/// "How involved" on the New commission form and on a commission's page. An engineer gets the six dials directly.
+/// A domain expert picks Preset (a named menu, with what it means) or Fine-tune (the dials only). The rules are in
+/// `JobFormInvolvement`. On a live commission `onCommit` sends each settled change.
 struct JobFormInvolvementControl: View {
     @EnvironmentObject var model: AppModel
     @Binding var level: Int
     /// The fine-tuned dials; nil while the job follows its preset.
     @Binding var dials: WorkDials?
+    /// False on a closed or cancelled commission: nothing can be changed.
+    var enabled = true
+    /// Called when a change is settled on a live commission, with the level and the dials to store (nil = the preset).
+    /// The form passes none: it keeps the values in its draft.
+    var onCommit: ((Int, WorkDials?) -> Void)? = nil
 
     /// The domain expert's choice. Opens on Fine-tune only when the restored dials are custom.
     @State private var choice = JobFormInvolvement.Choice.preset
@@ -98,6 +30,7 @@ struct JobFormInvolvementControl: View {
                     Text("Fine-tune").tag(JobFormInvolvement.Choice.fineTune)
                 }
                 .pickerStyle(.segmented).labelsHidden()
+                .disabled(!enabled)
                 if choice == .preset {
                     presetSection(policy)
                 } else {
@@ -105,6 +38,7 @@ struct JobFormInvolvementControl: View {
                 }
             }
         }
+        .opacity(enabled ? 1 : 0.5)
         // The dials can arrive after the form (remembered values load with it), so react as well as open on the restored state.
         .onAppear { choice = JobFormInvolvement.initialChoice(policy, level: level, dials: dials) }
         .onChange(of: isCustom) { _, custom in if custom { choice = .fineTune } }
@@ -114,9 +48,14 @@ struct JobFormInvolvementControl: View {
 
     private var isCustom: Bool { model.policySet.isCustom(level, dials) }
 
+    /// Takes the new state, and sends it when the commission is live and it differs from what was stored.
     private func apply(_ state: JobFormInvolvement.Involvement) {
+        let old = current
         level = state.level
         dials = state.dials
+        if let change = JobFormInvolvement.liveChange(from: old, to: state) {
+            onCommit?(change.level, change.dials)
+        }
     }
 
     // MARK: Preset (domain expert)
@@ -132,6 +71,7 @@ struct JobFormInvolvementControl: View {
                     }
                 }
                 .labelsHidden().fixedSize()
+                .disabled(!enabled)
             }
             AutonomyExamplesView(level: policy.resolve(level), policy: policy)
         }
@@ -153,10 +93,14 @@ struct JobFormInvolvementControl: View {
                     if isCustom {
                         Button("Reset") { apply(JobFormInvolvement.reset(policy, current)) }
                             .buttonStyle(.borderless).foregroundStyle(.secondary).font(AppFont.meta)
+                            .disabled(!enabled)
                             .help("Go back to the preset")
                     }
                 }
-                PolicyDials(definitions: policy.dialDefinitions, values: effective(policy))
+                PolicyDials(definitions: policy.dialDefinitions, values: effective(policy), enabled: enabled) {
+                    let resolved = policy.resolve(level)
+                    onCommit?(resolved, policy.customDials(resolved, dials))
+                }
             }
         }
     }
