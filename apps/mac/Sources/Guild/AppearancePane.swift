@@ -189,8 +189,7 @@ struct AppearancePane: View {
     private var canSave: Bool { !draft.name.trimmingCharacters(in: .whitespaces).isEmpty && !nameIsBuiltin && colorsValid }
 
     private var zoomFooter: String {
-        model.caption(keys: "⌘+ and ⌘− work anywhere in the app; ⌘0 goes back to 100%.",
-                      "Makes text and icons bigger or smaller. The Reset button goes back to 100%.")
+        model.caption("Makes text and icons bigger or smaller. The Reset button goes back to 100%.", keys: "⌘+ and ⌘− work anywhere in the app; ⌘0 goes back to 100%.")
     }
 
     var body: some View {
@@ -198,10 +197,10 @@ struct AppearancePane: View {
             Section {
                 HStack(spacing: AppSpacing.lg) {
                     Button { model.zoomOut() } label: { Image(systemName: "minus") }
-                        .disabled(!Zoom.canZoomOut(model.zoom)).help(model.tip("Make text and icons smaller", literal: "⌘−"))
+                        .disabled(!Zoom.canZoomOut(model.zoom)).help(model.tip("Make text and icons smaller", literalKeys: "⌘−"))
                     Text(Zoom.percentText(model.zoom)).monospacedDigit().frame(minWidth: 48)
                     Button { model.zoomIn() } label: { Image(systemName: "plus") }
-                        .disabled(!Zoom.canZoomIn(model.zoom)).help(model.tip("Make text and icons bigger", literal: "⌘+"))
+                        .disabled(!Zoom.canZoomIn(model.zoom)).help(model.tip("Make text and icons bigger", literalKeys: "⌘+"))
                     Spacer()
                     Button("Reset to 100%") { model.resetZoom() }.disabled(model.zoom == Zoom.standard)
                 }

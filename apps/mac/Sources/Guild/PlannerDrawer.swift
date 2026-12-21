@@ -72,7 +72,7 @@ struct PlannerDrawer: View {
                 Image(systemName: "xmark").font(AppFont.system(size: 12, weight: .semibold)).frame(width: 24, height: 24)
             }
             .buttonStyle(IconButtonStyle(tint: theme.muted))
-            .help(model.tip("Close the chat", literal: "Esc"))
+            .help(model.tip("Close the chat", literalKeys: "Esc"))
             .accessibilityLabel("Close the chat")
         }
         .padding(.horizontal, AppSpacing.page).padding(.vertical, AppSpacing.xl)
@@ -172,7 +172,7 @@ struct PlannerDrawer: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .inputSurface(focused: composing)
                     .onTapGesture { if !readOnly { composing = true } }
-                SendButton(enabled: canSend, busy: sending, help: model.tip("Send", literal: "Return")) { send() }
+                SendButton(enabled: canSend, busy: sending, help: model.tip("Send", literalKeys: "Return")) { send() }
                     .accessibilityLabel("Send")
                     .padding(.bottom, (Self.fieldHeight - 26) / 2)
             }

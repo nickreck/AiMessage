@@ -377,7 +377,7 @@ struct SkillFormSheet: View {
             }
             Button("Add instructions") { docs.append(SkillDocDraft(uid: takeDocUID())) }
         } header: { Text("Instructions") } footer: {
-            Text("What the agent should know or do, in plain text or markdown. A session that is given this skill can use it when it fits the errand.")
+            Text("What the agent should know or do, in plain text or markdown. An errand that is given this skill can use it when it fits the errand.")
         }
     }
 

@@ -59,7 +59,7 @@ struct ProjectsPane: View {
                         .onSubmit { Task { await saveRename(p.name) } }
                         .onExitCommand { renaming = nil }
                         .accessibilityLabel("Project name")
-                    Text(model.caption(keys: "Return saves, Esc cancels.", "Leave it empty to show \(p.name)."))
+                    Text(model.caption("Leave it empty to show \(p.name).", keys: "Return saves, Esc cancels."))
                         .font(AppFont.meta).foregroundStyle(.secondary)
                 }
                 Button("Save") { Task { await saveRename(p.name) } }
