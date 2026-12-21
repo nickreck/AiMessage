@@ -245,3 +245,30 @@ func (m *mac) machine(t *testing.T) string {
 	}
 	return st.MachineID
 }
+
+func TestSignInErrorsSayWhoFailed(t *testing.T) {
+	w := newWorld(t)
+	m := w.newMac("")
+	ctx := context.Background()
+	m.config(func(c *config.Config) { c.CloudGitHubClientID = "Iv23someoneelse" })
+	if _, err := m.StartSignIn(ctx); !errors.Is(err, ErrGitHubRefused) {
+		t.Errorf("a client id GitHub does not know: %v", err)
+	}
+	m.config(func(c *config.Config) { c.CloudGitHubClientID = "" }) // the default again
+	w.oauth.Close()
+	if _, err := m.StartSignIn(ctx); !errors.Is(err, ErrUnreachable) {
+		t.Errorf("GitHub down: %v", err)
+	}
+}
+
+func TestTheLoginIsLearntWhenSignInCouldNotAsk(t *testing.T) {
+	w := newWorld(t)
+	m := w.newMac("alice")
+	if err := m.st.KVSet(loginKey, ""); err != nil { // what a sign-in leaves when /v1/me failed
+		t.Fatal(err)
+	}
+	m.sync()
+	if st, _ := m.Status(); st.Login != "alice" {
+		t.Errorf("login %q after a pass, want alice", st.Login)
+	}
+}

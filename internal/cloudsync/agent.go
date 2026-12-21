@@ -377,7 +377,7 @@ func (a *Agent) bind(ctx context.Context, c *client, machine string, repos []Rep
 	if err != nil {
 		return err
 	}
-	if _, ok, _ := a.o.Store.KVGet(loginKey); !ok {
+	if login, _, _ := a.o.Store.KVGet(loginKey); login == "" {
 		if me, err := c.me(ctx); err == nil {
 			_ = a.o.Store.KVSet(loginKey, me.Login)
 		}

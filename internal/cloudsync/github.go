@@ -25,9 +25,10 @@ var (
 	ErrDenied = errors.New("the sign-in was refused on GitHub")
 	// ErrSignedOut: there is no usable token; sign in again.
 	ErrSignedOut = errors.New("not signed in to the cloud")
-	// ErrUnreachable: the cloud or GitHub could not be reached, or GitHub refused for a reason of
-	// its own.
+	// ErrUnreachable: the cloud or GitHub could not be reached, or gave no readable answer.
 	ErrUnreachable = errors.New("could not be reached")
+	// ErrGitHubRefused: GitHub refused a sign-in request for a reason of its own.
+	ErrGitHubRefused = errors.New("GitHub refused the request")
 )
 
 // DeviceCode is a started device flow: the code the owner enters at VerificationURI, and the
@@ -79,10 +80,10 @@ func (g gitHub) post(ctx context.Context, path string, form url.Values) (oauthRe
 	defer resp.Body.Close()
 	var out oauthReply
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
-		return oauthReply{}, fmt.Errorf("%w: GitHub answered %s with no readable reply", ErrUnreachable, resp.Status)
+		return oauthReply{}, fmt.Errorf("GitHub %w: it answered %s with no readable reply", ErrUnreachable, resp.Status)
 	}
 	if resp.StatusCode != http.StatusOK && out.Error == "" {
-		return oauthReply{}, fmt.Errorf("%w: GitHub answered %s", ErrUnreachable, resp.Status)
+		return oauthReply{}, fmt.Errorf("GitHub %w: it answered %s", ErrUnreachable, resp.Status)
 	}
 	return out, nil
 }
@@ -94,7 +95,7 @@ func (g gitHub) start(ctx context.Context) (DeviceCode, error) {
 		return DeviceCode{}, err
 	}
 	if r.Error != "" || r.DeviceCode == "" || r.UserCode == "" {
-		return DeviceCode{}, fmt.Errorf("%w: GitHub refused to start the sign-in: %s", ErrUnreachable, describe(r))
+		return DeviceCode{}, fmt.Errorf("%w to start the sign-in: %s", ErrGitHubRefused, describe(r))
 	}
 	interval := time.Duration(max(r.Interval, 5)) * time.Second
 	return DeviceCode{DeviceCode: r.DeviceCode, UserCode: r.UserCode, VerificationURI: r.VerificationURI,
@@ -127,7 +128,7 @@ func (g gitHub) poll(ctx context.Context, deviceCode string) (Token, error) {
 	case "access_denied":
 		return Token{}, ErrDenied
 	}
-	return Token{}, fmt.Errorf("%w: GitHub refused the sign-in: %s", ErrUnreachable, describe(r))
+	return Token{}, fmt.Errorf("%w: %s", ErrGitHubRefused, describe(r))
 }
 
 // refresh trades the refresh token for a new token. A refresh token GitHub no longer accepts is
@@ -145,7 +146,7 @@ func (g gitHub) refresh(ctx context.Context, refreshToken string) (Token, error)
 	case "bad_refresh_token", "unauthorized_client", "incorrect_client_credentials":
 		return Token{}, fmt.Errorf("%w: GitHub refused to renew the sign-in (%s)", ErrSignedOut, describe(r))
 	}
-	return Token{}, fmt.Errorf("%w: GitHub refused to renew the sign-in: %s", ErrUnreachable, describe(r))
+	return Token{}, fmt.Errorf("%w to renew the sign-in: %s", ErrGitHubRefused, describe(r))
 }
 
 // token reads a token reply. GitHub App tokens expire; a reply without expires_in is a token that

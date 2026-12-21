@@ -125,7 +125,7 @@ func readReply(resp *http.Response, out any) error {
 		return nil
 	}
 	if err := json.NewDecoder(rd).Decode(out); err != nil {
-		return fmt.Errorf("%w: the cloud's reply is unreadable: %v", ErrUnreachable, err)
+		return fmt.Errorf("the cloud %w: its reply is unreadable: %v", ErrUnreachable, err)
 	}
 	return nil
 }

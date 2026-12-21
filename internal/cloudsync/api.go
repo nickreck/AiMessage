@@ -154,16 +154,21 @@ func (a *Agent) StartSignIn(ctx context.Context) (SignIn, error) {
 // poll is answered pending without asking). Once it was, the token is saved and syncing starts.
 func (a *Agent) PollSignIn(ctx context.Context) (SignInPoll, error) {
 	a.stateMu.Lock()
-	dc, next := a.signIn, a.nextPoll
+	cur, next := a.signIn, a.nextPoll
+	var flow DeviceCode
+	if cur != nil {
+		flow = *cur // pollAgain changes the interval under the lock
+	}
 	a.stateMu.Unlock()
-	if dc == nil {
+	if cur == nil {
 		return SignInPoll{Status: SignInNotFound}, ErrNoSignIn
 	}
+	dc := &flow
 	now := a.o.Now()
 	interval := int(dc.Interval / time.Second)
 	switch {
 	case !now.Before(dc.ExpiresAt):
-		a.endSignIn(dc)
+		a.endSignIn(cur)
 		return SignInPoll{Status: SignInExpired}, nil
 	case now.Before(next):
 		return SignInPoll{Status: SignInPending, Interval: interval}, nil
@@ -176,16 +181,16 @@ func (a *Agent) PollSignIn(ctx context.Context) (SignInPoll, error) {
 	var slow errSlowDown
 	switch {
 	case errors.Is(err, ErrPending):
-		a.pollAgain(dc, dc.Interval)
+		a.pollAgain(cur, dc.Interval)
 		return SignInPoll{Status: SignInPending, Interval: interval}, nil
 	case errors.As(err, &slow):
-		a.pollAgain(dc, slow.interval)
+		a.pollAgain(cur, slow.interval)
 		return SignInPoll{Status: SignInPending, Interval: int(slow.interval / time.Second)}, nil
 	case errors.Is(err, ErrExpired):
-		a.endSignIn(dc)
+		a.endSignIn(cur)
 		return SignInPoll{Status: SignInExpired}, nil
 	case errors.Is(err, ErrDenied):
-		a.endSignIn(dc)
+		a.endSignIn(cur)
 		return SignInPoll{Status: SignInDenied}, nil
 	case err != nil:
 		return SignInPoll{}, err
@@ -193,7 +198,7 @@ func (a *Agent) PollSignIn(ctx context.Context) (SignInPoll, error) {
 	if err := a.o.Tokens.Save(tok); err != nil {
 		return SignInPoll{}, err
 	}
-	a.endSignIn(dc)
+	a.endSignIn(cur)
 	_ = a.o.Store.KVSet(loginKey, "") // learnt again from the cloud
 	login := ""
 	if cfg.CloudURL != "" {

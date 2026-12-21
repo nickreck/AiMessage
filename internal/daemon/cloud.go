@@ -345,7 +345,7 @@ func cloudErr(w http.ResponseWriter, err error) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, cloudsync.ErrNoURL), errors.Is(err, cloudsync.ErrNotSynced), errors.Is(err, cloudsync.ErrNoSignIn):
 		writeErr(w, http.StatusConflict, err.Error())
-	case errors.Is(err, cloudsync.ErrUnreachable):
+	case errors.Is(err, cloudsync.ErrUnreachable), errors.Is(err, cloudsync.ErrGitHubRefused):
 		writeErr(w, http.StatusBadGateway, err.Error())
 	default:
 		writeErr(w, http.StatusInternalServerError, err.Error())
