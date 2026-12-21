@@ -79,64 +79,66 @@ func (s *Service) runGraphScripts(w store.Work, g *factory.Graph) []scriptFailur
 	repo := s.scriptRepo(w)
 	var failed []scriptFailure
 	if len(rub.EstimatingScripts) > 0 {
-		in := factory.NewEstimatingInput(repo, *g, rub.Grading)
-		for _, sc := range rub.EstimatingScripts {
-			out, fail := s.runScript(scriptUseEstimating, sc, in)
-			if fail == nil {
-				facts, err := factory.ParseEstimatingOutput(out.Stdout, *g, rub.Grading)
-				if err == nil {
-					factory.AddScriptFacts(g, sc.Name, facts)
-					continue
-				}
-				fail = &scriptFailure{use: scriptUseEstimating, script: sc.Name, reason: err.Error(), output: out.Tail}
-			}
-			failed = append(failed, *fail)
-		}
+		failed = append(failed, runScripts(s, scriptUseEstimating, rub.EstimatingScripts, factory.NewEstimatingInput(repo, *g, rub.Grading),
+			func(out []byte) (map[string][]string, error) {
+				return factory.ParseEstimatingOutput(out, *g, rub.Grading)
+			},
+			func(script string, facts map[string][]string) { factory.AddScriptFacts(g, script, facts) })...)
 	}
 	if len(rub.RoutingScripts) > 0 {
 		grades, _ := factory.GradeGraphWith(*g, rub.Grading, rub.Sensitive, skillRiskOf(s.allowedSkills(w)))
-		in := factory.NewRoutingInput(repo, *g, grades)
-		for _, sc := range rub.RoutingScripts {
-			out, fail := s.runScript(scriptUseRouting, sc, in)
-			if fail == nil {
-				routes, err := factory.ParseRoutingOutput(out.Stdout, *g)
-				if err == nil {
-					factory.AddScriptRoutes(g, sc.Name, routes)
-					continue
-				}
-				fail = &scriptFailure{use: scriptUseRouting, script: sc.Name, reason: err.Error(), output: out.Tail}
-			}
-			failed = append(failed, *fail)
-		}
+		failed = append(failed, runScripts(s, scriptUseRouting, rub.RoutingScripts, factory.NewRoutingInput(repo, *g, grades),
+			func(out []byte) (map[string]factory.ScriptModels, error) { return factory.ParseRoutingOutput(out, *g) },
+			func(script string, routes map[string]factory.ScriptModels) {
+				factory.AddScriptRoutes(g, script, routes)
+			})...)
 	}
 	return failed
 }
 
-// runScript runs one script with input as JSON on stdin, in a fresh empty folder. It returns the
-// run, or why it failed: it could not run, did not finish, exited non-zero or printed too much.
-func (s *Service) runScript(use string, sc factory.RubricCheck, input any) (pyrun.Result, *scriptFailure) {
-	fail := func(reason, output string) (pyrun.Result, *scriptFailure) {
-		return pyrun.Result{}, &scriptFailure{use: use, script: sc.Name, reason: reason, output: output}
+// runScripts runs the scripts of one use in order, each with input as JSON on stdin. parse checks
+// what a script printed and apply stores it; a script that fails anywhere is left out whole.
+func runScripts[T any](s *Service, use string, scripts []factory.RubricCheck, input any, parse func(stdout []byte) (T, error), apply func(script string, out T)) []scriptFailure {
+	stdin, _ := json.Marshal(input) // plain structs of strings and numbers: they always encode
+	var failed []scriptFailure
+	for _, sc := range scripts {
+		fail := func(reason, output string) {
+			failed = append(failed, scriptFailure{use: use, script: sc.Name, reason: reason, output: output})
+		}
+		res, why := s.runScript(use, sc.Script, stdin)
+		if why != "" {
+			fail(why, res.Tail)
+			continue
+		}
+		out, err := parse(res.Stdout)
+		if err != nil {
+			fail(err.Error(), res.Tail)
+			continue
+		}
+		apply(sc.Name, out)
 	}
-	stdin, err := json.Marshal(input)
-	if err != nil {
-		return fail("its input could not be written: "+err.Error(), "")
-	}
+	return failed
+}
+
+// runScript runs one script in a fresh empty folder that is removed afterwards. It returns the run
+// and, when it failed, why in plain words: it could not run, did not finish, exited non-zero or
+// printed too much.
+func (s *Service) runScript(use, script string, stdin []byte) (pyrun.Result, string) {
 	dir, err := os.MkdirTemp("", "guild-"+use+"-")
 	if err != nil {
-		return fail("it could not run: "+err.Error(), "")
+		return pyrun.Result{}, "it could not run: " + err.Error()
 	}
 	defer os.RemoveAll(dir)
-	res := pyrun.Run(pyrun.Spec{Script: sc.Script, Dir: dir, Env: pyrun.Env(), Stdin: stdin, Timeout: s.scriptTimeout(), MaxStdout: MaxScriptStdout})
+	res := pyrun.Run(pyrun.Spec{Script: script, Dir: dir, Env: pyrun.Env(), Stdin: stdin, Timeout: s.scriptTimeout(), MaxStdout: MaxScriptStdout})
 	switch {
 	case res.Err != nil:
-		return fail(res.Err.Error(), res.Tail)
+		return res, res.Err.Error()
 	case res.ExitCode != 0:
-		return fail(fmt.Sprintf("it exited with status %d", res.ExitCode), res.Tail)
+		return res, fmt.Sprintf("it exited with status %d", res.ExitCode)
 	case res.StdoutOver:
-		return fail(fmt.Sprintf("it printed more than %d KB", MaxScriptStdout>>10), res.Tail)
+		return res, fmt.Sprintf("it printed more than %d KB", MaxScriptStdout>>10)
 	}
-	return res, nil
+	return res, ""
 }
 
 // recordScriptFailures tells the owner about each script that failed on a graph of the version.
