@@ -221,8 +221,21 @@ func ensureDaemon() error {
 }
 
 func openApp() int {
+	if runtime.GOOS == "windows" {
+		// scripts\windows\build.ps1 installs the desktop app next to the command line.
+		if exe, err := os.Executable(); err == nil {
+			app := filepath.Join(filepath.Dir(exe), "guild-app.exe")
+			if _, err := os.Stat(app); err == nil {
+				cmd := exec.Command(app)
+				procgroup.Detach(cmd)
+				if err := cmd.Start(); err == nil {
+					return 0
+				}
+			}
+		}
+	}
 	if runtime.GOOS != "darwin" {
-		fmt.Println(`The Guild app is only for macOS so far. Everything else works from this terminal:
+		fmt.Println(`The Guild app is not installed here. Everything else works from this terminal:
 
   guild new -r my-repo "fix the login timeout"   start an errand in its own worktree
   guild ls                                       sessions and their status
