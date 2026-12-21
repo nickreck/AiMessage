@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="night" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0b1520"/><stop offset="0.6" stop-color="#14263a"/><stop offset="1" stop-color="#1c3550"/>
+    </linearGradient>
+    <linearGradient id="aurora" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#3fe0b0" stop-opacity="0"/><stop offset="0.4" stop-color="#3fe0b0" stop-opacity="0.35"/>
+      <stop offset="0.75" stop-color="#7aa8ff" stop-opacity="0.3"/><stop offset="1" stop-color="#7aa8ff" stop-opacity="0"/>
+    </linearGradient>
+    <clipPath id="tile"><rect x="80" y="80" width="864" height="864" rx="200"/></clipPath>
+    <linearGradient id="bronze" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f0c264"/><stop offset="0.55" stop-color="#c8923a"/><stop offset="1" stop-color="#8f6420"/>
+    </linearGradient>
+    <linearGradient id="steel" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f1f5f8"/><stop offset="1" stop-color="#9aa8b4"/>
+    </linearGradient>
+    <linearGradient id="iron" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8b97a3"/><stop offset="1" stop-color="#434d58"/>
+    </linearGradient>
+    <g id="axe">
+      <rect x="-9" y="-200" width="18" height="400" rx="9" fill="#6b4524"/>
+      <rect x="-9" y="-200" width="7" height="400" rx="3.500" fill="#8a5c33"/>
+      <path d="M6 -198 C40 -218 80 -214 100 -198 C86 -170 86 -130 100 -102 C78 -86 40 -92 6 -118 Z" fill="url(#steel)" stroke="#5d6975" stroke-width="4" stroke-linejoin="round"/>
+      <path d="M22 -190 C48 -200 70 -198 84 -190" fill="none" stroke="#ffffff" stroke-opacity="0.7" stroke-width="3" stroke-linecap="round"/>
+      <rect x="-12" y="-122" width="24" height="12" rx="4" fill="url(#bronze)"/>
+      <circle cy="196" r="13" fill="url(#bronze)"/>
+    </g>
+  
+  </defs>
+  <rect x="80" y="80" width="864" height="864" rx="200" fill="url(#night)"/>
+  <g clip-path="url(#tile)">
+    <path d="M60 330 C260 250 420 400 600 300 C760 215 880 300 980 250 V400 C860 440 760 350 600 430 C420 520 260 380 60 470 Z" fill="url(#aurora)"/>
+    <path d="M60 760 L220 610 L300 690 L430 540 L540 680 L660 560 L780 690 L860 620 L980 740 V980 H60 Z" fill="#1d3550"/>
+    <path d="M60 840 L180 730 L280 810 L400 700 L520 820 L650 720 L790 830 L900 760 L980 840 V980 H60 Z" fill="#12233a"/>
+    <rect x="81.500" y="81.500" width="861" height="861" rx="198.500" fill="none" stroke="#c8923a" stroke-opacity="0.55" stroke-width="3"/>
+    <g transform="translate(512 506) scale(1.6) translate(-256 -256)">
+      <g transform="translate(256 256)">
+    <use href="#axe" transform="rotate(45)"/>
+    <use href="#axe" transform="scale(-1 1) rotate(45)"/>
+    <g transform="scale(0.78)">
+    <circle r="152" fill="#1a110a" opacity="0.3" transform="translate(0 6)"/>
+    <circle r="150" fill="url(#bronze)"/>
+    <circle r="134" fill="#4a2f12"/>
+    <g>
+      <path d="M0 0 L0 -130 A130 130 0 0 1 130 0 Z" fill="#b5562c"/>
+      <path d="M0 0 L130 0 A130 130 0 0 1 0 130 Z" fill="#ebdfc6"/>
+      <path d="M0 0 L0 130 A130 130 0 0 1 -130 0 Z" fill="#b5562c"/>
+      <path d="M0 0 L-130 0 A130 130 0 0 1 0 -130 Z" fill="#ebdfc6"/>
+    </g>
+    <path d="M0 -130 V130 M-130 0 H130" stroke="#2a1a0c" stroke-opacity="0.45" stroke-width="3"/>
+    <circle r="130" fill="none" stroke="#2a1a0c" stroke-opacity="0.5" stroke-width="4"/>
+    <circle r="40" fill="url(#bronze)"/>
+    <circle r="31" fill="url(#iron)"/>
+    <circle cx="-9" cy="-10" r="9" fill="#ffffff" fill-opacity="0.35"/>
+    </g>
+  </g>
+    </g>
+  </g>
+</svg>
