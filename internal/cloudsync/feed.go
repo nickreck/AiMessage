@@ -92,7 +92,7 @@ func (a *Agent) follow(ctx context.Context, f *feed, c *client, r Repo) {
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(wait):
+		case <-a.o.After(wait):
 		}
 		wait = min(wait*2, maxRetry)
 	}

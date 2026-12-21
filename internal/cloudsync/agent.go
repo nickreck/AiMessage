@@ -88,12 +88,15 @@ type Options struct {
 	Now func() time.Time
 	// ReconcileEvery is how often a pass runs with nothing to wake it; zero means a minute.
 	ReconcileEvery time.Duration
-	// RetryEvery is the first wait before a lost feed reconnects (it doubles up to a minute);
-	// zero means two seconds.
+	// RetryEvery is the first wait before a lost feed reconnects (it doubles up to a minute), and
+	// before a pass after a failed one (it doubles up to five minutes); zero means two seconds.
 	RetryEvery time.Duration
 	// FeedIdle is how long a feed may be silent (the cloud pings every 15s) before it is taken for
 	// lost; zero means 45 seconds.
 	FeedIdle time.Duration
+	// After is the timer of every wait between passes and before a feed reconnects; nil means
+	// time.After.
+	After func(time.Duration) <-chan time.Time
 }
 
 // Agent keeps this Mac's synced repos in step with the cloud. Start it once; Stop it before the
@@ -150,6 +153,9 @@ func New(o Options) *Agent {
 	if o.FeedIdle <= 0 {
 		o.FeedIdle = 45 * time.Second
 	}
+	if o.After == nil {
+		o.After = time.After
+	}
 	return &Agent{o: o, feeds: map[string]*feed{}, repoErr: map[string]string{},
 		wake: make(chan struct{}, 1), quit: make(chan struct{}), done: make(chan struct{})}
 }
@@ -195,6 +201,9 @@ func (a *Agent) Wake() {
 // minGap is the least time between two passes, so a burst of events makes one pass.
 const minGap = time.Second
 
+// maxPassBackoff is the longest wait after failed passes before the next is tried.
+const maxPassBackoff = 5 * time.Minute
+
 func (a *Agent) loop() {
 	defer close(a.done)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -206,7 +215,8 @@ func (a *Agent) loop() {
 	tick := time.NewTicker(a.o.ReconcileEvery)
 	defer tick.Stop()
 	gap := min(minGap, a.o.ReconcileEvery)
-	logged := "" // the failure last logged: a cloud that stays down is logged once, not every pass
+	logged := ""              // the failure last logged: a cloud that stays down is logged once, not every pass
+	var backoff time.Duration // the wait after the last failed pass; 0 after one that succeeded
 	for {
 		err := a.Sync(ctx)
 		switch {
@@ -218,17 +228,39 @@ func (a *Agent) loop() {
 			slog.Info("cloud sync passes again")
 			logged = ""
 		}
+		if err != nil {
+			// A failing cloud is not asked again on every event: wakes and ticks wait out a
+			// backoff that doubles while passes keep failing.
+			backoff = min(max(2*backoff, a.o.RetryEvery), maxPassBackoff)
+			if !a.wait(backoff) {
+				return
+			}
+			select { // the wakes that came during the backoff are this pass's
+			case <-a.wake:
+			default:
+			}
+			continue
+		}
+		backoff = 0
 		select {
 		case <-a.quit:
 			return
 		case <-a.wake:
 		case <-tick.C:
 		}
-		select { // let a burst of wakes settle into one pass
-		case <-a.quit:
+		if !a.wait(gap) { // let a burst of wakes settle into one pass
 			return
-		case <-time.After(gap):
 		}
+	}
+}
+
+// wait waits d on the agent's timer, and reports false when the agent stops first.
+func (a *Agent) wait(d time.Duration) bool {
+	select {
+	case <-a.quit:
+		return false
+	case <-a.o.After(d):
+		return true
 	}
 }
 
