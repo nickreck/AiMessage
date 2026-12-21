@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -66,6 +67,42 @@ func (s scrubber) scrub(text string) string {
 	return text
 }
 
+// absPath matches an absolute path that starts a word: /a/b, ~/a/b, C:\a\b or C:/a/b. A URL's
+// "//host/..." follows its scheme's colon, which does not start a word, so it is left alone.
+var absPath = regexp.MustCompile(`(^|[\s"'=(\[,])((?:~?/|[A-Za-z]:[\\/])[^\s"'<>|;,()\[\]]+)`)
+
+// scrubPaths is scrub for text a program wrote (a tool call's summary): a path in a known folder
+// becomes its placeholder form, and any other absolute path its base name. Text a person wrote
+// is only scrubbed, since cutting every path there would mangle prose and code.
+func (s scrubber) scrubPaths(text string) string {
+	return absPath.ReplaceAllStringFunc(text, func(m string) string {
+		at := absPath.FindStringSubmatchIndex(m)
+		lead, path := m[:at[4]], m[at[4]:]
+		if scrubbed := s.scrub(path); scrubbed != path {
+			return lead + scrubbed
+		}
+		if base := pathBase(path); base != "" {
+			return lead + base
+		}
+		return m
+	})
+}
+
+// pathBase is the last name of a Unix or Windows path, "" for a path of folders alone ("/", "~/").
+func pathBase(path string) string {
+	parts := strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == '\\' })
+	if len(parts) == 0 || len(parts) == 1 && (parts[0] == "~" || strings.HasSuffix(parts[0], ":")) {
+		return ""
+	}
+	return parts[len(parts)-1]
+}
+
+// pathScrubbed is a body with text a program wrote in it, which clean scrubs with scrubPaths
+// before it cleans the whole body.
+type pathScrubbed interface {
+	withPathsScrubbed(s scrubber) any
+}
+
 // continuesName reports whether c, right after a folder, makes it a longer name.
 func continuesName(c byte) bool {
 	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.' || c >= 0x80
@@ -77,6 +114,9 @@ func continuesName(c byte) bool {
 // message of a synced session, and redacting them all each time would cost far more than the
 // few that changed.
 func (s scrubber) clean(body any) (json.RawMessage, string, error) {
+	if p, ok := body.(pathScrubbed); ok {
+		body = p.withPathsScrubbed(s)
+	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, "", err

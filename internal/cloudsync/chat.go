@@ -26,6 +26,22 @@ type ChatPart struct {
 	Type string `json:"type"`
 	Text string `json:"text,omitempty"`
 	Name string `json:"name,omitempty"`
+	// tool marks the text of a tool call, which a program wrote: its paths are cut to base names.
+	tool bool
+}
+
+// withPathsScrubbed is the body with the paths of its tool parts scrubbed (scrubPaths); the text
+// of its other parts is the person's or the agent's own, and clean only scrubs it.
+func (b ChatBody) withPathsScrubbed(s scrubber) any {
+	parts := make([]ChatPart, len(b.Parts))
+	for i, p := range b.Parts {
+		if p.tool {
+			p.Text = s.scrubPaths(p.Text)
+		}
+		parts[i] = p
+	}
+	b.Parts = parts
+	return b
 }
 
 // Chat part types.
@@ -89,7 +105,9 @@ func chatPart(p chat.Part) (ChatPart, bool) {
 		if p.IsError {
 			line += " (failed)"
 		}
-		return text("[tool " + oneLine(line, maxChatSummary) + "]")
+		part, ok := text("[tool " + oneLine(line, maxChatSummary) + "]")
+		part.tool = true
+		return part, ok
 	case chat.PartImage, chat.PartFile:
 		return ChatPart{Type: ChatPartAttachment, Name: attachmentName(p)}, true
 	}
