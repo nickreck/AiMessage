@@ -274,9 +274,6 @@
             },
             "type": "array"
           },
-          "est_base_micros": {
-            "type": "integer"
-          },
           "est_high_micros": {
             "type": "integer"
           },
@@ -323,88 +320,6 @@
           "status",
           "tier",
           "tier_steps"
-        ],
-        "type": "object"
-      },
-      "BacktestList": {
-        "properties": {
-          "runs": {
-            "items": {
-              "$ref": "#/components/schemas/BacktestRun"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "runs"
-        ],
-        "type": "object"
-      },
-      "BacktestRequest": {
-        "properties": {
-          "from": {
-            "type": "string"
-          },
-          "predictors": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "to": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "from",
-          "predictors",
-          "to"
-        ],
-        "type": "object"
-      },
-      "BacktestRun": {
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "forecasts": {
-            "type": "integer"
-          },
-          "from": {
-            "type": "string"
-          },
-          "id": {
-            "type": "string"
-          },
-          "inserted": {
-            "type": "integer"
-          },
-          "no_ledger": {
-            "type": "integer"
-          },
-          "predictors": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "requests": {
-            "type": "integer"
-          },
-          "to": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "created_at",
-          "forecasts",
-          "from",
-          "id",
-          "no_ledger",
-          "predictors",
-          "requests",
-          "to"
         ],
         "type": "object"
       },
@@ -1352,69 +1267,6 @@
         ],
         "type": "object"
       },
-      "Comparison": {
-        "properties": {
-          "a": {
-            "type": "string"
-          },
-          "b": {
-            "type": "string"
-          },
-          "better": {
-            "type": "string"
-          },
-          "losses_b": {
-            "type": "integer"
-          },
-          "low_sample": {
-            "type": "boolean"
-          },
-          "mean_a": {
-            "type": "number"
-          },
-          "mean_b": {
-            "type": "number"
-          },
-          "mean_diff": {
-            "type": "number"
-          },
-          "metric": {
-            "type": "string"
-          },
-          "n_pairs": {
-            "type": "integer"
-          },
-          "n_units": {
-            "type": "integer"
-          },
-          "sign_p": {
-            "type": "number"
-          },
-          "source": {
-            "type": "string"
-          },
-          "ties": {
-            "type": "integer"
-          },
-          "wins_b": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "a",
-          "b",
-          "better",
-          "losses_b",
-          "low_sample",
-          "metric",
-          "n_pairs",
-          "n_units",
-          "source",
-          "ties",
-          "wins_b"
-        ],
-        "type": "object"
-      },
       "Config": {
         "properties": {
           "active_repo": {
@@ -1448,9 +1300,6 @@
             "type": "string"
           },
           "embedder": {
-            "type": "string"
-          },
-          "evalkit_command": {
             "type": "string"
           },
           "grok_args": {
@@ -1687,7 +1536,6 @@
           "claude_fallback",
           "claude_path",
           "embedder",
-          "evalkit_command",
           "grok_args",
           "grok_fallback",
           "grok_no_builtin_memory",
@@ -1751,9 +1599,6 @@
           "eligible": {
             "type": "boolean"
           },
-          "est_base_micros": {
-            "type": "integer"
-          },
           "est_high_micros": {
             "type": "integer"
           },
@@ -1806,80 +1651,6 @@
         "required": [
           "large",
           "medium"
-        ],
-        "type": "object"
-      },
-      "CostGap": {
-        "properties": {
-          "actual_usd": {
-            "type": "number"
-          },
-          "after_delivery_usd": {
-            "type": "number"
-          },
-          "building_usd": {
-            "type": "number"
-          },
-          "checking_usd": {
-            "type": "number"
-          },
-          "estimate_usd": {
-            "type": "number"
-          },
-          "planning_usd": {
-            "type": "number"
-          },
-          "requests": {
-            "type": "integer"
-          },
-          "rework_usd": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "actual_usd",
-          "after_delivery_usd",
-          "building_usd",
-          "checking_usd",
-          "estimate_usd",
-          "planning_usd",
-          "requests",
-          "rework_usd"
-        ],
-        "type": "object"
-      },
-      "Counts": {
-        "properties": {
-          "cancelled_excluded": {
-            "type": "integer"
-          },
-          "delivered": {
-            "type": "integer"
-          },
-          "no_forecast": {
-            "type": "integer"
-          },
-          "no_ledger": {
-            "type": "integer"
-          },
-          "open_pending": {
-            "type": "integer"
-          },
-          "piece_not_merged_excluded": {
-            "type": "integer"
-          },
-          "unpriced_excluded": {
-            "type": "integer"
-          }
-        },
-        "required": [
-          "cancelled_excluded",
-          "delivered",
-          "no_forecast",
-          "no_ledger",
-          "open_pending",
-          "piece_not_merged_excluded",
-          "unpriced_excluded"
         ],
         "type": "object"
       },
@@ -2852,208 +2623,6 @@
         ],
         "type": "object"
       },
-      "Forecast": {
-        "properties": {
-          "captured_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "high": {
-            "type": "number"
-          },
-          "id": {
-            "type": "integer"
-          },
-          "inputs": {
-            "additionalProperties": {},
-            "type": "object"
-          },
-          "low": {
-            "type": "number"
-          },
-          "made_at": {
-            "format": "date-time",
-            "type": "string"
-          },
-          "piece_id": {
-            "type": "string"
-          },
-          "point": {
-            "type": "number"
-          },
-          "predictor": {
-            "type": "string"
-          },
-          "predictor_version": {
-            "type": "string"
-          },
-          "provenance": {
-            "type": "string"
-          },
-          "quantiles": {
-            "items": {
-              "$ref": "#/components/schemas/Quantile"
-            },
-            "type": "array"
-          },
-          "run_id": {
-            "type": "string"
-          },
-          "target": {
-            "type": "string"
-          },
-          "trigger": {
-            "type": "string"
-          },
-          "trigger_ref": {
-            "type": "string"
-          },
-          "work_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "captured_at",
-          "id",
-          "inputs",
-          "made_at",
-          "piece_id",
-          "predictor",
-          "predictor_version",
-          "provenance",
-          "quantiles",
-          "run_id",
-          "target",
-          "trigger",
-          "trigger_ref",
-          "work_id"
-        ],
-        "type": "object"
-      },
-      "ForecastList": {
-        "properties": {
-          "forecasts": {
-            "items": {
-              "$ref": "#/components/schemas/Forecast"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "forecasts"
-        ],
-        "type": "object"
-      },
-      "ForecastMetrics": {
-        "properties": {
-          "bias": {
-            "type": "number"
-          },
-          "coverage_pct": {
-            "type": "number"
-          },
-          "mae": {
-            "type": "number"
-          },
-          "mape_pct": {
-            "type": "number"
-          },
-          "mdape_pct": {
-            "type": "number"
-          },
-          "mean_width": {
-            "type": "number"
-          },
-          "n_units": {
-            "type": "integer"
-          },
-          "n_units_interval": {
-            "type": "integer"
-          },
-          "n_units_pct": {
-            "type": "integer"
-          },
-          "n_units_ratio": {
-            "type": "integer"
-          },
-          "quantiles": {
-            "items": {
-              "$ref": "#/components/schemas/QuantileMetrics"
-            },
-            "type": "array"
-          },
-          "rmse": {
-            "type": "number"
-          },
-          "typical_ratio": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "n_units",
-          "n_units_interval",
-          "n_units_pct",
-          "n_units_ratio",
-          "quantiles"
-        ],
-        "type": "object"
-      },
-      "ForecastReport": {
-        "properties": {
-          "as_of": {
-            "type": "string"
-          },
-          "cost_gap": {
-            "$ref": "#/components/schemas/CostGap"
-          },
-          "counts": {
-            "$ref": "#/components/schemas/Counts"
-          },
-          "from": {
-            "type": "string"
-          },
-          "notes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "period": {
-            "type": "string"
-          },
-          "previous_from": {
-            "type": "string"
-          },
-          "previous_to": {
-            "type": "string"
-          },
-          "provenance": {
-            "type": "string"
-          },
-          "targets": {
-            "items": {
-              "$ref": "#/components/schemas/TargetReport"
-            },
-            "type": "array"
-          },
-          "to": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "as_of",
-          "counts",
-          "from",
-          "notes",
-          "period",
-          "previous_from",
-          "previous_to",
-          "provenance",
-          "targets",
-          "to"
-        ],
-        "type": "object"
-      },
       "Gate": {
         "properties": {
           "disposition": {
@@ -3865,46 +3434,6 @@
           "input",
           "output",
           "total"
-        ],
-        "type": "object"
-      },
-      "KitReport": {
-        "properties": {
-          "comparisons": {
-            "items": {
-              "$ref": "#/components/schemas/Comparison"
-            },
-            "type": "array"
-          },
-          "notes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "run_id": {
-            "type": "string"
-          },
-          "schema_version": {
-            "type": "integer"
-          },
-          "suite": {
-            "type": "string"
-          },
-          "variants": {
-            "items": {
-              "$ref": "#/components/schemas/VariantReport"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "comparisons",
-          "notes",
-          "run_id",
-          "schema_version",
-          "suite",
-          "variants"
         ],
         "type": "object"
       },
@@ -5020,21 +4549,6 @@
         ],
         "type": "object"
       },
-      "PreviousVariant": {
-        "properties": {
-          "overall": {
-            "$ref": "#/components/schemas/ScoreGroup"
-          },
-          "variant": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "overall",
-          "variant"
-        ],
-        "type": "object"
-      },
       "QualityBreakdown": {
         "properties": {
           "groups": {
@@ -5409,56 +4923,6 @@
           "fixed",
           "found",
           "week_start"
-        ],
-        "type": "object"
-      },
-      "Quantile": {
-        "properties": {
-          "p": {
-            "type": "number"
-          },
-          "value": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "p",
-          "value"
-        ],
-        "type": "object"
-      },
-      "QuantileMetrics": {
-        "properties": {
-          "n_indeterminate": {
-            "type": "integer"
-          },
-          "n_units": {
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          },
-          "observed_high_pct": {
-            "type": "number"
-          },
-          "observed_low_pct": {
-            "type": "number"
-          },
-          "observed_pct": {
-            "type": "number"
-          },
-          "p": {
-            "type": "number"
-          },
-          "pinball": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "n_indeterminate",
-          "n_units",
-          "name",
-          "p"
         ],
         "type": "object"
       },
@@ -6621,93 +6085,6 @@
           "merge_conflicts",
           "plan_revisions",
           "tasks_added_after_approval"
-        ],
-        "type": "object"
-      },
-      "ScoreGroup": {
-        "properties": {
-          "forecast": {
-            "$ref": "#/components/schemas/ForecastMetrics"
-          },
-          "key": {
-            "type": "string"
-          },
-          "low_sample": {
-            "type": "boolean"
-          },
-          "metrics": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/ScoreStats"
-            },
-            "type": "object"
-          },
-          "n_errors": {
-            "type": "integer"
-          },
-          "n_excluded": {
-            "type": "integer"
-          },
-          "n_pending": {
-            "type": "integer"
-          },
-          "n_tasks": {
-            "type": "integer"
-          },
-          "n_trials": {
-            "type": "integer"
-          },
-          "n_units": {
-            "type": "integer"
-          },
-          "n_unknown": {
-            "type": "integer"
-          },
-          "scores": {
-            "additionalProperties": {
-              "$ref": "#/components/schemas/ScoreStats"
-            },
-            "type": "object"
-          }
-        },
-        "required": [
-          "low_sample",
-          "metrics",
-          "n_errors",
-          "n_excluded",
-          "n_pending",
-          "n_tasks",
-          "n_trials",
-          "n_units",
-          "n_unknown",
-          "scores"
-        ],
-        "type": "object"
-      },
-      "ScoreStats": {
-        "properties": {
-          "mean": {
-            "type": "number"
-          },
-          "median": {
-            "type": "number"
-          },
-          "n": {
-            "type": "integer"
-          },
-          "n_units": {
-            "type": "integer"
-          },
-          "p85": {
-            "type": "number"
-          },
-          "sum": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "n",
-          "n_units",
-          "sum"
         ],
         "type": "object"
       },
@@ -7928,28 +7305,6 @@
         ],
         "type": "object"
       },
-      "TargetReport": {
-        "properties": {
-          "previous": {
-            "items": {
-              "$ref": "#/components/schemas/PreviousVariant"
-            },
-            "type": "array"
-          },
-          "report": {
-            "$ref": "#/components/schemas/KitReport"
-          },
-          "target": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "previous",
-          "report",
-          "target"
-        ],
-        "type": "object"
-      },
       "TodoChange": {
         "properties": {
           "done": {
@@ -8322,35 +7677,6 @@
           "cost",
           "model",
           "tokens"
-        ],
-        "type": "object"
-      },
-      "VariantReport": {
-        "properties": {
-          "by": {
-            "additionalProperties": {
-              "items": {
-                "$ref": "#/components/schemas/ScoreGroup"
-              },
-              "type": "array"
-            },
-            "type": "object"
-          },
-          "n_filtered_out": {
-            "type": "integer"
-          },
-          "overall": {
-            "$ref": "#/components/schemas/ScoreGroup"
-          },
-          "variant": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "by",
-          "n_filtered_out",
-          "overall",
-          "variant"
         ],
         "type": "object"
       },
@@ -9992,67 +9318,6 @@
         "summary": "Slice any dataset by any dimensions. dataset picks the rows; by is a comma list of dimensions to group by; measures is a comma list of numbers to sum; where (repeatable) is dim=a,b or dim!=a to filter; sort is a measure or dimension, - for descending; limit caps the groups; facets lists dimensions whose values to return for filter pickers. The window is period/page or from/to as in GET /v1/analytics. no_history=1 leaves out imported history; refresh=1 imports it first."
       }
     },
-    "/v1/analytics/forecasts": {
-      "get": {
-        "parameters": [
-          {
-            "in": "query",
-            "name": "period",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "page",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "run",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "format",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForecastReport"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "How accurate Guild's forecasts were for a day, week, month, quarter or year (period, default month; page 0 is the current one, 1 the one before), scored by evalkit with one vote per request: the time left to finish (remaining_sec, seconds), the cost of a request and of a task (US dollars), each for the finish forecast in use (delivery.expected_finish@1) and the one being tried out (delivery.remaining@2). Each target carries evalkit's report for the window (bias, mean and root mean squared error, percentage error, typical ratio, interval coverage, calibration of the stated quantiles with intervals, pinball loss, comparisons of the predictors on the same requests, and the same broken down by stage when the forecast was made, type, grade, number of tasks, size, model, effort and month) and each predictor's overall numbers for the window before. cost_gap compares the estimate with what delivered requests cost, split by stage. counts say how many requests are not scored and why (still open, cancelled, unpriced, no forecast). Only recorded forecasts are scored, unless run names a backtest, whose reconstructed forecasts are scored instead; a backtest of re-priced task estimates is scored beside the recorded estimates of the same tasks, and compared with them. format=csv returns one row per scored forecast as text/csv. 503 with a plain sentence when forecasts or Python 3.9 or newer (or evalkit_command) are unavailable; 404 for an unknown run."
-      }
-    },
     "/v1/analytics/import": {
       "post": {
         "responses": {
@@ -10403,158 +9668,6 @@
     "/v1/doctor": {
       "get": {
         "summary": "GET /v1/doctor"
-      }
-    },
-    "/v1/eval/backtests": {
-      "get": {
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BacktestList"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "The saved backtests, newest first."
-      },
-      "post": {
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/BacktestRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BacktestRun"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "Replay history with the finish predictors (and the current cost table) using only what was known at each moment, and save the forecasts as reconstructed under a run whose id comes from the parameters and the history read: repeating it over the same history gives the same run and writes nothing new. from and to are dates (to inclusive); both default to all of history. 400 for unknown predictors; 503 when the forecast database is unavailable."
-      }
-    },
-    "/v1/eval/backtests/{id}": {
-      "get": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BacktestRun"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "One saved backtest. 404 for an unknown id. Its forecasts are GET /v1/eval/forecasts?run=ID and its accuracy GET /v1/analytics/forecasts?run=ID."
-      }
-    },
-    "/v1/eval/forecasts": {
-      "get": {
-        "parameters": [
-          {
-            "in": "query",
-            "name": "work",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "run",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "provenance",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ForecastList"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            },
-            "description": "A failure, with the reason in words"
-          }
-        },
-        "summary": "The raw forecast records of a request (work) or of a backtest run, oldest first. provenance is recorded (made by Guild at the time; the default) or reconstructed (computed later by a backtest; the default when run is given); the two are never mixed. At least one of work and run is required. 503 when the forecast database is unavailable."
       }
     },
     "/v1/events": {

@@ -4,8 +4,8 @@ import Testing
 
 @Suite("Analytics window")
 struct AnalyticsWindowTests {
-    @Test func tabsAreTheTenInOrder() {
-        #expect(AnalyticsTab.allCases.map(\.title) == ["Overview", "Delivery", "Quality", "Forecasts", "Costs", "Agents", "Code", "Memory", "Questions", "Explore"])
+    @Test func tabsAreTheNineInOrder() {
+        #expect(AnalyticsTab.allCases.map(\.title) == ["Overview", "Delivery", "Quality", "Costs", "Agents", "Code", "Memory", "Questions", "Explore"])
         #expect(AnalyticsTab.allCases.allSatisfy { !$0.summary.isEmpty })
         #expect(AnalyticsTab.allCases.filter { !$0.followsPeriod } == [.questions])
     }
@@ -15,21 +15,6 @@ struct AnalyticsWindowTests {
         #expect(AnalyticsTab.quality.summary == "Bugs found after delivery, how fast they get fixed and how smoothly pull requests reach a merge.")
         #expect(AnalyticsTab.quality.followsPeriod)
         #expect(AnalyticsTab(rawValue: "quality") == .quality)
-    }
-
-    @Test func forecastsHasAPlainSummaryAndFollowsThePeriod() {
-        #expect(AnalyticsTab.forecasts.title == "Forecasts")
-        #expect(AnalyticsTab.forecasts.summary == "How close cost and finish-date forecasts came, and whether they are getting better.")
-        #expect(AnalyticsTab.forecasts.followsPeriod)
-        #expect(AnalyticsTab(rawValue: "forecasts") == .forecasts)
-        #expect(AnalyticsTab.allCases.firstIndex(of: .forecasts) == AnalyticsTab.allCases.firstIndex(of: .quality)! + 1)
-    }
-
-    @Test func forecastsMakeOneFixedRequestForThePeriod() {
-        #expect(AnalyticsPaths.fixed(.forecasts, .month, page: 1) == ["/v1/analytics/forecasts?period=month&page=1"])
-        #expect(AnalyticsPaths.forecasts(.day, page: -3) == "/v1/analytics/forecasts?period=day&page=0")
-        #expect(AnalyticsPaths.isLive(path: AnalyticsPaths.forecasts(.week, page: 0)))
-        #expect(!AnalyticsPaths.isLive(path: AnalyticsPaths.forecasts(.week, page: 1)))
     }
 
     @Test func periodsRunDayToYearWithMonthFirstChosen() {
@@ -68,7 +53,7 @@ struct AnalyticsWindowTests {
                 case .overview, .costs, .agents, .code:
                     #expect(r.report == AnalyticsPaths.report(period, page: 2), "\(tab) \(period)")
                     #expect(r.business == AnalyticsPaths.business(period, page: 2), "\(tab) \(period)")
-                case .delivery, .quality, .forecasts, .memory, .explore:
+                case .delivery, .quality, .memory, .explore:
                     #expect(r.report == nil, "\(tab) \(period)")
                     #expect(r.business == AnalyticsPaths.business(period, page: 2), "\(tab) \(period)")
                 case .questions:

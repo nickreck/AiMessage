@@ -29,12 +29,6 @@ func MemoryDB() string { return filepath.Join(Home(), "memory", "memory.db") }
 // MemoryDir holds the memory database and downloaded embedding models.
 func MemoryDir() string { return filepath.Join(Home(), "memory") }
 
-// EvalDir holds the forecast evaluation database and the unpacked evaluation engine.
-func EvalDir() string { return filepath.Join(Home(), "eval") }
-
-// EvalDB is the forecast evaluation database: every forecast Guild made, kept unchanged.
-func EvalDB() string { return filepath.Join(EvalDir(), "eval.db") }
-
 // Socket is the daemon's Unix socket.
 func Socket() string { return filepath.Join(Home(), "daemon", "daemon.sock") }
 

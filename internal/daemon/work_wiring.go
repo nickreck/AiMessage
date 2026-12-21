@@ -134,7 +134,6 @@ func (s *Server) workSvc() *work.Service {
 func (s *Server) workChanged(id string) {
 	s.workTodoSync(id)
 	s.settleCommissionBugs(id)
-	s.captureForecastsSoon(id)
 	s.bus.Publish(events.Event{Type: "work", Data: map[string]string{"id": id}})
 }
 

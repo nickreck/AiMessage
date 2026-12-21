@@ -30,31 +30,6 @@ func TestPercentile(t *testing.T) {
 	}
 }
 
-func TestLeadTimeQuantiles(t *testing.T) {
-	day := func(n int) time.Duration { return time.Duration(n) * 24 * time.Hour }
-	same := []time.Duration{day(10), day(2), day(6), day(4), day(8)} // unsorted on purpose
-	all := []time.Duration{day(1), day(3), day(5), day(7), day(9), day(11), day(13), day(15)}
-	for _, tc := range []struct {
-		name     string
-		same     []time.Duration
-		all      []time.Duration
-		p50, p85 time.Duration
-		n        int
-		ok       bool
-	}{
-		{"same type", same, all, day(6), day(10), 5, true},
-		{"too few of the type falls back to all", same[:2], all, day(7), day(13), 8, true},
-		{"exactly the minimum", same[:3], nil, day(6), day(10), 3, true},
-		{"too little history", same[:2], same[:2], 0, 0, 0, false},
-		{"none", nil, nil, 0, 0, 0, false},
-	} {
-		p50, p85, n, ok := LeadTimeQuantiles(tc.same, tc.all)
-		if p50 != tc.p50 || p85 != tc.p85 || n != tc.n || ok != tc.ok {
-			t.Errorf("%s: got %v %v %d %v want %v %v %d %v", tc.name, p50, p85, n, ok, tc.p50, tc.p85, tc.n, tc.ok)
-		}
-	}
-}
-
 func TestExpectedFinish(t *testing.T) {
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
 	day := func(n int) time.Duration { return time.Duration(n) * 24 * time.Hour }

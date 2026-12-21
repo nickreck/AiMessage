@@ -128,7 +128,6 @@ struct AnalyticsWindow: View {
         case .overview: OverviewPanel(report: report, business: business, period: p, page: page)
         case .delivery: DeliveryPanel(period: period, page: page, onOpen: openJob)
         case .quality: QualityPanel(period: period, page: page, onOpen: openJob)
-        case .forecasts: ForecastPanel(period: period, page: page)
         case .costs: CostsPanel(report: report, business: business, period: period, page: page)
         case .agents: AgentsPanel(report: report, period: p, page: page)
         case .code: CodePanel(report: report, period: p, page: page)

@@ -76,8 +76,6 @@ type Server struct {
 	prWatch prWatcher
 	// overlaps is the memory of the scans for overlapping work across work items and errands.
 	overlaps overlapScanner
-	// forecasts is the forecast database and the queue that fills it (see eval_capture.go).
-	forecasts forecastCapture
 
 	// secrets holds skill credentials (the macOS Keychain; a test sets an in-memory fake).
 	secretsMu sync.Mutex
@@ -149,8 +147,7 @@ func Run() error {
 	go srv.prWatchLoop()
 	go srv.overlapLoop(overlapTick, overlapSettle)
 	srv.watchWaiting(func(sess store.Session) { _, _ = srv.syncPRs(sess) })
-	srv.startForecasts() // before startWork, whose changes are captured
-	srv.startWork(nil)   // after Restore: it relaunches or re-kicks what Restore could not
+	srv.startWork(nil) // after Restore: it relaunches or re-kicks what Restore could not
 	mux := http.NewServeMux()
 	srv.routes(mux)
 	srv.http = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
@@ -228,7 +225,6 @@ func (s *Server) shutdown() {
 		if o := s.orch.Load(); o != nil {
 			o.Wait() // quit is closed, so its goroutines are finishing
 		}
-		s.forecasts.wait()
 		// Bounded wait for connected app streams to flush the quit event.
 		for deadline := time.Now().Add(2 * time.Second); s.apps.Load() > 0 && time.Now().Before(deadline); {
 			time.Sleep(10 * time.Millisecond)
@@ -238,7 +234,6 @@ func (s *Server) shutdown() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = s.http.Shutdown(ctx)
-		s.forecasts.close()
 		_ = s.mem.Close()
 		_ = s.store.Close()
 		close(s.stopped)
@@ -347,11 +342,6 @@ func (s *Server) routeTable() []route {
 		{"GET /v1/analytics/business", s.analyticsBusiness},
 		{"GET /v1/analytics/delivery", s.analyticsDelivery},
 		{"GET /v1/analytics/quality", s.analyticsQuality},
-		{"GET /v1/analytics/forecasts", s.analyticsForecasts},
-		{"GET /v1/eval/forecasts", s.evalForecasts},
-		{"POST /v1/eval/backtests", s.postBacktest},
-		{"GET /v1/eval/backtests", s.listBacktests},
-		{"GET /v1/eval/backtests/{id}", s.getBacktest},
 		{"POST /v1/analytics/import", s.analyticsImport},
 		{"GET /v1/meetings", s.meetings},
 		{"POST /v1/meetings", s.importMeetings},

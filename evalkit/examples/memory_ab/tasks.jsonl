@@ -1,6 +1,0 @@
-{"id": "m1", "input": {"question": "Which port does the staging API listen on?"}, "reference": "8443"}
-{"id": "m2", "input": {"question": "Who owns the billing service?"}, "reference": "Priya"}
-{"id": "m3", "input": {"question": "Which branch do releases come from?"}, "reference": "release/stable"}
-{"id": "m4", "input": {"question": "What is the timeout for the export job, in seconds?"}, "reference": "900"}
-{"id": "m5", "input": {"question": "Which region holds the backup bucket?"}, "reference": "eu-west-2"}
-{"id": "m6", "input": {"question": "What colour is the status page header?"}, "reference": "teal"}

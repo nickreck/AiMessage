@@ -5,7 +5,7 @@ import Foundation
 
 /// The window's tabs, in the order they show: business first, then the detail an engineer looks for.
 public enum AnalyticsTab: String, CaseIterable, Identifiable, Sendable {
-    case overview, delivery, quality, forecasts, costs, agents, code, memory, questions, explore
+    case overview, delivery, quality, costs, agents, code, memory, questions, explore
 
     public var id: String { rawValue }
 
@@ -14,7 +14,6 @@ public enum AnalyticsTab: String, CaseIterable, Identifiable, Sendable {
         case .overview: return "Overview"
         case .delivery: return "Delivery"
         case .quality: return "Quality"
-        case .forecasts: return "Forecasts"
         case .costs: return "Costs"
         case .agents: return "Agents"
         case .code: return "Code"
@@ -30,7 +29,6 @@ public enum AnalyticsTab: String, CaseIterable, Identifiable, Sendable {
         case .overview: return "What was delivered, what it cost and where your time went."
         case .delivery: return "What is in flight, what waits on you and how reliably work lands."
         case .quality: return "Bugs found after delivery, how fast they get fixed and how smoothly pull requests reach a merge."
-        case .forecasts: return "How close cost and finish-date forecasts came, and whether they are getting better."
         case .costs: return "Where the money went: by project, type of work, stage, agent and errand."
         case .agents: return "How the agents worked: tokens, models, tools and sessions."
         case .code: return "Commits, pull requests, branches, reviews and issues."
@@ -86,9 +84,6 @@ public enum AnalyticsPaths {
     /// Bugs found after delivery, fixes and the pull request flow (GET /v1/analytics/quality).
     public static func quality(_ period: AnalyticsPeriod, page: Int) -> String { "/v1/analytics/quality?" + query(period, page) }
 
-    /// How close the cost and finish-date forecasts came (GET /v1/analytics/forecasts).
-    public static func forecasts(_ period: AnalyticsPeriod, page: Int) -> String { "/v1/analytics/forecasts?" + query(period, page) }
-
     /// The datasets Explore can ask about.
     public static let schema = "/v1/analytics/schema"
 
@@ -116,7 +111,6 @@ public enum AnalyticsPaths {
         case .overview, .costs, .agents, .code: return [report(period, page: page), business(period, page: page)]
         case .delivery: return [delivery(period, page: page)]
         case .quality: return [quality(period, page: page)]
-        case .forecasts: return [forecasts(period, page: page)]
         case .memory: return []
         case .questions: return [questions]
         case .explore: return [schema]

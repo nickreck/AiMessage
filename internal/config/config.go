@@ -167,14 +167,7 @@ type Config struct {
 	// WorkRoutingGuide is the owner's routing rubric: markdown the planner reads when it names a
 	// builder model for each piece (up to 64 KB). Empty means none. A work item records it.
 	WorkRoutingGuide string `json:"work_routing_guide"`
-	// EvalkitCommand is the command line (words separated by spaces) that runs evalkit for the
-	// forecast report, for example "/opt/venv/bin/evalkit". Empty means the copy built into Guild,
-	// run with python3.
-	EvalkitCommand string `json:"evalkit_command"`
 }
-
-// EvalkitArgs is evalkit_command split into words; nil means run the copy built into Guild.
-func (c Config) EvalkitArgs() []string { return strings.Fields(c.EvalkitCommand) }
 
 // Defaults of the builder settings.
 const (

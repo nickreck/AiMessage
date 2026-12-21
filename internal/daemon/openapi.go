@@ -3,7 +3,6 @@ package daemon
 import (
 	"encoding/json"
 	"reflect"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -11,7 +10,6 @@ import (
 	"github.com/nickreck/guild/internal/analytics"
 	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/config"
-	"github.com/nickreck/guild/internal/eval/kit"
 	"github.com/nickreck/guild/internal/issues"
 	"github.com/nickreck/guild/internal/memory"
 	"github.com/nickreck/guild/internal/recap"
@@ -136,14 +134,6 @@ func shapes() map[string]shape {
 		"POST /v1/bugs/{id}/start": {summary: "Start an open bug's fix as the owner chose (as errand or commission): an errand is a quick session in the bug's repository (with the commission's work_id for a bug of a commission), whose prompt is the fix; a commission is a new work item whose objective carries the bug, the feature's objective, its pull request and branch, linked to the original in both ledgers. A bug of an errand starts from the errand's base branch and its fix is told what the errand was asked and its pull request or branch; a bug linked to nothing starts from the default branch. An issue's fix is asked to write Fixes #N in its pull request. The bug becomes fixing, and fixed when the fix's pull request is merged; a fix that ends any other way returns it to open. 400 for another as; 409 unless the bug is open, or with budget_warning when over budget (resend with confirm_budget true).",
 			req: BugStartRequest{}, res: BugView{}},
 		"POST /v1/bugs/{id}/reopen": {summary: "Reopen a bug that was fixed, won't be fixed or was a duplicate: it is open again and its reopen_count goes up. 409 when it is open or being fixed.", res: BugView{}},
-		"GET /v1/analytics/forecasts": {summary: "How accurate Guild's forecasts were for a day, week, month, quarter or year (period, default month; page 0 is the current one, 1 the one before), scored by evalkit with one vote per request: the time left to finish (remaining_sec, seconds), the cost of a request and of a task (US dollars), each for the finish forecast in use (delivery.expected_finish@1) and the one being tried out (delivery.remaining@2). Each target carries evalkit's report for the window (bias, mean and root mean squared error, percentage error, typical ratio, interval coverage, calibration of the stated quantiles with intervals, pinball loss, comparisons of the predictors on the same requests, and the same broken down by stage when the forecast was made, type, grade, number of tasks, size, model, effort and month) and each predictor's overall numbers for the window before. cost_gap compares the estimate with what delivered requests cost, split by stage. counts say how many requests are not scored and why (still open, cancelled, unpriced, no forecast). Only recorded forecasts are scored, unless run names a backtest, whose reconstructed forecasts are scored instead; a backtest of re-priced task estimates is scored beside the recorded estimates of the same tasks, and compared with them. format=csv returns one row per scored forecast as text/csv. 503 with a plain sentence when forecasts or Python 3.9 or newer (or evalkit_command) are unavailable; 404 for an unknown run.",
-			query: []string{"period", "page", "run", "format"}, res: kit.ForecastReport{}},
-		"GET /v1/eval/forecasts": {summary: "The raw forecast records of a request (work) or of a backtest run, oldest first. provenance is recorded (made by Guild at the time; the default) or reconstructed (computed later by a backtest; the default when run is given); the two are never mixed. At least one of work and run is required. 503 when the forecast database is unavailable.",
-			query: []string{"work", "run", "provenance"}, res: ForecastList{}},
-		"POST /v1/eval/backtests": {summary: "Replay history with the finish predictors (and the current cost table) using only what was known at each moment, and save the forecasts as reconstructed under a run whose id comes from the parameters and the history read: repeating it over the same history gives the same run and writes nothing new. from and to are dates (to inclusive); both default to all of history. 400 for unknown predictors; 503 when the forecast database is unavailable.",
-			req: BacktestRequest{}, res: BacktestRun{}},
-		"GET /v1/eval/backtests":      {summary: "The saved backtests, newest first.", res: BacktestList{}},
-		"GET /v1/eval/backtests/{id}": {summary: "One saved backtest. 404 for an unknown id. Its forecasts are GET /v1/eval/forecasts?run=ID and its accuracy GET /v1/analytics/forecasts?run=ID.", res: BacktestRun{}},
 		"POST /v1/analytics/import": {summary: "Import history that predates guild (Claude Code transcripts, grok prompt logs, git commits of known repos). Idempotent and incremental; also runs in the background.",
 			res: analytics.ImportResult{}},
 		"POST /v1/memory/search": {summary: "Search memory.", req: MemorySearchRequest{}, res: hits},
@@ -197,18 +187,7 @@ var timeType = reflect.TypeOf(time.Time{})
 
 type schemaGen struct {
 	defs map[string]any
-	// types is the Go type each schema name stands for, and collisions the names two different types
-	// asked for: the second would silently be described by the first's schema.
-	types      map[string]reflect.Type
-	collisions []string
 }
-
-func newSchemaGen() *schemaGen {
-	return &schemaGen{defs: map[string]any{}, types: map[string]reflect.Type{}}
-}
-
-// qualified is the type's package and name, for messages.
-func qualified(t reflect.Type) string { return t.PkgPath() + "." + t.Name() }
 
 func (g *schemaGen) schema(t reflect.Type) map[string]any {
 	for t.Kind() == reflect.Ptr {
@@ -245,13 +224,7 @@ func (g *schemaGen) schema(t reflect.Type) map[string]any {
 			pkg = pkg[strings.LastIndex(pkg, "/")+1:]
 			name = strings.ToUpper(pkg[:1]) + pkg[1:] + name
 		}
-		if other, taken := g.types[name]; taken && other != t {
-			if c := name + ": " + qualified(other) + " and " + qualified(t); !slices.Contains(g.collisions, c) {
-				g.collisions = append(g.collisions, c)
-			}
-		}
 		if _, done := g.defs[name]; !done {
-			g.types[name] = t
 			g.defs[name] = nil // placeholder against recursion
 			g.defs[name] = g.object(t)
 		}
@@ -307,13 +280,7 @@ func jsonContent(schema map[string]any) map[string]any {
 // OpenAPI is the HTTP contract the Mac app and the CLI share, generated from
 // the daemon's route table and the Go types behind the main routes.
 func OpenAPI() []byte {
-	raw, _ := buildOpenAPI()
-	return raw
-}
-
-// buildOpenAPI is the document and the schema names that two different Go types asked for.
-func buildOpenAPI() (raw []byte, collisions []string) {
-	gen := newSchemaGen()
+	gen := &schemaGen{defs: map[string]any{}}
 	gen.defs["ErrorBody"] = gen.object(reflect.TypeOf(ErrorBody{}))
 	known := shapes()
 	pm := map[string]map[string]any{}
@@ -371,6 +338,6 @@ func buildOpenAPI() (raw []byte, collisions []string) {
 		"paths":      pm,
 		"components": map[string]any{"schemas": gen.defs},
 	}
-	raw, _ = json.MarshalIndent(spec, "", "  ")
-	return raw, gen.collisions
+	raw, _ := json.MarshalIndent(spec, "", "  ")
+	return raw
 }

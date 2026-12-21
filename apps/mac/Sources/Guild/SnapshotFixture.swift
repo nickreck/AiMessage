@@ -21,8 +21,8 @@ enum SnapshotFixture {
     static var openChat = false
     /// The page of the request the snapshot hook wants shown ("fixture:request:master", "fixture:request:login", "fixture:request:pr").
     static var page = WorkPage.overview
-    /// True while the snapshot hook draws the Quality or Forecasts tab for a period with nothing in it ("fixture:analytics:quality:empty").
-    static var emptyPeriod = false
+    /// True while the snapshot hook draws the Quality tab for a period with nothing in it ("fixture:analytics:quality:empty").
+    static var qualityEmpty = false
     /// The pieces of the fixture request, for "fixture:request:<piece>".
     static let pieceIDs = ["login", "ui", "docs", "old"]
 

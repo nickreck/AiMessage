@@ -333,7 +333,7 @@ func routingEntryData(version int, p factory.Piece, gr factory.Grade, a factory.
 			"computed_grade": gr.Computed, "floor": gr.Floor, "mean": gr.Mean},
 		"grade": gr.Final, "tier": a.Tier, "tier_steps": a.TierSteps, "status": a.Status,
 		"model": a.Model, "effort": a.Effort, "tool": a.Tool, "overridden": a.Overridden,
-		"est_low_micros": a.EstLowMicros, "est_high_micros": a.EstHighMicros, "est_base_micros": a.EstBaseMicros,
+		"est_low_micros": a.EstLowMicros, "est_high_micros": a.EstHighMicros,
 		"est_low_usd": usdOf(a.EstLowMicros), "est_high_usd": usdOf(a.EstHighMicros),
 		"reason": a.Reason, "considered": a.Considered, "assignment": a, "grade_detail": gr,
 	}
@@ -477,10 +477,8 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 	// and its routing, so a graph that is routed the same again writes nothing new.
 	created := false
 	if !same {
-		var baseMicros int64
 		for i, p := range graph.Pieces {
 			a := assignments[i]
-			baseMicros += a.EstBaseMicros
 			_, c, err := s.appendEntry(w, store.WorkEntry{Kind: KindRouting, FromRole: RoleSystem, ToRole: RoleOwner, Title: routingTitle(p, a), Body: a.Reason,
 				Data: routingEntryData(version, p, grades[i], a), IdemKey: key(workID, "graph:"+hash+":"+p.ID, "")})
 			if err != nil {
@@ -491,7 +489,6 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 		gradedData := estimateData(view)
 		gradedData["version"], gradedData["max_piece_grade"], gradedData["reasons"] = version, plan.Max, plan.Reasons
 		gradedData["hash"] = hash
-		gradedData["estimate_base_micros"] = baseMicros
 		_, c, err := s.appendEntry(w, store.WorkEntry{Kind: KindPlanGraded, FromRole: RoleSystem, ToRole: RoleOwner,
 			Title: fmt.Sprintf("Plan graded %d of 5", plan.Grade),
 			Body:  fmt.Sprintf("%d piece(s), estimated %s to %s.", len(view.Pieces), USDText(view.EstLowMicros), USDText(view.EstHighMicros)),

@@ -225,35 +225,24 @@ type Forecast struct {
 	P85Dur time.Duration
 }
 
-// LeadTimeQuantiles is the median and the 85th percentile lead time of the history a forecast
-// learns from (see pickHistory), and how many lead times that history holds. ok is false, with
-// everything zero, when neither list has enough delivered requests.
-func LeadTimeQuantiles(same, all []time.Duration) (p50, p85 time.Duration, n int, ok bool) {
-	h, ok := pickHistory(same, all)
-	if !ok {
-		return 0, 0, 0, false
-	}
-	secs := durSecs(h)
-	return time.Duration(percentile(secs, 0.5) * float64(time.Second)), time.Duration(percentile(secs, 0.85) * float64(time.Second)), len(h), true
-}
-
 // expectedFinish is now plus what is left of the p50 and p85 lead time of similar delivered
 // requests after the request's age, never earlier than now. Dates are local YYYY-MM-DD; both are
 // nil with fewer than three delivered requests to learn from.
 func expectedFinish(now time.Time, age time.Duration, same, all []time.Duration) Forecast {
-	p50, p85, _, ok := LeadTimeQuantiles(same, all)
+	h, ok := pickHistory(same, all)
 	if !ok {
 		return Forecast{}
 	}
-	at := func(lead time.Duration) *string {
-		left := lead - age
+	secs := durSecs(h)
+	at := func(p float64) *string {
+		left := time.Duration(percentile(secs, p)*float64(time.Second)) - age
 		if left < 0 {
 			left = 0
 		}
 		d := now.Add(left).Format("2006-01-02")
 		return &d
 	}
-	return Forecast{P50: at(p50), P85: at(p85), P85Dur: p85}
+	return Forecast{P50: at(0.5), P85: at(0.85), P85Dur: time.Duration(percentile(secs, 0.85) * float64(time.Second))}
 }
 
 // healthIn is what decides a request's health.
