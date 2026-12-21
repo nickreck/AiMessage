@@ -9,8 +9,11 @@ import (
 	"time"
 
 	"github.com/nickreck/guild/internal/eval"
+	"github.com/nickreck/guild/internal/eval/asof"
 	"github.com/nickreck/guild/internal/eval/asof/asoftest"
+	"github.com/nickreck/guild/internal/eval/predict"
 	"github.com/nickreck/guild/internal/eval/record"
+	"github.com/nickreck/guild/internal/factory"
 )
 
 // lines decodes a JSON-lines file.
@@ -270,6 +273,139 @@ func TestAnEmptyExportIsAValidBundle(t *testing.T) {
 	}
 	if len(b.Tasks) != 0 || len(b.Trials) != 0 || len(b.References) != 0 || len(lines(t, b.Suite)) != 1 || ex.Counts != (eval.Counts{}) {
 		t.Errorf("bundle %+v, extras %+v", b, ex)
+	}
+	validateBundle(t, b)
+}
+
+// comparedIn is the predictor pairs the suite of a bundle compares.
+func comparedIn(t *testing.T, b eval.Bundle) any {
+	t.Helper()
+	var suite map[string]any
+	if err := json.Unmarshal(b.Suite, &suite); err != nil {
+		t.Fatal(err)
+	}
+	report := suite["report"].(map[string]any)
+	if (report["compare"] == nil) != (report["compare_metrics"] == nil) {
+		t.Errorf("compare %v and compare_metrics %v must come together", report["compare"], report["compare_metrics"])
+	}
+	return report["compare"]
+}
+
+// recordedHistory is asoftest.History captured up to its end, with its forecasts.
+func recordedHistory(t *testing.T) (*asof.Source, []record.Forecast) {
+	t.Helper()
+	e := asoftest.New(t)
+	asoftest.History(e)
+	src := load(t, e)
+	es := openRecords(t)
+	captureEverything(t, src, es, asoftest.HistoryAsOf)
+	fs, err := es.List(record.Filter{Provenance: record.ProvenanceRecorded})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return src, fs
+}
+
+func TestTheSuiteComparesOnlyPredictorsThatHaveTrials(t *testing.T) {
+	src, fs := recordedHistory(t)
+	export := func(target string, forecasts []record.Forecast, p eval.ExportParams) eval.Bundle {
+		t.Helper()
+		p.Target = target
+		b, _, err := eval.Export(src, forecasts, p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		validateBundle(t, b)
+		return b
+	}
+	only := func(predictor string) []record.Forecast {
+		var out []record.Forecast
+		for _, f := range fs {
+			if f.Predictor == predictor {
+				out = append(out, f)
+			}
+		}
+		return out
+	}
+
+	both := comparedIn(t, export(record.TargetRemainingSec, fs, november))
+	if want := []any{[]any{"delivery.expected_finish@1", "delivery.remaining@2"}}; !reflect.DeepEqual(both, want) {
+		t.Errorf("finish suite compares %v, want %v", both, want)
+	}
+	for name, b := range map[string]eval.Bundle{
+		"a window with no forecasts":         export(record.TargetRemainingSec, fs, eval.ExportParams{From: at(10, 1, 0, 0), To: at(11, 1, 0, 0), AsOf: asoftest.HistoryAsOf}),
+		"no forecasts at all":                export(record.TargetRemainingSec, nil, november),
+		"only the current finish forecast":   export(record.TargetRemainingSec, only("delivery.expected_finish"), november),
+		"only the stage-aware forecast":      export(record.TargetRemainingSec, only("delivery.remaining"), november),
+		"recorded piece costs, no re-priced": export(record.TargetPieceCost, fs, november),
+		"recorded request costs":             export(record.TargetRequestCost, fs, november),
+	} {
+		if got := comparedIn(t, b); got != nil {
+			t.Errorf("%s: the suite compares %v, want nothing", name, got)
+		}
+	}
+}
+
+func TestAPairWithTrialsOnlyUnderRevisedIsNotCompared(t *testing.T) {
+	src, fs := recordedHistory(t)
+	piece := func(f record.Forecast) bool {
+		return f.Target == record.TargetPieceCost && f.WorkID == "w5" && f.PieceID == "p2"
+	}
+	var base []record.Forecast
+	for _, f := range fs {
+		if piece(f) {
+			base = append(base, f)
+		}
+	}
+	if len(base) < 2 {
+		t.Fatalf("want at least two recorded forecasts of w5 p2, have %d", len(base))
+	}
+	// A re-priced forecast made after the piece started: a revision, so it is no headline.
+	late := base[len(base)-1]
+	late.ID, late.Predictor, late.PredictorVersion = 9000, predict.RepricedPieceCost.Name, predict.RepricedPieceCost.Version
+	p := november
+	p.Target = record.TargetPieceCost
+	b, _, err := eval.Export(src, append(base, late), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := comparedIn(t, b); got != nil {
+		t.Errorf("a pair with trials only under revised compares %v, want nothing", got)
+	}
+}
+
+// A backtest's cost bundle holds only the re-priced estimate: recorded and reconstructed forecasts
+// are never exported together, so the recorded estimate cannot be compared with it there.
+func TestABacktestCostBundleHasOneVariantAndNoComparison(t *testing.T) {
+	e := asoftest.New(t)
+	asoftest.History(e)
+	src := load(t, e)
+	es := openRecords(t)
+	res, err := eval.Backtest(src, es, eval.BacktestParams{From: at(11, 1, 0, 0), To: at(12, 1, 0, 0), AsOf: asoftest.HistoryAsOf,
+		Predictors: []string{predict.RepricedPieceCost.Name},
+		CostTable:  &predict.CurrentTable{Estimates: factory.DefaultEstimates(), Prices: factory.CatalogPrices{}}}, asoftest.HistoryAsOf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, err := es.List(record.Filter{RunID: res.Run.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := november
+	p.Target = record.TargetPieceCost
+	b, _, err := eval.Export(src, fs, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	variants := map[any]bool{}
+	for _, tr := range lines(t, b.Trials) {
+		variants[tr["variant"]] = true
+	}
+	if want := map[any]bool{"factory.estimate.current_table@1": true}; !reflect.DeepEqual(variants, want) {
+		t.Errorf("variants %v, want %v", variants, want)
+	}
+	if got := comparedIn(t, b); got != nil {
+		t.Errorf("the suite compares %v, want nothing", got)
 	}
 	validateBundle(t, b)
 }

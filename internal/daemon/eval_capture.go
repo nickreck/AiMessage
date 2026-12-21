@@ -11,9 +11,9 @@ import (
 	"github.com/nickreck/guild/internal/paths"
 )
 
-// forecastSettle is how long captures wait for more requests before they run, so a burst of ledger
-// entries loads the history once.
-const forecastSettle = time.Second
+// defaultForecastSettle is how long captures wait for more requests before they run, so a burst of
+// ledger entries loads the history once.
+const defaultForecastSettle = time.Second
 
 // forecastCapture is the daemon's forecast database and the queue of requests to capture
 // forecasts for. The database is nil when it could not be opened: Guild then runs without
@@ -23,10 +23,29 @@ type forecastCapture struct {
 	// err is why store is nil.
 	err error
 
+	// settle and now are the wait before a capture and the clock; tests set them, and zero and nil
+	// mean defaultForecastSettle and time.Now.
+	settle time.Duration
+	now    func() time.Time
+
 	mu      sync.Mutex
 	pending map[string]bool
 	wake    chan struct{}
 	loop    sync.WaitGroup
+}
+
+func (f *forecastCapture) clock() time.Time {
+	if f.now != nil {
+		return f.now()
+	}
+	return time.Now()
+}
+
+func (f *forecastCapture) settleTime() time.Duration {
+	if f.settle != 0 {
+		return f.settle
+	}
+	return defaultForecastSettle
 }
 
 // startForecasts opens the forecast database and starts capturing: every request is queued once,
@@ -83,7 +102,7 @@ func (s *Server) forecastLoop() {
 		select {
 		case <-s.quit:
 			return
-		case <-time.After(forecastSettle):
+		case <-time.After(s.forecasts.settleTime()):
 		}
 		s.captureForecasts(s.forecasts.take())
 	}
@@ -108,7 +127,7 @@ func (s *Server) captureForecasts(ids []string) {
 		slog.Warn("forecasts: reading the history", "err", err)
 		return
 	}
-	now := time.Now()
+	now := s.forecasts.clock()
 	for _, id := range ids {
 		select {
 		case <-s.quit:

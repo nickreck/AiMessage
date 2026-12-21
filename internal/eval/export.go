@@ -367,13 +367,21 @@ func (x *exporter) bundle(kept []record.Forecast, horizons map[int64]string, pct
 	if headline != "" {
 		report["where"] = map[string]any{"horizon": []string{headline}}
 	}
+	// evalkit refuses a pair with a predictor that has no trial, so a pair is compared only when both
+	// have a trial the suite counts: with a headline horizon, only trials of that horizon count.
+	counted := map[string]bool{}
+	for _, f := range kept {
+		if headline == "" || horizons[f.ID] == headline {
+			counted[predict.Info{Name: f.Predictor, Version: f.PredictorVersion}.Variant()] = true
+		}
+	}
 	var compare [][]string
 	for _, shadow := range predict.All() {
-		if !shadow.Shadow || shadow.Target != x.p.Target {
+		if !shadow.Shadow || shadow.Target != x.p.Target || !counted[shadow.Variant()] {
 			continue
 		}
 		for _, base := range predict.All() {
-			if !base.Shadow && base.Target == x.p.Target {
+			if !base.Shadow && base.Target == x.p.Target && counted[base.Variant()] {
 				compare = append(compare, []string{base.Variant(), shadow.Variant()})
 			}
 		}

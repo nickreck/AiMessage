@@ -144,7 +144,9 @@ func Evaluate(r Runner, src *asof.Source, es *record.Store, forecastsOf record.F
 		}
 		ev.rows = append(ev.rows, rows...)
 	}
-	rep.CostGap = extras[record.TargetRequestCost].CostGap
+	if g := extras[record.TargetRequestCost].CostGap; g != nil && g.Requests > 0 {
+		rep.CostGap = g
+	}
 	rep.Counts = extras[record.TargetRemainingSec].Counts
 	rep.Counts.UnpricedExcluded = extras[record.TargetRequestCost].Counts.UnpricedExcluded
 	rep.Counts.PieceNotMergedExcluded = extras[record.TargetPieceCost].Counts.PieceNotMergedExcluded

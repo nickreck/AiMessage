@@ -37,7 +37,7 @@ func (s *Server) analyticsForecasts(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "format must be csv")
 		return
 	}
-	now := time.Now()
+	now := s.forecasts.clock()
 	win, err := kit.PeriodWindow(q.Get("period"), page, now)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -193,7 +193,7 @@ func (s *Server) postBacktest(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	now := time.Now()
+	now := s.forecasts.clock()
 	p := eval.BacktestParams{From: time.Unix(0, 0), To: now, Predictors: req.Predictors}
 	if req.From != "" {
 		from, err := time.ParseInLocation("2006-01-02", req.From, time.Local)
