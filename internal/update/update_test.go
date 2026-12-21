@@ -143,6 +143,36 @@ func TestFailedRefreshWithUnreadableCaskNeverSaysUpToDate(t *testing.T) {
 	}
 }
 
+func TestBusyRefreshSaysBusyAndRetriesSoon(t *testing.T) {
+	f := &brewFake{
+		updateOut: "Error: Another active Homebrew update process is already in progress.",
+		updateErr: errors.New("exit 1"),
+		info:      caskJSON(version.Version),
+	}
+	clock := fakeBrew(t, f)
+	info := Check()
+	if info.Available || info.Message != "Homebrew is busy updating; try again in a moment." {
+		t.Fatalf("%+v", info)
+	}
+	*clock = clock.Add(retryTTL)
+	Check()
+	if got := len(f.seen()); got != 4 {
+		t.Fatalf("a busy check was kept past %v: %v", retryTTL, f.seen())
+	}
+}
+
+func TestBusyRefreshStillReportsANewerRelease(t *testing.T) {
+	f := &brewFake{
+		updateOut: "Error: Another active Homebrew update process is already in progress.",
+		updateErr: errors.New("exit 1"),
+		info:      caskJSON("99.0.0"),
+	}
+	fakeBrew(t, f)
+	if info := Check(); !info.Available || info.Message != "guild 99.0.0 is available." {
+		t.Fatalf("%+v", info)
+	}
+}
+
 func TestFailedRefreshStillReportsANewerRelease(t *testing.T) {
 	f := &brewFake{updateErr: errors.New("offline"), info: caskJSON("99.0.0")}
 	fakeBrew(t, f)

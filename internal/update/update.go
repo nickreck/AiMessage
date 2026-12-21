@@ -172,7 +172,7 @@ func lookup() (Info, time.Duration) {
 	}
 	info.Installed = "cask"
 	info.Command = strings.Join(Argv(), " ")
-	_, refreshErr := refresh()
+	refreshOut, refreshErr := refresh()
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	out, err := brewOutput(ctx, "info", "--json=v2", "--cask", cask())
@@ -190,6 +190,11 @@ func lookup() (Info, time.Duration) {
 	switch {
 	case info.Available:
 		info.Message = "guild " + info.Latest + " is available."
+	case refreshErr != nil && updateBusy(refreshOut):
+		// Unlike Install, which can upgrade on what the other update leaves, a
+		// check cannot trust a tap that may be mid-fetch: it is a failed refresh
+		// (no "up to date", retried soon), just worded as busy, not unreachable.
+		info.Message = "Homebrew is busy updating; try again in a moment."
 	case refreshErr != nil:
 		// The tap may be stale: never say "up to date" from it.
 		info.Message = "Could not reach Homebrew to check for updates."
