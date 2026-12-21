@@ -1,6 +1,5 @@
-// Package remote holds the parts of remote access that do not need the daemon: the check of a
-// phone's GitHub sign-in, pairing codes, device tokens, the TLS certificate phones pin and the
-// addresses this Mac can be reached at.
+// Package remote checks a GitHub token against an allowed list of accounts. The direct phone
+// link that used it is gone; the cloud service will take this check over.
 package remote
 
 import (

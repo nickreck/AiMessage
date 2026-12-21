@@ -98,8 +98,6 @@ type Server struct {
 	namer func(prompt string) string
 	// triages runs bug triage in the background; shutdown stops it.
 	triages bgTasks
-	// remote is remote access: the TLS listener for paired phones (remote.go).
-	remote remoteAccess
 }
 
 // Run opens the database, listens on the socket, and blocks until quit.
@@ -161,7 +159,6 @@ func Run() error {
 	mux := http.NewServeMux()
 	srv.routes(mux)
 	srv.http = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
-	srv.startRemote()
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	go func() {
@@ -243,7 +240,6 @@ func (s *Server) shutdown() {
 		}
 		s.collectUsage(true)
 		s.sess.Shutdown()
-		s.shutdownRemote()
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		_ = s.http.Shutdown(ctx)
@@ -442,12 +438,6 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/work/{id}/restart", s.workRestart},
 		{"POST /v1/work/{id}/cap", s.workCap},
 		{"POST /v1/work/{id}/handoff-session", s.workHandoffSession},
-		{"GET /v1/remote", s.getRemote},
-		{"POST /v1/remote", s.setRemote},
-		{"POST /v1/remote/pairing", s.remotePairingCode},
-		{"POST /v1/remote/pair", s.remotePair},
-		{"GET /v1/remote/devices", s.remoteDevices},
-		{"DELETE /v1/remote/devices/{id}", s.revokeRemoteDevice},
 		{"GET /v1/openapi.json", func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write(OpenAPI())
@@ -465,9 +455,6 @@ func (s *Server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, HealthReply{OK: true, Version: version.Version, APIVersion: 1, QuitPending: s.idleQuit.Load()})
 }
 
-// events streams the bus as server-sent events. A local stream is the Mac app, counted in apps
-// so the daemon leaves desktop notifications to it; a phone's stream over remote access is not
-// counted, and gets a ping comment every pingEvery so a dead connection is noticed.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
@@ -478,24 +465,14 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	ch, unsub := s.bus.Subscribe()
 	defer unsub()
-	var ping <-chan time.Time // nil, never ready, for the Mac app
-	if fromRemote(r.Context()) {
-		t := time.NewTicker(s.remoteState().pingEvery)
-		defer t.Stop()
-		ping = t.C
-	} else {
-		s.apps.Add(1)
-		defer s.apps.Add(-1)
-	}
+	s.apps.Add(1)
+	defer s.apps.Add(-1)
 	fmt.Fprintf(w, "data: {\"type\":\"hello\"}\n\n")
 	flusher.Flush()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
-		case <-ping:
-			fmt.Fprint(w, ": ping\n\n")
-			flusher.Flush()
 		case <-s.quit:
 			// Flush anything already queued (notably the "quit" event).
 			for {

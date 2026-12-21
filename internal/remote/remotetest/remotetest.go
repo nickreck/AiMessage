@@ -1,4 +1,4 @@
-// Package remotetest has the fakes the remote access tests share: a GitHub API that answers
+// Package remotetest has the fakes the GitHub check tests share: a GitHub API that answers
 // GET /user, and a clock moved by hand.
 package remotetest
 
