@@ -130,7 +130,7 @@ struct OnboardingSheet: View {
     /// Rubrics and skills save as you add them, so the summary only reads how many there are.
     private func countLibraries() async {
         if SnapshotFixture.useFixtures { return }
-        rubricCount = (try? await model.getJSON(RubricLibraryText.path()).list("rubrics").count) ?? rubricCount
+        rubricCount = (try? await RubricLibrary(model.getJSON(RubricFiles.path())).fileCount) ?? rubricCount
         skillCount = (try? await model.getJSON("/v1/skills").list("skills").count) ?? skillCount
     }
 
@@ -386,9 +386,9 @@ struct OnboardingSheet: View {
     private var rubricsPane: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             Text("Rules for your work (optional)").font(AppFont.title)
-            Text("Write rules that every commission is held to, such as how code should look. Each can have Python checks that run automatically. You can have none, and add more later in Settings. These save as you add them.")
+            Text("Write rules in plain text for each part of the work: how it is reviewed, how its cost and time are estimated, and how builders and reviewers are picked. You can add Python scripts too, or drop files in from Finder. You can have none, and add more later in Settings. Each file is kept when you save it.")
                 .font(AppFont.body).foregroundStyle(.secondary)
-            RubricLibraryView().frame(maxHeight: .infinity)
+            RubricsPane().frame(maxHeight: .infinity)
         }
     }
 
@@ -411,7 +411,7 @@ struct OnboardingSheet: View {
             summary("Spend", usageMode == "tokens" ? "tokens" : "money (dollars)")
             summary("Chrome", chrome && claudeOn ? "always on, including in Terminal" : "off")
             summary("Memory", memory ? "on" : "off")
-            summary("Rubrics", RubricLibraryText.count(rubricCount))
+            summary("Rubrics", RubricFiles.count(rubricCount))
             summary("Skills", skillCount == 0 ? "none" : skillCount == 1 ? "1 skill" : "\(skillCount) skills")
             Text(rerun ? "Save applies these choices. Anything you turned off is removed; what is already installed stays as it is."
                        : "Finish saves these choices. You can change any of them later in Settings.")

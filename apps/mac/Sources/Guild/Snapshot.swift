@@ -177,7 +177,7 @@ enum Snapshot {
 
     private static func writeFixture(_ id: String, want: CGSize?, to url: URL) async {
         SnapshotFixture.useFixtures = true
-        SnapshotFixture.openAll = id.hasSuffix(":open") || id.hasPrefix("fixture:analytics") || id == "fixture:questions" || id == "settings:routing" || id == "settings:rubrics-open" || id == "settings:skill-sheet-edit"
+        SnapshotFixture.openAll = id.hasSuffix(":open") || id.hasPrefix("fixture:analytics") || id == "fixture:questions" || id == "settings:routing" || id == "settings:skill-sheet-edit"
         SnapshotFixture.openChat = id.hasPrefix("fixture:chat")
         let request = FixturePageRequest(id, pieceIDs: SnapshotFixture.pieceIDs)
         SnapshotFixture.page = request?.page ?? .overview
@@ -205,8 +205,10 @@ enum Snapshot {
             await editor.load(model)
             let mode: SkillSheetMode = id.hasSuffix("-import") ? .importFrom("/Users/me/Downloads/pg-skill.zip") : id.hasSuffix("-server") ? .toolServer : .edit("prod-db")
             page = AnyView(SkillFormSheet(mode: mode, editor: editor) {}.environmentObject(model))
-        } else if id.hasPrefix("settings:rubrics") {
-            SnapshotFixture.rubricSection = id.hasSuffix("-review") ? .review : id.hasSuffix("-questions") ? .questions : .grading
+        } else if id == "settings:rubrics-editor" {
+            let use = RubricLibrary(SnapshotFixture.rubricFiles).uses[0]
+            page = AnyView(RubricEditorSheet(files: RubricFilesModel(), draft: RubricFileDraft(use: use.id, file: use.files[0])) {}.environmentObject(model))
+        } else if id == "settings:rubrics" {
             page = AnyView(RubricsPane().environmentObject(model).frame(width: 680, height: height, alignment: .top))
         } else if id == "settings:routing" {
             page = AnyView(RoutingPane().environmentObject(model).frame(width: 680, height: height, alignment: .top))

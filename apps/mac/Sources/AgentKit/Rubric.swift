@@ -45,6 +45,16 @@ public enum RubricText {
     }
 }
 
+/// The facts of a grading rubric (`grading_rubric` of GET /v1/work/routing), for the lists that let you pick one.
+public enum GradingFacts {
+    /// Every fact as (id, question, category label), in category order.
+    public static func list(_ rubric: JSON) -> [(id: String, question: String, category: String)] {
+        rubric.list("categories").flatMap { c in
+            c.list("facts").map { ($0.str("id"), $0.str("question"), c.str("label")) }
+        }
+    }
+}
+
 /// One category of a grade: its score and the facts behind it.
 public struct CategoryScore: Identifiable, Equatable, Sendable {
     public let id: String
