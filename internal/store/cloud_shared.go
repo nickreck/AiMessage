@@ -47,9 +47,9 @@ func (s *Store) SetCloudImported(repo string, seq int64) error {
 	return err
 }
 
-// ApproveCloud records the owner's approval of shared content that runs code on this Mac (a Python
-// rubric, a skill that starts a command), by the content's sha256. Approving it again keeps the
-// first approval.
+// ApproveCloud records the owner's approval of shared content that runs code on this Mac or
+// connects to a service (a Python rubric, a skill with MCP servers), by the content's sha256.
+// Approving it again keeps the first approval.
 func (s *Store) ApproveCloud(sha256 string, at time.Time) error {
 	_, err := s.DB.Exec(`INSERT INTO cloud_approvals(sha256, approved_at) VALUES(?,?) ON CONFLICT(sha256) DO NOTHING`,
 		sha256, at.UnixMilli())

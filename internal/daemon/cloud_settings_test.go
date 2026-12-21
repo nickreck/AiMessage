@@ -187,7 +187,8 @@ func chatDaemon(t *testing.T, d *cloudDaemon) {
 }
 
 var (
-	docsSkill = config.Skill{ID: "docs", Name: "Docs", ReadOnly: true,
+	notesSkill = config.Skill{ID: "notes", Name: "Notes", Description: "How we write release notes", ReadOnly: true}
+	docsSkill  = config.Skill{ID: "docs", Name: "Docs", ReadOnly: true,
 		MCPServers: map[string]config.MCPServer{"docs": {Type: "http", URL: "https://docs.example/mcp"}}}
 	pgSkill = config.Skill{ID: "pg", Name: "Postgres",
 		MCPServers: map[string]config.MCPServer{"pg": {Command: "pg-mcp", Env: map[string]string{"PGPASSWORD": "keychain:pg-pass"}}}}
@@ -197,8 +198,8 @@ func TestCloudSharedSkillsInTheirRepoOnceApproved(t *testing.T) {
 	w := newCloudWorld(t)
 	d := w.newCloudDaemon("alice")
 	chatDaemon(t, d)
-	pg := sharedSkill(pgSkill)
-	d.mirrorSettings("acme/app", cloudsync.SettingsBody{Skills: []cloudsync.SharedSkill{sharedSkill(docsSkill), pg}})
+	docs, pg := sharedSkill(docsSkill), sharedSkill(pgSkill)
+	d.mirrorSettings("acme/app", cloudsync.SettingsBody{Skills: []cloudsync.SharedSkill{sharedSkill(notesSkill), docs, pg}})
 	session := func(code int, skill string) sessions.Row {
 		t.Helper()
 		var row sessions.Row
@@ -207,19 +208,18 @@ func TestCloudSharedSkillsInTheirRepoOnceApproved(t *testing.T) {
 		return row
 	}
 
-	// A shared skill that starts no command is given at once, in its repo only.
-	row := session(http.StatusOK, "docs")
-	waitFor(t, "the session's mcp-config", func() bool {
-		raw, err := os.ReadFile(sessions.MCPConfigPath(row.ID))
-		return err == nil && strings.Contains(string(raw), "https://docs.example/mcp")
-	})
+	// A shared skill of instructions alone is given at once, in its repo only.
+	session(http.StatusOK, "notes")
 	d.want(http.StatusBadRequest, "POST", "/v1/sessions", sessions.CreateRequest{Repo: "site", Tool: "claude", Model: "opus", Prompt: "hi",
-		Name: "s", Mode: "chat", Skills: []string{"docs"}}, nil)
+		Name: "s", Mode: "chat", Skills: []string{"notes"}}, nil)
 
-	// One that starts a command is unknown until approved, to sessions and to the planner.
-	session(http.StatusBadRequest, "pg")
-	if !strings.Contains(d.lastBody, "unknown skill") {
-		t.Errorf("refusal %s", d.lastBody)
+	// One that connects anywhere (an http server, a command) is unknown until approved, to
+	// sessions and to the planner.
+	for _, id := range []string{"docs", "pg"} {
+		session(http.StatusBadRequest, id)
+		if !strings.Contains(d.lastBody, "unknown skill") {
+			t.Errorf("refusal of %s: %s", id, d.lastBody)
+		}
 	}
 	offered := func(repo string) (ids []string) {
 		for _, sk := range d.srv.workSkills(store.Work{Repo: repo}) {
@@ -227,16 +227,22 @@ func TestCloudSharedSkillsInTheirRepoOnceApproved(t *testing.T) {
 		}
 		return ids
 	}
-	if got := offered("app"); !slices.Equal(got, []string{"docs"}) {
+	if got := offered("app"); !slices.Equal(got, []string{"notes"}) {
 		t.Fatalf("the planner is offered %v", got)
 	}
 	if got := offered("site"); len(got) != 0 {
 		t.Fatalf("a repo that does not sync is offered %v", got)
 	}
+	d.approve(docs.SHA256, true)
 	d.approve(pg.SHA256, true)
-	if got := offered("app"); !slices.Equal(got, []string{"docs", "pg"}) {
+	if got := offered("app"); !slices.Equal(got, []string{"notes", "docs", "pg"}) {
 		t.Fatalf("after approval the planner is offered %v", got)
 	}
+	row := session(http.StatusOK, "docs")
+	waitFor(t, "the session's mcp-config", func() bool {
+		raw, err := os.ReadFile(sessions.MCPConfigPath(row.ID))
+		return err == nil && strings.Contains(string(raw), "https://docs.example/mcp")
+	})
 	// Approved, it needs a secret of alice's own before a session with it can start.
 	if it := sharedItem(t, d.approvals(), "acme/app", "pg"); it.State != cloudsync.StateNeedsSecret || !strings.Contains(it.Reason, "needs your secret") {
 		t.Fatalf("pg %+v", it)
@@ -272,6 +278,8 @@ func TestCloudSharedSkillSecretsAreKeptApart(t *testing.T) {
 	if err := secrets.Set("github", "TOKEN", "the-owners-token"); err != nil {
 		t.Fatal(err)
 	}
+	shared := sharedItem(t, d.approvals(), "acme/app", "github")
+	d.approve(shared.SHA256, true) // the same content in both repos: one approval
 	if it := sharedItem(t, d.approvals(), "acme/app", "github"); it.State != cloudsync.StateNeedsSecret {
 		t.Fatalf("the shared skill took the owner's secret: %+v", it)
 	}
@@ -292,6 +300,21 @@ func TestCloudSharedSkillSecretsAreKeptApart(t *testing.T) {
 		t.Errorf("site's secret after delete: %v", err)
 	}
 	d.want(http.StatusNotFound, "PUT", "/v1/skills/nope/secrets/TOKEN", SecretRequest{Value: "x"}, nil)
+
+	// A session in app is given app's secret, never the owner's.
+	chatDaemon(t, d)
+	var row sessions.Row
+	d.want(http.StatusOK, "POST", "/v1/sessions", sessions.CreateRequest{Repo: "app", Tool: "claude", Model: "opus", Prompt: "hi", Name: "s",
+		Mode: "chat", Skills: []string{"github"}}, &row)
+	var mcp string
+	waitFor(t, "the session's mcp-config", func() bool {
+		raw, err := os.ReadFile(sessions.MCPConfigPath(row.ID))
+		mcp = string(raw)
+		return err == nil && strings.Contains(mcp, "gh.example")
+	})
+	if !strings.Contains(mcp, "apps-token") || strings.Contains(mcp, "the-owners-token") {
+		t.Fatalf("mcp-config %s", mcp)
+	}
 
 	// The owner's own skill "github" wins, and keeps its secrets where they always were.
 	own := gh
@@ -364,7 +387,7 @@ func TestCloudShareAndApprovalRoutes(t *testing.T) {
 	d.want(http.StatusBadRequest, "POST", "/v1/cloud/approvals", CloudApprovalRequest{Approved: true}, nil)
 	var out CloudApprovals
 	d.want(http.StatusOK, "POST", "/v1/cloud/approvals", CloudApprovalRequest{SHA256: body.Rubrics[0].SHA256, Approved: true}, &out)
-	if it := sharedItem(t, out.Items, "acme/app", "pick"); !it.Approved || !it.RunsCode {
+	if it := sharedItem(t, out.Items, "acme/app", "pick"); !it.Approved || !it.NeedsApproval {
 		t.Fatalf("approved %+v", it)
 	}
 	d.approve(body.Rubrics[0].SHA256, false)

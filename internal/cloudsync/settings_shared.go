@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -28,7 +29,8 @@ const (
 	// StateNeedsSecret: it is used, but a session given it cannot start until the owner sets the
 	// secrets it names.
 	StateNeedsSecret = "needs_secret"
-	// StateNeedsApproval: it runs code on this Mac, and the owner has not approved this content.
+	// StateNeedsApproval: it runs code on this Mac or connects to something, and the owner has not
+	// approved this content.
 	StateNeedsApproval = "needs_approval"
 	// StateLocalWins: the owner has one of their own of the same name, which is used instead.
 	StateLocalWins = "local_wins"
@@ -51,12 +53,12 @@ type SharedItem struct {
 	// skill's JSON or the memory rule's.
 	Content string `json:"content"`
 	SHA256  string `json:"sha256"`
-	// RunsCode marks a Python rubric or a skill that starts a command (or lets one run): it is used
-	// only once the owner approves its exact content.
-	RunsCode bool   `json:"runs_code"`
-	Approved bool   `json:"approved"`
-	State    string `json:"state"`
-	Reason   string `json:"reason,omitempty"`
+	// NeedsApproval marks what is used only once the owner approves its exact content: a Python
+	// rubric, and a skill that connects to anything (needsApproval).
+	NeedsApproval bool   `json:"needs_approval"`
+	Approved      bool   `json:"approved"`
+	State         string `json:"state"`
+	Reason        string `json:"reason,omitempty"`
 	// Login is the GitHub account that last changed the repo's shared settings.
 	Login string `json:"login"`
 }
@@ -78,7 +80,8 @@ type Shared struct {
 
 // SharedFor is what this Mac takes of the shared settings of the repo (its name or folder in the
 // settings) while it syncs: nothing for a repo that does not. This is the one place a shared item
-// is checked: approval of what runs code, the owner's own winning, and validity. With secrets set,
+// is checked: approval of what runs code or connects anywhere, the owner's own winning, and
+// validity. With secrets set,
 // each skill's secret references are looked up too; nothing is looked up without it.
 func SharedFor(st *store.Store, cfg config.Config, repo string, secrets *skills.Resolver) (Shared, error) {
 	r, ok := syncedRepo(cfg, repo)
@@ -104,8 +107,8 @@ func SharedFor(st *store.Store, cfg config.Config, repo string, secrets *skills.
 		case seen[key]:
 			state, reason = StateInvalid, "it is shared twice; the first is used"
 		case state != "":
-		case it.RunsCode && !it.Approved:
-			state, reason = StateNeedsApproval, "it runs code on this Mac: approve this version to use it"
+		case it.NeedsApproval && !it.Approved:
+			state, reason = StateNeedsApproval, "it runs code on this Mac or connects to a service: approve this version to use it"
 		case len(missing) > 0:
 			state, reason = StateNeedsSecret, "needs your secret: "+strings.Join(missing, ", ")
 		default:
@@ -119,7 +122,7 @@ func SharedFor(st *store.Store, cfg config.Config, repo string, secrets *skills.
 	for _, sr := range body.Rubrics {
 		sh, err := rubrics.NewShared(sr.Use, sr.File, sr.Content)
 		it := SharedItem{Kind: ItemRubric, Use: sr.Use, File: sr.File, Name: cmp.Or(sh.Name, sr.File), Content: sr.Content,
-			SHA256: contentSHA(sr.Content), RunsCode: err == nil && sh.Kind == rubrics.Python}
+			SHA256: contentSHA(sr.Content), NeedsApproval: err == nil && sh.Kind == rubrics.Python}
 		state, reason := rubricProblem(sr, sh, err)
 		if add(it, state, reason, nil) {
 			out.Rubrics = append(out.Rubrics, sh)
@@ -128,15 +131,16 @@ func SharedFor(st *store.Store, cfg config.Config, repo string, secrets *skills.
 	for _, ss := range body.Skills {
 		sk := ss.Skill
 		sk.Projects, sk.Plugin = []string{r.Name}, false
-		raw, _ := json.MarshalIndent(ss.Skill, "", "  ")
-		it := SharedItem{Kind: ItemSkill, ID: sk.ID, Name: sk.Name, Content: string(raw), SHA256: skillSHA(ss.Skill), RunsCode: runsCode(sk)}
+		raw, _ := json.MarshalIndent(ss.Skill, "", "  ") // it was just decoded from JSON: it always encodes
+		it := SharedItem{Kind: ItemSkill, ID: sk.ID, Name: sk.Name, Content: string(raw), SHA256: skillSHA(ss.Skill),
+			NeedsApproval: needsApproval(sk)}
 		state, reason := skillProblem(cfg, out.Skills, ss, sk)
 		if add(it, state, reason, missingSecrets(r.Slug, sk, secrets)) {
 			out.Skills = append(out.Skills, sk)
 		}
 	}
 	if mr := body.MemoryRules; mr != nil {
-		raw, _ := json.MarshalIndent(mr, "", "  ")
+		raw, _ := json.MarshalIndent(mr, "", "  ") // strings and lists of them: it always encodes
 		it := SharedItem{Kind: ItemMemoryRule, Name: r.Slug, Content: string(raw), SHA256: contentSHA(string(raw))}
 		state, reason := "", ""
 		if _, ok := memory.ProjectRule(memoryProject(r)); ok {
@@ -177,14 +181,18 @@ func rubricProblem(sr SharedRubric, sh rubrics.Shared, err error) (string, strin
 }
 
 // skillProblem is what keeps a shared skill (sk, as this Mac takes it) from use, if anything but
-// approval does: it must be valid, not have the id of one of the owner's skills, and share no name
-// or server name with theirs or with a shared skill used before it.
+// approval does: it must be valid, read nothing of the environment (env:), not have the id of one
+// of the owner's skills, and share no name or server name with theirs or with a shared skill used
+// before it.
 func skillProblem(cfg config.Config, used []config.Skill, ss SharedSkill, sk config.Skill) (string, string) {
 	if ss.SHA256 != skillSHA(ss.Skill) {
 		return StateInvalid, "its sha256 is not its content's"
 	}
 	if err := sk.Validate(); err != nil {
 		return StateInvalid, err.Error()
+	}
+	if ref, ok := envRef(sk); ok {
+		return StateInvalid, "shared skills can't read your environment; use a secret instead (" + ref + ")"
 	}
 	if _, ok := cfg.Skill(sk.ID); ok {
 		return StateLocalWins, "you have a skill with this id"
@@ -201,7 +209,7 @@ func missingSecrets(slug string, sk config.Skill, secrets *skills.Resolver) []st
 	if secrets == nil {
 		return nil
 	}
-	own := skills.Resolver{Store: skills.SharedSecrets(secrets.Store, slug, sk.ID), Getenv: secrets.Getenv}
+	own := skills.SharedResolver(secrets.Store, secrets.Getenv, slug, sk.ID)
 	var missing []string
 	for _, ref := range sk.SecretRefs() {
 		if !own.IsSet(sk.ID, ref) {
@@ -211,16 +219,35 @@ func missingSecrets(slug string, sk config.Skill, secrets *skills.Resolver) []st
 	return missing
 }
 
-// runsCode reports whether a skill starts a command on this Mac (a stdio MCP server) or lets the
-// read-only guard run one (allow_commands).
-func runsCode(s config.Skill) bool {
-	if len(s.AllowCommands) > 0 {
-		return true
-	}
-	for _, srv := range s.MCPServers {
-		if srv.Type == "" || srv.Type == "stdio" {
-			return true
+// needsApproval reports whether a skill does more than give instructions, so it is used only once
+// its exact content is approved: it has an MCP server of any kind (a stdio server starts a command
+// on this Mac; an http or sse one sends the skill's secrets to its URL), allow_commands (the
+// read-only guard lets them run) or env (set on the agent's process).
+func needsApproval(s config.Skill) bool {
+	return len(s.MCPServers) > 0 || len(s.AllowCommands) > 0 || len(s.Env) > 0
+}
+
+// envRef is the first env: reference of a skill: in its env, or in a server's url, env or headers.
+func envRef(s config.Skill) (string, bool) {
+	isEnv := func(v string) bool { return strings.HasPrefix(strings.TrimSpace(v), config.RefEnv) }
+	for _, k := range slices.Sorted(maps.Keys(s.Env)) {
+		if isEnv(s.Env[k]) {
+			return s.Env[k], true
 		}
 	}
-	return false
+	for _, name := range slices.Sorted(maps.Keys(s.MCPServers)) {
+		srv := s.MCPServers[name]
+		vals := []string{srv.URL}
+		for _, m := range []map[string]string{srv.Env, srv.Headers} {
+			for _, k := range slices.Sorted(maps.Keys(m)) {
+				vals = append(vals, m[k])
+			}
+		}
+		for _, v := range vals {
+			if isEnv(v) {
+				return v, true
+			}
+		}
+	}
+	return "", false
 }

@@ -7064,14 +7064,14 @@
           "name": {
             "type": "string"
           },
+          "needs_approval": {
+            "type": "boolean"
+          },
           "reason": {
             "type": "string"
           },
           "repo": {
             "type": "string"
-          },
-          "runs_code": {
-            "type": "boolean"
           },
           "sha256": {
             "type": "string"
@@ -7092,8 +7092,8 @@
           "kind",
           "login",
           "name",
+          "needs_approval",
           "repo",
-          "runs_code",
           "sha256",
           "slug",
           "state"
@@ -10331,7 +10331,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Every rubric, skill and memory rule the synced repos share, with what this Mac makes of it: state ready, needs_secret (used, but a session with it needs the secrets reason names, set with PUT /v1/skills/{id}/secrets/{name}?repo=), needs_approval (a Python rubric or a skill that starts a command: unused until this exact content, by sha256, is approved), local_wins (the owner's own of that name is used) or invalid. content is what to read before approving."
+        "summary": "Every rubric, skill and memory rule the synced repos share, with what this Mac makes of it: state ready, needs_secret (used, but a session with it needs the secrets reason names, set with PUT /v1/skills/{id}/secrets/{name}?repo=), needs_approval (a Python rubric, or a skill with MCP servers, allow_commands or env: unused until this exact content, by sha256, is approved), local_wins (the owner's own of that name is used) or invalid (a shared skill may not read the environment with env: references). content is what to read before approving."
       },
       "post": {
         "requestBody": {
@@ -10366,7 +10366,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Approve shared content that runs code (approved true), by its sha256, or withdraw an approval. Changed content has another sha256 and needs approving again. 404 when no synced repo shares code with that sha256. Returns the items."
+        "summary": "Approve shared content that needs approval (approved true), by its sha256, or withdraw an approval. Changed content has another sha256 and needs approving again. 404 when no synced repo shares content needing approval with that sha256. Returns the items."
       }
     },
     "/v1/cloud/commands": {

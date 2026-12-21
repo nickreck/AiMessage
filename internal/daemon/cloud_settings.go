@@ -35,16 +35,16 @@ func (s *Server) sharedSkills(repo string) []config.Skill {
 }
 
 // skillsFor is the skill library of a session or work item in the repo: the owner's skills, then
-// the repo's shared skills this Mac uses, with the secret store that keeps each shared skill's
-// secrets apart from the owner's own.
-func (s *Server) skillsFor(repo string) (config.Config, skills.Store) {
+// the repo's shared skills this Mac uses, with the resolver of their secrets, which keeps each
+// shared skill's apart from the owner's own and never lets one read the environment.
+func (s *Server) skillsFor(repo string) (config.Config, skills.Resolver) {
 	cfg := configOf(s.store)
 	sh := s.sharedFor(cfg, repo)
 	ids := make([]string, len(sh.Skills))
 	for i, sk := range sh.Skills {
 		ids[i] = sk.ID
 	}
-	return cfg.WithSkills(sh.Skills), skills.SharedSecrets(s.secretStore(), sh.Slug, ids...)
+	return cfg.WithSkills(sh.Skills), skills.SharedResolver(s.secretStore(), nil, sh.Slug, ids...)
 }
 
 // secretSkill is the skill whose secret a request names ({id}), and the store its secrets are kept
@@ -85,7 +85,7 @@ type CloudApprovals struct {
 }
 
 // CloudApprovalRequest is POST /v1/cloud/approvals: approve, or withdraw the approval of, shared
-// content that runs code on this Mac, by its sha256.
+// content that needs it (a Python rubric, a skill that connects to anything), by its sha256.
 type CloudApprovalRequest struct {
 	SHA256   string `json:"sha256"`
 	Approved bool   `json:"approved"`

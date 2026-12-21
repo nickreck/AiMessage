@@ -247,3 +247,39 @@ func writeProjects(t *testing.T, src string) {
 		t.Fatal(err)
 	}
 }
+
+// Superseding a record moves its updated_at so other Macs take the change; it must not make the
+// record rank as fresh.
+func TestAStatusChangeDoesNotLiftARecordInSearch(t *testing.T) {
+	s := newSvc(t)
+	month := time.Now().Add(-30 * 24 * time.Hour).UTC()
+	for _, key := range []string{"live", "old"} {
+		r := Record{Label: "Decision", Key: key, Name: "Sessions use worktrees", Summary: "each session gets its own worktree",
+			Status: "active", Confidence: 0.9, CreatedAt: month, UpdatedAt: month}
+		if _, err := s.ImportRecord(appKey, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	idOf := func(key string) int64 {
+		var id int64
+		if err := s.db.QueryRow(`SELECT id FROM nodes WHERE key=?`, key).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	successor := insertNode(t, s, "Decision", "successor", "Unrelated successor", appKey)
+	mustCall(t, s, "supersede", map[string]any{"old_id": idOf("old"), "new_id": successor})
+	res, err := s.SearchWith(SearchOptions{Query: "sessions use worktrees", IncludeHistory: true, Limit: 5, ExcerptLimit: -1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var order []string
+	for _, h := range res.Hits {
+		if h.Name == "Sessions use worktrees" {
+			order = append(order, h.Status)
+		}
+	}
+	if len(order) != 2 || order[0] != "active" {
+		t.Fatalf("hits by status %v; the live record must rank first", order)
+	}
+}

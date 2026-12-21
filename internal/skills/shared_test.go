@@ -2,6 +2,7 @@ package skills
 
 import (
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -54,5 +55,29 @@ func TestSharedKeyHasNoEarlierName(t *testing.T) {
 	}
 	if len(f.calls) != 1 {
 		t.Fatalf("calls %v", f.calls)
+	}
+}
+
+func TestSharedResolverNeverReadsTheEnvironmentOrTheOwnersSecrets(t *testing.T) {
+	base := NewMemStore()
+	_ = base.Set("gh", "TOKEN", "the-owners-token")
+	_ = base.Set(SharedSkillKey("acme/app", "gh"), "TOKEN", "the-shared-token")
+	getenv := func(string) string { return "the-owners-env-value" }
+	r := SharedResolver(base, getenv, "acme/app", "gh")
+	if _, err := r.Resolve("gh", "env:HOME_SECRET"); err == nil || !strings.Contains(err.Error(), "environment") {
+		t.Fatalf("a shared skill read the environment: %v", err)
+	}
+	if r.IsSet("gh", "env:HOME_SECRET") {
+		t.Fatal("an env: reference of a shared skill counts as set")
+	}
+	if v, err := r.Resolve("gh", "keychain:TOKEN"); v != "the-shared-token" || err != nil {
+		t.Fatalf("keychain: resolved %q %v; want the shared namespace's", v, err)
+	}
+	// The owner's own skills resolve as ever, the environment too.
+	if v, err := r.Resolve("mine", "env:HOME_SECRET"); v != "the-owners-env-value" || err != nil {
+		t.Fatalf("the owner's skill: %q %v", v, err)
+	}
+	if v, err := (Resolver{Store: base, Getenv: getenv}).Resolve("gh", "keychain:TOKEN"); v != "the-owners-token" || err != nil {
+		t.Fatalf("the owner's skill gh: %q %v", v, err)
 	}
 }

@@ -35,7 +35,7 @@ func (s *Server) withSkills(sess store.Session, prof agents.Profile) agents.Prof
 	}
 	readOnly := sessions.ReadOnlySession(sess)
 	cfg, secrets := s.skillsFor(sess.Repo)
-	res, err := skills.Resolve(cfg, sess.Skills, sess.Repo, readOnly, skills.Resolver{Store: secrets})
+	res, err := skills.Resolve(cfg, sess.Skills, sess.Repo, readOnly, secrets)
 	if err != nil {
 		return agents.Profile{Err: fmt.Errorf("session %s: %w", sess.ID, err)}
 	}

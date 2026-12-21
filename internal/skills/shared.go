@@ -10,6 +10,13 @@ import (
 // with the id of one of the owner's never gets the owner's secrets.
 func SharedSkillKey(slug, id string) string { return "shared " + slug + " " + id }
 
+// SharedResolver resolves the secrets of sessions whose skills ids are shared through the repo slug:
+// their keychain: references from their own namespace (SharedSecrets), never from the owner's, and
+// their env: references not at all. Every other skill resolves as with Resolver{Store: base}.
+func SharedResolver(base Store, getenv func(string) string, slug string, ids ...string) Resolver {
+	return Resolver{Store: SharedSecrets(base, slug, ids...), Getenv: getenv, shared: ids}
+}
+
 // SharedSecrets is base with the secrets of the skills ids, shared through the repo slug, kept
 // under their SharedSkillKey; every other skill's secrets are base's as they are.
 func SharedSecrets(base Store, slug string, ids ...string) Store {
