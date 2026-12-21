@@ -96,10 +96,12 @@ public final class CommissionModel: MacEventReceiver {
         await act("approve", ["version": entry.version])
     }
 
-    /// Sends the plan back with what should change, which the master reads.
+    /// Sends the plan back with what should change, which the master reads. It needs a reason.
     @discardableResult
     public func reject(_ entry: WorkEntry, reason: String) async -> Bool {
-        await act("reject", ["version": entry.version, "reason": reason.trimmingCharacters(in: .whitespacesAndNewlines)])
+        let words = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return false }
+        return await act("reject", ["version": entry.version, "reason": words])
     }
 
     /// Posts one action. The daemon answers with the page as it now is.

@@ -5,13 +5,18 @@ import Observation
 /// Redeems a pairing link with the Mac: the link, this phone's name and the GitHub token.
 typealias Pairer = @Sendable (PairingLink, String, String) async throws -> RemotePairResult
 
-/// The pairing screen: a pairing link from the Mac's QR code, scanned or pasted, redeemed for a
-/// device token that goes to the Keychain.
+/// The pairing screen: a pairing link from the Mac's QR code, scanned, pasted or opened from
+/// outside the app, redeemed for a device token that goes to the Keychain.
+///
+/// Pairing sends the GitHub token to the addresses in the link, and the pin comes from the same
+/// link, so a link never pairs by itself: it waits in `pending` until the person confirms it.
 @MainActor
 @Observable
 public final class PairModel {
     /// What the person pasted.
     public var linkText = ""
+    /// A link waiting for the person to confirm it; nothing has been sent for it.
+    public private(set) var pending: PairingLink?
     public private(set) var pairing = false
     public private(set) var error: String?
     /// Why the person is here again, e.g. "This phone was disconnected. Pair again."; nil the first time.
@@ -34,20 +39,37 @@ public final class PairModel {
         self.pair = pair
     }
 
-    /// Pairs with the link that was pasted.
-    public func pairWithPastedLink() async { await pair(with: linkText) }
+    /// Checks the pasted link and asks to confirm it.
+    public func reviewPastedLink() { review(linkText) }
 
-    /// Pairs with a link, scanned or pasted. A GitHub token the Mac refuses sends the person
-    /// back to sign in; any other failure is shown here.
-    public func pair(with text: String) async {
+    /// Checks a link, scanned, pasted or opened from outside, and asks to confirm it. An invalid
+    /// link shows why; nothing is sent either way.
+    public func review(_ text: String) {
         guard !pairing else { return }
-        let link: PairingLink
         do {
-            link = try PairingLink(text)
+            pending = try PairingLink(text)
+            error = nil
         } catch {
+            pending = nil
             self.error = MacConnection.text(error)
-            return
         }
+    }
+
+    /// What the confirmation asks, naming where the GitHub token would go.
+    public var confirmation: String? {
+        guard let pending, let first = pending.hosts.first else { return nil }
+        let others = pending.hosts.count - 1
+        let place = others == 0 ? first : "\(first) (and \(others) other address\(others == 1 ? "" : "es"))"
+        return "Connect to \(place)? Only continue if you just made this code on your own Mac."
+    }
+
+    public func cancelPending() { pending = nil }
+
+    /// Pairs with the confirmed link. A GitHub token the Mac refuses sends the person back to
+    /// sign in; any other failure is shown here.
+    public func confirm() async {
+        guard let link = pending, !pairing else { return }
+        pending = nil
         pairing = true
         defer { pairing = false }
         do {
@@ -74,6 +96,7 @@ public final class PairModel {
 extension PairModel: @MainActor SecretRedacting {
     /// A pasted link carries the one-time pairing code.
     public var redactedFields: [(String, Any)] {
-        [("linkText", redacted(linkText)), ("pairing", pairing), ("error", error as Any), ("githubToken", redacted(githubToken))]
+        [("linkText", redacted(linkText)), ("pending", pending as Any), ("pairing", pairing), ("error", error as Any),
+         ("githubToken", redacted(githubToken))]
     }
 }

@@ -127,10 +127,11 @@ public final class GuildApp {
     }
 
     /// A guild://pair link opened from outside the app, such as the Camera app scanning the Mac's
-    /// QR code. It pairs when the app is waiting to pair, and is ignored otherwise.
-    public func open(_ url: URL) async {
+    /// QR code. Any page or app can open one, so it only waits on the pairing screen for the
+    /// person to confirm; it is ignored on any other screen.
+    public func open(_ url: URL) {
         guard case .pair(let model) = screen else { return }
-        await model.pair(with: url.absoluteString)
+        model.review(url.absoluteString)
     }
 
     /// Unpairs this phone from its Mac. The Mac still lists it until it is revoked there.

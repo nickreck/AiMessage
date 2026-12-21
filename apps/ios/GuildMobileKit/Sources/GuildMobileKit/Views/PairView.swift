@@ -7,6 +7,11 @@ struct PairView: View {
     @Bindable var model: PairModel
     @State private var scanning = false
 
+    /// Shown while a link waits to be confirmed; dismissing it cancels the link.
+    private var confirming: Binding<Bool> {
+        Binding(get: { model.pending != nil }, set: { if !$0 { model.cancelPending() } })
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -21,7 +26,7 @@ struct PairView: View {
                     TextField("guild://pair?…", text: $model.linkText, axis: .vertical)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    Button("Pair") { Task { await model.pairWithPastedLink() } }
+                    Button("Pair") { model.reviewPastedLink() }
                         .disabled(model.pairing || model.linkText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 if model.pairing {
@@ -35,8 +40,14 @@ struct PairView: View {
             .sheet(isPresented: $scanning) {
                 QRScannerSheet { link in
                     scanning = false
-                    Task { await model.pair(with: link) }
+                    model.review(link)
                 }
+            }
+            .confirmationDialog("Pair with this Mac?", isPresented: confirming, titleVisibility: .visible) {
+                Button("Connect") { Task { await model.confirm() } }
+                Button("Cancel", role: .cancel) { model.cancelPending() }
+            } message: {
+                Text(model.confirmation ?? "")
             }
         }
     }

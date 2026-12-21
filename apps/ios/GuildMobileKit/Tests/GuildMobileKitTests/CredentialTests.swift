@@ -45,6 +45,7 @@ final class CredentialTests: XCTestCase {
         let pair = PairModel(credentials: credentials, githubToken: "gho_SECRET_github", deviceName: "iPhone", notice: nil,
                              pair: { _, _, _ in fatalError("not pairing") })
         pair.linkText = samplePairingLink
+        pair.reviewPastedLink()
 
         let holders: [Any] = [try XCTUnwrap(credentials.pairing), credentials, signIn, pair]
         for holder in holders {

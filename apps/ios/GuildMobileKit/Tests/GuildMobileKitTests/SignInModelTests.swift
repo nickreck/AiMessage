@@ -62,6 +62,27 @@ final class SignInModelTests: XCTestCase {
         XCTAssertNil(credentials.githubToken)
     }
 
+    func testACancelledRequestCountsAsCancelling() async {
+        let flow = StubDeviceFlow()
+        flow.resolve(.failure(URLError(.cancelled)))
+        let model = model(flow: flow)
+        await model.signInWithGitHub()
+        XCTAssertEqual(model.step, .choosing)
+    }
+
+    func testAFailureAfterCancelLeavesTheChoice() async throws {
+        let flow = StubDeviceFlow()
+        let model = model(flow: flow)
+        model.begin()
+        await eventually("the code") { if case .showingCode = model.step { true } else { false } }
+        let running = try XCTUnwrap(model.running)
+        model.cancel()
+        flow.resolve(.failure(GitHubSignInError.failed("The operation couldn't be completed.")))
+        await running.value
+        XCTAssertEqual(model.step, .choosing)
+        XCTAssertNil(credentials.githubToken)
+    }
+
     func testAPastedTokenIsTrimmedAndStored() {
         let model = model()
         model.pastedToken = "  ghp_pasted\n"

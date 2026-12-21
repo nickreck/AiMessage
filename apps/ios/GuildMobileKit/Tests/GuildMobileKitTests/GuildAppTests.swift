@@ -62,7 +62,9 @@ final class GuildAppTests: XCTestCase {
         guard case .pair(let pair) = app.screen else { return XCTFail("expected pair, got \(app.screen)") }
 
         pair.linkText = samplePairingLink
-        await pair.pairWithPastedLink()
+        pair.reviewPastedLink()
+        XCTAssertTrue(pairer.calls.isEmpty, "a pasted link waits for Connect too")
+        await pair.confirm()
         guard case .home = app.screen else { return XCTFail("expected home, got \(app.screen); \(pair.error ?? "")") }
 
         XCTAssertEqual(pairer.calls, [.init(code: "PAIRCODE123", deviceName: "Test iPhone", githubToken: "ghp_pasted_token")])
@@ -157,7 +159,7 @@ final class GuildAppTests: XCTestCase {
         pairer.answer(.failure(RemoteError.pairingCodeRejected))
         let app = makeApp()
         guard case .pair(let pair) = app.screen else { return XCTFail("expected pair") }
-        await pair.pair(with: samplePairingLink)
+        await confirmPairing(pair)
         XCTAssertEqual(pair.error, "That pairing code didn't work. Make a new one on your Mac.")
         XCTAssertNil(credentials.pairing)
         guard case .pair = app.screen else { return XCTFail("stays on pair") }
@@ -168,7 +170,7 @@ final class GuildAppTests: XCTestCase {
         pairer.answer(.failure(RemoteError.unauthorized(part: .github)))
         let app = makeApp()
         guard case .pair(let pair) = app.screen else { return XCTFail("expected pair") }
-        await pair.pair(with: samplePairingLink)
+        await confirmPairing(pair)
         guard case .signIn(let signIn) = app.screen else { return XCTFail("expected sign in, got \(app.screen)") }
         XCTAssertEqual(signIn.notice, "Sign in with GitHub again.")
     }
@@ -178,34 +180,86 @@ final class GuildAppTests: XCTestCase {
         let app = makeApp()
         guard case .pair(let pair) = app.screen else { return XCTFail("expected pair") }
 
-        await pair.pair(with: "https://example.com")
+        pair.review("https://example.com")
+        XCTAssertNil(pair.pending)
         XCTAssertEqual(pair.error, "This isn't a Guild pairing link.")
         XCTAssertTrue(pairer.calls.isEmpty, "a bad link never reaches the Mac")
 
         pairer.answer(.failure(RemoteError.unreachable("timed out")))
-        await pair.pair(with: samplePairingLink)
+        await confirmPairing(pair)
         XCTAssertEqual(pair.error, PairModel.unreachable)
 
         pairer.answer(.failure(RemoteError.githubUnreachable))
-        await pair.pair(with: samplePairingLink)
+        await confirmPairing(pair)
         XCTAssertEqual(pair.error, "Your Mac can't reach GitHub right now.")
         XCTAssertNil(credentials.pairing)
     }
 
-    func testAPairingLinkOpenedFromOutsidePairsOnlyWhenWaitingToPair() async throws {
-        let link = try XCTUnwrap(URL(string: samplePairingLink))
-        let signingIn = makeApp()
-        await signingIn.open(link)
-        XCTAssertTrue(pairer.calls.isEmpty, "not signed in yet")
+    /// Reviews the sample link and presses Connect.
+    private func confirmPairing(_ pair: PairModel) async {
+        pair.review(samplePairingLink)
+        await pair.confirm()
+    }
 
+    func testALinkOpenedFromOutsideWaitsForConnect() async throws {
         try credentials.saveGitHubToken("gho_token")
         let app = makeApp()
-        await app.open(link)
-        guard case .home = app.screen else { return XCTFail("expected home, got \(app.screen)") }
-        XCTAssertEqual(pairer.calls.map(\.code), ["PAIRCODE123"])
+        guard case .pair(let pair) = app.screen else { return XCTFail("expected pair") }
 
-        await app.open(link)
-        XCTAssertEqual(pairer.calls.count, 1, "an already paired phone ignores the link")
+        app.open(try XCTUnwrap(URL(string: samplePairingLink)))
+        XCTAssertTrue(pairer.calls.isEmpty, "nothing is sent before Connect")
+        XCTAssertEqual(pair.pending?.hosts, ["mac.local", "100.64.0.2"])
+        XCTAssertEqual(pair.confirmation, "Connect to mac.local (and 1 other address)? Only continue if you just made this code on your own Mac.")
+
+        await pair.confirm()
+        XCTAssertEqual(pairer.calls.map(\.code), ["PAIRCODE123"])
+        XCTAssertEqual(pairer.calls.first?.githubToken, "gho_token")
+        guard case .home = app.screen else { return XCTFail("expected home, got \(app.screen)") }
+    }
+
+    func testCancellingALinkSendsNothingAndForgetsIt() async throws {
+        try credentials.saveGitHubToken("gho_token")
+        let app = makeApp()
+        guard case .pair(let pair) = app.screen else { return XCTFail("expected pair") }
+        app.open(try XCTUnwrap(URL(string: samplePairingLink)))
+        pair.cancelPending()
+        XCTAssertNil(pair.pending)
+        XCTAssertNil(pair.confirmation)
+        await pair.confirm()
+        XCTAssertTrue(pairer.calls.isEmpty)
+        XCTAssertNil(credentials.pairing)
+    }
+
+    func testAnInvalidLinkFromOutsideSaysWhyAndSendsNothing() async throws {
+        try credentials.saveGitHubToken("gho_token")
+        let app = makeApp()
+        guard case .pair(let pair) = app.screen else { return XCTFail("expected pair") }
+        app.open(try XCTUnwrap(URL(string: "guild://pair?v=1&code=X&fp=nothex&port=7787&h=evil.example")))
+        XCTAssertNil(pair.pending)
+        XCTAssertEqual(pair.error, "This pairing link is incomplete. Make a new one on your Mac.")
+        await pair.confirm()
+        XCTAssertTrue(pairer.calls.isEmpty)
+    }
+
+    func testALinkFromOutsideIsIgnoredUnlessWaitingToPair() throws {
+        let link = try XCTUnwrap(URL(string: samplePairingLink))
+        let signingIn = makeApp()
+        signingIn.open(link)
+        guard case .signIn = signingIn.screen else { return XCTFail("expected sign in") }
+
+        try signInAndPair()
+        let paired = makeApp()
+        paired.open(link)
+        guard case .home = paired.screen else { return XCTFail("expected home") }
+        XCTAssertTrue(pairer.calls.isEmpty)
+    }
+
+    func testTheConfirmationNamesTheOnlyAddress() async throws {
+        try credentials.saveGitHubToken("gho_token")
+        let app = makeApp()
+        guard case .pair(let pair) = app.screen else { return XCTFail("expected pair") }
+        pair.review("guild://pair?v=1&code=C&fp=\(String(repeating: "ab", count: 32))&port=7787&h=10.0.0.5")
+        XCTAssertEqual(pair.confirmation, "Connect to 10.0.0.5? Only continue if you just made this code on your own Mac.")
     }
 
     func testForgettingTheMacKeepsTheGitHubSignIn() throws {

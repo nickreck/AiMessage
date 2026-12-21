@@ -90,6 +90,12 @@ final class CommissionModelTests: XCTestCase {
                                                body: #"{"reason":"Keep the old checkout","version":2}"#)])
     }
 
+    func testSendingBackNeedsAReason() async {
+        let done = await model.reject(model.waiting[1], reason: " \n ")
+        XCTAssertFalse(done)
+        XCTAssertTrue(transport.posts.isEmpty, "an empty reason is not sent")
+    }
+
     func testAFailedActionSaysWhyAndReportsFailure() async {
         transport.fail("POST", "/v1/work/w1/approve", DaemonError.http(409, "this plan was already approved", Data()))
         let done = await model.approve(model.waiting[1])

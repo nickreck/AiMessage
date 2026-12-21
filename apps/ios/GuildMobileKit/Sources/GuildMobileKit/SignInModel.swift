@@ -36,7 +36,8 @@ public final class SignInModel {
     @ObservationIgnored private let credentials: CredentialStore
     /// Runs once the token is stored.
     @ObservationIgnored var onSignedIn: () -> Void = {}
-    @ObservationIgnored private var running: Task<Void, Never>?
+    /// The device flow under way, if any; tests wait on it.
+    @ObservationIgnored private(set) var running: Task<Void, Never>?
 
     /// flow is nil when the app has no GitHub client id: only pasting a token is offered then.
     init(flow: (any DeviceSignIn)?, credentials: CredentialStore, notice: String?) {
@@ -68,11 +69,17 @@ public final class SignInModel {
             let code = try await flow.start()
             step = .showingCode(userCode: code.userCode, verificationURI: code.verificationURI)
             try finish(try await flow.token(for: code))
-        } catch is CancellationError {
+        } catch where Self.isCancellation(error) {
             step = .choosing
         } catch {
             step = .failed(MacConnection.text(error))
         }
+    }
+
+    /// Whether error only means the sign-in was cancelled: URLSession reports a cancelled request
+    /// as its own error, and anything that fails once the task is cancelled is the cancel too.
+    static func isCancellation(_ error: Error) -> Bool {
+        error is CancellationError || (error as? URLError)?.code == .cancelled || Task.isCancelled
     }
 
     /// Signs in with the pasted token. The Mac checks it with GitHub at pairing and on every request.

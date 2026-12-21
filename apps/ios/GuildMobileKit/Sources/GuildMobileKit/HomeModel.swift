@@ -107,5 +107,4 @@ public final class HomeModel: MacEventReceiver {
             break
         }
     }
-
 }

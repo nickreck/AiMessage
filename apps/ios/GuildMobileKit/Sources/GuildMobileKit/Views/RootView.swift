@@ -2,7 +2,7 @@ import Network
 import SwiftUI
 
 /// The whole app: sign in, pair, or the Mac's work. It reconnects when the app comes back to the
-/// foreground and when the network changes, and pairs with a guild://pair link opened from outside.
+/// foreground and when the network changes, and offers to pair with a guild://pair link opened from outside.
 public struct RootView: View {
     let app: GuildApp
     @Environment(\.scenePhase) private var scenePhase
@@ -17,7 +17,7 @@ public struct RootView: View {
             case .home(let home): HomeView(app: app, home: home)
             }
         }
-        .onOpenURL { url in Task { await app.open(url) } }
+        .onOpenURL { app.open($0) }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Task { await app.resume() } }
         }
