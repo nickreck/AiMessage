@@ -437,7 +437,8 @@ func TestSetEmbedderModeSwitchesAtRuntime(t *testing.T) {
 	}
 	waitFor := func(want string) {
 		t.Helper()
-		for i := 0; i < 200; i++ {
+		deadline := time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
 			if stage() == want {
 				return
 			}

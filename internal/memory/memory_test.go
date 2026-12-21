@@ -62,7 +62,7 @@ func TestBatchAndTidy(t *testing.T) {
 
 func openMem(t *testing.T) *Service {
 	t.Helper()
-	t.Setenv("GUILD_EMBEDDER", "hash")
+	isolate(t)
 	s, err := Open(filepath.Join(t.TempDir(), "memory.db"))
 	if err != nil {
 		t.Fatal(err)

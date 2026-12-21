@@ -105,6 +105,13 @@ jobs:
         run: |
           GOOS=darwin GOARCH=arm64 go vet ./...
           GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build ./...
+      # evalkit is plain Python (standard library only, 3.9 or newer) and the forecast report runs it
+      # with the runner's python3; its own tests need no install.
+      - name: evalkit tests
+        working-directory: evalkit
+        env:
+          PYTHONPATH: src
+        run: python3 -m unittest discover -s tests -t .
       - name: Go tests
         run: go test ./...
 

@@ -611,10 +611,13 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 	}
 	s.workChanged(workID)
 	s.wakeWork(workID)
+	// Read the item before the namer starts: the reply is the commission as it was saved, with its
+	// placeholder title, not whatever the model has renamed it to by then.
+	out, err := s.store.GetWork(workID)
 	if untitled {
 		go s.nameWork(workID, title, objective)
 	}
-	return s.store.GetWork(workID)
+	return out, err
 }
 
 // startManager creates the read-only planner session recorded on a work item, and records in the

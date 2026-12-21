@@ -89,13 +89,16 @@ func TestOwnerRenameWinsOverModelName(t *testing.T) {
 
 func TestUntitledCommissionIsNamedFromItsObjective(t *testing.T) {
 	w := newWorkHarness(t)
-	f := &fakeNamer{name: "Faster search endpoint"}
+	// The namer answers only once the reply has been checked, so the model cannot rename the
+	// commission before the reply that must still carry the placeholder.
+	f := &fakeNamer{name: "Faster search endpoint", release: make(chan struct{})}
 	w.srv.namer = f.fn
 	d := w.createWork(func(r *WorkCreateRequest) { r.Title = "" })
 	placeholder := firstWordsOf(d.Work.Objective, 8)
 	if d.Work.Title != placeholder {
 		t.Fatalf("placeholder title = %q, want %q", d.Work.Title, placeholder)
 	}
+	close(f.release)
 	waitFor(t, "the commission to be named", func() bool { return w.detail(d.Work.ID).Work.Title == "Faster search endpoint" })
 	waitFor(t, "the master's session to be renamed", func() bool {
 		return w.sessionName(d.Work.ManagerSession) == "Plan: Faster search endpoint"

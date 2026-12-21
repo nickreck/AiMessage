@@ -42,7 +42,7 @@ func TestUsageAcquire(t *testing.T) {
 		if !ok {
 			t.Fatal("forced pass must run")
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("forced pass never ran")
 	}
 	p.mu.Lock()

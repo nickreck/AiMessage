@@ -26,8 +26,9 @@ func TestToolsListAndInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer os.RemoveAll(home)
+	t.Cleanup(func() { os.RemoveAll(home) }) // registered first, so it runs after the daemon has stopped
 	t.Setenv("GUILD_HOME", home)
+	t.Setenv("HOME", t.TempDir())
 	bin := filepath.Join(home, "bin")
 	if err = os.MkdirAll(bin, 0o755); err != nil {
 		t.Fatal(err)
@@ -43,6 +44,16 @@ func TestToolsListAndInstall(t *testing.T) {
 	t.Setenv("GUILD_GROK_BIN", "")
 	errc := make(chan error, 1)
 	go func() { errc <- Run() }()
+	// Stop the daemon and wait for it, so it is gone before its home is removed and the environment
+	// is restored, whether or not the test got far enough to use it.
+	t.Cleanup(func() {
+		_ = client.Do(http.MethodPost, "/v1/quit", map[string]any{}, nil)
+		select {
+		case <-errc:
+		case <-time.After(20 * time.Second):
+			t.Error("the daemon did not stop")
+		}
+	})
 	deadline := time.Now().Add(15 * time.Second)
 	for time.Now().Before(deadline) && !client.Healthy() {
 		time.Sleep(50 * time.Millisecond)
@@ -55,7 +66,6 @@ func TestToolsListAndInstall(t *testing.T) {
 			t.Fatal("daemon did not become healthy")
 		}
 	}
-	defer func() { _ = client.Do(http.MethodPost, "/v1/quit", map[string]any{}, nil) }()
 
 	var list ToolList
 	if err := client.Do(http.MethodGet, "/v1/tools", nil, &list); err != nil {
