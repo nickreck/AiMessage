@@ -17,6 +17,7 @@ import (
 	"github.com/nickreck/guild/internal/ship"
 	"github.com/nickreck/guild/internal/skills"
 	"github.com/nickreck/guild/internal/store"
+	"github.com/nickreck/guild/internal/update"
 	"github.com/nickreck/guild/internal/usage"
 	"github.com/nickreck/guild/internal/work"
 )
@@ -47,6 +48,7 @@ func shapes() map[string]shape {
 			req: sessions.CreateRequest{}, res: sessions.Row{}},
 		"POST /v1/sessions/preflight": {summary: "Check a create request: branch and worktree conflicts, alternatives, budget warning.",
 			req: sessions.CreateRequest{}, res: sessions.Preflight{}},
+		"GET /v1/update":                              {summary: "Whether Homebrew has a newer Guild, after refreshing Homebrew; the answer is kept for an hour (five minutes when Homebrew could not be reached). refresh=1 ignores the kept answer and asks again. state, error and the rest describe a background install.", query: []string{"refresh"}, res: update.Info{}},
 		"POST /v1/quit":                               {summary: "Stop the daemon. when is now (default), idle (wait until no session is working or waiting for approval; pending is true while waiting) or cancel (drop a scheduled idle quit).", req: QuitRequest{}, res: QuitReply{}},
 		"GET /v1/health":                              {summary: "Liveness, version, API version, and whether an idle quit is scheduled.", res: HealthReply{}},
 		"GET /v1/sessions":                            {summary: "List open sessions. closed=1 lists closed tasks instead: sessions with no work item that are not a manager, worker or reviewer, newest first, at most limit (default 200, at most 1000); pr_state on each says MERGED or CLOSED when its pull request ended.", query: []string{"closed", "limit"}, res: SessionList{}},

@@ -1237,7 +1237,7 @@ final class AppModel: ObservableObject {
     // MARK: Startup checks
 
     func checkUpdate(userInitiated: Bool) async {
-        guard let info = try? await client.json("GET", "/v1/update") as? JSON else {
+        guard let info = try? await client.json("GET", userInitiated ? "/v1/update?refresh=1" : "/v1/update") as? JSON else {
             if userInitiated { toast = "Could not check for updates" }
             return
         }
