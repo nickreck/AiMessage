@@ -70,10 +70,10 @@ func (a *Agent) push(ctx context.Context, c *client, machine string, r Repo) err
 	return nil
 }
 
-// put writes one record, at version when it is set and else at one above the one last pushed (and
-// no earlier than now), and records the push. A write
-// the cloud refuses for good (another machine owns the id, the body is too large or malformed)
-// is recorded too, so it is not sent again until the record changes.
+// put writes one record, at version when it is set and else above the one last pushed (and no
+// earlier than now), and records the push. A write the cloud refuses for good (another machine
+// owns the id, the body is too large or malformed) is recorded too, so it is not sent again until
+// the record changes.
 func (a *Agent) put(ctx context.Context, c *client, machine, slug string, p store.CloudPushed, version int64, body json.RawMessage) error {
 	p.Version = max(a.o.Now().UnixNano(), p.Version+1)
 	if version > 0 {
