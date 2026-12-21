@@ -96,6 +96,9 @@ type Server struct {
 	// namer names a commission or errand from its prompt, "" when it cannot; nil leaves the
 	// first-words name in place (tests that do not set it).
 	namer func(prompt string) string
+	// sizer guesses how many build pieces a commission's plan will have, for the planning
+	// estimate; nil records no planning estimate (tests that do not set it).
+	sizer func(ctx context.Context, title, objective string) (int, error)
 	// triages runs bug triage in the background; shutdown stops it.
 	triages bgTasks
 	// remote is remote access: the TLS listener for paired phones (remote.go).
@@ -128,6 +131,7 @@ func Run() error {
 		sess: sessions.New(st, bus, exe),
 	}
 	srv.namer = srv.nameWithClaude
+	srv.sizer = srv.sizeWithClaude
 	srv.sess.OnRateLimit = srv.reportRateLimitEvent
 	srv.sess.Profile = srv.profileFor // before Restore, which relaunches through it
 	srv.watchTripwire()               // before the tick loop, which reads srv.tw

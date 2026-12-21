@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
@@ -15,6 +16,34 @@ const nameTimeout = 45 * time.Second
 // nameWithClaude is the namer the daemon runs with: Claude's cheapest model.
 func (s *Server) nameWithClaude(prompt string) string {
 	return naming.Name(s.bin("claude"), prompt, nameTimeout)
+}
+
+// sizeTimeout bounds the call that sizes a commission for its planning estimate.
+const sizeTimeout = 60 * time.Second
+
+// sizeWithClaude is the sizer the daemon runs with: Claude's cheapest model.
+func (s *Server) sizeWithClaude(ctx context.Context, title, objective string) (int, error) {
+	return naming.SizeWork(ctx, s.bin("claude"), title, objective, sizeTimeout)
+}
+
+// estimatePlanning records the forecast of a new commission's planning phase, from the cheap
+// model's guess of its size. When the guess fails the forecast assumes a plan of two pieces.
+func (s *Server) estimatePlanning(ctx context.Context, workID, title, objective string) {
+	if s.sizer == nil {
+		return
+	}
+	guess, err := s.sizer(ctx, title, objective)
+	if ctx.Err() != nil {
+		return // shutting down: a later start does not estimate again, so the commission has none
+	}
+	by := naming.CheapModel
+	if err != nil {
+		slog.Debug("sizing commission", "id", workID, "err", err)
+		guess, by = 0, ""
+	}
+	if err := s.workSvc().RecordPlanningEstimate(workID, guess, by); err != nil {
+		slog.Warn("planning estimate", "id", workID, "err", err)
+	}
 }
 
 // nameSession gives an errand started without a name one made from its prompt. placeholder is

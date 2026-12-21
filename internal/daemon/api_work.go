@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -125,8 +126,11 @@ type WorkDetail struct {
 	PlannerEffort string `json:"planner_effort,omitempty"`
 	// Graph is the newest plan graph with each piece's grade, tier, assignment and estimate; absent
 	// until the planner submits one. PlanGrade is its plan grade (1 to 5; absent without a graph).
-	Graph     *work.GraphView `json:"graph,omitempty"`
-	PlanGrade int             `json:"plan_grade,omitempty"`
+	Graph *work.GraphView `json:"graph,omitempty"`
+	// PlanningEstimate is what planning was expected to cost and take, made when the commission
+	// started from the cheap model's guess of its size; absent on a commission without one.
+	PlanningEstimate *work.PlanningEstimate `json:"planning_estimate,omitempty"`
+	PlanGrade        int                    `json:"plan_grade,omitempty"`
 	// PieceCounts is how many pieces are in each status (all zero without a graph). Integration is
 	// the branch the merged pieces accumulate on; absent until the work starts building.
 	PieceCounts work.PieceCounts  `json:"piece_counts"`
@@ -399,6 +403,7 @@ func (s *Server) workDetail(wk store.Work) WorkDetail {
 		s.decorateGraph(wk.ID, g)
 		d.Graph, d.PlanGrade = g, g.PlanGrade
 	}
+	d.PlanningEstimate = s.workSvc().PlanningEstimateOf(wk.ID)
 	if rows, err := s.workSvc().PieceRows(wk); err == nil {
 		d.PieceCounts = work.CountPieces(rows)
 	}
@@ -616,6 +621,9 @@ func (s *Server) newWork(req WorkCreateRequest, key string) (store.Work, error) 
 	out, err := s.store.GetWork(workID)
 	if untitled {
 		go s.nameWork(workID, title, objective)
+	}
+	if s.sizer != nil {
+		s.triages.run(func(ctx context.Context) { s.estimatePlanning(ctx, workID, title, objective) })
 	}
 	return out, err
 }

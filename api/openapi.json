@@ -1672,6 +1672,45 @@
         ],
         "type": "object"
       },
+      "CostForecast": {
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "builders_micros": {
+            "type": "integer"
+          },
+          "high_micros": {
+            "type": "integer"
+          },
+          "low_micros": {
+            "type": "integer"
+          },
+          "master_micros": {
+            "type": "integer"
+          },
+          "p50_micros": {
+            "type": "integer"
+          },
+          "reviewers_micros": {
+            "type": "integer"
+          },
+          "specificity": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "basis",
+          "builders_micros",
+          "high_micros",
+          "low_micros",
+          "master_micros",
+          "p50_micros",
+          "reviewers_micros",
+          "specificity"
+        ],
+        "type": "object"
+      },
       "CreateAttachment": {
         "properties": {
           "data": {
@@ -2799,6 +2838,9 @@
           "est_low_usd": {
             "type": "number"
           },
+          "est_usd": {
+            "type": "number"
+          },
           "estimate_p50_sec": {
             "type": "integer"
           },
@@ -2807,6 +2849,9 @@
           },
           "estimate_time_basis": {
             "type": "string"
+          },
+          "forecast": {
+            "$ref": "#/components/schemas/CostForecast"
           },
           "max_piece_grade": {
             "type": "integer"
@@ -4464,6 +4509,56 @@
         },
         "required": [
           "pinned"
+        ],
+        "type": "object"
+      },
+      "PlanningEstimate": {
+        "properties": {
+          "basis": {
+            "type": "string"
+          },
+          "guess_pieces": {
+            "type": "integer"
+          },
+          "high_micros": {
+            "type": "integer"
+          },
+          "high_usd": {
+            "type": "number"
+          },
+          "low_micros": {
+            "type": "integer"
+          },
+          "low_usd": {
+            "type": "number"
+          },
+          "p50_micros": {
+            "type": "integer"
+          },
+          "p50_sec": {
+            "type": "integer"
+          },
+          "p85_sec": {
+            "type": "integer"
+          },
+          "sized_by": {
+            "type": "string"
+          },
+          "usd": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "basis",
+          "guess_pieces",
+          "high_micros",
+          "high_usd",
+          "low_micros",
+          "low_usd",
+          "p50_micros",
+          "p50_sec",
+          "p85_sec",
+          "usd"
         ],
         "type": "object"
       },
@@ -8521,6 +8616,9 @@
           },
           "planner_model": {
             "type": "string"
+          },
+          "planning_estimate": {
+            "$ref": "#/components/schemas/PlanningEstimate"
           },
           "policy": {
             "$ref": "#/components/schemas/Policy"
