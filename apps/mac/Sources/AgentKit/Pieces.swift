@@ -357,11 +357,11 @@ public struct PieceBoard: Equatable, Sendable {
     }
 
     public var estimateText: String { PieceText.costRange(lowMicros: estLowMicros, highMicros: estHighMicros) }
-    /// "Likely done in about 1 h, up to 3 h after you approve", or "" without an estimate.
     /// The statuses of a piece that building has started on. A board with one of them has its time estimate
     /// worded as the time left. A blocked piece is not among them: it can be blocked at routing, before approval.
     public static let startedStatuses: Set<String> = ["building", "reviewing", "verifying", "merged", "skipped", "failed"]
 
+    /// "Likely done in about 1 h, up to 3 h after you approve", or "" without an estimate.
     /// It says "more" instead of "after you approve" once a piece has started (`startedStatuses`): the time
     /// left, not the time from approval.
     public var timeText: String {
