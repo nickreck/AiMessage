@@ -145,7 +145,8 @@ final class GitHubDeviceFlowTests: XCTestCase {
         let flow = GitHubDeviceFlow(clientID: "c", baseURL: URL(string: "https://\(stub.host)")!,
                                     session: URLSession(configuration: RemoteStub.configuration()),
                                     wait: { try await Task.sleep(for: $0) })
-        let task = Task { try await flow.token(for: Self.code) }
+        let code = Self.code
+        let task = Task { [flow, code] () async throws -> String in try await flow.token(for: code) }
         task.cancel()
         do {
             _ = try await task.value
@@ -158,7 +159,8 @@ final class GitHubDeviceFlowTests: XCTestCase {
     func testCancellingDuringAPollRequestStopsWithCancellation() async throws {
         let stub = RemoteStub.make(self, [Self.tokenPath: [.hang]])
         let flow = flow(stub, RecordedWaits())
-        let task = Task { try await flow.token(for: Self.code) }
+        let code = Self.code
+        let task = Task { [flow, code] () async throws -> String in try await flow.token(for: code) }
         try await stub.waitForRequests(1)
         task.cancel()
         do {
