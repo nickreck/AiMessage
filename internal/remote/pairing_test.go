@@ -4,6 +4,8 @@ import (
 	"errors"
 	"testing"
 	"time"
+
+	"github.com/nickreck/guild/internal/remote/remotetest"
 )
 
 var errGitHub = errors.New("github said no")
@@ -15,7 +17,7 @@ func failGitHub() error { return errGitHub }
 func always(error) bool { return true }
 
 func TestPairingCode(t *testing.T) {
-	p := NewPairing(newFakeClock().Now)
+	p := NewPairing(remotetest.NewClock().Now)
 	code, expires := p.New()
 	raw, err := codeEncoding.DecodeString(code)
 	if err != nil || len(raw)*8 < 128 {
@@ -30,7 +32,7 @@ func TestPairingCode(t *testing.T) {
 }
 
 func TestPairingRedeemOnce(t *testing.T) {
-	p := NewPairing(newFakeClock().Now)
+	p := NewPairing(remotetest.NewClock().Now)
 	code, _ := p.New()
 	if err := p.Redeem(code, pass, always); err != nil {
 		t.Fatal(err)
@@ -41,7 +43,7 @@ func TestPairingRedeemOnce(t *testing.T) {
 }
 
 func TestPairingNewCodeReplacesOld(t *testing.T) {
-	p := NewPairing(newFakeClock().Now)
+	p := NewPairing(remotetest.NewClock().Now)
 	old, _ := p.New()
 	code, _ := p.New()
 	if err := p.Redeem(old, pass, always); !errors.Is(err, ErrBadCode) {
@@ -53,7 +55,7 @@ func TestPairingNewCodeReplacesOld(t *testing.T) {
 }
 
 func TestPairingExpires(t *testing.T) {
-	clock := newFakeClock()
+	clock := remotetest.NewClock()
 	p := NewPairing(clock.Now)
 	code, _ := p.New()
 	clock.Add(PairingTTL)
@@ -80,7 +82,7 @@ func TestPairingFailedAttemptsConsumeCode(t *testing.T) {
 	} {
 		// failures fails n times and then tries the right code with a passing check.
 		failures := func(n int) error {
-			p := NewPairing(newFakeClock().Now)
+			p := NewPairing(remotetest.NewClock().Now)
 			code, _ := p.New()
 			for i := 1; i <= n; i++ {
 				if err := tc.fail(p, code); !errors.Is(err, tc.want) {
@@ -99,7 +101,7 @@ func TestPairingFailedAttemptsConsumeCode(t *testing.T) {
 }
 
 func TestPairingUncountedErrorKeepsCode(t *testing.T) {
-	p := NewPairing(newFakeClock().Now)
+	p := NewPairing(remotetest.NewClock().Now)
 	code, _ := p.New()
 	never := func(error) bool { return false }
 	for range MaxPairingAttempts + 1 {
@@ -113,7 +115,7 @@ func TestPairingUncountedErrorKeepsCode(t *testing.T) {
 }
 
 func TestPairingSeesClockAtRedeem(t *testing.T) {
-	clock := newFakeClock()
+	clock := remotetest.NewClock()
 	p := NewPairing(clock.Now)
 	code, _ := p.New()
 	clock.Add(PairingTTL - time.Second)
