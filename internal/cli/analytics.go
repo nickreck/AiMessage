@@ -17,7 +17,7 @@ import (
 	"github.com/nickreck/guild/internal/client"
 )
 
-const analyticsUsage = "[--day|--week|--month|--quarter|--year] [--period PERIOD] [-p|--previous N] [--from DATE --to DATE] [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES] [--no-history] [--refresh] [--detail] [--csv|--json]\n       analytics import   read Claude Code, grok and git history now\n       analytics explore  slice any dataset by any dimensions (see analytics schema)\n       analytics report   business report: requests, dollars and hours (" + reportUsage + ")\n       analytics delivery project manager report: what is in flight, stuck and on whom, when it lands (" + deliveryUsage + ")"
+const analyticsUsage = "[--day|--week|--month|--quarter|--year] [--period PERIOD] [-p|--previous N] [--from DATE --to DATE] [--view time|activity|sessions|trends|all] [--repo NAME] [--idle MINUTES] [--no-history] [--refresh] [--detail] [--csv|--json]\n       analytics import   read Claude Code, grok and git history now\n       analytics explore  slice any dataset by any dimensions (see analytics schema)\n       analytics report   business report: requests, dollars and hours (" + reportUsage + ")\n       analytics delivery project manager report: what is in flight, stuck and on whom, when it lands (" + deliveryUsage + ")\n       analytics forecasts how close cost and finish-date forecasts came (" + forecastsUsage + ")\n       analytics backtest replay history with the forecasters and save the result (" + backtestUsage + ")"
 
 // validPeriod reports whether v is a period every analytics report accepts.
 func validPeriod(v string) bool { return slices.Contains(analytics.Periods, v) }
@@ -43,6 +43,10 @@ func analyticsCmd(cmd string, args []string) error {
 			return reportCmd(args[1:])
 		case "delivery":
 			return deliveryCmd(args[1:])
+		case "forecasts":
+			return forecastsCmd(args[1:])
+		case "backtest":
+			return backtestCmd(args[1:])
 		}
 	}
 	asCSV, asJSON, detail := false, false, false

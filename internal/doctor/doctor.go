@@ -8,6 +8,7 @@ import (
 
 	"github.com/nickreck/guild/internal/agents"
 	"github.com/nickreck/guild/internal/config"
+	"github.com/nickreck/guild/internal/eval/kit"
 	"github.com/nickreck/guild/internal/memory"
 	"github.com/nickreck/guild/internal/paths"
 )
@@ -79,6 +80,16 @@ func Report(cfg config.Config, mem *memory.Service) string {
 			detail = "hooks or MCP server missing; restart the daemon or run guild setup"
 		}
 		line(wired, "memory wiring", detail)
+	}
+	name := "python3"
+	if len(cfg.EvalkitArgs()) > 0 {
+		name = "evalkit"
+	}
+	detail, err := kit.Runner{Command: cfg.EvalkitArgs()}.Check()
+	if err != nil {
+		line(false, name, err.Error())
+	} else {
+		line(true, name, detail+", for the forecast report")
 	}
 	line(true, "log", paths.DaemonLog())
 	if _, err := exec.LookPath("lazygit"); err != nil {
