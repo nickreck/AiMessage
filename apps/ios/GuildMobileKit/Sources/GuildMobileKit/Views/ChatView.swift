@@ -1,38 +1,43 @@
 import AgentKit
 import SwiftUI
 
-/// An errand's conversation: messages, a box to send more, Stop, and the agent's requests.
+/// An errand's conversation: messages, and a box to send more to the Mac that runs it.
 struct ChatView: View {
     @State private var model: ChatModel
-    let name: String
 
-    init(sessionID: String, name: String, connection: MacConnection) {
-        _model = State(initialValue: ChatModel(sessionID: sessionID, connection: connection))
-        self.name = name
+    init(repo: CloudRepo, sessionID: String, home: HomeModel) {
+        _model = State(initialValue: ChatModel(repo: repo, sessionID: sessionID, home: home))
     }
 
     var body: some View {
         ScrollViewReader { scroller in
             List {
-                ForEach(model.state.messages) { MessageRow(message: $0) }
-                ForEach(model.state.permissions) { PermissionView(model: model, permission: $0) }
+                if model.session == nil {
+                    ContentUnavailableView("Not shared", systemImage: "icloud.slash",
+                                           description: Text("This errand is no longer shared with the repo."))
+                }
+                ForEach(model.messages, id: \.index) { MessageRow(message: $0) }
+                if model.waitsForPermission {
+                    Label("The agent asks to run a step. Allow or deny it in Guild on the Mac that runs it.",
+                          systemImage: "hand.raised")
+                        .padding(10)
+                        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                        .listRowSeparator(.hidden)
+                }
+                if let command = model.lastCommand {
+                    SentRow(command: command).listRowSeparator(.hidden)
+                }
                 if let error = model.error {
                     Text(error).foregroundStyle(.red)
                 }
                 Color.clear.frame(height: 1).id(Self.bottom).listRowSeparator(.hidden)
             }
             .listStyle(.plain)
-            .onChange(of: model.state.messages.last?.id) { scroller.scrollTo(Self.bottom) }
+            .onChange(of: model.messages.last?.index) { scroller.scrollTo(Self.bottom) }
         }
         .safeAreaInset(edge: .bottom) { composer }
-        .navigationTitle(name)
+        .navigationTitle(model.name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if model.state.working {
-                Button("Stop", systemImage: "stop.circle", role: .destructive) { Task { await model.interrupt() } }
-            }
-        }
-        .task { await model.load() }
     }
 
     private static let bottom = "bottom"
@@ -43,66 +48,37 @@ struct ChatView: View {
                 .textFieldStyle(.roundedBorder)
             Button("Send", systemImage: "arrow.up.circle.fill") { Task { await model.send() } }
                 .labelStyle(.iconOnly).font(.title2)
-                .disabled(model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.state.exited)
+                .disabled(model.sending || !model.canSend || model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(8)
         .background(.bar)
     }
 }
 
+/// One message: its text, and its attachments by name.
 private struct MessageRow: View {
-    let message: ChatMessage
+    let message: CloudChatMessage
+
+    private var isUser: Bool { message.role == "user" }
 
     var body: some View {
-        let tools = message.parts.filter { $0.kind == .tool }
-        VStack(alignment: message.role == .user ? .trailing : .leading, spacing: 4) {
-            if !message.text.isEmpty {
-                Text(PlainMarkdown.text(message.text))
-                    .padding(10)
-                    .foregroundStyle(message.role == .user ? Color.white : Color.primary)
-                    .background(message.role == .user ? Color.blue : Color.secondary.opacity(0.15),
-                                in: RoundedRectangle(cornerRadius: 14))
-                    .textSelection(.enabled)
-            }
-            ForEach(Array(tools.enumerated()), id: \.offset) { _, tool in
-                Label(tool.summary.isEmpty ? tool.tool : tool.summary, systemImage: "wrench.and.screwdriver")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: message.role == .user ? .trailing : .leading)
-        .listRowSeparator(.hidden)
-    }
-}
-
-/// A step the agent wants to run, to allow or deny, or questions it asks.
-private struct PermissionView: View {
-    let model: ChatModel
-    let permission: ChatPermission
-    @State private var answers = ChatAnswers()
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if permission.isQuestion {
-                QuestionForm(questions: permission.questions, answers: $answers)
-                Button("Send") { Task { await model.reply(permission, answers: answers) } }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!answers.complete(for: permission.questions))
-            } else {
-                Label("The agent asks to use \(permission.tool)", systemImage: "hand.raised").font(.headline)
-                if !permission.summary.isEmpty {
-                    Text(permission.summary).font(.callout.monospaced()).lineLimit(6)
-                }
-                HStack {
-                    Button("Deny", role: .destructive) { Task { await model.reply(permission, allow: false) } }
-                        .buttonStyle(.bordered)
-                    Spacer()
-                    Button("Allow") { Task { await model.reply(permission, allow: true) } }
-                        .buttonStyle(.borderedProminent)
+        VStack(alignment: isUser ? .trailing : .leading, spacing: 4) {
+            ForEach(Array(message.parts.enumerated()), id: \.offset) { _, part in
+                switch part {
+                case .text(let text) where !text.isEmpty:
+                    Text(PlainMarkdown.text(text))
+                        .padding(10)
+                        .foregroundStyle(isUser ? Color.white : Color.primary)
+                        .background(isUser ? Color.blue : Color.secondary.opacity(0.15), in: RoundedRectangle(cornerRadius: 14))
+                        .textSelection(.enabled)
+                case .attachment(let name):
+                    Label(name, systemImage: "paperclip").font(.caption).foregroundStyle(.secondary)
+                default:
+                    EmptyView()
                 }
             }
         }
-        .padding(10)
-        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+        .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
         .listRowSeparator(.hidden)
     }
 }

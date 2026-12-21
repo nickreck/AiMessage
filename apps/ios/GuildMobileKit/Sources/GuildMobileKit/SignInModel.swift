@@ -2,21 +2,13 @@ import AgentKit
 import Foundation
 import Observation
 
-/// GitHub's device flow, as the sign-in screen uses it. GitHubDeviceFlow is the real one.
-public protocol DeviceSignIn: Sendable {
-    func start() async throws -> GitHubDeviceCode
-    func token(for code: GitHubDeviceCode) async throws -> String
-}
-
-extension GitHubDeviceFlow: DeviceSignIn {}
-
-/// The sign-in screen: GitHub's device flow when the app has an OAuth client id, and pasting a
-/// token either way. The token goes to the Keychain.
+/// The sign-in screen: the Guild cloud's address, then GitHub's device flow for the Guild GitHub
+/// App. The tokens go to the Keychain, the address to UserDefaults.
 @MainActor
 @Observable
 public final class SignInModel {
     public enum Step: Equatable {
-        /// The two ways in, and nothing started.
+        /// Nothing started.
         case choosing
         /// Asking GitHub for a code.
         case starting
@@ -28,31 +20,39 @@ public final class SignInModel {
     public private(set) var step: Step = .choosing
     /// Why the person is here again, e.g. "Sign in with GitHub again."; nil the first time.
     public let notice: String?
-    /// What the person pasted into "Use a token instead".
-    public var pastedToken = ""
-    public private(set) var pasteError: String?
+    /// The cloud's address as typed, such as https://d111111abcdef8.cloudfront.net.
+    public var cloudAddress: String
+    public private(set) var addressError: String?
 
-    @ObservationIgnored private let flow: (any DeviceSignIn)?
+    @ObservationIgnored private let auth: (any GitHubAuth)?
     @ObservationIgnored private let credentials: CredentialStore
-    /// Runs once the token is stored.
+    /// Runs once the tokens and the address are stored.
     @ObservationIgnored var onSignedIn: () -> Void = {}
     /// The device flow under way, if any; tests wait on it.
     @ObservationIgnored private(set) var running: Task<Void, Never>?
 
-    /// flow is nil when the app has no GitHub client id: only pasting a token is offered then.
-    init(flow: (any DeviceSignIn)?, credentials: CredentialStore, notice: String?) {
-        self.flow = flow
+    /// auth is nil when the app has no GitHub App client id: nobody can sign in then.
+    /// defaultAddress fills the address field when none is stored.
+    init(auth: (any GitHubAuth)?, credentials: CredentialStore, defaultAddress: String, notice: String?) {
+        self.auth = auth
         self.credentials = credentials
         self.notice = notice
+        cloudAddress = credentials.cloudURL?.absoluteString ?? defaultAddress
     }
 
-    /// Whether "Sign in with GitHub" is offered.
-    public var canUseDeviceFlow: Bool { flow != nil }
+    /// Whether signing in is possible: this build has the GitHub App's client id.
+    public var canSignIn: Bool { auth != nil }
 
-    /// Starts the device flow in the background; begin again or cancel to stop it.
+    /// Checks the address, then starts the device flow in the background; begin again or cancel
+    /// to stop it.
     public func begin() {
         running?.cancel()
-        running = Task { await signInWithGitHub() }
+        guard let url = CloudClient.address(cloudAddress) else {
+            addressError = "Enter the Guild cloud address from your Mac's Cloud sync settings. It starts with https://."
+            return
+        }
+        addressError = nil
+        running = Task { await signIn(to: url) }
     }
 
     public func cancel() {
@@ -62,17 +62,21 @@ public final class SignInModel {
     }
 
     /// Runs the device flow to the end: shows the code, then waits for the person to approve it.
-    func signInWithGitHub() async {
-        guard let flow else { return }
+    func signIn(to url: URL) async {
+        guard let auth else { return }
         step = .starting
         do {
-            let code = try await flow.start()
+            let code = try await auth.start()
             step = .showingCode(userCode: code.userCode, verificationURI: code.verificationURI)
-            try finish(try await flow.token(for: code))
+            let tokens = try await auth.tokens(for: code)
+            try credentials.saveTokens(tokens)
+            credentials.saveCloudURL(url)
+            step = .choosing
+            onSignedIn()
         } catch where Self.isCancellation(error) {
             step = .choosing
         } catch {
-            step = .failed(MacConnection.text(error))
+            step = .failed(CloudLink.text(error))
         }
     }
 
@@ -81,31 +85,4 @@ public final class SignInModel {
     static func isCancellation(_ error: Error) -> Bool {
         error is CancellationError || (error as? URLError)?.code == .cancelled || Task.isCancelled
     }
-
-    /// Signs in with the pasted token. The Mac checks it with GitHub at pairing and on every request.
-    public func usePastedToken() {
-        let token = pastedToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        if token.isEmpty {
-            pasteError = "Paste a GitHub token first."
-        } else if token.contains(where: \.isWhitespace) {
-            pasteError = "That doesn't look like a GitHub token. Copy it again."
-        } else {
-            do {
-                try finish(token)
-            } catch {
-                pasteError = MacConnection.text(error)
-            }
-        }
-    }
-
-    private func finish(_ token: String) throws {
-        try credentials.saveGitHubToken(token)
-        pastedToken = ""
-        pasteError = nil
-        onSignedIn()
-    }
-}
-
-extension SignInModel: @MainActor SecretRedacting {
-    public var redactedFields: [(String, Any)] { [("step", step), ("pastedToken", redacted(pastedToken))] }
 }

@@ -2,119 +2,136 @@ import AgentKit
 import Foundation
 import Observation
 
-/// A commission's page: its status, its plan, its ledger in plain words, and what waits on the
-/// person, which they can answer, approve or send back from here.
+/// An open question of a commission: one ledger entry, which may ask several things.
+public struct OpenQuestion: Identifiable, Equatable, Sendable {
+    /// The ledger entry a work.answer names.
+    public let entry: Int64
+    public let parts: [CloudQuestion]
+
+    public var id: Int64 { entry }
+    public var context: String { parts.first?.context ?? "" }
+    /// One question with no options to pick: it takes an answer in the person's own words.
+    public var isFreeText: Bool { parts.count == 1 && parts[0].options.isEmpty }
+}
+
+extension CloudWork {
+    /// Closed and cancelled commissions accept no changes.
+    public var isClosed: Bool { status == "closed" || phase == WorkPhase.cancelled.rawValue }
+
+    /// The open questions, one per ledger entry, in the order they were asked.
+    public var openQuestions: [OpenQuestion] {
+        var order: [Int64] = [], parts: [Int64: [CloudQuestion]] = [:]
+        for question in questions {
+            if parts[question.entry] == nil { order.append(question.entry) }
+            parts[question.entry, default: []].append(question)
+        }
+        return order.map { OpenQuestion(entry: $0, parts: parts[$0] ?? []) }
+    }
+
+    /// The plan waiting for approval; nil when none is.
+    public var planWaiting: CloudPlan? { phase == WorkPhase.awaitingApproval.rawValue ? plan : nil }
+}
+
+/// A commission's page, as the Mac that runs it last sent it: its status, its plan, its ledger,
+/// and what waits on the person, which they answer, approve or send back from here. Every
+/// action is a command to that Mac; the page shows whether it has taken it.
 @MainActor
 @Observable
-public final class CommissionModel: MacEventReceiver {
+public final class CommissionModel {
+    public let repo: CloudRepo
     public let id: String
-    public private(set) var detail: WorkDetail?
-    public private(set) var feed = WorkFeed()
     public private(set) var error: String?
-    /// True while an answer, approval or rejection is on its way.
+    /// True while a command is on its way to the cloud.
     public private(set) var acting = false
 
-    @ObservationIgnored private let connection: MacConnection
-    @ObservationIgnored private(set) lazy var reloader = Reloader { [weak self] in await self?.load() }
+    @ObservationIgnored private let home: HomeModel
 
-    public init(id: String, connection: MacConnection) {
+    public init(repo: CloudRepo, id: String, home: HomeModel) {
+        self.repo = repo
         self.id = id
-        self.connection = connection
-        connection.register(self)
+        self.home = home
     }
 
-    /// The questions and approvals waiting on the person, oldest first.
-    public var waiting: [WorkEntry] {
-        guard let detail, !detail.work.isReadOnly else { return [] }
-        return WorkNeeds.items(detail.openItems)
+    public var item: RepoMirror.Item<CloudWork>? { home.mirrors[repo]?.work(id) }
+    public var work: CloudWork? { item?.body }
+    /// Closed and cancelled commissions accept no changes.
+    public var isReadOnly: Bool { work?.isClosed ?? true }
+
+    /// The questions waiting on the person, oldest first.
+    public var questions: [OpenQuestion] {
+        guard let work, !isReadOnly else { return [] }
+        return work.openQuestions
     }
 
-    /// The plan to read: the one waiting for approval, else the one in force.
-    public var plan: WorkPlan? { detail?.proposed ?? detail?.plan }
-
-    /// The ledger in plain words, newest first.
-    public var activity: [WorkFeedView.Row] {
-        WorkFeedView.visible(feed.entries).map { ActivityText.row($0, entries: feed.entries) }
+    /// The plan waiting for approval; nil when none is.
+    public var planWaiting: CloudPlan? {
+        guard let work, !isReadOnly else { return nil }
+        return work.planWaiting
     }
 
-    /// What the phone can do with an open item. Budget raises need the Mac's budget screen.
-    public enum Decision: Equatable {
-        case approvePlan
-        case answer
-        case onMac
-    }
+    /// The ledger, newest first.
+    public var activity: [CloudWorkEntry] { (work?.entries ?? []).reversed() }
 
-    public static func decision(for entry: WorkEntry) -> Decision {
-        if entry.kind == "approval_request" { return entry.isBudgetRequest ? .onMac : .approvePlan }
-        return .answer
-    }
+    /// The newest command sent from here about this commission.
+    public var lastCommand: SentCommand? { home.latest(for: id, in: repo) }
 
-    // MARK: Loading
-
-    /// Fetches the page and the ledger entries after the last one held.
-    public func load() async {
-        do {
-            let page = try await connection.json("GET", "/v1/work/\(id)")
-            let entries = try await connection.json("GET", feed.path(work: id))
-            detail = WorkDetail(page)
-            feed.merge(page: entries)
-            error = nil
-        } catch {
-            self.error = connection.explain(error)
-        }
-    }
-
-    func receive(_ event: MacEvent) {
-        let ours = event.type == "work" && event.data.str("id") == id
-        if event.type == "hello" || ours { reloader.request() }
-    }
+    private var name: String { work?.title.isEmpty == false ? work!.title : "the commission" }
 
     // MARK: Acting
 
-    /// Answers a question with what was picked and typed for its options, keyed by question text.
+    /// Answers a question with what was picked or typed for each of its parts, keyed by the
+    /// part's text. Every part needs an answer.
     @discardableResult
-    public func answer(_ entry: WorkEntry, choices: ChatAnswers) async -> Bool {
-        await act("answer", ["entry": entry.id, "answers": choices.reply(for: entry.questions)])
+    public func answer(_ question: OpenQuestion, choices: [String: String]) async -> Bool {
+        let answers = choices.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.value.isEmpty }
+        guard question.parts.allSatisfy({ answers[$0.text] != nil }) else { return false }
+        return await act(.workAnswer(entry: question.entry, answers: answers), "Answer a question on \(name)")
     }
 
     /// Answers a question in the person's own words.
     @discardableResult
-    public func answer(_ entry: WorkEntry, text: String) async -> Bool {
+    public func answer(_ question: OpenQuestion, text: String) async -> Bool {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return false }
-        return await act("answer", ["entry": entry.id, "text": words])
+        return await act(.workAnswer(entry: question.entry, text: words), "Answer a question on \(name)")
     }
 
     /// Leaves the choice to the master.
     @discardableResult
-    public func leaveToMaster(_ entry: WorkEntry) async -> Bool {
-        await act("answer", ["entry": entry.id, "you_decide": true])
+    public func leaveToMaster(_ question: OpenQuestion) async -> Bool {
+        await act(.workAnswer(entry: question.entry, youDecide: true), "Leave a question on \(name) to the master")
     }
 
     @discardableResult
-    public func approve(_ entry: WorkEntry) async -> Bool {
-        await act("approve", ["version": entry.version])
+    public func approve(_ plan: CloudPlan) async -> Bool {
+        await act(.workApprove(version: plan.version), "Approve the plan of \(name)")
     }
 
     /// Sends the plan back with what should change, which the master reads. It needs a reason.
     @discardableResult
-    public func reject(_ entry: WorkEntry, reason: String) async -> Bool {
+    public func reject(_ plan: CloudPlan, reason: String) async -> Bool {
         let words = reason.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !words.isEmpty else { return false }
-        return await act("reject", ["version": entry.version, "reason": words])
+        return await act(.workReject(version: plan.version, reason: words), "Send back the plan of \(name)")
     }
 
-    /// Posts one action. The daemon answers with the page as it now is.
-    private func act(_ action: String, _ body: JSON) async -> Bool {
+    /// Sends the master a message.
+    @discardableResult
+    public func message(_ text: String) async -> Bool {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return false }
+        return await act(.workMessage(text: words), "Message the master of \(name)")
+    }
+
+    private func act(_ action: CloudAction, _ title: String) async -> Bool {
         acting = true
         defer { acting = false }
         do {
-            let page = try await connection.json("POST", "/v1/work/\(id)/\(action)", body)
-            if let next = WorkDetail(page) { detail = next } else { await load() }
+            try await home.send(action, to: id, in: repo, about: title)
             error = nil
             return true
         } catch {
-            self.error = connection.explain(error)
+            self.error = CloudLink.text(error)
             return false
         }
     }
