@@ -1192,8 +1192,8 @@ func todosCmd(args []string) error {
 			return change(t.ID, map[string]any{"tags": store.NormalizeTags(tags)})
 		}
 		return fmt.Errorf("no to-do %s", args[1])
-	case "done", "undo", "run", "pri", "link", "prompt":
-		usage := map[string]string{"done": "done ID", "undo": "undo ID", "run": "run ID", "pri": "pri ID 0-3", "link": "link ID SESSION", "prompt": "prompt ID TEXT..."}[args[0]]
+	case "done", "undo", "run", "issue", "pri", "link", "prompt":
+		usage := map[string]string{"done": "done ID", "undo": "undo ID", "run": "run ID", "issue": "issue ID", "pri": "pri ID 0-3", "link": "link ID SESSION", "prompt": "prompt ID TEXT..."}[args[0]]
 		min := 2
 		if args[0] == "pri" || args[0] == "link" || args[0] == "prompt" {
 			min = 3
@@ -1222,6 +1222,13 @@ func todosCmd(args []string) error {
 				return err
 			}
 			return change(id, map[string]any{"session_id": row.ID})
+		case "issue":
+			var td store.Todo
+			if err := client.Do(http.MethodPost, "/v1/todos/"+id+"/issue", nil, &td); err != nil {
+				return err
+			}
+			fmt.Printf("created GitHub issue #%d: %s\n", td.IssueNumber, td.IssueURL)
+			return nil
 		default: // run
 			var row sessions.Row
 			if err := client.Do(http.MethodPost, "/v1/todos/"+id+"/run", map[string]any{}, &row); err != nil {
@@ -1240,7 +1247,7 @@ func todosCmd(args []string) error {
 		}
 		return client.Do(http.MethodDelete, "/v1/todos/"+id, nil, nil)
 	default:
-		return usageErr("todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|pri ID 0-3|link ID SESSION|prompt ID TEXT")
+		return usageErr("todos [--repo NAME|--all|--tag NAME] ls|tags|add TEXT|tag ID NAME|done ID|undo ID|rm ID|run ID|issue ID|pri ID 0-3|link ID SESSION|prompt ID TEXT")
 	}
 }
 

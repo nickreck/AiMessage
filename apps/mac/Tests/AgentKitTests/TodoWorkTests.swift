@@ -87,3 +87,21 @@ final class PendingRequestTests: XCTestCase {
         XCTAssertTrue(r.take())
     }
 }
+
+final class TodoCreateIssueTests: XCTestCase {
+    func testOpenToDoWithRepoAndNoIssueCanCreateOne() {
+        XCTAssertTrue(TodoStyle.canCreateIssue(done: false, repo: "guild", issueNumber: 0))
+    }
+
+    func testDoneToDoCannot() {
+        XCTAssertFalse(TodoStyle.canCreateIssue(done: true, repo: "guild", issueNumber: 0))
+    }
+
+    func testToDoWithoutRepoCannot() {
+        XCTAssertFalse(TodoStyle.canCreateIssue(done: false, repo: "", issueNumber: 0))
+    }
+
+    func testLinkedToDoCannot() {
+        XCTAssertFalse(TodoStyle.canCreateIssue(done: false, repo: "guild", issueNumber: 7))
+    }
+}

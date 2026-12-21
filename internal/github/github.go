@@ -530,6 +530,46 @@ func Issues(dir string) ([]Issue, error) {
 	return list, nil
 }
 
+// errNoIssueNumber is returned when a call needs an issue number and got none.
+var errNoIssueNumber = errors.New("no issue number; create or pull the issue first")
+
+var issueURL = regexp.MustCompile(`/issues/([0-9]+)$`)
+
+// CreateIssue opens an issue in the repository and returns it, open. gh issue
+// create prints the new issue's URL, which carries its number.
+func CreateIssue(dir, title, body string) (Issue, error) {
+	out, err := gh(dir, "issue", "create", "--title", title, "--body", body)
+	if err != nil {
+		return Issue{}, err
+	}
+	url := strings.TrimSpace(out)
+	if i := strings.LastIndex(url, "\n"); i >= 0 {
+		url = strings.TrimSpace(url[i+1:])
+	}
+	m := issueURL.FindStringSubmatch(url)
+	if m == nil {
+		return Issue{}, fmt.Errorf("gh issue create: the issue may have been created, but its number could not be read from %q", strings.TrimSpace(out))
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		return Issue{}, fmt.Errorf("gh issue create: %w", err)
+	}
+	return Issue{Number: n, Title: title, Body: body, URL: url, State: "OPEN"}, nil
+}
+
+// SetIssueState closes an issue, or reopens it when open is true.
+func SetIssueState(dir string, number int, open bool) error {
+	if number <= 0 {
+		return errNoIssueNumber
+	}
+	verb := "close"
+	if open {
+		verb = "reopen"
+	}
+	_, err := gh(dir, "issue", verb, strconv.Itoa(number))
+	return err
+}
+
 // OpenPR is an open pull request with the state a list needs: the CI rollup
 // (failing, pending, passing or none), gh's review decision (CHANGES_REQUESTED,
 // APPROVED, REVIEW_REQUIRED or empty) and whether it is a draft.

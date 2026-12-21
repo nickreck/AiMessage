@@ -320,6 +320,9 @@ func (s *Server) ship(w http.ResponseWriter, r *http.Request) {
 	}
 	dir := sessions.Workdir(row.Session)
 	req.Base = ship.ResolveBase(dir, req.Base, row.BaseBranch)
+	if req.OpenPR {
+		req.Body = withIssueRefs(req.Body, s.linkedIssues(func(td store.Todo) bool { return td.SessionID == row.ID }))
+	}
 	res, err := ship.Run(dir, row.Branch, req)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
