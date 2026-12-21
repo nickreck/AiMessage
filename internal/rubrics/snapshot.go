@@ -9,15 +9,16 @@ import (
 	"github.com/nickreck/guild/internal/skills"
 )
 
-// AddTo records the files of every use in r, as a new work item keeps them: the code-review
+// AddTo records the rubrics of every use that apply in r (the owner's files and the shipped ones, but
+// not those switched off), as a new work item keeps them: the code-review
 // markdown in Library, the estimating markdown in Estimating, the routing markdown in Guides, and
 // each use's scripts in ReviewScripts, EstimatingScripts and RoutingScripts, in file order.
-// Files with only blank text are left out. A use whose folder cannot be read is left out and its
+// Rubrics with only blank text are left out. A use whose folder cannot be read is left out and its
 // error returned; the other uses are still recorded.
 func AddTo(r *factory.Rubrics) error {
 	var errs []error
 	for _, u := range Uses() {
-		files, err := List(u.ID)
+		files, err := Effective(u.ID)
 		if err != nil {
 			errs = append(errs, err)
 			continue
@@ -42,7 +43,7 @@ func snapshotOf(files []File) ([]factory.RubricDoc, []factory.RubricCheck) {
 	var scripts []factory.RubricCheck
 	docIDs, scriptNames := map[string]bool{}, map[string]bool{}
 	for _, f := range files {
-		if strings.TrimSpace(f.Content) == "" {
+		if f.Disabled || strings.TrimSpace(f.Content) == "" {
 			continue
 		}
 		if f.Kind == Python {

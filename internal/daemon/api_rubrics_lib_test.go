@@ -205,3 +205,45 @@ func (w *workHarness) work(id string) store.Work {
 	}
 	return wk
 }
+
+// The rubrics that ship with Guild are listed, can be switched off and on, cannot be changed or
+// removed, and a work item records only the ones that are on.
+func TestShippedRubricsAPI(t *testing.T) {
+	h := newHarness(t)
+	t.Setenv(rubrics.NoDefaultsEnv, "")
+	find := func(use, file string) rubrics.File {
+		for _, f := range h.rubricUse(use).Files {
+			if f.File == file {
+				return f
+			}
+		}
+		t.Fatalf("no %s in %s", file, use)
+		return rubrics.File{}
+	}
+	if f := find("code-review", "gofmt.py"); !f.Default || f.Disabled {
+		t.Fatalf("a shipped rubric is on and marked as shipped: %+v", f)
+	}
+	h.want(400, "PUT", rubricPath("code-review", "gofmt.py"), RubricFileSave{Content: "x"}, nil)
+	h.want(400, "DELETE", rubricPath("code-review", "gofmt.py"), nil, nil)
+
+	var on RubricEnabled
+	h.want(200, "PUT", rubricPath("code-review", "gofmt.py")+"/enabled", RubricEnabled{Enabled: false}, &on)
+	if on.Enabled || !find("code-review", "gofmt.py").Disabled {
+		t.Fatal("it was not switched off")
+	}
+	snap := rubricsFor(configOf(h.srv.store))
+	for _, c := range snap.ReviewScripts {
+		if c.Name == "gofmt" {
+			t.Fatal("a work item recorded a rubric that is off")
+		}
+	}
+	if len(snap.ReviewScripts) != 3 {
+		t.Fatalf("scripts: %+v", snap.ReviewScripts)
+	}
+	h.want(200, "PUT", rubricPath("code-review", "gofmt.py")+"/enabled", RubricEnabled{Enabled: true}, nil)
+	if find("code-review", "gofmt.py").Disabled {
+		t.Fatal("it was not switched back on")
+	}
+	h.want(404, "PUT", rubricPath("code-review", "nope.md")+"/enabled", RubricEnabled{Enabled: false}, nil)
+	h.want(404, "PUT", rubricPath("grading", "x.md")+"/enabled", RubricEnabled{Enabled: false}, nil)
+}

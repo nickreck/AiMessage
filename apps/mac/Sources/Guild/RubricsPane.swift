@@ -38,6 +38,20 @@ final class RubricFilesModel: ObservableObject {
         }
     }
 
+    /// Switches a rubric on or off (the shipped ones too); a failure is said in `error`.
+    func setEnabled(_ model: AppModel, use: String, _ file: RubricFile, _ on: Bool) async {
+        if SnapshotFixture.useFixtures { return }
+        busy = true
+        defer { busy = false }
+        do {
+            _ = try await model.client.json("PUT", RubricFiles.enabledPath(use, file: file.file), RubricFiles.enabledBody(on))
+        } catch {
+            self.error = "Could not switch “\(file.name)” \(on ? "on" : "off"): \(errorText(error))"
+            return
+        }
+        await refresh(model, after: "“\(file.name)” was switched \(on ? "on" : "off")")
+    }
+
     /// Saves a draft and returns the file as stored; a failure is thrown, in words the sheet shows.
     func save(_ model: AppModel, _ draft: RubricFileDraft) async throws -> RubricFile {
         if SnapshotFixture.useFixtures { throw RubricSaveFailure(errorDescription: "Saving is off in snapshots.") }
@@ -104,6 +118,8 @@ struct RubricsPane: View {
     @State private var editing: RubricEditorItem?
     /// The use a drag is over, so its drop box lights up.
     @State private var dropTarget: String?
+    /// Whether the list also shows Guild's own rubrics, which apply whether or not they are shown.
+    @AppStorage("showDefaultRubrics") private var showDefaults = false
 
     var body: some View {
         Form {
@@ -113,9 +129,10 @@ struct RubricsPane: View {
                     ErrorLine(text: files.error)
                 }
             }
+            defaultsToggle
             ForEach(files.library.uses) { use in section(use) }
             Section {
-                Text("Every file applies to every project. Changes apply to new commissions; commissions already running keep the files they started with. Scripts run on this Mac with your permissions, so keep them to reading and checking.")
+                Text("Every rubric that is on applies to every project. Changes apply to new commissions; commissions already running keep the files they started with. Scripts run on this Mac with your permissions, so keep them to reading and checking.")
                     .font(AppFont.meta).foregroundStyle(.secondary)
             }
         }
@@ -128,10 +145,23 @@ struct RubricsPane: View {
         }
     }
 
+    /// Shows or hides the rubrics that ship with Guild. They are on whether or not they are shown.
+    @ViewBuilder
+    private var defaultsToggle: some View {
+        let total = files.library.defaultCount
+        if total > 0 {
+            Section {
+                Toggle("Show Guild's own rubrics", isOn: $showDefaults)
+                Text("Guild comes with \(total) rubrics and scripts. They are on for every commission until you switch them off here\(files.library.defaultsOff > 0 ? " (\(files.library.defaultsOff) are off now)" : ""), so you can try combinations. You cannot change them; make your own copy to do that.")
+                    .font(AppFont.meta).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
     private func section(_ use: RubricUse) -> some View {
         Section {
             Text(use.summary).font(AppFont.body).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            ForEach(use.files) { file in row(use, file) }
+            ForEach(use.shown(showDefaults: showDefaults)) { file in row(use, file) }
             dropBox(use)
             WarningLine(text: files.dropProblems[use.id] ?? "")
         } header: {
@@ -151,22 +181,34 @@ struct RubricsPane: View {
 
     private func row(_ use: RubricUse, _ file: RubricFile) -> some View {
         HStack(spacing: AppSpacing.xl) {
+            Toggle("On", isOn: Binding(get: { !file.disabled }, set: { on in Task { await files.setEnabled(model, use: use.id, file, on) } }))
+                .toggleStyle(.switch).controlSize(.small).labelsHidden()
+                .help(file.disabled ? "Switched off: new commissions do not use it" : "On: new commissions use it")
+                .accessibilityLabel("\(file.name) is \(file.disabled ? "off" : "on")")
             Image(systemName: file.kind == .python ? "terminal" : "doc.text")
                 .foregroundStyle(.secondary).frame(width: 20)
                 .accessibilityLabel(file.kind == .python ? "Script" : "Rubric")
-            Text(file.name).font(AppFont.label).lineLimit(1)
+            Text(file.name).font(AppFont.label).lineLimit(1).foregroundStyle(file.disabled ? .secondary : .primary)
+            if file.isDefault { Text("Guild's own").font(AppFont.meta).foregroundStyle(.secondary) }
             Spacer(minLength: AppSpacing.md)
-            Button { editing = RubricEditorItem(draft: RubricFileDraft(use: use.id, file: file)) } label: { Image(systemName: "pencil") }
-                .buttonStyle(.borderless).help("Edit").accessibilityLabel("Edit \(file.name)")
-            Button { remove(use, file) } label: { Image(systemName: "trash") }
-                .buttonStyle(.borderless).help("Remove").accessibilityLabel("Remove \(file.name)")
+            if file.isDefault {
+                Button { editing = RubricEditorItem(draft: RubricFileDraft(use: use.id, copyOf: file)) } label: { Image(systemName: "doc.on.doc") }
+                    .buttonStyle(.borderless).help("Make your own copy to change").accessibilityLabel("Make your own copy of \(file.name)")
+            } else {
+                Button { editing = RubricEditorItem(draft: RubricFileDraft(use: use.id, file: file)) } label: { Image(systemName: "pencil") }
+                    .buttonStyle(.borderless).help("Edit").accessibilityLabel("Edit \(file.name)")
+                Button { remove(use, file) } label: { Image(systemName: "trash") }
+                    .buttonStyle(.borderless).help("Remove").accessibilityLabel("Remove \(file.name)")
+            }
         }
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) { editing = RubricEditorItem(draft: RubricFileDraft(use: use.id, file: file)) }
+        .onTapGesture(count: 2) {
+            editing = RubricEditorItem(draft: file.isDefault ? RubricFileDraft(use: use.id, copyOf: file) : RubricFileDraft(use: use.id, file: file))
+        }
     }
 
     private func dropBox(_ use: RubricUse) -> some View {
-        Label(use.files.isEmpty ? "No files yet. Drop Markdown or Python files here to copy them in." : "Drop Markdown or Python files here to copy them in.",
+        Label(use.files.filter { !$0.isDefault }.isEmpty ? "No files of your own yet. Drop Markdown or Python files here to copy them in." : "Drop Markdown or Python files here to copy them in.",
               systemImage: "square.and.arrow.down")
             .font(AppFont.meta).foregroundStyle(.secondary)
             .frame(maxWidth: .infinity, minHeight: 36)

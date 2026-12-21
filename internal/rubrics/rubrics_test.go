@@ -10,9 +10,11 @@ import (
 	"github.com/nickreck/guild/internal/factory"
 )
 
+// home is an empty GUILD_HOME with no shipped rubrics, so a test sees only the files it writes.
 func home(t *testing.T) {
 	t.Helper()
 	t.Setenv("GUILD_HOME", t.TempDir())
+	t.Setenv(NoDefaultsEnv, "1")
 }
 
 func names(files []File) []string {

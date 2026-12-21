@@ -6220,6 +6220,17 @@
         },
         "type": "object"
       },
+      "RubricEnabled": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "type": "object"
+      },
       "RubricEntry": {
         "properties": {
           "created_at": {
@@ -6324,6 +6335,12 @@
           "content": {
             "type": "string"
           },
+          "default": {
+            "type": "boolean"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
           "file": {
             "type": "string"
           },
@@ -6340,6 +6357,8 @@
         },
         "required": [
           "content",
+          "default",
+          "disabled",
           "file",
           "kind",
           "modified_at",
@@ -10903,7 +10922,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "The owner's rubric files by use (code-review, estimating, routing): markdown (.md) and Python scripts (.py) in $GUILD_HOME/rubrics/USE, sorted by name. Every file applies to every project. Empty by default. migration_error, when present, says why moving the old rubric settings into files failed at the daemon's start (they are unchanged and the next start tries again)."
+        "summary": "The rubrics by use (code-review, estimating, routing): the owner's markdown (.md) and Python scripts (.py) in $GUILD_HOME/rubrics/USE and the ones that ship with Guild (default true; a file of the same name of the owner's replaces it), sorted by name, each with disabled true when switched off. Every rubric that is on applies to every project. migration_error, when present, says why moving the old rubric settings into files failed at the daemon's start (they are unchanged and the next start tries again)."
       }
     },
     "/v1/rubrics/{use}": {
@@ -10950,7 +10969,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Add a rubric file to a use. file is the name with .md (or .markdown) or .py; the file is stored with .md or .py. A taken name gets \" 2\", \" 3\" and so on. 400 for an invalid name or content, 404 for an unknown use. New work items use the files; work in progress keeps the rubrics it started with."
+        "summary": "Add a rubric file to a use. file is the name with .md (or .markdown) or .py; the file is stored with .md or .py. A taken name gets \" 2\", \" 3\" and so on; a name that ships with Guild replaces the shipped one. 400 for an invalid name or content, 404 for an unknown use. New work items use the files; work in progress keeps the rubrics it started with."
       }
     },
     "/v1/rubrics/{use}/{file}": {
@@ -10988,7 +11007,7 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Remove a rubric file. Work in progress keeps its copy. 404 when the file is missing."
+        "summary": "Remove a rubric file. Work in progress keeps its copy. 404 when the file is missing; 400 for a rubric that ships with Guild (switch it off instead)."
       },
       "put": {
         "parameters": [
@@ -11041,7 +11060,62 @@
             "description": "A failure, with the reason in words"
           }
         },
-        "summary": "Replace a rubric file's content, and rename it when file is set and differs. A rename cannot change between markdown and Python. 404 when the file is missing, 409 when the new name is taken."
+        "summary": "Replace a rubric file's content, and rename it when file is set and differs. A rename cannot change between markdown and Python. 404 when the file is missing, 409 when the new name is taken, 400 for a rubric that ships with Guild."
+      }
+    },
+    "/v1/rubrics/{use}/{file}/enabled": {
+      "put": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "use",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "file",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RubricEnabled"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RubricEnabled"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Switch a rubric on or off, one of your files or one that ships with Guild. A rubric that is off is left out of new work items; work in progress keeps its copy. 404 when there is no such rubric."
       }
     },
     "/v1/schemes": {

@@ -25,6 +25,7 @@ func TestMain(m *testing.M) {
 	}
 	os.Setenv("GUILD_NO_PLAN_POLL", "1") // tests must not run the real grok
 	os.Setenv("GUILD_NO_CURSOR_MIGRATE", "1")
+	os.Setenv("GUILD_NO_DEFAULT_RUBRICS", "1") // the rubrics that ship are tested in internal/rubrics
 	code := m.Run()
 	os.RemoveAll(home)
 	os.Exit(code)
