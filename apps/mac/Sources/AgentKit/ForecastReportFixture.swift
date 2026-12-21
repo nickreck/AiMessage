@@ -1,12 +1,11 @@
-import AgentKit
 import Foundation
 
 /// A forecast report for the preview pages "fixture:analytics:forecasts" and "fixture:analytics:forecasts:empty" of Snapshot
 /// (preview builds only), shaped like GET /v1/analytics/forecasts. The empty one is a period with nothing finished: every number
-/// is null, as the daemon sends it.
-extension SnapshotFixture {
-    static var forecastReport: JSON {
-        if emptyPeriod { return emptyForecastReport }
+/// is null, as the daemon sends it. The notes are in the shapes internal/eval/kit/forecasts.go sends.
+public enum ForecastFixture {
+    public static func report(empty: Bool) -> JSON {
+        if empty { return emptyReport }
         let hour = 3600.0, day = 86_400.0
         func score(_ mean: Double, _ units: Int) -> JSON { ["mean": mean, "n_units": units] }
         func quantile(_ p: Double, observed: Double?, low: Double?, high: Double?, pinball: Double, units: Int) -> JSON {
@@ -63,11 +62,12 @@ extension SnapshotFixture {
                          "checking_usd": 2.6, "after_delivery_usd": 1.4] as JSON,
             "counts": ["delivered": 12, "open_pending": 3, "cancelled_excluded": 1, "no_forecast": 0, "no_ledger": 0, "unpriced_excluded": 0,
                        "piece_not_merged_excluded": 0] as JSON,
-            "notes": ["delivery.expected_finish@1: only 11 units, below the minimum of 10 for the calibration figures."],
+            "notes": ["3 requests are still in progress: their forecasts are scored when they finish, except those already known to have been missed.",
+                      "1 request was cancelled and left out of every number."],
         ]
     }
 
-    private static var emptyForecastReport: JSON {
+    private static var emptyReport: JSON {
         let nothing: JSON = ["report": ["variants": [JSON](), "comparisons": [JSON](), "notes": [String]()] as JSON, "previous": [JSON]()]
         return [
             "period": "month", "from": "2026-12-01", "to": "2026-12-31", "previous_from": "2026-11-01", "previous_to": "2026-11-30",
@@ -76,7 +76,7 @@ extension SnapshotFixture {
             "cost_gap": NSNull(),
             "counts": ["delivered": 0, "open_pending": 0, "cancelled_excluded": 0, "no_forecast": 0, "no_ledger": 0, "unpriced_excluded": 0,
                        "piece_not_merged_excluded": 0] as JSON,
-            "notes": [String](),
+            "notes": ["No forecasts have been recorded yet. They are recorded as requests make progress; a backtest replays earlier history to show how forecasts made then would have done."],
         ]
     }
 }

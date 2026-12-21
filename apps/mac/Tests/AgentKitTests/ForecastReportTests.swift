@@ -42,7 +42,7 @@ final class ForecastReportTests: XCTestCase {
         ], costGap: ["requests": 12, "estimate_usd": 31.5, "actual_usd": 44.1, "building_usd": 29.0, "rework_usd": 8.3,
                      "planning_usd": 4.2, "checking_usd": 2.6, "after_delivery_usd": 1.4] as JSON))
         XCTAssertEqual(r.period, "month")
-        XCTAssertEqual(r.counts, ForecastReport.Counts(["delivered": 12, "open_pending": 3, "cancelled_excluded": 1]))
+        XCTAssertEqual(r.counts.delivered, 12)
         XCTAssertEqual(r.targets.map(\.target), ["remaining_sec", "request_cost_usd"])
         XCTAssertEqual(r.notes, ["A note from the server."])
         XCTAssertEqual(r.costGap?.reworkUSD, 8.3)
@@ -162,9 +162,11 @@ final class ForecastReportTests: XCTestCase {
 
     // MARK: Words and tables
 
-    func testCountsNote() {
-        XCTAssertEqual(ForecastFormat.countsNote(ForecastReport.Counts(["delivered": 12, "open_pending": 3, "cancelled_excluded": 1])),
-                       "12 finished, 3 still in progress (not scored yet) and 1 cancelled (left out).")
+    func testFinishedNoteOnlyStatesWhatTheServerNotesDoNot() {
+        XCTAssertEqual(ForecastFormat.finishedNote(ForecastReport.Counts(["delivered": 12, "open_pending": 3])),
+                       "The figures rest on 12 requests that finished in this period.")
+        XCTAssertEqual(ForecastFormat.finishedNote(ForecastReport.Counts(["delivered": 1])), "The figures rest on 1 request that finished in this period.")
+        XCTAssertEqual(ForecastFormat.finishedNote(ForecastReport.Counts([:])), "No request has finished in this period.")
     }
 
     func testLabelsAreInPlainWords() {
@@ -180,10 +182,10 @@ final class ForecastReportTests: XCTestCase {
         XCTAssertEqual(ForecastFormat.amount(.infinity, isCost: false), "No data")
         XCTAssertEqual(ForecastFormat.amount(7200, isCost: false), "2 hrs")
         XCTAssertEqual(ForecastFormat.amount(-3.2, isCost: true), "$3.20")
-        XCTAssertEqual(ForecastFormat.bias(86400 * 3, isCost: false), "3 days late")
-        XCTAssertEqual(ForecastFormat.bias(-7200, isCost: false), "2 hrs early")
-        XCTAssertEqual(ForecastFormat.bias(3.2, isCost: true), "$3.20 over")
-        XCTAssertEqual(ForecastFormat.bias(-3.2, isCost: true), "$3.20 under")
+        XCTAssertEqual(ForecastFormat.bias(86400 * 3, isCost: false), "Forecast 3 days too late")
+        XCTAssertEqual(ForecastFormat.bias(-7200, isCost: false), "Forecast 2 hrs too early")
+        XCTAssertEqual(ForecastFormat.bias(3.2, isCost: true), "Estimate $3.20 too high")
+        XCTAssertEqual(ForecastFormat.bias(-3.2, isCost: true), "Estimate $3.20 too low")
         XCTAssertEqual(ForecastFormat.bias(0, isCost: true), "On target")
         XCTAssertEqual(ForecastFormat.bias(nil, isCost: true), "No data")
         XCTAssertEqual(ForecastFormat.ratio(nil), "No data")
@@ -195,6 +197,38 @@ final class ForecastReportTests: XCTestCase {
         XCTAssertEqual(ForecastFormat.calibration(q(["observed_pct": 85.0, "observed_low_pct": 70.0, "observed_high_pct": 94.0])), "85% (70% to 94%)")
         XCTAssertEqual(ForecastFormat.calibration(q(["observed_pct": 85.0])), "85%")
         XCTAssertEqual(ForecastFormat.calibration(q(["observed_pct": NSNull()])), "No data")
+    }
+
+    // MARK: Fixtures
+
+    func testTheFullFixtureHasWhatThePageRelyOn() {
+        let r = ForecastReport(ForecastFixture.report(empty: false))
+        XCTAssertEqual(r.targets.map(\.target), ["remaining_sec", "request_cost_usd", "piece_cost_usd"])
+        XCTAssertEqual(r.target("remaining_sec")?.variants.map(\.name), [ForecastFormat.currentFinish, ForecastFormat.newFinish])
+        XCTAssertNotNil(r.finishComparison)
+        XCTAssertNotNil(r.costGap)
+        XCTAssertNotNil(r.requestCost)
+        XCTAssertFalse(r.isEmpty)
+        XCTAssertFalse(r.notes.isEmpty)
+        assertPlainWords(r)
+    }
+
+    func testTheEmptyFixtureIsEmpty() {
+        let r = ForecastReport(ForecastFixture.report(empty: true))
+        XCTAssertEqual(r.targets.count, 3)
+        XCTAssertNil(r.costGap)
+        XCTAssertNil(r.finishComparison)
+        XCTAssertTrue(r.isEmpty)
+        assertPlainWords(r)
+    }
+
+    /// What the plain sections print: the server's notes and the stage, type and month labels carry no predictor name or jargon.
+    private func assertPlainWords(_ r: ForecastReport, file: StaticString = #filePath, line: UInt = #line) {
+        let labels = r.targets.flatMap(\.variants).flatMap { $0.by.values.flatMap { $0.map { ForecastFormat.label($0.key) } } }
+        for text in r.notes + labels {
+            XCTAssertFalse(text.contains("@"), text, file: file, line: line)
+            XCTAssertFalse(text.lowercased().contains("unit"), text, file: file, line: line)
+        }
     }
 
     // MARK: Audience and unavailable

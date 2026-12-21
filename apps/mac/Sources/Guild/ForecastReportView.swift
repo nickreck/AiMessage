@@ -27,7 +27,7 @@ struct ForecastPanel: View {
     }
 
     private func load() async {
-        if SnapshotFixture.useFixtures { report = ForecastReport(SnapshotFixture.forecastReport); return }
+        if SnapshotFixture.useFixtures { report = ForecastReport(ForecastFixture.report(empty: SnapshotFixture.emptyPeriod)); return }
         loading = true; error = ""
         // A cancelled load is followed by the next one, which owns the spinner.
         defer { if !Task.isCancelled { loading = false } }
@@ -70,7 +70,7 @@ struct ForecastReportBody: View {
                 Text(ForecastFormat.costSentence(report.requestCost)).font(AppFont.body)
                 Text(ForecastFormat.finishSentence(report.currentFinish)).font(AppFont.body)
                 if let line = ForecastFormat.finishError(report.currentFinish?.overall.accuracy) { Text(line).font(AppFont.body) }
-                Text(ForecastFormat.countsNote(report.counts)).font(AppFont.meta).foregroundStyle(.secondary)
+                Text(ForecastFormat.finishedNote(report.counts)).font(AppFont.meta).foregroundStyle(.secondary)
             }
             .fixedSize(horizontal: false, vertical: true)
         }

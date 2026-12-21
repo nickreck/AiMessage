@@ -136,12 +136,7 @@ public struct ForecastReport: Sendable {
 
     public struct Counts: Equatable, Sendable {
         public let delivered: Int
-        public let openPending: Int
-        public let cancelledExcluded: Int
-        init(_ j: JSON) {
-            delivered = Int(j.int("delivered") ?? 0); openPending = Int(j.int("open_pending") ?? 0)
-            cancelledExcluded = Int(j.int("cancelled_excluded") ?? 0)
-        }
+        init(_ j: JSON) { delivered = Int(j.int("delivered") ?? 0) }
     }
 
     public let period: String
@@ -230,9 +225,9 @@ public enum ForecastFormat {
     /// "1 request", "12 requests".
     public static func requests(_ n: Int) -> String { "\(n) request\(n == 1 ? "" : "s")" }
 
-    /// Open and cancelled requests, as a plain note.
-    public static func countsNote(_ c: ForecastReport.Counts) -> String {
-        "\(c.delivered) finished, \(c.openPending) still in progress (not scored yet) and \(c.cancelledExcluded) cancelled (left out)."
+    /// How many finished requests the figures rest on. Open, cancelled and left-out requests are the server's notes.
+    public static func finishedNote(_ c: ForecastReport.Counts) -> String {
+        c.delivered == 0 ? "No request has finished in this period." : "The figures rest on \(requests(c.delivered)) that finished in this period."
     }
 
     /// A stage, type or month in plain words.
@@ -267,11 +262,14 @@ public enum ForecastFormat {
         return isCost ? BusinessFormat.money(abs(v)) : BusinessFormat.duration(abs(v))
     }
 
-    /// The average miss with its direction: "1.5 days late", "$3.20 over", or "On target" at zero. Bias is predicted minus actual.
+    /// Whose miss it was, with the size: "Forecast 1.5 days too late", "Estimate $3.20 too high", or "On target" at zero.
+    /// Bias is predicted minus actual, so above zero the forecast finish was later than the real one and the estimate higher.
     public static func bias(_ v: Double?, isCost: Bool) -> String {
         guard let v, v.isFinite else { return QualityFormat.noData }
         if v == 0 { return "On target" }
-        return amount(v, isCost: isCost) + (isCost ? (v > 0 ? " over" : " under") : (v > 0 ? " late" : " early"))
+        let size = amount(v, isCost: isCost)
+        if isCost { return "Estimate \(size) too \(v > 0 ? "high" : "low")" }
+        return "Forecast \(size) too \(v > 0 ? "late" : "early")"
     }
 
     /// "62%", or "No data".
