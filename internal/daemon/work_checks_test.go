@@ -3,6 +3,7 @@ package daemon
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -68,34 +69,32 @@ func TestRunRubricChecks(t *testing.T) {
 	}
 }
 
+// A check that runs too long, or cannot run because python3 is missing, fails with the reason
+// (the shared runner's own tests cover how it stops a script and its children).
 func TestRubricCheckTimeoutAndMissingPython(t *testing.T) {
 	h := newHarness(t)
 	fakePython(t, filepath.Join(h.home, "bin"))
-	script := filepath.Join(t.TempDir(), "slow.sh")
-	if err := os.WriteFile(script, []byte("echo started\nsleep 30\n"), 0o644); err != nil {
+	repo := gitRepo(t)
+	wk := store.Work{ID: "w1", Repo: repo, Base: "main"}
+	slow := []factory.RubricCheck{{Name: "r/slow", Script: "echo started\nsleep 30\n"}}
+	h.srv.checkTimeout = 300 * time.Millisecond
+	start := time.Now()
+	res := h.srv.runRubricChecks(wk, work.ChecksTarget{Ref: "main"}, slow)
+	if len(res) != 1 || res[0].Passed || !strings.Contains(res[0].Output, "stopped after 300ms") || !strings.Contains(res[0].Output, "started") || time.Since(start) > 4*time.Second {
+		t.Fatalf("timeout: %+v after %s", res, time.Since(start))
+	}
+	// A PATH with git (for the checkout) but no python3.
+	git, err := exec.LookPath("git")
+	if err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now()
-	ok, out := runCheck(t.TempDir(), script, os.Environ(), 300*time.Millisecond)
-	// The script's own child (sleep) must die with it: while it lived it held the output pipe and the
-	// check waited out the 5 second WaitDelay.
-	if ok || !strings.Contains(out, "stopped after") || !strings.Contains(out, "started") || time.Since(start) > 3*time.Second {
-		t.Fatalf("timeout: %v %q after %s", ok, out, time.Since(start))
+	noPython := t.TempDir()
+	if err := os.Symlink(git, filepath.Join(noPython, "git")); err != nil {
+		t.Fatal(err)
 	}
-	t.Setenv("PATH", t.TempDir())
-	if ok, out := runCheck(t.TempDir(), script, os.Environ(), time.Second); ok || !strings.Contains(out, "python3 was not found") {
-		t.Fatalf("missing python: %v %q", ok, out)
-	}
-}
-
-func TestTailWriterKeepsTheEnd(t *testing.T) {
-	w := &tailWriter{max: 10}
-	for i := 0; i < 5; i++ {
-		_, _ = w.Write([]byte("0123456789"))
-	}
-	_, _ = w.Write([]byte("END"))
-	if got := w.String(); len(got) > 10 || !strings.HasSuffix(got, "END") {
-		t.Fatalf("%q", got)
+	t.Setenv("PATH", noPython)
+	if res := h.srv.runRubricChecks(wk, work.ChecksTarget{Ref: "main"}, slow); res[0].Passed || !strings.Contains(res[0].Output, "python3 was not found") {
+		t.Fatalf("missing python: %+v", res)
 	}
 }
 
