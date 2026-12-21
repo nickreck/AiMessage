@@ -80,12 +80,15 @@ type PieceView struct {
 	ReviewRound     int          `json:"review_round"`
 	ReviewerSession string       `json:"reviewer_session,omitempty"`
 	Review          *ReviewBrief `json:"review,omitempty"`
-	CostMicros      int64        `json:"cost_micros"`
-	CostUSD         float64      `json:"cost_usd"`
-	MergedSHA       string       `json:"merged_sha,omitempty"`
-	FailReason      string       `json:"fail_reason,omitempty"`
-	StartedAt       *time.Time   `json:"started_at,omitempty"`
-	FinishedAt      *time.Time   `json:"finished_at,omitempty"`
+	// Reviewer is the model the piece's reviewer runs on, who chose it and why, from when it
+	// started; nil before then. A reviewer from before the choice was recorded has only the model.
+	Reviewer   *factory.ReviewerChoice `json:"reviewer,omitempty"`
+	CostMicros int64                   `json:"cost_micros"`
+	CostUSD    float64                 `json:"cost_usd"`
+	MergedSHA  string                  `json:"merged_sha,omitempty"`
+	FailReason string                  `json:"fail_reason,omitempty"`
+	StartedAt  *time.Time              `json:"started_at,omitempty"`
+	FinishedAt *time.Time              `json:"finished_at,omitempty"`
 }
 
 // ReviewBrief is a piece's newest review: GET /v1/work/{id}/pieces/{piece}/reviews has them all.
@@ -157,6 +160,7 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 	v := &GraphView{RubricVersion: graph.RubricVersion, RubricHash: graph.RubricHash, Version: g.Version, PlanVersion: w.PlanVersion, Stale: g.Version < w.PlanVersion, PlanGrade: g.PlanGrade, CreatedAt: g.CreatedAt, Pieces: []PieceView{}}
 	final := make([]int, 0, len(graph.Pieces))
 	latest := s.latestReviews(w.ID)
+	reviewers := s.reviewerChoices(w.ID)
 	for _, p := range graph.Pieces {
 		row := byID[p.ID]
 		pv := PieceView{ID: p.ID, Title: p.Title, Kind: string(p.Kind), Scope: nonNil(p.Scope), Acceptance: nonNil(p.Acceptance), DependsOn: nonNil(p.DependsOn), Skills: nonNil(p.Skills),
@@ -167,6 +171,9 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 			Rejections: row.Rejections, MergeAttempts: row.MergeAttempts, MergedSHA: row.MergedSHA, FailReason: row.FailReason, StartedAt: row.StartedAt, FinishedAt: row.FinishedAt}
 		_ = json.Unmarshal([]byte(row.GradeJSON), &pv.GradeDetail)
 		pv.ReviewRound, pv.ReviewerSession = row.ReviewRound, row.ReviewerSession
+		if c, ok := reviewers[row.ReviewerSession]; ok && row.ReviewerSession != "" {
+			pv.Reviewer = &c
+		}
 		if rv, ok := latest[p.ID]; ok {
 			pv.Review = &ReviewBrief{Round: rv.Round, Verdict: rv.Verdict, Findings: rv.Findings, Summary: rv.Summary}
 		}
@@ -188,6 +195,22 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 	v.PlanGradeReasons, v.MaxPieceGrade = plan.Reasons, plan.Max
 	v.EstLowUSD, v.EstHighUSD = usdOf(v.EstLowMicros), usdOf(v.EstHighMicros)
 	return v, nil
+}
+
+// reviewerChoices are the models the work item's reviewers run on, by reviewer session, from their
+// review_started entries.
+func (s *Service) reviewerChoices(workID string) map[string]factory.ReviewerChoice {
+	es, _ := s.Store.EntriesOfKind(workID, KindReviewStarted)
+	out := map[string]factory.ReviewerChoice{}
+	for _, e := range es {
+		sess, _ := e.Data["session"].(string)
+		c := factory.ReviewerChoice{}
+		c.Model, _ = e.Data["model"].(string)
+		c.By, _ = e.Data["model_by"].(string)
+		c.Reason, _ = e.Data["model_reason"].(string)
+		out[sess] = c
+	}
+	return out
 }
 
 func nonNil(s []string) []string {
@@ -303,7 +326,7 @@ func (s *Service) routePieces(w store.Work, g *factory.Graph, env RoutingEnv) ([
 			out[i] = factory.Override(req, o.Model, o.Effort, env.Config, env.Avail, env.Prices)
 			continue
 		}
-		out[i] = factory.RoutePreferred(req, p.Model, env.Config, env.Avail, env.Prices, env.Budget)
+		out[i] = factory.RoutePreferred(req, factory.PreferenceOf(p), env.Config, env.Avail, env.Prices, env.Budget)
 	}
 	return grades, plan, out, nil
 }
@@ -353,15 +376,34 @@ func orDefault(s, def string) string {
 	return s
 }
 
-// submitPlanGraph validates, grades and routes a graph and stores it against the plan version.
-func (s *Service) submitPlanGraph(workID string, args map[string]any, idem string) (any, error) {
-	w, err := s.open(workID)
+// submitPlanGraph validates, grades and routes a graph and stores it against the plan version. The
+// owner's estimating and routing scripts run first, without the work item's lock (they may take
+// minutes); the graph is then graded, routed and stored under the lock.
+func (s *Service) submitPlanGraph(workID string, args map[string]any) (any, error) {
+	if err := s.prPhaseGuard(workID, "submit_plan_graph"); err != nil {
+		return nil, err
+	}
+	graph, w, err := s.parseGraphArgs(workID, args)
 	if err != nil {
 		return nil, err
 	}
-	env, err := s.routingEnv(w)
-	if err != nil {
+	failed := s.runGraphScripts(w, &graph)
+	defer s.lock(workID)()
+	if err := s.prPhaseGuard(workID, "submit_plan_graph"); err != nil { // the work moved on while they ran
 		return nil, err
+	}
+	return s.storePlanGraph(workID, graph, failed)
+}
+
+// parseGraphArgs reads the graph of a submit_plan_graph call and validates it against the work
+// item's rubrics and skills. It changes nothing.
+func (s *Service) parseGraphArgs(workID string, args map[string]any) (factory.Graph, store.Work, error) {
+	w, err := s.open(workID)
+	if err != nil {
+		return factory.Graph{}, w, err
+	}
+	if _, err := s.routingEnv(w); err != nil { // without routing nothing can be stored: say so first
+		return factory.Graph{}, w, err
 	}
 	raw := args["graph"]
 	if raw == nil {
@@ -370,7 +412,7 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 		}
 	}
 	if raw == nil {
-		return nil, errors.New("graph is required: {\"pieces\": [...]}")
+		return factory.Graph{}, w, errors.New("graph is required: {\"pieces\": [...]}")
 	}
 	if text, ok := raw.(string); ok { // some clients send the object as a JSON string
 		var decoded any
@@ -380,17 +422,31 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 	}
 	rawJSON, err := json.Marshal(raw)
 	if err != nil {
-		return nil, fmt.Errorf("graph is not valid JSON: %w", err)
+		return factory.Graph{}, w, fmt.Errorf("graph is not valid JSON: %w", err)
 	}
 	graph, errs := factory.ParseGraph(rawJSON)
-	allowed := s.allowedSkills(w)
 	if len(errs) == 0 {
 		errs = factory.Validate(graph, RubricsOf(w).Grading)
-		errs = append(errs, factory.ValidateSkills(graph, skillIDs(allowed))...)
+		errs = append(errs, factory.ValidateSkills(graph, skillIDs(s.allowedSkills(w)))...)
 	}
 	if len(errs) > 0 {
-		return nil, fmt.Errorf("the graph was not stored; fix these %d problem(s) and submit it again:\n- %s", len(errs), strings.Join(errs, "\n- "))
+		return factory.Graph{}, w, fmt.Errorf("the graph was not stored; fix these %d problem(s) and submit it again:\n- %s", len(errs), strings.Join(errs, "\n- "))
 	}
+	return graph, w, nil
+}
+
+// storePlanGraph grades, routes and stores a valid graph whose scripts ran (failed are those that
+// failed). The caller holds the work item's lock.
+func (s *Service) storePlanGraph(workID string, graph factory.Graph, failed []scriptFailure) (any, error) {
+	w, err := s.open(workID)
+	if err != nil {
+		return nil, err
+	}
+	env, err := s.routingEnv(w)
+	if err != nil {
+		return nil, err
+	}
+	allowed := s.allowedSkills(w)
 	version, err := s.graphPlanVersion(workID)
 	if err != nil {
 		return nil, err
@@ -498,6 +554,7 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 		}
 		created = created || c
 	}
+	s.recordScriptFailures(w, version, hash, failed)
 	s.syncBlockedQuestions(w, version, graph, assignments)
 	s.refreshApprovalEstimate(w, version)
 	if !same {
@@ -522,6 +579,14 @@ func (s *Service) submitPlanGraph(workID string, args map[string]any, idem strin
 		reply["note"] = "This graph was already stored; nothing changed."
 	default:
 		reply["note"] = "Stored and routed. If the plan is ready, call submit_plan: the owner sees the estimated cost when they approve."
+	}
+	if len(failed) > 0 {
+		reply["note"] = reply["note"].(string) + scriptFailureNote(failed)
+		names := make([]string, len(failed))
+		for i, f := range failed {
+			names[i] = f.use + "/" + f.script
+		}
+		reply["failed_scripts"] = names
 	}
 	return reply, nil
 }

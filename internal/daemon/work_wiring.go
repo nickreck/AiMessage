@@ -124,6 +124,7 @@ func (s *Server) workSvc() *work.Service {
 			ReviewRounds:    func() int { return configOf(s.store).ReviewRounds() },
 			Activity:        s.workActivity,
 			OverlapScanSoon: s.overlapScanSoon,
+			RepoPath:        s.workRepoPath,
 		}
 	})
 	return s.workService
@@ -288,6 +289,14 @@ func (a workAgents) Interrupt(id string) error {
 		return err
 	}
 	return ch.Interrupt()
+}
+
+func (a workAgents) SessionModel(id string) string {
+	rec, err := a.srv.store.GetSession(id)
+	if err != nil {
+		return ""
+	}
+	return rec.Model
 }
 
 func (a workAgents) Info(id string) work.SessionInfo {

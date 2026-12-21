@@ -289,6 +289,9 @@
           "preferred": {
             "type": "string"
           },
+          "preferred_script": {
+            "type": "string"
+          },
           "reason": {
             "type": "string"
           },
@@ -4316,6 +4319,9 @@
           "review_round": {
             "type": "integer"
           },
+          "reviewer": {
+            "$ref": "#/components/schemas/ReviewerChoice"
+          },
           "reviewer_session": {
             "type": "string"
           },
@@ -5450,6 +5456,28 @@
           "items",
           "round",
           "verdict"
+        ],
+        "type": "object"
+      },
+      "ReviewerChoice": {
+        "properties": {
+          "by": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "script": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "by",
+          "model",
+          "reason"
         ],
         "type": "object"
       },

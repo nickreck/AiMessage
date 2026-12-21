@@ -102,8 +102,9 @@ private struct ScoreDots: View {
 
 // MARK: - Review of a piece
 
-/// Where a piece stands in review: the round, the newest verdict, findings by severity, and the planner's
-/// reason when it accepted over a verdict that asked for changes. Earlier rounds are folded away.
+/// Where a piece stands in review: the round, the newest verdict, the reviewer's model and who chose it,
+/// findings by severity, and the planner's reason when it accepted over a verdict that asked for changes.
+/// Earlier rounds are folded away.
 struct PieceReviewBlock: View {
     @EnvironmentObject var model: AppModel
     @ObservedObject var controller: WorkController
@@ -126,6 +127,10 @@ struct PieceReviewBlock: View {
                         TonePill(text: current.verdictText, tone: ReviewText.tone(current.verdict))
                     }
                     Spacer(minLength: 0)
+                }
+                if let reviewer = piece.reviewer {
+                    Text(reviewer.text).font(AppFont.meta).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 }
                 if let current {
                     if inReview {

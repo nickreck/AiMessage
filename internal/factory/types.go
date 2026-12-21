@@ -98,6 +98,15 @@ type Piece struct {
 	// an order: code honours it only when that model is installed, priced, within budget and in a
 	// tier at most one step from the one the grade derives; otherwise the piece is routed as usual.
 	Model string `json:"model,omitempty"`
+	// ReviewerModel is the reviewer model the planner prefers (one of PlannerModels). Code uses it
+	// when that model is installed and priced, else the reviewer setting (see ChooseReviewer).
+	ReviewerModel string `json:"reviewer_model,omitempty"`
+	// ScriptFacts are the grading facts the owner's estimating scripts set and ScriptRoute the
+	// models their routing scripts chose. The daemon runs the scripts once when the graph is
+	// submitted and stores what they said here, so grading and routing the stored graph again give
+	// the same result without running them; whatever a planner puts here is overwritten.
+	ScriptFacts []CodeFact   `json:"script_facts,omitempty"`
+	ScriptRoute *ScriptRoute `json:"script_route,omitempty"`
 	// Risk and EstContext are derived from the graded facts and filled in by the daemon when the
 	// graph is stored; a planner does not give them. Old graphs carry what their planner gave.
 	Risk       Risk    `json:"risk,omitempty"`
@@ -105,6 +114,15 @@ type Piece struct {
 	// Legacy fields of graphs before rubric version 2: a planner no longer gives them.
 	LegacyScores
 	Grade int `json:"grade,omitempty"`
+}
+
+// ScriptRoute is what the owner's routing scripts chose for a piece: per field, the choice of the
+// first script by file name that named a model, and that script's name.
+type ScriptRoute struct {
+	Builder        string `json:"builder,omitempty"`
+	BuilderScript  string `json:"builder_script,omitempty"`
+	Reviewer       string `json:"reviewer,omitempty"`
+	ReviewerScript string `json:"reviewer_script,omitempty"`
 }
 
 // Graph is a plan sliced into pieces.

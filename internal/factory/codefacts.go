@@ -159,8 +159,9 @@ type SkillRisk struct {
 	Risk []string
 }
 
-// CodeFactsWith is CodeFacts plus the facts the piece's skills set (each reads "uses skill <name>").
-// A fact the rubric lacks is ignored. skills is by skill id; an id it lacks sets nothing.
+// CodeFactsWith is CodeFacts plus the facts the piece's skills set (each reads "uses skill <name>")
+// and the facts the owner's estimating scripts set (Piece.ScriptFacts, with their reasons). A fact
+// the rubric lacks is ignored. skills is by skill id; an id it lacks sets nothing.
 func CodeFactsWith(p Piece, dependents int, r GradingRubric, sensitive map[string]string, skills map[string]SkillRisk) []CodeFact {
 	reasons := map[string]string{}
 	set := func(id, reason string) {
@@ -228,6 +229,9 @@ func CodeFactsWith(p Piece, dependents int, r GradingRubric, sensitive map[strin
 				}
 			}
 		}
+	}
+	for _, f := range p.ScriptFacts {
+		set(f.ID, f.Reason)
 	}
 	var out []CodeFact
 	for _, c := range r.Categories {

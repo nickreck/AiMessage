@@ -140,6 +140,12 @@ type Service struct {
 	// OverlapScanSoon asks the daemon to rescan overlaps in the work item's repo soon (debounced).
 	// Nil is a no-op.
 	OverlapScanSoon func(workID string)
+	// RepoPath is the checkout of the work item's repository, which the owner's estimating and
+	// routing scripts are told about. Nil tells them the work item's repo as it is recorded.
+	RepoPath func(w store.Work) (string, error)
+	// ScriptTimeout is how long one estimating or routing script may run; DefaultScriptTimeout
+	// when zero.
+	ScriptTimeout time.Duration
 
 	mu      sync.Mutex
 	locks   map[string]*sync.Mutex
@@ -363,8 +369,11 @@ func (s *Service) callSession(workID, role, session, name string, args map[strin
 		args[roleArg], args[sessionArg] = RoleReviewer, session
 	}
 	*piece = str(args, pieceArg)
-	if name == "consult_manager" {
+	switch name {
+	case "consult_manager":
 		return s.consultManager(workID, args, idem) // waits: it must not hold the work item's lock
+	case "submit_plan_graph":
+		return s.submitPlanGraph(workID, args) // runs the owner's scripts before it takes the lock
 	}
 	defer s.lock(workID)()
 	if err := s.prPhaseGuard(workID, name); err != nil {
@@ -414,8 +423,6 @@ func (s *Service) callSession(workID, role, session, name string, args map[strin
 		return s.updatePlan(workID, args, idem)
 	case "submit_plan":
 		return s.submitPlan(workID, idem)
-	case "submit_plan_graph":
-		return s.submitPlanGraph(workID, args, idem)
 	}
 	return nil, fmt.Errorf("unknown tool %q", name)
 }
