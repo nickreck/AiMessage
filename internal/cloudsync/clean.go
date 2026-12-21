@@ -9,7 +9,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/nickreck/guild/internal/memory"
+	"github.com/nickreck/guild/internal/redact"
 )
 
 // root is a local folder and what a body says in its place.
@@ -94,7 +94,7 @@ func (s scrubber) clean(body any) (json.RawMessage, string, error) {
 func (s scrubber) cleanValue(v any) any {
 	switch t := v.(type) {
 	case string:
-		return memory.Redact(s.scrub(t))
+		return redact.Text(s.scrub(t))
 	case []any:
 		for i := range t {
 			t[i] = s.cleanValue(t[i])
