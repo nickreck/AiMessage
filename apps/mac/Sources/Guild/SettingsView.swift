@@ -14,6 +14,7 @@ struct SettingsView: View {
             RubricsPane().tabItem { Label("Rubrics", systemImage: "checklist") }
             SkillsPane().tabItem { Label("Skills", systemImage: "puzzlepiece.extension") }
             ToolsPane().tabItem { Label("Tools", systemImage: "wrench.and.screwdriver") }
+            RemoteAccessPane().tabItem { Label("Remote access", systemImage: "iphone.and.arrow.forward") }
             MemoryPane().tabItem { Label("Memory", systemImage: "brain") }
             AppearancePane().tabItem { Label("Appearance", systemImage: "paintpalette") }
             // A domain expert sees no key hints, so no Keys tab either; every key still works.

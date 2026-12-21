@@ -144,3 +144,61 @@ func TestRepoTitleRoundTrip(t *testing.T) {
 		t.Fatalf("empty title is omitted: %s", b)
 	}
 }
+
+func TestRemoteDefaults(t *testing.T) {
+	c := Default()
+	if c.RemoteEnabled || c.RemotePort != DefaultRemotePort || len(c.RemoteGitHubLogins) != 0 {
+		t.Fatalf("remote defaults: enabled %v port %d logins %v", c.RemoteEnabled, c.RemotePort, c.RemoteGitHubLogins)
+	}
+	// A settings document saved before remote access existed keeps the default port.
+	old := Default()
+	if err := json.Unmarshal([]byte(`{"version":3,"model":"opus"}`), &old); err != nil {
+		t.Fatal(err)
+	}
+	if old.RemotePort != DefaultRemotePort {
+		t.Fatalf("old config port %d", old.RemotePort)
+	}
+}
+
+func TestSetKeyRefusesRemoteKeys(t *testing.T) {
+	for _, key := range []string{"remote_enabled", "remote_port", "remote_github_logins", "remote_github_logins.x"} {
+		c := Default()
+		err := SetKey(&c, key, "true")
+		if err == nil || !strings.Contains(err.Error(), "Settings > Remote access") {
+			t.Fatalf("%s: err %v, want the refusal", key, err)
+		}
+		if c.RemoteEnabled {
+			t.Fatalf("%s: remote access was turned on", key)
+		}
+	}
+}
+
+func TestValidateRemote(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		port   int
+		logins []string
+		ok     bool
+	}{
+		{"default", DefaultRemotePort, nil, true},
+		{"ephemeral port", 0, nil, true},
+		{"highest port", 65535, nil, true},
+		{"negative port", -1, nil, false},
+		{"port too high", 65536, nil, false},
+		{"logins", 7787, []string{"octocat", "Mona-Lisa", "a1"}, true},
+		{"empty login", 7787, []string{""}, false},
+		{"login with space", 7787, []string{"octo cat"}, false},
+		{"leading dash", 7787, []string{"-octo"}, false},
+		{"trailing dash", 7787, []string{"octo-"}, false},
+		{"double dash", 7787, []string{"oc--to"}, false},
+		{"too long", 7787, []string{strings.Repeat("a", 40)}, false},
+		{"longest", 7787, []string{strings.Repeat("a", 39)}, true},
+		{"not ascii", 7787, []string{"octö"}, false},
+	} {
+		c := Default()
+		c.RemotePort, c.RemoteGitHubLogins = tc.port, tc.logins
+		if err := Validate(&c); (err == nil) != tc.ok {
+			t.Errorf("%s: err %v, want ok %v", tc.name, err, tc.ok)
+		}
+	}
+}
