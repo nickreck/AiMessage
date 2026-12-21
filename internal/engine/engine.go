@@ -4,22 +4,29 @@ package engine
 
 import (
 	"bytes"
+	"io"
 	"os"
-	"os/exec"
 	"sync"
-	"syscall"
 	"time"
 
-	"github.com/creack/pty"
+	"github.com/nickreck/guild/internal/procgroup"
 )
+
+// terminal is the controlling side of a pseudoterminal: a Unix PTY master, or
+// a Windows pseudoconsole and its two pipes.
+type terminal interface {
+	io.ReadWriteCloser
+	Resize(cols, rows int) error
+}
 
 const ringCap = 512 << 10
 
 // Proc is one running terminal.
 type Proc struct {
 	mu       sync.Mutex
-	ptmx     *os.File
-	cmd      *exec.Cmd
+	ptmx     terminal
+	proc     *os.Process
+	waitFn   func() int // waits for the child and returns its exit code
 	ring     []byte
 	scr      *screen
 	subs     map[chan []byte]struct{}
@@ -40,18 +47,14 @@ func Start(argv []string, dir string, env []string, cols, rows int) (*Proc, erro
 	if rows <= 0 {
 		rows = 24
 	}
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Dir = dir
-	if env != nil {
-		cmd.Env = env
-	}
-	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	t, proc, waitFn, err := startTerminal(argv, dir, env, cols, rows)
 	if err != nil {
 		return nil, err
 	}
 	p := &Proc{
-		ptmx:     f,
-		cmd:      cmd,
+		ptmx:     t,
+		proc:     proc,
+		waitFn:   waitFn,
 		subs:     map[chan []byte]struct{}{},
 		lastData: time.Now(),
 		cols:     cols,
@@ -105,15 +108,7 @@ func (p *Proc) publish(chunk []byte) {
 }
 
 func (p *Proc) wait() {
-	err := p.cmd.Wait()
-	code := 0
-	if err != nil {
-		if ee, ok := err.(*exec.ExitError); ok {
-			code = ee.ExitCode()
-		} else {
-			code = 1
-		}
-	}
+	code := p.waitFn()
 	// A grandchild can keep the PTY open, so don't wait forever for EOF.
 	select {
 	case <-p.drained:
@@ -128,6 +123,11 @@ func (p *Proc) wait() {
 	p.subs = map[chan []byte]struct{}{}
 	p.mu.Unlock()
 	_ = p.ptmx.Close()
+	// A Windows pseudoconsole flushes its last output only when it is closed.
+	select {
+	case <-p.drained:
+	case <-time.After(500 * time.Millisecond):
+	}
 	if p.scr != nil {
 		p.scr.close()
 	}
@@ -158,7 +158,7 @@ func (p *Proc) Resize(cols, rows int) error {
 		p.scr.resize(cols, rows)
 	}
 	p.mu.Unlock()
-	return pty.Setsize(p.ptmx, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	return p.ptmx.Resize(cols, rows)
 }
 
 // Size returns the PTY size.
@@ -173,15 +173,13 @@ func (p *Proc) Size() (cols, rows int) {
 // attaches at the size the PTY already has would otherwise keep a replay that
 // was drawn at the wrong size.
 func (p *Proc) Redraw() {
-	if p.cmd.Process == nil {
+	if p.proc == nil {
 		return
 	}
 	if ex, _ := p.Exited(); ex {
 		return
 	}
-	if err := syscall.Kill(-p.cmd.Process.Pid, syscall.SIGWINCH); err != nil {
-		_ = p.cmd.Process.Signal(syscall.SIGWINCH)
-	}
+	procgroup.Redraw(p.proc)
 }
 
 // Snapshot returns the retained scrollback.
@@ -259,22 +257,18 @@ func (p *Proc) subscribeLocked() (<-chan []byte, func()) {
 // Kill hangs up the child's process group, then force-kills it if it is
 // still running two seconds later.
 func (p *Proc) Kill() error {
-	if p.cmd.Process == nil {
+	if p.proc == nil {
 		return nil
 	}
 	if ex, _ := p.Exited(); ex {
 		return nil
 	}
-	pid := p.cmd.Process.Pid
-	if err := syscall.Kill(-pid, syscall.SIGHUP); err != nil {
-		_ = p.cmd.Process.Signal(syscall.SIGHUP)
-	}
+	procgroup.Hangup(p.proc)
 	go func() {
 		select {
 		case <-p.done:
 		case <-time.After(2 * time.Second):
-			_ = syscall.Kill(-pid, syscall.SIGKILL)
-			_ = p.cmd.Process.Kill()
+			procgroup.Kill(p.proc)
 		}
 	}()
 	return nil
