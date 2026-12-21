@@ -36,6 +36,8 @@ final class ContractDriftTests: XCTestCase {
     /// The scan test below fails if Sources/Guild mentions a /v1 path that is not covered here.
     static let calls: [(String, String)] = [
         ("GET", "/v1/health"), ("GET", "/v1/events"), ("POST", "/v1/quit"), ("POST", "/v1/viewing"),
+        ("GET", "/v1/remote"), ("POST", "/v1/remote"), ("POST", "/v1/remote/pairing"), ("POST", "/v1/remote/pair"),
+        ("GET", "/v1/remote/devices"), ("DELETE", "/v1/remote/devices/{id}"),
         ("GET", "/v1/sessions"), ("POST", "/v1/sessions"), ("POST", "/v1/sessions/preflight"),
         ("GET", "/v1/sessions/{id}/attach"), ("GET", "/v1/sessions/{id}/diff"),
         ("GET", "/v1/sessions/{id}/chat"), ("GET", "/v1/sessions/{id}/chat/messages"), ("POST", "/v1/sessions/{id}/chat/send"),
@@ -84,7 +86,7 @@ final class ContractDriftTests: XCTestCase {
 
     /// Calls whose daemon side is being built on another branch and is not in api/openapi.json yet. Move them into `calls`
     /// once the spec has them.
-    static let pendingSpec: [(String, String)] = [("POST", "/v1/remote/pair")]
+    static let pendingSpec: [(String, String)] = []
 
     func testEveryCallTheAppMakesExistsInTheSpec() {
         for (method, path) in Self.calls {
