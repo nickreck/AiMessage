@@ -16,9 +16,9 @@ import (
 // scrubberFor replaces the folders of this Mac a body of the repo could name.
 func (a *Agent) scrubberFor(r Repo) scrubber {
 	return newScrubber(
-		root{r.Path, "<repo>"},
-		root{filepath.Join(a.o.GuildHome, "worktrees"), "<worktrees>"},
-		root{a.o.GuildHome, "<guild>"},
+		root{r.Path, "[repo]"},
+		root{filepath.Join(a.o.GuildHome, "worktrees"), "[worktrees]"},
+		root{a.o.GuildHome, "[guild]"},
 		root{a.o.Home, "~"},
 	)
 }

@@ -8,9 +8,9 @@ import (
 
 func testScrubber() scrubber {
 	return newScrubber(
-		root{"/Users/a/src/app", "<repo>"},
-		root{"/Users/a/.guild/worktrees", "<worktrees>"},
-		root{"/Users/a/.guild", "<guild>"},
+		root{"/Users/a/src/app", "[repo]"},
+		root{"/Users/a/.guild/worktrees", "[worktrees]"},
+		root{"/Users/a/.guild", "[guild]"},
 		root{"/Users/a", "~"},
 	)
 }
@@ -18,12 +18,12 @@ func testScrubber() scrubber {
 func TestScrubReplacesEachRoot(t *testing.T) {
 	sc := testScrubber()
 	for in, want := range map[string]string{
-		"edit /Users/a/src/app/main.go":                    "edit <repo>/main.go",
-		"in /Users/a/src/app":                              "in <repo>",
-		"cd /Users/a/.guild/worktrees/guild/agent-x && ls": "cd <worktrees>/guild/agent-x && ls",
-		"log at /Users/a/.guild/logs/daemon.log":           "log at <guild>/logs/daemon.log",
+		"edit /Users/a/src/app/main.go":                    "edit [repo]/main.go",
+		"in /Users/a/src/app":                              "in [repo]",
+		"cd /Users/a/.guild/worktrees/guild/agent-x && ls": "cd [worktrees]/guild/agent-x && ls",
+		"log at /Users/a/.guild/logs/daemon.log":           "log at [guild]/logs/daemon.log",
 		"see /Users/a/Desktop/x.png, then /Users/a":        "see ~/Desktop/x.png, then ~",
-		`"/Users/a/src/app"`:                               `"<repo>"`,
+		`"/Users/a/src/app"`:                               `"[repo]"`,
 		"twice /Users/a/x and /Users/a/y":                  "twice ~/x and ~/y",
 		"nothing local here":                               "nothing local here",
 	} {
@@ -41,7 +41,7 @@ func TestScrubLeavesLongerNamesAlone(t *testing.T) {
 		"/Users/a-2/x":                    "/Users/a-2/x",
 		"/Users/a/src/application/x":      "~/src/application/x",
 		"/Users/a/.guildx":                "~/.guildx",
-		"/Users/a/.guild/worktreesold/x":  "<guild>/worktreesold/x",
+		"/Users/a/.guild/worktreesold/x":  "[guild]/worktreesold/x",
 		"/Users/a/src/app2 and /Users/ab": "~/src/app2 and /Users/ab",
 	} {
 		if got := sc.scrub(in); got != want {
@@ -51,7 +51,7 @@ func TestScrubLeavesLongerNamesAlone(t *testing.T) {
 }
 
 func TestScrubberSkipsUnsetAndRootFolders(t *testing.T) {
-	sc := newScrubber(root{"", "<repo>"}, root{"/", "<root>"}, root{"relative/dir", "<rel>"}, root{"/Users/a/", "~"})
+	sc := newScrubber(root{"", "[repo]"}, root{"/", "<root>"}, root{"relative/dir", "<rel>"}, root{"/Users/a/", "~"})
 	if len(sc.roots) != 1 || sc.roots[0].path != "/Users/a" {
 		t.Fatalf("roots %+v, want only /Users/a", sc.roots)
 	}
@@ -80,7 +80,7 @@ func TestCleanScrubsAndRedactsEveryString(t *testing.T) {
 			t.Errorf("clean left %q in %s", bad, s)
 		}
 	}
-	for _, want := range []string{`"title":"fix <repo>/x.go"`, `<guild>/state`, `[REDACTED]`, `"count":12345678901234567890`, `"ratio":1.5`, `"done":true`, `"nothing":null`} {
+	for _, want := range []string{`"title":"fix [repo]/x.go"`, `[guild]/state`, `[REDACTED]`, `"count":12345678901234567890`, `"ratio":1.5`, `"done":true`, `"nothing":null`} {
 		if !strings.Contains(s, want) {
 			t.Errorf("clean lost %s: %s", want, s)
 		}
