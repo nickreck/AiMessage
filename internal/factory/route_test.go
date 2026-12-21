@@ -428,27 +428,27 @@ func TestRoutePreferredHonoursTheFitAndFallsBack(t *testing.T) {
 	r := req(KindBackend, 4, RiskLow, ContextMedium) // tier 4: sonnet/high, opus/medium
 
 	// opus is offered in tier 4, so the planner's choice wins over the cheaper sonnet.
-	a := RoutePreferred(r, "opus", cfg, allAvail(), pr, Budget{})
+	a := RoutePreferred(r, Preference{Model: "opus"}, cfg, allAvail(), pr, Budget{})
 	if a.Blocked() || a.Model != "opus" || a.Preferred != "opus" || !strings.Contains(a.Reason, "the planner chose opus") {
 		t.Fatalf("opus at tier 4: %+v", a)
 	}
 	// haiku is only offered in tiers 1-2, two steps below tier 4, so the preference is ignored.
-	a = RoutePreferred(r, "haiku", cfg, allAvail(), pr, Budget{})
+	a = RoutePreferred(r, Preference{Model: "haiku"}, cfg, allAvail(), pr, Budget{})
 	if a.Model != "sonnet" || !strings.Contains(a.Reason, "the planner asked for haiku but it could not take this piece") {
 		t.Fatalf("haiku two tiers down must fall back: %+v", a)
 	}
 	// One tier cheaper is allowed: sonnet/medium lives in tier 3.
-	a = RoutePreferred(req(KindBackend, 5, RiskLow, ContextMedium), "sonnet", cfg, allAvail(), pr, Budget{})
+	a = RoutePreferred(req(KindBackend, 5, RiskLow, ContextMedium), Preference{Model: "sonnet"}, cfg, allAvail(), pr, Budget{})
 	if a.Model != "sonnet" || a.Tier != 4 {
 		t.Fatalf("sonnet one tier down: %+v", a)
 	}
 	// An unavailable preference falls back to the usual route.
-	a = RoutePreferred(r, "opus", cfg, fakeAvail{missing: map[string]bool{"opus": true}}, pr, Budget{})
+	a = RoutePreferred(r, Preference{Model: "opus"}, cfg, fakeAvail{missing: map[string]bool{"opus": true}}, pr, Budget{})
 	if a.Model != "sonnet" || a.Preferred != "opus" {
 		t.Fatalf("missing opus: %+v", a)
 	}
 	// No preference is plain Route.
-	if got, want := RoutePreferred(r, "", cfg, allAvail(), pr, Budget{}), Route(r, cfg, allAvail(), pr, Budget{}); got.Model != want.Model || got.Preferred != "" {
+	if got, want := RoutePreferred(r, Preference{}, cfg, allAvail(), pr, Budget{}), Route(r, cfg, allAvail(), pr, Budget{}); got.Model != want.Model || got.Preferred != "" {
 		t.Fatalf("empty preference: %+v vs %+v", got, want)
 	}
 }
@@ -456,5 +456,88 @@ func TestRoutePreferredHonoursTheFitAndFallsBack(t *testing.T) {
 func TestValidateRejectsUnknownPreferredModel(t *testing.T) {
 	if ValidPlannerModel("gpt") || !ValidPlannerModel("haiku") {
 		t.Fatal("ValidPlannerModel")
+	}
+}
+
+func TestPreferenceOfPutsTheScriptFirst(t *testing.T) {
+	p := Piece{Model: "sonnet"}
+	if got := PreferenceOf(p); got != (Preference{Model: "sonnet"}) {
+		t.Fatalf("planner: %+v", got)
+	}
+	p.ScriptRoute = &ScriptRoute{Reviewer: "haiku", ReviewerScript: "r"}
+	if got := PreferenceOf(p); got != (Preference{Model: "sonnet"}) {
+		t.Fatalf("a script that chose only the reviewer leaves the planner's builder: %+v", got)
+	}
+	p.ScriptRoute.Builder, p.ScriptRoute.BuilderScript = "opus", "pick"
+	if got := PreferenceOf(p); got != (Preference{Model: "opus", Script: "pick"}) {
+		t.Fatalf("script: %+v", got)
+	}
+	if got := PreferenceOf(Piece{}); got != (Preference{}) {
+		t.Fatalf("none: %+v", got)
+	}
+}
+
+// A routing script's builder beats the planner's within RoutePreferred's limits, and the reason
+// names the script whether it was used or refused.
+func TestRoutePreferredByAScript(t *testing.T) {
+	cfg := DefaultConfig()
+	pr := CatalogPrices{}
+	r := req(KindBackend, 4, RiskLow, ContextMedium) // tier 4: sonnet/high, opus/medium
+	p := Piece{Model: "sonnet", ScriptRoute: &ScriptRoute{Builder: "opus", BuilderScript: "pick-models"}}
+	a := RoutePreferred(r, PreferenceOf(p), cfg, allAvail(), pr, Budget{})
+	if a.Model != "opus" || a.Preferred != "opus" || a.PreferredScript != "pick-models" ||
+		!strings.HasPrefix(a.Reason, "the routing script pick-models chose opus; ") || !strings.Contains(strings.Join(a.TierSteps, ","), "routing script pick-models chose opus") {
+		t.Fatalf("the script's choice wins over the planner's sonnet: %+v", a)
+	}
+	// Two tiers away is refused as for the planner, with a reason that names the script.
+	p.ScriptRoute.Builder = "haiku"
+	a = RoutePreferred(r, PreferenceOf(p), cfg, allAvail(), pr, Budget{})
+	if a.Model != "sonnet" || a.PreferredScript != "pick-models" || !strings.Contains(a.Reason, "the routing script pick-models asked for haiku but it could not take this piece, so ") {
+		t.Fatalf("haiku two tiers down: %+v", a)
+	}
+	// Not installed: routed as usual.
+	p.ScriptRoute.Builder = "opus"
+	a = RoutePreferred(r, PreferenceOf(p), cfg, fakeAvail{missing: map[string]bool{"opus": true}}, pr, Budget{})
+	if a.Model != "sonnet" || !strings.Contains(a.Reason, "the routing script pick-models asked for opus") {
+		t.Fatalf("missing opus: %+v", a)
+	}
+	// Over budget: routed as usual (and blocked here, since nothing fits a budget of nothing).
+	a = RoutePreferred(r, PreferenceOf(p), cfg, allAvail(), pr, Budget{Limited: true})
+	if a.Model == "opus" || !strings.Contains(a.Reason, "the routing script pick-models asked for opus") {
+		t.Fatalf("over budget: %+v", a)
+	}
+	// The planner's own preference reads as before.
+	a = RoutePreferred(r, PreferenceOf(Piece{Model: "opus"}), cfg, allAvail(), pr, Budget{})
+	if a.PreferredScript != "" || !strings.HasPrefix(a.Reason, "the planner chose opus; ") {
+		t.Fatalf("planner: %+v", a)
+	}
+}
+
+func TestChooseReviewer(t *testing.T) {
+	priced := fakePrices{"haiku": 1, "sonnet": 3, "opus": 15}
+	script := &ScriptRoute{Reviewer: "opus", ReviewerScript: "pick"}
+	cases := []struct {
+		name  string
+		p     Piece
+		avail fakeAvail
+		want  ReviewerChoice
+	}{
+		{"nothing chosen", Piece{}, allAvail(), ReviewerChoice{Model: "sonnet", By: ReviewerBySetting, Reason: "the reviewer setting"}},
+		{"the master", Piece{ReviewerModel: "haiku"}, allAvail(), ReviewerChoice{Model: "haiku", By: ReviewerByMaster, Reason: "the master chose it"}},
+		{"the script beats the master", Piece{ReviewerModel: "haiku", ScriptRoute: script}, allAvail(),
+			ReviewerChoice{Model: "opus", By: ReviewerByScript, Script: "pick", Reason: "your routing script pick chose it"}},
+		{"a builder-only script leaves the master", Piece{ReviewerModel: "haiku", ScriptRoute: &ScriptRoute{Builder: "opus", BuilderScript: "pick"}}, allAvail(),
+			ReviewerChoice{Model: "haiku", By: ReviewerByMaster, Reason: "the master chose it"}},
+		{"not installed", Piece{ReviewerModel: "opus"}, fakeAvail{missing: map[string]bool{"opus": true}},
+			ReviewerChoice{Model: "sonnet", By: ReviewerByFallback, Reason: "opus was not available, so the reviewer setting was used"}},
+		{"a script's choice not installed", Piece{ReviewerModel: "haiku", ScriptRoute: script}, fakeAvail{missing: map[string]bool{"opus": true}},
+			ReviewerChoice{Model: "sonnet", By: ReviewerByFallback, Script: "pick", Reason: "opus was not available, so the reviewer setting was used"}},
+		{"not priced", Piece{ReviewerModel: "fable"}, allAvail(),
+			ReviewerChoice{Model: "sonnet", By: ReviewerByFallback, Reason: "no price is known for fable, so the reviewer setting was used"}},
+	}
+	for _, c := range cases {
+		if got := ChooseReviewer(c.p, "sonnet", c.avail, priced); got != c.want {
+			t.Errorf("%s: %+v, want %+v", c.name, got, c.want)
+		}
 	}
 }
