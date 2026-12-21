@@ -1,0 +1,484 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Guild cloud: the hosted service that keeps teammates' Guild apps in step per GitHub repo. One private EC2 host behind CloudFront, a NAT instance, an encrypted data volume with daily snapshots, a deploy bucket and a monthly budget alarm. Deployed by .github/workflows/cloud-deploy.yml.",
+  "Parameters": {
+    "AlertEmail": {
+      "Type": "String",
+      "NoEcho": true,
+      "AllowedPattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+      "ConstraintDescription": "must be an email address",
+      "Description": "Where the budget alarm writes. The deploy workflow fills it from the GUILD_CLOUD_ALERT_EMAIL repository variable."
+    },
+    "ImageId": {
+      "Type": "AWS::EC2::Image::Id",
+      "Description": "Amazon Linux 2023 arm64 image for both instances. The deploy workflow picks the latest when it creates the stack and keeps it afterwards, since a new image replaces the instances."
+    },
+    "CloudFrontOriginSecurityGroupId": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^(sg-[0-9a-f]+)?$",
+      "Description": "The CloudFront-VPCOrigins-Service-SG security group CloudFront creates for the VPC origin. Empty until the origin exists; the deploy workflow then fills it in, and the service accepts traffic only from it."
+    }
+  },
+  "Conditions": {
+    "HasOriginSecurityGroup": {
+      "Fn::Not": [{ "Fn::Equals": [{ "Ref": "CloudFrontOriginSecurityGroupId" }, ""] }]
+    }
+  },
+  "Resources": {
+    "Vpc": {
+      "Type": "AWS::EC2::VPC",
+      "Properties": {
+        "CidrBlock": "10.20.0.0/16",
+        "EnableDnsSupport": true,
+        "EnableDnsHostnames": true,
+        "Tags": [{ "Key": "Name", "Value": "guild-cloud" }]
+      }
+    },
+    "InternetGateway": {
+      "Type": "AWS::EC2::InternetGateway",
+      "Properties": {
+        "Tags": [{ "Key": "Name", "Value": "guild-cloud" }]
+      }
+    },
+    "InternetGatewayAttachment": {
+      "Type": "AWS::EC2::VPCGatewayAttachment",
+      "Properties": {
+        "VpcId": { "Ref": "Vpc" },
+        "InternetGatewayId": { "Ref": "InternetGateway" }
+      }
+    },
+    "PublicSubnet": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": { "Ref": "Vpc" },
+        "CidrBlock": "10.20.0.0/24",
+        "AvailabilityZone": { "Fn::Select": [0, { "Fn::GetAZs": "" }] },
+        "MapPublicIpOnLaunch": false,
+        "Tags": [{ "Key": "Name", "Value": "guild-cloud-public" }]
+      }
+    },
+    "PrivateSubnet": {
+      "Type": "AWS::EC2::Subnet",
+      "Properties": {
+        "VpcId": { "Ref": "Vpc" },
+        "CidrBlock": "10.20.1.0/24",
+        "AvailabilityZone": { "Fn::Select": [0, { "Fn::GetAZs": "" }] },
+        "MapPublicIpOnLaunch": false,
+        "Tags": [{ "Key": "Name", "Value": "guild-cloud-private" }]
+      }
+    },
+    "PublicRouteTable": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": {
+        "VpcId": { "Ref": "Vpc" },
+        "Tags": [{ "Key": "Name", "Value": "guild-cloud-public" }]
+      }
+    },
+    "PublicDefaultRoute": {
+      "Type": "AWS::EC2::Route",
+      "DependsOn": "InternetGatewayAttachment",
+      "Properties": {
+        "RouteTableId": { "Ref": "PublicRouteTable" },
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "GatewayId": { "Ref": "InternetGateway" }
+      }
+    },
+    "PublicSubnetRoutes": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": { "Ref": "PublicSubnet" },
+        "RouteTableId": { "Ref": "PublicRouteTable" }
+      }
+    },
+    "PrivateRouteTable": {
+      "Type": "AWS::EC2::RouteTable",
+      "Properties": {
+        "VpcId": { "Ref": "Vpc" },
+        "Tags": [{ "Key": "Name", "Value": "guild-cloud-private" }]
+      }
+    },
+    "PrivateDefaultRoute": {
+      "Type": "AWS::EC2::Route",
+      "Properties": {
+        "RouteTableId": { "Ref": "PrivateRouteTable" },
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "InstanceId": { "Ref": "NatInstance" }
+      }
+    },
+    "PrivateSubnetRoutes": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Properties": {
+        "SubnetId": { "Ref": "PrivateSubnet" },
+        "RouteTableId": { "Ref": "PrivateRouteTable" }
+      }
+    },
+    "NatSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Guild cloud NAT: traffic from the private subnet only",
+        "VpcId": { "Ref": "Vpc" },
+        "SecurityGroupIngress": [
+          {
+            "Description": "Everything the service host sends out",
+            "IpProtocol": "-1",
+            "CidrIp": { "Fn::GetAtt": ["PrivateSubnet", "CidrBlock"] }
+          }
+        ],
+        "Tags": [{ "Key": "Name", "Value": "guild-cloud-nat" }]
+      }
+    },
+    "NatRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "Description": "Guild cloud NAT instance: Systems Manager access only",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": { "Service": "ec2.amazonaws.com" },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          { "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore" }
+        ]
+      }
+    },
+    "NatInstanceProfile": {
+      "Type": "AWS::IAM::InstanceProfile",
+      "Properties": {
+        "Roles": [{ "Ref": "NatRole" }]
+      }
+    },
+    "NatInstance": {
+      "Type": "AWS::EC2::Instance",
+      "DependsOn": "PublicDefaultRoute",
+      "Properties": {
+        "ImageId": { "Ref": "ImageId" },
+        "InstanceType": "t4g.nano",
+        "IamInstanceProfile": { "Ref": "NatInstanceProfile" },
+        "SourceDestCheck": false,
+        "NetworkInterfaces": [
+          {
+            "DeviceIndex": "0",
+            "SubnetId": { "Ref": "PublicSubnet" },
+            "GroupSet": [{ "Ref": "NatSecurityGroup" }],
+            "AssociatePublicIpAddress": true
+          }
+        ],
+        "BlockDeviceMappings": [
+          {
+            "DeviceName": "/dev/xvda",
+            "Ebs": { "VolumeType": "gp3", "Encrypted": true, "DeleteOnTermination": true }
+          }
+        ],
+        "MetadataOptions": { "HttpEndpoint": "enabled", "HttpTokens": "required" },
+        "UserData": { "Fn::Base64": "#!/bin/bash\n# Makes this Amazon Linux 2023 instance the NAT for the Guild cloud stack's private subnet, so the\n# service host can reach GitHub, Systems Manager and S3 without a public address. It runs once, as\n# the NAT instance's user data; template.json carries a copy that template_test.go keeps in step.\nset -euo pipefail\n\ndnf install -y iptables-services\nsystemctl enable --now iptables\n\necho 'net.ipv4.ip_forward = 1' > /etc/sysctl.d/90-guild-nat.conf\nsysctl -p /etc/sysctl.d/90-guild-nat.conf\n\n# Masquerade on the interface that holds the default route, and forward everything the\n# security group lets in (only the private subnet).\nnic=$(ip -o route show default | awk '{print $5; exit}')\niptables -t nat -A POSTROUTING -o \"$nic\" -j MASQUERADE\niptables -F FORWARD\nservice iptables save\n" },
+        "Tags": [{ "Key": "Name", "Value": "guild-cloud-nat" }]
+      }
+    },
+    "ServiceSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Guild cloud service: port 8080 from the CloudFront VPC origin only (ServiceIngressFromCloudFront)",
+        "VpcId": { "Ref": "Vpc" },
+        "Tags": [{ "Key": "Name", "Value": "guild-cloud-service" }]
+      }
+    },
+    "ServiceIngressFromCloudFront": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Condition": "HasOriginSecurityGroup",
+      "DependsOn": "VpcOrigin",
+      "Properties": {
+        "Description": "The service, from CloudFront's VPC origin",
+        "GroupId": { "Ref": "ServiceSecurityGroup" },
+        "IpProtocol": "tcp",
+        "FromPort": 8080,
+        "ToPort": 8080,
+        "SourceSecurityGroupId": { "Ref": "CloudFrontOriginSecurityGroupId" }
+      }
+    },
+    "ServiceRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "Description": "Guild cloud service host: Systems Manager access and reading its releases",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": { "Service": "ec2.amazonaws.com" },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          { "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore" }
+        ],
+        "Policies": [
+          {
+            "PolicyName": "read-releases",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:GetObject",
+                  "Resource": { "Fn::Sub": "${DeployBucket.Arn}/releases/*" }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "ServiceInstanceProfile": {
+      "Type": "AWS::IAM::InstanceProfile",
+      "Properties": {
+        "Roles": [{ "Ref": "ServiceRole" }]
+      }
+    },
+    "ServiceInstance": {
+      "Type": "AWS::EC2::Instance",
+      "DependsOn": ["PrivateDefaultRoute", "PrivateSubnetRoutes"],
+      "Properties": {
+        "ImageId": { "Ref": "ImageId" },
+        "InstanceType": "t4g.micro",
+        "IamInstanceProfile": { "Ref": "ServiceInstanceProfile" },
+        "NetworkInterfaces": [
+          {
+            "DeviceIndex": "0",
+            "SubnetId": { "Ref": "PrivateSubnet" },
+            "GroupSet": [{ "Ref": "ServiceSecurityGroup" }],
+            "AssociatePublicIpAddress": false
+          }
+        ],
+        "BlockDeviceMappings": [
+          {
+            "DeviceName": "/dev/xvda",
+            "Ebs": { "VolumeType": "gp3", "Encrypted": true, "DeleteOnTermination": true }
+          }
+        ],
+        "MetadataOptions": { "HttpEndpoint": "enabled", "HttpTokens": "required" },
+        "Tags": [{ "Key": "Name", "Value": "guild-cloud" }]
+      }
+    },
+    "DataVolume": {
+      "Type": "AWS::EC2::Volume",
+      "DeletionPolicy": "Snapshot",
+      "UpdateReplacePolicy": "Snapshot",
+      "Properties": {
+        "AvailabilityZone": { "Fn::GetAtt": ["PrivateSubnet", "AvailabilityZone"] },
+        "Size": 8,
+        "VolumeType": "gp3",
+        "Encrypted": true,
+        "Tags": [
+          { "Key": "Name", "Value": "guild-cloud-data" },
+          { "Key": "guild-cloud:backup", "Value": { "Ref": "AWS::StackName" } }
+        ]
+      }
+    },
+    "DataVolumeAttachment": {
+      "Type": "AWS::EC2::VolumeAttachment",
+      "Properties": {
+        "InstanceId": { "Ref": "ServiceInstance" },
+        "VolumeId": { "Ref": "DataVolume" },
+        "Device": "/dev/sdf"
+      }
+    },
+    "SnapshotRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "Description": "Lets Data Lifecycle Manager snapshot the Guild cloud data volume",
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": { "Service": "dlm.amazonaws.com" },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          { "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSDataLifecycleManagerServiceRole" }
+        ]
+      }
+    },
+    "DataSnapshots": {
+      "Type": "AWS::DLM::LifecyclePolicy",
+      "Properties": {
+        "Description": "Daily snapshots of the Guild cloud data volume kept for 7 days",
+        "State": "ENABLED",
+        "ExecutionRoleArn": { "Fn::GetAtt": ["SnapshotRole", "Arn"] },
+        "PolicyDetails": {
+          "PolicyType": "EBS_SNAPSHOT_MANAGEMENT",
+          "ResourceTypes": ["VOLUME"],
+          "TargetTags": [{ "Key": "guild-cloud:backup", "Value": { "Ref": "AWS::StackName" } }],
+          "Schedules": [
+            {
+              "Name": "daily",
+              "CopyTags": true,
+              "CreateRule": { "Interval": 24, "IntervalUnit": "HOURS", "Times": ["07:00"] },
+              "RetainRule": { "Count": 7 }
+            }
+          ]
+        }
+      }
+    },
+    "DeployBucket": {
+      "Type": "AWS::S3::Bucket",
+      "Properties": {
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            { "ServerSideEncryptionByDefault": { "SSEAlgorithm": "AES256" } }
+          ]
+        },
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "OwnershipControls": {
+          "Rules": [{ "ObjectOwnership": "BucketOwnerEnforced" }]
+        },
+        "LifecycleConfiguration": {
+          "Rules": [
+            {
+              "Id": "expire-releases",
+              "Status": "Enabled",
+              "Prefix": "releases/",
+              "ExpirationInDays": 30,
+              "AbortIncompleteMultipartUpload": { "DaysAfterInitiation": 1 }
+            }
+          ]
+        },
+        "Tags": [{ "Key": "Name", "Value": "guild-cloud-deploy" }]
+      }
+    },
+    "DeployBucketPolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "Properties": {
+        "Bucket": { "Ref": "DeployBucket" },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "TLSOnly",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "s3:*",
+              "Resource": [
+                { "Fn::GetAtt": ["DeployBucket", "Arn"] },
+                { "Fn::Sub": "${DeployBucket.Arn}/*" }
+              ],
+              "Condition": { "Bool": { "aws:SecureTransport": "false" } }
+            }
+          ]
+        }
+      }
+    },
+    "VpcOrigin": {
+      "Type": "AWS::CloudFront::VpcOrigin",
+      "Properties": {
+        "VpcOriginEndpointConfig": {
+          "Name": { "Ref": "AWS::StackName" },
+          "Arn": { "Fn::Sub": "arn:${AWS::Partition}:ec2:${AWS::Region}:${AWS::AccountId}:instance/${ServiceInstance}" },
+          "HTTPPort": 8080,
+          "HTTPSPort": 443,
+          "OriginProtocolPolicy": "http-only"
+        }
+      }
+    },
+    "Distribution": {
+      "Type": "AWS::CloudFront::Distribution",
+      "Properties": {
+        "DistributionConfig": {
+          "Comment": "Guild cloud",
+          "Enabled": true,
+          "HttpVersion": "http2and3",
+          "IPV6Enabled": true,
+          "PriceClass": "PriceClass_100",
+          "Origins": [
+            {
+              "Id": "guild-cloud",
+              "DomainName": { "Fn::GetAtt": ["ServiceInstance", "PrivateDnsName"] },
+              "VpcOriginConfig": {
+                "VpcOriginId": { "Fn::GetAtt": ["VpcOrigin", "Id"] },
+                "OriginReadTimeout": 30,
+                "OriginKeepaliveTimeout": 5
+              }
+            }
+          ],
+          "DefaultCacheBehavior": {
+            "TargetOriginId": "guild-cloud",
+            "ViewerProtocolPolicy": "https-only",
+            "AllowedMethods": ["GET", "HEAD", "OPTIONS", "PUT", "PATCH", "POST", "DELETE"],
+            "CachedMethods": ["GET", "HEAD"],
+            "Compress": false,
+            "CachePolicyId": "4135ea2d-6df8-44a3-9df3-4b5a84be39ad",
+            "OriginRequestPolicyId": "b689b0a8-53d0-40ab-baf2-68738e2966ac"
+          },
+          "ViewerCertificate": { "CloudFrontDefaultCertificate": true }
+        }
+      }
+    },
+    "MonthlyBudget": {
+      "Type": "AWS::Budgets::Budget",
+      "Properties": {
+        "Budget": {
+          "BudgetName": { "Fn::Sub": "${AWS::StackName}-monthly" },
+          "BudgetType": "COST",
+          "TimeUnit": "MONTHLY",
+          "BudgetLimit": { "Amount": 25, "Unit": "USD" }
+        },
+        "NotificationsWithSubscribers": [
+          {
+            "Notification": {
+              "NotificationType": "ACTUAL",
+              "ComparisonOperator": "GREATER_THAN",
+              "Threshold": 80,
+              "ThresholdType": "PERCENTAGE"
+            },
+            "Subscribers": [{ "SubscriptionType": "EMAIL", "Address": { "Ref": "AlertEmail" } }]
+          },
+          {
+            "Notification": {
+              "NotificationType": "FORECASTED",
+              "ComparisonOperator": "GREATER_THAN",
+              "Threshold": 100,
+              "ThresholdType": "PERCENTAGE"
+            },
+            "Subscribers": [{ "SubscriptionType": "EMAIL", "Address": { "Ref": "AlertEmail" } }]
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "CloudFrontUrl": {
+      "Description": "The address Macs and phones use as the cloud URL",
+      "Value": { "Fn::Sub": "https://${Distribution.DomainName}" }
+    },
+    "VpcId": {
+      "Description": "The VPC the service runs in",
+      "Value": { "Ref": "Vpc" }
+    },
+    "InstanceId": {
+      "Description": "The service host",
+      "Value": { "Ref": "ServiceInstance" }
+    },
+    "DataVolumeId": {
+      "Description": "The EBS volume holding the database",
+      "Value": { "Ref": "DataVolume" }
+    },
+    "DeployBucket": {
+      "Description": "Where the deploy workflow stages releases",
+      "Value": { "Ref": "DeployBucket" }
+    }
+  }
+}
