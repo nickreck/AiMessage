@@ -8,8 +8,9 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
+
+	"github.com/nickreck/guild/internal/procgroup"
 )
 
 // Run asks Claude or Grok for a single text answer on the tool's default model.
@@ -51,8 +52,8 @@ func RunModelContext(parent context.Context, tool, bin, model, prompt string, ti
 	}
 	// Kill the whole process group on timeout or cancel: an agent that spawned helpers
 	// would otherwise keep the output pipes open and Run would not return.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	procgroup.New(cmd)
+	cmd.Cancel = func() error { return procgroup.KillGroup(cmd.Process) }
 	cmd.WaitDelay = 2 * time.Second
 	// The child must not report to guild as if it were a user session.
 	cmd.Env = append(os.Environ(), "GUILD_CAPTURE=1", "GUILD_SESSION=")

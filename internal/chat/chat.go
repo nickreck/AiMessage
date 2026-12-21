@@ -13,8 +13,9 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
+
+	"github.com/nickreck/guild/internal/procgroup"
 )
 
 // maxLine is the longest output line accepted; a tool result can be large.
@@ -85,7 +86,7 @@ func Start(argv []string, dir string, env []string, opts Options) (*Chat, error)
 		cmd.Env = env
 	}
 	// Its own process group, so Kill reaches the tools the agent started too.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	procgroup.New(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -688,17 +689,14 @@ func (ch *Chat) Kill() error {
 	if ex, _ := ch.Exited(); ex {
 		return nil
 	}
-	pid := ch.cmd.Process.Pid
+	proc := ch.cmd.Process
 	_ = ch.stdin.Close()
-	if err := syscall.Kill(-pid, syscall.SIGTERM); err != nil {
-		_ = ch.cmd.Process.Signal(syscall.SIGTERM)
-	}
+	procgroup.Terminate(proc)
 	go func() {
 		select {
 		case <-ch.done:
 		case <-time.After(2 * time.Second):
-			_ = syscall.Kill(-pid, syscall.SIGKILL)
-			_ = ch.cmd.Process.Kill()
+			procgroup.Kill(proc)
 		}
 	}()
 	return nil

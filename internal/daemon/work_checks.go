@@ -9,15 +9,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/nickreck/guild/internal/factory"
 	"github.com/nickreck/guild/internal/gitx"
 	"github.com/nickreck/guild/internal/id"
 	"github.com/nickreck/guild/internal/paths"
+	"github.com/nickreck/guild/internal/procgroup"
 	"github.com/nickreck/guild/internal/store"
 	"github.com/nickreck/guild/internal/work"
 )
@@ -103,12 +104,29 @@ func checkEnv(ref, base string) []string {
 	return append(env, "GUILD_BRANCH="+ref, "GUILD_BASE="+base, "PYTHONDONTWRITEBYTECODE=1")
 }
 
+// findPython finds a Python 3 interpreter. Windows usually names it python (or
+// the py launcher) rather than python3, and its python3 may be the Store stub.
+func findPython() (string, error) {
+	names := []string{"python3"}
+	if runtime.GOOS == "windows" {
+		names = []string{"python", "py", "python3"}
+	}
+	var err error
+	for _, n := range names {
+		var p string
+		if p, err = exec.LookPath(n); err == nil {
+			return p, nil
+		}
+	}
+	return "", err
+}
+
 // runCheck runs one script with python3 in dir and returns whether it exited 0 and the end of its
 // output.
 func runCheck(dir, script string, env []string, timeout time.Duration) (bool, string) {
-	py, err := exec.LookPath("python3")
+	py, err := findPython()
 	if err != nil {
-		return false, "python3 was not found on this Mac, so the check could not run"
+		return false, "python3 was not found on this computer, so the check could not run"
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -118,8 +136,8 @@ func runCheck(dir, script string, env []string, timeout time.Duration) (bool, st
 	cmd.Stdout, cmd.Stderr = tail, tail
 	// Stop the whole process group on timeout: a script's own children would otherwise keep the pipe
 	// open, so every timed-out check waited out WaitDelay and left them running.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	procgroup.New(cmd)
+	cmd.Cancel = func() error { return procgroup.KillGroup(cmd.Process) }
 	cmd.WaitDelay = 5 * time.Second // a child that escaped the group must not hold the check forever
 	err = cmd.Run()
 	switch {
