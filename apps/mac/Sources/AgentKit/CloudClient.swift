@@ -1,0 +1,278 @@
+import Foundation
+
+/// What a cloud feed yields.
+public enum CloudFeedEvent: Equatable, Sendable {
+    /// The feed (re)connected. Records written while it was down follow, from the last one seen.
+    case connected
+    /// A record was written.
+    case record(CloudRecord)
+    /// A command for the Mac reading the feed to run (only with a machine id).
+    case command(CloudCommand)
+    /// A command got its result.
+    case commandResult(CloudCommand)
+    /// The connection dropped, with the error if it failed with one; the feed reconnects after
+    /// a backoff.
+    case dropped(CloudError?)
+    /// The feed stopped for good with this error, such as a token GitHub refused. Open a new
+    /// feed, from the last record seen, once the person has acted.
+    case ended(CloudError)
+}
+
+/// Talks to the hosted Guild cloud: one base address, every call signed with the person's GitHub
+/// App token. The token is sent to that address only: requests are built from it alone, and
+/// redirects are never followed.
+public final class CloudClient: Sendable {
+    /// The cloud's address, such as https://d111111abcdef8.cloudfront.net, without a trailing slash.
+    public let baseURL: URL
+
+    private let token: String
+    private let session: URLSession
+    private let wait: @Sendable (Duration) async throws -> Void
+
+    /// How long a call may wait for its answer.
+    static let callTimeout: TimeInterval = 30
+    /// How long the feed may stay silent. The cloud pings every 15s, so a longer silence means the
+    /// connection is gone.
+    static let feedIdleTimeout: TimeInterval = 45
+    /// The most of an error body read; an error body is a short JSON object.
+    static let errorBodyLimit = 64 * 1024
+    /// The most bytes of the feed held before they go to the parser.
+    static let feedChunkSize = 4096
+
+    /// A client for the cloud at baseURL, or nil when baseURL is not a cloud address (see address(_:)).
+    public convenience init?(baseURL: String, token: String) {
+        self.init(baseURL: baseURL, token: token, configuration: .ephemeral, wait: { try await Task.sleep(for: $0) })
+    }
+
+    /// Takes the URLSession configuration (tests stub the network through its protocol classes)
+    /// and the wait between reconnects.
+    init?(baseURL: String, token: String, configuration: URLSessionConfiguration,
+          wait: @escaping @Sendable (Duration) async throws -> Void) {
+        guard let url = Self.address(baseURL) else { return nil }
+        self.baseURL = url
+        self.token = token
+        self.wait = wait
+        let config = configuration.copy() as! URLSessionConfiguration
+        config.urlCache = nil
+        config.requestCachePolicy = .reloadIgnoringLocalCacheData
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        session = URLSession(configuration: config, delegate: RedirectRefusal(), delegateQueue: nil)
+    }
+
+    deinit { session.invalidateAndCancel() }
+
+    /// The cloud address text names, normalized, or nil when it is not one: it must be https (or
+    /// http to this device itself, for a cloud run locally), with a host and nothing after it but
+    /// an optional slash.
+    public static func address(_ text: String) -> URL? {
+        guard let parts = URLComponents(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = parts.scheme?.lowercased(), let host = parts.host, !host.isEmpty,
+              parts.user == nil, parts.password == nil, parts.query == nil, parts.fragment == nil,
+              parts.path.isEmpty || parts.path == "/"
+        else { return nil }
+        let loopback = ["localhost", "127.0.0.1", "::1"].contains(host.lowercased())
+        guard scheme == "https" || (scheme == "http" && loopback) else { return nil }
+        var origin = URLComponents()
+        origin.scheme = scheme
+        origin.host = host
+        origin.port = parts.port
+        return origin.url
+    }
+
+    // MARK: Calls
+
+    /// The signed-in GitHub account.
+    public func me() async throws -> CloudMe {
+        try await call("GET", "/v1/me")
+    }
+
+    /// The signed-in person's Macs and the repos each syncs.
+    public func machines() async throws -> [CloudMachine] {
+        try await call("GET", "/v1/machines")
+    }
+
+    /// The repo's records written after the seq after, at most limit (1...500) of them.
+    public func records(_ repo: CloudRepo, after: Int64 = 0, limit: Int = 200) async throws -> CloudRecordPage {
+        try await call("GET", "/v1/repos/\(repo.slug)/records",
+                       query: [URLQueryItem(name: "after", value: String(after)),
+                               URLQueryItem(name: "limit", value: String(limit))])
+    }
+
+    /// Asks the Mac that owns target to do action: target is a record id of the action's kind, or
+    /// a machine id for work.create. Sending the same idemKey again returns the command already sent.
+    public func send(_ action: CloudAction, to target: String, in repo: CloudRepo,
+                     idemKey: String = UUID().uuidString) async throws -> CloudCommand {
+        let post: [String: Any] = [
+            "kind": action.targetKind, "id": target, "action": action.name, "idem_key": idemKey,
+            "args": try JSONSerialization.jsonObject(with: action.encodedArgs()),
+        ]
+        return try await call("POST", "/v1/repos/\(repo.slug)/commands",
+                              body: try JSONSerialization.data(withJSONObject: post, options: .sortedKeys))
+    }
+
+    /// A command and, once it has one, its result.
+    public func command(_ id: String, in repo: CloudRepo) async throws -> CloudCommand {
+        try await call("GET", "/v1/repos/\(repo.slug)/commands/\(Self.segment(id))")
+    }
+
+    // MARK: Feed
+
+    /// The repo's changes as they happen: the records written after the record seq lastEventID
+    /// (from now on when it is empty), command results, and, with machineID, the commands that
+    /// Mac is to run. It reconnects with backoff after a drop, a network failure or a 5xx,
+    /// resuming after the last record it yielded; any other refusal, such as a 401, ends it.
+    public func feed(_ repo: CloudRepo, machineID: String = "", after lastEventID: String = "") -> AsyncStream<CloudFeedEvent> {
+        AsyncStream { continuation in
+            let task = Task {
+                await self.streamFeed(repo, machineID: machineID, after: lastEventID, into: continuation)
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in task.cancel() }
+        }
+    }
+
+    private func streamFeed(_ repo: CloudRepo, machineID: String, after: String,
+                            into continuation: AsyncStream<CloudFeedEvent>.Continuation) async {
+        var backoff = RemoteBackoff()
+        var last = after
+        while !Task.isCancelled {
+            do {
+                try await readFeed(repo, machineID: machineID, after: last) {
+                    backoff.reset()
+                    continuation.yield(.connected)
+                } onEvent: { event in
+                    if !event.lastEventID.isEmpty { last = event.lastEventID }
+                    if let decoded = Self.decode(event) { continuation.yield(decoded) }
+                }
+                continuation.yield(.dropped(nil))
+            } catch let error as CloudError {
+                guard error.isRetryable else {
+                    continuation.yield(.ended(error))
+                    return
+                }
+                continuation.yield(.dropped(error))
+            } catch {
+                return // cancelled
+            }
+            do { try await wait(backoff.next()) } catch { return }
+        }
+    }
+
+    /// Reads one connection of the feed until it ends.
+    private func readFeed(_ repo: CloudRepo, machineID: String, after: String, onConnected: () -> Void,
+                          onEvent: (ServerSentEvent) -> Void) async throws {
+        var request = request("GET", "/v1/repos/\(repo.slug)/feed",
+                              query: machineID.isEmpty ? [] : [URLQueryItem(name: "machine_id", value: machineID)],
+                              timeout: Self.feedIdleTimeout)
+        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
+        if !after.isEmpty { request.setValue(after, forHTTPHeaderField: "Last-Event-ID") }
+        let bytes = try await answer(to: request)
+        onConnected()
+        try await network { try await Self.forEachEvent(in: bytes, onEvent) }
+    }
+
+    private static func decode(_ event: ServerSentEvent) -> CloudFeedEvent? {
+        let decoder = JSONDecoder()
+        switch event.name {
+        case "record": return (try? decoder.decode(CloudRecord.self, from: event.data)).map { .record($0) }
+        case "command": return (try? decoder.decode(CloudCommand.self, from: event.data)).map { .command($0) }
+        case "command_result": return (try? decoder.decode(CloudCommand.self, from: event.data)).map { .commandResult($0) }
+        default: return nil
+        }
+    }
+
+    /// Parses an event stream into events. Bytes go to the parser in chunks, each ending at a
+    /// newline (so an event is delivered as soon as its blank line arrives) or at feedChunkSize.
+    static func forEachEvent<Bytes: AsyncSequence>(in bytes: Bytes, _ onEvent: (ServerSentEvent) -> Void) async throws
+        where Bytes.Element == UInt8 {
+        var parser = ServerSentEventParser()
+        var chunk: [UInt8] = []
+        chunk.reserveCapacity(feedChunkSize)
+        for try await byte in bytes {
+            chunk.append(byte)
+            guard byte == UInt8(ascii: "\n") || chunk.count >= feedChunkSize else { continue }
+            parser.feed(Data(chunk)).forEach(onEvent)
+            chunk.removeAll(keepingCapacity: true)
+        }
+    }
+
+    // MARK: Internals
+
+    private func call<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [],
+                                    body: Data? = nil) async throws -> T {
+        var request = request(method, path, query: query, timeout: Self.callTimeout)
+        if let body {
+            request.httpBody = body
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        }
+        let bytes = try await answer(to: request)
+        let data = try await network { try await Self.prefix(of: bytes, limit: .max) } // the whole body
+        do {
+            return try JSONDecoder().decode(T.self, from: data)
+        } catch {
+            throw CloudError.badAnswer(String(describing: error))
+        }
+    }
+
+    /// Sends request and returns the body of a success; a failing status throws its CloudError,
+    /// read from at most errorBodyLimit bytes of the body.
+    private func answer(to request: URLRequest) async throws -> URLSession.AsyncBytes {
+        let (bytes, response) = try await network { try await self.session.bytes(for: request) }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(status) else {
+            let body = (try? await Self.prefix(of: bytes, limit: Self.errorBodyLimit)) ?? Data()
+            throw CloudError.from(status: status, body: body)
+        }
+        return bytes
+    }
+
+    /// Runs work, turning a network failure into CloudError.unreachable and URLSession's own
+    /// cancellation into the task's.
+    private func network<T>(_ work: () async throws -> T) async throws -> T {
+        do {
+            return try await work()
+        } catch let error as URLError {
+            if Task.isCancelled { throw CancellationError() }
+            throw CloudError.unreachable(error.localizedDescription)
+        }
+    }
+
+    /// The first limit bytes of bytes; the rest is never read.
+    static func prefix<Bytes: AsyncSequence>(of bytes: Bytes, limit: Int) async throws -> Data where Bytes.Element == UInt8 {
+        var body = Data()
+        for try await byte in bytes {
+            body.append(byte)
+            if body.count >= limit { break }
+        }
+        return body
+    }
+
+    private func request(_ method: String, _ path: String, query: [URLQueryItem] = [], timeout: TimeInterval) -> URLRequest {
+        var parts = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)!
+        parts.percentEncodedPath = path
+        parts.queryItems = query.isEmpty ? nil : query
+        var request = URLRequest(url: parts.url!, timeoutInterval: timeout)
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        return request
+    }
+
+    /// text as one percent-encoded path segment.
+    static func segment(_ text: String) -> String {
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        return text.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+    }
+}
+
+/// Refuses every redirect, so the token never follows one to another address; the redirect
+/// comes back as a failing status instead.
+private final class RedirectRefusal: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? { nil }
+}
+
+extension CloudClient: SecretRedacting {
+    public var redactedFields: [(String, Any)] { [("baseURL", baseURL), ("token", redacted(token))] }
+}

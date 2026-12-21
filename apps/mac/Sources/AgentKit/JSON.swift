@@ -31,3 +31,26 @@ public func settingText(_ value: Any) -> String {
     }
     return String(data: data, encoding: .utf8) ?? ""
 }
+
+extension KeyedDecodingContainer {
+    /// The value under key, or fallback when it is left out or null (Go's omitempty and nil
+    /// slices). A value of the wrong type still fails.
+    func lenient<T: Decodable>(_ key: Key, _ fallback: T) throws -> T {
+        try decodeIfPresent(T.self, forKey: key) ?? fallback
+    }
+
+    /// The RFC 3339 time under key, as Go writes time.Time (fractional seconds and any offset
+    /// allowed), or nil when it is left out, null, empty or Go's zero time. Text that is not a
+    /// time fails.
+    func time(_ key: Key) throws -> Date? {
+        let text = try lenient(key, "")
+        if text.isEmpty { return nil }
+        guard let date = SessionOrder.date(text) else {
+            throw DecodingError.dataCorruptedError(forKey: key, in: self, debugDescription: "\(text) is not an RFC 3339 time")
+        }
+        return date == goZeroTime ? nil : date
+    }
+}
+
+/// Go's zero time.Time, 0001-01-01T00:00:00Z, which it writes for a time never set.
+private let goZeroTime = SessionOrder.date("0001-01-01T00:00:00Z")

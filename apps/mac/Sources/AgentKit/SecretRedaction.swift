@@ -1,6 +1,6 @@
 import Foundation
 
-/// A type that holds a secret (a device token, a GitHub token, a pairing code) and must never
+/// A type that holds a secret (a GitHub token, a refresh token, a device code) and must never
 /// print it: print, debugPrint, dump, string interpolation and XCTest failure messages all show
 /// redactedFields instead of the stored properties.
 public protocol SecretRedacting: CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
