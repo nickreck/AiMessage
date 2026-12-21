@@ -111,17 +111,24 @@ type GraphView struct {
 	RubricVersion int    `json:"rubric_version"`
 	RubricHash    string `json:"rubric_hash,omitempty"`
 	// Stale is true when the plan has been revised since the graph was submitted.
-	Stale            bool        `json:"stale,omitempty"`
-	PlanGrade        int         `json:"plan_grade"`
-	PlanGradeReasons []string    `json:"plan_grade_reasons,omitempty"`
-	MaxPieceGrade    int         `json:"max_piece_grade"`
-	EstLowMicros     int64       `json:"est_low_micros"`
-	EstHighMicros    int64       `json:"est_high_micros"`
-	EstLowUSD        float64     `json:"est_low_usd"`
-	EstHighUSD       float64     `json:"est_high_usd"`
-	Blocked          int         `json:"blocked"`
-	CreatedAt        time.Time   `json:"created_at"`
-	Pieces           []PieceView `json:"pieces"`
+	Stale            bool     `json:"stale,omitempty"`
+	PlanGrade        int      `json:"plan_grade"`
+	PlanGradeReasons []string `json:"plan_grade_reasons,omitempty"`
+	MaxPieceGrade    int      `json:"max_piece_grade"`
+	EstLowMicros     int64    `json:"est_low_micros"`
+	EstHighMicros    int64    `json:"est_high_micros"`
+	EstLowUSD        float64  `json:"est_low_usd"`
+	EstHighUSD       float64  `json:"est_high_usd"`
+	// EstP50Sec and EstP85Sec are how long building and reviewing the graph is likely (p50) and at
+	// the latest expected (p85) to take once approved, in seconds; EstTimeBasis is "history" (from
+	// this Mac's past pieces) or "defaults" (a rough guess). All are zero or empty once every piece
+	// is finished.
+	EstP50Sec    int64       `json:"estimate_p50_sec"`
+	EstP85Sec    int64       `json:"estimate_p85_sec"`
+	EstTimeBasis string      `json:"estimate_time_basis,omitempty"`
+	Blocked      int         `json:"blocked"`
+	CreatedAt    time.Time   `json:"created_at"`
+	Pieces       []PieceView `json:"pieces"`
 }
 
 // pricingProbe is the usage a model is priced with to find out whether it has a price at all.
@@ -159,6 +166,7 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 	}
 	v := &GraphView{RubricVersion: graph.RubricVersion, RubricHash: graph.RubricHash, Version: g.Version, PlanVersion: w.PlanVersion, Stale: g.Version < w.PlanVersion, PlanGrade: g.PlanGrade, CreatedAt: g.CreatedAt, Pieces: []PieceView{}}
 	final := make([]int, 0, len(graph.Pieces))
+	unfinished := false
 	latest := s.latestReviews(w.ID)
 	reviewers := s.reviewerChoices(w.ID)
 	for _, p := range graph.Pieces {
@@ -189,11 +197,16 @@ func (s *Service) graphView(w store.Work, maxVersion int) (*GraphView, error) {
 		if row.Status == store.PieceStatusBlocked {
 			v.Blocked++
 		}
+		unfinished = unfinished || !factory.Done(row.Status) && row.Status != store.PieceStatusFailed
 		v.Pieces = append(v.Pieces, pv)
 	}
 	plan := factory.GradePlan(graph, final)
 	v.PlanGradeReasons, v.MaxPieceGrade = plan.Reasons, plan.Max
 	v.EstLowUSD, v.EstHighUSD = usdOf(v.EstLowMicros), usdOf(v.EstHighMicros)
+	if unfinished { // reading the history costs a pass over the ledger, so a finished graph skips it
+		d := factory.EstimateDuration(graph, final, s.pieceHistory(), s.maxBuilders())
+		v.EstP50Sec, v.EstP85Sec, v.EstTimeBasis = int64(d.P50/time.Second), int64(d.P85/time.Second), d.Basis
+	}
 	return v, nil
 }
 
@@ -225,6 +238,7 @@ func estimateData(v *GraphView) map[string]any {
 	return map[string]any{
 		"estimate_low_usd": v.EstLowUSD, "estimate_high_usd": v.EstHighUSD,
 		"estimate_low_micros": v.EstLowMicros, "estimate_high_micros": v.EstHighMicros,
+		"estimate_p50_sec": v.EstP50Sec, "estimate_p85_sec": v.EstP85Sec, "estimate_time_basis": v.EstTimeBasis,
 		"plan_grade": v.PlanGrade, "pieces": len(v.Pieces), "blocked_pieces": v.Blocked,
 	}
 }
@@ -562,7 +576,8 @@ func (s *Service) storePlanGraph(workID string, graph factory.Graph, failed []sc
 		s.overlapScanSoon(workID)
 	}
 	reply := map[string]any{"status": "stored", "version": version, "plan_grade": plan.Grade, "max_piece_grade": plan.Max,
-		"estimate_low_usd": view.EstLowUSD, "estimate_high_usd": view.EstHighUSD, "blocked": view.Blocked, "unchanged": same}
+		"estimate_low_usd": view.EstLowUSD, "estimate_high_usd": view.EstHighUSD,
+		"estimate_p50_sec": view.EstP50Sec, "estimate_p85_sec": view.EstP85Sec, "estimate_time_basis": view.EstTimeBasis, "blocked": view.Blocked, "unchanged": same}
 	if len(plan.Reasons) > 0 {
 		reply["plan_grade_reasons"] = plan.Reasons
 	}
@@ -578,7 +593,7 @@ func (s *Service) storePlanGraph(workID string, graph factory.Graph, failed []sc
 	case same:
 		reply["note"] = "This graph was already stored; nothing changed."
 	default:
-		reply["note"] = "Stored and routed. If the plan is ready, call submit_plan: the owner sees the estimated cost when they approve."
+		reply["note"] = "Stored and routed. If the plan is ready, call submit_plan: the owner sees the estimated cost and time when they approve."
 	}
 	if len(failed) > 0 {
 		reply["note"] = reply["note"].(string) + scriptFailureNote(failed)
