@@ -101,7 +101,7 @@ func (c *client) send(ctx context.Context, method, path string, body []byte, hdr
 		}
 		resp, err := c.http.Do(req)
 		if err != nil {
-			return nil, fmt.Errorf("the cloud could not be reached: %w", err)
+			return nil, fmt.Errorf("the cloud %w: %v", ErrUnreachable, err)
 		}
 		if resp.StatusCode != http.StatusUnauthorized || failed != "" {
 			return resp, nil
@@ -125,7 +125,7 @@ func readReply(resp *http.Response, out any) error {
 		return nil
 	}
 	if err := json.NewDecoder(rd).Decode(out); err != nil {
-		return fmt.Errorf("the cloud's reply is unreadable: %w", err)
+		return fmt.Errorf("%w: the cloud's reply is unreadable: %v", ErrUnreachable, err)
 	}
 	return nil
 }

@@ -1218,6 +1218,67 @@
         ],
         "type": "object"
       },
+      "CloudCommandRequest": {
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "args": {
+            "format": "byte",
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "idem_key": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "args",
+          "id",
+          "idem_key",
+          "kind",
+          "repo"
+        ],
+        "type": "object"
+      },
+      "CloudRecords": {
+        "properties": {
+          "records": {
+            "items": {
+              "$ref": "#/components/schemas/MirroredRecord"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "records"
+        ],
+        "type": "object"
+      },
+      "CloudRepoRequest": {
+        "properties": {
+          "on": {
+            "type": "boolean"
+          },
+          "repo": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "on",
+          "repo"
+        ],
+        "type": "object"
+      },
       "CodeFactBindings": {
         "properties": {
           "cross_cutting": {
@@ -1300,6 +1361,18 @@
             "type": "string"
           },
           "claude_path": {
+            "type": "string"
+          },
+          "cloud_github_client_id": {
+            "type": "string"
+          },
+          "cloud_repos": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "cloud_url": {
             "type": "string"
           },
           "embedder": {
@@ -1538,6 +1611,9 @@
           "claude_args",
           "claude_fallback",
           "claude_path",
+          "cloud_github_client_id",
+          "cloud_repos",
+          "cloud_url",
           "embedder",
           "grok_args",
           "grok_fallback",
@@ -3704,6 +3780,59 @@
         ],
         "type": "object"
       },
+      "MirroredRecord": {
+        "properties": {
+          "body": {
+            "format": "byte",
+            "type": "string"
+          },
+          "deleted": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "machine_id": {
+            "type": "string"
+          },
+          "mine": {
+            "type": "boolean"
+          },
+          "repo": {
+            "type": "string"
+          },
+          "seq": {
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "body",
+          "deleted",
+          "id",
+          "kind",
+          "login",
+          "machine_id",
+          "mine",
+          "repo",
+          "seq",
+          "updated_at",
+          "version"
+        ],
+        "type": "object"
+      },
       "ModeRequest": {
         "properties": {
           "mode": {
@@ -5371,6 +5500,38 @@
         ],
         "type": "object"
       },
+      "RepoStatus": {
+        "properties": {
+          "connected": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "syncable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "connected",
+          "name",
+          "on",
+          "syncable"
+        ],
+        "type": "object"
+      },
       "ResizeRequest": {
         "properties": {
           "cols": {
@@ -6818,6 +6979,47 @@
         ],
         "type": "object"
       },
+      "SignIn": {
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "interval": {
+            "type": "integer"
+          },
+          "user_code": {
+            "type": "string"
+          },
+          "verification_uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "expires_at",
+          "interval",
+          "user_code",
+          "verification_uri"
+        ],
+        "type": "object"
+      },
+      "SignInPoll": {
+        "properties": {
+          "interval": {
+            "type": "integer"
+          },
+          "login": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status"
+        ],
+        "type": "object"
+      },
       "Skill": {
         "properties": {
           "allow_commands": {
@@ -7312,6 +7514,44 @@
           "key",
           "label",
           "spend_usd"
+        ],
+        "type": "object"
+      },
+      "Status": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "login": {
+            "type": "string"
+          },
+          "machine_id": {
+            "type": "string"
+          },
+          "machine_name": {
+            "type": "string"
+          },
+          "repos": {
+            "items": {
+              "$ref": "#/components/schemas/RepoStatus"
+            },
+            "type": "array"
+          },
+          "sign_in": {
+            "$ref": "#/components/schemas/SignIn"
+          },
+          "signed_in": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "machine_name",
+          "repos",
+          "signed_in",
+          "url"
         ],
         "type": "object"
       },
@@ -9762,6 +10002,286 @@
           }
         },
         "summary": "Start an open bug's fix as the owner chose (as errand or commission): an errand is a quick session in the bug's repository (with the commission's work_id for a bug of a commission), whose prompt is the fix; a commission is a new work item whose objective carries the bug, the feature's objective, its pull request and branch, linked to the original in both ledgers. A bug of an errand starts from the errand's base branch and its fix is told what the errand was asked and its pull request or branch; a bug linked to nothing starts from the default branch. An issue's fix is asked to write Fixes #N in its pull request. The bug becomes fixing, and fixed when the fix's pull request is merged; a fix that ends any other way returns it to open. 400 for another as; 409 unless the bug is open, or with budget_warning when over budget (resend with confirm_budget true)."
+      }
+    },
+    "/v1/cloud": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Cloud sync: cloud_url (empty means sync is off and nothing connects), whether this Mac is signed in and as whom, its machine id and name, a sign-in in progress, and every repo with its GitHub slug, whether it can sync (a github.com origin), whether sync is on and its feed open, and its last error. Reads nothing remote."
+      }
+    },
+    "/v1/cloud/commands": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudCommandRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Command"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Send a command through the cloud to the machine that owns its target (kind machine: one of your own machines, id its machine id). The cloud's refusals keep their status and code (403 repo or machine, 404 no such record, 400 bad args); 409 when this Mac does not sync the repo or cloud_url is empty, 401 when not signed in. Returns the command; poll it for its result."
+      }
+    },
+    "/v1/cloud/commands/{owner}/{name}/{cid}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "owner",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "cid",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Command"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "A command sent in the synced repo owner/name, with its status (pending, done, rejected or failed) and message once the owning machine has run it."
+      }
+    },
+    "/v1/cloud/records": {
+      "get": {
+        "parameters": [
+          {
+            "in": "query",
+            "name": "repo",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CloudRecords"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "The mirrored records of the synced repos that are not deleted, every machine's: of repo (a slug, owner/repo) and kind (work, session, todo) when given, in each repo's seq order. mine marks this Mac's own."
+      }
+    },
+    "/v1/cloud/repos": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CloudRepoRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Turn cloud sync on or off for a repo (by name). Only a repo with a github.com origin can sync (400 otherwise; 404 for an unknown repo). Turned off, its records are deleted from the cloud and its mirror forgotten. Returns the status."
+      }
+    },
+    "/v1/cloud/signin": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignIn"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Start signing in with GitHub's device flow: enter user_code at verification_uri, then poll. 409 without a cloud_url; 502 when GitHub cannot be reached."
+      }
+    },
+    "/v1/cloud/signin/poll": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInPoll"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Ask once whether the code was entered (no sooner than interval seconds; an early poll is answered pending without asking GitHub). status is pending, signed_in (the tokens are saved in the Keychain and syncing starts), expired or denied. 409 when no sign-in is in progress."
+      }
+    },
+    "/v1/cloud/signout": {
+      "post": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Remove the cloud tokens from the Keychain, close the feeds and forget the mirror. The machine id is kept. Returns the status."
       }
     },
     "/v1/cost": {

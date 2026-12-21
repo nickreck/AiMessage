@@ -23,6 +23,10 @@ var ErrNotSynced = errors.New("cloud sync is off for this repo on this Mac")
 // ErrUnknownRepo: a repo name the settings do not have.
 var ErrUnknownRepo = errors.New("no such repo")
 
+// ErrCannotSync: a repo without a github.com origin, which sync cannot be turned on for, or a
+// repo slug that is not one.
+var ErrCannotSync = errors.New("this repo cannot sync")
+
 // Status is the state of cloud sync, as GET /v1/cloud shows it.
 type Status struct {
 	// URL is cloud_url; empty means sync is off and nothing connects.
@@ -269,7 +273,7 @@ func (a *Agent) SetRepo(name string, on bool) error {
 		return fmt.Errorf("%w %q", ErrUnknownRepo, name)
 	}
 	if _, err := RepoSlug(cfg.Repos[i].Path); on && err != nil {
-		return err
+		return fmt.Errorf("%w: %v", ErrCannotSync, err)
 	}
 	repos := make([]string, 0, len(cfg.CloudRepos)+1)
 	for _, n := range cfg.CloudRepos {
@@ -333,7 +337,7 @@ func (a *Agent) Command(ctx context.Context, slug, cid string) (wire.Command, er
 func (a *Agent) syncedClient(slug string) (*client, error) {
 	slug, err := wire.ParseSlug(slug)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", ErrCannotSync, err)
 	}
 	cfg, err := a.o.Store.LoadConfig()
 	if err != nil {
