@@ -20,7 +20,7 @@ Click a request in the list on the left. Top to bottom:
 - **Pieces**: the plan cut into pieces, with who builds each, where it stands and what it cost.
 - **Deliverable**: the link to what was built, once there is one.
 - **Spend**: "$1.20 of $5.00" with a bar, and the split between master and builder. **Change budget** is there too.
-- **How involved do you want to be?** The slider, live.
+- **How involved do you want to be?** The same control as the New commission form, live: a change applies at once.
 - **Message the master**: type to it at any time. **Chat with the master** at the top opens the conversation as a panel on the right; Esc or a click on the dimmed page closes it.
 - **Activity**: what happened, in plain sentences, newest first, with filters.
 - **Agents**, folded away: "Master: Opus 5.5", "Builder: Sonnet 4.5", with **Open session** to read an agent's chat.

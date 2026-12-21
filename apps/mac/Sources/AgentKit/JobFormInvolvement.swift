@@ -6,7 +6,7 @@ import Foundation
 /// The form stores the same two values as the rest of the app: `level` (the preset) and `dials` (nil while the
 /// job follows its preset). A level outside 1…9 resolves to the policy's default, as the daemon does.
 public enum JobFormInvolvement {
-    /// What the form shows: an engineer gets the eight dials; a domain expert picks a preset or fine-tunes.
+    /// What the form shows: an engineer gets the six dials; a domain expert picks a preset or fine-tunes.
     public enum Layout: Equatable, Sendable {
         case dialsOnly
         case presetOrFineTune
@@ -41,7 +41,7 @@ public enum JobFormInvolvement {
     }
 
     /// The dials in force, for the rows to show: the job's own dials, else the preset's, else the middle when the
-    /// presets have not loaded (the same fallback `JobDialsControl` uses).
+    /// presets have not loaded.
     public static func effectiveDials(_ policy: WorkPolicySet, level: Int, dials: WorkDials?) -> WorkDials {
         policy.dials(policy.resolve(level), fineTuned: dials) ?? WorkDials()
     }
@@ -65,5 +65,11 @@ public enum JobFormInvolvement {
     /// Reset: back to the preset as it is. Offered only while the dials are custom.
     public static func reset(_ policy: WorkPolicySet, _ state: Involvement) -> Involvement {
         choosePreset(policy, level: state.level)
+    }
+
+    /// What a live job stores after an action: nil when the action left the level and dials as they were (nothing to
+    /// send), else the new state.
+    public static func liveChange(from old: Involvement, to new: Involvement) -> Involvement? {
+        new == old ? nil : new
     }
 }

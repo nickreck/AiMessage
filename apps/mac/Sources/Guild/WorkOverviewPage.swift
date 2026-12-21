@@ -240,9 +240,9 @@ struct WorkOverviewPage: View {
     private func involvement(_ detail: WorkDetail) -> some View {
         WorkSection(title: "How involved do you want to be?") {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
-                JobDialsControl(level: $level, dials: $dials, enabled: !readOnly, showSummary: true, showKeyHint: model.isEngineer) { new, fineTuned in
+                JobFormInvolvementControl(level: $level, dials: $dials, enabled: !readOnly) { new, fineTuned in
                     Task {
-                        // The change is sent as soon as it is made; if it fails, the sliders go back to what is stored.
+                        // The change is sent as soon as it is made; if it fails, the dials go back to what is stored.
                         if await !model.setAutonomy(controller.workID, level: new, dials: fineTuned) {
                             level = controller.detail?.level ?? level
                             dials = controller.detail?.dials
