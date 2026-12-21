@@ -25,7 +25,9 @@ Open it with `d` or `shift+cmd+d`. Each row shows a priority (`!!!` high, `!!` m
 | Delete | `d` |
 | Change priority | `p` |
 
-Finished to-dos sink into a **Completed** group at the bottom. To-dos are local. GitHub issues are pulled in only when you click **Pull GitHub issues**.
+Finished to-dos sink into a **Completed** group at the bottom. To-dos are local until you link them to GitHub. Click **Pull GitHub issues** to fetch open issues as to-dos, or the **Create GitHub issue** button (also in the context menu) on an open to-do with a repo and no issue: the issue takes the to-do's title and notes, and the row then shows its `#N`.
+
+Finishing a to-do, by any route, closes its issue, and reopening it reopens the issue. Deleting a to-do leaves the issue alone. A commission or errand started from a to-do with an issue names it as `Closes #N` in its pull request description.
 
 ## The new to-do wizard
 
