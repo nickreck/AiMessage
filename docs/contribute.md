@@ -46,7 +46,7 @@ Run a development daemon with `GUILD_HOME=/tmp/ac` so it never touches your real
 7. When every CI check on the draft has passed, mark it ready for review with `gh pr ready`. Wait for a pending check and fix a failing one. Never merge it yourself.
 8. A reviewer reads the diff and asks whether it does what the pull request says, whether it is tested and whether it stays in scope. Fixes you are asked for are a normal part of the craft, not a verdict on you.
 
-Every piece of work is reviewed before it counts here, the same as every piece a job builds.
+Every piece of work is reviewed before it counts here, the same as every piece a commission builds.
 
 ## Improve these docs
 
