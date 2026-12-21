@@ -1,6 +1,9 @@
 package factory
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -52,6 +55,18 @@ func DefaultEstimates() Estimates {
 		LowFactor:    0.6,
 		HighFactor:   2.0,
 	}
+}
+
+// Hash identifies this exact table: the lowercase hex SHA-256 of its JSON. encoding/json writes map
+// keys in sorted order, so the hash does not depend on map order, and it changes when any value
+// does. A nil map and an empty one hash differently, as they are different values.
+func (e Estimates) Hash() string {
+	b, err := json.Marshal(e)
+	if err != nil { // only plain numbers and strings: this cannot happen
+		panic("factory: hashing the estimates: " + err.Error())
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 // Validate checks the table is complete and sane.
