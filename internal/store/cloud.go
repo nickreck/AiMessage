@@ -114,8 +114,11 @@ func (s *Store) SetCloudPushed(repo string, p CloudPushed) error {
 	return err
 }
 
+// cloudSeqPrefix starts the kv keys of the repos' feed cursors.
+const cloudSeqPrefix = "cloud:seq:"
+
 // cloudSeqKey is the kv key of a repo's feed cursor.
-func cloudSeqKey(repo string) string { return "cloud:seq:" + repo }
+func cloudSeqKey(repo string) string { return cloudSeqPrefix + repo }
 
 // CloudSeq is the seq of the last record of the repo slug mirrored, 0 before the first.
 func (s *Store) CloudSeq(repo string) (int64, error) {
@@ -133,6 +136,39 @@ func (s *Store) SetCloudSeq(repo string, seq int64) error {
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value WHERE CAST(excluded.value AS INTEGER) > CAST(kv.value AS INTEGER)`,
 		cloudSeqKey(repo), seq)
 	return err
+}
+
+// GetCloudPushed returns what this machine last pushed of one record; false when it never did.
+func (s *Store) GetCloudPushed(repo, kind, id string) (CloudPushed, bool, error) {
+	p := CloudPushed{Kind: kind, ID: id}
+	var deleted int
+	err := s.DB.QueryRow(`SELECT version, hash, deleted FROM cloud_pushed WHERE repo = ? AND kind = ? AND id = ?`, repo, kind, id).
+		Scan(&p.Version, &p.Hash, &deleted)
+	if errors.Is(err, sql.ErrNoRows) {
+		return CloudPushed{}, false, nil
+	}
+	p.Deleted = deleted != 0
+	return p, err == nil, err
+}
+
+// CloudRepos lists the repo slugs anything of their sync is kept for: mirrored records, pushed
+// versions or a feed cursor.
+func (s *Store) CloudRepos() ([]string, error) {
+	rows, err := s.DB.Query(`SELECT repo FROM cloud_records UNION SELECT repo FROM cloud_pushed
+		UNION SELECT substr(key, length(?) + 1) FROM kv WHERE key LIKE ? ORDER BY 1`, cloudSeqPrefix, cloudSeqPrefix+"%")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var repo string
+		if err := rows.Scan(&repo); err != nil {
+			return nil, err
+		}
+		out = append(out, repo)
+	}
+	return out, rows.Err()
 }
 
 // ForgetCloudRepo drops what is kept of a repo slug's sync: the mirror, the pushed versions and the
@@ -153,4 +189,24 @@ func (s *Store) ForgetCloudRepo(repo string) error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// cloudResultPrefix starts the kv keys of the command results not yet delivered.
+const cloudResultPrefix = "cloud:result:"
+
+// SaveCloudResult keeps a command's result until the cloud has it, so a command replayed after a
+// lost reply is answered again rather than run twice.
+func (s *Store) SaveCloudResult(commandID, result string) error {
+	return s.KVSet(cloudResultPrefix+commandID, result)
+}
+
+// CloudResult returns the kept result of a command; false when there is none.
+func (s *Store) CloudResult(commandID string) (string, bool, error) {
+	return s.KVGet(cloudResultPrefix + commandID)
+}
+
+// DropCloudResult forgets a command's result once the cloud has it.
+func (s *Store) DropCloudResult(commandID string) error {
+	_, err := s.DB.Exec(`DELETE FROM kv WHERE key = ?`, cloudResultPrefix+commandID)
+	return err
 }
