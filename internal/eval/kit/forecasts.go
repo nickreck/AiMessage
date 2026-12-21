@@ -53,8 +53,8 @@ type TargetReport struct {
 
 // PreviousVariant is one predictor's overall numbers for the period before.
 type PreviousVariant struct {
-	Variant string `json:"variant"`
-	Overall Group  `json:"overall"`
+	Variant string     `json:"variant"`
+	Overall ScoreGroup `json:"overall"`
 }
 
 // Window is a report period and the one before it, as half-open ranges.

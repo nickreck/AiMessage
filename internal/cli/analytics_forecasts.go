@@ -122,7 +122,7 @@ func variantOf(t kit.TargetReport, p predict.Info) *kit.VariantReport {
 
 // hits is how many requests a 0-or-1 score (an interval or quantile hit) was 1 for, and of how many
 // it was known.
-func hits(g kit.Group, score string) (hit, of int, ok bool) {
+func hits(g kit.ScoreGroup, score string) (hit, of int, ok bool) {
 	s, found := g.Scores[score]
 	if !found || s.Mean == nil || s.NUnits == 0 {
 		return 0, 0, false
