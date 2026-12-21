@@ -340,6 +340,16 @@ final class AppModel: ObservableObject {
         KeyHints.tip(name, keys: action.flatMap { keymap[$0] } ?? [], for: audience)
     }
 
+    /// Tooltip for a control with no keymap action: the name, then the hand-written key, for engineers only.
+    func tip(_ name: String, literalKeys key: String) -> String {
+        KeyHints.tip(name, literalKeys: key, for: audience)
+    }
+
+    /// A caption: the plain sentence, then the hand-written key sentence, for engineers only.
+    func caption(_ sentence: String, keys: String) -> String {
+        KeyHints.caption(sentence, keys: keys, for: audience)
+    }
+
     /// For the snapshot hook: draws the pages as the given audience would see them.
     func setSnapshotAudience(_ audience: UserAudience) { snapshotAudience = audience }
 
