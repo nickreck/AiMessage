@@ -30,7 +30,7 @@ func SharedProjectsFile() string {
 // place; an empty list removes the file. Projects resolved before are resolved again.
 func WriteSharedProjects(list []SharedProject) error {
 	path := SharedProjectsFile()
-	defer forgetResolvedProjects()
+	defer ForgetResolvedProjects()
 	if len(list) == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
@@ -61,8 +61,9 @@ func WriteSharedProjects(list []SharedProject) error {
 	return err
 }
 
-// forgetResolvedProjects drops the projects resolved so far, so the next lookups see new rules.
-func forgetResolvedProjects() {
+// ForgetResolvedProjects drops the projects resolved so far (they are kept for 30 seconds), so the
+// next lookups see a changed .memoryignore or projects.toml at once.
+func ForgetResolvedProjects() {
 	projectMu.Lock()
 	defer projectMu.Unlock()
 	projectCache = map[string]cachedRef{}

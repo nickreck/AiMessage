@@ -171,8 +171,8 @@ func (s *Store) CloudRepos() ([]string, error) {
 	return out, rows.Err()
 }
 
-// ForgetCloudRepo drops what is kept of a repo slug's sync: the mirror, the pushed versions and the
-// feed cursor. Turning sync back on starts afresh: everything is mirrored and pushed again.
+// ForgetCloudRepo drops what is kept of a repo slug's sync: the mirror, the pushed versions, the
+// feed cursor and the import cursor. Turning sync back on starts afresh: everything is mirrored and pushed again.
 func (s *Store) ForgetCloudRepo(repo string) error {
 	tx, err := s.DB.Begin()
 	if err != nil {
@@ -185,7 +185,7 @@ func (s *Store) ForgetCloudRepo(repo string) error {
 	if _, err := tx.Exec(`DELETE FROM cloud_pushed WHERE repo = ?`, repo); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`DELETE FROM kv WHERE key = ?`, cloudSeqKey(repo)); err != nil {
+	if _, err := tx.Exec(`DELETE FROM kv WHERE key IN (?, ?)`, cloudSeqKey(repo), cloudImportedPrefix+repo); err != nil {
 		return err
 	}
 	return tx.Commit()

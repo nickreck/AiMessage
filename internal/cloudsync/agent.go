@@ -40,11 +40,14 @@ type Repo struct {
 }
 
 // Snapshot is one record of this Mac as it is now: its kind, its id and its body (a WorkBody,
-// SessionBody or TodoBody), which the agent cleans before it is sent.
+// SessionBody, TodoBody, ChatBody or MemoryBody), which the agent cleans before it is sent.
 type Snapshot struct {
 	Kind string
 	ID   string
 	Body any
+	// Version is the version the record is written at; zero means the time it is pushed. A memory
+	// record's is its updated_at, so of every machine's copy the cloud keeps the one edited last.
+	Version int64
 }
 
 // Local is what the agent needs of the daemon.
@@ -74,6 +77,8 @@ type Options struct {
 	Bus    *events.Bus
 	Tokens TokenStore
 	Local  Local
+	// Memory keeps the synced repos' project memory; nil syncs none.
+	Memory Memory
 	// HTTP sends every request; nil is a client with no overall timeout (each request but the
 	// feed has its own).
 	HTTP *http.Client
@@ -309,7 +314,7 @@ func (a *Agent) Sync(ctx context.Context) error {
 	a.runFeeds(cfg.CloudURL, c, machine, repos)
 	var errs []error
 	for _, r := range repos {
-		err := a.push(ctx, c, machine, r)
+		err := errors.Join(a.importMemory(r), a.push(ctx, c, machine, r))
 		a.setRepoErr(r.Slug, err)
 		errs = append(errs, err)
 	}

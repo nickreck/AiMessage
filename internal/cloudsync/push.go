@@ -30,6 +30,11 @@ func (a *Agent) push(ctx context.Context, c *client, machine string, r Repo) err
 	if err != nil {
 		return err
 	}
+	mem, err := a.memorySnapshots(r)
+	if err != nil {
+		return err
+	}
+	snaps = append(snaps, mem...)
 	pushed, err := a.o.Store.CloudPushedOf(r.Slug)
 	if err != nil {
 		return err
@@ -50,7 +55,7 @@ func (a *Agent) push(ctx context.Context, c *client, machine string, r Repo) err
 		if had && !prev.Deleted && prev.Hash == hash {
 			continue
 		}
-		if err := a.put(ctx, c, machine, r.Slug, store.CloudPushed{Kind: snap.Kind, ID: snap.ID, Version: prev.Version, Hash: hash}, body); err != nil {
+		if err := a.put(ctx, c, machine, r.Slug, store.CloudPushed{Kind: snap.Kind, ID: snap.ID, Version: prev.Version, Hash: hash}, snap.Version, body); err != nil {
 			return err
 		}
 	}
@@ -58,18 +63,22 @@ func (a *Agent) push(ctx context.Context, c *client, machine string, r Repo) err
 		if prev.Deleted {
 			continue
 		}
-		if err := a.put(ctx, c, machine, r.Slug, store.CloudPushed{Kind: prev.Kind, ID: prev.ID, Version: prev.Version, Deleted: true}, nil); err != nil {
+		if err := a.put(ctx, c, machine, r.Slug, store.CloudPushed{Kind: prev.Kind, ID: prev.ID, Version: prev.Version, Deleted: true}, 0, nil); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// put writes one record, at a version above the one last pushed, and records the push. A write
+// put writes one record, at version when it is set and else at one above the one last pushed (and
+// no earlier than now), and records the push. A write
 // the cloud refuses for good (another machine owns the id, the body is too large or malformed)
 // is recorded too, so it is not sent again until the record changes.
-func (a *Agent) put(ctx context.Context, c *client, machine, slug string, p store.CloudPushed, body json.RawMessage) error {
+func (a *Agent) put(ctx context.Context, c *client, machine, slug string, p store.CloudPushed, version int64, body json.RawMessage) error {
 	p.Version = max(a.o.Now().UnixNano(), p.Version+1)
+	if version > 0 {
+		p.Version = version
+	}
 	_, err := c.putRecord(ctx, slug, p.Kind, p.ID, wire.RecordPut{MachineID: machine, Version: p.Version, Deleted: p.Deleted, Body: body})
 	var ae *APIError
 	if errors.As(err, &ae) && slices.Contains([]int{http.StatusConflict, http.StatusRequestEntityTooLarge, http.StatusBadRequest}, ae.Status) {
@@ -118,7 +127,7 @@ func (a *Agent) retire(ctx context.Context, c *client, machine, slug string) err
 			continue
 		}
 		p.Deleted, p.Hash = true, ""
-		if err := a.put(ctx, c, machine, slug, p, nil); err != nil {
+		if err := a.put(ctx, c, machine, slug, p, 0, nil); err != nil {
 			return err
 		}
 	}
