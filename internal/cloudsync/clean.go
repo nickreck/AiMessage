@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/nickreck/guild/internal/redact"
 )
@@ -71,11 +72,18 @@ func continuesName(c byte) bool {
 }
 
 // clean turns a body into the JSON sent: every string in it has its local folders replaced and
-// its secrets and contact details redacted. It returns the JSON and its hash.
+// its secrets and contact details redacted. It returns the JSON and its hash. A body cleaned
+// before by a scrubber of the same folders is not cleaned again: a pass rebuilds every chat
+// message of a synced session, and redacting them all each time would cost far more than the
+// few that changed.
 func (s scrubber) clean(body any) (json.RawMessage, string, error) {
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return nil, "", err
+	}
+	key := s.memoKey(raw)
+	if c, ok := cleanedBodies.get(key); ok {
+		return c.body, c.hash, nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber() // numbers go back out exactly as they came
@@ -88,7 +96,67 @@ func (s scrubber) clean(body any) (json.RawMessage, string, error) {
 		return nil, "", err
 	}
 	sum := sha256.Sum256(out)
-	return out, hex.EncodeToString(sum[:]), nil
+	c := cleanedBody{body: out, hash: hex.EncodeToString(sum[:])}
+	cleanedBodies.put(key, c)
+	return c.body, c.hash, nil
+}
+
+// memoKey names a body as this scrubber cleans it: the same JSON cleaned with other folders comes
+// out different.
+func (s scrubber) memoKey(raw []byte) [sha256.Size]byte {
+	h := sha256.New()
+	for _, r := range s.roots {
+		h.Write([]byte(r.path + "\x00" + r.as + "\x00"))
+	}
+	h.Write([]byte{1})
+	h.Write(raw)
+	var key [sha256.Size]byte
+	h.Sum(key[:0])
+	return key
+}
+
+// cleanedBody is what clean made of a body: the JSON sent and its hash.
+type cleanedBody struct {
+	body json.RawMessage
+	hash string
+}
+
+// maxCleanMemo is how many bytes of cleaned bodies are remembered; past it the memo starts over.
+const maxCleanMemo = 32 << 20
+
+// cleanMemo remembers cleaned bodies by memoKey. What it holds is a pure function of the key, so
+// every agent in a process can share it; it only saves work.
+type cleanMemo struct {
+	mu    sync.Mutex
+	m     map[[sha256.Size]byte]cleanedBody
+	bytes int
+}
+
+// cleanedBodies is the process's memo of clean; resetCleanMemo empties it.
+var cleanedBodies = &cleanMemo{}
+
+func (c *cleanMemo) get(key [sha256.Size]byte) (cleanedBody, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	b, ok := c.m[key]
+	return b, ok
+}
+
+func (c *cleanMemo) put(key [sha256.Size]byte, b cleanedBody) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.m == nil || c.bytes+len(b.body) > maxCleanMemo {
+		c.m, c.bytes = map[[sha256.Size]byte]cleanedBody{}, 0
+	}
+	c.m[key] = b
+	c.bytes += len(b.body)
+}
+
+// resetCleanMemo forgets every cleaned body, for a test that counts the cleaning.
+func resetCleanMemo() {
+	cleanedBodies.mu.Lock()
+	defer cleanedBodies.mu.Unlock()
+	cleanedBodies.m, cleanedBodies.bytes = nil, 0
 }
 
 func (s scrubber) cleanValue(v any) any {

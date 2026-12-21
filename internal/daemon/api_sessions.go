@@ -222,6 +222,34 @@ func (s *Server) pin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
+// PrivateRequest is POST /v1/sessions/{id}/private.
+type PrivateRequest struct {
+	Private bool `json:"private"`
+}
+
+// setPrivate marks a session private or shared, and runs a cloud sync pass at once so a session
+// made private leaves the cloud straight away.
+func (s *Server) setPrivate(w http.ResponseWriter, r *http.Request) {
+	var body PrivateRequest
+	if err := readJSON(r, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	row, err := s.sess.SetPrivate(r.PathValue("id"), body.Private)
+	if errors.Is(err, sql.ErrNoRows) {
+		writeErr(w, http.StatusNotFound, "no such session")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if s.cloud != nil {
+		s.cloud.Kick()
+	}
+	writeJSON(w, http.StatusOK, row)
+}
+
 func (s *Server) kill(w http.ResponseWriter, r *http.Request) {
 	s.act(w, s.sess.Kill(r.PathValue("id")))
 }

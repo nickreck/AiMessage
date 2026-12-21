@@ -293,6 +293,7 @@ func (s *Server) routeTable() []route {
 		{"POST /v1/sessions/{id}/state", s.sessionState},
 		{"POST /v1/sessions/{id}/rename", s.rename},
 		{"POST /v1/sessions/{id}/pin", s.pin},
+		{"POST /v1/sessions/{id}/private", s.setPrivate},
 		{"POST /v1/sessions/{id}/kill", s.kill},
 		{"POST /v1/sessions/{id}/close", s.close},
 		{"POST /v1/sessions/{id}/remove", s.remove},
