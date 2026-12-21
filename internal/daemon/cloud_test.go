@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -54,8 +55,9 @@ type cloudDaemon struct {
 	ahead atomic.Int64 // how far the agent's clock runs ahead of the real one
 }
 
-// newCloudDaemon starts a daemon signed in as login ("" for signed out).
-func (w *cloudWorld) newCloudDaemon(login string) *cloudDaemon {
+// newCloudDaemon starts a daemon signed in as login ("" for signed out); tune changes its agent's
+// options.
+func (w *cloudWorld) newCloudDaemon(login string, tune ...func(*cloudsync.Options)) *cloudDaemon {
 	t := w.t
 	t.Helper()
 	h := newHarness(t)
@@ -76,8 +78,13 @@ func (w *cloudWorld) newCloudDaemon(login string) *cloudDaemon {
 		w.user(tok, login)
 		_ = tokens.Save(cloudsync.Token{AccessToken: tok})
 	}
-	h.srv.cloud = h.srv.newCloudAgent(cloudsync.Options{Tokens: tokens, GitHubURL: w.oauth.URL, MachineName: login + "-mac",
-		GuildHome: h.home, Home: h.home, Now: func() time.Time { return time.Now().Add(time.Duration(d.ahead.Load())) }, ReconcileEvery: 100 * time.Millisecond, RetryEvery: 20 * time.Millisecond, FeedIdle: 5 * time.Second})
+	o := cloudsync.Options{Tokens: tokens, GitHubURL: w.oauth.URL, MachineName: login + "-mac",
+		GuildHome: h.home, Home: h.home, Now: func() time.Time { return time.Now().Add(time.Duration(d.ahead.Load())) },
+		ReconcileEvery: 100 * time.Millisecond, RetryEvery: 20 * time.Millisecond, FeedIdle: 5 * time.Second}
+	for _, f := range tune {
+		f(&o)
+	}
+	h.srv.cloud = h.srv.newCloudAgent(o)
 	h.srv.cloud.Start()
 	t.Cleanup(h.srv.cloud.Stop) // before the harness closes the store
 	return d
@@ -397,4 +404,36 @@ func TestCloudRouteOfEachAction(t *testing.T) {
 	if _, _, _, err := cloudRoute(r, wire.Command{Action: "work.delete"}); err == nil {
 		t.Error("an unknown action has a route")
 	}
+}
+
+// downCloud is a cloud that fails every request, counting them.
+func downCloud(t *testing.T) (*httptest.Server, *atomic.Int64) {
+	t.Helper()
+	var attempts atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &attempts
+}
+
+func TestCloudOwnerChangesCutTheBackoffShort(t *testing.T) {
+	w := newCloudWorld(t)
+	down, attempts := downCloud(t)
+	// A failed pass waits an hour before the next: only the owner's change can start one sooner.
+	d := w.newCloudDaemon("alice", func(o *cloudsync.Options) { o.RetryEvery = time.Hour })
+	d.want(http.StatusOK, "POST", "/v1/settings", SettingRequest{Key: "cloud_url", Value: down.URL}, nil)
+	waitFor(t, "a pass to fail on the down cloud", func() bool { return attempts.Load() >= 1 })
+	before := attempts.Load()
+
+	d.want(http.StatusOK, "POST", "/v1/cloud/repos", CloudRepoRequest{Repo: "site", On: true}, nil)
+	waitFor(t, "turning a repo on to start a pass", func() bool { return attempts.Load() > before })
+
+	// A new cloud_url in the settings starts one too: the cloud is back.
+	d.want(http.StatusOK, "POST", "/v1/settings", SettingRequest{Key: "cloud_url", Value: w.cloud.URL}, nil)
+	waitFor(t, "the new cloud_url to connect", func() bool {
+		st := d.status()
+		return st.Repos[0].Connected && st.Repos[1].Connected
+	})
 }

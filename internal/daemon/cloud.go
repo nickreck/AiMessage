@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/nickreck/guild/internal/cloud/wire"
@@ -207,6 +209,24 @@ type CloudRecords struct {
 type CloudCommandRequest struct {
 	Repo string `json:"repo"`
 	wire.CommandPost
+}
+
+// setSettingKickingCloud is POST /v1/settings: setSetting, and a pass of cloud sync at once when
+// the key is a cloud setting, so a new cloud_url or cloud_repos takes effect even while a failing
+// cloud is backed off from.
+func (s *Server) setSettingKickingCloud(w http.ResponseWriter, r *http.Request) {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, maxJSONBody+1))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	r.Body = io.NopCloser(bytes.NewReader(raw)) // setSetting reads it, and refuses one too large
+	var req SettingRequest
+	_ = json.Unmarshal(raw, &req)
+	s.setSetting(w, r)
+	if s.cloud != nil && strings.HasPrefix(req.Key, "cloud_") {
+		s.cloud.Kick()
+	}
 }
 
 // cloudAgent is the running agent, or a 503 answered when there is none.

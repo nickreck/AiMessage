@@ -117,7 +117,8 @@ type Agent struct {
 	signIn   *DeviceCode       // a device flow in progress
 	nextPoll time.Time         // when GitHub may be asked about it again
 
-	wake      chan struct{}
+	wake      chan struct{} // Wake: a local change
+	kick      chan struct{} // Kick: the owner's change
 	quit      chan struct{}
 	done      chan struct{}
 	startOnce sync.Once
@@ -157,7 +158,7 @@ func New(o Options) *Agent {
 		o.After = time.After
 	}
 	return &Agent{o: o, feeds: map[string]*feed{}, repoErr: map[string]string{},
-		wake: make(chan struct{}, 1), quit: make(chan struct{}), done: make(chan struct{})}
+		wake: make(chan struct{}, 1), kick: make(chan struct{}, 1), quit: make(chan struct{}), done: make(chan struct{})}
 }
 
 // Start runs passes until Stop: at once, after every bus event but its own, and every
@@ -190,10 +191,20 @@ func (a *Agent) Stop() {
 	a.stopFeeds(func(string) bool { return true })
 }
 
-// Wake asks for a pass soon.
+// Wake asks for a pass soon: something local changed. A pass that failed is not retried sooner
+// for it; the backoff runs out first.
 func (a *Agent) Wake() {
 	select {
 	case a.wake <- struct{}{}:
+	default:
+	}
+}
+
+// Kick asks for a pass now: the owner changed what to sync (signed in or out, a repo turned on or
+// off, the cloud address). It cuts a backoff short and starts it afresh.
+func (a *Agent) Kick() {
+	select {
+	case a.kick <- struct{}{}:
 	default:
 	}
 }
@@ -230,10 +241,14 @@ func (a *Agent) loop() {
 		}
 		if err != nil {
 			// A failing cloud is not asked again on every event: wakes and ticks wait out a
-			// backoff that doubles while passes keep failing.
+			// backoff that doubles while passes keep failing. Only a Kick cuts it short.
 			backoff = min(max(2*backoff, a.o.RetryEvery), maxPassBackoff)
-			if !a.wait(backoff) {
+			select {
+			case <-a.quit:
 				return
+			case <-a.kick:
+				backoff = 0 // the owner changed what to sync: start afresh
+			case <-a.o.After(backoff):
 			}
 			select { // the wakes that came during the backoff are this pass's
 			case <-a.wake:
@@ -245,6 +260,8 @@ func (a *Agent) loop() {
 		select {
 		case <-a.quit:
 			return
+		case <-a.kick:
+			continue // the owner is waiting: no gap
 		case <-a.wake:
 		case <-tick.C:
 		}

@@ -352,7 +352,7 @@ func (s *Server) routeTable() []route {
 		{"GET /v1/cost", s.cost},
 		{"POST /v1/usage/ingest", s.usageIngest},
 		{"GET /v1/settings", s.getSettings},
-		{"POST /v1/settings", s.setSetting},
+		{"POST /v1/settings", s.setSettingKickingCloud},
 		{"GET /v1/doctor", s.doctor},
 		{"GET /v1/analytics", s.analytics},
 		{"GET /v1/analytics/schema", s.analyticsSchema},
@@ -710,8 +710,11 @@ func querySize(r *http.Request) (cols, rows int, ok bool) {
 	return c, rw, true
 }
 
+// maxJSONBody is the largest request body readJSON reads.
+const maxJSONBody = 2 << 20
+
 func readJSON(r *http.Request, dest any) error {
-	return readJSONLimit(r, dest, 2<<20)
+	return readJSONLimit(r, dest, maxJSONBody)
 }
 
 // readJSONLimit decodes a JSON body of at most limit bytes. A longer body is an explicit

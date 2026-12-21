@@ -97,3 +97,37 @@ func TestFailedPassesBackOff(t *testing.T) {
 		t.Errorf("after the next failure the agent waits %s (attempts %d then %d), want the backoff reset to 3s", wait.d, before, attempts.Load())
 	}
 }
+
+func TestKickCutsTheBackoffShort(t *testing.T) {
+	w := newWorld(t)
+	a := w.newMac("alice")
+	var attempts atomic.Int64
+	down := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
+		attempts.Add(1)
+		rw.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(down.Close)
+	a.config(func(c *config.Config) { c.CloudURL = down.URL })
+	tm := &timers{asked: make(chan timer, 100)}
+	a.Agent.o.After = tm.after
+	a.Agent.o.ReconcileEvery = 1 << 62
+	a.Agent.o.RetryEvery = 3 * time.Second
+	a.Start()
+	tm.next(t).fire <- time.Now()
+	if wait := tm.next(t); wait.d != 6*time.Second || attempts.Load() != 2 {
+		t.Fatalf("second wait %s after %d attempts", wait.d, attempts.Load())
+	}
+
+	// Events still wait out the backoff; the owner's change does not.
+	for range 50 {
+		a.Wake()
+	}
+	a.Kick()
+	wait := tm.next(t)
+	if wait.d != 3*time.Second {
+		t.Errorf("after a kicked pass failed the agent waits %s, want the backoff afresh from 3s", wait.d)
+	}
+	if n := attempts.Load(); n != 3 {
+		t.Errorf("%d attempts, want 3: one for the kick and none for the 50 wakes", n)
+	}
+}

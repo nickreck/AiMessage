@@ -209,7 +209,7 @@ func (a *Agent) PollSignIn(ctx context.Context) (SignInPoll, error) {
 	}
 	a.resetBinding()
 	a.publish(map[string]string{"status": "changed"})
-	a.Wake()
+	a.Kick()
 	return SignInPoll{Status: SignInDone, Login: login}, nil
 }
 
@@ -257,11 +257,12 @@ func (a *Agent) SignOut() error {
 		return err
 	}
 	a.publish(map[string]string{"status": "changed"})
+	a.Kick() // a pass with no sign-in connects to nothing and ends the backoff
 	return nil
 }
 
 // SetRepo turns sync on or off for the repo named name. Only a repo with a github.com origin can
-// sync. The next pass, which starts at once, opens its feed and pushes its records, or deletes them
+// sync. The next pass, which starts at once (even during a backoff), opens its feed and pushes its records, or deletes them
 // from the cloud and forgets the mirror.
 func (a *Agent) SetRepo(name string, on bool) error {
 	cfg, err := a.o.Store.LoadConfig()
@@ -294,7 +295,7 @@ func (a *Agent) SetRepo(name string, on bool) error {
 		return err
 	}
 	a.publish(map[string]string{"status": "changed"})
-	a.Wake()
+	a.Kick()
 	return nil
 }
 
