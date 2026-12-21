@@ -132,7 +132,13 @@ public struct GitHubDeviceFlow: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.httpBody = Data(Self.formEncoded(form).utf8)
-        let (data, response) = try await session.data(for: request)
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch let error as URLError where error.code == .cancelled && Task.isCancelled {
+            // URLSession reports a cancelled task as its own error; callers expect the task's.
+            throw CancellationError()
+        }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else {
             let reply = (try? JSONSerialization.jsonObject(with: data)) as? JSON ?? [:]
@@ -153,5 +159,13 @@ public struct GitHubDeviceFlow: Sendable {
         let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
         func escape(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "" }
         return form.map { "\(escape($0.0))=\(escape($0.1))" }.joined(separator: "&")
+    }
+}
+
+extension GitHubDeviceCode: SecretRedacting {
+    /// The user code is shown on screen anyway; the device code is what the app polls with.
+    public var redactedFields: [(String, Any)] {
+        [("deviceCode", redacted(deviceCode)), ("userCode", userCode), ("verificationURI", verificationURI),
+         ("expiresIn", expiresIn), ("interval", interval)]
     }
 }

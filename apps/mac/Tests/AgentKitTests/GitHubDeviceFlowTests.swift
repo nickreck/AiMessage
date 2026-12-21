@@ -140,12 +140,26 @@ final class GitHubDeviceFlowTests: XCTestCase {
         XCTAssertEqual(error(empty), .failed("GitHub sent an unexpected answer."))
     }
 
-    func testCancellingStopsThePolling() async {
+    func testCancellingDuringTheWaitStopsThePolling() async {
         let stub = RemoteStub.make(self, [Self.tokenPath: [.json(200, #"{"error":"authorization_pending"}"#)]])
         let flow = GitHubDeviceFlow(clientID: "c", baseURL: URL(string: "https://\(stub.host)")!,
                                     session: URLSession(configuration: RemoteStub.configuration()),
                                     wait: { try await Task.sleep(for: $0) })
         let task = Task { try await flow.token(for: Self.code) }
+        task.cancel()
+        do {
+            _ = try await task.value
+            XCTFail("expected cancellation")
+        } catch {
+            XCTAssertTrue(error is CancellationError, "got \(error)")
+        }
+    }
+
+    func testCancellingDuringAPollRequestStopsWithCancellation() async throws {
+        let stub = RemoteStub.make(self, [Self.tokenPath: [.hang]])
+        let flow = flow(stub, RecordedWaits())
+        let task = Task { try await flow.token(for: Self.code) }
+        try await stub.waitForRequests(1)
         task.cancel()
         do {
             _ = try await task.value

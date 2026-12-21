@@ -59,3 +59,9 @@ public struct PairingLink: Equatable, Sendable {
         text.utf8.count == 64 && text.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
     }
 }
+
+extension PairingLink: SecretRedacting {
+    public var redactedFields: [(String, Any)] {
+        [("code", redacted(code)), ("fingerprint", fingerprint), ("port", port), ("hosts", hosts)]
+    }
+}

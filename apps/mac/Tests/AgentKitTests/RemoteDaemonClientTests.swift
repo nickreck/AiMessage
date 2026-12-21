@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import XCTest
 @testable import AgentKit
 
@@ -221,6 +222,60 @@ final class RemoteDaemonClientTests: XCTestCase {
                                              #"{"type":"_disconnected"}"#, #"{"type":"hello"}"#])
         // 1s after the 503, 2s after the failed connect, then 1s again after each working connection.
         XCTAssertEqual(Array(waits.all.prefix(3)), [.seconds(1), .seconds(2), .seconds(1)])
+    }
+
+    /// Bytes that count how many of them were read.
+    private final class CountedBytes: AsyncSequence, Sendable {
+        typealias Element = UInt8
+        let total: Int
+        let read = Mutex(0)
+
+        init(total: Int) { self.total = total }
+
+        struct AsyncIterator: AsyncIteratorProtocol {
+            let source: CountedBytes
+            mutating func next() async -> UInt8? {
+                source.read.withLock { read in
+                    guard read < source.total else { return nil }
+                    read += 1
+                    return UInt8(ascii: "x")
+                }
+            }
+        }
+
+        func makeAsyncIterator() -> AsyncIterator { AsyncIterator(source: self) }
+    }
+
+    func testAnErrorBodyIsReadOnlyUpToTheLimit() async throws {
+        let limit = RemoteDaemonClient.errorBodyLimit
+        XCTAssertEqual(limit, 64 * 1024)
+        let huge = CountedBytes(total: limit * 4)
+        let body = try await RemoteDaemonClient.prefix(of: huge, limit: limit)
+        XCTAssertEqual(body.count, limit)
+        XCTAssertEqual(huge.read.withLock { $0 }, limit, "nothing past the limit is read")
+
+        let small = CountedBytes(total: 10)
+        let short = try await RemoteDaemonClient.prefix(of: small, limit: limit)
+        XCTAssertEqual(short.count, 10)
+    }
+
+    func testAnOversizedErrorBodyOnTheEventStreamStillMapsByStatus() async {
+        let padding = String(repeating: " ", count: RemoteDaemonClient.errorBodyLimit * 2)
+        let stub = RemoteStub.make(self, ["GET /v1/events": [.json(503, #"{"error":"cannot reach GitHub"}"# + padding)]])
+        let (events, _) = await take(client([stub]).events(), 1)
+        XCTAssertEqual(RemoteError(event: Data(events[0].utf8)), .githubUnreachable)
+    }
+
+    func testTheEventStreamDeliversLinesLongerThanAChunkWhole() async throws {
+        let long = String(repeating: "a", count: RemoteDaemonClient.eventChunkSize * 3 + 17)
+        let text = "data: {\"type\":\"\(long)\"}\n\n: ping\n\ndata: {\"type\":\"b\"}\n\n"
+        let bytes = AsyncStream<UInt8> { continuation in
+            for byte in text.utf8 { continuation.yield(byte) }
+            continuation.finish()
+        }
+        var events: [String] = []
+        try await RemoteDaemonClient.forEachEvent(in: bytes) { events.append(String(decoding: $0, as: UTF8.self)) }
+        XCTAssertEqual(events, ["{\"type\":\"\(long)\"}", #"{"type":"b"}"#])
     }
 
     func testRemoteErrorEventsRoundTrip() throws {

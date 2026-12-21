@@ -143,3 +143,17 @@ extension KeyedDecodingContainer {
         try decodeIfPresent(T.self, forKey: key) ?? fallback
     }
 }
+
+extension RemotePairingCode: SecretRedacting {
+    /// The link carries the code too, so it is left out with it.
+    public var redactedFields: [(String, Any)] {
+        [("code", redacted(code)), ("expiresAt", expiresAt), ("fingerprint", fingerprint), ("port", port),
+         ("hosts", hosts), ("url", redacted(url))]
+    }
+}
+
+extension RemotePairResult: SecretRedacting {
+    public var redactedFields: [(String, Any)] {
+        [("deviceID", deviceID), ("githubLogin", githubLogin), ("token", redacted(token))]
+    }
+}

@@ -111,18 +111,40 @@ public final class RemoteDaemonClient: DaemonTransport {
         }
         let status = Self.status(response)
         if !(200..<300).contains(status) {
-            var body = Data()
-            for try await byte in bytes { body.append(byte) }
+            let body = try await Self.prefix(of: bytes, limit: Self.errorBodyLimit)
             if let error = RemoteError.from(status: status, body: body) { throw error }
         }
         onConnected()
-        var parser = RemoteEventParser()
-        var line = Data()
+        try await Self.forEachEvent(in: bytes, onEvent)
+    }
+
+    /// The most of an error body read; an error body is a short JSON object.
+    static let errorBodyLimit = 64 * 1024
+    /// The most bytes of the event stream held before they go to the parser.
+    static let eventChunkSize = 4096
+
+    /// The first limit bytes of bytes; the rest is never read.
+    static func prefix<Bytes: AsyncSequence>(of bytes: Bytes, limit: Int) async throws -> Data where Bytes.Element == UInt8 {
+        var body: [UInt8] = []
         for try await byte in bytes {
-            line.append(byte)
-            guard byte == UInt8(ascii: "\n") else { continue }
-            parser.feed(line).forEach(onEvent)
-            line.removeAll(keepingCapacity: true)
+            body.append(byte)
+            if body.count >= limit { break }
+        }
+        return Data(body)
+    }
+
+    /// Parses an event stream into events. Bytes go to the parser in chunks, each ending at a
+    /// newline (so an event is delivered as soon as its blank line arrives) or at eventChunkSize.
+    static func forEachEvent<Bytes: AsyncSequence>(in bytes: Bytes, _ onEvent: (Data) -> Void) async throws
+        where Bytes.Element == UInt8 {
+        var parser = RemoteEventParser()
+        var chunk: [UInt8] = []
+        chunk.reserveCapacity(eventChunkSize)
+        for try await byte in bytes {
+            chunk.append(byte)
+            guard byte == UInt8(ascii: "\n") || chunk.count >= eventChunkSize else { continue }
+            parser.feed(Data(chunk)).forEach(onEvent)
+            chunk.removeAll(keepingCapacity: true)
         }
     }
 
@@ -169,4 +191,11 @@ public final class RemoteDaemonClient: DaemonTransport {
     }
 
     private static func status(_ response: URLResponse) -> Int { (response as? HTTPURLResponse)?.statusCode ?? 0 }
+}
+
+extension RemoteDaemonClient: SecretRedacting {
+    public var redactedFields: [(String, Any)] {
+        [("hosts", hosts), ("port", port), ("fingerprint", fingerprint),
+         ("deviceToken", redacted(deviceToken)), ("githubToken", redacted(githubToken))]
+    }
 }

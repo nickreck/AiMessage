@@ -2,7 +2,8 @@ import Foundation
 
 /// Splits a server-sent events stream into event payloads. Bytes may arrive in any chunks:
 /// a line or a UTF-8 character can be split across them. An event is its data: lines joined
-/// by newlines, ended by a blank line; comments (": ping") and other fields are dropped.
+/// by newlines, ended by a blank line; comments (": ping"), other fields and events whose data
+/// is empty are dropped.
 struct RemoteEventParser {
     private var line = Data()
     private var dataLines: [Data] = []
@@ -32,7 +33,8 @@ struct RemoteEventParser {
         if bytes.last == Self.carriageReturn { bytes = bytes.dropLast() }
         if bytes.isEmpty {
             defer { dataLines.removeAll() }
-            return dataLines.isEmpty ? nil : Data(dataLines.joined(separator: [Self.newline]))
+            let data = Data(dataLines.joined(separator: [Self.newline]))
+            return data.isEmpty ? nil : data
         }
         guard bytes.first != Self.colon else { return nil }
         let colon = bytes.firstIndex(of: Self.colon) ?? bytes.endIndex

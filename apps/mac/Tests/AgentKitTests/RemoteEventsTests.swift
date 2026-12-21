@@ -33,8 +33,14 @@ final class RemoteEventsTests: XCTestCase {
 
     func testJoinsDataLinesAndAcceptsCRLFAndNoSpace() {
         var parser = RemoteEventParser()
-        let text = "data:first\r\ndata: second\r\n\r\ndata\n\n"
-        XCTAssertEqual(strings(parser.feed(Data(text.utf8))), ["first\nsecond", ""])
+        let text = "data:first\r\ndata: second\r\n\r\n"
+        XCTAssertEqual(strings(parser.feed(Data(text.utf8))), ["first\nsecond"])
+    }
+
+    func testAnEventWithEmptyDataYieldsNothing() {
+        var parser = RemoteEventParser()
+        let text = "data:\n\ndata\n\ndata: \r\n\r\ndata: {\"x\":1}\n\n"
+        XCTAssertEqual(strings(parser.feed(Data(text.utf8))), [#"{"x":1}"#])
     }
 
     func testDataNamedFieldsThatOnlyStartWithDataAreDropped() {

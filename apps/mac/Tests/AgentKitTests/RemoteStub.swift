@@ -12,6 +12,8 @@ final class RemoteStub: Sendable {
         case http(Int, [Data])
         /// A network failure before any answer, like a host that is not there.
         case failure(URLError.Code)
+        /// No answer at all, until the request is cancelled.
+        case hang
 
         static func json(_ status: Int, _ text: String) -> Reply { .http(status, [Data(text.utf8)]) }
     }
@@ -38,6 +40,17 @@ final class RemoteStub: Sendable {
 
     /// The requests the stub received, in order.
     var requests: [URLRequest] { seen.withLock { $0 } }
+
+    /// Waits, polling, until the stub has received count requests; fails the test after 15s.
+    func waitForRequests(_ count: Int, file: StaticString = #filePath, line: UInt = #line) async throws {
+        let deadline = ContinuousClock.now + .seconds(15)
+        while requests.count < count {
+            guard ContinuousClock.now < deadline else {
+                return XCTFail("the stub got \(requests.count) of \(count) requests", file: file, line: line)
+            }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+    }
 
     /// A configuration whose sessions reach only registered stubs.
     static func configuration() -> URLSessionConfiguration {
@@ -95,6 +108,8 @@ final class RemoteStubProtocol: URLProtocol, @unchecked Sendable {
         switch stub.reply(to: request) {
         case .failure(let code):
             client?.urlProtocol(self, didFailWithError: URLError(code))
+        case .hang:
+            break
         case .http(let status, let chunks):
             let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
                                            headerFields: ["Content-Type": "application/json"])!
