@@ -1,3 +1,4 @@
+#if os(macOS)
 import Darwin
 import Foundation
 
@@ -106,3 +107,39 @@ public final class TerminalSession: @unchecked Sendable {
 
     deinit { close() }
 }
+
+public enum Frame {
+    case snapshot(Data)
+    case output(Data)
+    case exit(Int32)
+    case other(UInt8, Data)
+}
+
+public func readFrame(_ data: inout Data) -> Frame? {
+    guard data.count >= 5 else { return nil }
+    let n = data.withUnsafeBytes { raw -> Int in
+        let b = raw.bindMemory(to: UInt8.self)
+        return Int(UInt32(b[1]) << 24 | UInt32(b[2]) << 16 | UInt32(b[3]) << 8 | UInt32(b[4]))
+    }
+    if data.count < 5 + n { return nil }
+    let typ = data[data.startIndex]
+    let payload = data.subdata(in: data.startIndex + 5 ..< data.startIndex + 5 + n)
+    data.removeSubrange(data.startIndex ..< data.startIndex + 5 + n)
+    switch typ {
+    case UInt8(ascii: "S"): return .snapshot(payload)
+    case UInt8(ascii: "O"): return .output(payload)
+    case UInt8(ascii: "X"):
+        let code: Int32 = payload.count == 4 ? payload.withUnsafeBytes { $0.load(as: Int32.self).bigEndian } : 0
+        return .exit(code)
+    default: return .other(typ, payload)
+    }
+}
+
+public func encodeFrame(_ type: UInt8, _ payload: Data) -> Data {
+    var out = Data([type])
+    var n = UInt32(payload.count).bigEndian
+    out.append(Data(bytes: &n, count: 4))
+    out.append(payload)
+    return out
+}
+#endif

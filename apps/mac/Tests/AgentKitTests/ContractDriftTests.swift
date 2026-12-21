@@ -84,7 +84,7 @@ final class ContractDriftTests: XCTestCase {
 
     /// Calls whose daemon side is being built on another branch and is not in api/openapi.json yet. Move them into `calls`
     /// once the spec has them.
-    static let pendingSpec: [(String, String)] = []
+    static let pendingSpec: [(String, String)] = [("POST", "/v1/remote/pair")]
 
     func testEveryCallTheAppMakesExistsInTheSpec() {
         for (method, path) in Self.calls {
