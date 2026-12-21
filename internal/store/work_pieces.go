@@ -264,3 +264,48 @@ func (s *Store) SetGraphJSON(workID string, version int, graphJSON string) error
 	_, err := s.DB.Exec(`UPDATE work_graphs SET graph_json = ? WHERE work_id = ? AND version = ?`, graphJSON, workID, version)
 	return err
 }
+
+// SessionsCostMicros is what the sessions cost together at list price, in micro-dollars. A
+// non-zero before counts only the usage stamped before it.
+func (s *Store) SessionsCostMicros(ids []string, before time.Time) (int64, error) {
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	q := `SELECT COALESCE(SUM(cost_micros), 0) FROM usage_events WHERE session_id IN (?` + strings.Repeat(",?", len(ids)-1) + `)`
+	args := make([]any, 0, len(ids)+1)
+	for _, id := range ids {
+		args = append(args, id)
+	}
+	if !before.IsZero() {
+		q += ` AND at < ?`
+		args = append(args, before.Unix())
+	}
+	var n int64
+	err := s.DB.QueryRow(q, args...).Scan(&n)
+	return n, err
+}
+
+// RoleSession is one of a work item's sessions: its id and the model it runs on.
+type RoleSession struct {
+	ID    string
+	Model string
+}
+
+// WorkSessionsOfRole lists a work item's sessions of a role ("manager", "worker", "reviewer"),
+// oldest first.
+func (s *Store) WorkSessionsOfRole(workID, role string) ([]RoleSession, error) {
+	rows, err := s.DB.Query(`SELECT id, model FROM sessions WHERE work_id = ? AND role = ? ORDER BY started_at, id`, workID, role)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []RoleSession
+	for rows.Next() {
+		var r RoleSession
+		if err := rows.Scan(&r.ID, &r.Model); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
