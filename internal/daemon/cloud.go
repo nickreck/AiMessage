@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nickreck/guild/internal/chat"
 	"github.com/nickreck/guild/internal/cloud/wire"
 	"github.com/nickreck/guild/internal/cloudsync"
 	"github.com/nickreck/guild/internal/sessions"
@@ -17,10 +18,14 @@ import (
 
 // cloudLocal is the daemon as the cloud sync agent sees it: the records of a synced repo and the
 // commands teammates send to them.
-type cloudLocal struct{ s *Server }
+type cloudLocal struct {
+	s *Server
+	// thread reads a session's conversation; nil means the session manager's Thread.
+	thread func(session string) []chat.Message
+}
 
 // Snapshots are the repo's open commissions, open sessions (errands and the sessions of
-// commissions) and its todos.
+// commissions) with their chats, and its todos. A private session is left out, chat and all.
 func (l cloudLocal) Snapshots(r cloudsync.Repo) ([]cloudsync.Snapshot, error) {
 	st := l.s.store
 	items, err := st.ListWork(false)
@@ -58,8 +63,9 @@ func (l cloudLocal) Snapshots(r cloudsync.Repo) ([]cloudsync.Snapshot, error) {
 		return nil, err
 	}
 	for _, sess := range open {
-		if sess.Repo == r.Name {
+		if sess.Repo == r.Name && !sess.Private {
 			out = append(out, cloudsync.Snapshot{Kind: wire.KindSession, ID: sess.ID, Body: cloudsync.NewSessionBody(sess)})
+			out = append(out, l.chatSnapshots(sess)...)
 		}
 	}
 	todos, err := st.ListTodos(r.Name)
@@ -184,7 +190,7 @@ func (r *recorder) Write(p []byte) (int, error) {
 // newCloudAgent makes the cloud sync agent of a daemon: tokens in the Keychain, records and
 // commands from this server.
 func (s *Server) newCloudAgent(o cloudsync.Options) *cloudsync.Agent {
-	o.Store, o.Bus, o.Local = s.store, s.bus, cloudLocal{s}
+	o.Store, o.Bus, o.Local = s.store, s.bus, cloudLocal{s: s}
 	if o.Tokens == nil {
 		o.Tokens = cloudsync.KeychainTokens()
 	}

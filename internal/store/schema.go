@@ -501,4 +501,6 @@ var migrations = []string{
 	   deleted INTEGER NOT NULL DEFAULT 0,
 	   PRIMARY KEY (repo, kind, id)
 	 )`,
+	// A private session is never sent to the cloud.
+	`ALTER TABLE sessions ADD COLUMN private INTEGER NOT NULL DEFAULT 0`,
 }

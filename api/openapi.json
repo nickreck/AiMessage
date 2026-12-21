@@ -4731,6 +4731,17 @@
         ],
         "type": "object"
       },
+      "PrivateRequest": {
+        "properties": {
+          "private": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "private"
+        ],
+        "type": "object"
+      },
       "QualityBreakdown": {
         "properties": {
           "groups": {
@@ -6716,6 +6727,9 @@
           },
           "pr_url": {
             "type": "string"
+          },
+          "private": {
+            "type": "boolean"
           },
           "prompt": {
             "type": "string"
@@ -11880,6 +11894,53 @@
           }
         ],
         "summary": "POST /v1/sessions/{id}/pr"
+      }
+    },
+    "/v1/sessions/{id}/private": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PrivateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionsRow"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A failure, with the reason in words"
+          }
+        },
+        "summary": "Mark a session private or shared. Cloud sync never sends a private session or its chat, and deletes one it sent before. 404 for an unknown session."
       }
     },
     "/v1/sessions/{id}/remove": {

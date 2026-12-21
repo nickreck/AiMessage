@@ -888,6 +888,15 @@ func (m *Manager) SetPinned(id string, pinned bool) error {
 	return m.update(id, func(r *store.Session) { r.Pinned = pinned })
 }
 
+// SetPrivate marks a session private or shared. Cloud sync never sends a private session or its
+// chat; one that was sent before is deleted from the cloud on the next pass.
+func (m *Manager) SetPrivate(id string, private bool) (Row, error) {
+	if err := m.update(id, func(r *store.Session) { r.Private = private }); err != nil {
+		return Row{}, err
+	}
+	return m.Get(id)
+}
+
 // NotePrompt records that a prompt was just sent to a session.
 func (m *Manager) NotePrompt(id string) error {
 	m.mu.Lock()
@@ -1058,6 +1067,15 @@ func (m *Manager) Chat(id string) (*chat.Chat, error) {
 		return nil, fmt.Errorf("session %s is not a running chat", id)
 	}
 	return lv.chat, nil
+}
+
+// Thread is a session's conversation as it is now: the running chat's, with a message still being
+// written, or else the one saved when its last turn ended. A terminal session has none.
+func (m *Manager) Thread(id string) []chat.Message {
+	if ch, err := m.Chat(id); err == nil {
+		return ch.Snapshot().Messages
+	}
+	return chat.LoadThread(chatHistoryPath(id))
 }
 
 // NoteInput records that the user typed in a session, for the timesheet.

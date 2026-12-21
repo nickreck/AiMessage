@@ -94,3 +94,28 @@ func TestCleanScrubsAndRedactsEveryString(t *testing.T) {
 		t.Error("two bodies share a hash")
 	}
 }
+
+func TestScrubPathsCutsOtherPathsToBaseNames(t *testing.T) {
+	sc := testScrubber()
+	for in, want := range map[string]string{
+		"Read /Volumes/work/secret/plan.md":            "Read plan.md",
+		"cat /tmp/x/creds":                             "cat creds",
+		"ls ~/x/y":                                     "ls y",
+		`type C:\Users\x\f.txt`:                        "type f.txt",
+		"type C:/Users/x/f.txt":                        "type f.txt",
+		"edit /Users/a/src/app/main.go":                "edit [repo]/main.go",
+		"open /Users/a/Desktop/x.png":                  "open ~/Desktop/x.png",
+		"cd /Users/a/.guild/worktrees/g/x && make":     "cd [worktrees]/g/x && make",
+		"[tool Read: /Volumes/work/plan.md]":           "[tool Read: plan.md]",
+		`grep -r "TODO" "/etc/hosts" --file=/tmp/p/q`:  `grep -r "TODO" "hosts" --file=q`,
+		"cp /tmp/a /tmp/b":                             "cp a b",
+		"fetch https://github.com/acme/app/pulls/1":    "fetch https://github.com/acme/app/pulls/1",
+		"see file:///tmp/x and git@github.com:a/b.git": "see file:///tmp/x and git@github.com:a/b.git",
+		"go test ./internal/... and a/b, then / and ~": "go test ./internal/... and a/b, then / and ~",
+		"cd ~/ then C:\\":                              "cd ~/ then C:\\",
+	} {
+		if got := sc.scrubPaths(in); got != want {
+			t.Errorf("scrubPaths(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
